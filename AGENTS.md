@@ -1,0 +1,80 @@
+# AGENTS.md
+
+## Project overview
+
+Duq is a self-hosted personal AI assistant. The user talks to it in Telegram; it remembers, uses tools, and acts on
+the user's devices. Any developer can deploy it on their own server. Licensed under Apache-2.0.
+
+Development is spec-driven: every capability is specified as an OpenSpec change before any code is written.
+
+## Repository structure
+
+| Path | Contents | Read when |
+|---|---|---|
+| `docs/architecture.md` | Processes, connections, architecture rules `A-*`, open questions `Q-*` | Before any design or code decision |
+| `docs/capabilities.md` | Capability map with IDs, order, and status | To find a capability or its ID |
+| `openspec/specs/<capability>/spec.md` | Current requirements of a capability | Before touching that capability |
+| `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
+| `.agents/skills/`, `.claude/skills/` | OpenSpec skills: `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change` | To run a workflow step |
+
+## Commands
+
+Not defined yet. The `foundation` change adds the commands for install, test, lint, type-check, and run, and lists
+them here.
+
+## Workflow
+
+1. One change delivers one capability from `docs/capabilities.md`. The change name is the capability ID.
+2. `openspec-propose` writes the change. It is approved before any code is written.
+3. `openspec-apply-change` implements it by TDD: a failing end-to-end test of the scenario, then the minimum code that
+   makes it pass, then refactoring.
+4. `openspec-verify-change` checks that the code does exactly what the spec says and nothing more.
+5. `openspec-archive-change` moves the requirements into `openspec/specs/`.
+
+A spec delta must leave an implementer with no open question. For the capability it states: what the user observes;
+what is stored (every table, with the reason it exists); which mechanisms exist (each one named); what is deliberately
+absent. Every requirement has at least one scenario that an end-to-end test can execute.
+
+## Boundaries
+
+**Always:**
+
+- Work inside one OpenSpec change. No change directory — no code edit.
+- Implement only what the approved spec delta and `tasks.md` state.
+- Write the failing test first and see it fail for the right reason. A test that passes on its first run is not
+  accepted.
+- Keep state that must survive a restart in Postgres, in exactly one place.
+- Raise on an unexpected condition. Fail fast.
+- Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
+- Use a maintained library or a standard when one exists; name it in the change.
+- Write the minimum code that satisfies the spec.
+- Put every scenario that goes through the model engine into the engine conformance suite, so that CI runs it against
+  every adapter (`A-13`).
+- Update spec and code in the same change. A mismatch between `openspec/specs/` and the code is a defect.
+- Write everything in English: code, comments, specs, docs, commit messages.
+
+**Stop and report instead of deciding:**
+
+- The spec does not say what to do, or two parts of it disagree.
+- The work needs a mechanism the spec does not name: timer, timeout, limit, retry, cache, queue, table, flag, filter,
+  check.
+- The work touches an open question `Q-*` in `docs/architecture.md`.
+- The work needs a new dependency, a new process, or a new table that the spec does not list.
+
+**Never:**
+
+- Write secrets, keys, tokens, personal data, real hostnames, IP addresses, or personal names into any file or commit
+  message. Read the value from an environment variable and add the variable to `.env.example` with a placeholder.
+- Add a mechanism the spec does not name.
+- Layer a guard, reconciliation, deduplication, or retry over a defect. Fix the place where the defect originates.
+- Add a fallback path, a silent default, or a degraded mode.
+- Use `sleep`, a polling loop, or an artificial pause in code, tests, or infrastructure. Use an event, a signal, or an
+  injected fake clock.
+- Keep restart-surviving state in process memory, or store one fact in two places.
+- Leave dead code, commented-out code, debug output, or `TODO` notes.
+- Add a setup step outside `docker compose up` and one `.env` file.
+- Edit files under `openspec/specs/` directly; they change only when a change is archived.
+- Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
+- Write a test that names a specific engine adapter or is skipped for one.
+- Depend on a specific model runtime outside its adapter (`A-11`).
+- Run `git rebase` or force push.
