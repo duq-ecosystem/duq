@@ -1,11 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: Tests use test domains and a tool server double
-Tests SHALL give the node a domains directory with the domain `alpha` (description `Alpha things`, instructions
-`You are alpha.`, one tool server `alpha-tools`, a tool server double) and the domain `beta` (description
-`Beta things`, instructions `You are beta.`, no tool server), and the domain `remote` (description `Remote things`,
-the runner `remote-runner`, a tool server double). The double's tools `echo` and `run` return `<server>: <text>`, or
-the tool error `boom` for the text `boom`. The engine double gains `!system`, `!delegate <agent> <task>`, and
+Tests SHALL give the node the domains `alpha` (`Alpha things`, instructions `You are alpha.`, tool server
+`alpha-tools`), `beta` (`Beta things`, `You are beta.`, no tool server), and `remote` (`Remote things`, runner
+`remote-runner`). Tool servers are doubles whose tools `echo` and `run` return `<server>: <text>`, or the tool error
+`boom` for the text `boom`. The engine double gains `!system`, `!delegate <agent> <task>`, and
 `!tool <server> <text>`.
 
 #### Scenario: Pipeline: specialist tests pass without credentials
