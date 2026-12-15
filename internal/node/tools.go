@@ -81,14 +81,20 @@ func (t *tools) close() error {
 	return t.server.Close()
 }
 
-// delegate runs one turn of the specialist of the named domain in a new session with the domain's tool servers and
-// returns its answer.
+// delegate runs one turn of the specialist of the named domain, in a new session with the domain's tool servers or
+// on the domain's runner, and returns its answer.
 func (t *tools) delegate(ctx context.Context, _ *mcp.CallToolRequest, in delegateInput) (*mcp.CallToolResult, any, error) {
 	specialist, ok := t.agents.Specialist(in.Agent)
 	if !ok {
 		return nil, nil, fmt.Errorf("unknown agent: %s", in.Agent)
 	}
-	_, answer, err := t.eng.Turn(ctx, engine.Request{Text: in.Task, System: specialist.Instructions, Tools: specialist.Tools}, func(engine.Event) {})
+	var answer string
+	var err error
+	if specialist.Runner != nil {
+		answer, err = run(ctx, *specialist.Runner, in.Task)
+	} else {
+		_, answer, err = t.eng.Turn(ctx, engine.Request{Text: in.Task, System: specialist.Instructions, Tools: specialist.Tools}, func(engine.Event) {})
+	}
 	outcome := "answered"
 	if err != nil {
 		outcome = "failed"
@@ -98,4 +104,47 @@ func (t *tools) delegate(ctx context.Context, _ *mcp.CallToolRequest, in delegat
 		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: answer}}}, nil, nil
+}
+
+// errRunnerNoText reports a result of the tool run that is not one text block.
+var errRunnerNoText = errors.New("runner returned no text")
+
+// run calls the tool run of runner with the task and returns the text of its result, or the text of its tool error
+// as the error.
+func run(ctx context.Context, runner engine.ToolServer, task string) (string, error) {
+	client := http.DefaultClient
+	if runner.Secret != "" {
+		client = &http.Client{Transport: bearer{secret: runner.Secret}}
+	}
+	transport := &mcp.StreamableClientTransport{Endpoint: runner.URL, HTTPClient: client}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: engine.NodeToolServer}, nil).Connect(ctx, transport, nil)
+	if err != nil {
+		return "", err
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "run", Arguments: map[string]any{"task": task}})
+	if err := errors.Join(err, session.Close()); err != nil {
+		return "", err
+	}
+	if len(result.Content) != 1 {
+		return "", errRunnerNoText
+	}
+	text, ok := result.Content[0].(*mcp.TextContent)
+	if !ok {
+		return "", errRunnerNoText
+	}
+	if result.IsError {
+		return "", errors.New(text.Text)
+	}
+	return text.Text, nil
+}
+
+// bearer sends every request with "Authorization: Bearer <secret>".
+type bearer struct {
+	secret string
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.secret)
+	return http.DefaultTransport.RoundTrip(r)
 }

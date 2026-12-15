@@ -1,6 +1,7 @@
 // Package agents holds the lead agent and the domains (A-17, A-21). A domain is a directory <name>/ with domain.json
-// (a one-line description and the domain's tool servers) and agent.md (the instructions of its specialist). The
-// built-in domains are embedded from domains/; more are read from a directory at start.
+// (a one-line description and the domain's tool servers) and agent.md (the instructions of its specialist), or with
+// domain.json naming a runner, a tool server that runs the specialist itself. The built-in domains are embedded from
+// domains/; more are read from a directory at start.
 package agents
 
 import (
@@ -35,6 +36,9 @@ type Agent struct {
 	Description  string
 	Instructions string
 	Tools        []engine.ToolServer
+	// Runner, when not nil, is the tool server that runs the domain's specialist itself; its Name is the domain's
+	// name, and Instructions and Tools are empty.
+	Runner *engine.ToolServer
 }
 
 // Set is the lead's instructions and every domain.
@@ -50,6 +54,10 @@ type domainFile struct {
 		URL       string `json:"url"`
 		SecretEnv string `json:"secret_env"`
 	} `json:"tools"`
+	Runner *struct {
+		URL       string `json:"url"`
+		SecretEnv string `json:"secret_env"`
+	} `json:"runner"`
 }
 
 // Load reads the built-in domains and then every directory of dir. The secret of a tool server is read with getenv.
@@ -100,14 +108,6 @@ func readDomain(fsys fs.FS, n string, getenv func(string) string) (Agent, error)
 	if !name.MatchString(n) || n == engine.NodeToolServer {
 		return Agent{}, fmt.Errorf("the name does not match %s or is %s", name, engine.NodeToolServer)
 	}
-	instructions, err := fs.ReadFile(fsys, n+"/agent.md")
-	if err != nil {
-		return Agent{}, fmt.Errorf("agent.md: %w", err)
-	}
-	a := Agent{Name: n, Instructions: strings.TrimSpace(string(instructions))}
-	if a.Instructions == "" {
-		return Agent{}, errors.New("agent.md: empty")
-	}
 	data, err := fs.ReadFile(fsys, n+"/domain.json")
 	if err != nil {
 		return Agent{}, fmt.Errorf("domain.json: %w", err)
@@ -121,7 +121,18 @@ func readDomain(fsys fs.FS, n string, getenv func(string) string) (Agent, error)
 	if strings.TrimSpace(file.Description) == "" || strings.ContainsAny(file.Description, "\r\n") {
 		return Agent{}, errors.New("domain.json: description is not one non-empty line")
 	}
-	a.Description = file.Description
+	a := Agent{Name: n, Description: file.Description}
+	if file.Runner != nil {
+		return withRunner(fsys, a, file, getenv)
+	}
+	instructions, err := fs.ReadFile(fsys, n+"/agent.md")
+	if err != nil {
+		return Agent{}, fmt.Errorf("agent.md: %w", err)
+	}
+	a.Instructions = strings.TrimSpace(string(instructions))
+	if a.Instructions == "" {
+		return Agent{}, errors.New("agent.md: empty")
+	}
 	for _, tool := range file.Tools {
 		if !name.MatchString(tool.Name) || tool.Name == engine.NodeToolServer {
 			return Agent{}, fmt.Errorf("tool server %s: the name does not match %s or is %s", tool.Name, name, engine.NodeToolServer)
@@ -129,20 +140,49 @@ func readDomain(fsys fs.FS, n string, getenv func(string) string) (Agent, error)
 		if slices.ContainsFunc(a.Tools, func(s engine.ToolServer) bool { return s.Name == tool.Name }) {
 			return Agent{}, fmt.Errorf("tool server %s: named twice", tool.Name)
 		}
-		u, err := url.Parse(tool.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Agent{}, fmt.Errorf("tool server %s: url is not an http or https URL with a host", tool.Name)
-		}
-		server := engine.ToolServer{Name: tool.Name, URL: tool.URL}
-		if tool.SecretEnv != "" {
-			server.Secret = getenv(tool.SecretEnv)
-			if server.Secret == "" {
-				return Agent{}, fmt.Errorf("tool server %s: %s is not set", tool.Name, tool.SecretEnv)
-			}
+		server, err := toolServer(tool.Name, tool.URL, tool.SecretEnv, getenv)
+		if err != nil {
+			return Agent{}, fmt.Errorf("tool server %s: %w", tool.Name, err)
 		}
 		a.Tools = append(a.Tools, server)
 	}
 	return a, nil
+}
+
+// withRunner completes a domain whose specialist runs behind its runner: it has neither agent.md nor tools.
+func withRunner(fsys fs.FS, a Agent, file domainFile, getenv func(string) string) (Agent, error) {
+	_, err := fs.Stat(fsys, a.Name+"/agent.md")
+	switch {
+	case err == nil:
+		return Agent{}, errors.New("runner: agent.md is not allowed")
+	case !errors.Is(err, fs.ErrNotExist):
+		return Agent{}, fmt.Errorf("agent.md: %w", err)
+	}
+	if file.Tools != nil {
+		return Agent{}, errors.New("runner: tools are not allowed")
+	}
+	runner, err := toolServer(a.Name, file.Runner.URL, file.Runner.SecretEnv, getenv)
+	if err != nil {
+		return Agent{}, fmt.Errorf("runner: %w", err)
+	}
+	a.Runner = &runner
+	return a, nil
+}
+
+// toolServer checks url and reads the secret named by secretEnv, when there is one.
+func toolServer(serverName, serverURL, secretEnv string, getenv func(string) string) (engine.ToolServer, error) {
+	u, err := url.Parse(serverURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return engine.ToolServer{}, errors.New("url is not an http or https URL with a host")
+	}
+	server := engine.ToolServer{Name: serverName, URL: serverURL}
+	if secretEnv != "" {
+		server.Secret = getenv(secretEnv)
+		if server.Secret == "" {
+			return engine.ToolServer{}, fmt.Errorf("%s is not set", secretEnv)
+		}
+	}
+	return server, nil
 }
 
 // Specialist returns the specialist of the domain named n.

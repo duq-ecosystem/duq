@@ -64,3 +64,8 @@ func TestDomainWithAnUnsetSecretVariableStopsTheNode(t *testing.T) {
 		`{"description": "Gamma things", "tools": [{"name": "x", "url": "http://127.0.0.1:1", "secret_env": "GAMMA_SECRET"}]}`,
 		"You are gamma.", "gamma", "GAMMA_SECRET")
 }
+
+func TestDomainWithARunnerAndInstructionsStopsTheNode(t *testing.T) {
+	assertDomainError(t, "gamma", `{"description": "Gamma things", "runner": {"url": "http://127.0.0.1:1"}}`,
+		"You are gamma.", "gamma", "runner: agent.md is not allowed")
+}

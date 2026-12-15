@@ -284,8 +284,9 @@ func writeDomain(t *testing.T, dir, name, domainJSON, instructions string) {
 }
 
 // testDomains writes the test domains into a new directory and returns it: alpha, whose tool server alpha-tools is a
-// tool server double, and beta, without a tool server. When secretEnv is not empty, alpha's tool server names it as
-// its secret variable and the double requires secret.
+// tool server double, beta, without a tool server, and remote, whose runner remote-runner is a tool server double.
+// When secretEnv is not empty, alpha's tool server and remote's runner name it as their secret variable and the
+// doubles require secret.
 func testDomains(t *testing.T, secretEnv, secret string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -299,5 +300,14 @@ func testDomains(t *testing.T, secretEnv, secret string) string {
 	}
 	writeDomain(t, dir, "alpha", string(alpha), "You are alpha.")
 	writeDomain(t, dir, "beta", `{"description": "Beta things"}`, "You are beta.")
+	runner := map[string]string{"url": tools.Start(t, "remote-runner", secret)}
+	if secretEnv != "" {
+		runner["secret_env"] = secretEnv
+	}
+	remote, err := json.Marshal(map[string]any{"description": "Remote things", "runner": runner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeDomain(t, dir, "remote", string(remote), "")
 	return dir
 }

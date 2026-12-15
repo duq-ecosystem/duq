@@ -129,6 +129,11 @@ domain with both `runner` and `agent.md`, or both `runner` and `tools`, is broke
 - **WHEN** the owner sends `!delegate remote one`
 - **THEN** the answer is `delegated: remote-runner: one`
 
+#### Scenario: Runner gets the domain's secret
+- **GIVEN** the domain `remote` names `secret_env` and its runner double requires that variable's value
+- **WHEN** the owner sends `!delegate remote one`
+- **THEN** the answer is `delegated: remote-runner: one`
+
 #### Scenario: Runner's error is reported
 - **WHEN** the owner sends `!delegate remote boom`, and then `second`
 - **THEN** the first answer is `delegate failed: boom`

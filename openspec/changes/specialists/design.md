@@ -141,7 +141,8 @@ The specialist's session identifier is dropped; the session is never continued.
 For such a domain step 2 of `delegate` is replaced: the node connects to the runner with the go-sdk client
 (`mcp.NewClient`, `mcp.StreamableClientTransport`, the header `Authorization` when there is a secret), calls the tool
 `run` with `{"task": <task>}` under the context of the tool call, closes the session, and returns the text content of
-the result, or the tool error's text as the error. Steps 3 and 4 are unchanged.
+the result, or the tool error's text as the error. A result that is not exactly one text block is the error
+`runner returned no text`. Steps 3 and 4 are unchanged.
 
 This is the whole contract of a domain that brings its own runtime: an MCP server with the tool `run(task) → text`.
 What runs behind it — one agent or many, any language — is the domain's business. A runner answers within the

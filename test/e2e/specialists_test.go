@@ -67,7 +67,7 @@ func TestLeadGetsItsInstructionsAndTheListOfDomains(t *testing.T) {
 	if !strings.HasPrefix(got, "echo: ") || !ok || instructions == "" || strings.Contains(instructions, "\n- ") {
 		t.Fatalf("answer %q is not the instructions, an empty line, and the domain lines", got)
 	}
-	names := []string{"alpha", "beta", "operator", "scout", "secretary", "shopper", "steward"}
+	names := []string{"alpha", "beta", "operator", "remote", "scout", "secretary", "shopper", "steward"}
 	lines := strings.Split("- "+list, "\n")
 	if len(lines) != len(names) {
 		t.Fatalf("domain lines %q, want one for each of %q", lines, names)
@@ -145,16 +145,29 @@ func TestSpecialistUsesAToolOfItsDomain(t *testing.T) {
 	w.expect("delegated: tool: alpha-tools: hi")
 }
 
-func TestToolServerGetsTheDomainsSecret(t *testing.T) {
-	const secretEnv = "DUQ_TEST_ALPHA_SECRET" //nolint:gosec // G101: the name of a variable, not a credential.
+// runningWithSecrets returns a running world whose test domains require a secret from the node's environment.
+func runningWithSecrets(t *testing.T) *world {
+	t.Helper()
+	const secretEnv = "DUQ_TEST_DOMAIN_SECRET" //nolint:gosec // G101: the name of a variable, not a credential.
 	secret := rand.Text()
 	w := newWorld(t)
 	w.nodeEnv = withEnv(w.nodeEnv, "DUQ_NODE_DOMAINS_DIR", ptr(testDomains(t, secretEnv, secret)))
 	w.nodeEnv = append(w.nodeEnv, secretEnv+"="+secret)
 	w.startCore()
 	w.startNode()
+	return w
+}
+
+func TestToolServerGetsTheDomainsSecret(t *testing.T) {
+	w := runningWithSecrets(t)
 	w.send("!delegate alpha !tool alpha-tools hi")
 	w.expect("delegated: tool: alpha-tools: hi")
+}
+
+func TestRunnerGetsTheDomainsSecret(t *testing.T) {
+	w := runningWithSecrets(t)
+	w.send("!delegate remote one")
+	w.expect("delegated: remote-runner: one")
 }
 
 func TestSpecialistCannotUseAToolOfAnotherDomain(t *testing.T) {
@@ -177,4 +190,17 @@ func TestSpecialistsFailedTurnIsReported(t *testing.T) {
 		t.Fatalf("sent %q, want a text that starts with %q", got, "delegate failed: ")
 	}
 	w.expect("echo: second")
+}
+
+func TestDomainWithARunnerAnswersADelegation(t *testing.T) {
+	w := running(t)
+	w.send("!delegate remote one")
+	w.expect("delegated: remote-runner: one")
+}
+
+func TestRunnersErrorIsReported(t *testing.T) {
+	w := running(t)
+	w.send("!delegate remote boom")
+	w.send("second")
+	w.expect("delegate failed: boom", "echo: second")
 }

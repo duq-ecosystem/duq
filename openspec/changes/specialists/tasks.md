@@ -27,8 +27,10 @@ the minimum code. Scenario names refer to the spec deltas of this change.
   domain's secret", "Specialist cannot use a tool of another domain", "Lead cannot use a domain's tool", "Specialist's
   failed turn is reported"; "Tool permission is rejected" stays green.
 
-- [ ] 3.3 Domains with a runner (D-5a): "Domain with a runner answers a delegation", "Runner's error is reported",
+- [x] 3.3 Domains with a runner (D-5a): "Domain with a runner answers a delegation", "Runner's error is reported",
   "Domain with a runner and instructions stops the node"; the lead's list scenario with `remote`.
+
+- [x] 3.4 "Runner gets the domain's secret"; a result of `run` that is not one text block is the error of D-5a.
 
 ## 4. Production
 
