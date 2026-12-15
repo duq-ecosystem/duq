@@ -2,7 +2,9 @@
 
 ## Purpose
 
-TBD - created by archiving change telegram-text-turn. Update Purpose after archive.
+The owner sends a text message to Duq in a private Telegram chat and gets a text answer. A message becomes a turn
+that is stored, run on the engine node through the engine interface, and answered exactly as the stored state says,
+across restarts of the core and of the node.
 
 ## Requirements
 
