@@ -1,12 +1,14 @@
 // Command antigravity is a double of the Antigravity CLI for tests, shaped after the recorded session of the real runtime in
 // testdata/recorded.jsonl. It never calls a model.
 //
-// "agy login --no-browser" prints "signed in", creates the file signed-in in $HOME and exits.
+// "agy login --no-browser" prints "signed in", creates the file signed-in in $HOME and exits. "agy login --status"
+// exits with 0 when that file exists and with 1 otherwise.
 //
 // "agy acp --cli_dir_name=<dir> --agent <name> --include-default-customizations=false" is an Agent Client Protocol
 // server on standard input and output. It reads the agent file $HOME/.gemini/config/agents/<name>.md at start. It
 // keeps the user messages of each session in $HOME/double/<session>.json, written before a prompt is answered, so that
-// another process can load the session.
+// another process can load the session. While the file signed-in is absent from $HOME it answers session/new and
+// session/load with the error of the real runtime, -32000 "Authentication required".
 //
 // In a prompt the last text block is the message it acts on. Every earlier block that is not a history block, and
 // every user message of a history block, is recorded as an earlier user message of the session. For a message X it
@@ -55,6 +57,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if slices.Equal(args, []string{"login", "--status"}) {
+		if !signedIn(home) {
+			os.Exit(1)
+		}
+		return nil
+	}
 	if slices.Equal(args, []string{"login", "--no-browser"}) {
 		if _, err := fmt.Fprintln(os.Stdout, "signed in"); err != nil {
 			return err
@@ -88,6 +96,15 @@ func run(args []string) error {
 	return nil
 }
 
+// signedIn reports whether the file signed-in exists in home.
+func signedIn(home string) bool {
+	_, err := os.Stat(filepath.Join(home, "signed-in"))
+	return err == nil
+}
+
+// errSignedOut is the answer of the real runtime to a session request while it is signed out.
+var errSignedOut = acp.NewRequestError(-32000, "Authentication required", nil)
+
 type agent struct {
 	home   string
 	cliDir string
@@ -112,6 +129,9 @@ func (a *agent) Initialize(context.Context, acp.InitializeRequest) (acp.Initiali
 }
 
 func (a *agent) NewSession(_ context.Context, _ acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+	if !signedIn(a.home) {
+		return acp.NewSessionResponse{}, errSignedOut
+	}
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return acp.NewSessionResponse{}, err
@@ -125,6 +145,9 @@ func (a *agent) NewSession(_ context.Context, _ acp.NewSessionRequest) (acp.NewS
 
 // LoadSession replays the stored history as session updates before it answers, as the real runtime does.
 func (a *agent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
+	if !signedIn(a.home) {
+		return acp.LoadSessionResponse{}, errSignedOut
+	}
 	messages, err := a.load(string(params.SessionId))
 	if err != nil {
 		return acp.LoadSessionResponse{}, err
@@ -226,7 +249,7 @@ func (a *agent) act(ctx context.Context, id, text string, before []string) (*str
 		answer = a.tools()
 	case text == "!account":
 		answer = "signed out"
-		if _, err := os.Stat(filepath.Join(a.home, "signed-in")); err == nil {
+		if signedIn(a.home) {
 			answer = "signed in"
 		}
 	}

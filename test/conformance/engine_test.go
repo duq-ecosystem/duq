@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -25,9 +26,26 @@ var engineDoubles = map[string]func(t *testing.T) engine.Config{
 	},
 }
 
-// eachEngine runs scenario once per registered engine adapter, as a subtest named after the adapter. open returns a
-// new engine of the adapter; every engine of one subtest shares the runtime's directory.
+// engineHarness is an engine adapter whose runtime is the double.
+type engineHarness struct {
+	// open returns a new engine of the adapter; every engine of one harness shares the runtime's directory.
+	open func() engine.Engine
+	// signIn runs the sign-in of the runtime through the adapter.
+	signIn func()
+}
+
+// eachEngine runs scenario once per registered engine adapter, with its runtime signed in; see eachSignedOutEngine.
 func eachEngine(t *testing.T, scenario func(t *testing.T, open func() engine.Engine)) {
+	t.Helper()
+	eachSignedOutEngine(t, func(t *testing.T, h engineHarness) {
+		h.signIn()
+		scenario(t, h.open)
+	})
+}
+
+// eachSignedOutEngine runs scenario once per registered engine adapter, as a subtest named after the adapter, with
+// its runtime signed out.
+func eachSignedOutEngine(t *testing.T, scenario func(t *testing.T, h engineHarness)) {
 	t.Helper()
 	names := registry.Names()
 	if len(names) == 0 {
@@ -44,17 +62,25 @@ func eachEngine(t *testing.T, scenario func(t *testing.T, open func() engine.Eng
 			if err != nil {
 				t.Fatal(err)
 			}
-			scenario(t, func() engine.Engine {
-				e, err := adapter.New(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() {
-					if err := e.Close(); err != nil {
-						t.Error(err)
+			scenario(t, engineHarness{
+				open: func() engine.Engine {
+					e, err := adapter.New(cfg)
+					if err != nil {
+						t.Fatal(err)
 					}
-				})
-				return e
+					t.Cleanup(func() {
+						if err := e.Close(); err != nil {
+							t.Error(err)
+						}
+					})
+					return e
+				},
+				signIn: func() {
+					stdio := engine.Stdio{In: strings.NewReader(""), Out: t.Output(), Err: t.Output()}
+					if err := adapter.Login(t.Context(), cfg, stdio); err != nil {
+						t.Fatalf("sign-in: %v", err)
+					}
+				},
 			})
 		})
 	}
@@ -194,5 +220,24 @@ func TestEngineReportsARuntimeThatExits(t *testing.T) {
 			t.Fatalf("call returned %+v and no error", r)
 		}
 		reply(t, e, "", "echo: hello", "u:hello")
+	})
+}
+
+func TestSignedoutEngineRefusesTheStep(t *testing.T) {
+	eachSignedOutEngine(t, func(t *testing.T, h engineHarness) {
+		if r, err := step(t, h.open(), "", "u:hello"); !errors.Is(err, engine.ErrSignedOut) {
+			t.Fatalf("call returned %+v and the error %v, want %v", r, err, engine.ErrSignedOut)
+		}
+	})
+}
+
+func TestEngineSignedInBetweenStepsAnswers(t *testing.T) {
+	eachSignedOutEngine(t, func(t *testing.T, h engineHarness) {
+		e := h.open()
+		if _, err := step(t, e, "", "u:hello"); !errors.Is(err, engine.ErrSignedOut) {
+			t.Fatalf("call returned the error %v, want %v", err, engine.ErrSignedOut)
+		}
+		h.signIn()
+		reply(t, e, "", "echo: ping", "u:ping")
 	})
 }

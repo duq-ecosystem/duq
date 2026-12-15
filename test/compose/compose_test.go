@@ -358,11 +358,13 @@ func TestStackStartsFromTheExampleConfiguration(t *testing.T) {
 			t.Errorf("sent %+v, want %q to the chat %d", msg, want, owner)
 		}
 	}
-	ask("hello", "echo: hello")
-
+	if msg := <-s.tg.Sent(); msg.ChatID != owner || msg.Text != "Duq is installed and ready. Write to me here." {
+		t.Errorf("sent %+v, want the greeting to the chat %d", msg, owner)
+	}
 	if out := s.compose(t, "exec", "-T", "duq", "duq", "login"); !strings.Contains(out, "signed in") {
 		t.Errorf("duq login printed %q, want the line %q", out, "signed in")
 	}
+	ask("hello", "echo: hello")
 	ask("!account", "echo: signed in")
 	s.compose(t, "down")
 	s.compose(t, "up", "-d", "--wait")

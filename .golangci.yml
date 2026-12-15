@@ -126,6 +126,25 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/nats-io/nats.go
             - google.golang.org/protobuf
+        root:
+          list-mode: strict
+          files:
+            # The only file of the root package duq.
+            - "**/embed.go"
+          allow:
+            - $gostd
+        install:
+          list-mode: strict
+          files:
+            - "**/internal/install/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/registry$
+            - github.com/duq-ecosystem/duq/internal/channel/telegram$
+            - golang.org/x/term
         duq-node:
           list-mode: lax
           files:
@@ -223,7 +242,7 @@ linters:
           - gocognit
           - funlen
           - gochecknoglobals
-      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/doubles/systemctl/main|test/conformance/main_test|test/doubles/antigravity/main)\.go$
+      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/doubles/systemctl/main|test/conformance/main_test|test/doubles/antigravity/main|test/doubles/docker/main|test/doubles/curl/main)\.go$
         linters:
           - forbidigo
         text: os\.Exit

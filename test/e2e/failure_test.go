@@ -35,3 +35,11 @@ func TestToolPermissionIsRejected(t *testing.T) {
 	w.send("second")
 	w.expect("Turn failed: the model tried to use a tool; tools are not available yet.", "echo: second")
 }
+
+func TestSignedoutEngineTellsTheOwnerHowToSignIn(t *testing.T) {
+	w := newSignedOutWorld(t)
+	w.startCore()
+	w.expect(greeting)
+	w.send("hello")
+	w.expect("Turn failed: the engine is signed out; run the install command on the server again.")
+}

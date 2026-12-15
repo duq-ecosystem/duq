@@ -61,6 +61,7 @@ func TestPollingContinuesAfterAServerError(t *testing.T) {
 	w := newWorld(t)
 	w.tg.FailNext(http.StatusBadGateway)
 	w.startCore()
+	w.expect(greeting)
 	w.send("hello")
 	w.expect("echo: hello")
 }

@@ -132,6 +132,12 @@ func (rt *runtime) cause(err error) error {
 	return err
 }
 
+// hasCode reports whether err is an answer of the runtime with the JSON-RPC error code.
+func hasCode(err error, code int) bool {
+	var reqErr *acp.RequestError
+	return errors.As(err, &reqErr) && reqErr.Code == code
+}
+
 // open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
 // named session when this process has it or can load it, otherwise a new one.
 func (rt *runtime) open(ctx context.Context, session string) (string, bool, error) {
@@ -144,11 +150,10 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			Cwd:        rt.cfg.Dir,
 			McpServers: []acp.McpServer{},
 		})
-		var reqErr *acp.RequestError
 		switch {
 		case err == nil:
 			return session, false, rt.setModel(ctx, session)
-		case !errors.As(err, &reqErr) || reqErr.Code != sessionNotFound:
+		case !hasCode(err, sessionNotFound):
 			return "", false, err
 		}
 	}

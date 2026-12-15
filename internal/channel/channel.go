@@ -22,4 +22,6 @@ type Channel interface {
 	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
 	// Send delivers text to the address.
 	Send(ctx context.Context, address, text string) error
+	// Owner is the address of the owner.
+	Owner() string
 }

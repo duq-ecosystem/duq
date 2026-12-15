@@ -1,5 +1,6 @@
-// Package telegram is a double of the Telegram Bot API for tests: it serves getMe, getUpdates, and sendMessage,
-// delivers the updates a test gives it, and records every message the bot sends. No call waits by time.
+// Package telegram is a double of the Telegram Bot API for tests: it serves getMe (the bot duq_bot), getUpdates, and
+// sendMessage, delivers the updates a test gives it, and records every message the bot sends. No call waits by time:
+// a getUpdates with updates to deliver, or with the timeout 0, is answered at once, any other when an update arrives.
 package telegram
 
 import (
@@ -48,6 +49,8 @@ type Double struct {
 	failNext     int
 	failNextSend int
 	rejectTokens bool
+	// refused holds the tokens every call with which is answered with 401.
+	refused map[string]bool
 }
 
 // Start starts a double that listens on addr (host:port) and stops it at the end of the test.
@@ -61,6 +64,7 @@ func Start(t *testing.T, addr string) *Double {
 		sent:    make(chan Message, 1000),
 		quit:    make(chan struct{}),
 		twice:   map[int]bool{},
+		refused: map[string]bool{},
 		changed: make(chan struct{}),
 	}
 	d.server = httptest.NewUnstartedServer(http.HandlerFunc(d.serve))
@@ -125,6 +129,13 @@ func (d *Double) RejectToken() {
 	d.rejectTokens = true
 }
 
+// Refuse makes every call with token answer with 401.
+func (d *Double) Refuse(token string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.refused[token] = true
+}
+
 // Sent delivers every recorded sendMessage, in order.
 func (d *Double) Sent() <-chan Message {
 	return d.sent
@@ -142,8 +153,9 @@ func (d *Double) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	token := strings.TrimPrefix(r.URL.Path[:strings.LastIndex(r.URL.Path, "/")], "/bot")
 	d.mu.Lock()
-	reject := d.rejectTokens
+	reject := d.rejectTokens || d.refused[token]
 	d.mu.Unlock()
 	if reject {
 		answerError(w, http.StatusUnauthorized, "Unauthorized")
@@ -179,7 +191,7 @@ func (d *Double) getUpdates(w http.ResponseWriter, r *http.Request) {
 		updates := d.take(params.Offset)
 		changed := d.changed
 		d.mu.Unlock()
-		if len(updates) > 0 {
+		if len(updates) > 0 || params.Timeout == 0 {
 			answer(w, updates)
 			return
 		}
@@ -268,6 +280,19 @@ func Photo(userID int64) telego.Update {
 			From:      &telego.User{ID: userID, FirstName: "User"},
 			Chat:      telego.Chat{ID: userID, Type: "private"},
 			Photo:     []telego.PhotoSize{{FileID: "photo", FileUniqueID: "photo", Width: 1, Height: 1}},
+		},
+	}
+}
+
+// PressStart is the message "/start" that the user userID with the first name sends by pressing Start in the bot.
+func PressStart(userID int64, firstName string) telego.Update {
+	return telego.Update{
+		UpdateID: NextUpdateID(),
+		Message: &telego.Message{
+			MessageID: 1,
+			From:      &telego.User{ID: userID, FirstName: firstName},
+			Chat:      telego.Chat{ID: userID, Type: "private"},
+			Text:      "/start",
 		},
 	}
 }

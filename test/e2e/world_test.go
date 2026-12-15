@@ -113,7 +113,16 @@ type world struct {
 	inboxCreated chan *nats.Msg
 }
 
+// newWorld returns a world whose engine runtime is signed in and whose core is not started.
 func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := newSignedOutWorld(t)
+	w.signIn()
+	return w
+}
+
+// newSignedOutWorld returns a world whose engine runtime is signed out and whose core is not started.
+func newSignedOutWorld(t *testing.T) *world {
 	t.Helper()
 	env, tg := newCoreEnv(t)
 	created := make(chan *nats.Msg, 1)
@@ -127,11 +136,21 @@ func newWorld(t *testing.T) *world {
 	return &world{t: t, tg: tg, coreEnv: env, inboxCreated: created}
 }
 
-// running returns a world with a running core.
+// signIn runs the sign-in of the engine double with the world's engine directory as its home.
+func (w *world) signIn() {
+	w.t.Helper()
+	env := []string{"HOME=" + envValue(w.t, w.coreEnv, "DUQ_ENGINE_DIR")}
+	if _, stderr, code := run(w.t, binary(w.t, "antigravity"), env, "login", "--no-browser"); code != 0 {
+		w.t.Fatalf("sign-in of the engine double: exit code %d; stderr: %s", code, stderr)
+	}
+}
+
+// running returns a world with a running core that has greeted its owner.
 func running(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.startCore()
+	w.expect(greeting)
 	return w
 }
 

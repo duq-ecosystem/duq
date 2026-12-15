@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -21,6 +23,9 @@ import (
 //
 //go:embed system.md
 var system string
+
+// greeting is what the owner is sent through every channel once.
+const greeting = "Duq is installed and ready. Write to me here."
 
 // restarted is the cause of a turn that was running when the core stopped.
 const restarted = "the core restarted."
@@ -71,7 +76,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	return first
 }
 
-// Start reads the journal and fails every turn that was running when the core stopped.
+// Start reads the journal, fails every turn that was running when the core stopped, and greets the owner through
+// every channel that has not done so.
 func (a *Agent) Start(ctx context.Context) error {
 	if err := a.refresh(ctx); err != nil {
 		return err
@@ -83,7 +89,29 @@ func (a *Agent) Start(ctx context.Context) error {
 			}
 		}
 	}
-	return a.refresh(ctx)
+	if err := a.refresh(ctx); err != nil {
+		return err
+	}
+	return a.greet(ctx)
+}
+
+// greet sends the greeting to the owner through every channel without an owner.greeted, in the order of the channel
+// names. A greeting that cannot be sent is logged and sent at the next start.
+func (a *Agent) greet(ctx context.Context) error {
+	for _, name := range slices.Sorted(maps.Keys(a.channels)) {
+		if a.state.greeted[name] {
+			continue
+		}
+		ch := a.channels[name]
+		if err := ch.Send(ctx, ch.Owner(), greeting); err != nil {
+			a.log.Error("send failed", "channel", name, "error", err)
+			continue
+		}
+		if err := a.append(ctx, 0, ownerGreeted, greetedData{Channel: name}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // receive puts every message of the channel into the inbox.

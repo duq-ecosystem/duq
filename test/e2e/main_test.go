@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +25,7 @@ const revision = "e2e"
 
 const coverPackages = "./cmd/...,./internal/bus/...,./internal/version/...," +
 	"./internal/migrations/...,./internal/dialog/...,./internal/agent/...,./internal/engine/...,./internal/channel/...," +
-	"./internal/journal/...,./internal/inbox/..."
+	"./internal/journal/...,./internal/inbox/...,./internal/install/..."
 
 var (
 	repoRoot  string
@@ -130,7 +131,8 @@ func composeImages() (pg, nats string, err error) {
 
 // binary builds a program on first use and returns its path. Names: duq, duq-node (with the revision),
 // duq-norev, duq-node-norev (without it), systemctl (the systemctl double, alone in its directory), antigravity
-// (the engine double, built under the vendor's executable name agy, alone in its directory).
+// (the engine double, built under the vendor's executable name agy, alone in its directory), docker and curl (the
+// doubles of the installer, together in their directory).
 func binary(t *testing.T, name string) string {
 	t.Helper()
 	b, ok := builds[name]
@@ -164,6 +166,10 @@ func buildBinary(name string) build {
 		path = filepath.Join(binDir, "antigravity", "agy")
 		args = []string{"build", "-o", path}
 		pkg = "./test/doubles/antigravity"
+	case "docker", "curl":
+		path = filepath.Join(binDir, "doubles", name)
+		args = []string{"build", "-o", path}
+		pkg = "./test/doubles/" + name
 	default:
 		return build{err: fmt.Errorf("unknown program %s", name)}
 	}
@@ -190,7 +196,15 @@ type proc struct {
 // the test receives SIGTERM and must exit with code 0.
 func start(t *testing.T, path string, env []string, args ...string) *proc {
 	t.Helper()
+	return startWithInput(t, path, env, nil, args...)
+}
+
+// startWithInput is start with a pipe that delivers input as the program's standard input; a nil input is an empty
+// standard input.
+func startWithInput(t *testing.T, path string, env []string, input io.Reader, args ...string) *proc {
+	t.Helper()
 	cmd := exec.Command(path, args...)
+	cmd.Stdin = input
 	cmd.Env = append([]string{"GOCOVERDIR=" + coverDir}, env...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

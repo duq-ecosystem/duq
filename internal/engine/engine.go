@@ -5,11 +5,16 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 )
+
+// ErrSignedOut is the error of a step on an engine whose runtime is not signed in. Its text is shown to the owner as
+// a sentence, so it ends with a period.
+var ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck // ST1005: a sentence for the owner.
 
 // Request is one call of the model.
 type Request struct {
@@ -57,10 +62,24 @@ type Stdio struct {
 	Out, Err io.Writer
 }
 
+// Setup is what the installer needs to set the adapter's runtime up.
+type Setup struct {
+	// Model is the model the installer writes.
+	Model string
+	// Install is the shell command of the vendor's installer of the runtime.
+	Install string
+	// Executable is the path of the installed executable, relative to the home directory.
+	Executable string
+}
+
 // Adapter is one engine adapter.
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) (Engine, error)
 	// Login runs the sign-in of the runtime on the terminal of stdio.
 	Login func(ctx context.Context, cfg Config, stdio Stdio) error
+	// SignedIn reports whether the runtime is signed in.
+	SignedIn func(ctx context.Context, cfg Config) (bool, error)
+	// Setup is what the installer needs.
+	Setup Setup
 }

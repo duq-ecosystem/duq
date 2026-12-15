@@ -16,21 +16,24 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `openspec/specs/<capability>/spec.md` | Current requirements of a capability | Before touching that capability |
 | `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
 | `.agents/skills/`, `.claude/skills/` | OpenSpec skills, generated and not tracked: `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change` | To run a workflow step |
-| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck` and `duq login`; configuration, HTTP server, handlers | Working on the core |
+| `install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
+| `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
+| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login` and `duq install`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | `var Revision string`, set at build time | Never edited |
 | `internal/dialog` | Values of a conversation: `Message`, `Part`, `Role`, `Usage` | Changing the form of a message |
-| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter` | Changing what every engine adapter offers |
+| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `ErrSignedOut` | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
-| `internal/channel` | The channel port: `Channel`, `Inbound` | Changing what every channel adapter offers |
-| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers | Changing how the core talks to Telegram |
+| `internal/channel` | The channel port: `Channel` (with the owner's address), `Inbound` | Changing what every channel adapter offers |
+| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers; the bot's name and its first sender for the installer | Changing how the core talks to Telegram |
 | `internal/journal` | The journal port: `Journal`, `Event`, `ErrDuplicate` | Changing how facts of the conversation are kept |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
 | `internal/inbox` | The inbox port: `Inbox`, `Input`, `ErrInvalid` | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
-| `internal/agent` | The application: the turn loop, the event types, the context assembly, the system text | Changing how an input becomes an answer |
+| `internal/agent` | The application: the turn loop, the event types, the context assembly, the system text, the greeting | Changing how an input becomes an answer |
+| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the sign-in, the start of the stack and the node | Changing what the installer does |
 | `internal/bus` | Bus connection, subjects, headers, request and reply helpers | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
@@ -39,8 +42,9 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `test/e2e` | Black-box tests of the built programs | Writing a scenario test |
 | `test/conformance` | The engine and channel conformance suites (`A-13`), run against every adapter | Writing an engine or channel scenario test |
 | `test/spec` | The check that every scenario of the specs has a test of its name | Changing how scenarios are tied to tests |
-| `test/doubles/telegram`, `test/doubles/antigravity`, `test/doubles/systemctl` | The Telegram double, the Antigravity CLI double and the systemctl double; `testdata` holds a recorded real session | Writing a test that talks to Telegram, to an engine or to systemctl |
+| `test/doubles/telegram`, `test/doubles/antigravity`, `test/doubles/systemctl`, `test/doubles/docker`, `test/doubles/curl` | The Telegram double, the Antigravity CLI double, the systemctl double, and the Docker and curl doubles of the installer; `testdata` holds a recorded real session | Writing a test that talks to Telegram, to an engine, to systemctl, to Docker or to curl |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
+| `test/install` | The pipeline's run of `install.sh` as root, under the build tag `install`; never run on a developer's machine | Changing `install.sh` or the installer |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 
 ## Commands
@@ -111,8 +115,7 @@ named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
   injected fake clock. A timer that belongs to a tool or library is allowed only when the change's design lists it.
 - Keep restart-surviving state in process memory, or store one fact in two places.
 - Leave dead code, commented-out code, debug output, or `TODO` notes.
-- Add a setup step beyond `docker compose up`, the two node install commands of `README.md`, one `.env` file, the
-  engine runtime's own installation on the server and `duq login`.
+- Add a setup step beyond the install command of `README.md` and the questions it asks.
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific adapter or is skipped for one.

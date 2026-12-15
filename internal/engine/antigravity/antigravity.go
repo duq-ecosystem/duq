@@ -43,6 +43,9 @@ mcpServers: []
 // sessionNotFound is the JSON-RPC error code of the runtime for a session it does not have.
 const sessionNotFound = -32002
 
+// authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
+const authenticationRequired = -32000
+
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
 	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck // ST1005: a sentence for the owner.
@@ -51,9 +54,18 @@ var (
 	errClosed       = errors.New("the engine is closed")
 )
 
-// Adapter returns the adapter of the Antigravity CLI.
+// Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() engine.Adapter {
-	return engine.Adapter{New: New, Login: Login}
+	return engine.Adapter{
+		New:      New,
+		Login:    Login,
+		SignedIn: SignedIn,
+		Setup: engine.Setup{
+			Model:      "gemini-4-neon-high",
+			Install:    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+			Executable: ".local/bin/agy",
+		},
+	}
 }
 
 // Engine runs calls on the Antigravity CLI.
@@ -75,6 +87,21 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 	return cmd.Run()
 }
 
+// SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
+// status 0 means signed in, 1 signed out, and any other is an error.
+func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+	err := command(ctx, cfg, "login", "--status").Run()
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exitErr) && exitErr.ExitCode() == 1:
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
 // command returns the runtime's command with args, in the engine's directory, with the engine's environment.
 func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, cfg.Command, args...)
@@ -94,6 +121,10 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		return engine.Reply{}, err
 	}
 	session, fresh, err := rt.open(ctx, req.Session)
+	if hasCode(err, authenticationRequired) {
+		// The runtime reads the sign-in when it starts, so the next step starts another one.
+		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.stop())
+	}
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
@@ -108,6 +139,11 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 // Close stops the runtime process.
 func (e *Engine) Close() error {
 	e.closed = true
+	return e.stop()
+}
+
+// stop stops the runtime process, if there is one.
+func (e *Engine) stop() error {
 	if e.rt == nil {
 		return nil
 	}
@@ -125,11 +161,8 @@ func (e *Engine) runtime(ctx context.Context, system string) (*runtime, error) {
 	if e.rt != nil && e.rt.running() && e.rt.system == system {
 		return e.rt, nil
 	}
-	if e.rt != nil {
-		if err := e.rt.stop(); err != nil {
-			return nil, err
-		}
-		e.rt = nil
+	if err := e.stop(); err != nil {
+		return nil, err
 	}
 	if err := writeFiles(e.cfg.Dir, system); err != nil {
 		return nil, err

@@ -79,6 +79,8 @@ func Run(ctx context.Context, o Options) error
      no executable file there afterwards is the error `the runtime installer left no executable at <path>`.
    - `DUQ_IMAGE`: the environment gives it (D-1); it is the one variable for which the environment is preferred to
      an existing `.env`, so that a second run upgrades.
+   `.env.example` gains `COMPOSE_PROJECT_NAME=duq`, so that the project name of an installation is written down and
+   an existing installation keeps its own.
    Write `.env` with the mode `0600`, replacing the old file by rename.
 3. Sign-in: `docker compose run --rm --no-deps duq login --status`; on exit status 1,
    `docker compose run --rm --no-deps duq login`. `-T` is added to both when `In` is not a terminal
@@ -113,6 +115,10 @@ Antigravity: `Setup{Model: "gemini-4-neon-high", Install: "curl -fsSL https://an
 else is the error. A `session/new` or `session/load` answered with the code `-32000` makes `Step` stop the runtime
 process and return `ErrSignedOut`, so the next step starts a process that reads the sign-in again.
 `duq login --status` calls `SignedIn` and exits with 0 or 1.
+
+`telegram.Username(ctx, token, apiURL) (string, error)` returns the bot's user name by `getMe`, or
+`telegram.ErrTokenRefused`; a token of a wrong form is refused the same way. An answer to `Is this you?` other than
+`y` or `n` asks again.
 
 ### D-5. The channel port and the greeting
 

@@ -18,6 +18,14 @@ const (
 	answerDelivered = "answer.delivered"
 )
 
+// ownerGreeted is the type of the event that records the greeting of the owner through a channel; it has no turn.
+const ownerGreeted = "owner.greeted"
+
+// greetedData is the data of an owner.greeted.
+type greetedData struct {
+	Channel string `json:"channel"`
+}
+
 // inputData is the data of an input.received.
 type inputData struct {
 	Channel string         `json:"channel"`
@@ -77,6 +85,8 @@ type state struct {
 	context []dialog.Message
 	// session is the engine session of the latest model.replied.
 	session string
+	// greeted holds the names of the channels with an owner.greeted.
+	greeted map[string]bool
 }
 
 // fold applies the events, read in order, to the state.
@@ -91,10 +101,13 @@ func (s *state) fold(events []journal.Event) error {
 }
 
 func (s *state) apply(e journal.Event) error {
-	if e.Type == inputReceived {
+	switch e.Type {
+	case inputReceived:
 		t := &turn{seq: e.Seq, origin: e.Origin}
 		s.open = append(s.open, t)
 		return json.Unmarshal(e.Data, &t.input)
+	case ownerGreeted:
+		return s.greet(e)
 	}
 	t := s.turn(e.Turn)
 	if t == nil {
@@ -123,6 +136,19 @@ func (s *state) apply(e journal.Event) error {
 	default:
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
+	return nil
+}
+
+// greet records the channel of an owner.greeted.
+func (s *state) greet(e journal.Event) error {
+	var d greetedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return err
+	}
+	if s.greeted == nil {
+		s.greeted = map[string]bool{}
+	}
+	s.greeted[d.Channel] = true
 	return nil
 }
 

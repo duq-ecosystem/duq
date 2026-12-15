@@ -49,6 +49,18 @@ func (w *world) events() []row {
 	return all
 }
 
+// turnEvents returns the rows of the world's journal that belong to turns, by ascending seq.
+func (w *world) turnEvents() []row {
+	w.t.Helper()
+	var out []row
+	for _, r := range w.events() {
+		if r.Type != "owner.greeted" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func types(rows []row) []string {
 	var out []string
 	for _, r := range rows {
@@ -99,7 +111,7 @@ func TestAnsweredTurnIsRecorded(t *testing.T) {
 	w.send("hello")
 	w.expect("echo: hello")
 	w.core.waitFor("answer delivered")
-	rows := w.events()
+	rows := w.turnEvents()
 	want := []string{"input.received", "turn.started", "model.replied", "turn.finished", "answer.delivered"}
 	if !slices.Equal(types(rows), want) {
 		t.Fatalf("event types %q, want %q", types(rows), want)
@@ -122,7 +134,7 @@ func TestFailedTurnIsRecorded(t *testing.T) {
 	w.send("!fail")
 	w.expectFailure()
 	w.core.waitFor("answer delivered")
-	rows := w.events()
+	rows := w.turnEvents()
 	want := []string{"input.received", "turn.started", "turn.finished", "answer.delivered"}
 	if !slices.Equal(types(rows), want) {
 		t.Fatalf("event types %q, want %q", types(rows), want)
@@ -138,7 +150,7 @@ func TestEventsHoldTheMessagesOfATurn(t *testing.T) {
 	w.tg.Add(update)
 	w.expect("echo: hello")
 	w.core.waitFor("answer delivered")
-	rows := w.events()
+	rows := w.turnEvents()
 	if len(rows) != 5 {
 		t.Fatalf("event types %q, want five events", types(rows))
 	}

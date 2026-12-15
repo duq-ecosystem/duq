@@ -1,4 +1,5 @@
-// Package telegram is the Telegram channel: the check of the token, the polling loop, and sending.
+// Package telegram is the Telegram channel: the check of the token, the polling loop, and sending; and, for the
+// installer, the name of a bot and the first user who writes to it.
 package telegram
 
 import (
@@ -37,23 +38,81 @@ type Channel struct {
 	log *slog.Logger
 }
 
-// New returns the channel of the bot. It uses the standard HTTP client, so that a cancelled context ends a call at
-// once.
+// New returns the channel of the bot.
 func New(cfg Config, log *slog.Logger) (*Channel, error) {
-	bot, err := telego.NewBot(cfg.Token,
-		telego.WithAPIServer(cfg.APIURL),
-		telego.WithHTTPClient(&http.Client{}),
-		telego.WithDiscardLogger(),
-	)
+	bot, err := newBot(cfg.Token, cfg.APIURL)
 	if err != nil {
 		return nil, fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
 	}
 	return &Channel{cfg: cfg, bot: bot, log: log}, nil
 }
 
+// newBot returns the client of the bot of token at the Bot API server apiURL. It uses the standard HTTP client, so
+// that a cancelled context ends a call at once.
+func newBot(token, apiURL string) (*telego.Bot, error) {
+	return telego.NewBot(token,
+		telego.WithAPIServer(apiURL),
+		telego.WithHTTPClient(&http.Client{}),
+		telego.WithDiscardLogger(),
+	)
+}
+
+// ErrTokenRefused is the error of Username for a token that Telegram does not accept.
+var ErrTokenRefused = errors.New("telegram refused the token")
+
+// Username asks Telegram who the bot of token is and returns its username. A token that Telegram rejects, or that
+// does not have the form of a token, is ErrTokenRefused.
+func Username(ctx context.Context, token, apiURL string) (string, error) {
+	bot, err := newBot(token, apiURL)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrTokenRefused, err)
+	}
+	me, err := bot.GetMe(ctx)
+	switch {
+	case rejectsToken(err):
+		return "", fmt.Errorf("%w: %w", ErrTokenRefused, err)
+	case err != nil:
+		return "", err
+	}
+	return me.Username, nil
+}
+
+// FirstSender waits by long polling for the first message to the bot in a private chat and returns the identifier
+// and the first name of its sender. It confirms that message, and every update before it, to Telegram, so that no
+// later receiver gets them.
+func FirstSender(ctx context.Context, token, apiURL string, pollTimeout int) (id int64, firstName string, err error) {
+	bot, err := newBot(token, apiURL)
+	if err != nil {
+		return 0, "", err
+	}
+	offset := 0
+	for {
+		updates, err := bot.GetUpdates(ctx, &telego.GetUpdatesParams{
+			Offset:         offset,
+			Timeout:        pollTimeout,
+			AllowedUpdates: []string{"message"},
+		})
+		if err != nil {
+			return 0, "", err
+		}
+		for _, u := range updates {
+			offset = u.UpdateID + 1
+			if m := u.Message; m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate {
+				_, err := bot.GetUpdates(ctx, &telego.GetUpdatesParams{Offset: offset, AllowedUpdates: []string{"message"}})
+				return m.From.ID, m.From.FirstName, err
+			}
+		}
+	}
+}
+
 // Name is the name of the channel in origins and inputs.
 func (c *Channel) Name() string {
 	return "telegram"
+}
+
+// Owner is the decimal identifier of the owner's private chat, which equals the owner's identifier.
+func (c *Channel) Owner() string {
+	return strconv.FormatInt(c.cfg.Owner, 10)
 }
 
 // rejectsToken reports whether err is Telegram's answer for a token it does not know.

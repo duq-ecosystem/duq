@@ -17,6 +17,8 @@ import (
 // channelHarness is a channel adapter built against the double of its platform.
 type channelHarness struct {
 	channel channel.Channel
+	// owner is the place the platform delivers a message to the owner in.
+	owner string
 	// deliver makes the platform deliver a text message of the owner and returns the place it was delivered in.
 	deliver func(text string) (place string)
 	// sent returns the place and the text of the next message the platform records.
@@ -42,6 +44,7 @@ var channelHarnesses = map[string]func(t *testing.T) channelHarness{
 		}
 		return channelHarness{
 			channel: ch,
+			owner:   strconv.Itoa(owner),
 			deliver: func(text string) string {
 				double.Add(telegramdouble.Text(owner, owner, "private", text))
 				return strconv.Itoa(owner)
@@ -120,6 +123,17 @@ func TestChannelSendsATextToAnAddress(t *testing.T) {
 		}
 		if gotPlace, text := h.sent(); gotPlace != place || text != "hi" {
 			t.Errorf("the platform recorded %q in %s, want %q in %s", text, gotPlace, "hi", place)
+		}
+	})
+}
+
+func TestChannelNamesTheAddressOfItsOwner(t *testing.T) {
+	eachChannel(t, func(t *testing.T, h channelHarness) {
+		if err := h.channel.Send(t.Context(), h.channel.Owner(), "hi"); err != nil {
+			t.Fatal(err)
+		}
+		if place, text := h.sent(); place != h.owner || text != "hi" {
+			t.Errorf("the platform recorded %q in %s, want %q in %s", text, place, "hi", h.owner)
 		}
 	})
 }

@@ -19,6 +19,7 @@ How to use this file:
 | 0 | `foundation` | Nothing yet: repository, core, Postgres, bus, node, compose, checks, and CI exist and start | done |
 | 1 | `telegram-text-turn` | Sends text to Duq in a private Telegram chat and gets a text answer | done |
 | 2 | `architecture` | Nothing new: the text turn runs through the target architecture; the conversation survives a lost runtime session | in-progress |
+| 3 | `install` | Installs and upgrades Duq by one command; Duq writes to its owner first; a signed-out engine says how to fix it | in-progress |
 
 ## Unordered
 
