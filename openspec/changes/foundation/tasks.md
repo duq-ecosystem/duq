@@ -63,16 +63,16 @@ named `Test` plus the scenario title in CamelCase; then the minimum code that ma
 
 ## 6. Pipeline and production
 
-- [ ] 6.1 `.github/workflows/ci.yaml` with job `check` (design D-11), and push to `master`. Verify on GitHub that the
+- [x] 6.1 `.github/workflows/ci.yaml` with job `check` (design D-11), and push to `master`. Verify on GitHub that the
   run is green and its log shows every check. This run executes the scenarios "Pipeline: passing push is green",
   "Pipeline: repository passes the linter", "Pipeline: generated code is current", "Pipeline: contract passes lint
   and compatibility", "Pipeline: no reachable vulnerability", "Pipeline: coverage is at least the minimum".
-- [ ] 6.2 Repository settings of design D-11 and deployment access of design D-15: the key pair, the public key in
+- [x] 6.2 Repository settings of design D-11 and deployment access of design D-15: the key pair, the public key in
   root's `authorized_keys` on the server with the option `restrict`, the four secrets in the environment
   `production`; delete the local copy of the private key.
 - [ ] 6.3 Make the `duq` container package public. Verify `docker pull ghcr.io/duq-ecosystem/duq:<hash>` succeeds
   without credentials (scenario "Pipeline: push to master publishes the image").
-- [ ] 6.4 Prepare the server as root: clone the repository to the deployment path, create `.env`, run the quick
+- [x] 6.4 Prepare the server as root: clone the repository to the deployment path, create `.env`, run the quick
   start of `README.md` exactly as written, including the two node commands. Verify `GET /health` and
   `GET /nodes/<name>` return 200 and `systemctl is-enabled duq-node` prints `enabled`.
 - [ ] 6.5 Add job `deploy` to the workflow (design D-15) and push. Verify the job is green and both endpoints on the
