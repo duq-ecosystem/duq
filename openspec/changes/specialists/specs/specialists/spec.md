@@ -144,6 +144,16 @@ domain with both `runner` and `agent.md`, or both `runner` and `tools`, is broke
 - **WHEN** the node is started
 - **THEN** it exits with code 1 and standard error is one line that contains `gamma` and `runner`
 
+### Requirement: A conversation started earlier gets the current instructions
+A session of the lead that was opened before the node started SHALL get the current system text and the current tool
+servers when the node first continues it.
+
+#### Scenario: Conversation from before a node restart can delegate
+- **WHEN** the owner sends `one`, the answer arrives, the node is stopped and started again, and the owner sends
+  `!delegate alpha two`, and then `!system`
+- **THEN** the second answer is `delegated: echo: two`
+- **AND** the third answer starts with `echo: ` followed by the lead's instructions
+
 ### Requirement: A failed delegation is reported to the lead
 When `agent` names no domain, or the specialist's turn fails, `delegate` SHALL return a tool error whose text is the
 cause, and the lead's turn SHALL continue.

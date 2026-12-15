@@ -10,6 +10,12 @@ Facts checked on the real runtime (Antigravity CLI 1.5.30, ACP, `toolPermission:
 
 - `session/new` with `_meta: {"antigravity": {"systemPrompt": {"append": "<text>"}}}` gives the model that text as
   system text.
+- Before the model first calls a tool of an MCP server, the runtime makes it read the tool's description with its
+  own file tool: a permission request with `toolCall.name` equal to `read_file` and `toolCall.rawInput.Path` equal to
+  `<home>/.gemini/antigravity-cli/mcp/<server name>/<tool>.json`. When that read is refused the turn ends without
+  text. (Found on production: the first delegation failed with "the model tried to use a tool".)
+- `session/load` accepts the same `_meta` system text and `mcpServers` as `session/new`, and the model of the loaded
+  session sees both.
 - `session/new` with `mcpServers: [{"type": "http", "name": "duq", "url": "<url>", "headers": [...]}]` gives the model
   the tools of that server. Each call asks permission with `toolCall.name` equal to `call_mcp_tool` and
   `toolCall.rawInput` equal to `{"ServerName": "duq", "ToolName": "<tool>", "Arguments": {...}}`; the options are
@@ -107,9 +113,18 @@ Turn(ctx context.Context, req Request, emit func(Event)) (newSession, answer str
 only, `Meta` `{"antigravity": {"systemPrompt": {"append": <System>}}}` when `System` is not empty. The adapter keeps
 the tool server names of each open session.
 
-`RequestPermission` selects the option of kind `allow_once` when the request's `toolCall.name` is `call_mcp_tool` and
-`toolCall.rawInput` decodes to an object whose `ServerName` is one of the session's tool server names; in every other
-case it selects `reject_once` and marks the turn rejected, as before.
+`session/load` passes the same `Meta` system text as `session/new`, so a session opened before the system text
+changed gets the current one.
+
+`RequestPermission` selects the option of kind `allow_once` in two cases, where `<server>` is one of the session's
+tool server names:
+
+- `toolCall.name` is `call_mcp_tool` and `toolCall.rawInput.ServerName` is `<server>`;
+- `toolCall.name` is `read_file` and `filepath.Clean` of `toolCall.rawInput.Path` is a file directly inside
+  `<os.UserHomeDir()>/.gemini/antigravity-cli/mcp/<server>`.
+
+In every other case it selects `reject_once`, marks the turn rejected, as before, and logs `tool refused` with the
+field `tool` (the request's `toolCall.name`), so that a refused tool can be named from the node's log.
 
 ### D-5 The node's tool server
 
@@ -163,11 +178,12 @@ node restart fails the running turn" of `telegram-text-turn`). Nothing is added 
 
 `test/doubles/agy` gains:
 
-- It keeps the system text of `session/new` and the MCP servers of `session/new` and `session/load`, per session.
+- It keeps the system text and the MCP servers of `session/new` and of `session/load`, per session.
 - `!system` answers `echo: <system text>`.
 - `!tool <server> <text…>`: when the session has no MCP server of that name the answer is
-  `echo: no tool server <server>`. Otherwise the double sends `session/request_permission` shaped as the real runtime
-  does (Context); on `reject_once` it ends the turn without text, as for `!act`; on `allow_once` it calls the tool
+  `echo: no tool server <server>`. Otherwise the double first asks permission for `read_file` of
+  `<its HOME>/.gemini/antigravity-cli/mcp/<server>/<tool>.json` and then for `call_mcp_tool`, both shaped as the real
+  runtime does (Context); on `reject_once` it ends the turn without text, as for `!act`; on `allow_once` it calls the tool
   `echo` of that server with `{"text": <text>}` through the go-sdk client (`mcp.StreamableClientTransport`, the
   configured headers) and answers `tool: <text result>` or, for a tool error, `tool failed: <error text>`.
 - `!delegate <agent> <task…>`: the same against the server `duq` and its tool `delegate` with

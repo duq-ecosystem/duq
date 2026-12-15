@@ -32,6 +32,10 @@ the minimum code. Scenario names refer to the spec deltas of this change.
 
 - [x] 3.4 "Runner gets the domain's secret"; a result of `run` that is not one text block is the error of D-5a.
 
+- [ ] 3.5 The runtime's read of a tool description and the system text of a loaded session (D-4, D-7): the double
+  asks the `read_file` permission first — the tool scenarios of the conformance suite go red, then the adapter allows
+  it; "Conversation from before a node restart can delegate"; the `tool refused` log line.
+
 ## 4. Production
 
 - [ ] 4.1 `DUQ_NODE_DOMAINS_DIR` in the server's `.env`; push; the pipeline is green.
