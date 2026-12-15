@@ -21,8 +21,8 @@ on `127.0.0.1:${DUQ_NATS_PORT}`, on no other host address. Postgres SHALL NOT be
 - **GIVEN** the image built from the checkout with its commit hash `H` as revision, a Telegram double and an engine
   runtime double started by the test, and an environment file that equals `.env.example` except that `DUQ_IMAGE`
   names that image, the two port variables hold free ports, `DUQ_NODE_NATS_URL` points to the chosen NATS port on
-  `127.0.0.1`, `DUQ_TELEGRAM_API_URL` points to the Telegram double, and `DUQ_NODE_ENGINE_DIR` is a temporary
-  directory
+  `127.0.0.1`, `DUQ_TELEGRAM_API_URL` points to the Telegram double, and `DUQ_NODE_ENGINE_DIR` and
+  `DUQ_NODE_DOMAINS_DIR` are temporary directories
 - **WHEN** `docker compose up -d --wait` is run with that file, and then the node taken from the image is started
 - **THEN** the command exits with code 0
 - **AND** `GET /health` returns 200 with `version` equal to `H`

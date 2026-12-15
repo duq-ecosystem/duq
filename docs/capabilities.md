@@ -16,7 +16,7 @@ How to use this file:
 |---|---|---|---|
 | 0 | `foundation` | Nothing yet: repository, core, Postgres, bus, node, compose, checks, and CI exist and start | done |
 | 1 | `telegram-text-turn` | Sends text to Duq in a private Telegram chat and gets a text answer | done |
-| 2 | `specialists` | The work of a subject area is done by its specialist in its own context; a new area is added as a domain, without code | in-progress |
+| 2 | `specialists` | The work of a subject area is done by its specialist in its own context; a new area is added as a domain, without code | done |
 | 3 | `task-board` | Tasks and project documents are kept by Duq, private to the user | planned |
 
 ## Unordered

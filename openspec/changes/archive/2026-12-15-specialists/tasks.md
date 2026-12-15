@@ -38,5 +38,5 @@ the minimum code. Scenario names refer to the spec deltas of this change.
 
 ## 4. Production
 
-- [ ] 4.1 `DUQ_NODE_DOMAINS_DIR` in the server's `.env`; push; the pipeline is green.
-- [ ] 4.2 "Pipeline: production delegates a task".
+- [x] 4.1 `DUQ_NODE_DOMAINS_DIR` in the server's `.env`; push; the pipeline is green.
+- [x] 4.2 "Pipeline: production delegates a task".
