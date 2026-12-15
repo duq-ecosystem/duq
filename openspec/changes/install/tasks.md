@@ -42,7 +42,7 @@ made to pass.
 - [x] 4.1 `install.sh` (D-1) with `TestInstallScriptRefusesAUserOtherThanRoot`,
   `TestInstallScriptRefusesAMachineWithoutDocker`, `TestInstallScriptAndExampleConfigurationNameOneImage`. Verify:
   red, then green.
-- [ ] 4.2 `test/install` with `TestInstallScriptInstallsDuqOnACleanMachine` under the build tag `install`, and the
+- [x] 4.2 `test/install` with `TestInstallScriptInstallsDuqOnACleanMachine` under the build tag `install`, and the
   pipeline steps of D-7. Verify: the test compiles with the tag; the pipeline run of the push is green and its log
   shows the install step before the push of `latest`.
 
