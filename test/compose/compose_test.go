@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/test/doubles/telegram"
 )
@@ -367,6 +368,38 @@ func TestContainerLogLimitsAreApplied(t *testing.T) {
 		want := map[string]string{"max-size": "10m", "max-file": "5"}
 		if logConfig.Type != "json-file" || !reflect.DeepEqual(logConfig.Config, want) {
 			t.Errorf("container %s log config %+v, want json-file %v", id, logConfig, want)
+		}
+	}
+}
+
+func TestHealthCheckTimingIsApplied(t *testing.T) {
+	s := startStack(t)
+	ids := strings.Fields(s.compose(t, "ps", "-q"))
+	if len(ids) != 3 {
+		t.Fatalf("stack has %d containers, want 3", len(ids))
+	}
+	type timing struct {
+		Interval, StartPeriod, StartInterval, Timeout time.Duration
+		Retries                                       int
+	}
+	want := timing{
+		Interval:      30 * time.Second,
+		StartPeriod:   60 * time.Second,
+		StartInterval: time.Second,
+		Timeout:       5 * time.Second,
+		Retries:       3,
+	}
+	for _, id := range ids {
+		out, err := run(t, "docker", "inspect", "--format", "{{json .Config.Healthcheck}}", id)
+		if err != nil {
+			t.Fatalf("docker inspect: %v\n%s", err, out)
+		}
+		var got timing
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("container %s health check %+v, want %+v", id, got, want)
 		}
 	}
 }

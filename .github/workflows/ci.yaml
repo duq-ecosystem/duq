@@ -103,7 +103,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           git fetch origin master
           if [ "$(git rev-parse origin/master)" != "$GITHUB_SHA" ]; then
@@ -113,19 +113,10 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
-            "root@$DEPLOY_HOST" bash -s -- "$GITHUB_SHA" "$DEPLOY_PATH" <<'EOF'
-          set -eu
-          H=$1
-          cd "$2"
-          git fetch origin
-          git merge --ff-only "$H"
-          set -a; . ./.env; set +a
-          export DUQ_IMAGE="${DUQ_IMAGE%:*}:$H"
-          docker compose pull
-          docker compose up -d --wait
-          docker compose cp duq:/usr/local/bin/duq-node /usr/local/bin/duq-node
-          /usr/local/bin/duq-node install --env-file "$2/.env"
-          curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/health" | grep -F "\"version\":\"$H\""
-          curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/nodes/${DUQ_NODE_NAME}" | grep -F "\"version\":\"$H\""
-          EOF
+          S="ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -i $RUNNER_TEMP/key $DEPLOY_USER@$DEPLOY_HOST"
+          if $S id 2> "$RUNNER_TEMP/refusal"; then
+            echo "the deployment key ran a command"
+            exit 1
+          fi
+          grep -Fx "deploy: not a commit hash" "$RUNNER_TEMP/refusal"
+          $S "$GITHUB_SHA"

@@ -4,6 +4,13 @@ x-logging: &logging
     max-size: 10m
     max-file: "5"
 
+x-healthcheck: &healthcheck
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 60s
+  start_interval: 1s
+
 services:
   postgres:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
@@ -15,9 +22,7 @@ services:
       - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "duq", "-d", "duq"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
+      <<: *healthcheck
     restart: unless-stopped
     logging: *logging
 
@@ -30,9 +35,7 @@ services:
       - 127.0.0.1:${DUQ_NATS_PORT:?}:4222
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
+      <<: *healthcheck
     restart: unless-stopped
     logging: *logging
 
@@ -56,9 +59,7 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/usr/local/bin/duq", "healthcheck"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
+      <<: *healthcheck
     restart: unless-stopped
     logging: *logging
 

@@ -75,9 +75,10 @@ flowchart LR
 - **A-15** All code in this repository is Go. A process in another language is allowed only when its change names the
   reason.
 - **A-9** Deployment is one static `compose.yaml` in the repository: `docker compose pull`, then
-  `docker compose up -d --wait`. No deploy scripts and no generated manifests: the only deployment logic is the fixed
-  list of commands in the pipeline's deployment job, which every green push to `master` runs. The node is installed on
-  the host by two commands: `docker compose cp` of `duq-node` from the `duq` service, then `duq-node install`.
+  `docker compose up -d --wait`. No generated manifests: the only deployment logic is the fixed
+  list of commands in `deploy/deploy.sh`, which the pipeline's deployment job runs on the server for every green push
+  to `master`; the deployment key can run nothing else. The node is installed on the host by two commands:
+  `docker compose cp` of `duq-node` from the `duq` service, then `duq-node install`.
 - **A-10** All configuration and secrets come from one `.env` file. `.env.example` lists every variable. The node's
   service unit reads the same file.
 - **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package, and every

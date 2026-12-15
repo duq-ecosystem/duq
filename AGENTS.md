@@ -34,6 +34,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `test/conformance` | The engine conformance suite (`A-13`), run against every registered adapter | Writing an engine scenario test |
 | `test/doubles/telegram`, `test/doubles/agy` | The Telegram double and the Antigravity CLI double; `testdata` holds a recorded real session | Writing a test that talks to Telegram or to an engine |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
+| `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 
 ## Commands
 

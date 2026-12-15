@@ -43,7 +43,8 @@ func withRequestID(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-// recorder writes the "http request" line on the first WriteHeader or Write.
+// recorder writes the "http request" line on the first WriteHeader or Write, except for a GET /health answered
+// with 200.
 type recorder struct {
 	http.ResponseWriter
 	log         *slog.Logger
@@ -53,11 +54,12 @@ type recorder struct {
 }
 
 func (rec *recorder) WriteHeader(status int) {
-	if !rec.wroteHeader {
-		rec.wroteHeader = true
+	healthy := rec.request.Method == http.MethodGet && rec.request.URL.Path == "/health" && status == http.StatusOK
+	if !rec.wroteHeader && !healthy {
 		rec.log.Info("http request", "request_id", rec.id, "method", rec.request.Method,
 			"path", rec.request.URL.Path, "status", status)
 	}
+	rec.wroteHeader = true
 	rec.ResponseWriter.WriteHeader(status)
 }
 

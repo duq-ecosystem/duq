@@ -34,5 +34,5 @@ Nothing new. No table, file, or variable is added to the product. The repository
 ## Impact
 
 `internal/core/http.go`, `compose.yaml`, `.github/workflows/ci.yaml`, new `deploy/deploy.sh`, `docs/architecture.md`
-(A-9, A-15), `AGENTS.md` (repository table), tests in `test/e2e` and `test/compose`. One-time work on the production
+(A-9), `AGENTS.md` (repository table), tests in `test/e2e` and `test/compose`. One-time work on the production
 server and in the repository's secrets (design, Migration Plan).

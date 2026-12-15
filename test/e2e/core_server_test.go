@@ -91,7 +91,7 @@ func assertResponse(t *testing.T, got response, status int, body map[string]any)
 // startCoreThenLosePostgres starts the core against its database through a TCP relay, waits for the listening line,
 // and then closes the relay with every connection through it: Postgres is unreachable from then on. The core
 // migrates its database at start, so it cannot start without one.
-func startCoreThenLosePostgres(t *testing.T) string {
+func startCoreThenLosePostgres(t *testing.T) (*proc, string) {
 	t.Helper()
 	env := coreEnv(t)
 	dsn, err := url.Parse(envValue(t, env, "DUQ_POSTGRES_DSN"))
@@ -100,9 +100,9 @@ func startCoreThenLosePostgres(t *testing.T) string {
 	}
 	relay := newRelay(t, dsn.Host)
 	dsn.Host = relay.addr()
-	_, addr := startCore(t, withEnv(env, "DUQ_POSTGRES_DSN", ptr(dsn.String())))
+	core, addr := startCore(t, withEnv(env, "DUQ_POSTGRES_DSN", ptr(dsn.String())))
 	relay.close()
-	return addr
+	return core, addr
 }
 
 // relay forwards the TCP connections it accepts to target until it is closed.
@@ -204,7 +204,7 @@ func TestHealthWithBothDependenciesReachable(t *testing.T) {
 }
 
 func TestHealthWithPostgresUnreachable(t *testing.T) {
-	addr := startCoreThenLosePostgres(t)
+	_, addr := startCoreThenLosePostgres(t)
 	got := get(t, "http://"+addr+"/health", nil)
 	assertResponse(t, got, http.StatusServiceUnavailable,
 		map[string]any{"version": revision, "postgres": false, "nats": true})
@@ -219,16 +219,37 @@ func TestHealthWithTheBusUnreachable(t *testing.T) {
 
 func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
 	core, addr := startCore(t, coreEnv(t))
-	got := get(t, "http://"+addr+"/health", map[string]string{"X-Request-Id": "client-value"})
+	got := get(t, "http://"+addr+"/nodes/ghost", map[string]string{"X-Request-Id": "client-value"})
 	id := got.header.Get("X-Request-Id")
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) {
 		t.Fatalf("X-Request-Id %q does not match ^[0-9a-f]{32}$", id)
 	}
-	line := core.waitFor("http request")
-	want := map[string]any{"request_id": id, "method": "GET", "path": "/health", "status": float64(got.status)}
+	assertLine(t, core.waitFor("http request"),
+		map[string]any{"request_id": id, "method": "GET", "path": "/nodes/ghost", "status": float64(got.status)})
+}
+
+func TestHealthyHealthRequestIsNotLogged(t *testing.T) {
+	core, addr := startCore(t, coreEnv(t))
+	if got := get(t, "http://"+addr+"/health", nil); got.status != http.StatusOK {
+		t.Fatalf("GET /health status %d, want 200", got.status)
+	}
+	get(t, "http://"+addr+"/nodes/ghost", nil)
+	assertLine(t, core.waitFor("http request"), map[string]any{"path": "/nodes/ghost"})
+}
+
+func TestFailedHealthRequestIsLogged(t *testing.T) {
+	core, addr := startCoreThenLosePostgres(t)
+	get(t, "http://"+addr+"/health", nil)
+	assertLine(t, core.waitFor("http request"),
+		map[string]any{"path": "/health", "status": float64(http.StatusServiceUnavailable)})
+}
+
+// assertLine checks that the log line has every field of want with its value.
+func assertLine(t *testing.T, line, want map[string]any) {
+	t.Helper()
 	for k, v := range want {
 		if line[k] != v {
-			t.Errorf("http request line field %s = %v, want %v", k, line[k], v)
+			t.Errorf("%s line field %s = %v, want %v", line["msg"], k, line[k], v)
 		}
 	}
 }

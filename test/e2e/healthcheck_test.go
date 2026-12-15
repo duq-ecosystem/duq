@@ -13,7 +13,7 @@ func TestHealthcheckOfAHealthyCore(t *testing.T) {
 }
 
 func TestHealthcheckOfAnUnhealthyCore(t *testing.T) {
-	addr := startCoreThenLosePostgres(t)
+	_, addr := startCoreThenLosePostgres(t)
 	_, stderr, code := run(t, binary(t, "duq"), []string{"DUQ_HTTP_ADDR=" + addr}, "healthcheck")
 	assertExit(t, code, stderr, 1, "duq: health status 503")
 }

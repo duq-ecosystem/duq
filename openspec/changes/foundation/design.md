@@ -68,7 +68,8 @@ main() {
 main "$@"
 ```
 
-The commands after the two refusals are the ones the pipeline file held before, unchanged. A commit unknown to the
+The commands after the two refusals are the ones the pipeline file held before, with two differences: only `master`
+is fetched, and the checkout's path comes from the script's own location instead of an argument. A commit unknown to the
 checkout makes `git merge-base` fail, which is reported as `not a commit of master`.
 
 A-15 allows a process in another language when the change names the reason: this list of commands must run on the
@@ -99,10 +100,10 @@ The first call executes the scenario "Pipeline: deployment key runs nothing but 
 
 ### D-5 Documents
 
-- `docs/architecture.md`, A-9: "the only deployment logic is the fixed list of commands in the pipeline's deployment
-  job, which every green push to `master` runs" becomes "the only deployment logic is the fixed list of commands in
-  `deploy/deploy.sh`, which the pipeline's deployment job runs on the server for every green push to `master`; the
-  deployment key can run nothing else".
+- `docs/architecture.md`, A-9: "No deploy scripts and no generated manifests: the only deployment logic is the fixed
+  list of commands in the pipeline's deployment job, which every green push to `master` runs" becomes "No generated
+  manifests: the only deployment logic is the fixed list of commands in `deploy/deploy.sh`, which the pipeline's
+  deployment job runs on the server for every green push to `master`; the deployment key can run nothing else".
 - `AGENTS.md`, repository table: a row `deploy/deploy.sh` — "The deployment commands the production server runs" —
   "Changing how a push reaches production".
 
