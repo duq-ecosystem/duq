@@ -3,24 +3,52 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os/signal"
+	"reflect"
+	"strings"
 	"syscall"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/duq-ecosystem/duq/internal/bus"
+	"github.com/duq-ecosystem/duq/internal/migrations"
+	"github.com/duq-ecosystem/duq/internal/telegram"
+	"github.com/duq-ecosystem/duq/internal/turns"
 )
 
 type config struct {
-	HTTPAddr    string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
-	PostgresDSN string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
-	NATSURL     string `env:"DUQ_NATS_URL,required,notEmpty"`
+	HTTPAddr            string  `env:"DUQ_HTTP_ADDR,required,notEmpty"`
+	PostgresDSN         string  `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
+	NATSURL             string  `env:"DUQ_NATS_URL,required,notEmpty"`
+	TelegramToken       string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
+	TelegramAPIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
+	TelegramOwnerID     int64   `env:"DUQ_TELEGRAM_OWNER_ID,required,notEmpty"`
+	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	EngineNode          string  `env:"DUQ_ENGINE_NODE,required,notEmpty"`
+}
+
+// namedConfigError puts the name of the variable in front of an error that names only the field of config it was
+// parsed into.
+func namedConfigError(err error) error {
+	var parseErr env.ParseError
+	if !errors.As(err, &parseErr) {
+		return err
+	}
+	field, ok := reflect.TypeFor[config]().FieldByName(parseErr.Name)
+	if !ok {
+		return err
+	}
+	name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+	return fmt.Errorf("%s: %w", name, parseErr.Err)
 }
 
 // Run reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to w.
@@ -30,14 +58,27 @@ func Run(w io.Writer) error {
 
 	var cfg config
 	if err := env.Parse(&cfg); err != nil {
-		return err
+		return namedConfigError(err)
+	}
+	if !nodeName.MatchString(cfg.EngineNode) {
+		return fmt.Errorf("DUQ_ENGINE_NODE: must match %s", bus.NodeNamePattern)
 	}
 	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
 	if err != nil {
 		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
 	}
 	log := slog.New(slog.NewJSONHandler(w, nil))
-	nc, err := bus.Connect(cfg.NATSURL, "duq", log, func() {})
+	tg, err := telegram.New(cfg.TelegramToken, cfg.TelegramAPIURL.String(), log)
+	if err != nil {
+		return err
+	}
+	connected := make(chan struct{}, 1)
+	nc, err := bus.Connect(cfg.NATSURL, "duq", log, func() {
+		select {
+		case connected <- struct{}{}:
+		default:
+		}
+	})
 	if err != nil {
 		return fmt.Errorf("DUQ_NATS_URL: %w", err)
 	}
@@ -50,6 +91,24 @@ func Run(w io.Writer) error {
 		nc.Close()
 		pool.Close()
 	}()
+	if err := pool.Ping(ctx); err != nil {
+		// The driver's error spans several lines; the core reports one.
+		return fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
+	}
+	if err := migrations.Up(ctx, pool); err != nil {
+		return err
+	}
+	if err := tg.CheckToken(ctx); err != nil {
+		return err
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		return err
+	}
+	runner := turns.New(log, pool, nc, cfg.EngineNode, tg)
+	if err := runner.Start(ctx); err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
@@ -63,12 +122,26 @@ func Run(w io.Writer) error {
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	log.Info("listening", "addr", listener.Addr().String())
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+
+	work, stopWork := context.WithCancel(ctx)
+	defer stopWork()
+	stopped := make(chan error, 4)
+	go func() { stopped <- server.Serve(listener) }()
+	go func() { stopped <- runner.Run(work) }()
+	go func() { stopped <- tg.Poll(work, cfg.TelegramOwnerID, cfg.TelegramPollTimeout, runner) }()
+	go func() {
+		select {
+		case <-connected:
+			stopped <- runner.Consume(work, js)
+		case <-work.Done():
+			stopped <- nil
+		}
+	}()
+	var failure error
 	select {
-	case err := <-served:
-		return err
+	case failure = <-stopped:
 	case <-ctx.Done():
 	}
-	return server.Shutdown(context.Background())
+	stopWork()
+	return errors.Join(failure, server.Shutdown(context.Background()))
 }

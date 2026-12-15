@@ -89,6 +89,7 @@ func TestNodeInstallsItsService(t *testing.T) {
 	for _, want := range []string{
 		"ExecStart=" + binary(t, "duq-node"),
 		"EnvironmentFile=" + in.envFile,
+		"User=root",
 		"Type=notify",
 		"NotifyAccess=main",
 		"TimeoutStartSec=infinity",

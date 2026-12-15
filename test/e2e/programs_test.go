@@ -13,21 +13,21 @@ func assertExit(t *testing.T, code int, stderr string, wantCode int, wantStderr 
 }
 
 func TestCoreBuiltWithoutARevision(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq-norev"), coreEnv())
+	_, stderr, code := run(t, binary(t, "duq-norev"), coreEnv(t))
 	assertExit(t, code, stderr, 1, "duq: built without a revision")
 }
 
 func TestNodeBuiltWithoutARevision(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq-node-norev"), nodeEnv("alpha"))
+	_, stderr, code := run(t, binary(t, "duq-node-norev"), nodeEnv(t, "alpha"))
 	assertExit(t, code, stderr, 1, "duq-node: built without a revision")
 }
 
 func TestUnknownCoreSubcommand(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), coreEnv(), "frobnicate")
+	_, stderr, code := run(t, binary(t, "duq"), coreEnv(t), "frobnicate")
 	assertExit(t, code, stderr, 1, "duq: unknown command: frobnicate")
 }
 
 func TestUnknownNodeSubcommand(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq-node"), nodeEnv("alpha"), "frobnicate")
+	_, stderr, code := run(t, binary(t, "duq-node"), nodeEnv(t, "alpha"), "frobnicate")
 	assertExit(t, code, stderr, 1, "duq-node: unknown command: frobnicate")
 }

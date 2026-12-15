@@ -18,11 +18,27 @@ Copy the example configuration and edit it:
 cp .env.example .env
 ```
 
+Set the Telegram variables in `.env`:
+
+- `DUQ_TELEGRAM_BOT_TOKEN`: the token of your bot. Create the bot with `@BotFather` in Telegram (command `/newbot`);
+  it replies with the token.
+- `DUQ_TELEGRAM_OWNER_ID`: your numeric Telegram user identifier; Duq serves only this user. To find it, send any
+  message to your bot before the stack is started, then run
+  `curl https://api.telegram.org/bot<token>/getUpdates` and read `message.from.id`.
+- `DUQ_TELEGRAM_API_URL` and `DUQ_TELEGRAM_POLL_TIMEOUT`: keep the values of `.env.example`.
+
+Set the engine variables: `DUQ_ENGINE_NODE` is the `DUQ_NODE_NAME` of the node that runs the model;
+`DUQ_NODE_ENGINE`, `DUQ_NODE_ENGINE_MODEL` and `DUQ_NODE_ENGINE_DIR` choose that node's engine, its model, and the
+directory the engine works in.
+
 Start the stack:
 
 ```
 docker compose up -d --wait
 ```
+
+Install the Antigravity CLI on the node's machine and sign in as root: the node runs as root and starts the CLI as
+its engine.
 
 After the stack is up, install the node as a host service (it runs as root):
 
@@ -32,6 +48,8 @@ sudo duq-node install --env-file "$PWD/.env"
 ```
 
 `duq-node install` returns only when the node is connected to the bus, so it returns only after the stack is running.
+
+Send a text message to your bot in a private chat; Duq answers it.
 
 Check that the core and the node answer (shown with the `DUQ_HTTP_PORT` and `DUQ_NODE_NAME` of `.env.example`;
 use the values of your `.env`):
@@ -48,5 +66,5 @@ git pull
 docker compose pull
 docker compose up -d --wait
 sudo docker compose cp duq:/usr/local/bin/duq-node /usr/local/bin/duq-node
-sudo systemctl restart duq-node
+sudo duq-node install --env-file "$PWD/.env"
 ```

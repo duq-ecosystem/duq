@@ -1,9 +1,12 @@
 package e2e
 
 import (
+	"context"
 	"net"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // withEnv returns env with the variable key replaced by key=value, or removed when value is absent.
@@ -38,17 +41,17 @@ func assertOneLineError(t *testing.T, code int, stderr, prefix, want string) {
 }
 
 func TestCoreVariableAbsent(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(), "DUQ_NATS_URL", nil))
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_NATS_URL", nil))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_NATS_URL")
 }
 
 func TestUnparseableDatabaseAddress(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(), "DUQ_POSTGRES_DSN", ptr("not a dsn")))
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_POSTGRES_DSN", ptr("not a dsn")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_POSTGRES_DSN")
 }
 
 func TestUnparseableBusAddress(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(), "DUQ_NATS_URL", ptr("://")))
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_NATS_URL", ptr("://")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_NATS_URL")
 }
 
@@ -62,6 +65,54 @@ func TestAddressAlreadyInUse(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(), "DUQ_HTTP_ADDR", ptr(l.Addr().String())))
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_HTTP_ADDR", ptr(l.Addr().String())))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_HTTP_ADDR")
+}
+
+func TestTelegramVariableAbsent(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_TELEGRAM_BOT_TOKEN", nil))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
+}
+
+func TestOwnerIdentifierIsNotANumber(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_TELEGRAM_OWNER_ID", ptr("me")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_OWNER_ID")
+}
+
+func TestTelegramRejectsTheToken(t *testing.T) {
+	env, tg := newCoreEnv(t)
+	tg.RejectToken()
+	_, stderr, code := run(t, binary(t, "duq"), env)
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
+}
+
+func TestCoreMigratesAnEmptyDatabase(t *testing.T) {
+	env := coreEnv(t)
+	core, _ := startCore(t, env)
+	conn, err := pgx.Connect(t.Context(), envValue(t, env, "DUQ_POSTGRES_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, table := range []string{"turns", "sessions"} {
+		var exists bool
+		if err := conn.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if !exists {
+			t.Errorf("table %s does not exist", table)
+		}
+	}
+	core.stop()
+	startCore(t, env)
+}
+
+func TestCoreStopsWhenTheDatabaseIsUnreachableAtStart(t *testing.T) {
+	dsn := "postgres://duq:duq@127.0.0.1:" + closedPort(t) + "/duq"
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_POSTGRES_DSN", ptr(dsn)))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_POSTGRES_DSN")
 }

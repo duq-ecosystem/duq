@@ -20,7 +20,7 @@ func TestNodeSendsTheReadinessDatagram(t *testing.T) {
 		}
 	})
 
-	node := start(t, binary(t, "duq-node"), append(nodeEnv("alpha"), "NOTIFY_SOCKET="+path))
+	node := start(t, binary(t, "duq-node"), append(nodeEnv(t, "alpha"), "NOTIFY_SOCKET="+path))
 	node.waitFor("ready")
 
 	raw, err := conn.SyscallConn()
@@ -46,7 +46,7 @@ func TestNodeSendsTheReadinessDatagram(t *testing.T) {
 
 func TestNodeFailsWhenTheReadinessSocketIsMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing")
-	node := start(t, binary(t, "duq-node"), append(nodeEnv("alpha"), "NOTIFY_SOCKET="+path))
+	node := start(t, binary(t, "duq-node"), append(nodeEnv(t, "alpha"), "NOTIFY_SOCKET="+path))
 	for node.out.Scan() {
 		if decodeLine(t, node.out.Text())["msg"] == "ready" {
 			t.Fatalf("node wrote a ready line: %s", node.out.Text())

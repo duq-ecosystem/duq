@@ -23,9 +23,16 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/core` | Core configuration, HTTP server, handlers, healthcheck client | Working on the core |
 | `internal/node` | Node configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
+| `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
+| `internal/telegram` | Telegram client: polling loop, sending, splitting of long answers | Changing how the core talks to Telegram |
+| `internal/turns` | Tables `turns` and `sessions`, the turn state machine, the runner | Changing how a message becomes an answer |
+| `internal/engine` | The engine interface (`A-11`); `internal/engine/registry` lists the adapters | Changing what every adapter offers |
+| `internal/engine/agy` | The Antigravity CLI adapter | Changing how the node talks to the Antigravity CLI |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
 | `test/e2e` | Black-box tests of the built programs | Writing a scenario test |
+| `test/conformance` | The engine conformance suite (`A-13`), run against every registered adapter | Writing an engine scenario test |
+| `test/doubles/telegram`, `test/doubles/agy` | The Telegram double and the Antigravity CLI double; `testdata` holds a recorded real session | Writing a test that talks to Telegram or to an engine |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
 
 ## Commands
@@ -95,7 +102,8 @@ named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
   injected fake clock. A timer that belongs to a tool or library is allowed only when the change's design lists it.
 - Keep restart-surviving state in process memory, or store one fact in two places.
 - Leave dead code, commented-out code, debug output, or `TODO` notes.
-- Add a setup step beyond `docker compose up`, the two node install commands of `README.md`, and one `.env` file.
+- Add a setup step beyond `docker compose up`, the two node install commands of `README.md`, one `.env` file, and
+  the engine runtime's own installation and login on the node's machine.
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific engine adapter or is skipped for one.

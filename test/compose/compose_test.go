@@ -12,9 +12,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/test/doubles/telegram"
 )
 
 func repoRoot(t *testing.T) string {
@@ -109,6 +112,19 @@ type stack struct {
 	env     []string
 	httpURL string
 	commit  string
+	tg      *telegram.Double
+}
+
+// value returns the value of key in the stack's environment file.
+func (s stack) value(t *testing.T, key string) string {
+	t.Helper()
+	for _, line := range s.env {
+		if value, ok := strings.CutPrefix(line, key+"="); ok {
+			return value
+		}
+	}
+	t.Fatalf("the environment file has no %s", key)
+	return ""
 }
 
 // compose runs docker compose against the stack's project and environment file.
@@ -137,8 +153,23 @@ func freePort(t *testing.T) string {
 	return port
 }
 
-// startStack builds the image of the checkout tagged with its commit hash and starts the stack from an environment
-// file made from .env.example, on free ports. The stack and its volumes are removed at the end of the test.
+// bridgeGateway returns the address of the Docker bridge gateway, at which a container reaches the host.
+func bridgeGateway(t *testing.T) string {
+	t.Helper()
+	out, err := run(t, "docker", "network", "inspect", "bridge", "--format", "{{range .IPAM.Config}}{{.Gateway}}{{end}}")
+	if err != nil {
+		t.Fatalf("docker network inspect bridge: %v\n%s", err, out)
+	}
+	gateway := strings.TrimSpace(out)
+	if net.ParseIP(gateway) == nil {
+		t.Fatalf("the bridge network has gateway %q, want an IP address", gateway)
+	}
+	return gateway
+}
+
+// startStack builds the image of the checkout tagged with its commit hash, starts a Telegram double on all
+// interfaces, and starts the stack from an environment file made from .env.example, on free ports, with the core
+// talking to the double. The stack and its volumes are removed at the end of the test.
 func startStack(t *testing.T) stack {
 	t.Helper()
 	var repository string
@@ -160,6 +191,7 @@ func startStack(t *testing.T) stack {
 		t.Fatalf("docker build: %v\n%s", err, out)
 	}
 
+	tg := telegram.Start(t, "0.0.0.0:0")
 	httpPort, natsPort := freePort(t), freePort(t)
 	var env []string
 	for _, line := range exampleEnv(t) {
@@ -173,6 +205,10 @@ func startStack(t *testing.T) stack {
 			line = key + "=" + natsPort
 		case "DUQ_NODE_NATS_URL":
 			line = key + "=nats://127.0.0.1:" + natsPort
+		case "DUQ_TELEGRAM_API_URL":
+			line = key + "=http://" + net.JoinHostPort(bridgeGateway(t), tg.Port())
+		case "DUQ_NODE_ENGINE_DIR":
+			line = key + "=" + filepath.Join(t.TempDir(), "engine")
 		}
 		env = append(env, line)
 	}
@@ -182,6 +218,7 @@ func startStack(t *testing.T) stack {
 		env:     env,
 		httpURL: "http://127.0.0.1:" + httpPort,
 		commit:  commit,
+		tg:      tg,
 	}
 	t.Cleanup(func() {
 		if out, err := run(t, "docker", "compose", "--project-name", s.project, "--env-file", s.envFile, "down", "-v"); err != nil {
@@ -216,13 +253,18 @@ func getJSON(t *testing.T, url string) (int, map[string]any) {
 }
 
 // startNode starts the node taken from the image with the variables of the stack's environment file and waits for
-// its ready line. At the end of the test it receives SIGTERM and must exit with code 0.
+// its ready line. Its engine runtime is the engine double, alone in PATH, with a temporary home and state. At the
+// end of the test the node receives SIGTERM and must exit with code 0.
 func startNode(t *testing.T, s stack) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "duq-node")
 	s.compose(t, "cp", "duq:/usr/local/bin/duq-node", path)
+	engineDir := t.TempDir()
+	if out, err := run(t, "go", "build", "-o", filepath.Join(engineDir, "agy"), "./test/doubles/agy"); err != nil {
+		t.Fatalf("go build of the engine double: %v\n%s", err, out)
+	}
 	cmd := exec.Command(path)
-	cmd.Env = s.env
+	cmd.Env = append(s.env, "PATH="+engineDir, "HOME="+t.TempDir(), "FAKE_AGY_STATE="+t.TempDir())
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -264,12 +306,7 @@ func TestStackStartsFromTheExampleConfiguration(t *testing.T) {
 	if status != http.StatusOK || body["version"] != s.commit {
 		t.Errorf("GET /health: status %d body %v, want 200 with version %s", status, body, s.commit)
 	}
-	var nodeName string
-	for _, line := range s.env {
-		if value, ok := strings.CutPrefix(line, "DUQ_NODE_NAME="); ok {
-			nodeName = value
-		}
-	}
+	nodeName := s.value(t, "DUQ_NODE_NAME")
 	status, body = getJSON(t, s.httpURL+"/nodes/"+nodeName)
 	if status != http.StatusOK || body["version"] != s.commit {
 		t.Errorf("GET /nodes/%s: status %d body %v, want 200 with version %s", nodeName, status, body, s.commit)
@@ -297,6 +334,15 @@ func TestStackStartsFromTheExampleConfiguration(t *testing.T) {
 	want := map[string][]string{"duq": {"127.0.0.1"}, "nats": {"127.0.0.1"}, "postgres": {}}
 	if !reflect.DeepEqual(published, want) {
 		t.Errorf("published host addresses by service %v, want %v", published, want)
+	}
+
+	owner, err := strconv.ParseInt(s.value(t, "DUQ_TELEGRAM_OWNER_ID"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.tg.Add(telegram.Text(owner, owner, "private", "hello"))
+	if msg := <-s.tg.Sent(); msg.ChatID != owner || msg.Text != "echo: hello" {
+		t.Errorf("sent %+v, want %q to the chat %d", msg, "echo: hello", owner)
 	}
 }
 

@@ -33,7 +33,7 @@ func assertJSONContentType(t *testing.T, got response) {
 }
 
 func TestLookupOfAConnectedNode(t *testing.T) {
-	_, addr := startCore(t, coreEnv())
+	_, addr := startCore(t, coreEnv(t))
 	node := startNode(t, "alpha")
 	got := get(t, "http://"+addr+"/nodes/alpha", nil)
 	assertResponse(t, got, http.StatusOK, map[string]any{"name": "alpha", "version": revision})
@@ -43,20 +43,20 @@ func TestLookupOfAConnectedNode(t *testing.T) {
 }
 
 func TestLookupWithAnInvalidName(t *testing.T) {
-	_, addr := startCore(t, withEnv(coreEnv(), "DUQ_NATS_URL", ptr("nats://127.0.0.1:"+closedPort(t))))
+	_, addr := startCore(t, withEnv(coreEnv(t), "DUQ_NATS_URL", ptr("nats://127.0.0.1:"+closedPort(t))))
 	got := get(t, "http://"+addr+"/nodes/Alpha.1", nil)
 	assertResponse(t, got, http.StatusBadRequest, map[string]any{"error": "invalid node name"})
 	assertJSONContentType(t, got)
 }
 
 func TestLookupWhileTheBusIsNotConnected(t *testing.T) {
-	_, addr := startCore(t, withEnv(coreEnv(), "DUQ_NATS_URL", ptr("nats://127.0.0.1:"+closedPort(t))))
+	_, addr := startCore(t, withEnv(coreEnv(t), "DUQ_NATS_URL", ptr("nats://127.0.0.1:"+closedPort(t))))
 	got := get(t, "http://"+addr+"/nodes/alpha", nil)
 	assertResponse(t, got, http.StatusServiceUnavailable, map[string]any{"error": "bus not connected"})
 }
 
 func TestLookupOfAnAbsentNode(t *testing.T) {
-	_, addr := startCore(t, coreEnv())
+	_, addr := startCore(t, coreEnv(t))
 	got := get(t, "http://"+addr+"/nodes/beta", nil)
 	assertResponse(t, got, http.StatusNotFound, map[string]any{"error": "node not found"})
 	assertJSONContentType(t, got)
@@ -66,14 +66,14 @@ func TestLookupOfANodeThatRepliesWithAnError(t *testing.T) {
 	reply := nats.NewMsg("")
 	reply.Header.Set("Duq-Error", "boom")
 	respondWith(t, "duq.node.gamma.info", reply)
-	_, addr := startCore(t, coreEnv())
+	_, addr := startCore(t, coreEnv(t))
 	got := get(t, "http://"+addr+"/nodes/gamma", nil)
 	assertResponse(t, got, http.StatusBadGateway, map[string]any{"error": "node error: boom"})
 }
 
 func TestLookupOfANodeThatRepliesWithGarbage(t *testing.T) {
 	respondWith(t, "duq.node.delta.info", &nats.Msg{Data: []byte{0xFF, 0xFF}})
-	_, addr := startCore(t, coreEnv())
+	_, addr := startCore(t, coreEnv(t))
 	got := get(t, "http://"+addr+"/nodes/delta", nil)
 	if got.status != http.StatusBadGateway {
 		t.Errorf("status %d, want 502", got.status)

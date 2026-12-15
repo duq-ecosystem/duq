@@ -35,14 +35,20 @@ The core SHALL read `DUQ_TELEGRAM_BOT_TOKEN`, `DUQ_TELEGRAM_API_URL`, `DUQ_TELEG
 
 ### Requirement: Core migrates its database at start
 Before it starts listening, the core SHALL bring the database schema to the version its build carries by applying
-the migrations it embeds, in order, each exactly once. If a migration fails, the core SHALL write one line
-`duq: <error>` to standard error and exit with code 1.
+the migrations it embeds, in order, each exactly once. If the database cannot be reached or a migration fails, the
+core SHALL write one line `duq: <error>` to standard error and exit with code 1.
 
 #### Scenario: Core migrates an empty database
 - **GIVEN** an empty database
 - **WHEN** the core is started and has written the `listening` line
 - **THEN** the tables `turns` and `sessions` exist
 - **AND** a second start of the core against the same database also writes the `listening` line
+
+#### Scenario: Core stops when the database is unreachable at start
+- **GIVEN** `DUQ_POSTGRES_DSN` pointing to a closed port
+- **WHEN** the core is started
+- **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and contains
+  `DUQ_POSTGRES_DSN`
 
 ### Requirement: Owner text gets an answer
 The core SHALL receive Telegram updates by long polling (`getUpdates`). For every text message of the owner in the

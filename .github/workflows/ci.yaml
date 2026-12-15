@@ -125,7 +125,7 @@ jobs:
           docker compose pull
           docker compose up -d --wait
           docker compose cp duq:/usr/local/bin/duq-node /usr/local/bin/duq-node
-          systemctl restart duq-node
+          /usr/local/bin/duq-node install --env-file "$2/.env"
           curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/health" | grep -F "\"version\":\"$H\""
           curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/nodes/${DUQ_NODE_NAME}" | grep -F "\"version\":\"$H\""
           EOF

@@ -16,6 +16,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+User=root
 Type=notify
 NotifyAccess=main
 TimeoutStartSec=infinity

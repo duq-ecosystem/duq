@@ -41,6 +41,12 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/node
               desc: internal/core does not import internal/node
+        turns:
+          files:
+            - "**/internal/turns/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/telegram
+              desc: internal/turns does not import internal/telegram; the core wires them through interfaces of internal/turns
         node:
           files:
             - "**/internal/node/**"
@@ -56,15 +62,35 @@ linters:
               desc: internal/bus and internal/version import neither internal/core nor internal/node
             - pkg: github.com/duq-ecosystem/duq/internal/node
               desc: internal/bus and internal/version import neither internal/core nor internal/node
+        core-only:
+          files:
+            - $all
+            - "!**/internal/core/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/telegram
+              desc: internal/telegram is imported only by internal/core
+            - pkg: github.com/duq-ecosystem/duq/internal/turns
+              desc: internal/turns is imported only by internal/core
+        engine:
+          files:
+            - $all
+            - "!**/internal/node/**"
+            - "!**/internal/engine/**"
+            - "!**/test/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/engine
+              desc: internal/engine and its adapters are imported only by internal/node and tests
         postgres:
           files:
             - $all
             - "!**/internal/core/**"
+            - "!**/internal/turns/**"
+            - "!**/internal/migrations/**"
             - "!**/test/e2e/**"
             - "!**/test/compose/**"
           deny:
             - pkg: github.com/jackc/pgx/v5
-              desc: Postgres is used only in internal/core and in tests
+              desc: Postgres is used only in internal/core, internal/turns, internal/migrations, and in tests
     godox:
       keywords:
         - TODO
@@ -87,7 +113,7 @@ linters:
     paths:
       - ^internal/gen/
     rules:
-      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/e2e/fakesystemctl/main)\.go$
+      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/e2e/fakesystemctl/main|test/conformance/main_test|test/doubles/agy/main)\.go$
         linters:
           - forbidigo
         text: os\.Exit

@@ -47,7 +47,8 @@ Non-goals: everything under "Deliberately absent" in the proposal.
 | `internal/migrations` | `*.sql` goose migrations, embedded; `Up(ctx, pool)` |
 | `internal/telegram` | Telegram client: polling loop, `Send`, the splitter |
 | `internal/turns` | Tables `turns` and `sessions`, the turn state table, the runner |
-| `internal/engine` | The engine interface, `Event`, `ErrSessionLost`, the adapter registry |
+| `internal/engine` | The engine interface, `Event`, `ErrSessionLost`, `Config` |
+| `internal/engine/registry` | The adapter registry (its own package: it imports the adapters, which import `internal/engine`) |
 | `internal/engine/agy` | The Antigravity CLI adapter |
 | `internal/node` | Gains the turn responder |
 | `proto/duq/node/v1/turn.proto` | New bus messages |
@@ -65,7 +66,7 @@ Added to `.env.example` (one file, read by compose for the core and by the node'
 
 ```
 # Token of the bot, from @BotFather.
-DUQ_TELEGRAM_BOT_TOKEN=change-me
+DUQ_TELEGRAM_BOT_TOKEN=0:change-me-change-me-change-me-chang
 DUQ_TELEGRAM_API_URL=https://api.telegram.org
 # Numeric Telegram user identifier of the owner; only this user is served.
 DUQ_TELEGRAM_OWNER_ID=0
@@ -230,7 +231,13 @@ concerned (`start` and `ready`: for every chat with a turn that is not `delivere
    `finished` and is tried again on the chat's next signal and at the next start.
 2. Dispatch: if the chat has no `running` turn and has a `queued` one, mark the oldest `running` and send
    `TurnCommand` with the chat's session from `sessions` in a goroutine that reports `accepted` or `noResponder`
-   (`nats.ErrNoResponders`). Any other request error is reported like `noResponder`.
+   (`nats.ErrNoResponders`). Any other request error is reported like `noResponder`. A `noResponder` puts the turn back
+to `queued` and does not dispatch again by itself — that would spin without a node; the turn is dispatched by the
+next `ready`. The runner counts `ready` events to notice one that arrived while the command was in flight.
+
+A database error in the runner or the poller stops the core with exit code 1. A stream message that cannot be
+decoded is logged as `stream message dropped` and terminated (`msg.Term`), so that it does not block the events
+behind it.
 
 At `start`, before `advance`: every `running` turn with `instance IS NULL` goes back to `queued`.
 
@@ -310,14 +317,20 @@ type Config struct {
 }
 ```
 
-The registry is a map from name to constructor in `internal/engine/registry.go`; an adapter is added by one line
-there. `engine.Names()` lists the registered names for the conformance suite.
+The registry is a map from name to constructor in `internal/engine/registry`; an adapter is added by one line
+there. `registry.Names()` lists the registered names for the conformance suite. `Config` also carries the node's
+logger. `Turn` returns the session identifier also with an error, when the session was opened before the failure.
 
 Adapter `agy` (`internal/engine/agy`): before it starts the runtime it writes `{"toolPermission":"strict"}` to
 `<os.UserHomeDir()>/.gemini/antigravity-cli/duq/settings.json` (directory mode 0700, file mode 0600, replacing the
 file). Then one child process `agy acp --cli_dir_name=duq`, found through `PATH`, with working directory `Dir`,
 started on the first turn and shared by all sessions. The adapter speaks through
 `acp.NewClientSideConnection`. After `initialize`:
+
+The node's systemd unit sets `User=root`, so systemd gives the service `HOME=/root`; without it a system service
+has no `HOME`, and neither `os.UserHomeDir()` nor the runtime's own login lookup works. The deployment job runs
+`duq-node install` instead of `systemctl restart`, so a changed unit reaches the server with the deploy that
+changes it.
 
 - New session: `session/new {cwd: Dir, mcpServers: []}`, then `session/set_config_option {configId: "model", value:
   Model}`.

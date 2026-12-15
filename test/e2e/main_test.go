@@ -22,7 +22,8 @@ import (
 // revision is the build revision the harness links into the programs.
 const revision = "e2e"
 
-const coverPackages = "./cmd/...,./internal/core/...,./internal/node/...,./internal/bus/...,./internal/version/..."
+const coverPackages = "./cmd/...,./internal/core/...,./internal/node/...,./internal/bus/...,./internal/version/...," +
+	"./internal/telegram/...,./internal/turns/...,./internal/migrations/...,./internal/engine/..."
 
 var (
 	repoRoot  string
@@ -127,7 +128,8 @@ func composeImages() (pg, nats string, err error) {
 }
 
 // binary builds a program on first use and returns its path. Names: duq, duq-node (with the revision),
-// duq-norev, duq-node-norev (without it), fakesystemctl (built as systemctl, alone in its directory).
+// duq-norev, duq-node-norev (without it), fakesystemctl (built as systemctl, alone in its directory), agy (the engine
+// double, alone in its directory).
 func binary(t *testing.T, name string) string {
 	t.Helper()
 	b, ok := builds[name]
@@ -157,6 +159,10 @@ func buildBinary(name string) build {
 		path = filepath.Join(binDir, "fake", "systemctl")
 		args = []string{"build", "-o", path}
 		pkg = "./test/e2e/fakesystemctl"
+	case "agy":
+		path = filepath.Join(binDir, "agy", "agy")
+		args = []string{"build", "-o", path}
+		pkg = "./test/doubles/agy"
 	default:
 		return build{err: fmt.Errorf("unknown program %s", name)}
 	}
@@ -261,19 +267,30 @@ func decodeLine(t *testing.T, text string) map[string]any {
 	return line
 }
 
-// coreEnv is a valid core configuration against the shared containers.
-func coreEnv() []string {
-	return []string{
-		"DUQ_HTTP_ADDR=127.0.0.1:0",
-		"DUQ_POSTGRES_DSN=" + pgDSN,
-		"DUQ_NATS_URL=" + natsURL,
-	}
-}
-
-// nodeEnv is a valid node configuration against the shared bus.
-func nodeEnv(name string) []string {
+// nodeEnv is a valid node configuration against the shared bus, with the engine double as the only program on PATH,
+// its state in FAKE_AGY_STATE, and a home directory of its own.
+func nodeEnv(t *testing.T, name string) []string {
+	t.Helper()
 	return []string{
 		"DUQ_NODE_NAME=" + name,
 		"DUQ_NODE_NATS_URL=" + natsURL,
+		"DUQ_NODE_ENGINE=agy",
+		"DUQ_NODE_ENGINE_MODEL=gemini-4-neon-high",
+		"DUQ_NODE_ENGINE_DIR=" + t.TempDir(),
+		"PATH=" + filepath.Dir(binary(t, "agy")),
+		"HOME=" + t.TempDir(),
+		"FAKE_AGY_STATE=" + t.TempDir(),
 	}
+}
+
+// envValue returns the value of the variable key in env.
+func envValue(t *testing.T, env []string, key string) string {
+	t.Helper()
+	for _, kv := range env {
+		if value, ok := strings.CutPrefix(kv, key+"="); ok {
+			return value
+		}
+	}
+	t.Fatalf("environment has no %s", key)
+	return ""
 }

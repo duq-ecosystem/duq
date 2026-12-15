@@ -22,7 +22,7 @@ Software outside this repository connects to Duq only as a separate process over
 
 | From | To | Transport |
 |---|---|---|
-| Telegram Bot API | P-1 | HTTPS webhook |
+| P-1 | Telegram Bot API | HTTPS, long polling |
 | P-1 | P-2 | SQL |
 | P-1 | P-3 | NATS |
 | P-4 | P-3 | NATS |
@@ -32,7 +32,8 @@ There is no direct connection between P-1 and P-4, and none between P-4 and P-2.
 
 ```mermaid
 flowchart LR
-    user([User]) --> tg[Telegram Bot API] -- webhook --> core["P-1 duq core"]
+    user([User]) --> tg[Telegram Bot API]
+    core["P-1 duq core"] -- long polling --> tg
     core --- db[(P-2 Postgres)]
     core --- bus{{P-3 NATS JetStream}}
     bus --- node["P-4 duq-node"]
@@ -52,9 +53,11 @@ flowchart LR
   between modules of P-1. Instead: A-3 or A-4.
 - **A-6** All state is in Postgres. A state machine is a table of transitions. After a restart a process reads its
   state from Postgres; there is no reconciliation step.
-- **A-7** A user message becomes a row in the turn queue. At most one turn runs per chat at a time.
-- **A-8** The model session lives in P-4. P-1 asks a node over NATS to open a session; the node sends session events
-  back over NATS; P-1 delivers the answer to the channel.
+- **A-7** A user message becomes a row in the turn queue, the table `turns`. At most one turn runs per chat at a time.
+- **A-8** The model session lives in P-4. P-1 asks a node over NATS to run a turn (request `duq.node.<name>.turn`);
+  the node publishes the progress of the turn on `duq.turn.<turn id>.delta`, its outcome as a JetStream event on
+  `duq.turn.<turn id>.done`, and each start as a JetStream event on `duq.node.<name>.ready`; P-1 delivers the answer
+  to the channel.
 - **A-11** P-4 talks to a model runtime only through one engine interface that is independent of any runtime. Each
   runtime (Antigravity CLI, Claude Agent SDK, the native engine) is an adapter behind that interface. No code outside
   an adapter may depend on a specific runtime. Switching the runtime is a configuration change, not a code change.

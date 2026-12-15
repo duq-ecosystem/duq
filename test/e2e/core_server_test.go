@@ -2,11 +2,14 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"reflect"
 	"regexp"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -85,12 +88,100 @@ func assertResponse(t *testing.T, got response, status int, body map[string]any)
 	}
 }
 
-func closedPostgresDSN(t *testing.T) string {
-	return "postgres://postgres:postgres@127.0.0.1:" + closedPort(t) + "/postgres?sslmode=disable"
+// startCoreThenLosePostgres starts the core against its database through a TCP relay, waits for the listening line,
+// and then closes the relay with every connection through it: Postgres is unreachable from then on. The core
+// migrates its database at start, so it cannot start without one.
+func startCoreThenLosePostgres(t *testing.T) string {
+	t.Helper()
+	env := coreEnv(t)
+	dsn, err := url.Parse(envValue(t, env, "DUQ_POSTGRES_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := newRelay(t, dsn.Host)
+	dsn.Host = relay.addr()
+	_, addr := startCore(t, withEnv(env, "DUQ_POSTGRES_DSN", ptr(dsn.String())))
+	relay.close()
+	return addr
+}
+
+// relay forwards the TCP connections it accepts to target until it is closed.
+type relay struct {
+	t        *testing.T
+	listener net.Listener
+	copies   sync.WaitGroup
+	mu       sync.Mutex
+	conns    []net.Conn
+	errs     []error
+}
+
+func newRelay(t *testing.T, target string) *relay {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &relay{t: t, listener: l}
+	r.copies.Go(func() { r.serve(target) })
+	return r
+}
+
+func (r *relay) addr() string { return r.listener.Addr().String() }
+
+func (r *relay) serve(target string) {
+	for {
+		in, err := r.listener.Accept()
+		if err != nil {
+			r.record(err)
+			return
+		}
+		out, err := net.Dial("tcp", target)
+		if err != nil {
+			r.record(errors.Join(err, in.Close()))
+			return
+		}
+		r.mu.Lock()
+		r.conns = append(r.conns, in, out)
+		r.mu.Unlock()
+		r.copies.Go(func() { r.copy(out, in) })
+		r.copies.Go(func() { r.copy(in, out) })
+	}
+}
+
+// copy copies until either side ends and then closes both.
+func (r *relay) copy(dst, src net.Conn) {
+	_, err := io.Copy(dst, src)
+	r.record(errors.Join(err, dst.Close(), src.Close()))
+}
+
+// record keeps an error that is not the end of a connection the relay closed itself.
+func (r *relay) record(err error) {
+	if err == nil || errors.Is(err, net.ErrClosed) {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.errs = append(r.errs, err)
+}
+
+// close stops accepting, closes every relayed connection, and waits until the relay has stopped.
+func (r *relay) close() {
+	if err := r.listener.Close(); err != nil {
+		r.t.Fatal(err)
+	}
+	r.mu.Lock()
+	for _, c := range r.conns {
+		r.record(c.Close())
+	}
+	r.mu.Unlock()
+	r.copies.Wait()
+	for _, err := range r.errs {
+		r.t.Error(err)
+	}
 }
 
 func TestCoreWritesTheListeningLine(t *testing.T) {
-	_, addr := startCore(t, coreEnv())
+	_, addr := startCore(t, coreEnv(t))
 	if !regexp.MustCompile(`^127\.0\.0\.1:[1-9][0-9]*$`).MatchString(addr) {
 		t.Fatalf("addr %q is not 127.0.0.1:<port>", addr)
 	}
@@ -104,7 +195,7 @@ func TestCoreWritesTheListeningLine(t *testing.T) {
 }
 
 func TestHealthWithBothDependenciesReachable(t *testing.T) {
-	_, addr := startCore(t, coreEnv())
+	_, addr := startCore(t, coreEnv(t))
 	got := get(t, "http://"+addr+"/health", nil)
 	assertResponse(t, got, http.StatusOK, map[string]any{"version": revision, "postgres": true, "nats": true})
 	if ct := got.header.Get("Content-Type"); ct != "application/json" {
@@ -113,21 +204,21 @@ func TestHealthWithBothDependenciesReachable(t *testing.T) {
 }
 
 func TestHealthWithPostgresUnreachable(t *testing.T) {
-	_, addr := startCore(t, withEnv(coreEnv(), "DUQ_POSTGRES_DSN", ptr(closedPostgresDSN(t))))
+	addr := startCoreThenLosePostgres(t)
 	got := get(t, "http://"+addr+"/health", nil)
 	assertResponse(t, got, http.StatusServiceUnavailable,
 		map[string]any{"version": revision, "postgres": false, "nats": true})
 }
 
 func TestHealthWithTheBusUnreachable(t *testing.T) {
-	_, addr := startCore(t, withEnv(coreEnv(), "DUQ_NATS_URL", ptr("nats://127.0.0.1:"+closedPort(t))))
+	_, addr := startCore(t, withEnv(coreEnv(t), "DUQ_NATS_URL", ptr("nats://127.0.0.1:"+closedPort(t))))
 	got := get(t, "http://"+addr+"/health", nil)
 	assertResponse(t, got, http.StatusServiceUnavailable,
 		map[string]any{"version": revision, "postgres": true, "nats": false})
 }
 
 func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
-	core, addr := startCore(t, coreEnv())
+	core, addr := startCore(t, coreEnv(t))
 	got := get(t, "http://"+addr+"/health", map[string]string{"X-Request-Id": "client-value"})
 	id := got.header.Get("X-Request-Id")
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) {
@@ -143,7 +234,7 @@ func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
 }
 
 func TestCoreStopsOnSIGTERM(t *testing.T) {
-	core, _ := startCore(t, coreEnv())
+	core, _ := startCore(t, coreEnv(t))
 	if err := core.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
