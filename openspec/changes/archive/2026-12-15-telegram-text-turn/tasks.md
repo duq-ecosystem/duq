@@ -39,8 +39,8 @@ the minimum code. Scenario names refer to the spec deltas of this change.
 
 ## 6. Production
 
-- [ ] 6.1 Server, once: the Antigravity CLI installed and signed in for root; the new variables in the server's
+- [x] 6.1 Server, once: the Antigravity CLI installed and signed in for root; the new variables in the server's
   `.env`.
-- [ ] 6.2 Push; the pipeline is green, including "Pipeline: tests pass without credentials" and "Pipeline:
+- [x] 6.2 Push; the pipeline is green, including "Pipeline: tests pass without credentials" and "Pipeline:
   conformance suite runs for every adapter"; the deployment job is green.
-- [ ] 6.3 "Pipeline: production answers an owner message".
+- [x] 6.3 "Pipeline: production answers an owner message".
