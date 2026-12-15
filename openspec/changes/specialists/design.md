@@ -131,6 +131,25 @@ One tool, `delegate`, description `Hand a task to the specialist of a domain and
 
 The specialist's session identifier is dropped; the session is never continued.
 
+### D-5a Domains with a runner
+
+`domain.json` may have `"runner": {"url": "<url>", "secret_env": "<VARIABLE>"}` (the same rules as a tool server's
+`url` and `secret_env`). Such a domain has no `agent.md` and no `tools`; either one present is the load error
+`domain gamma: runner: agent.md is not allowed` or `domain gamma: runner: tools are not allowed`.
+`Agent` gains `Runner *engine.ToolServer` (its `Name` is the domain's name).
+
+For such a domain step 2 of `delegate` is replaced: the node connects to the runner with the go-sdk client
+(`mcp.NewClient`, `mcp.StreamableClientTransport`, the header `Authorization` when there is a secret), calls the tool
+`run` with `{"task": <task>}` under the context of the tool call, closes the session, and returns the text content of
+the result, or the tool error's text as the error. Steps 3 and 4 are unchanged.
+
+This is the whole contract of a domain that brings its own runtime: an MCP server with the tool `run(task) → text`.
+What runs behind it — one agent or many, any language — is the domain's business. A runner answers within the
+lead's turn; work that takes longer is accepted and reported by the runner in its own words.
+
+`test/doubles/tools` gains the tool `run`, which answers as `echo` does; the world adds the domain `remote`.
+`README.md`, section "Domains", describes both forms.
+
 ### D-6 The lead's turn
 
 `internal/node/turns.go` builds the request of a turn command as

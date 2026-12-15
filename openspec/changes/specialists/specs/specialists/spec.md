@@ -3,7 +3,8 @@
 ### Requirement: Tests use test domains and a tool server double
 Tests SHALL give the node a domains directory with the domain `alpha` (description `Alpha things`, instructions
 `You are alpha.`, one tool server `alpha-tools`, a tool server double) and the domain `beta` (description
-`Beta things`, instructions `You are beta.`, no tool server). The double's tool `echo` returns `<server>: <text>`, or
+`Beta things`, instructions `You are beta.`, no tool server), and the domain `remote` (description `Remote things`,
+the runner `remote-runner`, a tool server double). The double's tools `echo` and `run` return `<server>: <text>`, or
 the tool error `boom` for the text `boom`. The engine double gains `!system`, `!delegate <agent> <task>`, and
 `!tool <server> <text>`.
 
@@ -66,7 +67,7 @@ The system text of the lead's session SHALL be the lead's instructions, an empty
 #### Scenario: Lead gets its instructions and the list of domains
 - **WHEN** the owner sends `!system`
 - **THEN** the answer is `echo: ` followed by the lead's instructions, an empty line, and the lines of `alpha`,
-  `beta`, `operator`, `scout`, `secretary`, `shopper`, and `steward`, in that order
+  `beta`, `operator`, `remote`, `scout`, `secretary`, `shopper`, and `steward`, in that order
 - **AND** the line of `alpha` is `- alpha: Alpha things`
 
 ### Requirement: The lead hands a task to a specialist
@@ -118,6 +119,26 @@ domain names one. No other agent SHALL be able to call them: not the lead, not t
 #### Scenario: Lead cannot use a domain's tool
 - **WHEN** the owner sends `!tool alpha-tools hi`
 - **THEN** the answer is `echo: no tool server alpha-tools`
+
+### Requirement: A domain may run its specialist itself
+A domain whose `domain.json` has `runner` (a `url` and an optional `secret_env`) instead of `agent.md` and `tools`
+SHALL get its delegations through that tool server: `delegate` SHALL call the server's tool `run` with the argument
+`task` and return its text result, or its error, to the lead. The node runs no engine session for such a domain. A
+domain with both `runner` and `agent.md`, or both `runner` and `tools`, is broken.
+
+#### Scenario: Domain with a runner answers a delegation
+- **WHEN** the owner sends `!delegate remote one`
+- **THEN** the answer is `delegated: remote-runner: one`
+
+#### Scenario: Runner's error is reported
+- **WHEN** the owner sends `!delegate remote boom`, and then `second`
+- **THEN** the first answer is `delegate failed: boom`
+- **AND** the second answer is `echo: second`
+
+#### Scenario: Domain with a runner and instructions stops the node
+- **GIVEN** a domains directory with the domain `gamma` that has a `runner` in `domain.json` and an `agent.md`
+- **WHEN** the node is started
+- **THEN** it exits with code 1 and standard error is one line that contains `gamma` and `runner`
 
 ### Requirement: A failed delegation is reported to the lead
 When `agent` names no domain, or the specialist's turn fails, `delegate` SHALL return a tool error whose text is the

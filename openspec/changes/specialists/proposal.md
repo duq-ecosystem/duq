@@ -24,6 +24,8 @@ package, without code.
   instructions and the domain's tool servers, and returns its answer to the lead. Nothing else of the specialist's
   work enters the lead's context. A specialist does not see the conversation, cannot delegate, and can use only the
   tools of its own domain.
+- A domain may instead bring its own runtime: it names a tool server with the tool `run`, and its delegations go
+  there. Behind it can be one agent or many.
 - The engine interface gains the system text and the tool servers of a session. A tool that is not of the session's
   tool servers is still refused.
 - `docs/architecture.md` gains the rules of context division and of domains (A-17 to A-21).

@@ -27,6 +27,9 @@ the minimum code. Scenario names refer to the spec deltas of this change.
   domain's secret", "Specialist cannot use a tool of another domain", "Lead cannot use a domain's tool", "Specialist's
   failed turn is reported"; "Tool permission is rejected" stays green.
 
+- [ ] 3.3 Domains with a runner (D-5a): "Domain with a runner answers a delegation", "Runner's error is reported",
+  "Domain with a runner and instructions stops the node"; the lead's list scenario with `remote`.
+
 ## 4. Production
 
 - [ ] 4.1 `DUQ_NODE_DOMAINS_DIR` in the server's `.env`; push; the pipeline is green.
