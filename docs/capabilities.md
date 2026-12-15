@@ -16,7 +16,8 @@ How to use this file:
 |---|---|---|---|
 | 0 | `foundation` | Nothing yet: repository, core, Postgres, bus, node, compose, checks, and CI exist and start | done |
 | 1 | `telegram-text-turn` | Sends text to Duq in a private Telegram chat and gets a text answer | done |
-| 2 | `task-board` | Tasks and project documents are kept by Duq, private to the user | planned |
+| 2 | `new-conversation` | Starts a new conversation with `/new`; Duq no longer sees the earlier messages | planned |
+| 3 | `task-board` | Tasks and project documents are kept by Duq, private to the user | planned |
 
 ## Unordered
 
