@@ -20,6 +20,6 @@ the minimum code. Scenario names refer to the spec delta of this change.
 
 ## 4. Production
 
-- [ ] 4.1 Server and repository secrets, once (design, Migration Plan).
-- [ ] 4.2 Push; "Pipeline: green push is deployed" and "Pipeline: deployment key runs nothing but a deployment" are
+- [x] 4.1 Server and repository secrets, once (design, Migration Plan).
+- [x] 4.2 Push; "Pipeline: green push is deployed" and "Pipeline: deployment key runs nothing but a deployment" are
   green.
