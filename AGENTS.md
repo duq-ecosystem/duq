@@ -15,30 +15,38 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `docs/capabilities.md` | Capability map with IDs, order, and status | To find a capability or its ID |
 | `openspec/specs/<capability>/spec.md` | Current requirements of a capability | Before touching that capability |
 | `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
-| `.agents/skills/`, `.claude/skills/` | OpenSpec skills: `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change` | To run a workflow step |
-| `cmd/duq/main.go` | Core entry point: `duq` (run) and `duq healthcheck` | Changing how the core starts |
-| `cmd/duq-node/main.go` | Node entry point: `duq-node` (run) and `duq-node install` | Changing how the node starts |
+| `.agents/skills/`, `.claude/skills/` | OpenSpec skills, generated and not tracked: `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change` | To run a workflow step |
+| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck` and `duq login`; configuration, HTTP server, handlers | Working on the core |
+| `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | `var Revision string`, set at build time | Never edited |
+| `internal/dialog` | Values of a conversation: `Message`, `Part`, `Role`, `Usage` | Changing the form of a message |
+| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter` | Changing what every engine adapter offers |
+| `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
+| `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
+| `internal/channel` | The channel port: `Channel`, `Inbound` | Changing what every channel adapter offers |
+| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers | Changing how the core talks to Telegram |
+| `internal/journal` | The journal port: `Journal`, `Event`, `ErrDuplicate` | Changing how facts of the conversation are kept |
+| `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
+| `internal/inbox` | The inbox port: `Inbox`, `Input`, `ErrInvalid` | Changing what starts a turn |
+| `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
+| `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
+| `internal/agent` | The application: the turn loop, the event types, the context assembly, the system text | Changing how an input becomes an answer |
 | `internal/bus` | Bus connection, subjects, headers, request and reply helpers | Sending or receiving a bus message |
-| `internal/core` | Core configuration, HTTP server, handlers, healthcheck client | Working on the core |
-| `internal/node` | Node configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
-| `internal/telegram` | Telegram client: polling loop, sending, splitting of long answers | Changing how the core talks to Telegram |
-| `internal/turns` | Tables `turns` and `sessions`, the turn state machine, the runner | Changing how a message becomes an answer |
-| `internal/engine` | The engine interface (`A-11`); `internal/engine/registry` lists the adapters | Changing what every adapter offers |
-| `internal/engine/agy` | The Antigravity CLI adapter | Changing how the node talks to the Antigravity CLI |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
 | `test/e2e` | Black-box tests of the built programs | Writing a scenario test |
-| `test/conformance` | The engine conformance suite (`A-13`), run against every registered adapter | Writing an engine scenario test |
-| `test/doubles/telegram`, `test/doubles/agy` | The Telegram double and the Antigravity CLI double; `testdata` holds a recorded real session | Writing a test that talks to Telegram or to an engine |
+| `test/conformance` | The engine and channel conformance suites (`A-13`), run against every adapter | Writing an engine or channel scenario test |
+| `test/spec` | The check that every scenario of the specs has a test of its name | Changing how scenarios are tied to tests |
+| `test/doubles/telegram`, `test/doubles/antigravity`, `test/doubles/systemctl` | The Telegram double, the Antigravity CLI double and the systemctl double; `testdata` holds a recorded real session | Writing a test that talks to Telegram, to an engine or to systemctl |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 
 ## Commands
 
 ```
+npx --yes @fission-ai/openspec@2.4.1 init --tools antigravity,claude    # create the skills under .agents/ and .claude/
 go build ./...                                                     # compile and type-check
 go tool -modfile=tools/deps/go.mod golangci-lint run               # lint, format, architecture rules
 go tool -modfile=tools/deps/go.mod buf lint
@@ -77,8 +85,8 @@ named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
 - Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
 - Use a maintained library or a standard when one exists; name it in the change.
 - Write the minimum code that satisfies the spec.
-- Put every scenario that goes through the model engine into the engine conformance suite, so that CI runs it against
-  every adapter (`A-13`).
+- Put every scenario of an engine or channel adapter into the conformance suite of its port, so that CI runs it
+  against every adapter (`A-13`).
 - Update spec and code in the same change. A mismatch between `openspec/specs/` and the code is a defect.
 - Write everything in English: code, comments, specs, docs, commit messages.
 - Declare every bus message in `proto/` and send it through `internal/bus` (`A-16`).
@@ -103,10 +111,10 @@ named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
   injected fake clock. A timer that belongs to a tool or library is allowed only when the change's design lists it.
 - Keep restart-surviving state in process memory, or store one fact in two places.
 - Leave dead code, commented-out code, debug output, or `TODO` notes.
-- Add a setup step beyond `docker compose up`, the two node install commands of `README.md`, one `.env` file, and
-  the engine runtime's own installation and login on the node's machine.
+- Add a setup step beyond `docker compose up`, the two node install commands of `README.md`, one `.env` file, the
+  engine runtime's own installation on the server and `duq login`.
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
-- Write a test that names a specific engine adapter or is skipped for one.
+- Write a test that names a specific adapter or is skipped for one.
 - Depend on a specific model runtime outside its adapter (`A-11`).
 - Run `git rebase` or force push.

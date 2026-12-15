@@ -1,0 +1,237 @@
+// Package agent is the application of the core: it moves every input into the journal, runs the turns one at a time
+// in journal order, assembles the context of every model call from the journal, and delivers the answers. It reaches
+// everything outside the core through ports only (A-2, A-3).
+package agent
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/inbox"
+	"github.com/duq-ecosystem/duq/internal/journal"
+)
+
+// system is the system text of Duq, given to the model in every call.
+//
+//go:embed system.md
+var system string
+
+// restarted is the cause of a turn that was running when the core stopped.
+const restarted = "the core restarted."
+
+// Agent is Duq.
+type Agent struct {
+	log      *slog.Logger
+	engine   engine.Engine
+	journal  journal.Journal
+	inbox    inbox.Inbox
+	channels map[string]channel.Channel
+	// wake tells the runner that the journal has new inputs. It holds at most one signal: the runner reads everything
+	// new on each.
+	wake chan struct{}
+	// state is owned by the runner.
+	state state
+}
+
+// New returns the agent that serves the channels with the engine, the journal and the inbox.
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, channels ...channel.Channel) *Agent {
+	byName := map[string]channel.Channel{}
+	for _, ch := range channels {
+		byName[ch.Name()] = ch
+	}
+	return &Agent{log: log, engine: eng, journal: j, inbox: in, channels: byName, wake: make(chan struct{}, 1)}
+}
+
+// Run serves until ctx ends and returns once everything it started has stopped. It returns the first error. Start
+// must have returned before.
+func (a *Agent) Run(ctx context.Context) error {
+	work, stop := context.WithCancel(ctx)
+	defer stop()
+	parts := []func(context.Context) error{a.run, a.consume}
+	for _, ch := range a.channels {
+		parts = append(parts, func(ctx context.Context) error { return a.receive(ctx, ch) })
+	}
+	stopped := make(chan error, len(parts))
+	for _, part := range parts {
+		go func() { stopped <- part(work) }()
+	}
+	var first error
+	for range parts {
+		if err := <-stopped; err != nil && first == nil {
+			first = err
+			stop()
+		}
+	}
+	return first
+}
+
+// Start reads the journal and fails every turn that was running when the core stopped.
+func (a *Agent) Start(ctx context.Context) error {
+	if err := a.refresh(ctx); err != nil {
+		return err
+	}
+	for _, t := range a.state.open {
+		if t.started && !t.finished {
+			if err := a.append(ctx, t.seq, turnFinished, finishedData{Error: restarted}); err != nil {
+				return err
+			}
+		}
+	}
+	return a.refresh(ctx)
+}
+
+// receive puts every message of the channel into the inbox.
+func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
+	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error {
+		return a.inbox.Put(ctx, inbox.Input{Origin: ch.Name() + ":" + m.ID, Channel: ch.Name(), Address: m.Address, Text: m.Text})
+	})
+}
+
+// consume appends every input of the inbox to the journal and wakes the runner.
+func (a *Agent) consume(ctx context.Context) error {
+	return a.inbox.Consume(ctx, func(ctx context.Context, in inbox.Input) error {
+		if _, ok := a.channels[in.Channel]; !ok {
+			return inbox.ErrInvalid
+		}
+		e, err := event(0, inputReceived, inputData{
+			Channel: in.Channel,
+			Address: in.Address,
+			Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: in.Text}}},
+		})
+		if err != nil {
+			return err
+		}
+		e.Origin = in.Origin
+		err = a.journal.Append(ctx, e)
+		if errors.Is(err, journal.ErrDuplicate) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		a.log.Info("input received", "request_id", in.Origin)
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
+		return nil
+	})
+}
+
+// run is the runner: it advances the open turns, and waits for a wake-up when it cannot advance.
+func (a *Agent) run(ctx context.Context) error {
+	for {
+		if err := a.advance(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-a.wake:
+		}
+		if err := a.refresh(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+// advance runs and delivers the open turns in order. It stops when none is left, when an answer could not be sent,
+// or when ctx ends.
+func (a *Agent) advance(ctx context.Context) error {
+	for len(a.state.open) > 0 && ctx.Err() == nil {
+		t := a.state.open[0]
+		if t.finished {
+			sent, err := a.deliver(ctx, t)
+			if err != nil || !sent {
+				return err
+			}
+			continue
+		}
+		if err := a.step(ctx, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// step starts the turn and gives the model the context. A call cut short by the end of ctx leaves nothing in the
+// journal: the next start of the core fails the turn.
+func (a *Agent) step(ctx context.Context, t *turn) error {
+	if !t.started {
+		if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
+			return err
+		}
+	}
+	reply, err := a.engine.Step(ctx, engine.Request{System: system, Messages: a.state.context, Session: a.state.session})
+	switch {
+	case ctx.Err() != nil:
+		return nil
+	case err != nil:
+		return a.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
+	}
+	replied, err := event(t.seq, modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})
+	if err != nil {
+		return err
+	}
+	finished, err := event(t.seq, turnFinished, finishedData{})
+	if err != nil {
+		return err
+	}
+	if err := a.journal.Append(ctx, replied, finished); err != nil {
+		return err
+	}
+	return a.refresh(ctx)
+}
+
+// deliver sends the outcome of the finished turn through the channel of its input and reports whether it was sent.
+func (a *Agent) deliver(ctx context.Context, t *turn) (bool, error) {
+	ch, ok := a.channels[t.input.Channel]
+	if !ok {
+		return false, fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
+	}
+	if err := ch.Send(ctx, t.input.Address, t.text()); err != nil {
+		if ctx.Err() != nil {
+			return false, nil
+		}
+		a.log.Error("send failed", "request_id", t.origin, "error", err)
+		return false, nil
+	}
+	if err := a.append(ctx, t.seq, answerDelivered, struct{}{}); err != nil {
+		return false, err
+	}
+	a.log.Info("answer delivered", "request_id", t.origin)
+	return true, nil
+}
+
+// append appends one event of the turn and reads the journal.
+func (a *Agent) append(ctx context.Context, seq int64, eventType string, data any) error {
+	e, err := event(seq, eventType, data)
+	if err != nil {
+		return err
+	}
+	if err := a.journal.Append(ctx, e); err != nil {
+		return err
+	}
+	return a.refresh(ctx)
+}
+
+// refresh folds the events appended since the last read into the state.
+func (a *Agent) refresh(ctx context.Context) error {
+	events, err := a.journal.Read(ctx, a.state.last)
+	if err != nil {
+		return err
+	}
+	return a.state.fold(events)
+}

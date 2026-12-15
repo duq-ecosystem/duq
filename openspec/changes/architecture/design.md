@@ -399,6 +399,11 @@ today's runner, poller and consumer. `Run` returns the first error; that stops t
   ```
 
 - Every log line of a turn carries `request_id` equal to the origin of its input.
+- Log lines at the level `INFO` that mark the two ends of a turn: `input received` when the input is in the journal,
+  `answer delivered` when `answer.delivered` is appended.
+- `(*Agent).Start(ctx)` does the start step above and is called before the HTTP listener opens; `Run` follows it. The
+  inbox adapter has `New(js, log)` and `Open(ctx)`, which creates the stream and the consumer; the core calls `Open`
+  and then `Run` once the bus has connected, so that an unreachable bus does not stop the core.
 
 ### D-11. The core, its configuration and its commands
 

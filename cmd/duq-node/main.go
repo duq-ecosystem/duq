@@ -1,4 +1,5 @@
-// Command duq-node is the Duq node.
+// Command duq-node is the Duq node and its composition root: its configuration, information responder, readiness
+// notification, and installer.
 package main
 
 import (
@@ -8,7 +9,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -24,7 +24,7 @@ func run(args []string) error {
 		return errors.New("built without a revision")
 	}
 	if len(args) == 0 {
-		return node.Run(os.Stdout)
+		return Run(os.Stdout)
 	}
 	if args[0] != "install" {
 		return fmt.Errorf("unknown command: %s", args[0])
@@ -39,5 +39,5 @@ func run(args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return node.Install(*envFile, *unitDir, os.Stderr)
+	return Install(*envFile, *unitDir, os.Stderr)
 }

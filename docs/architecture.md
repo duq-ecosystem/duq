@@ -1,89 +1,78 @@
 # Architecture
 
-Status: DRAFT. Nothing is built yet. Section "Open questions" lists what is not decided; do not assume an answer.
-
-Shape: a modular monolith plus a small number of separate processes. Rules are numbered; cite the ID.
+Rules are numbered; cite the ID.
 
 ## Processes
 
 | ID | Process | Runs where | Responsibility |
 |---|---|---|---|
-| P-1 | `duq` (core) | server, compose | All assistant logic, as modules in one Go process |
+| P-1 | `duq` (core) | server, compose | The agent: all logic, one Go process; starts the model runtime as its child |
 | P-2 | Postgres | server, compose | The only store of state |
-| P-3 | NATS JetStream | server, compose | Messages between processes |
-| P-4 | `duq-node` | any machine: server, PC, phone; a host service, not a container | Holds the model session; acts on the machine it runs on |
-
-Planned later, each by its own change: a secrets gateway (outbound proxy that injects secrets, so that no other
-process holds them); long-term memory.
-
-Software outside this repository connects to Duq only as a separate process over P-3.
+| P-3 | NATS JetStream | server, compose | The inbox; messages between the core and the nodes |
+| P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
 
 ## Connections
 
-| From | To | Transport |
-|---|---|---|
-| P-1 | Telegram Bot API | HTTPS, long polling |
-| P-1 | P-2 | SQL |
-| P-1 | P-3 | NATS |
-| P-4 | P-3 | NATS |
-| P-4 | model provider | provider API |
-
-There is no direct connection between P-1 and P-4, and none between P-4 and P-2.
-
-```mermaid
-flowchart LR
-    user([User]) --> tg[Telegram Bot API]
-    core["P-1 duq core"] -- long polling --> tg
-    core --- db[(P-2 Postgres)]
-    core --- bus{{P-3 NATS JetStream}}
-    bus --- node["P-4 duq-node"]
-    node --> llm[Model provider]
-```
+P-1 to the Telegram Bot API (HTTPS, long polling), to P-2 (SQL), to P-3 (NATS), to the model runtime (child
+process, the runtime's protocol); P-4 to P-3 (NATS). There is no direct connection between P-1 and P-4 and none
+between P-4 and P-2. Software outside this repository connects to Duq by MCP or by A2A, never over P-3.
 
 ## Rules
 
-- **A-1** A new separate process is allowed only for a real boundary: another machine, an external runtime, or data
-  that must be isolated. Otherwise the logic is a module of P-1.
-- **A-2** A module owns its tables. A module never reads or writes another module's tables. Instead: call the owning
-  module's interface.
-- **A-3** Inside P-1, a command or a query is a direct call through the target module's interface (port).
-- **A-4** Inside P-1, a fact is an in-process event; its handlers run in the same database transaction as the action
-  that produced it.
-- **A-5** NATS is used only across process boundaries: P-1 ↔ P-4, P-1 ↔ external processes, input from outside. Never use NATS
-  between modules of P-1. Instead: A-3 or A-4.
-- **A-6** All state is in Postgres. A state machine is a table of transitions. After a restart a process reads its
-  state from Postgres; there is no reconciliation step.
-- **A-7** A user message becomes a row in the turn queue, the table `turns`. At most one turn runs per chat at a time.
-- **A-8** The model session lives in P-4. P-1 asks a node over NATS to run a turn (request `duq.node.<name>.turn`);
-  the node publishes the progress of the turn on `duq.turn.<turn id>.delta`, its outcome as a JetStream event on
-  `duq.turn.<turn id>.done`, and each start as a JetStream event on `duq.node.<name>.ready`; P-1 delivers the answer
-  to the channel.
-- **A-11** P-4 talks to a model runtime only through one engine interface that is independent of any runtime. Each
-  runtime (Antigravity CLI, Claude Agent SDK, the native engine) is an adapter behind that interface. No code outside
-  an adapter may depend on a specific runtime. Switching the runtime is a configuration change, not a code change.
-  Adapter order, each by its own change: Antigravity CLI, then the native engine, then Claude Agent SDK.
-- **A-13** There is exactly one engine conformance suite: a set of tests written against the engine interface only.
-  CI runs the whole suite against every adapter. An adapter is accepted only when the whole suite passes on it. A
-  capability that goes through the engine is done only when its scenarios are in the suite and pass on every adapter.
-  A test that names a specific adapter, or is skipped for one, is a defect.
-- **A-14** CI never calls a real model. In the conformance suite each adapter runs against a recorded double of its
-  runtime, placed at the adapter's outermost boundary: a fake executable for a CLI runtime, a fake HTTP server for an
-  API runtime. The adapter code under test is the real code, unchanged.
-- **A-12** P-4 runs as a host service with root rights, never inside a container: it must control the whole machine
-  (services, containers, files, packages, network). A model command on a node is a root command on that machine;
-  tools with consequences are added only after the `owner-approval` capability exists.
-- **A-15** All code in this repository is Go. A process in another language is allowed only when its change names the
-  reason.
-- **A-9** Deployment is one static `compose.yaml` in the repository: `docker compose pull`, then
-  `docker compose up -d --wait`. No generated manifests: the only deployment logic is the fixed
-  list of commands in `deploy/deploy.sh`, which the pipeline's deployment job runs on the server for every green push
-  to `master`; the deployment key can run nothing else. The node is installed on the host by two commands:
-  `docker compose cp` of `duq-node` from the `duq` service, then `duq-node install`.
-- **A-10** All configuration and secrets come from one `.env` file. `.env.example` lists every variable. The node's
-  service unit reads the same file.
-- **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package, and every
-  request carries the header `Duq-Request-Id`. A failed reply carries the header `Duq-Error`. A change that breaks a
-  published message fails the pipeline.
+- **A-1** Duq is one agent with one conversation and one owner. Everything that makes it Duq lives in P-1: the
+  journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
+  is left to a model runtime or its vendor.
+- **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `journal`, `inbox`, `memory`,
+  `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
+  Adapters: one package per implementation, below its port (`internal/engine/antigravity`). The programs `cmd/duq` and
+  `cmd/duq-node` are composition roots: they read configuration, build adapters and hand them to the application.
+- **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
+  and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
+  adapter imports its port, `internal/dialog`, `internal/bus`, `internal/gen` and its library; it imports no other
+  adapter and not `internal/agent`. `cmd/duq-node` imports `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd`
+  package. Third-party libraries: `pgx` only in `internal/journal/postgres`, `internal/migrations`, `cmd/duq`;
+  `nats.go` only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
+  `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. Tests may import anything. The linter
+  enforces this rule.
+- **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
+  to the port package; it does not widen an interface unless every adapter implements the addition.
+- **A-5** NATS is used only across process boundaries and for the inbox. Parts of P-1 call each other through ports.
+- **A-6** All state is in Postgres. The journal, the table `events`, is the single source of truth of the
+  conversation: rows are appended, never changed, never deleted. Every other view of the conversation is derived
+  from it. After a restart a process reads its state from Postgres; there is no reconciliation step.
+- **A-7** Everything that starts a turn (a message of a channel, a notification of a delegated task, a webhook, a
+  reminder) is published to the inbox, the stream `DUQ_INBOX`. One consumer appends it to the journal. Turns run one
+  at a time, in journal order.
+- **A-8** The model runtime runs next to the core, as its child process. A node runs no model.
+- **A-9** Deployment is one static `compose.yaml`: `docker compose pull`, then `docker compose up -d --wait`. The
+  only deployment logic is the fixed list of commands in `deploy/deploy.sh`. The node is installed on the host by two
+  commands: `docker compose cp` of `duq-node` from the `duq` service, then `duq-node install`.
+- **A-10** All configuration and secrets come from one `.env` file. `.env.example` lists every variable.
+- **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
+  shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
+  cache the adapter manages. No code outside an adapter depends on a specific runtime; switching the runtime is a
+  configuration change. Engines: the Antigravity CLI and the Claude Agent SDK, by subscription; the native engine,
+  by API, is the target. The vendor's built-in tools, system text, compaction and tool search are switched off.
+- **A-12** P-4 runs as a host service with root rights, never inside a container. A tool with consequences is added
+  only after the `owner-approval` capability exists.
+- **A-13** Each port with more than one possible adapter has exactly one conformance suite, written against the
+  interface only. CI runs it against every adapter. A test that names an adapter, or is skipped for one, is a defect.
+- **A-14** CI never calls a real model or a real platform. Each adapter runs against a recorded double placed at its
+  outermost boundary. The adapter code under test is the real code, unchanged.
+- **A-15** All code in this repository is Go.
+- **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package and
+  carries the header `Duq-Request-Id`. A failed reply carries the header `Duq-Error`. A change that breaks a published
+  message fails the pipeline.
+- **A-17** Outward there are two protocols and no other: MCP for a tool that acts at once, A2A for a task handed to a
+  system with its own agents, whose outcome returns through the inbox. A third-party MCP server is connected by its
+  address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
+- **A-18** Nothing polls. A thing that happens later arrives as an event.
+- **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
+  the form of a model message, MCP, A2A, Agent Skills. The OpenTelemetry API is the telemetry port; Duq declares none
+  of its own.
+- **A-20** Long-term memory is behind the `memory` port; Hindsight is the main provider; another provider is another
+  adapter. Memory is not part of the context assembly of A-1 until its capability says how.
+- **A-21** The task board is a third-party tracker reached by MCP. Duq keeps no board of its own.
 
 ## Stack
 

@@ -3,31 +3,30 @@ package registry
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/agy"
+	"github.com/duq-ecosystem/duq/internal/engine/antigravity"
 )
 
-var adapters = map[string]func(engine.Config) (engine.Engine, error){
-	"agy": agy.New,
+// adapters returns the engine adapters by name.
+func adapters() map[string]engine.Adapter {
+	return map[string]engine.Adapter{
+		"antigravity": antigravity.Adapter(),
+	}
 }
 
-// New returns the adapter registered under name.
-func New(name string, cfg engine.Config) (engine.Engine, error) {
-	newAdapter, ok := adapters[name]
+// Get returns the adapter registered under name.
+func Get(name string) (engine.Adapter, error) {
+	adapter, ok := adapters()[name]
 	if !ok {
-		return nil, fmt.Errorf("no engine adapter named %q", name)
+		return engine.Adapter{}, fmt.Errorf("no engine adapter named %q", name)
 	}
-	return newAdapter(cfg)
+	return adapter, nil
 }
 
 // Names returns the names of the registered adapters, sorted.
 func Names() []string {
-	names := make([]string, 0, len(adapters))
-	for name := range adapters {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(adapters()))
 }

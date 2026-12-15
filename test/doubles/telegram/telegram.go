@@ -46,6 +46,7 @@ type Double struct {
 	// changed is closed and replaced whenever an update is added.
 	changed      chan struct{}
 	failNext     int
+	failNextSend int
 	rejectTokens bool
 }
 
@@ -108,6 +109,13 @@ func (d *Double) FailNext(status int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.failNext = status
+}
+
+// FailNextSend makes the next sendMessage answer with the HTTP status; that message is not recorded.
+func (d *Double) FailNextSend(status int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failNextSend = status
 }
 
 // RejectToken makes every call answer with 401, as Telegram does for a token it does not know.
@@ -209,6 +217,14 @@ func (d *Double) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var params telego.SendMessageParams
 	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
 		answerError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	d.mu.Lock()
+	status := d.failNextSend
+	d.failNextSend = 0
+	d.mu.Unlock()
+	if status != 0 {
+		answerError(w, status, http.StatusText(status))
 		return
 	}
 	d.sent <- Message{ChatID: params.ChatID.ID, Text: params.Text, ParseMode: params.ParseMode}

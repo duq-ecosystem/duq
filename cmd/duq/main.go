@@ -1,4 +1,5 @@
-// Command duq is the Duq core.
+// Command duq is the Duq core and its composition root: it reads the configuration, builds the adapters and hands
+// them to the agent; it also serves the HTTP endpoints, checks the core's health and signs the engine in.
 package main
 
 import (
@@ -8,7 +9,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/duq-ecosystem/duq/internal/core"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -24,12 +24,14 @@ func run(args []string) error {
 		return errors.New("built without a revision")
 	}
 	if len(args) == 0 {
-		return core.Run(os.Stdout)
+		return Run(os.Stdout)
 	}
-	if args[0] != "healthcheck" {
+	commands := map[string]func() error{"healthcheck": Healthcheck, "login": Login}
+	command, ok := commands[args[0]]
+	if !ok {
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
-	flags := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -37,5 +39,5 @@ func run(args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return core.Healthcheck()
+	return command()
 }

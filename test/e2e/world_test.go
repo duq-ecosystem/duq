@@ -15,18 +15,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"google.golang.org/protobuf/proto"
 
-	"github.com/duq-ecosystem/duq/internal/bus"
-	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/test/doubles/telegram"
 )
 
 // ownerID is the Telegram user the cores of the tests serve; the owner's private chat has the same identifier.
 const ownerID = 4242
 
-// engineNode is the name of the node the cores of the tests run turns on.
-const engineNode = "alpha"
+// inboxStream is the stream of the inbox, which every test starts without.
+const inboxStream = "DUQ_INBOX"
 
 // lastDatabase numbers the databases the tests create.
 var lastDatabase atomic.Int64
@@ -55,23 +52,23 @@ func newDatabase(t *testing.T) string {
 	return dsn.String()
 }
 
-// resetTurnStream deletes the turn stream of the shared bus, so that no event of an earlier test reaches this one.
-func resetTurnStream(t *testing.T) {
+// resetInbox deletes the inbox stream of the shared bus, so that no input of an earlier test reaches this one.
+func resetInbox(t *testing.T) {
 	t.Helper()
 	js, err := jetstream.New(connectBus(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := js.DeleteStream(t.Context(), bus.TurnStream); err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {
+	if err := js.DeleteStream(t.Context(), inboxStream); err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {
 		t.Fatal(err)
 	}
 }
 
-// newCoreEnv returns a valid core configuration with a database and a turn stream of its own, and the Telegram double
-// it talks to.
+// newCoreEnv returns a valid core configuration with a database, an inbox and an engine directory of its own, the
+// engine double as its runtime, and the Telegram double it talks to.
 func newCoreEnv(t *testing.T) ([]string, *telegram.Double) {
 	t.Helper()
-	resetTurnStream(t)
+	resetInbox(t)
 	tg := telegram.Start(t, "127.0.0.1:0")
 	return []string{
 		"DUQ_HTTP_ADDR=127.0.0.1:0",
@@ -81,7 +78,10 @@ func newCoreEnv(t *testing.T) ([]string, *telegram.Double) {
 		"DUQ_TELEGRAM_API_URL=" + tg.URL(),
 		"DUQ_TELEGRAM_OWNER_ID=" + strconv.Itoa(ownerID),
 		"DUQ_TELEGRAM_POLL_TIMEOUT=50",
-		"DUQ_ENGINE_NODE=" + engineNode,
+		"DUQ_ENGINE=antigravity",
+		"DUQ_ENGINE_MODEL=gemini-4-neon-high",
+		"DUQ_ENGINE_COMMAND=" + binary(t, "antigravity"),
+		"DUQ_ENGINE_DIR=" + t.TempDir(),
 	}, tg
 }
 
@@ -103,46 +103,52 @@ func (p *proc) stop() {
 	}
 }
 
-// world is a core and a node with the engine double, talking to a Telegram double.
+// world is a core with the engine double, talking to a Telegram double.
 type world struct {
 	t       *testing.T
 	tg      *telegram.Double
 	coreEnv []string
-	nodeEnv []string
 	core    *proc
-	node    *proc
+	// inboxCreated receives the advisory of the creation of the inbox stream, which the first core creates.
+	inboxCreated chan *nats.Msg
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	env, tg := newCoreEnv(t)
-	return &world{t: t, tg: tg, coreEnv: env, nodeEnv: nodeEnv(t, engineNode)}
+	created := make(chan *nats.Msg, 1)
+	nc := connectBus(t)
+	if _, err := nc.ChanSubscribe("$JS.EVENT.ADVISORY.STREAM.CREATED."+inboxStream, created); err != nil {
+		t.Fatal(err)
+	}
+	if err := nc.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	return &world{t: t, tg: tg, coreEnv: env, inboxCreated: created}
 }
 
-// running returns a world with a running core and a running node.
+// running returns a world with a running core.
 func running(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.startCore()
-	w.startNode()
 	return w
 }
 
+// startCore starts the core; the first start of the world returns once the core has created the inbox stream.
 func (w *world) startCore() {
 	w.t.Helper()
 	w.core, _ = startCore(w.t, w.coreEnv)
-}
-
-func (w *world) startNode() {
-	w.t.Helper()
-	w.node = start(w.t, binary(w.t, "duq-node"), w.nodeEnv)
-	w.node.waitFor("ready")
+	if w.inboxCreated != nil {
+		<-w.inboxCreated
+		w.inboxCreated = nil
+	}
 }
 
 // state is the directory of the engine double's sessions and FIFOs.
 func (w *world) state() string {
 	w.t.Helper()
-	return envValue(w.t, w.nodeEnv, "FAKE_AGY_STATE")
+	return filepath.Join(envValue(w.t, w.coreEnv, "DUQ_ENGINE_DIR"), "double")
 }
 
 // send gives the Telegram double a text message of the owner in the owner's private chat.
@@ -170,56 +176,49 @@ func (w *world) expect(texts ...string) {
 	}
 }
 
-// watchThoughts subscribes to the progress of all turns before anything is sent; awaitThought then waits for a
-// thought.
-func (w *world) watchThoughts() chan *nats.Msg {
+// expectFailure checks that the next message the core sends starts with "Turn failed: ".
+func (w *world) expectFailure() {
 	w.t.Helper()
-	deltas := make(chan *nats.Msg, 1000)
-	nc := connectBus(w.t)
-	if _, err := nc.ChanSubscribe("duq.turn.*.delta", deltas); err != nil {
-		w.t.Fatal(err)
-	}
-	if err := nc.Flush(); err != nil {
-		w.t.Fatal(err)
-	}
-	return deltas
-}
-
-// awaitThought reads deltas until the thought text arrives, which the engine double streams when it has received
-// a prompt.
-func (w *world) awaitThought(deltas chan *nats.Msg, text string) {
-	w.t.Helper()
-	for msg := range deltas {
-		var delta nodev1.TurnDelta
-		if err := proto.Unmarshal(msg.Data, &delta); err != nil {
-			w.t.Fatal(err)
-		}
-		if delta.GetKind() == nodev1.TurnDelta_KIND_THOUGHT && delta.GetText() == text {
-			return
-		}
+	if got := w.next(); !strings.HasPrefix(got, "Turn failed: ") {
+		w.t.Fatalf("sent %q, want a text that starts with %q", got, "Turn failed: ")
 	}
 }
 
-// hold creates the FIFO the prompt "!hold <name>" waits for, and returns the function that releases it.
-func (w *world) hold(name string) func() {
+// hold creates the FIFO the message "!hold <name>" waits for. The returned function returns once the engine double
+// holds the message, and returns in turn the function that releases it.
+func (w *world) hold(name string) (held func() (release func())) {
 	w.t.Helper()
+	if err := os.MkdirAll(w.state(), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
 	fifo := filepath.Join(w.state(), name)
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	return func() {
+	return func() func() {
 		w.t.Helper()
+		// Opening a FIFO for writing returns once the double has opened it for reading.
 		f, err := os.OpenFile(fifo, os.O_WRONLY, 0)
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		if err := f.Close(); err != nil {
-			w.t.Fatal(err)
+		closed := false
+		release := func() {
+			w.t.Helper()
+			if closed {
+				return
+			}
+			closed = true
+			if err := f.Close(); err != nil {
+				w.t.Fatal(err)
+			}
 		}
+		w.t.Cleanup(release)
+		return release
 	}
 }
 
-// prompts returns every prompt the engine double has stored, over all sessions.
+// prompts returns every user message the engine double has recorded, over all sessions.
 func (w *world) prompts() []string {
 	w.t.Helper()
 	files, err := filepath.Glob(filepath.Join(w.state(), "*.json"))
@@ -232,11 +231,11 @@ func (w *world) prompts() []string {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		var prompts []string
-		if err := json.Unmarshal(data, &prompts); err != nil {
+		var messages []string
+		if err := json.Unmarshal(data, &messages); err != nil {
 			w.t.Fatal(err)
 		}
-		all = append(all, prompts...)
+		all = append(all, messages...)
 	}
 	return all
 }
@@ -248,17 +247,12 @@ func (w *world) forgetSessions() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	if len(files) == 0 {
+		w.t.Fatal("the engine double has stored no session")
+	}
 	for _, file := range files {
 		if err := os.Remove(file); err != nil {
 			w.t.Fatal(err)
 		}
-	}
-}
-
-// expectFailure checks that the next message the core sends starts with "Turn failed: ".
-func (w *world) expectFailure() {
-	w.t.Helper()
-	if got := w.next(); !strings.HasPrefix(got, "Turn failed: ") {
-		w.t.Fatalf("sent %q, want a text that starts with %q", got, "Turn failed: ")
 	}
 }

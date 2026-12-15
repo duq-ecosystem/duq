@@ -30,7 +30,7 @@ func connectBus(t *testing.T) *nats.Conn {
 // startNode starts a node named name on the shared bus and waits for its ready line.
 func startNode(t *testing.T, name string) *proc {
 	t.Helper()
-	node := start(t, binary(t, "duq-node"), nodeEnv(t, name))
+	node := start(t, binary(t, "duq-node"), nodeEnv(name))
 	node.waitFor("ready")
 	return node
 }
@@ -99,7 +99,7 @@ func TestUndecodableRequestIsRefused(t *testing.T) {
 func TestNodeConnectsWhenTheBusAppears(t *testing.T) {
 	port := closedPort(t)
 	node := start(t, binary(t, "duq-node"),
-		withEnv(nodeEnv(t, "alpha"), "DUQ_NODE_NATS_URL", ptr("nats://127.0.0.1:"+port)))
+		withEnv(nodeEnv("alpha"), "DUQ_NODE_NATS_URL", ptr("nats://127.0.0.1:"+port)))
 
 	bus, err := tcnats.Run(t.Context(), natsImage,
 		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {

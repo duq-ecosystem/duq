@@ -19,6 +19,11 @@ linters:
     - gocritic
     - nolintlint
     - gosec
+    - interfacebloat
+    - cyclop
+    - gocognit
+    - funlen
+    - gochecknoglobals
   settings:
     errcheck:
       check-blank: true
@@ -35,62 +40,160 @@ linters:
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
     depguard:
       rules:
-        core:
+        dialog:
+          list-mode: strict
           files:
-            - "**/internal/core/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/node
-              desc: internal/core does not import internal/node
-        turns:
+            - "**/internal/dialog/**"
+            - "!$test"
+          allow:
+            - $gostd
+        ports:
+          list-mode: strict
           files:
-            - "**/internal/turns/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/telegram
-              desc: internal/turns does not import internal/telegram; the core wires them through interfaces of internal/turns
-        node:
+            - "**/internal/engine/*.go"
+            - "**/internal/channel/*.go"
+            - "**/internal/journal/*.go"
+            - "**/internal/inbox/*.go"
+            - "**/internal/memory/*.go"
+            - "**/internal/tools/*.go"
+            - "**/internal/tasks/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+        agent:
+          list-mode: strict
           files:
-            - "**/internal/node/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/core
-              desc: internal/node does not import internal/core
-        shared:
+            - "**/internal/agent/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/journal$
+            - github.com/duq-ecosystem/duq/internal/inbox$
+            - github.com/duq-ecosystem/duq/internal/memory$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/tasks$
+        engine-antigravity:
+          list-mode: strict
           files:
-            - "**/internal/bus/**"
-            - "**/internal/version/**"
+            - "**/internal/engine/antigravity/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/bus$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/coder/acp-go-sdk
+        channel-telegram:
+          list-mode: strict
+          files:
+            - "**/internal/channel/telegram/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/bus$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/mymmrac/telego
+            - github.com/cenkalti/backoff/v5
+        journal-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/journal/postgres/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/journal$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/bus$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/jackc/pgx/v5
+        inbox-jetstream:
+          list-mode: strict
+          files:
+            - "**/internal/inbox/jetstream/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/inbox$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/bus$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/nats-io/nats.go
+            - google.golang.org/protobuf
+        duq-node:
+          list-mode: lax
+          files:
+            - "**/cmd/duq-node/**"
+            - "!$test"
           deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/core
-              desc: internal/bus and internal/version import neither internal/core nor internal/node
-            - pkg: github.com/duq-ecosystem/duq/internal/node
-              desc: internal/bus and internal/version import neither internal/core nor internal/node
-        core-only:
+            - pkg: github.com/duq-ecosystem/duq/internal
+              desc: cmd/duq-node imports internal/bus, internal/gen and internal/version only (A-3)
+          allow:
+            - github.com/duq-ecosystem/duq/internal/bus$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/duq-ecosystem/duq/internal/version$
+        cmd:
           files:
             - $all
-            - "!**/internal/core/**"
           deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/telegram
-              desc: internal/telegram is imported only by internal/core
-            - pkg: github.com/duq-ecosystem/duq/internal/turns
-              desc: internal/turns is imported only by internal/core
-        engine:
+            - pkg: github.com/duq-ecosystem/duq/cmd
+              desc: nothing imports a cmd package (A-3)
+        pgx:
           files:
             - $all
-            - "!**/internal/node/**"
-            - "!**/internal/engine/**"
+            - "!$test"
             - "!**/test/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/engine
-              desc: internal/engine and its adapters are imported only by internal/node and tests
-        postgres:
-          files:
-            - $all
-            - "!**/internal/core/**"
-            - "!**/internal/turns/**"
+            - "!**/internal/journal/postgres/**"
             - "!**/internal/migrations/**"
-            - "!**/test/e2e/**"
-            - "!**/test/compose/**"
+            - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/jackc/pgx/v5
-              desc: Postgres is used only in internal/core, internal/turns, internal/migrations, and in tests
+              desc: pgx is used only in internal/journal/postgres, internal/migrations and cmd/duq (A-3)
+        nats:
+          files:
+            - $all
+            - "!$test"
+            - "!**/test/**"
+            - "!**/internal/bus/**"
+            - "!**/internal/inbox/jetstream/**"
+            - "!**/cmd/duq/**"
+            - "!**/cmd/duq-node/**"
+          deny:
+            - pkg: github.com/nats-io/nats.go
+              desc: nats.go is used only in internal/bus, internal/inbox/jetstream, cmd/duq and cmd/duq-node (A-3)
+        telego:
+          files:
+            - $all
+            - "!$test"
+            - "!**/test/**"
+            - "!**/internal/channel/telegram/**"
+          deny:
+            - pkg: github.com/mymmrac/telego
+              desc: telego is used only in internal/channel/telegram (A-3)
+        acp:
+          files:
+            - $all
+            - "!$test"
+            - "!**/test/**"
+            - "!**/internal/engine/antigravity/**"
+          deny:
+            - pkg: github.com/coder/acp-go-sdk
+              desc: the ACP library is used only in internal/engine/antigravity (A-3)
+    interfacebloat:
+      max: 5
+    cyclop:
+      max-complexity: 12
+    gocognit:
+      min-complexity: 20
+    funlen:
+      lines: 60
+      statements: 40
     godox:
       keywords:
         - TODO
@@ -113,7 +216,14 @@ linters:
     paths:
       - ^internal/gen/
     rules:
-      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/e2e/fakesystemctl/main|test/conformance/main_test|test/doubles/agy/main)\.go$
+      - path: (_test\.go$|^test/)
+        linters:
+          - interfacebloat
+          - cyclop
+          - gocognit
+          - funlen
+          - gochecknoglobals
+      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/doubles/systemctl/main|test/conformance/main_test|test/doubles/antigravity/main)\.go$
         linters:
           - forbidigo
         text: os\.Exit

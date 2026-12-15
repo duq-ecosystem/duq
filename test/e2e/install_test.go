@@ -35,7 +35,7 @@ func newInstaller(t *testing.T) installer {
 func (in installer) run(t *testing.T, systemctlExit string, args ...string) (stderr string, code int) {
 	t.Helper()
 	env := []string{
-		"PATH=" + filepath.Dir(binary(t, "fakesystemctl")),
+		"PATH=" + filepath.Dir(binary(t, "systemctl")),
 		"FAKE_SYSTEMCTL_LOG=" + in.log,
 		"FAKE_SYSTEMCTL_EXIT=" + systemctlExit,
 	}

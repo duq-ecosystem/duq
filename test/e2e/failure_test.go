@@ -2,30 +2,15 @@ package e2e
 
 import "testing"
 
-func TestAnswerArrivesAfterACoreRestart(t *testing.T) {
+func TestCoreRestartFailsTheRunningTurn(t *testing.T) {
 	w := running(t)
-	thoughts := w.watchThoughts()
-	release := w.hold("a")
+	held := w.hold("a")
 	w.send("!hold a")
-	w.awaitThought(thoughts, "thinking: !hold a")
+	held()
 	w.core.stop()
-	release()
 	w.startCore()
-	w.expect("echo: !hold a")
-	w.send("sentinel")
-	w.expect("echo: sentinel")
-}
-
-func TestNodeRestartFailsTheRunningTurn(t *testing.T) {
-	w := running(t)
-	thoughts := w.watchThoughts()
-	w.hold("a")
-	w.send("!hold a")
-	w.awaitThought(thoughts, "thinking: !hold a")
-	w.node.stop()
-	w.startNode()
 	w.send("second")
-	w.expect("Turn failed: the node restarted.", "echo: second")
+	w.expect("Turn failed: the core restarted.", "echo: second")
 }
 
 func TestEngineFailureIsReported(t *testing.T) {

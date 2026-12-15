@@ -18,7 +18,7 @@ func TestCoreBuiltWithoutARevision(t *testing.T) {
 }
 
 func TestNodeBuiltWithoutARevision(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq-node-norev"), nodeEnv(t, "alpha"))
+	_, stderr, code := run(t, binary(t, "duq-node-norev"), nodeEnv("alpha"))
 	assertExit(t, code, stderr, 1, "duq-node: built without a revision")
 }
 
@@ -28,6 +28,6 @@ func TestUnknownCoreSubcommand(t *testing.T) {
 }
 
 func TestUnknownNodeSubcommand(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq-node"), nodeEnv(t, "alpha"), "frobnicate")
+	_, stderr, code := run(t, binary(t, "duq-node"), nodeEnv("alpha"), "frobnicate")
 	assertExit(t, code, stderr, 1, "duq-node: unknown command: frobnicate")
 }

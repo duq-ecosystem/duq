@@ -86,6 +86,16 @@ func TestTelegramRejectsTheToken(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
 }
 
+func TestUnknownEngineName(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE", ptr("nothing")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE")
+}
+
+func TestEngineDirectoryIsRelative(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_DIR", ptr("work")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_DIR")
+}
+
 func TestCoreMigratesAnEmptyDatabase(t *testing.T) {
 	env := coreEnv(t)
 	core, _ := startCore(t, env)
@@ -98,13 +108,13 @@ func TestCoreMigratesAnEmptyDatabase(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	for _, table := range []string{"turns", "sessions"} {
+	for table, want := range map[string]bool{"events": true, "turns": false, "sessions": false} {
 		var exists bool
 		if err := conn.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil {
 			t.Fatal(err)
 		}
-		if !exists {
-			t.Errorf("table %s does not exist", table)
+		if exists != want {
+			t.Errorf("table %s exists: %t, want %t", table, exists, want)
 		}
 	}
 	core.stop()

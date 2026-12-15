@@ -169,7 +169,7 @@ after a restart of the core, and SHALL continue when the runtime no longer has t
 
 ### Requirement: A lost session starts a new conversation
 **Reason**: The conversation lives in the journal; a lost runtime session is rebuilt from it.
-**Migration**: Requirement "The conversation of a chat continues", scenario "Conversation survives a lost runtime
+**Migration**: Requirement "The conversation of the owner continues", scenario "Conversation survives a lost runtime
 session".
 
 ### Requirement: A running turn survives a core restart

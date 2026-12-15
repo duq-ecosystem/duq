@@ -22,8 +22,9 @@ import (
 // revision is the build revision the harness links into the programs.
 const revision = "e2e"
 
-const coverPackages = "./cmd/...,./internal/core/...,./internal/node/...,./internal/bus/...,./internal/version/...," +
-	"./internal/telegram/...,./internal/turns/...,./internal/migrations/...,./internal/engine/..."
+const coverPackages = "./cmd/...,./internal/bus/...,./internal/version/...," +
+	"./internal/migrations/...,./internal/dialog/...,./internal/agent/...,./internal/engine/...,./internal/channel/...," +
+	"./internal/journal/...,./internal/inbox/..."
 
 var (
 	repoRoot  string
@@ -128,8 +129,8 @@ func composeImages() (pg, nats string, err error) {
 }
 
 // binary builds a program on first use and returns its path. Names: duq, duq-node (with the revision),
-// duq-norev, duq-node-norev (without it), fakesystemctl (built as systemctl, alone in its directory), agy (the engine
-// double, alone in its directory).
+// duq-norev, duq-node-norev (without it), systemctl (the systemctl double, alone in its directory), antigravity
+// (the engine double, built under the vendor's executable name agy, alone in its directory).
 func binary(t *testing.T, name string) string {
 	t.Helper()
 	b, ok := builds[name]
@@ -155,14 +156,14 @@ func buildBinary(name string) build {
 	case "duq-norev", "duq-node-norev":
 		args = append(args, "-race", "-cover", "-coverpkg="+coverPackages)
 		pkg = "./cmd/" + strings.TrimSuffix(name, "-norev")
-	case "fakesystemctl":
+	case "systemctl":
 		path = filepath.Join(binDir, "fake", "systemctl")
 		args = []string{"build", "-o", path}
-		pkg = "./test/e2e/fakesystemctl"
-	case "agy":
-		path = filepath.Join(binDir, "agy", "agy")
+		pkg = "./test/doubles/systemctl"
+	case "antigravity":
+		path = filepath.Join(binDir, "antigravity", "agy")
 		args = []string{"build", "-o", path}
-		pkg = "./test/doubles/agy"
+		pkg = "./test/doubles/antigravity"
 	default:
 		return build{err: fmt.Errorf("unknown program %s", name)}
 	}
@@ -267,19 +268,11 @@ func decodeLine(t *testing.T, text string) map[string]any {
 	return line
 }
 
-// nodeEnv is a valid node configuration against the shared bus, with the engine double as the only program on PATH,
-// its state in FAKE_AGY_STATE, and a home directory of its own.
-func nodeEnv(t *testing.T, name string) []string {
-	t.Helper()
+// nodeEnv is a valid node configuration against the shared bus.
+func nodeEnv(name string) []string {
 	return []string{
 		"DUQ_NODE_NAME=" + name,
 		"DUQ_NODE_NATS_URL=" + natsURL,
-		"DUQ_NODE_ENGINE=agy",
-		"DUQ_NODE_ENGINE_MODEL=gemini-4-neon-high",
-		"DUQ_NODE_ENGINE_DIR=" + t.TempDir(),
-		"PATH=" + filepath.Dir(binary(t, "agy")),
-		"HOME=" + t.TempDir(),
-		"FAKE_AGY_STATE=" + t.TempDir(),
 	}
 }
 

@@ -27,9 +27,9 @@ Set the Telegram variables in `.env`:
   `curl https://api.telegram.org/bot<token>/getUpdates` and read `message.from.id`.
 - `DUQ_TELEGRAM_API_URL` and `DUQ_TELEGRAM_POLL_TIMEOUT`: keep the values of `.env.example`.
 
-Set the engine variables: `DUQ_ENGINE_NODE` is the `DUQ_NODE_NAME` of the node that runs the model;
-`DUQ_NODE_ENGINE`, `DUQ_NODE_ENGINE_MODEL` and `DUQ_NODE_ENGINE_DIR` choose that node's engine, its model, and the
-directory the engine works in.
+Install the Antigravity CLI on the server. Set the engine variables: `DUQ_ENGINE` and `DUQ_ENGINE_MODEL` choose the
+engine and its model; `DUQ_ENGINE_RUNTIME` is the path of the CLI's executable on the server, which is mounted into
+the core's container.
 
 Start the stack:
 
@@ -37,8 +37,11 @@ Start the stack:
 docker compose up -d --wait
 ```
 
-Install the Antigravity CLI on the node's machine and sign in as root: the node runs as root and starts the CLI as
-its engine.
+Sign the engine in once and follow what the command prints:
+
+```
+docker compose exec -it duq duq login
+```
 
 After the stack is up, install the node as a host service (it runs as root):
 

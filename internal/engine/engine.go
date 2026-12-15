@@ -1,40 +1,40 @@
-// Package engine is the only way the node talks to a model runtime (A-11). Each runtime is an adapter in a package
-// below this one, listed in internal/engine/registry.
+// Package engine is the port of the model runtimes (A-11). It is shaped for an engine that keeps no session: every
+// call carries the whole context. Each runtime is an adapter in a package below this one, listed in
+// internal/engine/registry.
 package engine
 
 import (
 	"context"
-	"errors"
+	"io"
 	"log/slog"
+
+	"github.com/duq-ecosystem/duq/internal/dialog"
 )
 
-// EventKind tells what a chunk of progress is.
-type EventKind int
-
-// The kinds of Event.
-const (
-	// Thought is a chunk of the model's reasoning.
-	Thought EventKind = iota + 1
-	// Text is a chunk of the answer.
-	Text
-)
-
-// Event is one chunk of progress of a turn.
-type Event struct {
-	Kind EventKind
-	Text string
+// Request is one call of the model.
+type Request struct {
+	// System is the system text.
+	System string
+	// Messages is the context, oldest first; the last message is a user message.
+	Messages []dialog.Message
+	// Session is the runtime session that produced the last assistant message, or empty.
+	Session string
 }
 
-// ErrSessionLost reports that the runtime no longer has the session.
-var ErrSessionLost = errors.New("session lost")
+// Reply is the outcome of one call.
+type Reply struct {
+	// Message has the role assistant: a reasoning part when the model thought, then a text part.
+	Message dialog.Message
+	// Usage is as the runtime reports for this call.
+	Usage dialog.Usage
+	// Session is the session to name in the next call; empty for an engine without sessions.
+	Session string
+}
 
-// Engine runs turns in sessions of one model runtime.
+// Engine gives the model a context and returns its next message. The caller never runs two calls at once.
 type Engine interface {
-	// Turn sends text into the session and returns the session identifier and the whole answer. An empty session
-	// starts a new one. newSession is set whenever the session was opened, also when the turn then fails. emit is
-	// called for every chunk, in order, before Turn returns. Turns of different sessions may run at the same time;
-	// the caller never runs two turns of one session at once.
-	Turn(ctx context.Context, session, text string, emit func(Event)) (newSession, answer string, err error)
+	// Step gives the model the context and returns its next message.
+	Step(ctx context.Context, req Request) (Reply, error)
 	// Close stops the runtime.
 	Close() error
 }
@@ -43,8 +43,24 @@ type Engine interface {
 type Config struct {
 	// Model is the runtime's identifier of the model.
 	Model string
-	// Dir is the absolute path of the directory the runtime works in.
+	// Command is the absolute path of the runtime's executable.
+	Command string
+	// Dir is the absolute path of the directory that holds everything the runtime stores.
 	Dir string
 	// Log receives what the runtime reports outside its protocol.
 	Log *slog.Logger
+}
+
+// Stdio is the terminal a sign-in talks to.
+type Stdio struct {
+	In       io.Reader
+	Out, Err io.Writer
+}
+
+// Adapter is one engine adapter.
+type Adapter struct {
+	// New returns the engine; the runtime starts with the first call.
+	New func(Config) (Engine, error)
+	// Login runs the sign-in of the runtime on the terminal of stdio.
+	Login func(ctx context.Context, cfg Config, stdio Stdio) error
 }

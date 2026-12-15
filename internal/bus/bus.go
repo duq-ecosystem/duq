@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -30,41 +29,8 @@ func NodeInfoSubject(name string) string {
 	return "duq.node." + name + ".info"
 }
 
-// NodeTurnSubject is the subject a node named name receives turn commands on.
-func NodeTurnSubject(name string) string {
-	return "duq.node." + name + ".turn"
-}
-
-// NodeReadySubject is the subject a node named name announces each start on.
-func NodeReadySubject(name string) string {
-	return "duq.node." + name + ".ready"
-}
-
-// TurnDeltaSubject is the subject the progress of turn turnID is published on.
-func TurnDeltaSubject(turnID int64) string {
-	return "duq.turn." + strconv.FormatInt(turnID, 10) + ".delta"
-}
-
-// TurnDoneSubject is the subject the outcome of turn turnID is published on.
-func TurnDoneSubject(turnID int64) string {
-	return "duq.turn." + strconv.FormatInt(turnID, 10) + ".done"
-}
-
-// TurnStream is the JetStream stream that keeps the outcomes of turns and the starts of nodes until the core has
-// handled them.
-const TurnStream = "DUQ_TURNS"
-
-// EnsureTurnStream creates the turn stream, or brings an existing one to this configuration. A message leaves the
-// stream when its consumer acknowledges it, so the stream needs no age or size limit.
-func EnsureTurnStream(ctx context.Context, js jetstream.JetStream) error {
-	_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:      TurnStream,
-		Subjects:  []string{"duq.turn.*.done", NodeReadySubject("*")},
-		Storage:   jetstream.FileStorage,
-		Retention: jetstream.WorkQueuePolicy,
-	})
-	return err
-}
+// InboxSubject is the subject of the inbox: every input that starts a turn is published to it.
+const InboxSubject = "duq.inbox"
 
 // Connect connects to the bus at url under the client name program. The client library tries the server once
 // synchronously and then keeps reconnecting with no limit; an error is returned only for an unparseable URL.
@@ -116,15 +82,6 @@ func message(subject, requestID string, out proto.Message) (*nats.Msg, error) {
 	msg.Data = data
 	msg.Header.Set(HeaderRequestID, requestID)
 	return msg, nil
-}
-
-// Publish sends out to subject as a plain bus message, which reaches only the subscribers of the moment.
-func Publish(nc *nats.Conn, subject, requestID string, out proto.Message) error {
-	msg, err := message(subject, requestID, out)
-	if err != nil {
-		return err
-	}
-	return nc.PublishMsg(msg)
 }
 
 // PublishEvent stores out in the stream that holds subject and returns once the stream has acknowledged it.

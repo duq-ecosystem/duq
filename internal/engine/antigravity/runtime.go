@@ -1,0 +1,279 @@
+package antigravity
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+
+	"github.com/coder/acp-go-sdk"
+
+	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+)
+
+// runtime is one process of the runtime and the connection to it.
+type runtime struct {
+	cfg    engine.Config
+	system string
+	cmd    *exec.Cmd
+	conn   *acp.ClientSideConnection
+	// exited is closed once the process has exited; waitErr then holds its exit status.
+	exited  chan struct{}
+	waitErr error
+	// sessions holds the sessions this process has created or loaded.
+	sessions map[string]bool
+
+	mu sync.Mutex
+	// call is the running prompt. An update outside it, such as the history the runtime replays while it loads a
+	// session, is dropped.
+	call *call
+}
+
+// call collects what the runtime sends during one prompt.
+type call struct {
+	session  acp.SessionId
+	thought  strings.Builder
+	text     strings.Builder
+	rejected bool
+}
+
+// start starts the process with the agent file of system already written, and initializes the connection. The
+// process outlives ctx: it stops with stop.
+func start(ctx context.Context, cfg engine.Config, system string) (*runtime, error) {
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
+	}
+	cmd := command(context.Background(), cfg,
+		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
+	stdin, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	// The child holds its own copies of the write ends; the reads end when it exits.
+	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
+	if err != nil {
+		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
+	}
+	rt := &runtime{cfg: cfg, system: system, cmd: cmd, exited: make(chan struct{}), sessions: map[string]bool{}}
+	rt.conn = acp.NewClientSideConnection(rt, stdin, stdoutR)
+	rt.conn.SetLogger(cfg.Log)
+	go rt.logStderr(stderrR)
+	go func() {
+		rt.waitErr = cmd.Wait()
+		close(rt.exited)
+	}()
+	if _, err := rt.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
+		return nil, errors.Join(rt.cause(err), rt.stop())
+	}
+	return rt, nil
+}
+
+// logStderr writes every line the process writes to its standard error to the log.
+func (rt *runtime) logStderr(stderr *os.File) {
+	lines := bufio.NewScanner(stderr)
+	for lines.Scan() {
+		rt.cfg.Log.Info("engine stderr", "line", lines.Text())
+	}
+	if err := errors.Join(lines.Err(), stderr.Close()); err != nil {
+		rt.cfg.Log.Error("engine stderr", "error", err)
+	}
+}
+
+// running reports whether the process has not exited.
+func (rt *runtime) running() bool {
+	select {
+	case <-rt.exited:
+		return false
+	default:
+		return true
+	}
+}
+
+// stop kills the process and waits until it has exited.
+func (rt *runtime) stop() error {
+	if !rt.running() {
+		return nil
+	}
+	if err := rt.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	<-rt.exited
+	return nil
+}
+
+// cause turns an error of the connection into the error of the call: an error after the process exited carries its
+// exit status, and an error the runtime answered carries its text.
+func (rt *runtime) cause(err error) error {
+	select {
+	case <-rt.conn.Done():
+		<-rt.exited
+		return fmt.Errorf("the engine exited: %w", rt.waitErr)
+	default:
+	}
+	var reqErr *acp.RequestError
+	if errors.As(err, &reqErr) {
+		if len(reqErr.Data) > 0 {
+			return fmt.Errorf("%s: %s", reqErr.Message, reqErr.Data)
+		}
+		return errors.New(reqErr.Message)
+	}
+	return err
+}
+
+// open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
+// named session when this process has it or can load it, otherwise a new one.
+func (rt *runtime) open(ctx context.Context, session string) (string, bool, error) {
+	if session != "" && rt.sessions[session] {
+		return session, false, nil
+	}
+	if session != "" {
+		_, err := rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
+			SessionId:  acp.SessionId(session),
+			Cwd:        rt.cfg.Dir,
+			McpServers: []acp.McpServer{},
+		})
+		var reqErr *acp.RequestError
+		switch {
+		case err == nil:
+			return session, false, rt.setModel(ctx, session)
+		case !errors.As(err, &reqErr) || reqErr.Code != sessionNotFound:
+			return "", false, err
+		}
+	}
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: []acp.McpServer{}})
+	if err != nil {
+		return "", false, err
+	}
+	return string(resp.SessionId), true, rt.setModel(ctx, string(resp.SessionId))
+}
+
+// setModel sets the model of a session the process has just opened and records the session as open.
+func (rt *runtime) setModel(ctx context.Context, session string) error {
+	if _, err := rt.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+		SessionId: acp.SessionId(session),
+		ConfigId:  "model",
+		Value:     acp.SessionConfigValueId(rt.cfg.Model),
+	}}); err != nil {
+		return err
+	}
+	rt.sessions[session] = true
+	return nil
+}
+
+// prompt sends the blocks into the session and returns the model's message and the usage of the call.
+func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock) (engine.Reply, error) {
+	c := &call{session: acp.SessionId(session)}
+	rt.mu.Lock()
+	rt.call = c
+	rt.mu.Unlock()
+	defer func() {
+		rt.mu.Lock()
+		rt.call = nil
+		rt.mu.Unlock()
+	}()
+	resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: blocks})
+	if err != nil {
+		return engine.Reply{}, err
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	switch {
+	case c.text.Len() == 0 && c.rejected:
+		return engine.Reply{}, errToolRejected
+	case c.text.Len() == 0:
+		return engine.Reply{}, errNoText
+	case resp.Usage == nil:
+		return engine.Reply{}, errNoUsage
+	}
+	message := dialog.Message{Role: dialog.Assistant}
+	if c.thought.Len() > 0 {
+		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Reasoning, Content: c.thought.String()})
+	}
+	message.Parts = append(message.Parts, dialog.Part{Type: dialog.Text, Content: c.text.String()})
+	usage := dialog.Usage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens}
+	return engine.Reply{Message: message, Usage: usage}, nil
+}
+
+// SessionUpdate collects the thought and text chunks of the running prompt; every other update is dropped.
+func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	c := rt.call
+	if c == nil || c.session != params.SessionId {
+		return nil
+	}
+	u := params.Update
+	switch {
+	case u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil:
+		c.thought.WriteString(u.AgentThoughtChunk.Content.Text.Text)
+	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
+		c.text.WriteString(u.AgentMessageChunk.Content.Text.Text)
+	}
+	return nil
+}
+
+// RequestPermission rejects every tool (A-12) and marks the running prompt.
+func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	rt.mu.Lock()
+	if c := rt.call; c != nil && c.session == params.SessionId {
+		c.rejected = true
+	}
+	rt.mu.Unlock()
+	for _, option := range params.Options {
+		if option.Kind == acp.PermissionOptionKindRejectOnce {
+			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, nil
+		}
+	}
+	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no option of kind reject_once"})
+}
+
+// errNoCapability answers the client methods this adapter declares no capability for.
+var errNoCapability = errors.New("the client offers no such capability")
+
+func (rt *runtime) ReadTextFile(context.Context, acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	return acp.ReadTextFileResponse{}, errNoCapability
+}
+
+func (rt *runtime) WriteTextFile(context.Context, acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	return acp.WriteTextFileResponse{}, errNoCapability
+}
+
+func (rt *runtime) CreateTerminal(context.Context, acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	return acp.CreateTerminalResponse{}, errNoCapability
+}
+
+func (rt *runtime) KillTerminal(context.Context, acp.KillTerminalRequest) (acp.KillTerminalResponse, error) {
+	return acp.KillTerminalResponse{}, errNoCapability
+}
+
+func (rt *runtime) TerminalOutput(context.Context, acp.TerminalOutputRequest) (acp.TerminalOutputResponse, error) {
+	return acp.TerminalOutputResponse{}, errNoCapability
+}
+
+func (rt *runtime) ReleaseTerminal(context.Context, acp.ReleaseTerminalRequest) (acp.ReleaseTerminalResponse, error) {
+	return acp.ReleaseTerminalResponse{}, errNoCapability
+}
+
+func (rt *runtime) WaitForTerminalExit(context.Context, acp.WaitForTerminalExitRequest) (acp.WaitForTerminalExitResponse, error) {
+	return acp.WaitForTerminalExitResponse{}, errNoCapability
+}
+
+func (rt *runtime) CreateElicitation(context.Context, acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
+	return acp.CreateElicitationResponse{}, errNoCapability
+}
+
+func (rt *runtime) CompleteElicitation(context.Context, acp.CompleteElicitationNotification) error {
+	return errNoCapability
+}

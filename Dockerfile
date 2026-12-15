@@ -5,8 +5,12 @@ COPY . .
 RUN : "${REVISION:?build argument REVISION is required}" \
  && CGO_ENABLED=0 go build \
       -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
-      -o /out/ ./cmd/duq ./cmd/duq-node
+      -o /out/ ./cmd/duq ./cmd/duq-node \
+ && mkdir /out/engine
 
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+# The engine runtime mounted into this image needs the C library, so the base image has one.
+FROM gcr.io/distroless/base-debian12:nonroot@sha256:7f0c72cd138b442ae0deeb69c08b1acf5525439ba251a49ad93c320a061567e5
 COPY --from=build /out/duq /out/duq-node /usr/local/bin/
+# The volume mounted here is created from this directory, so it is writable by the user nonroot.
+COPY --from=build --chown=nonroot:nonroot /out/engine /var/lib/duq/engine
 ENTRYPOINT ["/usr/local/bin/duq"]

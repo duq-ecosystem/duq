@@ -1,2 +1,5 @@
 .env
 .testout/
+.agents/skills/
+.claude/skills/
+openspec/changes/archive/

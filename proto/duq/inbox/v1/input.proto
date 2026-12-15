@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package duq.inbox.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/inbox/v1;inboxv1";
+
+// Input is one thing that starts a turn, published to the subject duq.inbox.
+message Input {
+  // origin identifies the input among all inputs: an input with a known origin is a repeat.
+  string origin = 1;
+  // channel names the channel the answer goes through.
+  string channel = 2;
+  // address is where in the channel the answer goes.
+  string address = 3;
+  string text = 4;
+}

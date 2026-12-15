@@ -1,0 +1,52 @@
+// Package dialog holds the values of a conversation. Their form follows the message structure of the OpenTelemetry
+// semantic conventions for generative AI (A-19).
+package dialog
+
+import "strings"
+
+// Role tells who said a message.
+type Role string
+
+// The roles of a message.
+const (
+	User      Role = "user"
+	Assistant Role = "assistant"
+)
+
+// PartType tells what a part of a message holds.
+type PartType string
+
+// The types of a part.
+const (
+	Text      PartType = "text"
+	Reasoning PartType = "reasoning"
+)
+
+// Part is one piece of a message.
+type Part struct {
+	Type    PartType `json:"type"`
+	Content string   `json:"content"`
+}
+
+// Message is one message of the conversation.
+type Message struct {
+	Role  Role   `json:"role"`
+	Parts []Part `json:"parts"`
+}
+
+// Text returns the contents of the text parts, concatenated.
+func (m Message) Text() string {
+	var b strings.Builder
+	for _, p := range m.Parts {
+		if p.Type == Text {
+			b.WriteString(p.Content)
+		}
+	}
+	return b.String()
+}
+
+// Usage is the token counts a model call reports.
+type Usage struct {
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+}

@@ -1,0 +1,215 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/duq-ecosystem/duq/internal/agent"
+	"github.com/duq-ecosystem/duq/internal/bus"
+	"github.com/duq-ecosystem/duq/internal/channel/telegram"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
+	"github.com/duq-ecosystem/duq/internal/journal/postgres"
+	"github.com/duq-ecosystem/duq/internal/migrations"
+)
+
+// RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
+type RuntimeConfig struct {
+	Engine        string `env:"DUQ_ENGINE,required,notEmpty"`
+	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
+	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+}
+
+type config struct {
+	HTTPAddr            string  `env:"DUQ_HTTP_ADDR,required,notEmpty"`
+	PostgresDSN         string  `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
+	NATSURL             string  `env:"DUQ_NATS_URL,required,notEmpty"`
+	TelegramToken       string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
+	TelegramAPIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
+	TelegramOwnerID     int64   `env:"DUQ_TELEGRAM_OWNER_ID,required,notEmpty"`
+	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	EngineModel         string  `env:"DUQ_ENGINE_MODEL,required,notEmpty"`
+	RuntimeConfig
+}
+
+// parse reads the variables of cfg, a pointer to a configuration struct, from the environment. An error names the
+// variable.
+func parse[T any](cfg *T) error {
+	err := env.Parse(cfg)
+	var parseErr env.ParseError
+	if !errors.As(err, &parseErr) {
+		return err
+	}
+	field, ok := reflect.TypeFor[T]().FieldByName(parseErr.Name)
+	if !ok {
+		return err
+	}
+	name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+	return fmt.Errorf("%s: %w", name, parseErr.Err)
+}
+
+// adapter returns the engine adapter the configuration names and the configuration it gets with the model.
+func (c RuntimeConfig) adapter(model string, log *slog.Logger) (engine.Adapter, engine.Config, error) {
+	adapter, err := registry.Get(c.Engine)
+	if err != nil {
+		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE: %w", err)
+	}
+	if !filepath.IsAbs(c.EngineCommand) {
+		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
+	}
+	if !filepath.IsAbs(c.EngineDir) {
+		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
+	}
+	return adapter, engine.Config{Model: model, Command: c.EngineCommand, Dir: c.EngineDir, Log: log}, nil
+}
+
+// Run reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to w.
+func Run(w io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	var cfg config
+	if err := parse(&cfg); err != nil {
+		return err
+	}
+	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
+	if err != nil {
+		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
+	}
+	log := slog.New(slog.NewJSONHandler(w, nil))
+	adapter, engineCfg, err := cfg.adapter(cfg.EngineModel, log)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
+		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
+	}
+	tg, err := telegram.New(telegram.Config{
+		Token:       cfg.TelegramToken,
+		APIURL:      cfg.TelegramAPIURL.String(),
+		Owner:       cfg.TelegramOwnerID,
+		PollTimeout: cfg.TelegramPollTimeout,
+	}, log)
+	if err != nil {
+		return err
+	}
+	eng, err := adapter.New(engineCfg)
+	if err != nil {
+		return err
+	}
+	connected := make(chan struct{}, 1)
+	nc, err := bus.Connect(cfg.NATSURL, "duq", log, func() {
+		select {
+		case connected <- struct{}{}:
+		default:
+		}
+	})
+	if err != nil {
+		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
+	}
+	defer nc.Close()
+	pool, err := pgxpool.NewWithConfig(context.Background(), pgConfig)
+	if err != nil {
+		return errors.Join(err, eng.Close())
+	}
+	defer pool.Close()
+	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg}
+	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
+}
+
+// server is the running core.
+type server struct {
+	log       *slog.Logger
+	pool      *pgxpool.Pool
+	nc        *nats.Conn
+	connected chan struct{}
+	eng       engine.Engine
+	tg        *telegram.Channel
+}
+
+// run prepares the database and Telegram, listens on addr, and serves until ctx ends or a part fails.
+func (s *server) run(ctx context.Context, addr string) error {
+	if err := s.pool.Ping(ctx); err != nil {
+		// The driver's error spans several lines; the core reports one.
+		return fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
+	}
+	if err := migrations.Up(ctx, s.pool); err != nil {
+		return err
+	}
+	if err := s.tg.CheckToken(ctx); err != nil {
+		return err
+	}
+	js, err := jetstream.New(s.nc)
+	if err != nil {
+		return err
+	}
+	in := inbox.New(js, s.log)
+	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, s.tg)
+	if err := duq.Start(ctx); err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", &healthHandler{log: s.log, pool: s.pool, nc: s.nc})
+	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nc: s.nc})
+	httpServer := &http.Server{ //nolint:gosec // G112: the port is published on loopback only; the timeout arrives with the first public endpoint.
+		Handler:     withRequestID(s.log, mux),
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+	s.log.Info("listening", "addr", listener.Addr().String())
+
+	work, stopWork := context.WithCancel(ctx)
+	defer stopWork()
+	served := make(chan error, 1)
+	go func() { served <- httpServer.Serve(listener) }()
+	agentStopped := make(chan error, 1)
+	go func() { agentStopped <- s.runAgent(work, in, duq) }()
+	var failure error
+	select {
+	case failure = <-served:
+		stopWork()
+		failure = errors.Join(failure, <-agentStopped)
+	case failure = <-agentStopped:
+	case <-ctx.Done():
+		failure = <-agentStopped
+	}
+	stopWork()
+	return errors.Join(failure, httpServer.Shutdown(context.Background()))
+}
+
+// runAgent opens the inbox once the bus is connected and then runs the agent until ctx ends.
+func (s *server) runAgent(ctx context.Context, in *inbox.Inbox, duq *agent.Agent) error {
+	select {
+	case <-s.connected:
+	case <-ctx.Done():
+		return nil
+	}
+	if err := in.Open(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	return duq.Run(ctx)
+}

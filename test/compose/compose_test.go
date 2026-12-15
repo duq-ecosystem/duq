@@ -168,10 +168,8 @@ func bridgeGateway(t *testing.T) string {
 	return gateway
 }
 
-// startStack builds the image of the checkout tagged with its commit hash, starts a Telegram double on all
-// interfaces, and starts the stack from an environment file made from .env.example, on free ports, with the core
-// talking to the double. The stack and its volumes are removed at the end of the test.
-func startStack(t *testing.T) stack {
+// buildImage builds the image of the checkout tagged with its commit hash and returns the image and the hash.
+func buildImage(t *testing.T) (image, commit string) {
 	t.Helper()
 	var repository string
 	for _, line := range exampleEnv(t) {
@@ -186,10 +184,27 @@ func startStack(t *testing.T) stack {
 	if err != nil {
 		t.Fatalf("git rev-parse HEAD: %v\n%s", err, out)
 	}
-	commit := strings.TrimSpace(out)
-	image := repository + ":" + commit
+	commit = strings.TrimSpace(out)
+	image = repository + ":" + commit
 	if out, err := run(t, "docker", "build", "--build-arg", "REVISION="+commit, "-t", image, repoRoot(t)); err != nil {
 		t.Fatalf("docker build: %v\n%s", err, out)
+	}
+	return image, commit
+}
+
+// startStack builds the image of the checkout tagged with its commit hash, starts a Telegram double on all
+// interfaces, and starts the stack from an environment file made from .env.example, on free ports, with the core
+// talking to the double. The stack and its volumes are removed at the end of the test.
+func startStack(t *testing.T) stack {
+	t.Helper()
+	image, commit := buildImage(t)
+	runtime := filepath.Join(t.TempDir(), "runtime")
+	build := exec.Command("go", "build", "-o", runtime, "./test/doubles/antigravity")
+	build.Dir = repoRoot(t)
+	// The double runs in the core's image, so it needs no C library.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build of the engine double: %v\n%s", err, out)
 	}
 
 	tg := telegram.Start(t, "0.0.0.0:0")
@@ -208,8 +223,8 @@ func startStack(t *testing.T) stack {
 			line = key + "=nats://127.0.0.1:" + natsPort
 		case "DUQ_TELEGRAM_API_URL":
 			line = key + "=http://" + net.JoinHostPort(bridgeGateway(t), tg.Port())
-		case "DUQ_NODE_ENGINE_DIR":
-			line = key + "=" + filepath.Join(t.TempDir(), "engine")
+		case "DUQ_ENGINE_RUNTIME":
+			line = key + "=" + runtime
 		}
 		env = append(env, line)
 	}
@@ -254,18 +269,13 @@ func getJSON(t *testing.T, url string) (int, map[string]any) {
 }
 
 // startNode starts the node taken from the image with the variables of the stack's environment file and waits for
-// its ready line. Its engine runtime is the engine double, alone in PATH, with a temporary home and state. At the
-// end of the test the node receives SIGTERM and must exit with code 0.
+// its ready line. At the end of the test the node receives SIGTERM and must exit with code 0.
 func startNode(t *testing.T, s stack) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "duq-node")
 	s.compose(t, "cp", "duq:/usr/local/bin/duq-node", path)
-	engineDir := t.TempDir()
-	if out, err := run(t, "go", "build", "-o", filepath.Join(engineDir, "agy"), "./test/doubles/agy"); err != nil {
-		t.Fatalf("go build of the engine double: %v\n%s", err, out)
-	}
 	cmd := exec.Command(path)
-	cmd.Env = append(s.env, "PATH="+engineDir, "HOME="+t.TempDir(), "FAKE_AGY_STATE="+t.TempDir())
+	cmd.Env = s.env
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -341,9 +351,58 @@ func TestStackStartsFromTheExampleConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.tg.Add(telegram.Text(owner, owner, "private", "hello"))
-	if msg := <-s.tg.Sent(); msg.ChatID != owner || msg.Text != "echo: hello" {
-		t.Errorf("sent %+v, want %q to the chat %d", msg, "echo: hello", owner)
+	ask := func(text, want string) {
+		t.Helper()
+		s.tg.Add(telegram.Text(owner, owner, "private", text))
+		if msg := <-s.tg.Sent(); msg.ChatID != owner || msg.Text != want {
+			t.Errorf("sent %+v, want %q to the chat %d", msg, want, owner)
+		}
+	}
+	ask("hello", "echo: hello")
+
+	if out := s.compose(t, "exec", "-T", "duq", "duq", "login"); !strings.Contains(out, "signed in") {
+		t.Errorf("duq login printed %q, want the line %q", out, "signed in")
+	}
+	ask("!account", "echo: signed in")
+	s.compose(t, "down")
+	s.compose(t, "up", "-d", "--wait")
+	ask("!account", "echo: signed in")
+}
+
+func TestStackRefusesAMissingRuntime(t *testing.T) {
+	image, _ := buildImage(t)
+	var lines []string
+	for _, line := range exampleEnv(t) {
+		key, _, _ := strings.Cut(line, "=")
+		switch key {
+		case "DUQ_IMAGE":
+			line = key + "=" + image
+		case "DUQ_HTTP_PORT", "DUQ_NATS_PORT":
+			line = key + "=" + freePort(t)
+		case "DUQ_ENGINE_RUNTIME":
+			line = key + "=" + filepath.Join(t.TempDir(), "missing")
+		}
+		lines = append(lines, line)
+	}
+	envFile := writeEnvFile(t, lines)
+	project := uniqueProject(t)
+	t.Cleanup(func() {
+		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
+			t.Errorf("docker compose down: %v\n%s", err, out)
+		}
+	})
+
+	out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "up", "-d", "--wait")
+	if err == nil {
+		t.Fatalf("docker compose up succeeded; output:\n%s", out)
+	}
+	ps, err := run(t, "docker", "ps", "-q", "--filter", "label=com.docker.compose.project="+project,
+		"--filter", "label=com.docker.compose.service=duq")
+	if err != nil {
+		t.Fatalf("docker ps: %v\n%s", err, ps)
+	}
+	if strings.TrimSpace(ps) != "" {
+		t.Fatalf("a container of the core is running: %s", ps)
 	}
 }
 
