@@ -49,15 +49,15 @@ Rules:
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `journal`, `inbox`, `memory`,
   `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
-  Adapters: one package per implementation, below its port (`internal/engine/agy`). `internal/core` and
-  `internal/node` are composition roots: they read configuration, build adapters and hand them to the application.
+  Adapters: one package per implementation, below its port (`internal/engine/antigravity`). The programs `cmd/duq` and
+  `cmd/duq-node` are composition roots: they read configuration, build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
   adapter imports its port, `internal/dialog`, `internal/bus`, `internal/gen` and its library; it imports no other
-  adapter and not `internal/agent`. `internal/node` imports `internal/bus`, `internal/gen`, `internal/version`.
-  Third-party libraries: `pgx` only in `internal/journal/postgres`, `internal/migrations`, `internal/core`;
-  `nats.go` only in `internal/bus`, `internal/inbox/jetstream`, `internal/core`, `internal/node`; `telego` only in
-  `internal/channel/telegram`; the ACP library only in `internal/engine/agy`. Tests may import anything. The linter
+  adapter and not `internal/agent`. `cmd/duq-node` imports `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd`
+  package. Third-party libraries: `pgx` only in `internal/journal/postgres`, `internal/migrations`, `cmd/duq`;
+  `nats.go` only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
+  `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. Tests may import anything. The linter
   enforces this rule.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
@@ -107,7 +107,7 @@ Stack: as today. Open questions: none.
 |---|---|---|
 | `internal/dialog` | values | `Message`, `Part`, `Role`, `Usage` |
 | `internal/engine` | port | `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Stdio` |
-| `internal/engine/agy` | adapter | The Antigravity CLI over ACP |
+| `internal/engine/antigravity` | adapter | The Antigravity CLI over ACP |
 | `internal/engine/registry` | list | Adapters by name |
 | `internal/channel` | port | `Channel`, `Inbound` |
 | `internal/channel/telegram` | adapter | Polling, sending, splitting (today's `internal/telegram`) |
@@ -118,9 +118,12 @@ Stack: as today. Open questions: none.
 | `internal/memory`, `internal/tools`, `internal/tasks` | ports | Declared only (D-9) |
 | `internal/agent` | application | The turn loop, the event types, the context assembly, the system text |
 | `internal/bus` | infrastructure | Connection, subjects, envelope; the turn subjects and `TurnStream` are removed |
-| `internal/core`, `internal/node` | composition roots | `internal/node/turns.go` is removed |
+| `cmd/duq` | composition root | Today's `internal/core`: configuration, HTTP server, handlers, healthcheck, login |
+| `cmd/duq-node` | composition root | Today's `internal/node` without `turns.go`: configuration, information responder, readiness, installer |
 
-`internal/turns` and `internal/telegram` are removed.
+`internal/turns`, `internal/telegram`, `internal/core` and `internal/node` are removed. A package is named for what
+it provides, in the Go manner, never for its layer; the adapter of the Antigravity CLI is `antigravity`, and its name
+in `DUQ_ENGINE` is `antigravity`.
 
 ### D-3. `internal/dialog`
 
@@ -410,7 +413,7 @@ today's runner, poller and consumer. `Run` returns the first error; that stops t
   `/opt/duq/engine/runtime`; `DUQ_ENGINE_DIR` fixed to `/var/lib/duq/engine`; a read-only bind mount of
   `${DUQ_ENGINE_RUNTIME:?}` at `/opt/duq/engine/runtime` with `create_host_path: false`; the volume `engine-data` at
   `/var/lib/duq/engine`.
-- `.env.example`: `DUQ_ENGINE=agy`, `DUQ_ENGINE_MODEL=gemini-4-neon-high`, `DUQ_ENGINE_RUNTIME=/usr/local/bin/agy`
+- `.env.example`: `DUQ_ENGINE=antigravity`, `DUQ_ENGINE_MODEL=gemini-4-neon-high`, `DUQ_ENGINE_RUNTIME=/usr/local/bin/agy`
   with a comment that it is the path of the runtime's executable on the host.
 - `README.md`: install the runtime on the server; `docker compose up -d --wait`; sign in once with
   `docker compose exec -it duq duq login`; the node steps as today without the engine sentences.
@@ -420,7 +423,7 @@ today's runner, poller and consumer. `Run` returns the first error; that stops t
 
 ### D-12. Doubles
 
-- **Engine double** (`test/doubles/agy`): an ACP agent as today, plus: `login` as its first argument prints
+- **Engine double** (`test/doubles/antigravity`): an ACP agent as today, plus: `login` as its first argument prints
   `signed in`, creates the file `signed-in` in `$HOME` and exits; `acp` reads the agent file named by `--agent` under
   `$HOME/.gemini/config/agents/`. In a prompt the last text block is the message it acts on; every earlier block that
   is not a history block, and every `user` line of a history block, is recorded as an earlier user message of the
@@ -446,6 +449,17 @@ today's runner, poller and consumer. `Run` returns the first error; that stops t
 - **Channel conformance suite**, in `test/conformance` next to the engine suite: one harness per channel adapter,
   which builds the adapter against its platform double and lets a test deliver a message and read what was sent; the
   tests use the harnesses only.
+
+### D-15. The repository holds the product only
+
+- `.agents/skills/` and `.claude/skills/` are removed from the repository and listed in `.gitignore`: they are
+  generated. `AGENTS.md` names the command that creates them:
+  `npx --yes @fission-ai/openspec@2.4.1 init --tools antigravity,claude`.
+- `openspec/changes/archive/` is removed from the repository and listed in `.gitignore`: the requirements of an
+  archived change live in `openspec/specs/` and its text in the git history.
+- `openspec/specs/.gitkeep` is removed.
+- `test/e2e/fakesystemctl` moves to `test/doubles/systemctl`, next to the other doubles.
+- The files stay on the developer's disk where a tool still uses them; only tracking ends.
 
 ### D-14. `docs/capabilities.md` follows the architecture
 

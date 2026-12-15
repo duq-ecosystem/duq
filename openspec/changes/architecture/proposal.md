@@ -27,7 +27,10 @@ adapter or extends a port instead of reshaping the core.
   messages of the context and returns the model's next message with the token counts the runtime reports. The built-in
   tools and the system text of the vendor runtime are replaced: the runtime gets Duq's system text and no tools.
 - **The application layer** (`internal/agent`) holds the turn loop and the context assembly and imports ports only.
-  `internal/core` and `internal/node` become composition roots.
+  The composition roots move into the programs `cmd/duq` and `cmd/duq-node`; `internal/core` and `internal/node`
+  are removed.
+- **The repository holds the product only.** Generated agent skills and archived changes are no longer tracked; the
+  `systemctl` double moves next to the other doubles; the Antigravity adapter is named `antigravity`.
 - **Engine sign-in.** `duq login` runs the sign-in of the configured runtime inside the core's container.
 - **Checks.** The linter enforces the layers and bounds the size of interfaces and functions; a test fails when a
   scenario of a spec has no Go test of its name; a channel conformance suite joins the engine conformance suite.
@@ -77,8 +80,9 @@ Deliberately absent:
 ## Impact
 
 - Code: `internal/turns` and `internal/telegram` are replaced by `internal/agent`, `internal/channel/telegram`,
-  `internal/journal/postgres`, `internal/inbox/jetstream`; `internal/engine` changes its interface; `internal/core`,
-  `internal/node`, `internal/bus`, `cmd/duq` change; new `internal/dialog`, `internal/memory`, `internal/tools`,
+  `internal/journal/postgres`, `internal/inbox/jetstream`; `internal/engine` changes its interface and its adapter is renamed
+  to `internal/engine/antigravity`; `internal/core` and `internal/node` move into `cmd/duq` and `cmd/duq-node`;
+  `internal/bus` changes; new `internal/dialog`, `internal/memory`, `internal/tools`,
   `internal/tasks`.
 - Contract: `proto/duq/node/v1/turn.proto` is deleted; `proto/duq/inbox/v1/input.proto` is added.
 - Database: migration `0002` creates `events` and drops `turns` and `sessions`.
