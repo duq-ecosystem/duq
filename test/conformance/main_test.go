@@ -16,7 +16,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
-	"github.com/duq-ecosystem/duq/test/doubles/tools"
 )
 
 // binDir holds the executables of the runtime doubles, each alone in its own directory.
@@ -132,12 +131,8 @@ type turn struct {
 }
 
 func run(ctx context.Context, e engine.Engine, session, text string) turn {
-	return runRequest(ctx, e, engine.Request{Session: session, Text: text})
-}
-
-func runRequest(ctx context.Context, e engine.Engine, req engine.Request) turn {
 	var r turn
-	r.session, r.answer, r.err = e.Turn(ctx, req, func(ev engine.Event) { r.events = append(r.events, ev) })
+	r.session, r.answer, r.err = e.Turn(ctx, session, text, func(ev engine.Event) { r.events = append(r.events, ev) })
 	return r
 }
 
@@ -278,44 +273,5 @@ func TestEngineReportsAnUnknownSession(t *testing.T) {
 		if !errors.Is(r.err, engine.ErrSessionLost) {
 			t.Fatalf("error %v, want %v", r.err, engine.ErrSessionLost)
 		}
-	})
-}
-
-func TestEnginePassesTheSystemText(t *testing.T) {
-	eachAdapter(t, func(t *testing.T, _ double, open func() engine.Engine) {
-		r := runRequest(t.Context(), open(), engine.Request{Text: "!system", System: "be brief"})
-		if r.err != nil {
-			t.Fatal(r.err)
-		}
-		assertAnswer(t, r.answer, "echo: be brief")
-	})
-}
-
-// toolTurn runs a turn with the text in a new session whose one tool server is a tool server double named t.
-func toolTurn(t *testing.T, open func() engine.Engine, text string) string {
-	t.Helper()
-	server := engine.ToolServer{Name: "t", URL: tools.Start(t, "t", "")}
-	r := runRequest(t.Context(), open(), engine.Request{Text: text, Tools: []engine.ToolServer{server}})
-	if r.err != nil {
-		t.Fatal(r.err)
-	}
-	return r.answer
-}
-
-func TestEngineCallsAToolOfAToolServer(t *testing.T) {
-	eachAdapter(t, func(t *testing.T, _ double, open func() engine.Engine) {
-		assertAnswer(t, toolTurn(t, open, "!tool t hi"), "tool: t: hi")
-	})
-}
-
-func TestEngineReportsAToolError(t *testing.T) {
-	eachAdapter(t, func(t *testing.T, _ double, open func() engine.Engine) {
-		assertAnswer(t, toolTurn(t, open, "!tool t boom"), "tool failed: boom")
-	})
-}
-
-func TestEngineCannotCallAToolServerTheSessionDoesNotHave(t *testing.T) {
-	eachAdapter(t, func(t *testing.T, _ double, open func() engine.Engine) {
-		assertAnswer(t, toolTurn(t, open, "!tool u hi"), "echo: no tool server u")
 	})
 }

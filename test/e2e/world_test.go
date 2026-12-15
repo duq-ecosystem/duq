@@ -20,7 +20,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/bus"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/test/doubles/telegram"
-	"github.com/duq-ecosystem/duq/test/doubles/tools"
 )
 
 // ownerID is the Telegram user the cores of the tests serve; the owner's private chat has the same identifier.
@@ -262,52 +261,4 @@ func (w *world) expectFailure() {
 	if got := w.next(); !strings.HasPrefix(got, "Turn failed: ") {
 		w.t.Fatalf("sent %q, want a text that starts with %q", got, "Turn failed: ")
 	}
-}
-
-// writeDomain writes the domain directory name into dir: domain.json with domainJSON and, when instructions is not
-// empty, agent.md.
-func writeDomain(t *testing.T, dir, name, domainJSON, instructions string) {
-	t.Helper()
-	path := filepath.Join(dir, name)
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(path, "domain.json"), []byte(domainJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if instructions == "" {
-		return
-	}
-	if err := os.WriteFile(filepath.Join(path, "agent.md"), []byte(instructions), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// testDomains writes the test domains into a new directory and returns it: alpha, whose tool server alpha-tools is a
-// tool server double, beta, without a tool server, and remote, whose runner remote-runner is a tool server double.
-// When secretEnv is not empty, alpha's tool server and remote's runner name it as their secret variable and the
-// doubles require secret.
-func testDomains(t *testing.T, secretEnv, secret string) string {
-	t.Helper()
-	dir := t.TempDir()
-	server := map[string]string{"name": "alpha-tools", "url": tools.Start(t, "alpha-tools", secret)}
-	if secretEnv != "" {
-		server["secret_env"] = secretEnv
-	}
-	alpha, err := json.Marshal(map[string]any{"description": "Alpha things", "tools": []map[string]string{server}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeDomain(t, dir, "alpha", string(alpha), "You are alpha.")
-	writeDomain(t, dir, "beta", `{"description": "Beta things"}`, "You are beta.")
-	runner := map[string]string{"url": tools.Start(t, "remote-runner", secret)}
-	if secretEnv != "" {
-		runner["secret_env"] = secretEnv
-	}
-	remote, err := json.Marshal(map[string]any{"description": "Remote things", "runner": runner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeDomain(t, dir, "remote", string(remote), "")
-	return dir
 }

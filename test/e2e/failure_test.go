@@ -49,5 +49,4 @@ func TestToolPermissionIsRejected(t *testing.T) {
 	w.send("!act")
 	w.send("second")
 	w.expect("Turn failed: the model tried to use a tool; tools are not available yet.", "echo: second")
-	w.node.waitFor("tool refused")
 }

@@ -23,7 +23,7 @@ import (
 const revision = "e2e"
 
 const coverPackages = "./cmd/...,./internal/core/...,./internal/node/...,./internal/bus/...,./internal/version/...," +
-	"./internal/telegram/...,./internal/agents/...,./internal/turns/...,./internal/migrations/...,./internal/engine/..."
+	"./internal/telegram/...,./internal/turns/...,./internal/migrations/...,./internal/engine/..."
 
 var (
 	repoRoot  string
@@ -267,8 +267,8 @@ func decodeLine(t *testing.T, text string) map[string]any {
 	return line
 }
 
-// nodeEnv is a valid node configuration against the shared bus, with the test domains, the engine double as the only
-// program on PATH, its state in FAKE_AGY_STATE, and a home directory of its own.
+// nodeEnv is a valid node configuration against the shared bus, with the engine double as the only program on PATH,
+// its state in FAKE_AGY_STATE, and a home directory of its own.
 func nodeEnv(t *testing.T, name string) []string {
 	t.Helper()
 	return []string{
@@ -277,7 +277,6 @@ func nodeEnv(t *testing.T, name string) []string {
 		"DUQ_NODE_ENGINE=agy",
 		"DUQ_NODE_ENGINE_MODEL=gemini-4-neon-high",
 		"DUQ_NODE_ENGINE_DIR=" + t.TempDir(),
-		"DUQ_NODE_DOMAINS_DIR=" + testDomains(t, "", ""),
 		"PATH=" + filepath.Dir(binary(t, "agy")),
 		"HOME=" + t.TempDir(),
 		"FAKE_AGY_STATE=" + t.TempDir(),

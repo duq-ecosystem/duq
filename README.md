@@ -59,32 +59,6 @@ curl http://127.0.0.1:8080/health
 curl http://127.0.0.1:8080/nodes/server
 ```
 
-## Domains
-
-Duq hands the work of a subject area to the specialist of a domain. Duq ships its own domains; you add one by
-putting its directory into `DUQ_NODE_DOMAINS_DIR` on the node's machine and restarting the node
-(`sudo systemctl restart duq-node`). A domain directory `<name>/` (lowercase letters, digits, and `-`; not `duq`, not
-the name of a built-in domain) has one of two forms.
-
-A domain whose specialist Duq runs holds two files:
-
-- `domain.json`: `{"description": "<one line the lead sees>", "tools": [{"name": "<name>", "url": "<url>",
-  "secret_env": "<VARIABLE>"}]}`. `tools` lists the domain's tool servers (Model Context Protocol over HTTP); it and
-  `secret_env` are optional. With `secret_env`, the node sends the value of that variable of `.env` to the server as
-  `Authorization: Bearer <value>`.
-- `agent.md`: the instructions of the domain's specialist.
-
-A domain that runs its specialist itself holds only `domain.json`:
-`{"description": "<one line the lead sees>", "runner": {"url": "<url>", "secret_env": "<VARIABLE>"}}`. The runner is
-a Model Context Protocol server over HTTP with one tool, `run`, that takes the argument `task` and returns the result
-as text, or a tool error. Duq calls it for every task handed to the domain and gives its answer to the lead; what runs
-behind it is the domain's own business. It answers within the owner's turn: longer work is accepted and reported by
-the runner in its own words. `secret_env` is optional and works as for a tool server; `agent.md` and `tools` are not
-allowed next to `runner`.
-
-The node checks every domain at start and does not start with a broken one. A domain's tools and runner get
-whatever is sent to them; add only a domain you trust.
-
 ## Upgrade
 
 ```

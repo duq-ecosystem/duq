@@ -76,11 +76,10 @@ linters:
             - $all
             - "!**/internal/node/**"
             - "!**/internal/engine/**"
-            - "!**/internal/agents/**"
             - "!**/test/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/engine
-              desc: internal/engine and its adapters are imported only by internal/node, internal/agents, and tests
+              desc: internal/engine and its adapters are imported only by internal/node and tests
         postgres:
           files:
             - $all
