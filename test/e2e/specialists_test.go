@@ -3,8 +3,11 @@ package e2e
 import (
 	"crypto/rand"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/agents"
 )
 
 func TestToolRequestWithoutTheSecretIsRefused(t *testing.T) {
@@ -203,4 +206,23 @@ func TestRunnersErrorIsReported(t *testing.T) {
 	w.send("!delegate remote boom")
 	w.send("second")
 	w.expect("delegate failed: boom", "echo: second")
+}
+
+func TestConversationFromBeforeANodeRestartCanDelegate(t *testing.T) {
+	w := running(t)
+	w.send("one")
+	w.expect("echo: one")
+	w.node.stop()
+	w.startNode()
+	w.send("!delegate alpha two")
+	w.send("!system")
+	w.expect("delegated: echo: two")
+	set, err := agents.Load(t.TempDir(), os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions, _, _ := strings.Cut(set.LeadSystem(), "\n\n- ")
+	if got := w.next(); !strings.HasPrefix(got, "echo: "+instructions+"\n\n") {
+		t.Fatalf("sent %q, want %q followed by the lead's instructions", got, "echo: ")
+	}
 }

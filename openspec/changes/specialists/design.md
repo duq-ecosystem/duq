@@ -109,8 +109,7 @@ Turn(ctx context.Context, req Request, emit func(Event)) (newSession, answer str
 ### D-4 Antigravity adapter
 
 `newSession`, and the `session/load` of a session this process has not opened, pass one HTTP MCP server per
-`Request.Tools` entry (its name, URL, and the header `Authorization` when it has a secret) and, in `session/new`
-only, `Meta` `{"antigravity": {"systemPrompt": {"append": <System>}}}` when `System` is not empty. The adapter keeps
+`Request.Tools` entry (its name, URL, and the header `Authorization` when it has a secret) and `Meta` `{"antigravity": {"systemPrompt": {"append": <System>}}}` when `System` is not empty. The adapter keeps
 the tool server names of each open session.
 
 `session/load` passes the same `Meta` system text as `session/new`, so a session opened before the system text

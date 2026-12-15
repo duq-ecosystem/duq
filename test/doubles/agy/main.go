@@ -2,17 +2,18 @@
 // output, shaped after the recorded session of the real runtime in testdata/recorded.jsonl. It never calls a model.
 //
 // It keeps the prompts of each session in <FAKE_AGY_STATE>/<session>.json, written before a prompt is answered, so
-// that another process can load the session. It keeps in memory the system text given by session/new and the MCP
-// servers given by session/new or session/load. For a prompt X it streams the thought "thinking: X" and answers
+// that another process can load the session. It keeps in memory the system text and the MCP servers given by
+// session/new or session/load. For a prompt X it streams the thought "thinking: X" and answers
 // "echo: X" in two text chunks. Special prompts:
 //
 //	!history     answers "echo: " followed by the earlier prompts of the session, joined by "|"
 //	!system      answers "echo: " followed by the system text of the session
 //	!tool <server> <text>
-//	             answers "echo: no tool server <server>" when the session has no MCP server of that name; otherwise
-//	             asks permission for the tool echo of that server as the real runtime does, ends the turn without
-//	             text when the answer is the option "deny", and otherwise calls the tool with {"text": <text>} and
-//	             answers "tool: <result>", or "tool failed: <error>" for a tool error
+//	             answers "echo: no tool server <server>" when the session has no MCP server of that name; otherwise,
+//	             as the real runtime does, asks permission to read the description of the tool echo of that server
+//	             and then to call the tool, ends the turn without text when an answer is the option "deny", and
+//	             otherwise calls the tool with {"text": <text>} and answers "tool: <result>", or
+//	             "tool failed: <error>" for a tool error
 //	!delegate <agent> <task>
 //	             the same against the server duq and its tool delegate with {"agent", "task"}; answers
 //	             "delegated: <result>", "delegate failed: <error>", or "echo: no tool server duq"
@@ -87,14 +88,22 @@ func (a *agent) Initialize(context.Context, acp.InitializeRequest) (acp.Initiali
 	}, nil
 }
 
-// NewSession takes the system text from _meta.antigravity.systemPrompt.append, as the real runtime does.
-func (a *agent) NewSession(_ context.Context, params acp.NewSessionRequest) (acp.NewSessionResponse, error) {
-	var meta struct {
+// systemText returns the system text of _meta.antigravity.systemPrompt.append, as the real runtime reads it.
+func systemText(meta acp.Meta) (string, error) {
+	var antigravity struct {
 		SystemPrompt struct {
 			Append string `json:"append"`
 		} `json:"systemPrompt"`
 	}
-	if err := params.Meta.Get("antigravity", &meta); err != nil && !errors.Is(err, acp.ErrMetaKeyNotFound) {
+	if err := meta.Get("antigravity", &antigravity); err != nil && !errors.Is(err, acp.ErrMetaKeyNotFound) {
+		return "", err
+	}
+	return antigravity.SystemPrompt.Append, nil
+}
+
+func (a *agent) NewSession(_ context.Context, params acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+	system, err := systemText(params.Meta)
+	if err != nil {
 		return acp.NewSessionResponse{}, err
 	}
 	b := make([]byte, 16)
@@ -107,7 +116,7 @@ func (a *agent) NewSession(_ context.Context, params acp.NewSessionRequest) (acp
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.system[id] = meta.SystemPrompt.Append
+	a.system[id] = system
 	a.servers[id] = params.McpServers
 	return acp.NewSessionResponse{SessionId: acp.SessionId(id)}, nil
 }
@@ -118,7 +127,12 @@ func (a *agent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) 
 	if err != nil {
 		return acp.LoadSessionResponse{}, err
 	}
+	system, err := systemText(params.Meta)
+	if err != nil {
+		return acp.LoadSessionResponse{}, err
+	}
 	a.mu.Lock()
+	a.system[string(params.SessionId)] = system
 	a.servers[string(params.SessionId)] = params.McpServers
 	a.mu.Unlock()
 	for _, p := range prompts {
@@ -273,30 +287,26 @@ func (a *agent) useTool(ctx context.Context, id, serverName, tool string, argume
 	if server == nil {
 		return a.answer(ctx, id, "echo: no tool server "+serverName)
 	}
-	rawInput, err := json.Marshal(map[string]any{"ServerName": server.Name, "ToolName": tool, "Arguments": arguments})
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
-	resp, err := a.conn.RequestPermission(ctx, acp.RequestPermissionRequest{
-		SessionId: acp.SessionId(id),
-		ToolCall: acp.ToolCallUpdate{
-			ToolCallId: "call_1",
-			Name:       acp.PatchSet("call_mcp_tool"),
-			Title:      acp.PatchSet(tool),
-			Kind:       acp.PatchSet(acp.ToolKindOther),
-			Status:     acp.PatchSet(acp.ToolCallStatusPending),
-			RawInput:   acp.PatchSet(json.RawMessage(rawInput)),
-		},
-		Options: []acp.PermissionOption{
-			{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce},
-			{OptionId: "deny", Name: "Deny", Kind: acp.PermissionOptionKindRejectOnce},
-		},
-	})
-	if err != nil {
-		return acp.PromptResponse{}, err
-	}
-	if resp.Outcome.Selected == nil || resp.Outcome.Selected.OptionId != "allow" {
-		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	description := filepath.Join(home, ".gemini", "antigravity-cli", "mcp", server.Name, tool+".json")
+	for _, request := range []struct {
+		name  string
+		kind  acp.ToolKind
+		input map[string]any
+	}{
+		{"read_file", acp.ToolKindRead, map[string]any{"Path": description}},
+		{"call_mcp_tool", acp.ToolKindOther, map[string]any{"ServerName": server.Name, "ToolName": tool, "Arguments": arguments}},
+	} {
+		allowed, err := a.ask(ctx, id, request.name, request.kind, request.input)
+		if err != nil {
+			return acp.PromptResponse{}, err
+		}
+		if !allowed {
+			return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+		}
 	}
 	text, isError, err := callTool(ctx, server, tool, arguments)
 	if err != nil {
@@ -306,6 +316,34 @@ func (a *agent) useTool(ctx context.Context, id, serverName, tool string, argume
 		return a.answer(ctx, id, failed+text)
 	}
 	return a.answer(ctx, id, answered+text)
+}
+
+// ask asks permission for the tool name with rawInput, shaped as the real runtime asks, and reports whether the
+// answer allowed it.
+func (a *agent) ask(ctx context.Context, id, name string, kind acp.ToolKind, rawInput map[string]any) (bool, error) {
+	input, err := json.Marshal(rawInput)
+	if err != nil {
+		return false, err
+	}
+	resp, err := a.conn.RequestPermission(ctx, acp.RequestPermissionRequest{
+		SessionId: acp.SessionId(id),
+		ToolCall: acp.ToolCallUpdate{
+			ToolCallId: "call_1",
+			Name:       acp.PatchSet(name),
+			Title:      acp.PatchSet(name),
+			Kind:       acp.PatchSet(kind),
+			Status:     acp.PatchSet(acp.ToolCallStatusPending),
+			RawInput:   acp.PatchSet(json.RawMessage(input)),
+		},
+		Options: []acp.PermissionOption{
+			{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce},
+			{OptionId: "deny", Name: "Deny", Kind: acp.PermissionOptionKindRejectOnce},
+		},
+	})
+	if err != nil {
+		return false, err
+	}
+	return resp.Outcome.Selected != nil && resp.Outcome.Selected.OptionId == "allow", nil
 }
 
 // callTool calls tool of server with arguments and returns the text of its result and whether it is a tool error.

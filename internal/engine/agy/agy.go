@@ -61,7 +61,7 @@ func (e *Engine) Turn(ctx context.Context, req engine.Request, emit func(engine.
 	case session == "":
 		session, err = rt.newSession(ctx, req)
 	case !rt.isOpen(session):
-		err = rt.loadSession(ctx, session, req.Tools)
+		err = rt.loadSession(ctx, session, req)
 	}
 	if err != nil {
 		return "", "", rt.cause(err)
@@ -284,17 +284,21 @@ func mcpServers(tools []engine.ToolServer) []acp.McpServer {
 	return servers
 }
 
-// newSession opens a session with the request's tool servers and, when it is not empty, its system text.
-func (rt *runtime) newSession(ctx context.Context, req engine.Request) (string, error) {
-	params := acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: mcpServers(req.Tools)}
-	if req.System != "" {
-		meta, err := acp.NewMeta(map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": req.System}}})
-		if err != nil {
-			return "", err
-		}
-		params.Meta = meta
+// systemMeta returns the _meta that gives a session the system text, or nil for an empty one.
+func systemMeta(system string) (acp.Meta, error) {
+	if system == "" {
+		return nil, nil
 	}
-	resp, err := rt.conn.NewSession(ctx, params)
+	return acp.NewMeta(map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": system}}})
+}
+
+// newSession opens a session with the request's tool servers and system text.
+func (rt *runtime) newSession(ctx context.Context, req engine.Request) (string, error) {
+	meta, err := systemMeta(req.System)
+	if err != nil {
+		return "", err
+	}
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Dir, McpServers: mcpServers(req.Tools)})
 	if err != nil {
 		return "", err
 	}
@@ -302,15 +306,22 @@ func (rt *runtime) newSession(ctx context.Context, req engine.Request) (string, 
 	return session, rt.markOpen(ctx, session, req.Tools)
 }
 
-func (rt *runtime) loadSession(ctx context.Context, session string, tools []engine.ToolServer) error {
+// loadSession opens a session of an earlier process with the request's tool servers and system text, which replace
+// those the session was opened with.
+func (rt *runtime) loadSession(ctx context.Context, session string, req engine.Request) error {
+	meta, err := systemMeta(req.System)
+	if err != nil {
+		return err
+	}
 	if _, err := rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
+		Meta:       meta,
 		SessionId:  acp.SessionId(session),
 		Cwd:        rt.cfg.Dir,
-		McpServers: mcpServers(tools),
+		McpServers: mcpServers(req.Tools),
 	}); err != nil {
 		return err
 	}
-	return rt.markOpen(ctx, session, tools)
+	return rt.markOpen(ctx, session, req.Tools)
 }
 
 // prompt sends text into the session and returns the concatenated text of the answer.
@@ -364,18 +375,30 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 // mcpToolCall is the name the runtime gives a call of a tool of an MCP server.
 const mcpToolCall = "call_mcp_tool"
 
-// RequestPermission allows a call of a tool of one of the session's tool servers; it rejects every other tool (A-12)
-// and marks the running turn.
+// readFile is the name the runtime gives a read of a file, which it makes before the model first calls a tool of an
+// MCP server: the read of the tool's description.
+const readFile = "read_file"
+
+// RequestPermission allows a call of a tool of one of the session's tool servers and the read of such a tool's
+// description; it rejects every other tool (A-12), marks the running turn, and logs the refused tool.
 func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return acp.RequestPermissionResponse{}, err
+	}
+	name, _ := params.ToolCall.Name.Value()
 	kind := acp.PermissionOptionKindAllowOnce
 	rt.mu.Lock()
-	if !isToolServerCall(params.ToolCall, rt.open[string(params.SessionId)]) {
+	if !allowed(params.ToolCall, rt.open[string(params.SessionId)], home) {
 		kind = acp.PermissionOptionKindRejectOnce
 		if t := rt.turns[params.SessionId]; t != nil {
 			t.rejected = true
 		}
 	}
 	rt.mu.Unlock()
+	if kind == acp.PermissionOptionKindRejectOnce {
+		rt.cfg.Log.Info("tool refused", "tool", name)
+	}
 	for _, option := range params.Options {
 		if option.Kind == kind {
 			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, nil
@@ -384,10 +407,11 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no option of kind " + string(kind)})
 }
 
-// isToolServerCall reports whether call is a call of a tool of a server named in servers.
-func isToolServerCall(call acp.ToolCallUpdate, servers []string) bool {
+// allowed reports whether call is a call of a tool of a server named in servers, or the read of a file directly
+// inside <home>/.gemini/antigravity-cli/mcp/<server> for such a server.
+func allowed(call acp.ToolCallUpdate, servers []string, home string) bool {
 	name, ok := call.Name.Value()
-	if !ok || name != mcpToolCall {
+	if !ok {
 		return false
 	}
 	raw, ok := call.RawInput.Value()
@@ -396,8 +420,22 @@ func isToolServerCall(call acp.ToolCallUpdate, servers []string) bool {
 	}
 	var input struct {
 		ServerName string
+		Path       string
 	}
-	return json.Unmarshal(raw, &input) == nil && slices.Contains(servers, input.ServerName)
+	if json.Unmarshal(raw, &input) != nil {
+		return false
+	}
+	switch name {
+	case mcpToolCall:
+		return slices.Contains(servers, input.ServerName)
+	case readFile:
+		dir := filepath.Dir(filepath.Clean(input.Path))
+		return slices.ContainsFunc(servers, func(server string) bool {
+			return dir == filepath.Join(home, ".gemini", "antigravity-cli", "mcp", server)
+		})
+	default:
+		return false
+	}
 }
 
 // errNoCapability answers the client methods this adapter declares no capability for.
