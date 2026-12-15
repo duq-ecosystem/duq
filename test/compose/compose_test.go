@@ -210,6 +210,8 @@ func startStack(t *testing.T) stack {
 			line = key + "=http://" + net.JoinHostPort(bridgeGateway(t), tg.Port())
 		case "DUQ_NODE_ENGINE_DIR":
 			line = key + "=" + filepath.Join(t.TempDir(), "engine")
+		case "DUQ_NODE_DOMAINS_DIR":
+			line = key + "=" + filepath.Join(t.TempDir(), "domains")
 		}
 		env = append(env, line)
 	}

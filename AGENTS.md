@@ -26,6 +26,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
 | `internal/telegram` | Telegram client: polling loop, sending, splitting of long answers | Changing how the core talks to Telegram |
 | `internal/turns` | Tables `turns` and `sessions`, the turn state machine, the runner | Changing how a message becomes an answer |
+| `internal/agents` | The lead's instructions and the built-in domains | Adding or changing a domain |
 | `internal/engine` | The engine interface (`A-11`); `internal/engine/registry` lists the adapters | Changing what every adapter offers |
 | `internal/engine/agy` | The Antigravity CLI adapter | Changing how the node talks to the Antigravity CLI |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
@@ -33,6 +34,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `test/e2e` | Black-box tests of the built programs | Writing a scenario test |
 | `test/conformance` | The engine conformance suite (`A-13`), run against every registered adapter | Writing an engine scenario test |
 | `test/doubles/telegram`, `test/doubles/agy` | The Telegram double and the Antigravity CLI double; `testdata` holds a recorded real session | Writing a test that talks to Telegram or to an engine |
+| `test/doubles/tools` | The double of a domain's tool server | Writing a test that calls a domain's tool |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 

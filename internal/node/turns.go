@@ -28,11 +28,14 @@ func newInstance() string {
 
 // responder runs the turns the core commands on the engine and publishes their progress and outcome.
 type responder struct {
-	ctx      context.Context
-	log      *slog.Logger
-	nc       *nats.Conn
-	js       jetstream.JetStream
-	eng      engine.Engine
+	ctx context.Context
+	log *slog.Logger
+	nc  *nats.Conn
+	js  jetstream.JetStream
+	eng engine.Engine
+	// system and tools are the system text and the tool server of the lead's session.
+	system   string
+	tools    []engine.ToolServer
 	instance string
 	// failed receives the first error that stops the node: a progress or outcome that could not be published.
 	failed chan error
@@ -72,7 +75,7 @@ func (r *responder) handle(msg *nats.Msg) {
 func (r *responder) run(cmd *nodev1.TurnCommand) {
 	id := cmd.GetTurnId()
 	requestID := strconv.FormatInt(id, 10)
-	session, answer, err := r.eng.Turn(r.ctx, cmd.GetSession(), cmd.GetText(), func(ev engine.Event) {
+	session, answer, err := r.eng.Turn(r.ctx, engine.Request{Session: cmd.GetSession(), Text: cmd.GetText(), System: r.system, Tools: r.tools}, func(ev engine.Event) {
 		kind := nodev1.TurnDelta_KIND_TEXT
 		if ev.Kind == engine.Thought {
 			kind = nodev1.TurnDelta_KIND_THOUGHT

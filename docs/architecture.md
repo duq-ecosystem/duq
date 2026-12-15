@@ -84,6 +84,18 @@ flowchart LR
 - **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package, and every
   request carries the header `Duq-Request-Id`. A failed reply carries the header `Duq-Error`. A change that breaks a
   published message fails the pipeline.
+- **A-17** The owner talks to one lead agent. The lead's context holds the conversation and nothing of the work
+  done for it: the work of a subject area is done by that area's specialist.
+- **A-18** A specialist runs in an engine session of its own, with its own instructions, and returns one short
+  result. Nothing else of its work enters the lead's context. A specialist does not see the conversation; what it
+  needs is in the task the lead writes.
+- **A-19** Specialists do not talk to each other and do not delegate. Delegation is for a task that stands on its
+  own; work whose parts depend on each other stays with one agent.
+- **A-20** An agent's context names what exists and loads the detail when it is needed: the lead sees one line per
+  domain, a specialist sees one line per skill of its domain.
+- **A-21** Duq is extended by domains, without code and without rebuilding: a domain is a directory with a
+  description, the specialist's instructions, and the addresses of its tool servers. Tools reach an engine only
+  through the Model Context Protocol. The domains Duq ships have the same form as an added one.
 
 ## Stack
 

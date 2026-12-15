@@ -16,7 +16,7 @@ How to use this file:
 |---|---|---|---|
 | 0 | `foundation` | Nothing yet: repository, core, Postgres, bus, node, compose, checks, and CI exist and start | done |
 | 1 | `telegram-text-turn` | Sends text to Duq in a private Telegram chat and gets a text answer | done |
-| 2 | `specialists` | Work of one area is done by a specialist in its own context; the conversation with Duq stays small | planned |
+| 2 | `specialists` | The work of a subject area is done by its specialist in its own context; a new area is added as a domain, without code | in-progress |
 | 3 | `task-board` | Tasks and project documents are kept by Duq, private to the user | planned |
 
 ## Unordered
@@ -60,7 +60,6 @@ How to use this file:
 | `music` | Spotify playback and library | planned |
 | `smart-home` | State and control of home devices | planned |
 | `shopping` | Search, orders, tracking, after-sale questions; a purchase only after approval | planned |
-| `external-connectors` | The owner connects third-party MCP servers | planned |
 | `triggers` | "Do this at a time" and "do this when that happens" | planned |
 
 ### Devices

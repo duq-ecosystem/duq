@@ -5,11 +5,13 @@ package agy
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -47,22 +49,24 @@ func New(cfg engine.Config) (engine.Engine, error) {
 	return &Engine{cfg: cfg}, nil
 }
 
-// Turn runs one turn in session, opening the session in the current runtime process first when it has not done so.
-func (e *Engine) Turn(ctx context.Context, session, text string, emit func(engine.Event)) (string, string, error) {
+// Turn runs one turn in the request's session, opening the session in the current runtime process first when it has
+// not done so.
+func (e *Engine) Turn(ctx context.Context, req engine.Request, emit func(engine.Event)) (string, string, error) {
 	rt, err := e.runtime(ctx)
 	if err != nil {
 		return "", "", err
 	}
+	session := req.Session
 	switch {
 	case session == "":
-		session, err = rt.newSession(ctx)
+		session, err = rt.newSession(ctx, req)
 	case !rt.isOpen(session):
-		err = rt.loadSession(ctx, session)
+		err = rt.loadSession(ctx, session, req.Tools)
 	}
 	if err != nil {
 		return "", "", rt.cause(err)
 	}
-	answer, err := rt.prompt(ctx, session, text, emit)
+	answer, err := rt.prompt(ctx, session, req.Text, emit)
 	if err != nil {
 		return session, "", rt.cause(err)
 	}
@@ -131,8 +135,8 @@ type runtime struct {
 	waitErr error
 
 	mu sync.Mutex
-	// open holds the sessions this process has created or loaded.
-	open map[string]bool
+	// open holds the sessions this process has created or loaded, each with the names of its tool servers.
+	open map[string][]string
 	// turns holds the running turn of each session. An update of a session without a running turn, such as the
 	// history the runtime replays while it loads a session, is dropped.
 	turns map[acp.SessionId]*turn
@@ -174,7 +178,7 @@ func start(ctx context.Context, cfg engine.Config) (*runtime, error) {
 		cfg:    cfg,
 		cmd:    cmd,
 		exited: make(chan struct{}),
-		open:   map[string]bool{},
+		open:   map[string][]string{},
 		turns:  map[acp.SessionId]*turn{},
 	}
 	rt.conn = acp.NewClientSideConnection(rt, stdin, stdoutR)
@@ -240,10 +244,11 @@ func (rt *runtime) cause(err error) error {
 func (rt *runtime) isOpen(session string) bool {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return rt.open[session]
+	_, ok := rt.open[session]
+	return ok
 }
 
-func (rt *runtime) markOpen(ctx context.Context, session string) error {
+func (rt *runtime) markOpen(ctx context.Context, session string, tools []engine.ToolServer) error {
 	if _, err := rt.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
 		SessionId: acp.SessionId(session),
 		ConfigId:  "model",
@@ -253,28 +258,59 @@ func (rt *runtime) markOpen(ctx context.Context, session string) error {
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	rt.open[session] = true
+	names := make([]string, 0, len(tools))
+	for _, server := range tools {
+		names = append(names, server.Name)
+	}
+	rt.open[session] = names
 	return nil
 }
 
-func (rt *runtime) newSession(ctx context.Context) (string, error) {
-	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: []acp.McpServer{}})
+// mcpServers returns one HTTP MCP server per tool server, with the header Authorization when it has a secret.
+func mcpServers(tools []engine.ToolServer) []acp.McpServer {
+	servers := make([]acp.McpServer, 0, len(tools))
+	for _, server := range tools {
+		headers := []acp.HttpHeader{}
+		if server.Secret != "" {
+			headers = append(headers, acp.HttpHeader{Name: "Authorization", Value: "Bearer " + server.Secret})
+		}
+		servers = append(servers, acp.McpServer{Http: &acp.McpServerHttpInline{
+			Type:    "http",
+			Name:    server.Name,
+			Url:     server.URL,
+			Headers: headers,
+		}})
+	}
+	return servers
+}
+
+// newSession opens a session with the request's tool servers and, when it is not empty, its system text.
+func (rt *runtime) newSession(ctx context.Context, req engine.Request) (string, error) {
+	params := acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: mcpServers(req.Tools)}
+	if req.System != "" {
+		meta, err := acp.NewMeta(map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": req.System}}})
+		if err != nil {
+			return "", err
+		}
+		params.Meta = meta
+	}
+	resp, err := rt.conn.NewSession(ctx, params)
 	if err != nil {
 		return "", err
 	}
 	session := string(resp.SessionId)
-	return session, rt.markOpen(ctx, session)
+	return session, rt.markOpen(ctx, session, req.Tools)
 }
 
-func (rt *runtime) loadSession(ctx context.Context, session string) error {
+func (rt *runtime) loadSession(ctx context.Context, session string, tools []engine.ToolServer) error {
 	if _, err := rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
 		SessionId:  acp.SessionId(session),
 		Cwd:        rt.cfg.Dir,
-		McpServers: []acp.McpServer{},
+		McpServers: mcpServers(tools),
 	}); err != nil {
 		return err
 	}
-	return rt.markOpen(ctx, session)
+	return rt.markOpen(ctx, session, tools)
 }
 
 // prompt sends text into the session and returns the concatenated text of the answer.
@@ -325,19 +361,43 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	return nil
 }
 
-// RequestPermission rejects every tool (A-12) and marks the running turn.
+// mcpToolCall is the name the runtime gives a call of a tool of an MCP server.
+const mcpToolCall = "call_mcp_tool"
+
+// RequestPermission allows a call of a tool of one of the session's tool servers; it rejects every other tool (A-12)
+// and marks the running turn.
 func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	kind := acp.PermissionOptionKindAllowOnce
 	rt.mu.Lock()
-	if t := rt.turns[params.SessionId]; t != nil {
-		t.rejected = true
+	if !isToolServerCall(params.ToolCall, rt.open[string(params.SessionId)]) {
+		kind = acp.PermissionOptionKindRejectOnce
+		if t := rt.turns[params.SessionId]; t != nil {
+			t.rejected = true
+		}
 	}
 	rt.mu.Unlock()
 	for _, option := range params.Options {
-		if option.Kind == acp.PermissionOptionKindRejectOnce {
+		if option.Kind == kind {
 			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, nil
 		}
 	}
-	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no option of kind reject_once"})
+	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no option of kind " + string(kind)})
+}
+
+// isToolServerCall reports whether call is a call of a tool of a server named in servers.
+func isToolServerCall(call acp.ToolCallUpdate, servers []string) bool {
+	name, ok := call.Name.Value()
+	if !ok || name != mcpToolCall {
+		return false
+	}
+	raw, ok := call.RawInput.Value()
+	if !ok {
+		return false
+	}
+	var input struct {
+		ServerName string
+	}
+	return json.Unmarshal(raw, &input) == nil && slices.Contains(servers, input.ServerName)
 }
 
 // errNoCapability answers the client methods this adapter declares no capability for.

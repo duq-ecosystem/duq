@@ -5,22 +5,22 @@ the minimum code. Scenario names refer to the spec deltas of this change.
 
 ## 1. Domains and interface
 
-- [ ] 1.1 `internal/agents` (D-2): the lead's instructions and the five built-in domains; `DUQ_NODE_DOMAINS_DIR`;
+- [x] 1.1 `internal/agents` (D-2): the lead's instructions and the five built-in domains; `DUQ_NODE_DOMAINS_DIR`;
   "Domains directory is relative", "Domain without instructions stops the node", "Domain with an unknown field stops
   the node", "Domain with the name of a built-in one stops the node", "Domain with an unset secret variable stops the
   node"; documents of D-1 and D-9; "Stack starts from the example configuration" stays green.
-- [ ] 1.2 The engine interface of D-3.
+- [x] 1.2 The engine interface of D-3.
 
 ## 2. Engine
 
-- [ ] 2.1 The doubles of D-7; "Engine passes the system text", "Engine calls a tool of a tool server", "Engine
+- [x] 2.1 The doubles of D-7; "Engine passes the system text", "Engine calls a tool of a tool server", "Engine
   reports a tool error", "Engine cannot call a tool server the session does not have" (D-4, D-8).
 
 ## 3. Node
 
-- [ ] 3.1 The tool server (D-5): "Tool request without the secret is refused", "Unknown agent is refused", "The lead
+- [x] 3.1 The tool server (D-5): "Tool request without the secret is refused", "Unknown agent is refused", "The lead
   cannot be delegated to".
-- [ ] 3.2 The lead's turn (D-6): "Lead gets its instructions and the list of domains", "Built-in domains are loaded",
+- [x] 3.2 The lead's turn (D-6): "Lead gets its instructions and the list of domains", "Built-in domains are loaded",
   "Domain from the directory becomes a specialist", "Delegated task is answered by the specialist", "Lead's
   conversation holds only its own messages", "Specialist does not see the conversation", "Specialist does not see an
   earlier delegation", "Specialist cannot delegate", "Specialist uses a tool of its domain", "Tool server gets the

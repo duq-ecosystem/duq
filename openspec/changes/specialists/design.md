@@ -58,7 +58,9 @@ specialist with a task that contains everything needed, and give the owner the r
 directory of `dir` (an entry that is not a directory is an error). Every error names the domain and the fault:
 `domain gamma: agent.md: <cause>`, `domain gamma: domain.json: <cause>` (the JSON decoder's message names an unknown
 field), `domain steward: built in`, `domain gamma: tool server x: GAMMA_SECRET is not set`. The secret of a tool
-server is read from the node's environment once, here.
+server is read from the node's environment once, here. The node reports a load error under the variable's name:
+`DUQ_NODE_DOMAINS_DIR: domain gamma: …`. The linter's rule that only `internal/node` imports `internal/engine` gains
+`internal/agents`.
 
 `Set.Specialist(name) (Agent, bool)`; `Set.LeadSystem() string` (requirement "The lead knows its domains");
 `Agent{Name, Description, Instructions string; Tools []engine.ToolServer}`.

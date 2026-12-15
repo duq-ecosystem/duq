@@ -59,6 +59,22 @@ curl http://127.0.0.1:8080/health
 curl http://127.0.0.1:8080/nodes/server
 ```
 
+## Domains
+
+Duq hands the work of a subject area to the specialist of a domain. Duq ships its own domains; you add one by
+putting its directory into `DUQ_NODE_DOMAINS_DIR` on the node's machine and restarting the node
+(`sudo systemctl restart duq-node`). A domain directory `<name>/` (lowercase letters, digits, and `-`; not `duq`, not
+the name of a built-in domain) holds two files:
+
+- `domain.json`: `{"description": "<one line the lead sees>", "tools": [{"name": "<name>", "url": "<url>",
+  "secret_env": "<VARIABLE>"}]}`. `tools` lists the domain's tool servers (Model Context Protocol over HTTP); it and
+  `secret_env` are optional. With `secret_env`, the node sends the value of that variable of `.env` to the server as
+  `Authorization: Bearer <value>`.
+- `agent.md`: the instructions of the domain's specialist.
+
+The node checks every domain at start and does not start with a broken one. A domain's tools get whatever its
+specialist sends them; add only a domain you trust.
+
 ## Upgrade
 
 ```
