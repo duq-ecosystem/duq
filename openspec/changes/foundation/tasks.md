@@ -6,58 +6,58 @@ named `Test` plus the scenario title in CamelCase; then the minimum code that ma
 
 ## 1. Documents and scaffolding
 
-- [ ] 1.1 Apply the updates of design D-14 to `AGENTS.md` and `docs/architecture.md`; verify
+- [x] 1.1 Apply the updates of design D-14 to `AGENTS.md` and `docs/architecture.md`; verify
   `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` exits 0.
-- [ ] 1.2 Scaffolding: Go 1.27.5 on the development machine; `go.mod` (module `github.com/duq-ecosystem/duq`,
+- [x] 1.2 Scaffolding: Go 1.27.5 on the development machine; `go.mod` (module `github.com/duq-ecosystem/duq`,
   `go 1.27.5`); `tools/deps/go.mod` and `tools/gitleaks/go.mod` (design D-11); `.gitignore`, `.dockerignore`,
   `.env.example` (design D-6); `.golangci.yml` (design D-12). Verify the four tools run through `go tool -modfile`
   and `golangci-lint config verify` exits 0.
-- [ ] 1.3 Compose base — spec "Stack starts with one command", scenario "Stack refuses a missing variable": the test
+- [x] 1.3 Compose base — spec "Stack starts with one command", scenario "Stack refuses a missing variable": the test
   in `test/compose` (design D-10); then `compose.yaml` with the `postgres` and `nats` services (design D-6).
-- [ ] 1.4 Message contract — spec "The message contract is checked by tools": `proto/duq/node/v1/info.proto`,
+- [x] 1.4 Message contract — spec "The message contract is checked by tools": `proto/duq/node/v1/info.proto`,
   `buf.yaml`, `buf.gen.yaml`, the `tool` directive for `protoc-gen-go`, the generated code in `internal/gen` (design
   D-5). Verify `buf lint` exits 0, and that `rm -r internal/gen` followed by `buf generate` leaves
   `git status --porcelain` empty.
 
 ## 2. Core
 
-- [ ] 2.1 Harness and entry points — spec "Programs carry their build revision" (2 scenarios), "Unknown command-line
+- [x] 2.1 Harness and entry points — spec "Programs carry their build revision" (2 scenarios), "Unknown command-line
   arguments are rejected" (scenarios "Unknown core subcommand", "Unknown node subcommand"): the harness of design
   D-10 and the four tests; then `internal/version`, `cmd/duq/main.go`, `cmd/duq-node/main.go` in the intermediate
   state of design D-4.
-- [ ] 2.2 Configuration — spec "Core reads its configuration from the environment" (4 scenarios): the configuration
+- [x] 2.2 Configuration — spec "Core reads its configuration from the environment" (4 scenarios): the configuration
   (design D-3), the bus connect function (design D-4), the start order up to `net.Listen`.
-- [ ] 2.3 Server — spec "Core announces readiness" (1 scenario), "Core reports health" (3), "Every HTTP request has
+- [x] 2.3 Server — spec "Core announces readiness" (1 scenario), "Core reports health" (3), "Every HTTP request has
   an identifier" (1), "Processes stop on a termination signal" (scenario "Core stops on SIGTERM"): the HTTP server,
   the outermost handler of design D-5, the health handler, the stop order of design D-4.
-- [ ] 2.4 `duq healthcheck` — spec "Core checks itself from the command line" (3 scenarios), "Unknown command-line
+- [x] 2.4 `duq healthcheck` — spec "Core checks itself from the command line" (3 scenarios), "Unknown command-line
   arguments are rejected" (scenario "Extra argument after healthcheck").
 
 ## 3. Node
 
-- [ ] 3.1 Configuration — spec "Node reads its configuration from the environment" (2 scenarios): the configuration,
+- [x] 3.1 Configuration — spec "Node reads its configuration from the environment" (2 scenarios): the configuration,
   the bus connect call, `NodeNamePattern` in `internal/bus` (design D-5).
-- [ ] 3.2 Information responder — spec "Node answers information requests" (1 scenario), "Bus messages follow one
+- [x] 3.2 Information responder — spec "Node answers information requests" (1 scenario), "Bus messages follow one
   contract" (2), "Processes stay up while the bus is unreachable" (1), "Processes stop on a termination signal"
   (scenario "Node stops on SIGTERM"): `Decode`, `Respond`, `RespondError`, the subscription, the event loop (design
   D-4, D-5).
-- [ ] 3.3 Readiness notification — spec "Node reports readiness to the service manager" (2 scenarios): the datagram
+- [x] 3.3 Readiness notification — spec "Node reports readiness to the service manager" (2 scenarios): the datagram
   (design D-8).
-- [ ] 3.4 Node lookup — spec "Core looks up a node over the bus" (3 scenarios), "Node lookup reports failures" (3):
+- [x] 3.4 Node lookup — spec "Core looks up a node over the bus" (3 scenarios), "Node lookup reports failures" (3):
   `bus.Request`, `RemoteError`, `DecodeError`, the handler (design D-5).
-- [ ] 3.5 Installer — spec "Node installs itself as a host service" (1 scenario), "Node install fails loudly" (7):
-  the fake `systemctl` of design D-8 and the eight tests; then `duq-node install`.
+- [x] 3.5 Installer — spec "Node installs itself as a host service" (1 scenario), "Node install fails loudly" (8):
+  the fake `systemctl` of design D-8 and the nine tests; then `duq-node install`.
 
 ## 4. Stack
 
-- [ ] 4.1 Image and full stack — spec "Stack starts with one command" (scenario "Stack starts from the example
+- [x] 4.1 Image and full stack — spec "Stack starts with one command" (scenario "Stack starts from the example
   configuration"), "Container logs are bounded" (1 scenario): the two tests in `test/compose` (design D-10); then
   `Dockerfile` (design D-7) and the `duq` service with the volumes, healthchecks, restart policy, and log limits in
   `compose.yaml` (design D-6). Verify `docker build .` without the `REVISION` argument fails.
 
 ## 5. Documents
 
-- [ ] 5.1 `README.md` (design D-14). Verify every command of the `Commands` section of `AGENTS.md` except the last
+- [x] 5.1 `README.md` (design D-14). Verify every command of the `Commands` section of `AGENTS.md` except the last
   runs as written on the development machine and exits 0, and the coverage commands of design D-11 report at least
   80 percent.
 

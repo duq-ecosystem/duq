@@ -1,0 +1,8 @@
+.git
+.env
+openspec
+docs
+.agents
+.claude
+test
+tools

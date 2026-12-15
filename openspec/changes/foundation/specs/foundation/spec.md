@@ -344,10 +344,11 @@ when the node reports readiness.
 - **AND** the exit code is 0
 
 ### Requirement: Node install fails loudly
-`duq-node install` SHALL exit with code 1 and write one line `duq-node: <cause>` to standard error, without calling
-`systemctl`, when `--env-file` is absent, relative, or not an existing regular file, when a flag is unknown, when an
-argument follows the flags, or when the unit cannot be written. It SHALL do the same when a `systemctl` call fails;
-the cause then holds the arguments of the failed call, later calls are not made, and the written unit stays in place.
+`duq-node install` SHALL exit with code 1 and end standard error with one line `duq-node: <cause>`, without calling
+`systemctl`, when `--env-file` is absent, relative, or not a regular file, when a flag is unknown, when an argument
+follows the flags, or when the unit cannot be written; a failed write leaves no file behind. When a `systemctl` call
+fails it SHALL do the same after passing on that call's standard error; the cause holds the call's arguments, and
+no later call is made.
 
 #### Scenario: Install with a relative path
 - **WHEN** `duq-node install --env-file .env --unit-dir <dir>` is run
@@ -377,11 +378,19 @@ the cause then holds the arguments of the failed call, later calls are not made,
 - **WHEN** `duq-node install --env-file <path> --unit-dir /nonexistent-dir` is run
 - **THEN** the exit code is 1, standard error contains `/nonexistent-dir`, and `systemctl` is not called
 
-#### Scenario: Install when systemctl fails
-- **GIVEN** a `systemctl` that exits with a non-zero code
+#### Scenario: Install when the unit cannot replace its target
+- **GIVEN** an existing environment file at an absolute path and a unit directory that holds only a non-empty
+  directory named `duq-node.service`
 - **WHEN** `duq-node install --env-file <path> --unit-dir <dir>` is run
-- **THEN** the exit code is 1, standard error is `duq-node: systemctl daemon-reload: exit status 1`, and `systemctl`
-  was called exactly once
+- **THEN** the exit code is 1, standard error starts with `duq-node: `, and `systemctl` is not called
+- **AND** the unit directory still holds only the directory `duq-node.service`
+
+#### Scenario: Install when systemctl fails
+- **GIVEN** a `systemctl` that writes the line `systemctl failed` to standard error and exits with code 1
+- **WHEN** `duq-node install --env-file <path> --unit-dir <dir>` is run
+- **THEN** the exit code is 1 and `systemctl` was called exactly once
+- **AND** standard error is the line `systemctl failed` followed by the line
+  `duq-node: systemctl daemon-reload: exit status 1`
 
 ### Requirement: Every change is checked by one pipeline
 On every push to `master` and every pull request the pipeline SHALL run on a clean GitHub-hosted runner: the linter;

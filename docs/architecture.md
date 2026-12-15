@@ -72,8 +72,14 @@ flowchart LR
 - **A-15** All code in this repository is Go. A process in another language is allowed only when its change names the
   reason.
 - **A-9** Deployment is one static `compose.yaml` in the repository: `docker compose pull`, then
-  `docker compose up -d --wait`. No deploy scripts and no generated manifests.
-- **A-10** All configuration and secrets come from one `.env` file. `.env.example` lists every variable.
+  `docker compose up -d --wait`. No deploy scripts and no generated manifests: the only deployment logic is the fixed
+  list of commands in the pipeline's deployment job, which every green push to `master` runs. The node is installed on
+  the host by two commands: `docker compose cp` of `duq-node` from the `duq` service, then `duq-node install`.
+- **A-10** All configuration and secrets come from one `.env` file. `.env.example` lists every variable. The node's
+  service unit reads the same file.
+- **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package, and every
+  request carries the header `Duq-Request-Id`. A failed reply carries the header `Duq-Error`. A change that breaks a
+  published message fails the pipeline.
 
 ## Stack
 
@@ -82,8 +88,9 @@ flowchart LR
 | Language | Go |
 | Database | Postgres 18 |
 | Bus | NATS JetStream |
+| Messages | Protobuf, checked by Buf |
 | Specs | OpenSpec, schema `spec-driven` |
-| Checks | `gofmt`, `go vet`, `go test`, `openspec validate --strict`, `gitleaks` |
+| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race` with an 80 percent coverage minimum, `openspec validate --strict`, `gitleaks` |
 | CI | GitHub Actions |
 
 ## Open questions

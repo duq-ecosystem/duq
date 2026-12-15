@@ -1,0 +1,93 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - errorlint
+    - forbidigo
+    - depguard
+    - godox
+    - gocritic
+    - nolintlint
+    - gosec
+  settings:
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.(Sleep|Tick|NewTicker|After|NewTimer|AfterFunc)$
+        - pattern: ^fmt\.Print(f|ln)?$
+        - pattern: ^print(ln)?$
+        - pattern: ^log\.
+        - pattern: ^os\.Exit$
+        - pattern: ^testing\.Short$
+        - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
+    depguard:
+      rules:
+        core:
+          files:
+            - "**/internal/core/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/node
+              desc: internal/core does not import internal/node
+        node:
+          files:
+            - "**/internal/node/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/core
+              desc: internal/node does not import internal/core
+        shared:
+          files:
+            - "**/internal/bus/**"
+            - "**/internal/version/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/core
+              desc: internal/bus and internal/version import neither internal/core nor internal/node
+            - pkg: github.com/duq-ecosystem/duq/internal/node
+              desc: internal/bus and internal/version import neither internal/core nor internal/node
+        postgres:
+          files:
+            - $all
+            - "!**/internal/core/**"
+            - "!**/test/e2e/**"
+            - "!**/test/compose/**"
+          deny:
+            - pkg: github.com/jackc/pgx/v5
+              desc: Postgres is used only in internal/core and in tests
+    godox:
+      keywords:
+        - TODO
+        - FIXME
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - commentedOutCode
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    gosec:
+      excludes:
+        - G204
+        - G304
+        - G702
+        - G703
+        - G704
+  exclusions:
+    paths:
+      - ^internal/gen/
+    rules:
+      - path: ^(cmd/[^/]+/main|test/e2e/main_test|test/e2e/fakesystemctl/main)\.go$
+        linters:
+          - forbidigo
+        text: os\.Exit

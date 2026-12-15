@@ -273,7 +273,10 @@ sudo duq-node install --env-file "$PWD/.env"
 `duq-node install` checks its flags (texts in spec "Node install fails loudly"), renders the unit below, writes it —
 `os.CreateTemp` in the unit directory, write, `(*os.File).Chmod(0o644)`, close, `os.Rename` onto `duq-node.service`, so that an
 existing unit is replaced whole and the mode does not depend on the umask — and runs `systemctl` found through `PATH` three times: `daemon-reload`,
-`enable duq-node`, `restart duq-node`. A failed call is reported as `systemctl <arguments>: <error of exec>`. It does
+`enable duq-node`, `restart duq-node`. When any step after `os.CreateTemp` fails, the temporary file is removed with
+`os.Remove` before the error is returned. Each `systemctl` call runs with its standard error connected to the
+standard error of `install` (`main` passes `os.Stderr` in), so the operator sees what `systemctl` said; a failed call
+is then reported as `systemctl <arguments>: <error of exec>`, and the unit already written stays in place. It does
 not copy the binary: `ExecStart` is `os.Executable()` of the running program.
 
 ```
@@ -307,7 +310,8 @@ No `User=` line: systemd system units run as root (A-12).
 Testing stays black-box: the test runs the built `duq-node install` with `--unit-dir <temporary directory>` and with
 a `PATH` whose first entry holds the fake `systemctl`. The fake (`test/e2e/fakesystemctl/main.go`) is a Go program
 that appends its arguments, joined by spaces, as one line to the file named by `FAKE_SYSTEMCTL_LOG` and exits with
-the code in `FAKE_SYSTEMCTL_EXIT`. `--unit-dir` is a documented flag of `install` (default `/etc/systemd/system`),
+the code in `FAKE_SYSTEMCTL_EXIT`; when that code is not 0 it first writes the line `systemctl failed` to standard
+error. `--unit-dir` is a documented flag of `install` (default `/etc/systemd/system`),
 not a test hook: it is also how an operator installs into `/usr/local/lib/systemd/system`. The readiness test reads
 the node's output until `ready` and then reads the socket once with `MSG_DONTWAIT`: the datagram is sent before the
 line, so it is already there, and a missing datagram fails the test at once.
