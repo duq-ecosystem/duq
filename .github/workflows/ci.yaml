@@ -79,14 +79,13 @@ jobs:
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
           docker push "${image%:*}:$GITHUB_SHA"
 
-      # Installs the image of the commit with install.sh, as root, before it becomes latest. sudo keeps the
-      # environment, so that the test finds go and the registry login, and DUQ_IMAGE.
+      # Installs the image of the commit with install.sh, as root, before it becomes latest. sudo drops the
+      # environment, so the test is handed the path of go and the image by name.
       - name: Install
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-          export DUQ_IMAGE="${image%:*}:$GITHUB_SHA"
-          sudo -E env "PATH=$PATH" go test -tags install -count=1 -v ./test/install
+          sudo env "PATH=$PATH" "DUQ_IMAGE=${image%:*}:$GITHUB_SHA" go test -tags install -count=1 -v ./test/install
 
       - name: Publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'

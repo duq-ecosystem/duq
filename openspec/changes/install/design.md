@@ -149,7 +149,7 @@ order of the channel names, `Send(ctx, ch.Owner(), greeting)`; on success append
 ### D-7. The pipeline
 
 In the job `check`, after the tests: push the image under the commit hash; then the step `Install`:
-`sudo -E go test -tags install -count=1 ./test/install`, the test `TestInstallScriptInstallsDuqOnACleanMachine`,
+`sudo env "PATH=$PATH" "DUQ_IMAGE=<image of the commit>" go test -tags install -count=1 -v ./test/install`, the test `TestInstallScriptInstallsDuqOnACleanMachine`,
 which runs `install.sh` with `DUQ_IMAGE` of the commit, `DUQ_DIR` in a temporary directory, the Telegram double on
 the Docker bridge address, the bot token and owner of the double, and `DUQ_ENGINE_RUNTIME` naming the static engine
 double, signed out, so that the installer signs it in; then it asserts what the pipeline scenario states. Only after
