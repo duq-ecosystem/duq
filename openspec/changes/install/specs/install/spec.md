@@ -1,0 +1,215 @@
+# install
+
+## ADDED Requirements
+
+### Requirement: One command installs Duq
+
+`README.md` SHALL state one install command. It runs `install.sh`, which SHALL refuse to run without root rights or
+without Docker, and otherwise SHALL leave Duq installed in the install directory and running: the stack healthy, the
+node connected, the owner greeted. The pipeline SHALL publish an image as `latest` only after `install.sh` has
+installed that image on the pipeline machine.
+
+#### Scenario: Pipeline: install script installs Duq on a clean machine
+- **WHEN** a commit is pushed to `master`
+- **THEN** the pipeline runs `install.sh` as root with the image of the commit, a Telegram double and an engine double
+- **AND** the double has received the greeting, and a message `hello` of the owner is answered `echo: hello`
+- **AND** `GET /nodes/server` answers with the revision of the commit
+- **AND** a second run of `install.sh` exits with 0 and leaves `.env` unchanged
+- **AND** only then the image is pushed as `latest`
+
+#### Scenario: Install script refuses a user other than root
+- **WHEN** `install.sh` is run by a user other than root
+- **THEN** it exits with a non-zero status and prints `install: run as root`
+
+#### Scenario: Install script refuses a machine without Docker
+- **WHEN** `install.sh` is run where no `docker` program is found
+- **THEN** it exits with a non-zero status and prints `install: Docker with the Compose plugin is required`
+
+#### Scenario: Install script and example configuration name one image
+- **WHEN** the default image of `install.sh` is compared with `DUQ_IMAGE` of `.env.example`
+- **THEN** they are equal
+
+### Requirement: The installer writes the configuration
+
+`duq install` SHALL write `compose.yaml` and `.env` into the install directory. `.env` holds exactly the variables of
+`.env.example`, in its order. The value of a variable is, in this order of preference: its value in an existing
+`.env`; its value in the environment of the installer; what the installer finds out; its value in `.env.example`.
+
+#### Scenario: Existing configuration is kept
+- **GIVEN** an install directory whose `.env` holds every variable, and one variable that `.env.example` does not have
+- **WHEN** `duq install` runs with an empty standard input
+- **THEN** it asks nothing and exits with 0
+- **AND** `.env` holds the same values and no longer holds the extra variable
+
+#### Scenario: Values of the environment are not asked
+- **GIVEN** an empty install directory and the bot token, the owner identifier, the engine and the runtime path in the environment
+- **WHEN** `duq install` runs with an empty standard input
+- **THEN** it asks nothing, and `.env` holds those values
+
+#### Scenario: Database password is generated
+- **GIVEN** an empty install directory
+- **WHEN** `duq install` has run twice, each in its own directory
+- **THEN** each `.env` holds a `DUQ_POSTGRES_PASSWORD` of 32 hexadecimal digits, and the two differ
+
+#### Scenario: Configuration is readable by root only
+- **WHEN** `duq install` has written `.env`
+- **THEN** the file's permissions are `0600`
+
+### Requirement: The installer finds the bot and its owner
+
+Without a bot token the installer SHALL ask for one and check it with Telegram. Without an owner identifier it SHALL
+print the link of the bot, wait for the first private message to the bot, show its sender and ask for confirmation.
+The message that named the owner SHALL NOT start a turn.
+
+#### Scenario: Install asks for the bot token and finds the owner
+- **GIVEN** an empty install directory, and a bot `duq_bot`
+- **WHEN** the token is entered, the user `Ann` with the identifier 42 presses Start, and `y` is entered
+- **THEN** the installer has printed `https://t.me/duq_bot` and `Owner: Ann (42)`
+- **AND** `.env` holds the token and `DUQ_TELEGRAM_OWNER_ID=42`
+- **AND** the core, once started, answers nothing to that Start
+
+#### Scenario: Invalid bot token is asked again
+- **WHEN** a token that Telegram refuses is entered, and then a valid one
+- **THEN** the installer prints `Telegram refused this token.` and asks again, and `.env` holds the valid token
+
+#### Scenario: Declined owner waits for the next sender
+- **WHEN** the user 41 presses Start, `n` is entered, the user 42 presses Start, and `y` is entered
+- **THEN** `.env` holds `DUQ_TELEGRAM_OWNER_ID=42`
+
+### Requirement: The installer offers the engines
+
+Without an engine name the installer SHALL list every engine adapter by number and name and ask for a number. The
+model SHALL be the one the chosen adapter names.
+
+#### Scenario: Install offers the engine adapters
+- **WHEN** the installer needs the engine and `1` is entered
+- **THEN** it has printed one line per engine adapter, `1) antigravity` among them
+- **AND** `.env` holds `DUQ_ENGINE=antigravity` and the model of that adapter
+
+#### Scenario: Unknown engine choice is asked again
+- **WHEN** `7` is entered where one engine is offered, and then `1`
+- **THEN** the installer asks again, and `.env` holds the first engine
+
+### Requirement: The installer installs the engine runtime
+
+When `DUQ_ENGINE_RUNTIME` names no executable file, the installer SHALL run the installer of the runtime that the
+engine adapter names and SHALL write the path of the installed executable into `.env`. A runtime that is installed
+SHALL NOT be installed again.
+
+#### Scenario: Install installs a missing runtime
+- **GIVEN** no runtime on the machine
+- **WHEN** `duq install` runs
+- **THEN** the runtime's installer has run once, and `DUQ_ENGINE_RUNTIME` names the executable it installed
+
+#### Scenario: Installed runtime is not installed again
+- **GIVEN** `DUQ_ENGINE_RUNTIME` names an executable file
+- **WHEN** `duq install` runs
+- **THEN** the runtime's installer has not run
+
+#### Scenario: Runtime installer that leaves no executable fails the install
+- **GIVEN** a runtime installer that exits with 0 and installs nothing
+- **WHEN** `duq install` runs
+- **THEN** it exits with a non-zero status, names the missing executable, and has not started the stack
+
+### Requirement: The installer signs the engine in
+
+Before it starts the stack the installer SHALL ask the engine whether it is signed in and, when it is not, SHALL run
+the engine's sign-in on its own terminal. `duq login --status` SHALL exit with 0 when the runtime is signed in and
+with 1 when it is not.
+
+#### Scenario: Install signs a signed-out engine in
+- **GIVEN** a signed-out runtime
+- **WHEN** `duq install` runs
+- **THEN** it has run the sign-in in the core's container before it started the stack
+
+#### Scenario: Signed-in engine is not signed in again
+- **GIVEN** a signed-in runtime
+- **WHEN** `duq install` runs
+- **THEN** it has not run the sign-in
+
+#### Scenario: Failed sign-in fails the install
+- **GIVEN** a sign-in that exits with a non-zero status
+- **WHEN** `duq install` runs
+- **THEN** it exits with a non-zero status and has not started the stack
+
+#### Scenario: Login status of a signed-in runtime
+- **GIVEN** a signed-in runtime
+- **WHEN** `duq login --status` runs
+- **THEN** it exits with 0
+
+#### Scenario: Login status of a signed-out runtime
+- **GIVEN** a signed-out runtime
+- **WHEN** `duq login --status` runs
+- **THEN** it exits with 1 and prints nothing to standard error
+
+### Requirement: The installer starts Duq
+
+The installer SHALL start the stack and wait until it is healthy, then SHALL put the node program into the install
+directory and install the node, and SHALL print `Duq is installed. It has written to you in Telegram.` A step that
+fails SHALL end the installer with a non-zero status and the output of the failed step.
+
+#### Scenario: Install starts the stack and the node
+- **WHEN** `duq install` runs
+- **THEN** it has run, in this order: the stack start that waits for health, the copy of the node program out of the core's container, the node's installation with the `.env` of the install directory
+- **AND** it exits with 0 after printing the closing line
+
+#### Scenario: Failed stack start fails the install
+- **GIVEN** a stack that does not start
+- **WHEN** `duq install` runs
+- **THEN** it exits with a non-zero status, and has neither installed the node nor printed the closing line
+
+#### Scenario: Extra argument after install
+- **WHEN** `duq install extra` runs
+- **THEN** it exits with a non-zero status and prints `duq: unexpected argument: extra`
+
+### Requirement: Duq greets its owner at its first start
+
+At start the core SHALL send `Duq is installed and ready. Write to me here.` to the owner through every channel
+through which it has not done so, and SHALL record each delivery in the journal as an event `owner.greeted` with the
+data `{"channel": "<name>"}`. A greeting that could not be sent SHALL be logged and sent at the next start.
+
+#### Scenario: Duq greets its owner at the first start
+- **GIVEN** an empty database
+- **WHEN** the core starts
+- **THEN** the owner receives `Duq is installed and ready. Write to me here.`
+- **AND** the journal holds one `owner.greeted` with the data `{"channel": "telegram"}`
+
+#### Scenario: Duq greets its owner once
+- **GIVEN** a core that has greeted its owner
+- **WHEN** the core is restarted
+- **THEN** the owner receives nothing
+
+#### Scenario: Undelivered greeting is sent at the next start
+- **GIVEN** an empty database and a Telegram that fails the next send
+- **WHEN** the core starts, and is then restarted
+- **THEN** the log of the first start holds `send failed`, and the owner receives the greeting once, after the restart
+
+### Requirement: Every channel adapter names its owner
+
+Every channel adapter SHALL name the address of its owner; the channel conformance suite checks it.
+
+#### Scenario: Channel names the address of its owner
+- **GIVEN** a channel configured for an owner
+- **WHEN** a message is sent to the address the channel names as its owner's
+- **THEN** the platform delivers it to that owner
+
+### Requirement: A signed-out engine says so
+
+A step on an engine whose runtime is not signed in SHALL fail with the error of the engine port for a signed-out
+engine, and after the runtime is signed in the next step SHALL answer without a new engine. The owner of a turn that
+failed so SHALL receive `Turn failed: the engine is signed out; run the install command on the server again.`
+
+#### Scenario: Signed-out engine refuses the step
+- **GIVEN** an engine whose runtime is signed out
+- **WHEN** a step is made
+- **THEN** it fails with the signed-out error
+
+#### Scenario: Engine signed in between steps answers
+- **GIVEN** an engine whose step failed with the signed-out error
+- **WHEN** the runtime is signed in and a step with the message `ping` is made on the same engine
+- **THEN** the reply is `echo: ping`
+
+#### Scenario: Signed-out engine tells the owner how to sign in
+- **GIVEN** a core whose engine is signed out
+- **WHEN** the owner sends `hello`
+- **THEN** the owner receives `Turn failed: the engine is signed out; run the install command on the server again.`
