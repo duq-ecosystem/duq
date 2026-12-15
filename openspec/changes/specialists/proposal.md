@@ -9,8 +9,10 @@ which hands back only a short result.
 
 ## What Changes
 
-- Agents are defined in the repository: the lead `duq` and specialists, each a file with a one-line description and
-  its instructions. The first specialist is `analyst`, for long reasoning and writing.
+- Agents are defined in the repository: the lead `duq` and the specialists, each a file with a one-line description
+  and its instructions. The specialists are the roles the project is built around: `steward` (the owner's notes, mail,
+  calendar, and home), `shopper` (finding and ordering goods), and the self-development team `architect`, `builder`,
+  `qa`, and `sre`.
 - The lead gets its instructions and the list of specialists as system text, and one tool, `delegate(agent, task)`.
 - `delegate` runs one turn of the named specialist in a new engine session with the specialist's instructions and
   returns its answer to the lead. Nothing else of the specialist's work enters the lead's context. A specialist does
@@ -26,7 +28,8 @@ definitions are files compiled into the node.
 
 ## Deliberately absent
 
-- No tools for specialists and no specialists of real areas (notes, music, devices): each arrives with its tools.
+- No tools for specialists yet: each area's tools arrive with its capability. Until then a specialist answers from
+  its instructions and the task alone, and its instructions say so.
 - No conversation between specialists, no specialist that continues an earlier delegation, no parallel delegations
   designed for; each delegation is independent.
 - No agents edited by the owner at run time.

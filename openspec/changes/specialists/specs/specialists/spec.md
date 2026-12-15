@@ -6,12 +6,12 @@ of the named specialist with `task` as its text and return the specialist's answ
 result SHALL enter the lead's conversation.
 
 #### Scenario: Delegated task is answered by the specialist
-- **WHEN** the owner sends `!delegate analyst one`
+- **WHEN** the owner sends `!delegate steward one`
 - **THEN** the answer is `delegated: echo: one`
 
 #### Scenario: Lead's conversation holds only its own messages
-- **WHEN** the owner sends `one`, then `!delegate analyst two`, then `!history`
-- **THEN** the third answer is `echo: one|!delegate analyst two`
+- **WHEN** the owner sends `one`, then `!delegate steward two`, then `!history`
+- **THEN** the third answer is `echo: one|!delegate steward two`
 
 ### Requirement: A specialist works in a context of its own
 Every delegation SHALL run in a new engine session whose system text is the specialist's instructions. The specialist
@@ -19,19 +19,19 @@ SHALL NOT see the lead's conversation or an earlier delegation, SHALL have no to
 delegate.
 
 #### Scenario: Specialist does not see the conversation
-- **WHEN** the owner sends `one`, then `!delegate analyst !history`
+- **WHEN** the owner sends `one`, then `!delegate steward !history`
 - **THEN** the second answer is `delegated: echo: ` followed by nothing
 
 #### Scenario: Specialist does not see an earlier delegation
-- **WHEN** the owner sends `!delegate analyst one`, then `!delegate analyst !history`
+- **WHEN** the owner sends `!delegate steward one`, then `!delegate steward !history`
 - **THEN** the second answer is `delegated: echo: ` followed by nothing
 
 #### Scenario: Specialist gets its own instructions
-- **WHEN** the owner sends `!delegate analyst !system`
-- **THEN** the answer is `delegated: echo: ` followed by the instructions of the agent `analyst`
+- **WHEN** the owner sends `!delegate steward !system`
+- **THEN** the answer is `delegated: echo: ` followed by the instructions of the agent `steward`
 
 #### Scenario: Specialist cannot delegate
-- **WHEN** the owner sends `!delegate analyst !delegate analyst one`
+- **WHEN** the owner sends `!delegate steward !delegate steward one`
 - **THEN** the answer is `delegated: echo: no tool server`
 
 ### Requirement: The lead knows its specialists
@@ -41,7 +41,7 @@ The system text of the lead's session SHALL be the lead's instructions followed 
 #### Scenario: Lead gets its instructions and the list of specialists
 - **WHEN** the owner sends `!system`
 - **THEN** the answer is `echo: ` followed by the instructions of the agent `duq`, an empty line, and the line
-  `- analyst: ` followed by the description of the agent `analyst`
+  `- steward: ` followed by the description of the agent `steward`
 
 ### Requirement: A failed delegation is reported to the lead
 When the named agent is not a specialist, or the specialist's turn fails, `delegate` SHALL return a tool error whose
@@ -56,7 +56,7 @@ text is the cause, and the lead's turn SHALL continue.
 - **THEN** the answer is `delegate failed: unknown agent: duq`
 
 #### Scenario: Specialist's failed turn is reported
-- **WHEN** the owner sends `!delegate analyst !fail`, and then `second`
+- **WHEN** the owner sends `!delegate steward !fail`, and then `second`
 - **THEN** the first answer starts with `delegate failed: `
 - **AND** the second answer is `echo: second`
 
@@ -93,11 +93,11 @@ that a session without a tool server has no tools.
 - **THEN** the answer is `echo: no tool server`
 
 ### Requirement: Production delegates a task
-On the production server the lead SHALL be able to delegate to `analyst` on the real runtime, also after a restart of
+On the production server the lead SHALL be able to delegate to `steward` on the real runtime, also after a restart of
 the node.
 
 #### Scenario: Pipeline: production delegates a task
-- **WHEN** the owner asks Duq in Telegram to hand a named task to the analyst and to quote its result, the node is
+- **WHEN** the owner asks Duq in Telegram to hand a named task to the steward and to quote its result, the node is
   then restarted, and the owner asks the same again
 - **THEN** both answers quote a result, and the node's log has two `delegation done` lines with `agent` equal to
-  `analyst`
+  `steward`

@@ -5,7 +5,7 @@ the minimum code. Scenario names refer to the spec deltas of this change.
 
 ## 1. Agents and interface
 
-- [ ] 1.1 `internal/agents` with `duq.md` and `analyst.md` (D-2); documents of D-1 and D-9.
+- [ ] 1.1 `internal/agents` with `duq.md` and `steward.md` (D-2); documents of D-1 and D-9.
 - [ ] 1.2 The engine interface of D-3; callers and the adapter compile with it, behaviour unchanged.
 
 ## 2. Engine

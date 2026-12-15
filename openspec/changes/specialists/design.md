@@ -42,10 +42,21 @@ description: <one line>
 <instructions>
 ```
 
-`duq.md` is the lead (its description is unused); every other file is a specialist. This change ships `duq.md` and
-`analyst.md`; their texts are written in task 1.1 and state the role, the rule of A-18 for the lead ("hand a long
-piece of reasoning or writing to the analyst with a task that contains everything it needs; quote its result"), and
-for the analyst that its answer is the whole result and must be short.
+`duq.md` is the lead (its description is unused); every other file is a specialist. This change ships:
+
+| File | Area (the description says when the lead goes to it) |
+|---|---|
+| `steward.md` | The owner's daily affairs: notes, mail, calendar, home |
+| `shopper.md` | Finding, comparing, and ordering goods; orders and returns |
+| `architect.md` | Design of a change to Duq itself: specification, decomposition, review |
+| `qa.md` | Failing tests for the scenarios of a specification |
+| `builder.md` | The minimum code that makes those tests pass |
+| `sre.md` | The running system: failures, alerts, releases, load |
+
+The texts are written in task 1.1, in English, without personal names. Each specialist's instructions state its
+role, that its answer is the whole result and must be short, and that it has no tools yet: it works from the task
+text alone and says plainly what it cannot do. The lead's instructions state A-17 and A-18: hand work of an area to
+its specialist with a task that contains everything needed, and give the owner the result.
 
 API: `agents.Load() (Set, error)` parses every file once at node start (a file without the two `---` lines or with
 an empty description or body is an error: the node stops at start); `Set.Lead() Agent`; `Set.Specialist(name)
