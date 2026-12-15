@@ -99,7 +99,7 @@ made to pass. `go build ./...` and the linter pass after every group.
 
 ## 11. Production
 
-- [ ] 11.1 Carry out the migration plan of the design, steps 1 to 4. Verify: the deployment job is green and the stream
+- [x] 11.1 Carry out the migration plan of the design, steps 1 to 4. Verify: the deployment job is green and the stream
   `DUQ_TURNS` no longer exists.
 - [ ] 11.2 Run the scenario "Pipeline: production answers through the core's engine". Verify: each of its four
   outcomes is observed in the owner's chat and in the production journal.
