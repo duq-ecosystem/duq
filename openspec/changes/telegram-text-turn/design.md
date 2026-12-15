@@ -399,6 +399,8 @@ error; `!exit` exits with status 3. The double refuses to start unless its argum
 | `backoff.NewExponentialBackOff` | Pause between failed `getUpdates` calls | Library defaults: 500 ms growing by 1.5 to 60 s |
 | telego HTTP client | Request timeout | Set to the poll timeout plus 10 s for `getUpdates`; library default otherwise |
 | JetStream consumer `core` | `AckWait` | Server default (30 s); a handler runs one database transaction |
+| `nats.go` JetStream API calls (`CreateOrUpdateStream`, `CreateOrUpdateConsumer`, publish) | Request timeout | Library default (5 s) |
+| `acp-go-sdk` connection | Drain wait when the connection closes | Library default |
 
 No timer of our own is added.
 

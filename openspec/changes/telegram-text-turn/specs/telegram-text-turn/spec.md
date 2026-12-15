@@ -145,12 +145,19 @@ so that the next turn of the chat starts a new session.
 
 ### Requirement: A running turn survives a core restart
 A turn that is running when the core stops SHALL keep running on the node. The core SHALL send its answer after it
-starts again.
+starts again. A turn the core commanded but no node accepted before the stop SHALL be commanded again after the
+start.
 
 #### Scenario: Answer arrives after a core restart
 - **GIVEN** the owner has sent `!hold a` and the engine double has received it
 - **WHEN** the core is stopped, the test releases `a`, and the core is started again
 - **THEN** the Telegram double records one `sendMessage` with the text `echo: !hold a`
+
+#### Scenario: Turn commanded before a stop is answered after the start
+- **GIVEN** no node is running, a bus subscriber stands in for it, and the owner has sent `hello`
+- **WHEN** the subscriber receives the turn command without replying, the core is stopped, the subscriber leaves,
+  and the core and the node are started
+- **THEN** the Telegram double records `echo: hello`
 
 ### Requirement: A node restart fails the running turn
 A turn that is running on a node process that stops SHALL fail with the message `Turn failed: the node restarted.`
