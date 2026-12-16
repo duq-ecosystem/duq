@@ -34,27 +34,6 @@ spec states what that command does and what the owner sees.
 - **WHEN** `duq install` has written `.env`
 - **THEN** the file's permissions are `0600`
 
-### Requirement: The installer finds the bot and its owner
-
-Without a bot token the installer SHALL ask for one and check it with Telegram. Without an owner identifier it SHALL
-print the link of the bot, wait for the first private message to the bot, show its sender and ask for confirmation.
-The message that named the owner SHALL NOT start a turn.
-
-#### Scenario: Install asks for the bot token and finds the owner
-- **GIVEN** an empty install directory, and a bot `duq_bot`
-- **WHEN** the token is entered, the user `Ann` with the identifier 42 presses Start, and `y` is entered
-- **THEN** the installer has printed `https://t.me/duq_bot` and `Owner: Ann (42)`
-- **AND** `.env` holds the token and `DUQ_TELEGRAM_OWNER_ID=42`
-- **AND** the core, once started, answers nothing to that Start
-
-#### Scenario: Invalid bot token is asked again
-- **WHEN** a token that Telegram refuses is entered, and then a valid one
-- **THEN** the installer prints `Telegram refused this token.` and asks again, and `.env` holds the valid token
-
-#### Scenario: Declined owner waits for the next sender
-- **WHEN** the user 41 presses Start, `n` is entered, the user 42 presses Start, and `y` is entered
-- **THEN** `.env` holds `DUQ_TELEGRAM_OWNER_ID=42`
-
 ### Requirement: The installer offers the engines
 
 Without an engine name the installer SHALL list every engine adapter by number and name and ask for a number. The
@@ -276,3 +255,20 @@ end the installer with a non-zero status, after the output of `duq login --statu
 - **WHEN** `duq install` runs
 - **THEN** it exits with a non-zero status after the line `duq: <error>` of the status, and has neither run the
   sign-in nor started the stack
+
+### Requirement: The installer finds the bot and takes its first sender as the owner
+Without a bot token the installer SHALL ask for one and check it with Telegram. Without an owner identifier it SHALL
+print the link of the bot, wait for the first private message to the bot, print `Owner: <name> (<id>)` of its sender
+and take that sender as the owner without a question. The message that named the owner SHALL NOT start a turn.
+
+#### Scenario: Install takes the first sender as the owner
+- **GIVEN** an empty install directory, and a bot `duq_bot`
+- **WHEN** the token is entered and the user `Ann` with the identifier 42 presses Start
+- **THEN** the installer has printed `https://t.me/duq_bot` and `Owner: Ann (42)`, and goes on without a question about
+  the owner
+- **AND** `.env` holds the token and `DUQ_TELEGRAM_OWNER_ID=42`
+- **AND** the core, once started, answers nothing to that Start
+
+#### Scenario: Invalid bot token is asked again
+- **WHEN** a token that Telegram refuses is entered, and then a valid one
+- **THEN** the installer prints `Telegram refused this token.` and asks again, and `.env` holds the valid token
