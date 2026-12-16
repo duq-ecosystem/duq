@@ -134,4 +134,3 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
   mock of Telegram, an engine runtime, a model provider, systemd, Docker or any other. Verify that behaviour on the
   production installation.
 - Depend on a specific model runtime outside its adapter (`A-11`).
-- Run `git rebase` or force push.

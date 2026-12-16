@@ -45,7 +45,6 @@ pull request.
   comes from an environment variable listed in `.env.example` with a placeholder.
 - Every GitHub Action is pinned by commit hash and every container image by digest.
 - No mechanism the change does not name: no timer, retry, cache, fallback or `sleep`.
-- No `git rebase` and no force push: add commits instead.
 
 When the spec does not say what to do, or a change needs a dependency, table or mechanism it does not list, ask in the
 issue or the pull request instead of deciding.
