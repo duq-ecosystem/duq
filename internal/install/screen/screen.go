@@ -43,6 +43,14 @@ type Pairing interface {
 	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
 }
 
+// SignIn is the terminal of an engine's sign-in that Duq draws itself: the runtime's link, the code the owner brings
+// back from it, and the wait while the runtime takes the code.
+type SignIn interface {
+	Pairing
+	// Code asks the question until the answer is not empty, and returns it without the spaces around it.
+	Code(ctx context.Context, question string) (string, error)
+}
+
 // Option is one answer of a choice.
 type Option struct {
 	Name        string
@@ -60,6 +68,14 @@ type Question struct {
 // Check checks an answer. A problem asks the question again and is shown with it; an error ends the question.
 type Check func(ctx context.Context, answer string) (problem string, err error)
 
+// codeCheck refuses an empty code: a runtime ignores an empty line where it asks for its code.
+func codeCheck(_ context.Context, code string) (string, error) {
+	if code == "" {
+		return "The code is empty.", nil
+	}
+	return "", nil
+}
+
 // For returns the styled screen when in and out are both terminals, and the plain one otherwise; errOut receives the
 // standard error of the plain screen's steps.
 func For(in, out, errOut *os.File) Screen {
@@ -75,6 +91,14 @@ func ForPairing(in, out *os.File) Pairing {
 		return StyledPairing(in, out, os.Environ())
 	}
 	return &plain{out: out}
+}
+
+// ForSignIn returns the styled sign-in when in and out are both terminals, and the plain one otherwise.
+func ForSignIn(in, out *os.File) SignIn {
+	if styledFor(in, out) {
+		return StyledSignIn(in, out, os.Environ())
+	}
+	return PlainSignIn(in, out)
 }
 
 // styledFor reports whether in and out are both terminals.

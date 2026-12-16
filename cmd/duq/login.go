@@ -14,6 +14,7 @@ import (
 
 	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // loginCommand declares the flag --status of the command login.
@@ -28,7 +29,8 @@ func loginCommand(flags *flag.FlagSet) func() error {
 }
 
 // Login runs the sign-in of the configured engine's runtime on the terminal of the process, with what the core's
-// engine later runs with. Ctrl-C in a question of the sign-in ends it as an interrupt does.
+// engine later runs with, and with Duq's own screen of a sign-in. Ctrl-C in a question of the sign-in ends it as an
+// interrupt does.
 func Login() error {
 	err := untilInterrupted(func(ctx context.Context) error {
 		adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
@@ -36,10 +38,11 @@ func Login() error {
 			return err
 		}
 		defer closeDatabase()
-		err = adapter.Login(ctx, engineCfg, engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+		stdio := engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Screen: screen.ForSignIn(os.Stdin, os.Stdout)}
+		err = adapter.Login(ctx, engineCfg, stdio)
 		return runtimeError(err)
 	})
-	if errors.Is(err, engine.ErrInterrupted) {
+	if errors.Is(err, engine.ErrInterrupted) || errors.Is(err, screen.ErrInterrupted) {
 		return errInterrupted
 	}
 	return err

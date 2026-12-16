@@ -123,6 +123,19 @@ type Config struct {
 type Stdio struct {
 	In       io.Reader
 	Out, Err io.Writer
+	// Screen is Duq's own screen on that terminal.
+	Screen Screen
+}
+
+// Screen is Duq's own screen on the terminal of a sign-in, for an adapter that shows its runtime's link and asks for
+// its code itself.
+type Screen interface {
+	// Link shows the link the owner opens, after what the owner does with it.
+	Link(prompt, link string) error
+	// Code asks the question until the answer is not empty, and returns it without the spaces around it.
+	Code(ctx context.Context, question string) (string, error)
+	// Wait runs run while it shows the title, then shows the line run returned.
+	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
 }
 
 // Setup is what the installer needs to set the adapter's runtime up.
@@ -136,7 +149,7 @@ type Setup struct {
 	// Executable is the path of the installed executable, relative to the home directory; empty for an adapter
 	// without a runtime.
 	Executable string
-	// Link says that the runtime's sign-in shows a link the owner opens in a browser.
+	// Link says that the runtime's own sign-in screen shows a link the owner opens in a browser.
 	Link bool
 }
 

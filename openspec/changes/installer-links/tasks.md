@@ -41,11 +41,6 @@
   under the hint; the phone's camera opens the bot in Telegram with the start code, and following it pairs the owner
 - [ ] 4.4 On the production server, inside tmux without the `hyperlinks` terminal feature: the pairing link shown
   whole as text, with no stray characters
-- [ ] 4.5 On the production server, from GNOME Terminal over SSH, with the engine `claude` signed out: the hint line
-  above the CLI's sign-in; Ctrl+click on the CLI's link opens the claude.ai authorization page; the code ends the
-  install with `Duq is installed.`
-- [ ] 4.6 On the production server, from GNOME Terminal over SSH narrower than the Claude CLI's link: right-click,
-  Copy Link and paste give the whole link on one line
 - [ ] 4.7 On the production server, from GNOME Terminal over SSH, with the engine `antigravity` signed out: the hint
   line above the CLI's sign-in; Ctrl+click on the CLI's link opens the Google sign-in page
 - [ ] 4.8 On the production server, with the engine `native` signed out: no hint line before

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -26,24 +25,6 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	}
 }
 
-// ownerTerminal returns a terminal 40 columns wide for a sign-in to run on.
-func ownerTerminal(t *testing.T) *os.File {
-	t.Helper()
-	master, owner, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := errors.Join(owner.Close(), master.Close()); err != nil {
-			t.Error(err)
-		}
-	})
-	if err := pty.Setsize(owner, &pty.Winsize{Rows: 24, Cols: 40}); err != nil {
-		t.Fatal(err)
-	}
-	return owner
-}
-
 func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
 	// What the CLI draws on a terminal 40 columns wide: an earlier frame, then over it the frame with the token
 	// broken into rows, the words of a sentence placed by column, and a cell it does not draw again.
@@ -52,17 +33,16 @@ func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
 		`\033[33msk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA\033[39m\r\n` +
 		`\033[33mBBBBB\033[1CBB_CC-DD\033[39m\033[6GX\r\n\r\n` +
 		`\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n`
-	var shown bytes.Buffer
-	rows, err := onTerminal(exec.CommandContext(t.Context(), "printf", frame), ownerTerminal(t), &shown)
+	s, err := startSignIn(exec.CommandContext(t.Context(), "printf", frame), &pty.Winsize{Rows: 24, Cols: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, ok := printedToken(rows)
-	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; !ok || token != want {
-		t.Fatalf("printedToken returned %q, %v; want %q", token, ok, want)
+	token, err := s.token(t.Context())
+	if err := errors.Join(err, s.close()); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(shown.String(), "sk-ant-oat01-") {
-		t.Fatalf("the owner's terminal was shown %q, without what the CLI printed", shown.String())
+	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; token != want {
+		t.Fatalf("the token read off the screen is %q, want %q", token, want)
 	}
 }
 
