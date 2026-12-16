@@ -1,7 +1,8 @@
 #!/bin/sh
 # The shell of a step that runs in the CI environment image $CI_IMAGE: `shell: in-environment {0}`. The workspace,
 # the runner's temporary directory and the Docker daemon are at the same paths as on the runner, and the network is the
-# runner's, so a path or a published port a test hands to Docker means the same on both sides.
+# runner's, so a path or a published port a test hands to Docker means the same on both sides. An image a test library
+# names on Docker Hub is taken from the project's copies of upstream images.
 set -eu
 exec docker run --rm --network host \
 	--volume /var/run/docker.sock:/var/run/docker.sock \
@@ -10,6 +11,7 @@ exec docker run --rm --network host \
 	--workdir "$PWD" \
 	--env TMPDIR="$RUNNER_TEMP" \
 	--env TESTCONTAINERS_HOST_OVERRIDE=localhost \
+	--env TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=ghcr.io/duq-ecosystem/mirror \
 	--env GITHUB_SHA \
 	--env BASE \
 	--env GORACE \

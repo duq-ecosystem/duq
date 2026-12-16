@@ -13,7 +13,7 @@ x-healthcheck: &healthcheck
 
 services:
   postgres:
-    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: ghcr.io/duq-ecosystem/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
       POSTGRES_USER: duq
       POSTGRES_DB: duq
@@ -27,7 +27,7 @@ services:
     logging: *logging
 
   nats:
-    image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    image: ghcr.io/duq-ecosystem/mirror/nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
     command: ["-js", "-sd", "/data", "-m", "8222"]
     volumes:
       - nats-data:/data

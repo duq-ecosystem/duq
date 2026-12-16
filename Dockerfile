@@ -1,6 +1,6 @@
 # The image that builds the programs. The pipeline passes its CI environment image, which is built from this one and
 # holds warm module and build caches.
-ARG BUILDER=golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+ARG BUILDER=ghcr.io/duq-ecosystem/mirror/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 
 FROM ${BUILDER} AS build
 ARG REVISION

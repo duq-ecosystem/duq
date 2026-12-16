@@ -1,7 +1,8 @@
 name: environment
 
-# Builds the CI environment image when a branch changes one of its inputs, so that the image exists before the change
-# reaches master and the pipeline of master never builds it.
+# Prepares on a branch what the pipeline of master only uses, so that master neither builds an image nor asks Docker
+# Hub for one: it copies every upstream image the repository names into the project's registry, by its digest, and
+# builds the CI environment image when one of its inputs changed.
 on:
   push:
     branches-ignore: [master]
@@ -13,7 +14,9 @@ on:
       - go.sum
       - tools/*/go.mod
       - tools/*/go.sum
-      - .github/workflows/environment.yaml
+      - deploy/compose.yaml
+      - .github/ci/in-environment
+      - .github/workflows/*.yaml
 
 defaults:
   run:
@@ -29,12 +32,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build and push
+      # An upstream image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
+      # with the digest of the original. The image the test library starts beside its containers is named by the
+      # library. A copy that the registry lacks is made from Docker Hub; the digest in its name proves it is the same.
+      - name: Copy the upstream images
         env:
-          INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          mirror=ghcr.io/duq-ecosystem/mirror
+          go mod download github.com/testcontainers/testcontainers-go
+          library=$(go list -m -f '{{.Dir}}' github.com/testcontainers/testcontainers-go)
+          reaper=$(sed -n 's/^const ReaperDefaultImage = "\(.*\)"$/\1/p' "$library/internal/config/config.go")
+          [ -n "$reaper" ]
+          {
+            grep -ohE "$mirror/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" \
+              Dockerfile build/ci/Dockerfile deploy/compose.yaml .github/workflows/*.yaml
+            echo "$mirror/$reaper"
+          } | sort -u | while read -r copy; do
+            if docker buildx imagetools inspect "$copy" > /dev/null 2>&1; then
+              echo "$copy exists"
+              continue
+            fi
+            docker buildx imagetools create --tag "${copy%@*}" "docker.io/${copy#"$mirror/"}"
+            docker buildx imagetools inspect "$copy" > /dev/null
+          done
+
+      - name: Build and push
+        env:
+          INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
+        run: |
           image="ghcr.io/duq-ecosystem/duq-ci:$INPUTS"
           if found=$(docker buildx imagetools inspect "$image" 2>&1); then
             echo "the image of these inputs exists"
@@ -45,7 +72,7 @@ jobs:
             exit 1
           fi
           docker buildx create --use --driver docker-container \
-            --driver-opt image=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+            --driver-opt image=ghcr.io/duq-ecosystem/mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
           docker buildx build \
             --output type=registry,compression=zstd,compression-level=22,force-compression=true,oci-mediatypes=true \
             -f build/ci/Dockerfile -t "$image" \

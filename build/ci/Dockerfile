@@ -12,7 +12,7 @@ RUN rm -r /usr/local/go/test \
 
 # The Go distribution of the builder image on a slim Debian of the same release, with what the race detector (cgo) and
 # the checks need from the system.
-FROM debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS go
+FROM ghcr.io/duq-ecosystem/mirror/debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS go
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends ca-certificates gcc git libc6-dev libstdc++6 \
  && rm -rf /var/lib/apt/lists/*
@@ -32,7 +32,7 @@ RUN cd deps \
  && cd ../gitleaks \
  && go build -ldflags='-s -w' -o /out/ github.com/zricethezav/gitleaks/v8
 
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS openspec
+FROM ghcr.io/duq-ecosystem/mirror/node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS openspec
 RUN npm install --global @fission-ai/openspec@2.4.1
 
 FROM go AS base
