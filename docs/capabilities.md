@@ -23,6 +23,7 @@ How to use this file:
 | 4 | `context-compaction` | A conversation of any length continues; old parts are summarised by Duq itself | done |
 | 5 | `engine-native` | Duq runs on its own engine with a model called by API | done |
 | 6 | `engine-claude` | Duq runs on Claude by the owner's subscription | done |
+| 7 | `owner-identity` | Becomes Duq's owner by a link with a one-time code; anybody else is told that Duq is private | in-progress |
 
 ## Unordered
 

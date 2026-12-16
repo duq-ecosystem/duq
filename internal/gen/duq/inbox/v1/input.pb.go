@@ -29,8 +29,10 @@ type Input struct {
 	// channel names the channel the answer goes through.
 	Channel string `protobuf:"bytes,2,opt,name=channel,proto3" json:"channel,omitempty"`
 	// address is where in the channel the answer goes.
-	Address       string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
-	Text          string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	Address string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	Text    string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	// user is the identifier of the person the input comes from.
+	User          string `protobuf:"bytes,5,opt,name=user,proto3" json:"user,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -93,16 +95,24 @@ func (x *Input) GetText() string {
 	return ""
 }
 
+func (x *Input) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
 var File_duq_inbox_v1_input_proto protoreflect.FileDescriptor
 
 const file_duq_inbox_v1_input_proto_rawDesc = "" +
 	"\n" +
-	"\x18duq/inbox/v1/input.proto\x12\fduq.inbox.v1\"g\n" +
+	"\x18duq/inbox/v1/input.proto\x12\fduq.inbox.v1\"{\n" +
 	"\x05Input\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\tR\achannel\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x12\n" +
-	"\x04text\x18\x04 \x01(\tR\x04textB@Z>github.com/duq-ecosystem/duq/internal/gen/duq/inbox/v1;inboxv1b\x06proto3"
+	"\x04text\x18\x04 \x01(\tR\x04text\x12\x12\n" +
+	"\x04user\x18\x05 \x01(\tR\x04userB@Z>github.com/duq-ecosystem/duq/internal/gen/duq/inbox/v1;inboxv1b\x06proto3"
 
 var (
 	file_duq_inbox_v1_input_proto_rawDescOnce sync.Once

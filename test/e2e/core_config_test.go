@@ -81,11 +81,6 @@ func TestTelegramVariableAbsent(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
 }
 
-func TestOwnerIdentifierIsNotANumber(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_TELEGRAM_OWNER_ID", ptr("me")))
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_OWNER_ID")
-}
-
 func TestUnknownEngineName(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE", ptr("nothing")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE")

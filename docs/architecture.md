@@ -22,8 +22,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
 - **A-1** Duq is one agent with one conversation and one owner. Everything that makes it Duq lives in P-1: the
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
-- **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `journal`, `inbox`, `memory`,
-  `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
+- **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `identity`, `journal`, `inbox`,
+  `memory`, `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); an adapter of a store
   that a port declares lies below the name of what it stores (`internal/credentials/postgres` implements
   `engine.Credentials`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
@@ -33,7 +33,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   adapter imports its port, `internal/dialog`, `internal/bus`, `internal/gen` and its library; it imports no other
   adapter and not `internal/agent`. `internal/models` imports the standard library only. `cmd/duq-node` imports
   `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd` package. Third-party libraries: `pgx`
-  only in `internal/journal/postgres`, `internal/credentials/postgres`, `internal/migrations`, `cmd/duq`; `nats.go`
+  only in `internal/journal/postgres`, `internal/credentials/postgres`, `internal/identity/postgres`,
+  `internal/migrations`, `cmd/duq`; `nats.go`
   only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
   `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The root package `duq` imports the
   standard library only. `internal/install`, a composition helper of `cmd/duq`, imports the root package,
@@ -52,7 +53,7 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
 - **A-9** Deployment is one static `compose.yaml`. A machine is set up and upgraded by `install.sh`, which runs
   `duq install`; production is deployed by the fixed commands of `deploy/deploy.sh`.
 - **A-10** All configuration comes from one `.env` file; `.env.example` lists every variable. A key or a token that a
-  sign-in hands to Duq is kept in the database.
+  sign-in hands to Duq is kept in the database, and so is who the owner is: no variable names a person.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
   cache the adapter manages. No code outside an adapter depends on a specific runtime; switching the runtime is a
@@ -84,6 +85,10 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
 - **A-21** The task board is a third-party tracker reached by MCP. Duq keeps no board of its own.
 - **A-22** `models.json` is the one place that names a model: for each of the levels `default`, `cheap` and `strong`,
   the model of every engine adapter. The core calls the model of the level `default`; no model is configured.
+- **A-23** A platform's identifier is never the key of a person: a person is a user of the `identity` port, and a
+  platform's identifier is the key of that person's account in a channel. A channel adapter does not know who the owner
+  is; the core resolves the sender of every inbound message through the `identity` port before the message enters the
+  inbox.
 
 ## Stack
 

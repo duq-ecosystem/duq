@@ -1,6 +1,6 @@
 // Command duq is the Duq core and its composition root: it reads the configuration, builds the adapters and hands
-// them to the agent; it also serves the HTTP endpoints, checks the core's health, signs the engine in and installs
-// Duq.
+// them to the agent; it also serves the HTTP endpoints, checks the core's health, signs the engine in, pairs the owner
+// and installs Duq.
 package main
 
 import (
@@ -66,6 +66,7 @@ func commands() map[string]func(*flag.FlagSet) func() error {
 		"healthcheck": func(*flag.FlagSet) func() error { return Healthcheck },
 		"login":       loginCommand,
 		"install":     installCommand,
+		"pair":        pairCommand,
 	}
 }
 

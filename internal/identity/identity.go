@@ -1,0 +1,36 @@
+// Package identity is the port of the people Duq knows: each is a user with an identifier of Duq's own, known in a
+// channel by an account. A platform's identifier is the key of an account, never of a user. At most one user is the
+// owner (A-1).
+package identity
+
+import "context"
+
+// User is a person Duq knows.
+type User struct {
+	// ID is Duq's identifier of the person.
+	ID string
+	// Owner reports whether the person is the owner.
+	Owner bool
+}
+
+// Account is how a person is known in a channel.
+type Account struct {
+	// Channel is the name of the channel.
+	Channel string
+	// ExternalID is the platform's identifier of the person.
+	ExternalID string
+	// Address is where an answer to the person goes in the channel.
+	Address string
+}
+
+// Identity keeps the users and their accounts.
+type Identity interface {
+	// Resolve returns the user of the account of the channel with the platform's identifier externalID, and whether
+	// there is one.
+	Resolve(ctx context.Context, channel, externalID string) (User, bool, error)
+	// Owner returns the owner, its accounts ordered by channel, and whether there is an owner.
+	Owner(ctx context.Context) (User, []Account, bool, error)
+	// PairOwner makes the account the owner's, in one transaction: it creates the owner when there is none, and
+	// replaces the owner's account of the same channel when there is one.
+	PairOwner(ctx context.Context, account Account) (User, error)
+}

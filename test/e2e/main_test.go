@@ -58,10 +58,15 @@ func setUp(m *testing.M) (int, error) {
 	}
 	defer removeBinDir()
 
-	natsImage, err = composeNATSImage()
+	natsImage, err = composeImage("nats")
 	if err != nil {
 		return 0, err
 	}
+	defer func() {
+		if sharedPostgres != nil {
+			terminate(sharedPostgres)
+		}
+	}()
 
 	ctx := context.Background()
 	bus, err := tcnats.Run(ctx, natsImage)
@@ -88,8 +93,8 @@ func terminate(c testcontainers.Container) {
 	}
 }
 
-// composeNATSImage reads the NATS image name from compose.yaml, its single source.
-func composeNATSImage() (string, error) {
+// composeImage reads the image of the service from compose.yaml, its single source.
+func composeImage(service string) (string, error) {
 	cmd := exec.Command("docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
@@ -104,7 +109,7 @@ func composeNATSImage() (string, error) {
 	if err := json.Unmarshal(out, &config); err != nil {
 		return "", err
 	}
-	return config.Services["nats"].Image, nil
+	return config.Services[service].Image, nil
 }
 
 // binary builds a program on first use and returns its path. Names: duq, duq-node (with the revision),

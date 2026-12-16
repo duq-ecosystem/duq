@@ -28,6 +28,7 @@ import (
 	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	identity "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
@@ -49,7 +50,6 @@ type config struct {
 	NATSURL             string  `env:"DUQ_NATS_URL,required,notEmpty"`
 	TelegramToken       string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
 	TelegramAPIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
-	TelegramOwnerID     int64   `env:"DUQ_TELEGRAM_OWNER_ID,required,notEmpty"`
 	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
 	ContextLimit        int64   `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns    int     `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
@@ -154,7 +154,6 @@ func Run(w io.Writer) error {
 	tg, err := telegram.New(telegram.Config{
 		Token:       cfg.TelegramToken,
 		APIURL:      cfg.TelegramAPIURL.String(),
-		Owner:       cfg.TelegramOwnerID,
 		PollTimeout: cfg.TelegramPollTimeout,
 	}, log)
 	if err != nil {
@@ -218,7 +217,7 @@ func (s *server) run(ctx context.Context, addr string) error {
 		return err
 	}
 	in := inbox.New(js, s.log)
-	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, s.limits, s.tg)
+	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, s.tg)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -17,15 +16,13 @@ import (
 
 // The variables the installer finds out or needs to find out others.
 const (
-	keyImage       = "DUQ_IMAGE"
-	keyPassword    = "DUQ_POSTGRES_PASSWORD"  //nolint:gosec // G101: the name of a variable, not a credential.
-	keyToken       = "DUQ_TELEGRAM_BOT_TOKEN" //nolint:gosec // G101: the name of a variable, not a credential.
-	keyAPIURL      = "DUQ_TELEGRAM_API_URL"
-	keyOwner       = "DUQ_TELEGRAM_OWNER_ID"
-	keyPollTimeout = "DUQ_TELEGRAM_POLL_TIMEOUT"
-	keyEngine      = "DUQ_ENGINE"
-	keyURL         = "DUQ_ENGINE_URL"
-	keyRuntime     = "DUQ_ENGINE_RUNTIME"
+	keyImage    = "DUQ_IMAGE"
+	keyPassword = "DUQ_POSTGRES_PASSWORD"  //nolint:gosec // G101: the name of a variable, not a credential.
+	keyToken    = "DUQ_TELEGRAM_BOT_TOKEN" //nolint:gosec // G101: the name of a variable, not a credential.
+	keyAPIURL   = "DUQ_TELEGRAM_API_URL"
+	keyEngine   = "DUQ_ENGINE"
+	keyURL      = "DUQ_ENGINE_URL"
+	keyRuntime  = "DUQ_ENGINE_RUNTIME"
 )
 
 // config resolves the value of every variable of .env.example by the order of preference: the existing .env, the
@@ -42,12 +39,9 @@ type config struct {
 	values map[string]string
 }
 
-// configure returns the text of the new .env: the lines of .env.example, each KEY=value line with its value.
-func configure(ctx context.Context, o Options) (string, error) {
-	existing, err := readEnv(filepath.Join(o.Dir, ".env"))
-	if err != nil {
-		return "", err
-	}
+// configure returns the text of the new .env, given the variables of the existing one: the lines of .env.example, each
+// KEY=value line with its value.
+func configure(ctx context.Context, o Options, existing map[string]string) (string, error) {
 	c := &config{o: o, answers: bufio.NewReader(o.In), existing: existing, example: parseEnv(duq.EnvExample), values: map[string]string{}}
 	var out strings.Builder
 	for line := range strings.Lines(duq.EnvExample) {
@@ -113,7 +107,6 @@ func (c *config) finders() map[string]func(context.Context) (string, error) {
 	return map[string]func(context.Context) (string, error){
 		keyPassword: password,
 		keyToken:    c.token,
-		keyOwner:    c.owner,
 		keyEngine:   c.engine,
 		keyURL:      c.url,
 	}

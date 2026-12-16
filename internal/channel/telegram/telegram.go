@@ -1,5 +1,5 @@
-// Package telegram is the Telegram channel: the check of the token, the polling loop, and sending; and, for the
-// installer, the name of a bot and the first user who writes to it.
+// Package telegram is the Telegram channel: the check of the token, the polling loop, sending, and pairing by the
+// start link of the bot; and, for the installer, the name of a bot.
 package telegram
 
 import (
@@ -20,14 +20,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
-// Config is what the channel needs to serve its owner.
+// Config is what the channel needs to talk to Telegram as the bot.
 type Config struct {
 	// Token is the token of the bot.
 	Token string
 	// APIURL is the address of the Bot API server.
 	APIURL string
-	// Owner is the Telegram user served; the owner's private chat has the same identifier.
-	Owner int64
 	// PollTimeout is the number of seconds Telegram holds a getUpdates call open when there is nothing to deliver.
 	PollTimeout int
 }
@@ -103,42 +101,64 @@ func Username(ctx context.Context, token, apiURL string) (string, error) {
 	return me.Username, nil
 }
 
-// FirstSender waits by long polling for the first message to the bot in a private chat and returns the identifier
-// and the first name of its sender. It confirms that message, and every update before it, to Telegram, so that no
-// later receiver gets them.
-func FirstSender(ctx context.Context, token, apiURL string, pollTimeout int) (id int64, firstName string, err error) {
-	bot, err := newBot(token, apiURL)
+var _ channel.Pairing = (*Channel)(nil)
+
+// Link asks Telegram for the bot's username and returns the start link of the bot for the code.
+func (c *Channel) Link(ctx context.Context, code string) (string, error) {
+	me, err := c.bot.GetMe(ctx)
 	if err != nil {
-		return 0, "", err
+		return "", fmt.Errorf("telegram getMe: %w", err)
 	}
+	return startLink(me.Username, code), nil
+}
+
+// startLink returns the link that opens the bot of username with Start, which sends the bot "/start <code>".
+func startLink(username, code string) string {
+	return "https://t.me/" + username + "?start=" + code
+}
+
+// carries reports whether the text of a message carries the code: it is the command Start of the start link, or
+// exactly the code.
+func carries(text, code string) bool {
+	return text == "/start "+code || text == code
+}
+
+// Paired waits by long polling for the first message in a private chat that carries the code and returns its
+// sender, with the chat as the address. It confirms that message, and every update before it, to Telegram, so that no
+// later receiver gets them. A failed call ends it with the error.
+func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error) {
 	offset := 0
 	for {
-		updates, err := bot.GetUpdates(ctx, &telego.GetUpdatesParams{
+		updates, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{
 			Offset:         offset,
-			Timeout:        pollTimeout,
+			Timeout:        c.cfg.PollTimeout,
 			AllowedUpdates: []string{"message"},
 		})
 		if err != nil {
-			return 0, "", err
+			return channel.Peer{}, err
 		}
 		for _, u := range updates {
 			offset = u.UpdateID + 1
-			if m := u.Message; m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate {
-				_, err := bot.GetUpdates(ctx, &telego.GetUpdatesParams{Offset: offset, AllowedUpdates: []string{"message"}})
-				return m.From.ID, m.From.FirstName, err
+			if m := u.Message; private(m) && carries(m.Text, code) {
+				_, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{Offset: offset, AllowedUpdates: []string{"message"}})
+				return channel.Peer{
+					ExternalID: strconv.FormatInt(m.From.ID, 10),
+					Address:    strconv.FormatInt(m.Chat.ID, 10),
+					Name:       m.From.FirstName,
+				}, err
 			}
 		}
 	}
 }
 
-// Name is the name of the channel in origins and inputs.
-func (c *Channel) Name() string {
-	return "telegram"
+// private reports whether m is a message of a user in a private chat.
+func private(m *telego.Message) bool {
+	return m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate
 }
 
-// Owner is the decimal identifier of the owner's private chat, which equals the owner's identifier.
-func (c *Channel) Owner() string {
-	return strconv.FormatInt(c.cfg.Owner, 10)
+// Name is the name of the channel in origins, inputs and accounts.
+func (c *Channel) Name() string {
+	return "telegram"
 }
 
 // rejectsToken reports whether err is Telegram's answer for a token it does not know.
@@ -161,11 +181,10 @@ func (c *Channel) CheckToken(ctx context.Context) error {
 	}
 }
 
-// onlyText is the reply to a message of the owner that has no text.
+// onlyText is the reply to a message in a private chat that has no text.
 const onlyText = "Only text messages are supported."
 
-// Receive receives updates by long polling until ctx ends, and hands every text message of the owner in the owner's
-// private chat to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
+// Receive receives updates by long polling until ctx ends, and hands every text message in a private chat to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
 // returned nil. A failed call is repeated with the same offset after a growing pause; a call that Telegram answers
 // with 401 ends Receive with an error.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
@@ -204,12 +223,12 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	}
 }
 
-// take acts on one update: a text of the owner in the private chat goes to accept, a message of the owner there
-// without text gets the fixed reply, and every other update is ignored. A fixed reply that could not be sent is an
-// error, so that the update is not confirmed.
+// take acts on one update: a text in a private chat goes to accept with its sender, a message there without text gets
+// the fixed reply, and every other update is ignored. A fixed reply that could not be sent is an error, so that the
+// update is not confirmed.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
 	m := u.Message
-	if m == nil || m.From == nil || m.From.ID != c.cfg.Owner || m.Chat.Type != telego.ChatTypePrivate {
+	if !private(m) {
 		c.log.Info("update ignored", "update_id", u.UpdateID)
 		return nil
 	}
@@ -221,6 +240,7 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	}
 	return accept(ctx, channel.Inbound{
 		ID:      strconv.Itoa(u.UpdateID),
+		Sender:  strconv.FormatInt(m.From.ID, 10),
 		Address: strconv.FormatInt(m.Chat.ID, 10),
 		Text:    m.Text,
 	})

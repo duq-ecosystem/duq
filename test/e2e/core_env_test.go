@@ -14,7 +14,6 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_NATS_URL=" + natsURL,
 		"DUQ_TELEGRAM_BOT_TOKEN=1:test-token-test-token-test-token-te",
 		"DUQ_TELEGRAM_API_URL=http://127.0.0.1:" + closedPort(t),
-		"DUQ_TELEGRAM_OWNER_ID=4242",
 		"DUQ_TELEGRAM_POLL_TIMEOUT=50",
 		"DUQ_ENGINE=antigravity",
 		"DUQ_ENGINE_COMMAND=/nonexistent/agy",

@@ -37,16 +37,24 @@ type Options struct {
 const closing = "Duq is installed."
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
-// signs the engine in when it is signed out, starts the stack and installs the node. A command that fails ends it.
+// pairs the owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
+// node. A command that fails ends it.
 func Run(ctx context.Context, o Options) error {
 	if err := replace(filepath.Join(o.Dir, "compose.yaml"), duq.Compose); err != nil {
 		return err
 	}
-	text, err := configure(ctx, o)
+	existing, err := readEnv(filepath.Join(o.Dir, ".env"))
+	if err != nil {
+		return err
+	}
+	text, err := configure(ctx, o, existing)
 	if err != nil {
 		return err
 	}
 	if err := replace(filepath.Join(o.Dir, ".env"), text); err != nil {
+		return err
+	}
+	if err := pairOwner(ctx, o, existing); err != nil {
 		return err
 	}
 	if err := signIn(ctx, o); err != nil {
@@ -67,27 +75,33 @@ func Run(ctx context.Context, o Options) error {
 	return err
 }
 
-// signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not (the
-// exit status 1), runs its sign-in there on the installer's terminal; any other failure of the question ends the
-// installer, after the question's output. Docker Compose starts the database first, for an engine that keeps its
-// sign-in there.
+// signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
+// its sign-in there on the installer's terminal. Docker Compose starts the database first, for an engine that keeps
+// its sign-in there.
 func signIn(ctx context.Context, o Options) error {
+	return unlessDone(ctx, o, []string{"duq", "login", "--status"}, []string{"duq", "login"})
+}
+
+// unlessDone runs the command status in the core's container and, when it answers that the step is not done (the
+// exit status 1), runs the command step there on the installer's terminal; any other failure of status ends the
+// installer, after the output of status.
+func unlessDone(ctx context.Context, o Options, status, step []string) error {
 	run := []string{"run", "--rm"}
 	if f, ok := o.In.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
 		run = append(run, "-T")
 	}
-	status := compose(o, append(slices.Clone(run), "duq", "login", "--status")...)
-	err := command(ctx, o, status).Run()
+	asked := compose(o, append(slices.Clone(run), status...)...)
+	err := command(ctx, o, asked).Run()
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
 		return nil
 	case !errors.As(err, &exitErr) || exitErr.ExitCode() != 1:
-		return fmt.Errorf("%s: %w", strings.Join(status, " "), err)
+		return fmt.Errorf("%s: %w", strings.Join(asked, " "), err)
 	}
-	login := compose(o, append(run, "duq", "login")...)
-	if err := command(ctx, o, login).Run(); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(login, " "), err)
+	done := compose(o, append(run, step...)...)
+	if err := command(ctx, o, done).Run(); err != nil {
+		return fmt.Errorf("%s: %w", strings.Join(done, " "), err)
 	}
 	return nil
 }

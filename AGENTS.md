@@ -27,7 +27,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master` | Changing a check or the deployment |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
 | `buf.yaml`, `buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
-| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login` and `duq install`; configuration, HTTP server, handlers | Working on the core |
+| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair` and `duq install`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | The build revision of the programs, set by the linker | Never edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
@@ -37,16 +37,18 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
 | `internal/models` | The table of models (`A-22`), `models.json`: the model of every engine adapter for the levels `default`, `cheap` and `strong`, the only place that names a model; its reader, and its check against the registered adapters | Changing a model or adding an engine adapter |
-| `internal/channel` | The channel port: a place the owner talks to Duq in, with the owner's address, and what arrives from it | Changing what every channel adapter offers |
-| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers; the bot's name and its first sender for the installer | Changing how the core talks to Telegram |
+| `internal/channel` | The channel port: a place people talk to Duq in, what arrives from it with its sender, and the link and wait of a pairing code | Changing what every channel adapter offers |
+| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers, the start link of a pairing code; the bot's name for the installer | Changing how the core talks to Telegram |
+| `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner, pairing | Changing who Duq knows |
+| `internal/identity/postgres` | The identity in the tables `users` and `channel_accounts` | Changing those tables |
 | `internal/credentials/postgres` | The store of the engine port's credentials: what a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |
 | `internal/journal` | The journal port (`A-6`): appending and reading the events of the conversation | Changing how facts of the conversation are kept |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
 | `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
-| `internal/agent` | The application: the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting | Changing how an input becomes an answer |
-| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the sign-in, the start of the stack and the node | Changing what the installer does |
+| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting | Changing how an input becomes an answer |
+| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the sign-in, the start of the stack and the node | Changing what the installer does |
 | `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |

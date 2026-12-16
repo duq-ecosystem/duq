@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
@@ -63,45 +62,4 @@ func (c *config) token(ctx context.Context) (string, error) {
 			return token, nil
 		}
 	}
-}
-
-// owner waits for the first private message to the bot, prints its sender, and returns the sender's identifier.
-func (c *config) owner(ctx context.Context) (string, error) {
-	token, apiURL, pollTimeout, err := c.bot(ctx)
-	if err != nil {
-		return "", err
-	}
-	username, err := telegram.Username(ctx, token, apiURL)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", keyToken, err)
-	}
-	if _, err := fmt.Fprintf(c.o.Out, "Open https://t.me/%s and press Start, or send any message.\n", username); err != nil {
-		return "", err
-	}
-	id, firstName, err := telegram.FirstSender(ctx, token, apiURL, pollTimeout)
-	if err != nil {
-		return "", err
-	}
-	if _, err := fmt.Fprintf(c.o.Out, "Owner: %s (%d)\n", firstName, id); err != nil {
-		return "", err
-	}
-	return strconv.FormatInt(id, 10), nil
-}
-
-// bot returns the token, the address of the Bot API server and the polling timeout the installation uses.
-func (c *config) bot(ctx context.Context) (token, apiURL string, pollTimeout int, err error) {
-	if token, err = c.value(ctx, keyToken); err != nil {
-		return "", "", 0, err
-	}
-	if apiURL, err = c.value(ctx, keyAPIURL); err != nil {
-		return "", "", 0, err
-	}
-	timeout, err := c.value(ctx, keyPollTimeout)
-	if err != nil {
-		return "", "", 0, err
-	}
-	if pollTimeout, err = strconv.Atoi(timeout); err != nil {
-		return "", "", 0, fmt.Errorf("%s: %w", keyPollTimeout, err)
-	}
-	return token, apiURL, pollTimeout, nil
 }

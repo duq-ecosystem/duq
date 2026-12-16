@@ -34,6 +34,7 @@ type greetedData struct {
 type inputData struct {
 	Channel string         `json:"channel"`
 	Address string         `json:"address"`
+	User    string         `json:"user"`
 	Message dialog.Message `json:"message"`
 }
 

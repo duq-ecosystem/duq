@@ -12,8 +12,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -91,16 +89,8 @@ func runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(),
 	if err := parse(&db); err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	pgConfig, err := pgxpool.ParseConfig(db.PostgresDSN)
+	pool, err := openDatabase(ctx, db)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
-	}
-	pool, err := pgxpool.NewWithConfig(ctx, pgConfig)
-	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
-	}
-	if err := prepare(ctx, pool); err != nil {
-		pool.Close()
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
 	engineCfg.Credentials = credentials.New(pool, cfg.Engine)

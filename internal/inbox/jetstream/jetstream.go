@@ -58,6 +58,7 @@ func (b *Inbox) Put(ctx context.Context, in inbox.Input) error {
 		Origin:  in.Origin,
 		Channel: in.Channel,
 		Address: in.Address,
+		User:    in.User,
 		Text:    in.Text,
 	})
 }
@@ -114,7 +115,7 @@ func decode(msg jetstream.Msg) (inbox.Input, error) {
 	if _, err := bus.DecodeEvent(msg, &m); err != nil {
 		return inbox.Input{}, err
 	}
-	in := inbox.Input{Origin: m.GetOrigin(), Channel: m.GetChannel(), Address: m.GetAddress(), Text: m.GetText()}
+	in := inbox.Input{Origin: m.GetOrigin(), Channel: m.GetChannel(), Address: m.GetAddress(), User: m.GetUser(), Text: m.GetText()}
 	if in.Origin == "" {
 		return in, errors.New("the input has no origin")
 	}

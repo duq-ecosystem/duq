@@ -13,4 +13,6 @@ message Input {
   // address is where in the channel the answer goes.
   string address = 3;
   string text = 4;
+  // user is the identifier of the person the input comes from.
+  string user = 5;
 }

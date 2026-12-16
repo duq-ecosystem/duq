@@ -52,6 +52,7 @@ linters:
           files:
             - "**/internal/engine/*.go"
             - "**/internal/channel/*.go"
+            - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
             - "**/internal/inbox/*.go"
             - "**/internal/memory/*.go"
@@ -71,6 +72,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/inbox$
             - github.com/duq-ecosystem/duq/internal/memory$
@@ -125,6 +127,15 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/jackc/pgx/v5
+        identity-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/identity/postgres/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/jackc/pgx/v5
         channel-telegram:
           list-mode: strict
@@ -208,11 +219,12 @@ linters:
             - "!**/test/**"
             - "!**/internal/journal/postgres/**"
             - "!**/internal/credentials/postgres/**"
+            - "!**/internal/identity/postgres/**"
             - "!**/internal/migrations/**"
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/jackc/pgx/v5
-              desc: pgx is used only in internal/journal/postgres, internal/credentials/postgres, internal/migrations and cmd/duq (A-3)
+              desc: pgx is used only in internal/journal/postgres, internal/credentials/postgres, internal/identity/postgres, internal/migrations and cmd/duq (A-3)
         nats:
           files:
             - $all

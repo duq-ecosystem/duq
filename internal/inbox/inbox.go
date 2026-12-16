@@ -12,7 +12,9 @@ type Input struct {
 	Origin  string
 	Channel string
 	Address string
-	Text    string
+	// User is the identifier of the person the input comes from.
+	User string
+	Text string
 }
 
 // ErrInvalid is returned by a handler for an input that can never be handled.
