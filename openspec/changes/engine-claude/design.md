@@ -1,159 +1,182 @@
 ## Context
 
 There is no Go Agent SDK. The official Python and TypeScript SDKs start the Claude Code CLI as a child process and
-speak its stream-json protocol; the vendor's documentation names the same way for other languages (`claude -p`). The
-facts below come from that documentation (read on 2026-12-16), from the archived project's Claude adapter (read line
-by line) and from four real runs of `claude` 2.1.335, recorded in `test/doubles/claude/testdata`:
+speak its stream-json protocol. The archived project's Claude adapter (read line by line) did so through the Python
+SDK: one warm process per conversation, the subscription token of `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`,
+the CLI's compaction and memory turned off, API keys kept out of the CLI's environment. Its table of models by level
+lived in one file. This change does the same in Go.
 
-- A run with `-p --input-format stream-json --output-format stream-json --verbose` reads one JSON line per user
-  message and writes one JSON line per event: `system` (`subtype: init`), `assistant` (one content block per line:
-  `text`, `thinking` or `tool_use`), `rate_limit_event`, and one `result`.
+Facts from five real runs of `claude` 2.1.335 (four of them recorded in `test/doubles/claude/testdata`) and from the
+vendor's documentation (read on 2026-12-16):
+
+- A process started with `-p --input-format stream-json --output-format stream-json --verbose` reads one JSON line
+  per user message and, for each, writes `system` (`subtype: init`), `assistant` lines (one content block per line:
+  `text`, `thinking` or `tool_use`), sometimes `rate_limit_event`, and one `result`; then it waits for the next line
+  and exits with 0 when its input is closed. The first answer took 6 seconds, the next 0.8.
 - `result` carries `subtype`, `is_error`, `result` (the text), `stop_reason` (`end_turn`, `max_tokens`, `refusal`),
   `session_id` and `usage` (`input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`,
   `output_tokens`).
-- `--session-id <uuid>` names a new session, `--resume <uuid>` continues one, also in a new process. A session the
-  CLI does not have ends the run with the status 1 and a `result` whose `startup_failure_reason` is
+- `--session-id <uuid>` names a new session, `--resume <uuid>` continues one in a new process. A session the CLI does
+  not have ends the process with the status 1 and a `result` whose `startup_failure_reason` is
   `resume_target_not_found`.
-- A signed-out CLI writes an `assistant` line with `error: "authentication_failed"` and a `result` with
-  `is_error: true`, and exits with 1. `claude auth status` exits with 0 when signed in and with 1 when not.
-- `--tools ""` leaves no tool, `--system-prompt` replaces the CLI's system text, `--setting-sources ""`,
-  `--strict-mcp-config` and `--disable-slash-commands` leave no settings, MCP servers or skills. The run above cost
-  about 630 input tokens with a one-line system text.
+- Without credentials the CLI writes an `assistant` line with `error: "authentication_failed"` and a `result` with
+  `is_error: true`. `claude auth status` reports a token of the environment as signed in without checking it.
+  `claude setup-token` needs a terminal and prints the token; it stores nothing.
+- `--tools ""`, `--system-prompt`, `--setting-sources ""`, `--strict-mcp-config` and `--disable-slash-commands` leave
+  no tool, the caller's system text, and no settings, MCP servers or skills.
 - The executable needs glibc only; the core's image has it.
-
-The vendor's terms (Legal and compliance, "Authentication and credential use") ask developers of products to use API
-keys and forbid collecting or passing on subscription credentials; they allow an end user to sign in to the
-unmodified CLI with their own subscription. This adapter does only the latter: the owner signs in to the unmodified
-CLI on their own server, and Duq never touches the credentials.
+- The runtime of the production server lists `gemini-4-neon-high`, `gemini-4-hydrogen-low` and
+  `gemini-4-carbon-high` among its models.
 
 ## Goals / Non-Goals
 
-**Goals:** a third adapter behind the unchanged port; the CLI stripped to a model call; the subscription as the only
-way a step is paid.
+**Goals:** a third adapter behind the unchanged `Engine` interface; one place for the names of models.
 
-**Non-Goals:** tools, streaming, effort, a kept process between steps, switching production.
+**Non-Goals:** tools, streaming, a level other than `default` in a call, switching production.
 
 ## Decisions
 
-### D-1 The adapter `internal/engine/claude`
+### D-1 The table of models
 
-`Adapter()` returns `Setup{Model: "default", Install: "curl -fsSL https://claude.ai/install.sh | bash", Executable:
-".local/bin/claude"}`. `default` is the CLI's alias of the model its subscription recommends, so Duq names no model
-of its own. It uses `os/exec` and `encoding/json`.
+`models.json` in the repository root, embedded by the root package as `duq.Models`:
 
-Every command of the CLI runs with the working directory `<Dir>/claude/work` (created empty, mode `0700`) and with
-exactly this environment, so that no key of the core's environment reaches it:
+```json
+{
+  "default": {"antigravity": "gemini-4-neon-high", "claude": "claude-sonnet-5-5", "native": "deepseek-flash"},
+  "cheap": {"antigravity": "gemini-4-hydrogen-low", "claude": "claude-haiku-5-5", "native": "deepseek-flash"},
+  "strong": {"antigravity": "gemini-4-carbon-high", "claude": "claude-opus-5-5", "native": "deepseek-v4-pro"}
+}
+```
+
+The values are those of the archived table, with the effort of Antigravity inside its identifier. The package
+`internal/models` has `Parse(data []byte) (Table, error)`, the levels `Default`, `Cheap`, `Strong`, and
+`Table.Model(level, engine string) (string, error)`; `Parse` refuses unknown fields. No model identifier is written
+anywhere else: not in an adapter, a double, a test or `.env.example`.
+
+`cmd/duq` sets `engine.Config.Model` to the model of the level `Default` of `DUQ_ENGINE`. Removed:
+`DUQ_ENGINE_MODEL` from the core's configuration, `compose.yaml`, `.env.example` and the installer; `Setup.Model`
+from the port. The scenario "Table names a model of every level for every adapter" is a test of `internal/models`
+against `registry.Names()`. The doubles of every engine answer `!model` with the model they were given.
+
+### D-2 The adapter `internal/engine/claude`
+
+`Adapter()` returns `Setup{Install: "curl -fsSL https://claude.ai/install.sh | bash", Executable:
+".local/bin/claude"}`. It uses `os/exec` and `encoding/json`. Every command of the CLI runs in the working directory
+`<Dir>/claude/work` (created empty, mode `0700`) with exactly this environment:
 
 | Variable | Value |
 |---|---|
 | `HOME` | `<Dir>` |
 | `PATH` | the core's |
 | `CLAUDE_CONFIG_DIR` | `<Dir>/claude` |
-| `DISABLE_COMPACT` | `1` (the context is Duq's; the CLI does not summarise) |
-| `DISABLE_UPDATES` | `1` (the executable is mounted from the host) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | the kept token; absent for `setup-token` |
+| `DISABLE_AUTO_COMPACT` | `1` (the context is Duq's) |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | `1` |
+| `DISABLE_AUTOUPDATER` | `1` (the executable is mounted from the host) |
 
-`Login` runs `<Command> auth login` on the terminal of the sign-in. `SignedIn` runs `<Command> auth status`: the exit
-status 0 is true, 1 is false, any other an error.
+`Login` runs `<Command> setup-token` on the terminal of the sign-in; when it has exited with 0, it prints
+`Paste the token: `, reads one line (without echo on a terminal, `golang.org/x/term`), and writes a non-empty one to
+`<Dir>/claude/token` with the mode `0600` by renaming a temporary file; an empty line is asked again, and the end of
+the input is the error `no token was entered`. `SignedIn` is true when the token file exists.
 
-### D-2 A step
+### D-3 The process and a step
 
-One process per step, started under the time limit of the port (`exec.CommandContext` with the context of the limit,
-which kills the process; the adapter then returns `engine.ErrTimeout`). `Close` has nothing to stop.
-
-Arguments:
+The engine keeps one process, as the Antigravity adapter does, started with
 
 ```
 -p --input-format stream-json --output-format stream-json --verbose --model <Model> --system-prompt <System>
 --tools "" --setting-sources "" --strict-mcp-config --disable-slash-commands
 ```
 
-followed by `--resume <Session>` when the request names a session, otherwise by `--session-id <new UUID>`
-(`crypto/rand`, version 4). The standard input gets one line and is closed:
+followed by `--resume <Session>` or `--session-id <new UUID>` (`crypto/rand`, version 4). Its standard error goes to
+the log, line by line. `Close` closes its input and waits for it.
 
-```
-{"type":"user","message":{"role":"user","content":[{"type":"text","text":"…"}, …]},"parent_tool_use_id":null}
-```
+A step, under the time limit of the port:
 
-The content is the prompt of D-3. The standard error goes to the log, line by line.
-
-Reading the standard output until it ends:
-
-1. An `assistant` line: a `thinking` block's text is added to the reasoning; a `tool_use` block ends the step with
-   `the model tried to use a tool; tools are not available yet.` and stops the process; the `error` field, when not
-   empty, is remembered.
-2. The `result` line, in this order:
-   - `startup_failure_reason` is `resume_target_not_found`: the step is run once more as a new session. This is not a
-     retry of a failure: the session is a cache, and the prompt of a new session carries the whole context.
-   - the remembered error is `authentication_failed`: `engine.ErrSignedOut`;
+1. No token file: `engine.ErrSignedOut`.
+2. The process is used when it runs, was started with the system text of the request, and its session is the session
+   of the request. Otherwise it is stopped and another is started: with `--resume` when the request names a session,
+   with a new session when it names none.
+3. One line is written to the input:
+   `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"…"}, …]},"parent_tool_use_id":null}`,
+   the texts being `engine.Prompt` (D-4), whole in a new session.
+4. Lines are read until a `result`. A `thinking` block is added to the reasoning; a `tool_use` block ends the step
+   with `the model tried to use a tool; tools are not available yet.` and stops the process; the `error` field of an
+   `assistant` line is remembered.
+5. The `result`, in this order:
+   - `startup_failure_reason` is `resume_target_not_found`: the step starts a process with a new session and sends
+     the whole context once. This is not a retry: the session is a cache of the context;
+   - the remembered error is `authentication_failed`: the token file is removed, the process stopped, and the error
+     is `engine.ErrSignedOut`;
    - the remembered error is `rate_limit`: `the Claude subscription's usage limit is reached.`;
    - `stop_reason` is `max_tokens`: `engine.ErrCutOff`; `refusal`: `engine.ErrRefused`;
    - `is_error` is true: `the Claude CLI failed: <text>`, the text being `result`, or the first of `errors`;
    - `result` is empty: `engine.ErrNoText`.
-3. No `result` line before the output ends: `the Claude CLI exited without a result.`
+6. The output ends before a `result`: `the Claude CLI exited without a result.`
+7. The time limit ends the step: the process is stopped and the error is `engine.ErrTimeout`.
 
 The reply: a reasoning part when there is reasoning, then a text part with `result`; the usage with the input
 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` and the output `output_tokens`; the session
 `session_id`.
 
-Alternative rejected: one process kept between steps, fed more user lines. It saves about a second of start per
-step and costs a process to supervise; the session on disk already keeps the cache.
-
-### D-3 The prompt of a session, shared
+### D-4 The prompt of a session, shared
 
 The Antigravity adapter's rule moves to the port as `engine.Prompt(req Request, fresh bool) []string`: one text per
 message after the last assistant message, preceded, when `fresh`, by the summary block and the history block. Both
 adapters with sessions use it; the Antigravity adapter's own copy is removed.
 
-### D-4 The double `test/doubles/claude`
+### D-5 The double `test/doubles/claude`
 
-A program that stands for the CLI. It refuses, with the status 2, any arguments other than `auth status`,
-`auth login`, and the arguments of D-2 in their order, and an environment that lacks a variable of D-1.
+A program that stands for the CLI. It refuses, with the status 2, any arguments other than `setup-token` and those
+of D-3 in their order, and an environment that differs from D-2 in its names.
 
-- `auth login` prints `Paste code here if prompted > `, reads a line, and with a non-empty one writes
-  `$CLAUDE_CONFIG_DIR/.credentials.json`; `auth status` exits with 0 when that file exists, with 1 otherwise.
-- A step without that file writes the lines of the recorded signed-out run and exits with 1.
+- `setup-token` adds a line to `$CLAUDE_CONFIG_DIR/double/setup-token` and prints `Your token: t-1`.
+- With a token other than `t-1` a message gets the lines of the recorded signed-out run.
 - It keeps a session as `$CLAUDE_CONFIG_DIR/double/<session>.json`; `--resume` of one it does not have writes the
-  recorded line and exits with 1; `--session-id` of one it has exits with 2.
-- It writes an `init` line, then `assistant` lines and a `result` in the recorded shapes. Its answers are those of
-  the Antigravity double for the same messages (`echo: X` with a `thinking` block `thinking: X`; `!history`,
-  `!system`, `!tools`, `!summary`, `!usage <n>`, the summarising answer, `!unsummarisable`, `!hold <name>` with the
-  FIFO in `$CLAUDE_CONFIG_DIR/double`), with the usage 2 input, 90 cache-written, 8 cache-read and 10 output tokens,
-  and:
+  recorded line and exits with 1.
+- For every input line it writes an `init` line, `assistant` lines and a `result` in the recorded shapes, with the
+  usage 2 input, 90 cache-written, 8 cache-read and 10 output tokens. Its answers are those of the Antigravity double
+  for the same messages (`echo: X` with a `thinking` block `thinking: X`; `!history`, `!system`, `!tools`, `!summary`,
+  `!usage <n>`, `!model`, the summarising answer, `!unsummarisable`, `!hold <name>` with the FIFO in
+  `$CLAUDE_CONFIG_DIR/double`), and:
 
 | Message | Answer |
 |---|---|
-| `!model` | `echo: ` and the value of `--model` |
-| `!credentials` | `echo: ` and the names, joined by `,`, of the three variables of the requirement that are set, or `none` |
-| `!cached` | `echo: cached`, with the usage of every answer |
-| `!act` | an `assistant` line with a `tool_use` block, and no `result` until it is killed |
+| `!process` | `echo: ` and its process identifier |
+| `!credentials` | `echo: ` and the names, joined by `,`, of `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` that are set |
+| `!act` | an `assistant` line with a `tool_use` block, and no `result` |
 | `!cut` | `stop_reason: max_tokens` |
 | `!refuse` | `stop_reason: refusal` |
 | `!silent` | an empty `result` |
-| `!limit` | an `assistant` line with `error: rate_limit`, a `result` with `is_error: true`, the status 1 |
-| `!fail` | a `result` with `is_error: true` and the text `the double failed the call`, the status 1 |
+| `!limit` | an `assistant` line with `error: rate_limit` and a `result` with `is_error: true` |
+| `!fail` | a `result` with `is_error: true` and the text `the double failed the call` |
 | `!exit` | the status 1 and no `result` |
 
-The conformance suite builds the double and gains the entry `claude` in its table; its sign-in enters `code`.
+The conformance suite builds the double and gains the entry `claude` in its table; its sign-in enters `t-1`, and
+signed out is no token file.
 
-### D-5 The installer and the documents
+### D-6 The installer and the documents
 
-The installer needs no change: the adapter's `Setup` drives it. Its test doubles of `curl` and of the shell learn the
-address of the CLI's installer. `docs/architecture.md` `A-11` names the Claude Code CLI as the way Claude is driven.
-`docs/capabilities.md`: `engine-claude` in progress, then done. `AGENTS.md`: rows for `internal/engine/claude` and
-`test/doubles/claude`. `README.md`: the three engines. `.golangci.yml`: the depguard rule of the new adapter.
+The installer loses the model (D-1) and otherwise needs no change: the adapter's `Setup` drives it. Its test doubles
+of `curl` and of the shell learn the address of the CLI's installer. `docs/architecture.md`: `A-11` names the Claude
+Code CLI as the way Claude is driven, and a new rule names `models.json` as the one place of model names.
+`docs/capabilities.md`: `engine-claude` in progress, then done. `AGENTS.md`: rows for `models.json`,
+`internal/models`, `internal/engine/claude` and `test/doubles/claude`. `README.md`: the three engines.
+`.golangci.yml`: the depguard rule of the new adapter.
 
 ## Risks / Trade-offs
 
-- [`claude auth login` in a container without a browser is not recorded] → it is first met in the owner's acceptance
-  of a switch; a difference found there is a defect of this change.
+- [`claude setup-token` in the core's container and a token of it in a step are not recorded] → first met in the
+  owner's acceptance of a switch; a difference found there is a defect of this change.
 - [The shapes of a usage limit, a refusal, a cut-off answer and a thinking block come from the documentation and the
   archived adapter, not from a recording] → same.
-- [The names `DISABLE_COMPACT` and `DISABLE_UPDATES` are the documentation's] → the context limit of Duq is far below
-  the model's window, so the CLI's compaction would not start anyway.
+- [The owner pastes the token the CLI printed] → `setup-token` needs the terminal for itself, so its output cannot be
+  read by the installer.
 - [The vendor may change the wire format with a CLI update] → the recording names the version; the conformance suite
   pins the shapes the adapter reads.
-- [About a second of process start per step] → accepted; see D-2.
+- [An installation cannot choose its model] → the table is one file; a choice per installation is a later capability.
 
 ## Migration Plan
 
-The pipeline deploys the commit; nothing in the production `.env` changes. Rollback: revert the commit.
+The pipeline deploys the commit by `install.sh`, which drops `DUQ_ENGINE_MODEL` from the production `.env`; the
+production model stays `gemini-4-neon-high`, now from the table. Rollback: revert the commit.
