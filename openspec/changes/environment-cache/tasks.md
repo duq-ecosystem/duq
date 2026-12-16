@@ -12,5 +12,5 @@
 - [x] 2.2 The push of this branch builds the image in the workflow `environment` and its log shows the cache exported;
       the run's duration is recorded
 - [x] 2.3 The pull request's step `Environment` builds with the cache imported and exports none
-- [ ] 2.4 The next build of a dependency change shows the stages before `warm` as `CACHED`; its duration is compared
+- [x] 2.4 The next build of a dependency change shows the stages before `warm` as `CACHED`; its duration is compared
       with the cold build

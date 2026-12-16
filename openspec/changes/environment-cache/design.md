@@ -50,3 +50,9 @@ the cache, which found no cache to import, took 6 min 15 s for the job, of which
 (`#38 exporting cache to registry ... DONE 92.7s`), partly overlapping the push of the image. The step `Environment` of
 the pull request's run imported nothing, since the cache was not yet written (`failed to configure registry cache
 importer: ghcr.io/duq-ecosystem/duq-ci-cache:latest: not found`), built every stage and exported no cache.
+
+The branch was then rebased onto a `master` that had changed `go.mod` and `go.sum`. That build of the workflow
+`environment` imported the cache, showed every step of `dist`, `go`, `tools`, `openspec` and `base` as `CACHED`,
+rebuilt only `warm` and the final stage, and exported the cache in 34.5 s; the job took 3 min 22 s. The step
+`Environment` of the pull request's run imported the same cache, showed the same steps as `CACHED`, and built its
+image in 3 min 2 s.
