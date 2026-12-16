@@ -16,3 +16,10 @@ changed, and breaks a token wider than the terminal into rows. Its text cannot b
 - A failure of writing to the owner's terminal kills the CLI before `Login` returns.
 - `ask` of the installer waits for the answer and for the end of its context together; the read of the terminal that
   an interrupt leaves behind ends with the process.
+- A process of the CLI holds a flag that the adapter sets before it closes the process's input or kills it; the
+  goroutine that waits for the process writes `engine exited` only when the flag is not set. The check of `duq login`
+  closes its engine, so its exit is not reported; an exit of the kept process that nobody asked for still is.
+- `cmd/duq` runs `install` and `login` with one helper that owns their signal context: a command that fails after the
+  context was cancelled by `SIGINT` or `SIGTERM` ends with the exit status 130 and `duq: interrupted`, whatever error
+  the step it was at returned (a question's `context.Canceled`, a child process killed by the same Ctrl-C). The
+  core's graceful stop, `healthcheck` and `login --status` keep their own signal handling and statuses.

@@ -4,11 +4,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -39,6 +42,22 @@ type codedError struct {
 func (e *codedError) Error() string { return e.err.Error() }
 
 func (e *codedError) Unwrap() error { return e.err }
+
+// errInterrupted ends a command that SIGINT or SIGTERM stopped with the conventional exit status of an interrupt.
+var errInterrupted = &codedError{code: 130, err: errors.New("interrupted")}
+
+// untilInterrupted runs a command that waits for the owner with a context that SIGINT and SIGTERM cancel. A command
+// that fails once a signal has arrived was stopped by it, whatever the step it was at returned: it ends with
+// errInterrupted.
+func untilInterrupted(command func(context.Context) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	err := command(ctx)
+	if err != nil && ctx.Err() != nil {
+		return errInterrupted
+	}
+	return err
+}
 
 // commands returns the commands by name. Each declares its flags on the given set and returns the function that runs
 // it once the flags are parsed.

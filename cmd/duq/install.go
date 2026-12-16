@@ -6,9 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 
 	"github.com/duq-ecosystem/duq/internal/install"
 )
@@ -31,14 +29,14 @@ func Install(dir string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	return install.Run(ctx, install.Options{
-		Dir:  dir,
-		In:   os.Stdin,
-		Out:  os.Stdout,
-		Err:  os.Stderr,
-		Env:  os.LookupEnv,
-		Home: home,
+	return untilInterrupted(func(ctx context.Context) error {
+		return install.Run(ctx, install.Options{
+			Dir:  dir,
+			In:   os.Stdin,
+			Out:  os.Stdout,
+			Err:  os.Stderr,
+			Env:  os.LookupEnv,
+			Home: home,
+		})
 	})
 }

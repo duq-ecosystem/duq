@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -75,5 +76,47 @@ func TestSigninNeedsATerminal(t *testing.T) {
 	err := Login(t.Context(), engine.Config{}, engine.Stdio{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
 	if !errors.Is(err, errNoTerminal) {
 		t.Fatalf("Login returned %v, want %v", err, errNoTerminal)
+	}
+}
+
+// exitLog returns a configuration whose log is written to the returned buffer.
+func exitLog() (engine.Config, *bytes.Buffer) {
+	var log bytes.Buffer
+	return engine.Config{Log: slog.New(slog.NewJSONHandler(&log, nil))}, &log
+}
+
+func TestEngineDoesNotReportAnExitItAskedFor(t *testing.T) {
+	cfg, log := exitLog()
+	closed, err := launch(cfg, exec.CommandContext(t.Context(), "cat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.close(); err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := launch(cfg, exec.CommandContext(t.Context(), "cat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stopped.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if log.Len() != 0 {
+		t.Fatalf("the log holds %q after a close and a stop", log.String())
+	}
+}
+
+func TestEngineReportsAnExitItDidNotAskFor(t *testing.T) {
+	cfg, log := exitLog()
+	p, err := launch(cfg, exec.CommandContext(t.Context(), "true"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-p.exited
+	if err := p.stdout.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), `"msg":"engine exited"`) {
+		t.Fatalf("the log holds %q, without the exit", log.String())
 	}
 }

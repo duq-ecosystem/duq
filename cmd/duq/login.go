@@ -32,15 +32,15 @@ func loginCommand(flags *flag.FlagSet) func() error {
 // Login runs the sign-in of the configured engine's runtime on the terminal of the process, with what the core's
 // engine later runs with.
 func Login() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
-	if err != nil {
-		return err
-	}
-	defer closeDatabase()
-	err = adapter.Login(ctx, engineCfg, engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
-	return runtimeError(err)
+	return untilInterrupted(func(ctx context.Context) error {
+		adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
+		if err != nil {
+			return err
+		}
+		defer closeDatabase()
+		err = adapter.Login(ctx, engineCfg, engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+		return runtimeError(err)
+	})
 }
 
 // LoginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and

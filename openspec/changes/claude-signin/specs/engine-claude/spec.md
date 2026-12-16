@@ -38,3 +38,22 @@ the step fails, `duq login` SHALL exit with a non-zero status and the error, kee
 - **GIVEN** the engine `claude` without a token
 - **WHEN** `duq login` runs with an input that is not a terminal
 - **THEN** it exits with a non-zero status and `the Claude sign-in needs a terminal`, without starting the CLI
+
+## ADDED Requirements
+
+### Requirement: Only an exit of the Claude CLI that the adapter did not ask for is logged
+The adapter SHALL write one log record with `"msg":"engine exited"` and the field `status` when a process of the CLI
+exits without the adapter having asked it to end. An exit the adapter asked for SHALL write no record: the end of the
+process when the engine is closed, after the check of `duq login`, and when the adapter kills the process for a call
+that outlasted its time limit or was cancelled, for a refused token, for a tool use, or to start another.
+
+#### Scenario: The sign-in shows no log record
+- **GIVEN** the engine `claude` without a token
+- **WHEN** the install command runs on a terminal and the owner completes the CLI's sign-in
+- **THEN** the terminal shows no line with `"msg":"engine exited"` between the CLI's dialogue and `Duq is installed.`
+
+#### Scenario: An unexpected exit of the Claude CLI is logged
+- **GIVEN** a running core with the engine `claude` that has answered a message of the owner
+- **WHEN** the CLI's process in the core's container is killed from outside
+- **THEN** the core's log holds one line with `"msg":"engine exited"` and the field `status`
+- **AND** the owner's next message is answered

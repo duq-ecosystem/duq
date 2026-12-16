@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -28,6 +29,8 @@ type process struct {
 	stdin   io.WriteCloser
 	stdout  *os.File
 	out     *bufio.Reader
+	// ended is set once the adapter has asked the process to end: an exit after it is not reported.
+	ended atomic.Bool
 	// exited is closed once the process has exited.
 	exited chan struct{}
 }
@@ -48,6 +51,16 @@ func start(cfg engine.Config, token, system, session string, fresh bool) (*proce
 	if err != nil {
 		return nil, err
 	}
+	p, err := launch(cfg, cmd)
+	if err != nil {
+		return nil, err
+	}
+	p.system, p.session = system, session
+	return p, nil
+}
+
+// launch starts cmd as a process of the CLI.
+func launch(cfg engine.Config, cmd *exec.Cmd) (*process, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -67,12 +80,15 @@ func start(cfg engine.Config, token, system, session string, fresh bool) (*proce
 		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
 	p := &process{
-		cfg: cfg, system: system, session: session, cmd: cmd, stdin: stdin,
+		cfg: cfg, cmd: cmd, stdin: stdin,
 		stdout: stdoutR, out: bufio.NewReader(stdoutR), exited: make(chan struct{}),
 	}
 	go p.logStderr(stderrR)
 	go func() {
-		p.cfg.Log.Info("engine exited", "status", cmd.Wait())
+		status := cmd.Wait()
+		if !p.ended.Load() {
+			p.cfg.Log.Info("engine exited", "status", status)
+		}
 		close(p.exited)
 	}()
 	return p, nil
@@ -117,6 +133,7 @@ func (p *process) serves(system, session string) bool {
 
 // kill kills the process, unless it has exited.
 func (p *process) kill() {
+	p.ended.Store(true)
 	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		p.cfg.Log.Error("engine kill", "error", err)
 	}
@@ -131,6 +148,7 @@ func (p *process) stop() error {
 
 // close closes the input of the process and waits until it has exited.
 func (p *process) close() error {
+	p.ended.Store(true)
 	err := p.stdin.Close()
 	<-p.exited
 	return errors.Join(err, p.stdout.Close())
