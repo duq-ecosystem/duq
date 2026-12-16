@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
@@ -27,6 +28,8 @@ var (
 	errLimit        = errors.New("the Claude subscription's usage limit is reached.")           //nolint:staticcheck // ST1005: a sentence for the owner.
 	errClosed       = errors.New("the engine is closed")
 	errNoToken      = errors.New("no token was entered")
+	// errTokenRefused is the outcome of a call whose token the CLI refused.
+	errTokenRefused = errors.New("the Claude CLI refused the token")
 )
 
 // Adapter returns the adapter of the Claude Code CLI. The vendor's installer puts the executable at
@@ -69,8 +72,9 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 	return cmd, nil
 }
 
-// Login runs "<CLI> setup-token" on the terminal of stdio and then asks for the token it printed until one is entered,
-// and keeps it.
+// Login runs "<CLI> setup-token" on the terminal of stdio and then asks for the token it printed until the CLI accepts
+// one, and keeps it. A token is checked by one step of the CLI with it; any failure of that step other than a refused
+// token ends Login.
 func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 	cmd, err := command(ctx, cfg, "", "setup-token")
 	if err != nil {
@@ -89,10 +93,30 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 		if err != nil {
 			return err
 		}
-		if token != "" {
+		if token == "" {
+			continue
+		}
+		err = check(ctx, cfg, token)
+		switch {
+		case err == nil:
 			return cfg.Credentials.Save(ctx, token)
+		case !errors.Is(err, errTokenRefused):
+			return err
+		}
+		if _, err := fmt.Fprintln(stdio.Out, "Claude refused this token."); err != nil {
+			return err
 		}
 	}
+}
+
+// check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
+func check(ctx context.Context, cfg engine.Config, token string) error {
+	e := &Engine{cfg: cfg}
+	_, err := e.timed(ctx, engine.Request{
+		System:   "Answer in one word.",
+		Messages: []dialog.Message{{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "Hello"}}}},
+	}, token)
+	return errors.Join(err, e.Close())
 }
 
 // lineReader returns what reads one line of in without the spaces around it: without echo when in is a terminal.
@@ -138,12 +162,26 @@ func New(cfg engine.Config) (engine.Engine, error) {
 	return &Engine{cfg: cfg}, nil
 }
 
-// Step gives the context to the CLI in the session of the request, or in a session built from the context. A call that
-// outlasts the time limit stops the CLI, so that the next call starts another.
+// Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
+// the context. A token the CLI refuses is removed, so that the engine is signed out.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	token, err := e.token(ctx)
+	if err != nil {
+		return engine.Reply{}, err
+	}
+	reply, err := e.timed(ctx, req, token)
+	if errors.Is(err, errTokenRefused) {
+		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.cfg.Credentials.Remove(ctx))
+	}
+	return reply, err
+}
+
+// timed runs a call with the token within the time limit. A call that outlasts it stops the CLI, so that the next call
+// starts another.
+func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
 	call, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
 	defer cancel()
-	reply, err := e.step(call, req)
+	reply, err := e.step(call, req, token)
 	if err != nil && call.Err() != nil && ctx.Err() == nil {
 		return engine.Reply{}, errors.Join(engine.ErrTimeout, e.stop())
 	}
@@ -152,8 +190,8 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 
 // step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
 // given the whole context: the session is a cache of the context.
-func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	p, fresh, err := e.process(ctx, req.System, req.Session)
+func (e *Engine) step(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
+	p, fresh, err := e.process(req.System, req.Session, token)
 	if err != nil {
 		return engine.Reply{}, err
 	}
@@ -161,16 +199,16 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if !errors.Is(err, errSessionLost) {
 		return reply, err
 	}
-	if p, _, err = e.process(ctx, req.System, ""); err != nil {
+	if p, _, err = e.process(req.System, "", token); err != nil {
 		return engine.Reply{}, err
 	}
 	return e.call(ctx, p, engine.Prompt(req, true))
 }
 
 // process returns the running process of the system text and the session, and whether its session is fresh, that is,
-// holds none of the earlier messages. Otherwise it stops the process there is and starts another: in the session when
-// one is named, in a new session when none is.
-func (e *Engine) process(ctx context.Context, system, session string) (*process, bool, error) {
+// holds none of the earlier messages. Otherwise it stops the process there is and starts another with the token: in
+// the session when one is named, in a new session when none is.
+func (e *Engine) process(system, session, token string) (*process, bool, error) {
 	if e.closed {
 		return nil, false, errClosed
 	}
@@ -180,12 +218,9 @@ func (e *Engine) process(ctx context.Context, system, session string) (*process,
 	if err := e.stop(); err != nil {
 		return nil, false, err
 	}
-	token, err := e.token(ctx)
-	if err != nil {
-		return nil, false, err
-	}
 	fresh := session == ""
 	if fresh {
+		var err error
 		if session, err = newSession(); err != nil {
 			return nil, false, err
 		}
@@ -221,7 +256,7 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string) (engine.R
 			return engine.Reply{}, errors.Join(sent, err)
 		}
 		if line.Type == "result" {
-			return e.result(ctx, p, line, reasoning.String(), failure)
+			return e.result(p, line, reasoning.String(), failure)
 		}
 		if line.Type != "assistant" {
 			continue
@@ -240,14 +275,14 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string) (engine.R
 	}
 }
 
-// result returns the answer of the result line, or the error it or an assistant line named. A refused token is
-// removed, so that the engine is signed out.
-func (e *Engine) result(ctx context.Context, p *process, line outputLine, reasoning, failure string) (engine.Reply, error) {
+// result returns the answer of the result line, or the error it or an assistant line named. A refused token stops the
+// process.
+func (e *Engine) result(p *process, line outputLine, reasoning, failure string) (engine.Reply, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
 		return engine.Reply{}, errSessionLost
 	case failure == "authentication_failed":
-		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.cfg.Credentials.Remove(ctx), e.stop())
+		return engine.Reply{}, errors.Join(errTokenRefused, e.stop())
 	case failure == "rate_limit":
 		return engine.Reply{}, errLimit
 	}

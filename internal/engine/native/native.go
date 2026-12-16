@@ -108,13 +108,14 @@ type completionResponse struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage struct {
+	// Usage is nil when the response reports no usage.
+	Usage *struct {
 		PromptTokens     int64 `json:"prompt_tokens"`
 		CompletionTokens int64 `json:"completion_tokens"`
 	} `json:"usage"`
 }
 
-// reply returns the model's message, or the error its finish reason or its empty text names.
+// reply returns the model's message, or the error its finish reason, its empty text or its missing usage names.
 func (r completionResponse) reply() (engine.Reply, error) {
 	if len(r.Choices) == 0 {
 		return engine.Reply{}, engine.ErrNoText
@@ -133,6 +134,9 @@ func (r completionResponse) reply() (engine.Reply, error) {
 	}
 	if choice.Message.Content == "" {
 		return engine.Reply{}, engine.ErrNoText
+	}
+	if r.Usage == nil {
+		return engine.Reply{}, engine.ErrNoUsage
 	}
 	reply := engine.Reply{
 		Message: dialog.Message{Role: dialog.Assistant},

@@ -121,8 +121,8 @@ func rejectsToken(err error) bool {
 	return errors.As(err, &apiErr) && (apiErr.ErrorCode == http.StatusUnauthorized || apiErr.ErrorCode == http.StatusNotFound)
 }
 
-// CheckToken asks Telegram who the bot is. It returns an error only when Telegram rejects the token; any other
-// failure is logged and left to the polling loop, so that a Telegram outage does not stop the core.
+// CheckToken asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names
+// DUQ_TELEGRAM_BOT_TOKEN, any other failure names the call.
 func (c *Channel) CheckToken(ctx context.Context) error {
 	_, err := c.bot.GetMe(ctx)
 	switch {
@@ -131,8 +131,7 @@ func (c *Channel) CheckToken(ctx context.Context) error {
 	case rejectsToken(err):
 		return fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
 	default:
-		c.log.Warn("telegram check failed", "error", err)
-		return nil
+		return fmt.Errorf("telegram getMe: %w", err)
 	}
 }
 
@@ -180,7 +179,8 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 }
 
 // take acts on one update: a text of the owner in the private chat goes to accept, a message of the owner there
-// without text gets the fixed reply, and every other update is ignored.
+// without text gets the fixed reply, and every other update is ignored. A fixed reply that could not be sent is an
+// error, so that the update is not confirmed.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
 	m := u.Message
 	if m == nil || m.From == nil || m.From.ID != c.cfg.Owner || m.Chat.Type != telego.ChatTypePrivate {
@@ -189,7 +189,7 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	}
 	if m.Text == "" {
 		if err := c.send(ctx, m.Chat.ID, onlyText); err != nil {
-			c.log.Error("telegram send failed", "update_id", u.UpdateID, "error", err)
+			return fmt.Errorf("update %d: send the fixed reply: %w", u.UpdateID, err)
 		}
 		return nil
 	}

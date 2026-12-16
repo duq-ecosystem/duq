@@ -184,7 +184,8 @@ type outputLine struct {
 	StopReason           string   `json:"stop_reason"`
 	SessionID            string   `json:"session_id"`
 	StartupFailureReason string   `json:"startup_failure_reason"`
-	Usage                struct {
+	// Usage is nil when the line reports no usage.
+	Usage *struct {
 		InputTokens              int64 `json:"input_tokens"`
 		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
@@ -219,6 +220,8 @@ func (l outputLine) outcome(reasoning string) (engine.Reply, error) {
 		return engine.Reply{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
 	case l.Result == "":
 		return engine.Reply{}, engine.ErrNoText
+	case l.Usage == nil:
+		return engine.Reply{}, engine.ErrNoUsage
 	}
 	message := dialog.Message{Role: dialog.Assistant}
 	if reasoning != "" {

@@ -18,13 +18,27 @@ func main() {
 	if err != nil && !errors.Is(err, errStatus) {
 		fmt.Fprintf(os.Stderr, "duq: %v\n", err)
 	}
-	if err != nil {
+	var coded *codedError
+	switch {
+	case errors.As(err, &coded):
+		os.Exit(coded.code)
+	case err != nil:
 		os.Exit(1)
 	}
 }
 
 // errStatus is an answer that the exit status 1 gives alone: nothing is printed.
 var errStatus = errors.New("exit status 1")
+
+// codedError is an error that ends the program with its own exit status.
+type codedError struct {
+	code int
+	err  error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+
+func (e *codedError) Unwrap() error { return e.err }
 
 // commands returns the commands by name. Each declares its flags on the given set and returns the function that runs
 // it once the flags are parsed.

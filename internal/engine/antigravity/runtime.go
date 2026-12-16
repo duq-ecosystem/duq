@@ -204,7 +204,7 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	case c.text.Len() == 0:
 		return engine.Reply{}, engine.ErrNoText
 	case resp.Usage == nil:
-		return engine.Reply{}, errNoUsage
+		return engine.Reply{}, engine.ErrNoUsage
 	}
 	message := dialog.Message{Role: dialog.Assistant}
 	if c.thought.Len() > 0 {

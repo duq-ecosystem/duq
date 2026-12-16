@@ -28,6 +28,8 @@ var (
 	ErrRefused = errors.New("the model refused to answer.") //nolint:staticcheck // ST1005: a sentence for the owner.
 	// ErrTimeout is the error of a step that took longer than Config.Timeout.
 	ErrTimeout = errors.New("the model did not answer in time.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	// ErrNoUsage is the error of a step whose answer does not report its token counts.
+	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck // ST1005: a sentence for the owner.
 )
 
 // Request is one call of the model.

@@ -20,7 +20,7 @@ import (
 
 // loginCommand declares the flag --status of the command login.
 func loginCommand(flags *flag.FlagSet) func() error {
-	status := flags.Bool("status", false, "exit with 0 when the runtime is signed in and with 1 when it is not")
+	status := flags.Bool("status", false, "exit with 0 when the runtime is signed in, with 1 when it is not, and with 2 on an error")
 	return func() error {
 		if *status {
 			return LoginStatus()
@@ -43,24 +43,31 @@ func Login() error {
 	return runtimeError(err)
 }
 
-// LoginStatus asks the configured engine whether its runtime is signed in, and returns errStatus when it is not.
+// LoginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and
+// an error that ends the program with the exit status 2 when it cannot tell, so that the two are told apart.
 func LoginStatus() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
-	if err != nil {
-		return err
-	}
-	defer closeDatabase()
-	signedIn, err := adapter.SignedIn(ctx, engineCfg)
+	signedIn, err := loginStatus()
 	switch {
 	case err != nil:
-		return runtimeError(err)
+		return &codedError{code: 2, err: err}
 	case !signedIn:
 		return errStatus
 	default:
 		return nil
 	}
+}
+
+// loginStatus reports whether the configured engine's runtime is signed in.
+func loginStatus() (bool, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer closeDatabase()
+	signedIn, err := adapter.SignedIn(ctx, engineCfg)
+	return signedIn, runtimeError(err)
 }
 
 // databaseConfig names the core's database, for a sign-in that keeps what it obtains there.

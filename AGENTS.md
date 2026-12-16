@@ -24,7 +24,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | `var Revision string`, set at build time | Never edited |
 | `internal/dialog` | Values of a conversation: `Message`, `Part`, `Role`, `Usage` | Changing the form of a message |
-| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `Credentials`, `Prompt`, `ErrSignedOut` | Changing what every engine adapter offers |
+| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `Credentials`, `Prompt`, `ErrSignedOut`, `ErrNoUsage` | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
 | `internal/engine/claude` | The Claude Code CLI adapter: one kept `claude -p` process spoken to in stream-json; the subscription token of `claude setup-token` as its sign-in | Changing how the core talks to the Claude Code CLI |
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
@@ -59,7 +59,8 @@ go tool -modfile=tools/deps/go.mod buf lint
 go tool -modfile=tools/deps/go.mod buf generate                    # after any change under proto/
 go tool -modfile=tools/deps/go.mod govulncheck ./...
 go tool -modfile=tools/gitleaks/go.mod gitleaks git .
-go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker and gcc
+docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem/duq:$(git rev-parse HEAD) .  # the image the stack tests use
+go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc and the image above
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose up -d --wait                                        # run the stack from .env
 ```

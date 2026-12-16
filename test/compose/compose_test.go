@@ -114,8 +114,10 @@ func freePort(t *testing.T) string {
 	return port
 }
 
-// buildImage builds the image of the checkout tagged with its commit hash and returns the image.
-func buildImage(t *testing.T) string {
+// builtImage returns the image of the checkout tagged with its commit hash, which the pipeline, or the developer,
+// built before the tests with
+// docker build --build-arg REVISION=<hash> -t ghcr.io/duq-ecosystem/duq:<hash> .
+func builtImage(t *testing.T) string {
 	t.Helper()
 	var repository string
 	for _, line := range exampleEnv(t) {
@@ -132,14 +134,14 @@ func buildImage(t *testing.T) string {
 	}
 	commit := strings.TrimSpace(out)
 	image := repository + ":" + commit
-	if out, err := run(t, "docker", "build", "--build-arg", "REVISION="+commit, "-t", image, repoRoot(t)); err != nil {
-		t.Fatalf("docker build: %v\n%s", err, out)
+	if out, err := run(t, "docker", "image", "inspect", image); err != nil {
+		t.Fatalf("the image %s is not built: %v\n%s", image, err, out)
 	}
 	return image
 }
 
 func TestStackRefusesAMissingRuntime(t *testing.T) {
-	image := buildImage(t)
+	image := builtImage(t)
 	var lines []string
 	for _, line := range exampleEnv(t) {
 		key, _, _ := strings.Cut(line, "=")

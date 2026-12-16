@@ -34,7 +34,7 @@ type Options struct {
 }
 
 // closing is the last line of an installation.
-const closing = "Duq is installed. It has written to you in Telegram."
+const closing = "Duq is installed."
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
 // signs the engine in when it is signed out, starts the stack and installs the node. A command that fails ends it.
@@ -67,8 +67,10 @@ func Run(ctx context.Context, o Options) error {
 	return err
 }
 
-// signIn asks the engine in the core's container whether it is signed in and, when it is not, runs its sign-in there
-// on the installer's terminal. Docker Compose starts the database first, for an engine that keeps its sign-in there.
+// signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not (the
+// exit status 1), runs its sign-in there on the installer's terminal; any other failure of the question ends the
+// installer, after the question's output. Docker Compose starts the database first, for an engine that keeps its
+// sign-in there.
 func signIn(ctx context.Context, o Options) error {
 	run := []string{"run", "--rm"}
 	if f, ok := o.In.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {

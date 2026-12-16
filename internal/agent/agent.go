@@ -91,7 +91,8 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 // Start reads the journal, fails every turn that was running when the core stopped, and greets the owner through
-// every channel that has not done so.
+// every channel that has not done so. A finished turn whose answer was not delivered stays open: Run delivers it
+// before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
 	if err := a.refresh(ctx); err != nil {
 		return err
@@ -110,7 +111,8 @@ func (a *Agent) Start(ctx context.Context) error {
 }
 
 // greet sends the greeting to the owner through every channel without an owner.greeted, in the order of the channel
-// names. A greeting that cannot be sent is logged and sent at the next start.
+// names. A greeting that cannot be sent is an error, and the journal records no owner.greeted of its channel, so that
+// the next start sends it.
 func (a *Agent) greet(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(a.channels)) {
 		if a.state.greeted[name] {
@@ -118,8 +120,7 @@ func (a *Agent) greet(ctx context.Context) error {
 		}
 		ch := a.channels[name]
 		if err := ch.Send(ctx, ch.Owner(), greeting); err != nil {
-			a.log.Error("send failed", "channel", name, "error", err)
-			continue
+			return fmt.Errorf("greet the owner through %s: %w", name, err)
 		}
 		if err := a.append(ctx, 0, ownerGreeted, greetedData{Channel: name}); err != nil {
 			return err
@@ -189,14 +190,13 @@ func (a *Agent) run(ctx context.Context) error {
 	}
 }
 
-// advance runs and delivers the open turns in order. It stops when none is left, when an answer could not be sent,
-// or when ctx ends.
+// advance runs and delivers the open turns in order. It stops when none is left or when ctx ends; an answer that could
+// not be sent is an error.
 func (a *Agent) advance(ctx context.Context) error {
 	for len(a.state.open) > 0 && ctx.Err() == nil {
 		t := a.state.open[0]
 		if t.finished {
-			sent, err := a.deliver(ctx, t)
-			if err != nil || !sent {
+			if err := a.deliver(ctx, t); err != nil {
 				return err
 			}
 			continue
@@ -272,24 +272,25 @@ func (a *Agent) compact(ctx context.Context, t *turn) (bool, error) {
 	return true, nil
 }
 
-// deliver sends the outcome of the finished turn through the channel of its input and reports whether it was sent.
-func (a *Agent) deliver(ctx context.Context, t *turn) (bool, error) {
+// deliver sends the outcome of the finished turn through the channel of its input and appends its answer.delivered.
+// An outcome that could not be sent is an error and leaves the turn without answer.delivered, so that the next start
+// of the core sends it again from the journal; a send cut short by the end of ctx leaves the turn the same way.
+func (a *Agent) deliver(ctx context.Context, t *turn) error {
 	ch, ok := a.channels[t.input.Channel]
 	if !ok {
-		return false, fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
+		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
 	}
 	if err := ch.Send(ctx, t.input.Address, t.text()); err != nil {
 		if ctx.Err() != nil {
-			return false, nil
+			return nil
 		}
-		a.log.Error("send failed", "request_id", t.origin, "error", err)
-		return false, nil
+		return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 	}
 	if err := a.append(ctx, t.seq, answerDelivered, struct{}{}); err != nil {
-		return false, err
+		return err
 	}
 	a.log.Info("answer delivered", "request_id", t.origin)
-	return true, nil
+	return nil
 }
 
 // append appends one event of the turn and reads the journal.

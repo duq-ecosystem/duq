@@ -51,6 +51,11 @@ jobs:
       - name: Vulnerability scan
         run: go tool -modfile=tools/deps/go.mod govulncheck ./...
 
+      - name: Build the image of the commit
+        run: |
+          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
+          docker build --build-arg REVISION="$GITHUB_SHA" -t "${image%:*}:$GITHUB_SHA" .
+
       - name: Tests
         run: go test -race -count=1 -p 1 -v ./...
 

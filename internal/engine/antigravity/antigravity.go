@@ -46,7 +46,6 @@ const authenticationRequired = -32000
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
 	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck // ST1005: a sentence for the owner.
-	errNoUsage      = errors.New("the engine reported no usage.")                               //nolint:staticcheck // ST1005: a sentence for the owner.
 	errClosed       = errors.New("the engine is closed")
 )
 
