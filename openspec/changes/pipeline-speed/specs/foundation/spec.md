@@ -23,11 +23,11 @@ and use it, and a run of a push to `master` SHALL push it.
 
 ### Requirement: The pipeline fails when it grows slow
 The pipeline SHALL be plain sequential steps of one job. Its last step SHALL fail the run when the time from the
-start of the run to that step exceeds 120 seconds. A run that built the CI environment image SHALL NOT be measured.
+start of the job on its runner to that step exceeds 120 seconds; the time a run waits for a runner is not counted. A run that built the CI environment image SHALL NOT be measured.
 
 #### Scenario: Pipeline: an ordinary push stays within the limit
 - **WHEN** a commit that changes none of the inputs of the CI environment image is pushed to `master`
-- **THEN** the step `Duration` prints the seconds the run took and the limit of 120 seconds
+- **THEN** the step `Duration` prints the seconds the job took and the limit of 120 seconds
 - **AND** the run succeeds
 
 #### Scenario: Pipeline: a run that built the environment image is not measured

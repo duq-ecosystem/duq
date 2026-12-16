@@ -29,7 +29,7 @@ jobs:
       # The race detector's pause of one second at the exit of every race-built process is dropped; races that
       # happened before the exit are still reported.
       GORACE: atexit_sleep_ms=0
-      # The longest an ordinary run may take, from its start to its last step.
+      # The longest the job of an ordinary run may take, from its start on a runner to its last step.
       LIMIT_SECONDS: 120
     steps:
       - name: Checkout
@@ -153,7 +153,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[0].started_at')
           elapsed=$(( $(date +%s) - $(date --date "$started" +%s) ))
-          echo "the run took $elapsed s; the limit is $LIMIT_SECONDS s"
+          echo "the job took $elapsed s; the limit is $LIMIT_SECONDS s"
           [ "$elapsed" -le "$LIMIT_SECONDS" ]
