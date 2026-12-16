@@ -38,7 +38,7 @@ jobs:
 
       # The CI environment image is tagged with the hash of its inputs and is built by the workflow `environment` when a
       # branch changes an input. A push to master whose image is missing fails here at once; a pull request builds its
-      # own and loads it.
+      # own, reusing the layers of the registry cache that workflow writes, and loads it.
       - name: Environment
         env:
           INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
@@ -60,6 +60,7 @@ jobs:
             docker buildx create --use --driver docker-container \
               --driver-opt image=ghcr.io/duq-ecosystem/mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
             docker buildx build --output type=docker -f build/ci/Dockerfile -t "$image" \
+              --cache-from type=registry,ref=ghcr.io/duq-ecosystem/duq-ci-cache \
               --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" --build-arg WORKSPACE="$GITHUB_WORKSPACE" .
           fi
           echo "CI_IMAGE=$image" >> "$GITHUB_ENV"
