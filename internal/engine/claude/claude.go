@@ -47,6 +47,7 @@ func Adapter() engine.Adapter {
 			Description: "Claude Code CLI, your Claude subscription",
 			Install:     "curl -fsSL https://claude.ai/install.sh | bash",
 			Executable:  ".local/bin/claude",
+			Link:        true,
 		},
 	}
 }

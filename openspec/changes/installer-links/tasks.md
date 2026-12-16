@@ -1,34 +1,34 @@
 ## 1. Pairing link
 
-- [ ] 1.1 Unit test on a pseudo-terminal: the styled `Link` writes the OSC 8 sequence around the link, then the hint
+- [x] 1.1 Unit test on a pseudo-terminal: the styled `Link` writes the OSC 8 sequence around the link, then the hint
   line on a row of its own (D-1, D-2)
-- [ ] 1.2 Unit test: with `NO_COLOR` the styled `Link` keeps the hyperlink sequence and writes no colour and no QR
+- [x] 1.2 Unit test: with `NO_COLOR` the styled `Link` keeps the hyperlink sequence and writes no colour and no QR
   code
-- [ ] 1.3 Unit test: with `TERM=dumb` the styled `Link` writes the link and the hint and no escape sequence and no QR
+- [x] 1.3 Unit test: with `TERM=dumb` the styled `Link` writes the link and the hint and no escape sequence and no QR
   code
-- [ ] 1.4 Unit test: the plain `Link` writes `<prompt>: <link>` and a line end, with no escape sequence
-- [ ] 1.5 Extend the test of the styled pairing (link, duck, owner) with the hint line
-- [ ] 1.6 `internal/install/screen`: the constant `linkHint`; `styled.Link` renders the link with
+- [x] 1.4 Unit test: the plain `Link` writes `<prompt>: <link>` and a line end, with no escape sequence
+- [x] 1.5 Extend the test of the styled pairing (link, duck, owner) with the hint line
+- [x] 1.6 `internal/install/screen`: the constant `linkHint`; `styled.Link` renders the link with
   `lipgloss.Style.Hyperlink` and prints the hint dim
 
 ## 2. QR code of the pairing link
 
-- [ ] 2.1 Unit test on a pseudo-terminal of 100 × 30: the rows under the hint, read as modules from their half-block
+- [x] 2.1 Unit test on a pseudo-terminal of 100 × 30: the rows under the hint, read as modules from their half-block
   characters, are the modules `qr.Encode` gives for the link at level L, with a quiet zone of 2 (D-2a)
-- [ ] 2.2 Unit test: a terminal exactly as wide and as high as D-2a asks shows the code; one column narrower or one
+- [x] 2.2 Unit test: a terminal exactly as wide and as high as D-2a asks shows the code; one column narrower or one
   row shorter shows no half-block character
-- [ ] 2.3 Add `github.com/boombuler/barcode` v1.2.0; allow it in the depguard rule `install-screen`
-- [ ] 2.4 `internal/install/screen`: `styled.Link` draws the code under the hint where the profile shows colours and
+- [x] 2.3 Add `github.com/boombuler/barcode` v1.2.0; allow it in the depguard rule `install-screen`
+- [x] 2.4 `internal/install/screen`: `styled.Link` draws the code under the hint where the profile shows colours and
   the terminal's size fits it (D-2a)
 
 ## 3. Sign-in hint
 
-- [ ] 3.1 Unit test: the styled `LinkHint` shows the hint on a row of its own; the plain `LinkHint` writes nothing
-- [ ] 3.2 Unit test in `internal/install`: `linkHint` over every registered adapter calls `LinkHint` exactly when
+- [x] 3.1 Unit test: the styled `LinkHint` shows the hint on a row of its own; the plain `LinkHint` writes nothing
+- [x] 3.2 Unit test in `internal/install`: `linkHint` over every registered adapter calls `LinkHint` exactly when
   `Setup.Link` is set
-- [ ] 3.3 `internal/engine`: the field `Setup.Link`; set by the adapters `claude` and `antigravity`
-- [ ] 3.4 `internal/install/screen`: the method `LinkHint` of `Screen`, styled and plain
-- [ ] 3.5 `internal/install`: `Run` gets the configured adapter from the registry; `signIn` calls `linkHint` before
+- [x] 3.3 `internal/engine`: the field `Setup.Link`; set by the adapters `claude` and `antigravity`
+- [x] 3.4 `internal/install/screen`: the method `LinkHint` of `Screen`, styled and plain
+- [x] 3.5 `internal/install`: `Run` gets the configured adapter from the registry; `signIn` calls `linkHint` before
   the `duq login` dialogue of a signed-out engine (D-3)
 
 ## 4. Verification

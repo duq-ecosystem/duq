@@ -136,6 +136,8 @@ type Setup struct {
 	// Executable is the path of the installed executable, relative to the home directory; empty for an adapter
 	// without a runtime.
 	Executable string
+	// Link says that the runtime's sign-in shows a link the owner opens in a browser.
+	Link bool
 }
 
 // Adapter is one engine adapter.

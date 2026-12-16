@@ -80,7 +80,9 @@ nobody clicks, and the plain screen prints nothing of its own.
 - `engine.Setup` gets the field `Link bool`: the runtime's sign-in shows a link the owner opens in a browser. The
   adapters `claude` and `antigravity` set it; `native` does not (its sign-in asks for a key).
 - `screen.Screen` gets the method `LinkHint() error`: the styled screen prints `linkHint` dim on a line of its own;
-  the plain screen prints nothing.
+  the plain screen prints nothing. With it `Screen` would have six methods, over the bound of `interfacebloat` (5), so
+  it is split: `Screen` is the interface `Dialogue` (`Header`, `Choose`, `Ask`, `LinkHint`, `Done`: what the installer
+  shows and asks) and the method `Step`. Every user of `Screen` stays as it is.
 - `install.Run` takes the engine's name from the configuration `configure` returned (`DUQ_ENGINE`), gets its adapter
   from `registry.Get`, and passes it to `signIn`. When the status command answers that the engine is signed out,
   `signIn` calls `linkHint(o.Screen, adapter)` before it runs the `duq login` dialogue; `linkHint` calls

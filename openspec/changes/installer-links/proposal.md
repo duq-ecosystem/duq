@@ -48,7 +48,8 @@ None. The change improves requirements of existing capabilities.
 ## Impact
 
 - `internal/install/screen`: `styled.Link` renders the link with `lipgloss.Style.Hyperlink`, prints the hint line and
-  draws the QR code where it fits; a new method `LinkHint` of `Screen` (styled: the dim line; plain: nothing).
+  draws the QR code where it fits; a new method `LinkHint` of `Screen`, in its part `Dialogue` (styled: the dim
+  line; plain: nothing).
 - `internal/engine`: a new field `Setup.Link` of the engine port, set by the adapters `claude` and `antigravity`.
 - `internal/install`: `Run` shows the hint before the sign-in dialogue of an adapter whose `Setup.Link` is set.
 - Libraries:
