@@ -47,13 +47,13 @@
 
 ## 7. Production
 
-- [ ] 7.1 Deploy onto the production installation, which has `DUQ_TELEGRAM_OWNER_ID`: the deployment succeeds without
+- [x] 7.1 Deploy onto the production installation, which has `DUQ_TELEGRAM_OWNER_ID`: the deployment succeeds without
   a terminal, the installer prints `Owner: <identifier>`, `.env` no longer holds the variable, no second greeting
-- [ ] 7.2 The owner's `hello` is answered; its `input.received` holds the owner's `id` of `users` as `user`
-- [ ] 7.3 A second Telegram account writes `hello`: it receives
+- [x] 7.2 The owner's `hello` is answered; its `input.received` holds the owner's `id` of `users` as `user`
+- [x] 7.3 A second Telegram account writes `hello`: it receives
   `This is a private assistant. It does not talk to strangers.`, and the journal holds nothing of it
 - [ ] 7.4 A clean installation on a test machine: the link with the code, a message without the code ignored,
   Start on the link pairs, `Owner: <name>`, the greeting reaches the paired person
-- [ ] 7.5 A second run of the install command prints nothing about the owner
+- [x] 7.5 A second run of the install command prints nothing about the owner
 - [ ] 7.6 Ctrl-C while `duq pair` waits ends the install command with `duq: interrupted` and stores no owner
-- [ ] 7.7 A photo of a private sender gets `Only text messages are supported.`; a group message gets nothing
+- [x] 7.7 A photo of a private sender gets `Only text messages are supported.`; a group message gets nothing
