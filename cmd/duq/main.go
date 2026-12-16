@@ -18,7 +18,7 @@ import (
 
 func main() {
 	err := run(os.Args[1:])
-	if err != nil && !errors.Is(err, errStatus) {
+	if err != nil && !errors.Is(err, errStatus) && !errors.Is(err, errInterruptedShown) {
 		fmt.Fprintf(os.Stderr, "duq: %v\n", err)
 	}
 	var coded *codedError
@@ -45,6 +45,10 @@ func (e *codedError) Unwrap() error { return e.err }
 
 // errInterrupted ends a command that SIGINT or SIGTERM stopped with the conventional exit status of an interrupt.
 var errInterrupted = &codedError{code: 130, err: errors.New("interrupted")}
+
+// errInterruptedShown ends with the exit status of an interrupt a command whose dialogue in another process was
+// stopped with Ctrl-C: that process has printed `duq: interrupted`, so nothing more is printed.
+var errInterruptedShown = &codedError{code: 130, err: errors.New("interrupted")}
 
 // untilInterrupted runs a command that waits for the owner with a context that SIGINT and SIGTERM cancel. A command
 // that fails once a signal has arrived was stopped by it, whatever the step it was at returned: it ends with

@@ -262,34 +262,11 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 // errNoKey is the error of a question about the key that got no answer.
 var errNoKey = errors.New("no API key was entered")
 
-// lineReader returns what shows the prompt and reads one line of in without the spaces around it. On a terminal the
-// line is edited by golang.org/x/term's Terminal in bracketed paste mode: what is typed or pasted is shown, a paste
-// arrives without its markers, a control key that is not an edit, such as Ctrl+V, adds nothing, and Ctrl-C ends the
-// read with engine.ErrInterrupted. One Terminal reads every line, so that what it has read past a line is the start of
-// the next one.
+// lineReader returns what shows the prompt and reads one line of in without the spaces around it, on a terminal by
+// terminalReader.
 func lineReader(in io.Reader, out io.Writer, prompt string) func() (string, error) {
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		t := term.NewTerminal(struct {
-			io.Reader
-			io.Writer
-		}{keyboard{f}, out}, prompt)
-		return func() (line string, err error) {
-			state, err := term.MakeRaw(int(f.Fd()))
-			if err != nil {
-				return "", err
-			}
-			defer func() { err = errors.Join(err, term.Restore(int(f.Fd()), state)) }()
-			t.SetBracketedPasteMode(true)
-			defer t.SetBracketedPasteMode(false)
-			line, err = t.ReadLine()
-			switch {
-			case errors.Is(err, io.EOF):
-				return "", errNoKey
-			case err != nil && !errors.Is(err, term.ErrPasteIndicator):
-				return "", err
-			}
-			return strings.TrimSpace(line), nil
-		}
+		return terminalReader(f, out, prompt)
 	}
 	lines := bufio.NewReader(in)
 	return func() (string, error) {
@@ -301,6 +278,38 @@ func lineReader(in io.Reader, out io.Writer, prompt string) func() (string, erro
 			return "", errNoKey
 		}
 		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		return strings.TrimSpace(line), nil
+	}
+}
+
+// terminalReader returns what shows the prompt and reads one line of the terminal f without the spaces around it. The
+// line is edited by golang.org/x/term's Terminal in bracketed paste mode: what is typed or pasted is shown, a paste
+// arrives without its markers, a control key that is not an edit, such as Ctrl+V, adds nothing, and Ctrl-C ends the
+// line, as Enter does, and the read with engine.ErrInterrupted. One Terminal reads every line, so that what it has
+// read past a line is the start of the next one.
+func terminalReader(f *os.File, out io.Writer, prompt string) func() (string, error) {
+	t := term.NewTerminal(struct {
+		io.Reader
+		io.Writer
+	}{keyboard{f}, out}, prompt)
+	return func() (line string, err error) {
+		state, err := term.MakeRaw(int(f.Fd()))
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, term.Restore(int(f.Fd()), state)) }()
+		t.SetBracketedPasteMode(true)
+		defer t.SetBracketedPasteMode(false)
+		line, err = t.ReadLine()
+		switch {
+		case errors.Is(err, io.EOF):
+			return "", errNoKey
+		case errors.Is(err, engine.ErrInterrupted):
+			_, shown := io.WriteString(out, "\r\n")
+			return "", errors.Join(err, shown)
+		case err != nil && !errors.Is(err, term.ErrPasteIndicator):
 			return "", err
 		}
 		return strings.TrimSpace(line), nil

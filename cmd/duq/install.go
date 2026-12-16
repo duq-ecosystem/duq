@@ -41,8 +41,11 @@ func Install(dir string) error {
 			Screen: screen.For(os.Stdin, os.Stdout, os.Stderr),
 		})
 	})
-	if errors.Is(err, screen.ErrInterrupted) {
+	switch {
+	case errors.Is(err, screen.ErrInterrupted):
 		return errInterrupted
+	case errors.Is(err, install.ErrDialogueInterrupted):
+		return errInterruptedShown
 	}
 	return err
 }

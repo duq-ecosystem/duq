@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -317,5 +318,32 @@ func TestCtrlCInAWaitStopsItAndInterrupts(t *testing.T) {
 	d.typeKeys(t, "\x03")
 	if err := <-waited; !errors.Is(err, ErrInterrupted) {
 		t.Errorf("Wait returned %v, want %v", err, ErrInterrupted)
+	}
+}
+
+func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
+	d := newDisplay(t)
+	s := d.pairing()
+	if err := s.Link("Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+		t.Fatal(err)
+	}
+	waited := make(chan error, 1)
+	go func() {
+		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		})
+	}()
+	d.waitFor(t, "Waiting for you in Telegram")
+	d.typeKeys(t, ctrlC)
+	if err := <-waited; !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("Wait returned %v, want %v", err, ErrInterrupted)
+	}
+	if _, err := io.WriteString(d.tty, "duq: interrupted\n"); err != nil {
+		t.Fatal(err)
+	}
+	screen := d.waitFor(t, "duq: interrupted")
+	if !slices.Contains(strings.Split(screen, "\n"), "duq: interrupted") {
+		t.Errorf("the line printed after the interrupted wait shares a row:\n%s", screen)
 	}
 }

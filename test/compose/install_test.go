@@ -1,0 +1,173 @@
+package compose
+
+import (
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/creack/pty"
+	"github.com/vito/midterm"
+)
+
+// terminalScreen is what programs draw on a pseudo-terminal, read with a terminal emulator.
+type terminalScreen struct {
+	mu      sync.Mutex
+	changed *sync.Cond
+	vt      *midterm.Terminal
+	closed  bool
+}
+
+// text returns the rows of the screen without the spaces at their ends.
+func (s *terminalScreen) text() string {
+	rows := make([]string, 0, len(s.vt.Content))
+	for _, row := range s.vt.Content {
+		rows = append(rows, strings.TrimRight(string(row), " "))
+	}
+	return strings.TrimRight(strings.Join(rows, "\n"), "\n")
+}
+
+// waitFor waits until the screen holds text and returns it.
+func (s *terminalScreen) waitFor(t *testing.T, text string) string {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for !strings.Contains(s.text(), text) {
+		if s.closed {
+			t.Fatalf("the screen holds no %q:\n%s", text, s.text())
+		}
+		s.changed.Wait()
+	}
+	return s.text()
+}
+
+// untilClosed waits until the reading of the screen has ended and returns the screen.
+func (s *terminalScreen) untilClosed() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for !s.closed {
+		s.changed.Wait()
+	}
+	return s.text()
+}
+
+// watch starts reading what is drawn on the terminal whose controlling side is keyboard.
+func watch(t *testing.T, keyboard *os.File) *terminalScreen {
+	t.Helper()
+	s := &terminalScreen{vt: midterm.NewTerminal(40, 120)}
+	s.changed = sync.NewCond(&s.mu)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := keyboard.Read(buf)
+			s.mu.Lock()
+			if _, werr := s.vt.Write(buf[:n]); werr != nil {
+				t.Error(werr)
+			}
+			s.closed = err != nil
+			s.changed.Broadcast()
+			s.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return s
+}
+
+// installer copies the program duq out of image into dir, as install.sh does, and returns its path.
+func installer(t *testing.T, image, dir string) string {
+	t.Helper()
+	out, err := run(t, "docker", "create", image)
+	if err != nil {
+		t.Fatalf("docker create: %v\n%s", err, out)
+	}
+	container := strings.TrimSpace(out)
+	path := filepath.Join(dir, "duq")
+	out, err = run(t, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path)
+	if err != nil {
+		t.Fatalf("docker cp: %v\n%s", err, out)
+	}
+	if out, err := run(t, "docker", "rm", container); err != nil {
+		t.Fatalf("docker rm: %v\n%s", err, out)
+	}
+	return path
+}
+
+func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
+	image := builtImage(t)
+	dir := t.TempDir()
+	// An installation whose .env names an owner identifier and the engine native: the installer pairs the owner
+	// without Telegram and asks for the key in the core's container.
+	var lines []string
+	for _, line := range exampleEnv() {
+		key, _, _ := strings.Cut(line, "=")
+		switch key {
+		case "COMPOSE_PROJECT_NAME":
+			line = key + "=" + uniqueProject(t)
+		case "DUQ_IMAGE":
+			line = key + "=" + image
+		case "DUQ_HTTP_PORT", "DUQ_NATS_PORT":
+			line = key + "=" + freePort(t)
+		case "DUQ_ENGINE":
+			line = key + "=native"
+		case "DUQ_ENGINE_URL":
+			line = key + "=http://127.0.0.1:1"
+		case "DUQ_ENGINE_RUNTIME":
+			line = key + "=/dev/null"
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, "DUQ_TELEGRAM_OWNER_ID=42")
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if out, err := run(t, "docker", "compose", "--project-directory", dir, "down", "-v"); err != nil {
+			t.Errorf("docker compose down: %v\n%s", err, out)
+		}
+	})
+	keyboard, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	screen := watch(t, keyboard)
+	t.Logf("the key question:\n%s", screen.waitFor(t, "API key of the model provider:"))
+	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
+		t.Errorf("the installer ended with %v, want the exit status 130", err)
+	}
+	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
+	if err := tty.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shown := screen.untilClosed()
+	t.Logf("the terminal after Ctrl-C:\n%s", shown)
+	if err := keyboard.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := strings.Count(shown, "duq: interrupted"); got != 1 {
+		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
+	}
+	if !slices.Contains(strings.Split(shown, "\n"), "duq: interrupted") {
+		t.Errorf("`duq: interrupted` is not on a line of its own")
+	}
+}

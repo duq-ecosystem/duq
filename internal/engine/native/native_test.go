@@ -175,6 +175,16 @@ func TestCtrlCAtTheKeyQuestionInterruptsTheSignIn(t *testing.T) {
 	}
 }
 
+func TestCtrlCAtTheKeyQuestionEndsItsLine(t *testing.T) {
+	shown, err := signIn(t, "sk-\x03")
+	if !errors.Is(err, engine.ErrInterrupted) {
+		t.Fatalf("Login returned %v, want %v", err, engine.ErrInterrupted)
+	}
+	if !strings.Contains(shown, "sk-\r\n") {
+		t.Fatalf("the screen showed %q: what is printed after the sign-in is not on a line of its own", shown)
+	}
+}
+
 func TestEmptyKeyIsAskedAgainWithoutAskingTheProvider(t *testing.T) {
 	var out bytes.Buffer
 	err := Login(t.Context(), unreachable(t), engine.Stdio{In: strings.NewReader("\n"), Out: &out, Err: io.Discard})
