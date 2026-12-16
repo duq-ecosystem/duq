@@ -19,8 +19,8 @@ has to be checked, published and deployed within 60 seconds, with every check ex
   the runner.
 - **Product image.** `Dockerfile` takes its builder image as `ARG BUILDER`, defaulting to the pinned `golang` image;
   the pipeline passes the CI environment image, whose caches make the build of the commit take seconds.
-- **Concurrency.** The image build and the tests run in the background while the linter, the vulnerability scan, the
-  specs and the secret scan run; the test packages run in parallel.
+- **Tests.** The test packages run in parallel; `internal/agent` shares one Postgres container with a database per
+  test; `GORACE=atexit_sleep_ms=0` drops the race detector's one-second pause at every process exit.
 - **Deployment.** The deployment job reads the head of `master` with `git ls-remote` instead of a checkout.
 
 Every check of the pipeline stays: the same linter configuration over the same code, Buf lint, generation and the

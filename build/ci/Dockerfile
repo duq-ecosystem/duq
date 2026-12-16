@@ -58,8 +58,12 @@ RUN : "${WORKSPACE:?build argument WORKSPACE is required}" \
  && go build -race -o /tmp/programs-race/ ./cmd/duq ./cmd/duq-node \
  && go tool protoc-gen-go --version \
  && golangci-lint run \
- && find /go/pkg/mod/cache/download -name '*.zip' -delete
+ && find /go/pkg/mod/cache/download -name '*.zip' -delete \
+ && find /root/.cache -type f -exec touch --date=@4102444800 {} +
 
+# Every cache entry is dated 2100-01-01. The go command rewrites the time of an entry it uses that is older than an
+# hour, which in a container copies the whole file out of the image layer, and it deletes entries older than five
+# days; an entry dated in the future is neither rewritten nor deleted.
 FROM base
 COPY --from=warm /go/pkg/mod /go/pkg/mod
 COPY --from=warm /root/.cache /root/.cache

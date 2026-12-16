@@ -11,8 +11,8 @@
       the registry has none, push it on a push to `master`; pull the images of the tests
 - [x] 2.2 `.github/ci/in-environment`: the shell of a step that runs in the image with the runner's workspace,
       temporary directory, network and Docker daemon at the same paths
-- [x] 2.3 Every check runs in the image with its command of before; the image build and the tests run in the
-      background behind a named pipe; the test packages run in parallel
+- [x] 2.3 Every check runs in the image with its command of before, as plain sequential steps; the test packages run
+      in parallel; `internal/agent` shares one Postgres container; `GORACE=atexit_sleep_ms=0`
 - [x] 2.4 The deployment job reads the head of `master` with `git ls-remote`
 - [x] 2.5 `AGENTS.md` Commands: the command that builds the CI environment image
 
