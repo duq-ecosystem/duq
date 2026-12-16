@@ -1,6 +1,7 @@
 # The environment of the pipeline: the Go toolchain of the product image, the development tools of tools/*/go.mod as
-# binaries, the OpenSpec CLI, the Docker CLI with Compose, and the module and build caches of this module. The pipeline
-# rebuilds it when this file, go.mod, go.sum, tools/*/go.mod or tools/*/go.sum change; see .github/workflows/ci.yaml.
+# binaries, the OpenSpec CLI, the Docker CLI with Compose, and the module and build caches of this module. The workflow
+# .github/workflows/environment.yaml builds it when one of its inputs changes, reusing the layers of the previous build
+# from the registry cache ghcr.io/duq-ecosystem/duq-ci-cache: only the stage warm copies go.mod and go.sum.
 
 # The builder image of the product Dockerfile; the pipeline passes its ARG BUILDER default.
 ARG GO_IMAGE
