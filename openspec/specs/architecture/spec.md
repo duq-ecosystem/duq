@@ -1,4 +1,4 @@
-# Spec Delta
+# architecture Specification
 
 ## Purpose
 
@@ -15,7 +15,7 @@ a text message X of the owner in the place the channel serves.
 Scenario titles are unique. A scenario whose title starts with `Pipeline:` is executed by a pipeline run; every other
 scenario is executed by a Go test named `Test` followed by the title in CamelCase.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The journal records every turn
 The core SHALL append every fact of a turn to the table `events` and SHALL never change or delete a row of it. An

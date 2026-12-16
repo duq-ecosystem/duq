@@ -1,6 +1,12 @@
-# install
+# install Specification
 
-## ADDED Requirements
+## Purpose
+
+One command sets Duq up on the machine it will run on, and upgrades it there. The installer asks only for what it
+cannot find, signs the engine in on its own terminal and starts everything; Duq then writes to its owner first. This
+spec states what that command does, what the owner sees, and how the pipeline keeps it working.
+
+## Requirements
 
 ### Requirement: One command installs Duq
 
