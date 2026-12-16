@@ -437,7 +437,7 @@ reaches.
 - **THEN** it exits with code 0
 
 ### Requirement: Image is published from master
-After every check passes on a push to `master`, the pipeline SHALL push the image that the stack tests built to
+After every check passes on a push to `master`, the pipeline SHALL push the image it built before the tests to
 `ghcr.io/duq-ecosystem/duq` under two tags: the full commit hash and `latest`. The image SHALL contain both programs,
 `/usr/local/bin/duq` and `/usr/local/bin/duq-node`, built for `linux/amd64` with the commit hash as their revision.
 Nothing SHALL be pushed from a pull request or from a run with a failed check.
@@ -509,3 +509,12 @@ a package-level variable that is not an error value.
 #### Scenario: Pipeline: repository passes the size bounds
 - **WHEN** the pipeline runs the linter on the repository with the project configuration
 - **THEN** it reports nothing from the size and global-variable checks
+
+### Requirement: Image is built before the tests
+Before the tests the pipeline SHALL build the image of the commit, tagged with the full commit hash. The stack tests
+SHALL use that image and build none.
+
+#### Scenario: Pipeline: image is built before the tests
+- **WHEN** the pipeline runs on a commit with hash `H`
+- **THEN** its log shows the step `Build the image of the commit` building `ghcr.io/duq-ecosystem/duq:H` before the
+  step `Tests`

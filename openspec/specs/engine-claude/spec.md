@@ -37,9 +37,8 @@ The adapter SHALL give the CLI the subscription token of the sign-in and SHALL N
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on its terminal, SHALL then ask for the token it
-printed, and SHALL keep the token in the database. The engine SHALL be signed
-in while a token is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove
-the token.
+printed, and SHALL keep in the database a token that its check accepted. The engine SHALL be signed in while a token
+is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove the token.
 
 #### Scenario: Login keeps the subscription token
 - **GIVEN** the engine `claude` without a token
@@ -74,3 +73,14 @@ The deployment of this change SHALL leave the production server on the engine it
 - **WHEN** the commit of this change is deployed by the pipeline
 - **THEN** the `.env` of the production server holds the same `DUQ_ENGINE` as before and no `DUQ_ENGINE_MODEL`
 - **AND** the owner sends a message and gets an answer
+
+### Requirement: The Claude sign-in checks the token
+`duq login` with the engine `claude` SHALL check a pasted token by one step of the adapter with it before it keeps it.
+For a token the CLI refuses (`authentication_failed`) it SHALL print `Claude refused this token.` and ask again; any
+other failure of the step SHALL end `duq login` with a non-zero status and that error, keeping nothing.
+
+#### Scenario: Refused token is asked again at sign-in
+- **GIVEN** the engine `claude` without a token
+- **WHEN** `duq login` runs and a token the CLI refuses is entered, then the token that `claude setup-token` printed
+- **THEN** it has printed `Claude refused this token.` once and exits with 0
+- **AND** the table `credentials` holds the second token for the engine `claude`
