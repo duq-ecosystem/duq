@@ -17,6 +17,8 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
 | `openspec/config.yaml` | The OpenSpec schema and the context every artifact is written in | Changing how changes are written |
 | `.agents/skills/`, `.claude/skills/` | The OpenSpec skills `openspec-*`, generated and not tracked | To run a workflow step |
+| `CONTRIBUTING.md` | How an outside person reports a problem and proposes a change | Changing the workflow or a boundary below |
+| `SECURITY.md` | Supported versions and how to report a vulnerability privately | Changing how releases are published |
 | `install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
 | `compose.yaml` | The stack: Postgres, NATS and the core, their volumes and health checks | Changing a service of the stack |
 | `.env.example` | Every variable of the configuration, with a placeholder and its rules; the installer asks from it | Adding or changing a variable |

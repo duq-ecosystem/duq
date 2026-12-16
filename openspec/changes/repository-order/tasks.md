@@ -20,6 +20,8 @@
 - [x] 4.1 `docs/architecture.md`: `A-2` and `A-3` state what the code does for `internal/credentials/postgres` and `internal/models`
 - [x] 4.2 `docs/capabilities.md`: no `DRAFT` mark; order numbers 4, 5, 6 for `context-compaction`, `engine-native`, `engine-claude`
 - [x] 4.3 `AGENTS.md`: the repository map matches the tree
+- [x] 4.4 Add `CONTRIBUTING.md` from the workflow and boundaries of `AGENTS.md`; `README.md` sends contributors to it
+- [x] 4.5 Add `SECURITY.md`: the supported version and private reporting through GitHub; `AGENTS.md` maps both files
 
 ## 5. Verification
 

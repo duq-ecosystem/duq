@@ -22,6 +22,10 @@ changes what Duq does; all of it makes the repository harder to read and easier 
   of the order in which they were done: `context-compaction` 4, `engine-native` 5, `engine-claude` 6.
 - `AGENTS.md`: every row of the repository map is checked against the tree; rows describe what a place holds rather
   than list its identifiers; files an agent edits and that had no row get one.
+- `CONTRIBUTING.md` and `SECURITY.md` are added at the root, the community files GitHub expects of a public
+  project: how an outside person reports a problem and proposes a change, taken from the workflow and boundaries of
+  `AGENTS.md`; which version is supported and how a vulnerability is reported privately. `AGENTS.md` maps both and
+  `README.md` sends contributors to `CONTRIBUTING.md`.
 - `openspec/config.yaml` keeps only what is used: the commented examples of `openspec init` go.
 - Tests: `test/compose` reads `.env.example` from the embedded text, as `test/e2e` does, instead of from disk; the
   files of `test/e2e` that test one program carry its prefix (`core_install_test.go`, `node_install_test.go`,
@@ -43,7 +47,8 @@ and a retired message is still named in `buf.yaml` under `FILE_NO_DELETE` until 
 - Code: `internal/models`, `embed.go`, `cmd/duq` (reads the table with `models.Load`).
 - Tests: `internal/models`, `test/compose`, `test/e2e` (file names only).
 - Configuration: `.golangci.yaml`, `buf.yaml`, `openspec/config.yaml`.
-- Documents: `AGENTS.md`, `docs/architecture.md`, `docs/capabilities.md`.
+- Documents: `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/architecture.md`,
+  `docs/capabilities.md`.
 - Nothing new is stored. No dependency, process, table or mechanism is added.
 
 ## Deliberately not changed
@@ -52,5 +57,4 @@ and a retired message is still named in `buf.yaml` under `FILE_NO_DELETE` until 
   the owner's decision.
 - `install.sh`, `compose.yaml`, `.env.example`, `embed.go`, `buf.yaml` and `buf.gen.yaml` stay at the root: the
   installer, Docker Compose and Buf look for them there.
-- No `CONTRIBUTING.md` or `SECURITY.md` is added.
 - The pipeline (`.github/`), `Dockerfile` and `.dockerignore` are not touched by this change.

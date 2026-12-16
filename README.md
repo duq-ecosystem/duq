@@ -53,4 +53,4 @@ curl http://127.0.0.1:8080/nodes/server
 ## Development
 
 Development needs Go (the version in `go.mod`), gcc (the tests run under the race detector) and Docker. The commands
-are listed in `AGENTS.md`, section Commands.
+are listed in `AGENTS.md`, section Commands. To propose a change, read `CONTRIBUTING.md`.
