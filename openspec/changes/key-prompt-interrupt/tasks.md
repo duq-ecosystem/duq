@@ -9,7 +9,7 @@
 ## 2. Verification
 
 - [x] 2.1 Build, lint, image, tests, OpenSpec validation, gitleaks
-- [ ] 2.2 On the production server, on a terminal: `duq login` with the engine `native` without a key, Ctrl-C at the
+- [x] 2.2 On the production server, on a terminal: `duq login` with the engine `native` without a key, Ctrl-C at the
   key question: exit status 130, `duq: interrupted`, the terminal restored, `duq login --status` exits with 1
 - [ ] 2.3 On the production server, on a terminal: the install command with the engine `native` without a key,
   Ctrl-C at the key question: `duq: interrupted`, status 130
