@@ -13,12 +13,19 @@
       temporary directory, network and Docker daemon at the same paths
 - [x] 2.3 Every check runs in the image with its command of before, as plain sequential steps; the test packages run
       in parallel; `internal/agent` shares one Postgres container; `GORACE=atexit_sleep_ms=0`
-- [x] 2.4 The deployment job reads the head of `master` with `git ls-remote`
+- [x] 2.4 The deployment reads the head of `master` with `git ls-remote`
 - [x] 2.5 `AGENTS.md` Commands: the command that builds the CI environment image
+- [x] 2.6 The deployment is the last step of the job `check`, with the environment `production` and the concurrency
+      group `deploy-production` on a push to `master` of `duq-ecosystem/duq` only
+- [x] 2.7 One step `Publish` tags `latest` and pushes both tags with `docker push --all-tags`
+- [x] 2.8 The end-to-end harness builds both programs of a variant in one `go build -race -buildvcs=false`; the
+      warm-up builds them the same way
+- [x] 2.9 The CI environment image leaves out the toolchain's test suite, the test data of the standard library and of
+      the modules, and the tools' symbol tables
 
 ## 3. Verification
 
-- [x] 3.1 A push that changes the inputs builds and pushes the image and passes every check
-- [ ] 3.2 Two ordinary pushes complete every check and the publication within the time that leaves the deployment
-      inside 60 seconds; the per-step times are recorded in `design.md`
+- [ ] 3.1 A push that changes the inputs builds and pushes the image and passes every check
+- [ ] 3.2 Two ordinary pushes complete every check, the publication and the deployment within 60 seconds; the
+      per-step times are recorded in `design.md`
 - [ ] 3.3 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` passes

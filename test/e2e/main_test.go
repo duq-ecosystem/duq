@@ -31,9 +31,10 @@ var (
 	builds    = map[string]build{}
 )
 
+// build is the outcome of building the programs of one variant: the directory that holds them, or the error.
 type build struct {
-	path string
-	err  error
+	dir string
+	err error
 }
 
 func TestMain(m *testing.M) {
@@ -110,38 +111,39 @@ func composeNATSImage() (string, error) {
 // duq-norev, duq-node-norev (without it).
 func binary(t *testing.T, name string) string {
 	t.Helper()
-	b, ok := builds[name]
+	program, variant := name, "rev"
+	if p, ok := strings.CutSuffix(name, "-norev"); ok {
+		program, variant = p, "norev"
+	}
+	if program != "duq" && program != "duq-node" {
+		t.Fatalf("unknown program %s", name)
+	}
+	b, ok := builds[variant]
 	if !ok {
-		b = buildBinary(name)
-		builds[name] = b
+		b = buildPrograms(variant)
+		builds[variant] = b
 	}
 	if b.err != nil {
 		t.Fatalf("build %s: %v", name, b.err)
 	}
-	return b.path
+	return filepath.Join(b.dir, program)
 }
 
-func buildBinary(name string) build {
-	path := filepath.Join(binDir, name)
-	args := []string{"build", "-o", path}
-	var pkg string
-	switch name {
-	case "duq", "duq-node":
-		args = append(args, "-race",
-			"-ldflags", "-X github.com/duq-ecosystem/duq/internal/version.Revision="+revision)
-		pkg = "./cmd/" + name
-	case "duq-norev", "duq-node-norev":
-		args = append(args, "-race")
-		pkg = "./cmd/" + strings.TrimSuffix(name, "-norev")
-	default:
-		return build{err: fmt.Errorf("unknown program %s", name)}
+// buildPrograms builds both programs of a variant under the race detector into a directory of their own: rev links
+// the revision in, norev does not. The programs are built without version control information, as the product image
+// builds them; their revision is the one they are linked with.
+func buildPrograms(variant string) build {
+	dir := filepath.Join(binDir, variant)
+	args := []string{"build", "-race", "-buildvcs=false", "-o", dir + string(filepath.Separator)}
+	if variant == "rev" {
+		args = append(args, "-ldflags", "-X github.com/duq-ecosystem/duq/internal/version.Revision="+revision)
 	}
-	cmd := exec.Command("go", append(args, pkg)...)
+	cmd := exec.Command("go", append(args, "./cmd/duq", "./cmd/duq-node")...)
 	cmd.Dir = repoRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return build{err: fmt.Errorf("%w\n%s", err, out)}
 	}
-	return build{path: path}
+	return build{dir: dir}
 }
 
 // proc is a program started by a test. Its standard output is read line by line by the test; its standard error is

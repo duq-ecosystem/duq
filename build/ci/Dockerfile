@@ -6,6 +6,9 @@
 ARG GO_IMAGE
 
 FROM ${GO_IMAGE} AS dist
+# The toolchain's own test suite and the test data of the standard library are never read by the pipeline.
+RUN rm -r /usr/local/go/test \
+ && find /usr/local/go/src -type d -name testdata -prune -exec rm -r {} +
 
 # The Go distribution of the builder image on a slim Debian of the same release, with what the race detector (cgo) and
 # the checks need from the system.
@@ -20,13 +23,14 @@ ENV GOPATH=/go PATH=/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/us
 FROM go AS tools
 WORKDIR /src/tools
 COPY tools/ ./
+# The tools are built without the symbol table and debug information, which only a debugger of the tools reads.
 RUN cd deps \
- && go build -o /out/ \
+ && go build -ldflags='-s -w' -o /out/ \
       github.com/bufbuild/buf/cmd/buf \
       github.com/golangci/golangci-lint/v2/cmd/golangci-lint \
       golang.org/x/vuln/cmd/govulncheck \
  && cd ../gitleaks \
- && go build -o /out/ github.com/zricethezav/gitleaks/v8
+ && go build -ldflags='-s -w' -o /out/ github.com/zricethezav/gitleaks/v8
 
 FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS openspec
 RUN npm install --global @fission-ai/openspec@2.4.1
@@ -46,16 +50,19 @@ COPY --from=tools /out/ /usr/local/bin/
 # The caches are filled by compiling the commit the image is built from: its tests under the race detector, its
 # programs as the product image and the tests build them, the linter's analysis and the code generator. A later commit
 # reuses every entry whose inputs it has not changed. The source is compiled in the directory the pipeline's steps
-# compile it in, since the build cache keys the packages of this module by their directory.
+# compile it in, since the build cache keys the packages of this module by their directory. The test data of the
+# downloaded modules is removed before anything is compiled: no build reads it, and a build that did would fail here.
 FROM base AS warm
 ARG WORKSPACE
 WORKDIR ${WORKSPACE}
 COPY . .
 RUN : "${WORKSPACE:?build argument WORKSPACE is required}" \
  && go mod download \
+ && chmod -R u+w /go/pkg/mod \
+ && find /go/pkg/mod -path /go/pkg/mod/cache -prune -o -type d -name testdata -prune -exec rm -r {} + \
  && go test -race -count=1 -exec /bin/true ./... \
  && CGO_ENABLED=0 go build -o /tmp/programs/ ./cmd/duq ./cmd/duq-node \
- && go build -race -o /tmp/programs-race/ ./cmd/duq ./cmd/duq-node \
+ && go build -race -buildvcs=false -o /tmp/programs-race/ ./cmd/duq ./cmd/duq-node \
  && go tool protoc-gen-go --version \
  && golangci-lint run \
  && find /go/pkg/mod/cache/download -name '*.zip' -delete \
