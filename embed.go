@@ -12,3 +12,8 @@ var Compose string
 //
 //go:embed .env.example
 var EnvExample string
+
+// Models is the text of models.json, the table of models by level.
+//
+//go:embed models.json
+var Models []byte

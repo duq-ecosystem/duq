@@ -6,15 +6,12 @@ package antigravity
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/coder/acp-go-sdk"
 
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
@@ -60,7 +57,6 @@ func Adapter() engine.Adapter {
 		Login:    Login,
 		SignedIn: SignedIn,
 		Setup: engine.Setup{
-			Model:      "gemini-4-neon-high",
 			Install:    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 			Executable: ".local/bin/agy",
 		},
@@ -204,30 +200,11 @@ func writeFiles(dir, system string) error {
 	return nil
 }
 
-// blocks returns the prompt of a call: one text block per message after the last model message, preceded, in a
-// session that does not hold the earlier messages, by one summary block when there is a summary and one history block
-// of the earlier messages when there are any.
+// blocks returns the prompt of a call as text blocks.
 func blocks(req engine.Request, fresh bool) []acp.ContentBlock {
-	messages := req.Messages
-	tail := len(messages)
-	for tail > 0 && messages[tail-1].Role != dialog.Assistant {
-		tail--
-	}
 	var out []acp.ContentBlock
-	if fresh && req.Summary != "" {
-		out = append(out, acp.TextBlock("<conversation_summary>\n"+req.Summary+"\n</conversation_summary>"))
-	}
-	if fresh && tail > 0 {
-		var h strings.Builder
-		h.WriteString("<conversation_history>\n")
-		for _, m := range messages[:tail] {
-			fmt.Fprintf(&h, "<message role=%q>%s</message>\n", m.Role, m.Text())
-		}
-		h.WriteString("</conversation_history>")
-		out = append(out, acp.TextBlock(h.String()))
-	}
-	for _, m := range messages[tail:] {
-		out = append(out, acp.TextBlock(m.Text()))
+	for _, text := range engine.Prompt(req, fresh) {
+		out = append(out, acp.TextBlock(text))
 	}
 	return out
 }

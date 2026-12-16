@@ -68,9 +68,9 @@ func Run(ctx context.Context, o Options) error {
 }
 
 // signIn asks the engine in the core's container whether it is signed in and, when it is not, runs its sign-in there
-// on the installer's terminal.
+// on the installer's terminal. Docker Compose starts the database first, for an engine that keeps its sign-in there.
 func signIn(ctx context.Context, o Options) error {
-	run := []string{"run", "--rm", "--no-deps"}
+	run := []string{"run", "--rm"}
 	if f, ok := o.In.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
 		run = append(run, "-T")
 	}

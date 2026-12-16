@@ -6,8 +6,10 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -40,6 +42,34 @@ type Request struct {
 	Session string
 }
 
+// Prompt returns the texts an engine with sessions gives its runtime for the request: one text per message after the
+// last assistant message, preceded, in a fresh session, that is one that holds none of the earlier messages, by a
+// summary block when there is a summary and a history block of the earlier messages when there are any.
+func Prompt(req Request, fresh bool) []string {
+	messages := req.Messages
+	tail := len(messages)
+	for tail > 0 && messages[tail-1].Role != dialog.Assistant {
+		tail--
+	}
+	var out []string
+	if fresh && req.Summary != "" {
+		out = append(out, "<conversation_summary>\n"+req.Summary+"\n</conversation_summary>")
+	}
+	if fresh && tail > 0 {
+		var h strings.Builder
+		h.WriteString("<conversation_history>\n")
+		for _, m := range messages[:tail] {
+			fmt.Fprintf(&h, "<message role=%q>%s</message>\n", m.Role, m.Text())
+		}
+		h.WriteString("</conversation_history>")
+		out = append(out, h.String())
+	}
+	for _, m := range messages[tail:] {
+		out = append(out, m.Text())
+	}
+	return out
+}
+
 // Reply is the outcome of one call.
 type Reply struct {
 	// Message has the role assistant: a reasoning part when the model thought, then a text part.
@@ -58,6 +88,14 @@ type Engine interface {
 	Close() error
 }
 
+// Credentials keeps what the sign-in of one engine handed to Duq.
+type Credentials interface {
+	// Load returns the kept secret and whether there is one.
+	Load(ctx context.Context) (string, bool, error)
+	Save(ctx context.Context, secret string) error
+	Remove(ctx context.Context) error
+}
+
 // Config is what every adapter gets.
 type Config struct {
 	// Model is the runtime's identifier of the model.
@@ -72,6 +110,8 @@ type Config struct {
 	Timeout time.Duration
 	// Log receives what the runtime reports outside its protocol.
 	Log *slog.Logger
+	// Credentials keeps what the sign-in handed to Duq, for an adapter that uses it.
+	Credentials Credentials
 }
 
 // Stdio is the terminal a sign-in talks to.
@@ -82,8 +122,6 @@ type Stdio struct {
 
 // Setup is what the installer needs to set the adapter's runtime up.
 type Setup struct {
-	// Model is the model the installer writes.
-	Model string
 	// URL is the address of the model provider the installer writes, or empty.
 	URL string
 	// Install is the shell command of the vendor's installer of the runtime; empty for an adapter without a runtime.
@@ -101,6 +139,8 @@ type Adapter struct {
 	Login func(ctx context.Context, cfg Config, stdio Stdio) error
 	// SignedIn reports whether the runtime is signed in.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
+	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials.
+	Credentials bool
 	// Setup is what the installer needs.
 	Setup Setup
 }

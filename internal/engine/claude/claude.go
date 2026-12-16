@@ -1,0 +1,280 @@
+// Package claude is the engine adapter of the Claude Code CLI: one child process "<CLI> -p", kept between steps and
+// spoken to with its stream-json protocol, as the vendor's Agent SDKs do. The CLI's sessions are a cache of the
+// context: a session the CLI does not have is built again from the context of the call. Its sign-in is the
+// subscription token of "<CLI> setup-token", kept in Config.Credentials.
+package claude
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/term"
+
+	"github.com/duq-ecosystem/duq/internal/engine"
+)
+
+// The texts of these errors are shown to the owner as sentences, so they end with a period.
+var (
+	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	errNoResult     = errors.New("the Claude CLI exited without a result.")                     //nolint:staticcheck // ST1005: a sentence for the owner.
+	errLimit        = errors.New("the Claude subscription's usage limit is reached.")           //nolint:staticcheck // ST1005: a sentence for the owner.
+	errClosed       = errors.New("the engine is closed")
+	errNoToken      = errors.New("no token was entered")
+)
+
+// Adapter returns the adapter of the Claude Code CLI. The vendor's installer puts the executable at
+// ~/.local/bin/claude.
+func Adapter() engine.Adapter {
+	return engine.Adapter{
+		New:         New,
+		Login:       Login,
+		SignedIn:    SignedIn,
+		Credentials: true,
+		Setup: engine.Setup{
+			Install:    "curl -fsSL https://claude.ai/install.sh | bash",
+			Executable: ".local/bin/claude",
+		},
+	}
+}
+
+// command returns the CLI's command with args, in the directory <Dir>/claude/work, with exactly the environment the
+// adapter gives the CLI; the token is part of it when it is not empty. The CLI's own directory is <Dir>/claude.
+func command(ctx context.Context, cfg engine.Config, token string, args ...string) (*exec.Cmd, error) {
+	work := filepath.Join(cfg.Dir, "claude", "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, cfg.Command, args...)
+	cmd.Dir = work
+	cmd.Env = []string{
+		"HOME=" + cfg.Dir,
+		"PATH=" + os.Getenv("PATH"),
+		"CLAUDE_CONFIG_DIR=" + filepath.Join(cfg.Dir, "claude"),
+		// The context is Duq's: the CLI neither compacts it nor adds a memory to it.
+		"DISABLE_AUTO_COMPACT=1",
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+		// The executable is mounted from the host.
+		"DISABLE_AUTOUPDATER=1",
+	}
+	if token != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+token)
+	}
+	return cmd, nil
+}
+
+// Login runs "<CLI> setup-token" on the terminal of stdio and then asks for the token it printed until one is entered,
+// and keeps it.
+func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
+	cmd, err := command(ctx, cfg, "", "setup-token")
+	if err != nil {
+		return err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdio.In, stdio.Out, stdio.Err
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	read := lineReader(stdio.In, stdio.Out)
+	for {
+		if _, err := fmt.Fprint(stdio.Out, "Paste the token: "); err != nil {
+			return err
+		}
+		token, err := read()
+		if err != nil {
+			return err
+		}
+		if token != "" {
+			return cfg.Credentials.Save(ctx, token)
+		}
+	}
+}
+
+// lineReader returns what reads one line of in without the spaces around it: without echo when in is a terminal.
+func lineReader(in io.Reader, out io.Writer) func() (string, error) {
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		return func() (string, error) {
+			line, err := term.ReadPassword(int(f.Fd()))
+			if err != nil {
+				return "", err
+			}
+			_, err = fmt.Fprintln(out)
+			return strings.TrimSpace(string(line)), err
+		}
+	}
+	lines := bufio.NewReader(in)
+	return func() (string, error) {
+		line, err := lines.ReadString('\n')
+		if errors.Is(err, io.EOF) && line == "" {
+			return "", errNoToken
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		return strings.TrimSpace(line), nil
+	}
+}
+
+// SignedIn reports whether a token is kept.
+func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+	_, ok, err := cfg.Credentials.Load(ctx)
+	return ok, err
+}
+
+// Engine runs calls on the Claude Code CLI.
+type Engine struct {
+	cfg    engine.Config
+	proc   *process
+	closed bool
+}
+
+// New returns the engine. The CLI starts with the first call.
+func New(cfg engine.Config) (engine.Engine, error) {
+	return &Engine{cfg: cfg}, nil
+}
+
+// Step gives the context to the CLI in the session of the request, or in a session built from the context. A call that
+// outlasts the time limit stops the CLI, so that the next call starts another.
+func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	call, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
+	defer cancel()
+	reply, err := e.step(call, req)
+	if err != nil && call.Err() != nil && ctx.Err() == nil {
+		return engine.Reply{}, errors.Join(engine.ErrTimeout, e.stop())
+	}
+	return reply, err
+}
+
+// step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
+// given the whole context: the session is a cache of the context.
+func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	p, fresh, err := e.process(ctx, req.System, req.Session)
+	if err != nil {
+		return engine.Reply{}, err
+	}
+	reply, err := e.call(ctx, p, engine.Prompt(req, fresh))
+	if !errors.Is(err, errSessionLost) {
+		return reply, err
+	}
+	if p, _, err = e.process(ctx, req.System, ""); err != nil {
+		return engine.Reply{}, err
+	}
+	return e.call(ctx, p, engine.Prompt(req, true))
+}
+
+// process returns the running process of the system text and the session, and whether its session is fresh, that is,
+// holds none of the earlier messages. Otherwise it stops the process there is and starts another: in the session when
+// one is named, in a new session when none is.
+func (e *Engine) process(ctx context.Context, system, session string) (*process, bool, error) {
+	if e.closed {
+		return nil, false, errClosed
+	}
+	if p := e.proc; p != nil && p.serves(system, session) {
+		return p, false, nil
+	}
+	if err := e.stop(); err != nil {
+		return nil, false, err
+	}
+	token, err := e.token(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	fresh := session == ""
+	if fresh {
+		if session, err = newSession(); err != nil {
+			return nil, false, err
+		}
+	}
+	p, err := start(e.cfg, token, system, session, fresh)
+	if err != nil {
+		return nil, false, err
+	}
+	e.proc = p
+	return p, fresh, nil
+}
+
+// token returns the kept token; without one the engine is signed out.
+func (e *Engine) token(ctx context.Context) (string, error) {
+	token, ok, err := e.cfg.Credentials.Load(ctx)
+	if err == nil && !ok {
+		err = engine.ErrSignedOut
+	}
+	return token, err
+}
+
+// call gives the texts to the process as one user message and returns the answer the result of the CLI names.
+func (e *Engine) call(ctx context.Context, p *process, texts []string) (engine.Reply, error) {
+	defer context.AfterFunc(ctx, p.kill)()
+	// A process that has no such session may exit before it reads its input: its result is still read.
+	sent := p.send(texts)
+	var reasoning strings.Builder
+	// failure is the error an assistant line named.
+	var failure string
+	for {
+		line, err := p.next()
+		if err != nil {
+			return engine.Reply{}, errors.Join(sent, err)
+		}
+		if line.Type == "result" {
+			return e.result(ctx, p, line, reasoning.String(), failure)
+		}
+		if line.Type != "assistant" {
+			continue
+		}
+		if line.Error != "" {
+			failure = line.Error
+		}
+		for _, block := range line.Message.Content {
+			switch block.Type {
+			case "thinking":
+				reasoning.WriteString(block.Thinking)
+			case "tool_use":
+				return engine.Reply{}, errors.Join(errToolRejected, e.stop())
+			}
+		}
+	}
+}
+
+// result returns the answer of the result line, or the error it or an assistant line named. A refused token is
+// removed, so that the engine is signed out.
+func (e *Engine) result(ctx context.Context, p *process, line outputLine, reasoning, failure string) (engine.Reply, error) {
+	switch {
+	case line.StartupFailureReason == "resume_target_not_found":
+		return engine.Reply{}, errSessionLost
+	case failure == "authentication_failed":
+		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.cfg.Credentials.Remove(ctx), e.stop())
+	case failure == "rate_limit":
+		return engine.Reply{}, errLimit
+	}
+	reply, err := line.outcome(reasoning)
+	if err == nil {
+		p.session = reply.Session
+	}
+	return reply, err
+}
+
+// Close closes the input of the process, if there is one, and waits for it to exit.
+func (e *Engine) Close() error {
+	e.closed = true
+	if e.proc == nil {
+		return nil
+	}
+	p := e.proc
+	e.proc = nil
+	return p.close()
+}
+
+// stop kills the process, if there is one, and waits for it to exit.
+func (e *Engine) stop() error {
+	if e.proc == nil {
+		return nil
+	}
+	p := e.proc
+	e.proc = nil
+	return p.stop()
+}

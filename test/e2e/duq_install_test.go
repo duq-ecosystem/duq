@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq"
-	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/test/doubles/telegram"
 )
 
@@ -167,8 +166,6 @@ func TestExistingConfigurationIsKept(t *testing.T) {
 			value = token
 		case "DUQ_TELEGRAM_OWNER_ID":
 			value = "7"
-		case "DUQ_ENGINE_MODEL":
-			value = "kept-model"
 		case "DUQ_ENGINE_RUNTIME":
 			value = binary(t, "antigravity")
 		}
@@ -339,28 +336,32 @@ func TestDeclinedOwnerWaitsForTheNextSender(t *testing.T) {
 func TestInstallOffersTheEngineAdapters(t *testing.T) {
 	i := newInstallation(t)
 	stdout := i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "1\n")
-	for _, line := range []string{"1) antigravity", "2) native"} {
+	for _, line := range []string{"1) antigravity", "2) claude", "3) native"} {
 		if !strings.Contains(stdout, line) {
 			t.Errorf("the installer did not print %q:\n%s", line, stdout)
 		}
 	}
-	adapter, err := registry.Get("antigravity")
-	if err != nil {
-		t.Fatal(err)
-	}
 	if got := i.value("DUQ_ENGINE"); got != "antigravity" {
 		t.Errorf(".env holds DUQ_ENGINE=%s, want antigravity", got)
 	}
-	if got := i.value("DUQ_ENGINE_MODEL"); got != adapter.Setup.Model {
-		t.Errorf(".env holds DUQ_ENGINE_MODEL=%s, want %s", got, adapter.Setup.Model)
+	i.assertNoModel()
+}
+
+// assertNoModel checks that the written .env names no model.
+func (i *installation) assertNoModel() {
+	i.t.Helper()
+	for _, line := range i.dotenv() {
+		if strings.HasPrefix(line, "DUQ_ENGINE_MODEL=") {
+			i.t.Errorf(".env holds %s", line)
+		}
 	}
 }
 
 func TestUnknownEngineChoiceIsAskedAgain(t *testing.T) {
 	i := newInstallation(t)
 	stdout := i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "7\n1\n")
-	if n := strings.Count(stdout, "Engine [1-2]: "); n != 2 {
-		t.Errorf("the installer asked %q %d times, want 2:\n%s", "Engine [1-2]: ", n, stdout)
+	if n := strings.Count(stdout, "Engine [1-3]: "); n != 2 {
+		t.Errorf("the installer asked %q %d times, want 2:\n%s", "Engine [1-3]: ", n, stdout)
 	}
 	if got := i.value("DUQ_ENGINE"); got != "antigravity" {
 		t.Errorf(".env holds DUQ_ENGINE=%s, want antigravity", got)
@@ -379,26 +380,26 @@ func (i *installation) assertValues(want map[string]string) {
 
 func TestInstallWritesTheAddressOfTheChosenEngine(t *testing.T) {
 	i := newInstallation(t)
-	i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "2\n")
+	i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "3\n")
 	i.assertValues(map[string]string{
-		"DUQ_ENGINE":       "native",
-		"DUQ_ENGINE_MODEL": "deepseek-flash",
-		"DUQ_ENGINE_URL":   "https://api.deepseek.com",
+		"DUQ_ENGINE":     "native",
+		"DUQ_ENGINE_URL": "https://api.deepseek.com",
 	})
+	i.assertNoModel()
 }
 
 func TestEngineWithoutARuntimeInstallsNone(t *testing.T) {
 	i := newInstallation(t)
-	stdout := i.succeed(withEnv(withEnv(i.answered(), "DUQ_ENGINE", nil), "DUQ_ENGINE_RUNTIME", nil), "2\n")
+	stdout := i.succeed(withEnv(withEnv(i.answered(), "DUQ_ENGINE", nil), "DUQ_ENGINE_RUNTIME", nil), "3\n")
 	if strings.Contains(stdout, "runtime installed") {
 		t.Errorf("the runtime's installer ran:\n%s", stdout)
 	}
 	i.assertValues(map[string]string{"DUQ_ENGINE_RUNTIME": "/dev/null"})
 }
 
-// writeInstalled writes the .env of an installation on the engine antigravity with the model, its runtime, the
-// password "kept", the bot token and the owner 7.
-func (i *installation) writeInstalled(model string) {
+// writeInstalled writes the .env of an installation on the engine antigravity with the runtime, the password "kept",
+// the bot token and the owner 7.
+func (i *installation) writeInstalled(runtime string) {
 	i.t.Helper()
 	var lines []string
 	for _, line := range exampleLines() {
@@ -412,10 +413,8 @@ func (i *installation) writeInstalled(model string) {
 			line = key + "=7"
 		case "DUQ_ENGINE":
 			line = key + "=antigravity"
-		case "DUQ_ENGINE_MODEL":
-			line = key + "=" + model
 		case "DUQ_ENGINE_RUNTIME":
-			line = key + "=" + binary(i.t, "antigravity")
+			line = key + "=" + runtime
 		}
 		lines = append(lines, line)
 	}
@@ -426,11 +425,10 @@ func (i *installation) writeInstalled(model string) {
 
 func TestInstallSwitchesAnInstallationToAnotherEngine(t *testing.T) {
 	i := newInstallation(t)
-	i.writeInstalled("gemini-4-neon-high")
+	i.writeInstalled(binary(t, "antigravity"))
 	i.succeed(append(slices.Clone(i.env), "DUQ_ENGINE=native"), "")
 	i.assertValues(map[string]string{
 		"DUQ_ENGINE":             "native",
-		"DUQ_ENGINE_MODEL":       "deepseek-flash",
 		"DUQ_ENGINE_URL":         "https://api.deepseek.com",
 		"DUQ_ENGINE_RUNTIME":     "/dev/null",
 		"DUQ_TELEGRAM_BOT_TOKEN": token,
@@ -441,14 +439,31 @@ func TestInstallSwitchesAnInstallationToAnotherEngine(t *testing.T) {
 
 func TestSameEngineInTheEnvironmentChangesNothing(t *testing.T) {
 	i := newInstallation(t)
-	i.writeInstalled("m-1")
+	runtime := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(runtime, nil, 0o700); err != nil { //nolint:gosec // G306: an executable file.
+		t.Fatal(err)
+	}
+	i.writeInstalled(runtime)
 	i.succeed(append(slices.Clone(i.env), "DUQ_ENGINE=antigravity"), "")
-	i.assertValues(map[string]string{"DUQ_ENGINE_MODEL": "m-1"})
+	i.assertValues(map[string]string{"DUQ_ENGINE_RUNTIME": runtime})
 }
 
-// installedRuntime is where the curl double installs the runtime.
+// installedRuntime is where the curl double installs the runtime of the engine antigravity.
 func (i *installation) installedRuntime() string {
 	return filepath.Join(i.home, ".local", "bin", "agy")
+}
+
+func TestInstallSetsTheClaudeEngineUp(t *testing.T) {
+	i := newInstallation(t)
+	stdout := i.succeed(withEnv(withEnv(i.answered(), "DUQ_ENGINE", nil), "DUQ_ENGINE_RUNTIME", nil), "2\n")
+	if n := strings.Count(stdout, "runtime installed"); n != 1 {
+		t.Errorf("the installer of the Claude CLI ran %d times, want 1:\n%s", n, stdout)
+	}
+	cli := filepath.Join(i.home, ".local", "bin", "claude")
+	i.assertValues(map[string]string{"DUQ_ENGINE": "claude", "DUQ_ENGINE_URL": "", "DUQ_ENGINE_RUNTIME": cli})
+	if info, err := os.Stat(cli); err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("the installed CLI is not an executable file: %v", err)
+	}
 }
 
 func TestInstallInstallsAMissingRuntime(t *testing.T) {
@@ -512,7 +527,7 @@ func TestInstallSignsASignedoutEngineIn(t *testing.T) {
 	i := newInstallation(t)
 	i.succeed(i.answered(), "")
 	calls := i.calls()
-	login := slices.Index(calls, i.compose("run --rm --no-deps -T duq login"))
+	login := slices.Index(calls, i.compose("run --rm -T duq login"))
 	up := slices.Index(calls, i.compose("up -d --wait"))
 	if login < 0 || up < 0 || login > up {
 		t.Errorf("calls %q, want the sign-in before the start of the stack", calls)
@@ -523,7 +538,7 @@ func TestSignedinEngineIsNotSignedInAgain(t *testing.T) {
 	i := newInstallation(t)
 	i.signIn()
 	i.succeed(i.answered(), "")
-	if calls := i.calls(); slices.Contains(calls, i.compose("run --rm --no-deps -T duq login")) {
+	if calls := i.calls(); slices.Contains(calls, i.compose("run --rm -T duq login")) {
 		t.Errorf("calls %q hold the sign-in", calls)
 	}
 }
@@ -543,8 +558,8 @@ func TestInstallStartsTheStackAndTheNode(t *testing.T) {
 	i := newInstallation(t)
 	stdout := i.succeed(i.answered(), "")
 	want := []string{
-		i.compose("run --rm --no-deps -T duq login --status"),
-		i.compose("run --rm --no-deps -T duq login"),
+		i.compose("run --rm -T duq login --status"),
+		i.compose("run --rm -T duq login"),
 		i.compose("up -d --wait"),
 		i.compose("cp duq:/usr/local/bin/duq-node " + filepath.Join(i.dir, "duq-node")),
 		"duq-node install --env-file " + filepath.Join(i.dir, ".env"),

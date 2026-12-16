@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"log/slog"
 	"maps"
@@ -11,13 +12,16 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/models"
 )
 
 // callLimit is the time limit of a call in every scenario but the one of the time limit.
@@ -38,13 +42,26 @@ var engineDoubles = map[string]func(t *testing.T) engineDouble{
 		dir := t.TempDir()
 		return engineDouble{
 			cfg: engine.Config{
-				Model:   "gemini-4-neon-high",
+				Model:   defaultModel(t, "antigravity"),
 				Command: filepath.Join(binDir, "antigravity", "agy"),
 				Dir:     dir,
 				Log:     slog.New(slog.NewTextHandler(t.Output(), nil)),
 			},
 			state: filepath.Join(dir, "double"),
 			admit: func() string { return "" },
+		}
+	},
+	"claude": func(t *testing.T) engineDouble {
+		dir := t.TempDir()
+		return engineDouble{
+			cfg: engine.Config{
+				Model:   defaultModel(t, "claude"),
+				Command: filepath.Join(binDir, "claude", "claude"),
+				Dir:     dir,
+				Log:     slog.New(slog.NewTextHandler(t.Output(), nil)),
+			},
+			state: filepath.Join(dir, "claude", "double"),
+			admit: func() string { return "t-1\n" },
 		}
 	},
 	"native": func(t *testing.T) engineDouble {
@@ -56,7 +73,7 @@ var engineDoubles = map[string]func(t *testing.T) engineDouble{
 		}
 		return engineDouble{
 			cfg: engine.Config{
-				Model: "deepseek-flash",
+				Model: defaultModel(t, "native"),
 				URL:   startChatAPI(t, keys),
 				Dir:   t.TempDir(),
 				Log:   slog.New(slog.NewTextHandler(t.Output(), nil)),
@@ -70,6 +87,42 @@ var engineDoubles = map[string]func(t *testing.T) engineDouble{
 			},
 		}
 	},
+}
+
+// defaultModel returns the model the table names for the level default of the engine adapter.
+func defaultModel(t *testing.T, name string) string {
+	t.Helper()
+	table, err := models.Parse(duq.Models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := table.Model(models.Default, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return model
+}
+
+// terminal returns the read end of a pipe that holds input and then ends, as the terminal of a sign-in: a file, so
+// that a runtime the sign-in runs reads it directly.
+func terminal(t *testing.T, input string) *os.File {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := w.WriteString(input); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // startChatAPI starts the double of a chat completion API that accepts the keys of the file keys, and returns its
@@ -104,6 +157,35 @@ func startChatAPI(t *testing.T, keys string) string {
 		t.Fatalf("the chat API double printed %q first", line)
 	}
 	return address
+}
+
+// memoryCredentials keeps the secret of a sign-in in memory, for every engine of one harness.
+type memoryCredentials struct {
+	mu     sync.Mutex
+	secret *string
+}
+
+func (c *memoryCredentials) Load(context.Context) (string, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.secret == nil {
+		return "", false, nil
+	}
+	return *c.secret, true, nil
+}
+
+func (c *memoryCredentials) Save(_ context.Context, secret string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.secret = &secret
+	return nil
+}
+
+func (c *memoryCredentials) Remove(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.secret = nil
+	return nil
 }
 
 // engineHarness is an engine adapter whose runtime is the double.
@@ -145,6 +227,7 @@ func eachSignedOutEngine(t *testing.T, scenario func(t *testing.T, h engineHarne
 				t.Fatalf("engine adapter %s has no double in the conformance suite", name)
 			}
 			double := start(t)
+			double.cfg.Credentials = &memoryCredentials{}
 			adapter, err := registry.Get(name)
 			if err != nil {
 				t.Fatal(err)
@@ -167,7 +250,7 @@ func eachSignedOutEngine(t *testing.T, scenario func(t *testing.T, h engineHarne
 				open:       func() engine.Engine { return openWithin(callLimit) },
 				openWithin: openWithin,
 				signIn: func() {
-					stdio := engine.Stdio{In: strings.NewReader(double.admit()), Out: t.Output(), Err: t.Output()}
+					stdio := engine.Stdio{In: terminal(t, double.admit()), Out: t.Output(), Err: t.Output()}
 					cfg := double.cfg
 					cfg.Timeout = callLimit
 					if err := adapter.Login(t.Context(), cfg, stdio); err != nil {

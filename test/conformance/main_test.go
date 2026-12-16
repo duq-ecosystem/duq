@@ -41,6 +41,7 @@ func setUp(m *testing.M) (int, error) {
 	for _, double := range []struct{ path, pkg string }{
 		{filepath.Join(binDir, "antigravity", "agy"), "./test/doubles/antigravity"},
 		{filepath.Join(binDir, "chatapi", "chatapi"), "./test/doubles/chatapi"},
+		{filepath.Join(binDir, "claude", "claude"), "./test/doubles/claude"},
 	} {
 		cmd := exec.Command("go", "build", "-o", double.path, double.pkg)
 		cmd.Dir = root

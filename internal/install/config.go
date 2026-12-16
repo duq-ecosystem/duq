@@ -24,7 +24,6 @@ const (
 	keyOwner       = "DUQ_TELEGRAM_OWNER_ID"
 	keyPollTimeout = "DUQ_TELEGRAM_POLL_TIMEOUT"
 	keyEngine      = "DUQ_ENGINE"
-	keyModel       = "DUQ_ENGINE_MODEL"
 	keyURL         = "DUQ_ENGINE_URL"
 	keyRuntime     = "DUQ_ENGINE_RUNTIME"
 )
@@ -99,10 +98,10 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 }
 
 // kept returns the value of the variable key in the existing .env, unless the environment switches the engine and key
-// is a variable of the engine: the model, the provider's address or the runtime.
+// is a variable of the engine: the provider's address or the runtime.
 func (c *config) kept(key string) (string, bool) {
 	engine, named := c.o.Env(keyEngine)
-	if named && engine != c.existing[keyEngine] && slices.Contains([]string{keyModel, keyURL, keyRuntime}, key) {
+	if named && engine != c.existing[keyEngine] && slices.Contains([]string{keyURL, keyRuntime}, key) {
 		return "", false
 	}
 	value, ok := c.existing[key]
@@ -116,7 +115,6 @@ func (c *config) finders() map[string]func(context.Context) (string, error) {
 		keyToken:    c.token,
 		keyOwner:    c.owner,
 		keyEngine:   c.engine,
-		keyModel:    c.model,
 		keyURL:      c.url,
 	}
 }

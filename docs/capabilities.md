@@ -80,7 +80,7 @@ How to use this file:
 | ID | The user observes | Status |
 |---|---|---|
 | `engine-native` | Duq runs on its own engine with a model called by API | done |
-| `engine-claude` | Duq runs on the Claude Agent SDK by subscription | planned |
+| `engine-claude` | Duq runs on Claude by the owner's subscription | in-progress |
 
 ### Operation
 

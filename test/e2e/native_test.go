@@ -64,15 +64,14 @@ func (api *chatAPI) accept(keys ...string) {
 	}
 }
 
-// newNativeWorld returns a world whose core runs the engine native with the model, against the chat API double, with
-// the engine signed out and the core not started.
-func newNativeWorld(t *testing.T, model string) (*world, *chatAPI) {
+// newNativeWorld returns a world whose core runs the engine native against the chat API double, with the engine signed
+// out and the core not started.
+func newNativeWorld(t *testing.T) (*world, *chatAPI) {
 	t.Helper()
 	api := startChatAPI(t)
 	w := newSignedOutWorld(t)
 	for key, value := range map[string]string{
 		"DUQ_ENGINE":         "native",
-		"DUQ_ENGINE_MODEL":   model,
 		"DUQ_ENGINE_COMMAND": "/dev/null",
 		"DUQ_ENGINE_URL":     api.url,
 	} {
@@ -96,11 +95,11 @@ func (w *world) loginStatus() int {
 	return code
 }
 
-// runningNative returns a native world with the model whose engine is signed in with acceptedKey and whose core has
-// greeted its owner.
-func runningNative(t *testing.T, model string) (*world, *chatAPI) {
+// runningNative returns a native world whose engine is signed in with acceptedKey and whose core has greeted its
+// owner.
+func runningNative(t *testing.T) (*world, *chatAPI) {
 	t.Helper()
-	w, api := newNativeWorld(t, model)
+	w, api := newNativeWorld(t)
 	if stdout, code := w.login(acceptedKey + "\n"); code != 0 {
 		t.Fatalf("duq login exited with %d:\n%s", code, stdout)
 	}
@@ -110,24 +109,21 @@ func runningNative(t *testing.T, model string) (*world, *chatAPI) {
 }
 
 func TestLoginKeepsAnAcceptedKey(t *testing.T) {
-	w, _ := newNativeWorld(t, "deepseek-flash")
+	w, _ := newNativeWorld(t)
 	if stdout, code := w.login(acceptedKey + "\n"); code != 0 {
 		t.Fatalf("duq login exited with %d:\n%s", code, stdout)
 	}
 	if code := w.loginStatus(); code != 0 {
 		t.Errorf("duq login --status exited with %d, want 0", code)
 	}
-	info, err := os.Stat(filepath.Join(envValue(t, w.coreEnv, "DUQ_ENGINE_DIR"), "key"))
-	if err != nil {
-		t.Fatal(err)
+	if got := w.credentials()[envValue(t, w.coreEnv, "DUQ_ENGINE")]; got != acceptedKey {
+		t.Errorf("the table credentials holds %q for the engine, want %q", got, acceptedKey)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("the file key has the mode %v, want 0600", info.Mode().Perm())
-	}
+	w.assertNoEngineFile()
 }
 
 func TestRefusedKeyIsAskedAgain(t *testing.T) {
-	w, _ := newNativeWorld(t, "deepseek-flash")
+	w, _ := newNativeWorld(t)
 	stdout, code := w.login("wrong\n" + acceptedKey + "\n")
 	if code != 0 {
 		t.Fatalf("duq login exited with %d:\n%s", code, stdout)
@@ -138,7 +134,7 @@ func TestRefusedKeyIsAskedAgain(t *testing.T) {
 }
 
 func TestEngineWithARevokedKeyIsSignedOut(t *testing.T) {
-	w, api := newNativeWorld(t, "deepseek-flash")
+	w, api := newNativeWorld(t)
 	if stdout, code := w.login(acceptedKey + "\n"); code != 0 {
 		t.Fatalf("duq login exited with %d:\n%s", code, stdout)
 	}
@@ -149,7 +145,7 @@ func TestEngineWithARevokedKeyIsSignedOut(t *testing.T) {
 }
 
 func TestCoreAnswersThroughTheNativeEngine(t *testing.T) {
-	w, _ := runningNative(t, "deepseek-flash")
+	w, _ := runningNative(t)
 	w.send("hello")
 	w.expect("echo: hello")
 	replied := ofType(w.events(), "model.replied")
@@ -163,19 +159,19 @@ func TestCoreAnswersThroughTheNativeEngine(t *testing.T) {
 }
 
 func TestNativeEngineNamesTheModelOfTheConfiguration(t *testing.T) {
-	w, _ := runningNative(t, "m-1")
+	w, _ := runningNative(t)
 	w.send("!model")
-	w.expect("echo: m-1")
+	w.expect("echo: " + defaultModel(t, envValue(t, w.coreEnv, "DUQ_ENGINE")))
 }
 
 func TestUsedupBalanceIsNamed(t *testing.T) {
-	w, _ := runningNative(t, "deepseek-flash")
+	w, _ := runningNative(t)
 	w.send("!balance")
 	w.expect("Turn failed: the model provider's balance is used up.")
 }
 
 func TestProviderErrorIsShownWithItsMessage(t *testing.T) {
-	w, _ := runningNative(t, "deepseek-flash")
+	w, _ := runningNative(t)
 	w.send("!fail")
 	w.expect("Turn failed: the model provider answered 500: the double failed the call")
 }

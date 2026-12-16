@@ -79,7 +79,6 @@ func newCoreEnv(t *testing.T) ([]string, *telegram.Double) {
 		"DUQ_TELEGRAM_OWNER_ID=" + strconv.Itoa(ownerID),
 		"DUQ_TELEGRAM_POLL_TIMEOUT=50",
 		"DUQ_ENGINE=antigravity",
-		"DUQ_ENGINE_MODEL=gemini-4-neon-high",
 		"DUQ_ENGINE_COMMAND=" + binary(t, "antigravity"),
 		"DUQ_ENGINE_DIR=" + t.TempDir(),
 		"DUQ_ENGINE_TIMEOUT=600",

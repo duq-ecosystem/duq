@@ -48,13 +48,13 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
 - **A-8** The model runtime runs next to the core, as its child process. A node runs no model.
 - **A-9** Deployment is one static `compose.yaml`. A machine is set up and upgraded by `install.sh`, which runs
   `duq install`; production is deployed by the fixed commands of `deploy/deploy.sh`.
-- **A-10** All configuration comes from one `.env` file; `.env.example` lists every variable. What an engine's sign-in
-  obtains is kept in the engine's directory.
+- **A-10** All configuration comes from one `.env` file; `.env.example` lists every variable. A key or a token that a
+  sign-in hands to Duq is kept in the database.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
   cache the adapter manages. No code outside an adapter depends on a specific runtime; switching the runtime is a
-  configuration change. Engines: the Antigravity CLI and the Claude Agent SDK, by subscription; the native engine,
-  by API, is the target. The vendor's built-in tools, system text, compaction and tool search are switched off.
+  configuration change. Engines: the Antigravity CLI and Claude, driven through the Claude Code CLI, by subscription;
+  the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are switched off.
 - **A-12** P-4 runs as a host service with root rights, never inside a container. A tool with consequences is added
   only after the `owner-approval` capability exists.
 - **A-13** Each port with more than one possible adapter has exactly one conformance suite, written against the
@@ -75,6 +75,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
 - **A-20** Long-term memory is behind the `memory` port; Hindsight is the main provider; another provider is another
   adapter. Memory is not part of the context assembly of A-1 until its capability says how.
 - **A-21** The task board is a third-party tracker reached by MCP. Duq keeps no board of its own.
+- **A-22** `models.json` is the one place that names a model: for each of the levels `default`, `cheap` and `strong`,
+  the model of every engine adapter. The core calls the model of the level `default`; no model is configured.
 
 ## Stack
 

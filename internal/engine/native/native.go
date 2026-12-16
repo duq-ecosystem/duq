@@ -1,6 +1,6 @@
 // Package native is Duq's own engine adapter: it calls a model by the chat completion protocol of its provider, one
 // POST <URL>/chat/completions per step with the whole context, and keeps no session. Its sign-in is the provider's API
-// key, kept in the file key of the engine's directory.
+// key, kept in Config.Credentials.
 package native
 
 import (
@@ -11,10 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/term"
@@ -22,9 +20,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
-
-// keyFile is the name of the file of the API key in the engine's directory.
-const keyFile = "key"
 
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
@@ -35,12 +30,12 @@ var (
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
 func Adapter() engine.Adapter {
 	return engine.Adapter{
-		New:      New,
-		Login:    Login,
-		SignedIn: SignedIn,
+		New:         New,
+		Login:       Login,
+		SignedIn:    SignedIn,
+		Credentials: true,
 		Setup: engine.Setup{
-			Model: "deepseek-flash",
-			URL:   "https://api.deepseek.com",
+			URL: "https://api.deepseek.com",
 		},
 	}
 }
@@ -75,7 +70,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 
 // step runs a call without its time limit.
 func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	key, ok, err := readKey(e.cfg.Dir)
+	key, ok, err := e.cfg.Credentials.Load(ctx)
 	switch {
 	case err != nil:
 		return engine.Reply{}, err
@@ -217,21 +212,9 @@ func models(ctx context.Context, cfg engine.Config, key string) error {
 	return err
 }
 
-// readKey returns the kept key and whether there is one.
-func readKey(dir string) (string, bool, error) {
-	data, err := os.ReadFile(filepath.Join(dir, keyFile))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "", false, nil
-	case err != nil:
-		return "", false, err
-	}
-	return string(data), true, nil
-}
-
 // SignedIn reports whether the provider accepts the kept key.
 func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
-	key, ok, err := readKey(cfg.Dir)
+	key, ok, err := cfg.Credentials.Load(ctx)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -246,8 +229,7 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 	}
 }
 
-// Login asks for the API key until the provider accepts one, and keeps it in the engine's directory, readable by its
-// owner only.
+// Login asks for the API key until the provider accepts one, and keeps it.
 func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 	read := lineReader(stdio.In, stdio.Out)
 	for {
@@ -261,7 +243,7 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 		err = models(ctx, cfg, key)
 		switch {
 		case err == nil:
-			return keep(cfg.Dir, key)
+			return cfg.Credentials.Save(ctx, key)
 		case !errors.Is(err, engine.ErrSignedOut):
 			return err
 		}
@@ -294,21 +276,4 @@ func lineReader(in io.Reader, out io.Writer) func() (string, error) {
 		}
 		return strings.TrimSpace(line), nil
 	}
-}
-
-// keep writes the key to the file key of dir with the mode 0600, by renaming a written temporary file over it.
-func keep(dir, key string) error {
-	f, err := os.CreateTemp(dir, keyFile+".*")
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(key)
-	err = errors.Join(err, f.Chmod(0o600), f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), filepath.Join(dir, keyFile))
-	}
-	if err != nil {
-		return errors.Join(err, os.Remove(f.Name()))
-	}
-	return nil
 }

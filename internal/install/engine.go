@@ -32,15 +32,6 @@ func (c *config) engine(context.Context) (string, error) {
 	}
 }
 
-// model returns the model the chosen engine adapter names.
-func (c *config) model(ctx context.Context) (string, error) {
-	adapter, err := c.adapter(ctx)
-	if err != nil {
-		return "", err
-	}
-	return adapter.Setup.Model, nil
-}
-
 // url returns the address of the model provider the chosen engine adapter names.
 func (c *config) url(ctx context.Context) (string, error) {
 	adapter, err := c.adapter(ctx)

@@ -17,17 +17,21 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
 | `.agents/skills/`, `.claude/skills/` | OpenSpec skills, generated and not tracked: `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change` | To run a workflow step |
 | `install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
-| `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
+| `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer, and `models.json` | Changing what an installation holds |
+| `models.json` | The table of models (`A-22`): the model of every engine adapter for the levels `default`, `cheap` and `strong`; the only place that names a model | Changing a model or adding an engine adapter |
+| `internal/models` | The reader of `models.json`: `Parse`, `Table.Model`, the levels | Changing the form of the table |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login` and `duq install`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | `var Revision string`, set at build time | Never edited |
 | `internal/dialog` | Values of a conversation: `Message`, `Part`, `Role`, `Usage` | Changing the form of a message |
-| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `ErrSignedOut` | Changing what every engine adapter offers |
+| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `Credentials`, `Prompt`, `ErrSignedOut` | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
+| `internal/engine/claude` | The Claude Code CLI adapter: one kept `claude -p` process spoken to in stream-json; the subscription token of `claude setup-token` as its sign-in | Changing how the core talks to the Claude Code CLI |
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
 | `internal/channel` | The channel port: `Channel` (with the owner's address), `Inbound` | Changing what every channel adapter offers |
 | `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers; the bot's name and its first sender for the installer | Changing how the core talks to Telegram |
+| `internal/credentials/postgres` | What a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |
 | `internal/journal` | The journal port: `Journal`, `Event`, `ErrDuplicate` | Changing how facts of the conversation are kept |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
 | `internal/inbox` | The inbox port: `Inbox`, `Input`, `ErrInvalid` | Changing what starts a turn |
@@ -44,6 +48,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `test/conformance` | The engine and channel conformance suites (`A-13`), run against every adapter | Writing an engine or channel scenario test |
 | `test/spec` | The check that every scenario of the specs has a test of its name | Changing how scenarios are tied to tests |
 | `test/doubles/telegram`, `test/doubles/antigravity`, `test/doubles/systemctl`, `test/doubles/docker`, `test/doubles/curl` | The Telegram double, the Antigravity CLI double, the systemctl double, and the Docker and curl doubles of the installer; `testdata` holds a recorded real session | Writing a test that talks to Telegram, to an engine, to systemctl, to Docker or to curl |
+| `test/doubles/claude` | The double of the Claude Code CLI; `testdata` holds recorded real exchanges and their README | Writing a test that talks to the Claude Code CLI |
 | `test/doubles/chatapi` | The double of a model provider's chat completion API, written from the provider's documentation | Writing a test that talks to a model provider |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
 | `test/install` | The pipeline's run of `install.sh` as root, under the build tag `install`; never run on a developer's machine | Changing `install.sh` or the installer |

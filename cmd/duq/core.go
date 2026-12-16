@@ -22,14 +22,17 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/duq-ecosystem/duq"
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
+	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
+	"github.com/duq-ecosystem/duq/internal/models"
 )
 
 // RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
@@ -49,7 +52,6 @@ type config struct {
 	TelegramAPIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 	TelegramOwnerID     int64   `env:"DUQ_TELEGRAM_OWNER_ID,required,notEmpty"`
 	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-	EngineModel         string  `env:"DUQ_ENGINE_MODEL,required,notEmpty"`
 	ContextLimit        int64   `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns    int     `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	RuntimeConfig
@@ -82,11 +84,20 @@ func parse[T any](cfg *T) error {
 	return fmt.Errorf("%s: %w", name, parseErr.Err)
 }
 
-// adapter returns the engine adapter the configuration names and the configuration it gets with the model.
-func (c RuntimeConfig) adapter(model string, log *slog.Logger) (engine.Adapter, engine.Config, error) {
+// adapter returns the engine adapter the configuration names and the configuration it gets, with the model of the
+// level default.
+func (c RuntimeConfig) adapter(log *slog.Logger) (engine.Adapter, engine.Config, error) {
 	adapter, err := registry.Get(c.Engine)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE: %w", err)
+	}
+	table, err := models.Parse(duq.Models)
+	if err != nil {
+		return engine.Adapter{}, engine.Config{}, err
+	}
+	model, err := table.Model(models.Default, c.Engine)
+	if err != nil {
+		return engine.Adapter{}, engine.Config{}, err
 	}
 	if c.EngineTimeout <= 0 {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_TIMEOUT: not above zero: %d", c.EngineTimeout)
@@ -134,7 +145,7 @@ func Run(w io.Writer) error {
 		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
 	}
 	log := slog.New(slog.NewJSONHandler(w, nil))
-	adapter, engineCfg, err := cfg.adapter(cfg.EngineModel, log)
+	adapter, engineCfg, err := cfg.adapter(log)
 	if err != nil {
 		return err
 	}
@@ -150,6 +161,12 @@ func Run(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), pgConfig)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	engineCfg.Credentials = credentials.New(pool, cfg.Engine)
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
@@ -165,13 +182,17 @@ func Run(w io.Writer) error {
 		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
 	}
 	defer nc.Close()
-	pool, err := pgxpool.NewWithConfig(context.Background(), pgConfig)
-	if err != nil {
-		return errors.Join(err, eng.Close())
-	}
-	defer pool.Close()
 	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg, limits: limits}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
+}
+
+// prepare checks that the database of pool answers and applies the migrations it does not have yet.
+func prepare(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := pool.Ping(ctx); err != nil {
+		// The driver's error spans several lines; the core reports one.
+		return fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
+	}
+	return migrations.Up(ctx, pool)
 }
 
 // server is the running core.
@@ -187,11 +208,7 @@ type server struct {
 
 // run prepares the database and Telegram, listens on addr, and serves until ctx ends or a part fails.
 func (s *server) run(ctx context.Context, addr string) error {
-	if err := s.pool.Ping(ctx); err != nil {
-		// The driver's error spans several lines; the core reports one.
-		return fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
-	}
-	if err := migrations.Up(ctx, s.pool); err != nil {
+	if err := prepare(ctx, s.pool); err != nil {
 		return err
 	}
 	if err := s.tg.CheckToken(ctx); err != nil {

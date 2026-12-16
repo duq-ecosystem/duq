@@ -30,6 +30,7 @@
 //	!system      answers the text after "# Instructions" of its agent file
 //	!tools       answers the entries of "tools" of its agent file joined by "|", or "none"
 //	!account     answers "signed in" when the file signed-in exists in $HOME, otherwise "signed out"
+//	!model       answers the model last set in a session of the process
 //
 // A message whose first line is the summarising instruction answers "summary: " and, joined by "|", the summary of
 // the session when it has one, then its earlier user messages, with the usage 100 and 10. When one of those messages
@@ -123,7 +124,9 @@ type agent struct {
 	state  string
 	// file is the agent file read at start.
 	file string
-	conn *acp.AgentSideConnection
+	// model is the model last set in a session of the process.
+	model string
+	conn  *acp.AgentSideConnection
 }
 
 var (
@@ -181,6 +184,7 @@ func (a *agent) SetSessionConfigOption(_ context.Context, params acp.SetSessionC
 	if _, err := a.load(string(params.ValueId.SessionId)); err != nil {
 		return acp.SetSessionConfigOptionResponse{}, err
 	}
+	a.model = string(params.ValueId.Value)
 	return acp.SetSessionConfigOptionResponse{}, nil
 }
 
@@ -316,6 +320,8 @@ func (a *agent) act(ctx context.Context, id, text, summary string, before []stri
 		_, answer.text, _ = strings.Cut(a.file, "# Instructions\n")
 	case text == "!tools":
 		answer.text = a.tools()
+	case text == "!model":
+		answer.text = a.model
 	case text == "!account":
 		answer.text = "signed out"
 		if signedIn(a.home) {
