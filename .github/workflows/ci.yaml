@@ -17,25 +17,52 @@ jobs:
       packages: write
     env:
       BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Log in to the container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          go-version-file: go.mod
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Linter
-        run: go tool -modfile=tools/deps/go.mod golangci-lint run
+      # The CI environment image is named by the hash of its inputs. The registry holds it for every set of inputs a
+      # push to master has had; the run whose inputs are new builds it, and on master pushes it.
+      - name: Environment
+        env:
+          INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
+        run: |
+          echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
+          docker compose --env-file .env.example pull --quiet postgres nats &
+          images=$!
+          image="ghcr.io/duq-ecosystem/duq-ci:$INPUTS"
+          if ! found=$(docker buildx imagetools inspect "$image" 2>&1); then
+            if ! grep -q ': not found$' <<< "$found"; then
+              echo "$found"
+              exit 1
+            fi
+            output=--load
+            if [ "$PUBLISH" = true ]; then
+              output=--push
+            fi
+            docker buildx build "$output" -f build/ci/Dockerfile \
+              --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" -t "$image" .
+          fi
+          docker pull --quiet "$image"
+          echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
+          wait "$images"
 
       - name: Message contract
+        shell: in-environment {0}
         run: |
-          go tool -modfile=tools/deps/go.mod buf lint
+          buf lint
           rm -r internal/gen
-          go tool -modfile=tools/deps/go.mod buf generate
+          buf generate
           changes=$(git status --porcelain)
           if [ -n "$changes" ]; then
             echo "generated code is not current:"
@@ -45,47 +72,66 @@ jobs:
           if base_buf=$(git ls-tree --name-only "$BASE" buf.yaml) && [ -z "$base_buf" ]; then
             echo "base commit has no buf.yaml: breaking check skipped"
           else
-            go tool -modfile=tools/deps/go.mod buf breaking --against ".git#ref=$BASE"
+            buf breaking --against ".git#ref=$BASE"
           fi
 
-      - name: Vulnerability scan
-        run: go tool -modfile=tools/deps/go.mod govulncheck ./...
-
-      - name: Build the image of the commit
+      # The image build and the tests run in the background while the steps below run; the step Tests waits for
+      # them on a named pipe and prints their output.
+      - name: Start the image build and the tests
         run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-          docker build --build-arg REVISION="$GITHUB_SHA" -t "${image%:*}:$GITHUB_SHA" .
+          printf '%s\n' 'go test -race -count=1 -v ./...' > "$RUNNER_TEMP/tests.sh"
+          mkfifo "$RUNNER_TEMP/tests.status"
+          (
+            status=0
+            {
+              image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
+              docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" \
+                -t "${image%:*}:$GITHUB_SHA" . > "$RUNNER_TEMP/build.log" 2>&1 \
+              && in-environment "$RUNNER_TEMP/tests.sh" > "$RUNNER_TEMP/tests.log" 2>&1
+            } || status=$?
+            echo "$status" > "$RUNNER_TEMP/tests.status"
+          ) < /dev/null > /dev/null 2>&1 &
 
-      - name: Tests
-        run: go test -race -count=1 -p 1 -v ./...
+      - name: Linter
+        shell: in-environment {0}
+        run: golangci-lint run
+
+      - name: Vulnerability scan
+        shell: in-environment {0}
+        run: govulncheck ./...
 
       - name: Specs
-        run: npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
+        shell: in-environment {0}
+        run: openspec validate --all --strict
 
       - name: Secrets
-        run: go tool -modfile=tools/gitleaks/go.mod gitleaks git .
+        shell: in-environment {0}
+        run: gitleaks git .
 
-      - name: Log in to the container registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the image of the commit, then Tests
+        run: |
+          status=$(cat "$RUNNER_TEMP/tests.status")
+          echo "::group::Build the image of the commit"
+          cat "$RUNNER_TEMP/build.log"
+          echo "::endgroup::"
+          if [ -f "$RUNNER_TEMP/tests.log" ]; then
+            cat "$RUNNER_TEMP/tests.log"
+          fi
+          exit "$status"
 
       - name: Push the image of the commit
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: env.PUBLISH == 'true'
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-          docker push "${image%:*}:$GITHUB_SHA"
+          docker push --quiet "${image%:*}:$GITHUB_SHA"
 
       - name: Publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: env.PUBLISH == 'true'
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
           image=${image%:*}
           docker tag "$image:$GITHUB_SHA" "$image:latest"
-          docker push "$image:latest"
+          docker push --quiet "$image:latest"
 
   deploy:
     needs: check
@@ -98,11 +144,6 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
       - name: Deploy
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -110,8 +151,8 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          git fetch origin master
-          if [ "$(git rev-parse origin/master)" != "$GITHUB_SHA" ]; then
+          head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/master)
+          if [ "${head%%[[:space:]]*}" != "$GITHUB_SHA" ]; then
             echo "superseded by a newer push"
             exit 0
           fi

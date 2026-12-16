@@ -1,0 +1,15 @@
+#!/bin/sh
+# The shell of a step that runs in the CI environment image $CI_IMAGE: `shell: in-environment {0}`. The workspace,
+# the runner's temporary directory and the Docker daemon are at the same paths as on the runner, and the network is the
+# runner's, so a path or a published port a test hands to Docker means the same on both sides.
+set -eu
+exec docker run --rm --network host \
+	--volume /var/run/docker.sock:/var/run/docker.sock \
+	--volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+	--volume "$RUNNER_TEMP:$RUNNER_TEMP" \
+	--workdir "$PWD" \
+	--env TMPDIR="$RUNNER_TEMP" \
+	--env TESTCONTAINERS_HOST_OVERRIDE=localhost \
+	--env GITHUB_SHA \
+	--env BASE \
+	"$CI_IMAGE" bash --noprofile --norc -eo pipefail "$1"
