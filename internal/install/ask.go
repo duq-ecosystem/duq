@@ -11,25 +11,39 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
 )
 
-// ask prints the question and returns the next line of the answers without the spaces around it.
-func (c *config) ask(question string) (string, error) {
+// ask prints the question and returns the next line of the answers without the spaces around it. A cancelled ctx
+// ends the wait for the answer: a read of a terminal cannot be cancelled, so the read is left to end with the process.
+func (c *config) ask(ctx context.Context, question string) (string, error) {
 	if _, err := fmt.Fprint(c.o.Out, question); err != nil {
 		return "", err
 	}
-	line, err := c.answers.ReadString('\n')
-	if errors.Is(err, io.EOF) && line == "" {
-		return "", fmt.Errorf("no answer to the question %q", strings.TrimSpace(question))
+	type answer struct {
+		line string
+		err  error
 	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", err
+	read := make(chan answer, 1)
+	go func() {
+		line, err := c.answers.ReadString('\n')
+		read <- answer{line, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case a := <-read:
+		if errors.Is(a.err, io.EOF) && a.line == "" {
+			return "", fmt.Errorf("no answer to the question %q", strings.TrimSpace(question))
+		}
+		if a.err != nil && !errors.Is(a.err, io.EOF) {
+			return "", a.err
+		}
+		return strings.TrimSpace(a.line), nil
 	}
-	return strings.TrimSpace(line), nil
 }
 
 // confirm asks the question until the answer is y or n, and reports whether it is y.
-func (c *config) confirm(question string) (bool, error) {
+func (c *config) confirm(ctx context.Context, question string) (bool, error) {
 	for {
-		answer, err := c.ask(question)
+		answer, err := c.ask(ctx, question)
 		switch {
 		case err != nil:
 			return false, err
@@ -48,7 +62,7 @@ func (c *config) token(ctx context.Context) (string, error) {
 		return "", err
 	}
 	for {
-		token, err := c.ask("Telegram bot token (create a bot with @BotFather): ")
+		token, err := c.ask(ctx, "Telegram bot token (create a bot with @BotFather): ")
 		if err != nil {
 			return "", err
 		}
@@ -77,7 +91,7 @@ func (c *config) owner(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", keyToken, err)
 	}
-	if _, err := fmt.Fprintf(c.o.Out, "Open https://t.me/%s and press Start.\n", username); err != nil {
+	if _, err := fmt.Fprintf(c.o.Out, "Open https://t.me/%s and press Start, or send any message.\n", username); err != nil {
 		return "", err
 	}
 	for {
@@ -88,7 +102,7 @@ func (c *config) owner(ctx context.Context) (string, error) {
 		if _, err := fmt.Fprintf(c.o.Out, "Owner: %s (%d)\n", firstName, id); err != nil {
 			return "", err
 		}
-		yes, err := c.confirm("Is this you? [y/n]: ")
+		yes, err := c.confirm(ctx, "Is this you? [y/n]: ")
 		if err != nil || yes {
 			return strconv.FormatInt(id, 10), err
 		}

@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/install.sh
 It installs Duq into `/opt/duq` and asks only what it cannot know:
 
 - the token of your bot;
-- who you are: open the link it prints and press Start in the bot, then confirm your name;
+- who you are: open the link it prints and press Start in the bot (or send it any message), then confirm your name;
 - which engine Duq runs on.
 
 Duq runs on one of three engines:
@@ -29,7 +29,7 @@ Duq runs on one of three engines:
 - `antigravity`: the Antigravity CLI, by subscription. The installer installs the runtime when it is missing and signs
   it in: follow the link it prints and paste the code back into the terminal.
 - `claude`: Claude through the Claude Code CLI, by your Claude subscription. The installer installs the CLI when it is
-  missing and signs it in: follow the CLI's sign-in, then paste the token it prints back into the terminal.
+  missing and signs it in: follow the link the CLI prints and paste the code back into the terminal.
 - `native`: Duq's own engine, which calls a model by API (DeepSeek). The installer asks for the provider's API key.
 
 Then it starts Duq and its node, and Duq writes to you in Telegram. Send a text message to your bot in a private

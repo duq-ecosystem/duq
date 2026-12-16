@@ -13,7 +13,7 @@ import (
 )
 
 // engine lists the engine adapters by number and asks for a number until the answer names one.
-func (c *config) engine(context.Context) (string, error) {
+func (c *config) engine(ctx context.Context) (string, error) {
 	names := registry.Names()
 	for n, name := range names {
 		if _, err := fmt.Fprintf(c.o.Out, "%d) %s\n", n+1, name); err != nil {
@@ -22,7 +22,7 @@ func (c *config) engine(context.Context) (string, error) {
 	}
 	question := fmt.Sprintf("Engine [1-%d]: ", len(names))
 	for {
-		answer, err := c.ask(question)
+		answer, err := c.ask(ctx, question)
 		if err != nil {
 			return "", err
 		}

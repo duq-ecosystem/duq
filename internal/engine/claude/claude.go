@@ -5,7 +5,6 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/creack/pty"
+	"github.com/vito/midterm"
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -30,6 +30,7 @@ var (
 	errLimit        = errors.New("the Claude subscription's usage limit is reached.")           //nolint:staticcheck // ST1005: a sentence for the owner.
 	errClosed       = errors.New("the engine is closed")
 	errNoToken      = errors.New("the Claude CLI printed no token")
+	errNoTerminal   = errors.New("the Claude sign-in needs a terminal")
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
 )
@@ -74,18 +75,23 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 	return cmd, nil
 }
 
-// Login runs "<CLI> setup-token" on a terminal of its own that shows on the terminal of stdio, takes the token the CLI
-// prints, checks it by one step of the CLI with it, and keeps it. The owner enters nothing but what the CLI asks.
+// Login runs "<CLI> setup-token" on a terminal of its own that shows on the owner's terminal, reads the token off the
+// screen the CLI leaves, checks it by one step of the CLI with it, and keeps it. The owner enters nothing but what the
+// CLI asks. The CLI's sign-in is a dialogue, so Login needs a terminal.
 func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
+	in, ok := stdio.In.(*os.File)
+	if !ok || !term.IsTerminal(int(in.Fd())) {
+		return errNoTerminal
+	}
 	cmd, err := command(ctx, cfg, "", "setup-token")
 	if err != nil {
 		return err
 	}
-	printed, err := onTerminal(cmd, stdio)
+	rows, err := onTerminal(cmd, in, stdio.Out)
 	if err != nil {
 		return err
 	}
-	token, ok := printedToken(printed)
+	token, ok := printedToken(rows)
 	if !ok {
 		return errNoToken
 	}
@@ -95,52 +101,65 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 	return cfg.Credentials.Save(ctx, token)
 }
 
-// onTerminal runs cmd on a pseudo-terminal of the size of the terminal of stdio, passes what the owner types to it
-// and what it prints to stdio, and returns what it printed.
-func onTerminal(cmd *exec.Cmd, stdio engine.Stdio) ([]byte, error) {
-	terminal, err := pty.Start(cmd)
+// onTerminal runs cmd on a pseudo-terminal of the size of the terminal in, passes what the owner types there to it
+// and what it prints to out, and returns the rows of the screen it leaves. A terminal program draws by moving the
+// cursor, so its text is read off a screen, not out of its output.
+func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err error) {
+	size, err := pty.GetsizeFull(in)
 	if err != nil {
 		return nil, err
 	}
-	defer terminal.Close() //nolint:errcheck // the CLI has exited, and what it printed is read
-	if in, ok := stdio.In.(*os.File); ok && term.IsTerminal(int(in.Fd())) {
-		if err := pty.InheritSize(in, terminal); err != nil {
-			return nil, err
-		}
-		state, err := term.MakeRaw(int(in.Fd()))
-		if err != nil {
-			return nil, err
-		}
-		defer term.Restore(int(in.Fd()), state) //nolint:errcheck // the terminal is left as the CLI left it
+	state, err := term.MakeRaw(int(in.Fd()))
+	if err != nil {
+		return nil, err
 	}
-	// The copy of the owner's typing ends with the program: a read of a terminal cannot be cancelled.
-	go io.Copy(terminal, stdio.In) //nolint:errcheck // it ends when the pseudo-terminal closes
-	var printed bytes.Buffer
+	defer func() { err = errors.Join(err, term.Restore(int(in.Fd()), state)) }()
+	terminal, err := pty.StartWithSize(cmd, size)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, terminal.Close()) }()
+	// A read of a terminal cannot be cancelled: this copy ends with the process.
+	go io.Copy(terminal, in) //nolint:errcheck // it fails when the pseudo-terminal is closed
+	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
 	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
-	_, copyErr := io.Copy(io.MultiWriter(stdio.Out, &printed), terminal)
+	if _, err := io.Copy(io.MultiWriter(out, screen), terminal); !errors.Is(err, syscall.EIO) {
+		return nil, errors.Join(err, cmd.Process.Kill(), cmd.Wait())
+	}
 	if err := cmd.Wait(); err != nil {
 		return nil, err
 	}
-	if copyErr != nil && !errors.Is(copyErr, syscall.EIO) {
-		return nil, copyErr
+	for _, row := range screen.Content {
+		rows = append(rows, string(row))
 	}
-	return printed.Bytes(), nil
+	return rows, nil
 }
 
 var (
-	// escapes matches the control sequences a terminal program prints between its text.
-	escapes = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]`)
-	// tokenText matches a subscription token, which a narrow terminal breaks into lines.
-	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9_-]+)*`)
+	// tokenText matches a subscription token.
+	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+`)
+	// tokenRest matches a row that holds nothing but characters of a token.
+	tokenRest = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
-// printedToken returns the last subscription token in what the CLI printed.
-func printedToken(printed []byte) (string, bool) {
-	found := tokenText.FindAll(escapes.ReplaceAll(printed, nil), -1)
-	if len(found) == 0 {
-		return "", false
+// printedToken returns the last subscription token on the rows of a screen: its text and the rows right below that
+// hold nothing but more of it, which is how the CLI shows a token on a terminal narrower than the token.
+func printedToken(rows []string) (string, bool) {
+	for i := len(rows) - 1; i >= 0; i-- {
+		token := tokenText.FindString(rows[i])
+		if token == "" {
+			continue
+		}
+		for _, row := range rows[i+1:] {
+			rest := strings.TrimSpace(row)
+			if !tokenRest.MatchString(rest) {
+				break
+			}
+			token += rest
+		}
+		return token, true
 	}
-	return strings.Join(strings.Fields(string(found[len(found)-1])), ""), true
+	return "", false
 }
 
 // SignedIn reports whether a token is kept.

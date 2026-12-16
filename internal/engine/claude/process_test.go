@@ -1,9 +1,16 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
+
+	"github.com/creack/pty"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -18,17 +25,55 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	}
 }
 
-func TestSigninTakesTheTokenTheCLIPrinted(t *testing.T) {
-	// What a terminal 40 columns wide shows: colours around the text, and the token broken into lines.
-	printed := "\x1b[2K\x1b[1G \x1b[32m✓\x1b[39m Long-lived authentication token created\r\n\r\n" +
-		" Your OAuth token (valid for 1 year):\r\n\r\n" +
-		"\x1b[33msk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA\x1b[39m\r\n\x1b[33mBBBBBBBB_CC-DD\x1b[39m\r\n\r\n" +
-		" Store this token securely.\r\n Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=<token>\r\n"
-	token, ok := printedToken([]byte(printed))
-	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBB_CC-DD"; !ok || token != want {
+// ownerTerminal returns a terminal 40 columns wide for a sign-in to run on.
+func ownerTerminal(t *testing.T) *os.File {
+	t.Helper()
+	master, owner, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(owner.Close(), master.Close()); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := pty.Setsize(owner, &pty.Winsize{Rows: 24, Cols: 40}); err != nil {
+		t.Fatal(err)
+	}
+	return owner
+}
+
+func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
+	// What the CLI draws on a terminal 40 columns wide: an earlier frame, then over it the frame with the token
+	// broken into rows, the words of a sentence placed by column, and a cell it does not draw again.
+	frame := `\033[2GPaste code here if prompted >\r\n\033[1A\033[2K\033[1G` +
+		`\033[2GYour\033[7GOAuth\033[13Gtoken:\r\n\r\n` +
+		`\033[33msk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA\033[39m\r\n` +
+		`\033[33mBBBBB\033[1CBB_CC-DD\033[39m\033[6GX\r\n\r\n` +
+		`\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n`
+	var shown bytes.Buffer
+	rows, err := onTerminal(exec.CommandContext(t.Context(), "printf", frame), ownerTerminal(t), &shown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, ok := printedToken(rows)
+	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; !ok || token != want {
 		t.Fatalf("printedToken returned %q, %v; want %q", token, ok, want)
 	}
-	if _, ok := printedToken([]byte("Paste code here if prompted\r\n")); ok {
-		t.Fatal("printedToken found a token where the CLI printed none")
+	if !strings.Contains(shown.String(), "sk-ant-oat01-") {
+		t.Fatalf("the owner's terminal was shown %q, without what the CLI printed", shown.String())
+	}
+}
+
+func TestSigninFindsNoTokenWhereTheCLIPrintedNone(t *testing.T) {
+	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
+		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
+	}
+}
+
+func TestSigninNeedsATerminal(t *testing.T) {
+	err := Login(t.Context(), engine.Config{}, engine.Stdio{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
+	if !errors.Is(err, errNoTerminal) {
+		t.Fatalf("Login returned %v, want %v", err, errNoTerminal)
 	}
 }
