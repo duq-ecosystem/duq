@@ -233,16 +233,17 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 	}
 }
 
-// Login asks for the API key until the provider accepts one, and keeps it.
+// Login asks for the API key until the provider accepts one, and keeps it. An empty answer is asked again without
+// asking the provider.
 func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
-	read := lineReader(stdio.In, stdio.Out)
+	read := lineReader(stdio.In, stdio.Out, "API key of the model provider: ")
 	for {
-		if _, err := fmt.Fprint(stdio.Out, "API key of the model provider: "); err != nil {
-			return err
-		}
 		key, err := read()
 		if err != nil {
 			return err
+		}
+		if key == "" {
+			continue
 		}
 		err = models(ctx, cfg, key)
 		switch {
@@ -257,23 +258,45 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 	}
 }
 
-// lineReader returns what reads one line of in without the spaces around it: without echo when in is a terminal.
-func lineReader(in io.Reader, out io.Writer) func() (string, error) {
+// errNoKey is the error of a question about the key that got no answer.
+var errNoKey = errors.New("no API key was entered")
+
+// lineReader returns what shows the prompt and reads one line of in without the spaces around it. On a terminal the
+// line is edited by golang.org/x/term's Terminal in bracketed paste mode: what is typed or pasted is shown, a paste
+// arrives without its markers, and a control key that is not an edit, such as Ctrl+V, adds nothing. One Terminal reads
+// every line, so that what it has read past a line is the start of the next one.
+func lineReader(in io.Reader, out io.Writer, prompt string) func() (string, error) {
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		return func() (string, error) {
-			line, err := term.ReadPassword(int(f.Fd()))
+		t := term.NewTerminal(struct {
+			io.Reader
+			io.Writer
+		}{f, out}, prompt)
+		return func() (line string, err error) {
+			state, err := term.MakeRaw(int(f.Fd()))
 			if err != nil {
 				return "", err
 			}
-			_, err = fmt.Fprintln(out)
-			return strings.TrimSpace(string(line)), err
+			defer func() { err = errors.Join(err, term.Restore(int(f.Fd()), state)) }()
+			t.SetBracketedPasteMode(true)
+			defer t.SetBracketedPasteMode(false)
+			line, err = t.ReadLine()
+			switch {
+			case errors.Is(err, io.EOF):
+				return "", errNoKey
+			case err != nil && !errors.Is(err, term.ErrPasteIndicator):
+				return "", err
+			}
+			return strings.TrimSpace(line), nil
 		}
 	}
 	lines := bufio.NewReader(in)
 	return func() (string, error) {
+		if _, err := fmt.Fprint(out, prompt); err != nil {
+			return "", err
+		}
 		line, err := lines.ReadString('\n')
 		if errors.Is(err, io.EOF) && line == "" {
-			return "", errors.New("no API key was entered")
+			return "", errNoKey
 		}
 		if err != nil && !errors.Is(err, io.EOF) {
 			return "", err

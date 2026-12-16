@@ -40,21 +40,6 @@ func (c *config) ask(ctx context.Context, question string) (string, error) {
 	}
 }
 
-// confirm asks the question until the answer is y or n, and reports whether it is y.
-func (c *config) confirm(ctx context.Context, question string) (bool, error) {
-	for {
-		answer, err := c.ask(ctx, question)
-		switch {
-		case err != nil:
-			return false, err
-		case answer == "y":
-			return true, nil
-		case answer == "n":
-			return false, nil
-		}
-	}
-}
-
 // token asks for the bot token until Telegram accepts the answer.
 func (c *config) token(ctx context.Context) (string, error) {
 	apiURL, err := c.value(ctx, keyAPIURL)
@@ -80,8 +65,7 @@ func (c *config) token(ctx context.Context) (string, error) {
 	}
 }
 
-// owner waits for the first private message to the bot and asks whether its sender is the owner, until the answer is
-// yes, and returns the sender's identifier.
+// owner waits for the first private message to the bot, prints its sender, and returns the sender's identifier.
 func (c *config) owner(ctx context.Context) (string, error) {
 	token, apiURL, pollTimeout, err := c.bot(ctx)
 	if err != nil {
@@ -94,19 +78,14 @@ func (c *config) owner(ctx context.Context) (string, error) {
 	if _, err := fmt.Fprintf(c.o.Out, "Open https://t.me/%s and press Start, or send any message.\n", username); err != nil {
 		return "", err
 	}
-	for {
-		id, firstName, err := telegram.FirstSender(ctx, token, apiURL, pollTimeout)
-		if err != nil {
-			return "", err
-		}
-		if _, err := fmt.Fprintf(c.o.Out, "Owner: %s (%d)\n", firstName, id); err != nil {
-			return "", err
-		}
-		yes, err := c.confirm(ctx, "Is this you? [y/n]: ")
-		if err != nil || yes {
-			return strconv.FormatInt(id, 10), err
-		}
+	id, firstName, err := telegram.FirstSender(ctx, token, apiURL, pollTimeout)
+	if err != nil {
+		return "", err
 	}
+	if _, err := fmt.Fprintf(c.o.Out, "Owner: %s (%d)\n", firstName, id); err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(id, 10), nil
 }
 
 // bot returns the token, the address of the Bot API server and the polling timeout the installation uses.

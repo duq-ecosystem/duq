@@ -6,7 +6,7 @@ error when they fail after `SIGINT` or `SIGTERM` arrived, whatever the step they
 end so while it waits for an answer.
 
 #### Scenario: Ctrl-C at a question ends the installer
-- **GIVEN** the install command waiting at `Is this you? [y/n]:`
+- **GIVEN** the install command waiting at `Engine [1-3]:`
 - **WHEN** the owner presses Ctrl-C
 - **THEN** the command prints `duq: interrupted`, ends with the exit status 130, and the shell prompt returns
 

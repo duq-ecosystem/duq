@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/install.sh
 It installs Duq into `/opt/duq` and asks only what it cannot know:
 
 - the token of your bot;
-- who you are: open the link it prints and press Start in the bot (or send it any message), then confirm your name;
+- who you are: open the link it prints and press Start in the bot (or send it any message); the first person who writes to the bot becomes its owner;
 - which engine Duq runs on.
 
 Duq runs on one of three engines:
