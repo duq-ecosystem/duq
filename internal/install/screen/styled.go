@@ -39,9 +39,9 @@ const linkHint = "Open the link with Ctrl+click (Cmd+click on macOS) where suppo
 // qrQuietZone is the number of light modules around a QR code.
 const qrQuietZone = 2
 
-// pairingRows is the number of rows of the pairing besides its QR code: the prompt, the link, the hint, the empty
-// line and the wait's line.
-const pairingRows = 5
+// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the hint, and two rows of what
+// follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of the code.
+const linkRows = 5
 
 // paddleInterval is the time between two frames of the paddling duck.
 const paddleInterval = 120 * time.Millisecond
@@ -62,6 +62,16 @@ func Styled(in, out *os.File, environ []string) Screen {
 // StyledPairing returns the styled pairing on the terminals in and out, whose colours are found out from environ.
 func StyledPairing(in, out *os.File, environ []string) Pairing {
 	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
+}
+
+// StyledSignIn returns the styled sign-in on the terminals in and out, whose colours are found out from environ.
+func StyledSignIn(in, out *os.File, environ []string) SignIn {
+	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
+}
+
+// Code shows an input field with the question as its title, which stays with a problem under it while it is empty.
+func (s *styled) Code(ctx context.Context, question string) (string, error) {
+	return s.Ask(ctx, Question{Title: question}, codeCheck)
 }
 
 // Header shows the wordmark and what the installer does.
@@ -179,7 +189,7 @@ func (s *styled) Link(prompt, link string) error {
 }
 
 // qrCode returns the rows of the QR code of link, each ended by a line end, or nothing where the terminal shows no
-// colours or has no room for the code and the rest of the pairing.
+// colours or has no room for the code and the rest of the link.
 func (s *styled) qrCode(link string) (string, error) {
 	if colorprofile.Detect(s.out, s.environ) <= colorprofile.ASCII {
 		return "", nil
@@ -193,7 +203,7 @@ func (s *styled) qrCode(link string) (string, error) {
 		return "", err
 	}
 	size := code.Bounds().Dx() + 2*qrQuietZone
-	if cols < size || rows < (size+1)/2+pairingRows {
+	if cols < size || rows < (size+1)/2+linkRows {
 		return "", nil
 	}
 	dark := func(x, y int) bool {

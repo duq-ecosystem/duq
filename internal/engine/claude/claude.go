@@ -7,17 +7,11 @@ package claude
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
-
-	"github.com/creack/pty"
-	"github.com/vito/midterm"
-	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -47,7 +41,6 @@ func Adapter() engine.Adapter {
 			Description: "Claude Code CLI, your Claude subscription",
 			Install:     "curl -fsSL https://claude.ai/install.sh | bash",
 			Executable:  ".local/bin/claude",
-			Link:        true,
 		},
 	}
 }
@@ -75,66 +68,6 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+token)
 	}
 	return cmd, nil
-}
-
-// Login runs "<CLI> setup-token" on a terminal of its own that shows on the owner's terminal, reads the token off the
-// screen the CLI leaves, checks it by one step of the CLI with it, and keeps it. The owner enters nothing but what the
-// CLI asks. The CLI's sign-in is a dialogue, so Login needs a terminal.
-func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
-	in, ok := stdio.In.(*os.File)
-	if !ok || !term.IsTerminal(int(in.Fd())) {
-		return errNoTerminal
-	}
-	cmd, err := command(ctx, cfg, "", "setup-token")
-	if err != nil {
-		return err
-	}
-	rows, err := onTerminal(cmd, in, stdio.Out)
-	if err != nil {
-		return err
-	}
-	token, ok := printedToken(rows)
-	if !ok {
-		return errNoToken
-	}
-	if err := check(ctx, cfg, token); err != nil {
-		return err
-	}
-	return cfg.Credentials.Save(ctx, token)
-}
-
-// onTerminal runs cmd on a pseudo-terminal of the size of the terminal in, passes what the owner types there to it
-// and what it prints to out, and returns the rows of the screen it leaves. A terminal program draws by moving the
-// cursor, so its text is read off a screen, not out of its output.
-func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err error) {
-	size, err := pty.GetsizeFull(in)
-	if err != nil {
-		return nil, err
-	}
-	state, err := term.MakeRaw(int(in.Fd()))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, term.Restore(int(in.Fd()), state)) }()
-	terminal, err := pty.StartWithSize(cmd, size)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, terminal.Close()) }()
-	// A read of a terminal cannot be cancelled: this copy ends with the process.
-	go io.Copy(terminal, in) //nolint:errcheck // it fails when the pseudo-terminal is closed
-	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
-	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
-	if _, err := io.Copy(io.MultiWriter(out, screen), terminal); !errors.Is(err, syscall.EIO) {
-		return nil, errors.Join(err, cmd.Process.Kill(), cmd.Wait())
-	}
-	if err := cmd.Wait(); err != nil {
-		return nil, err
-	}
-	for _, row := range screen.Content {
-		rows = append(rows, string(row))
-	}
-	return rows, nil
 }
 
 var (

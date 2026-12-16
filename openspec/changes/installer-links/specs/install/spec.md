@@ -16,19 +16,6 @@ link the engine's CLI draws SHALL reach the terminal as the CLI wrote it.
 - **WHEN** each is asked for the hint line
 - **THEN** the styled screen shows the hint on a row of its own, and the plain screen writes nothing
 
-#### Scenario: The owner opens the Claude sign-in link with Ctrl+click
-- **GIVEN** the install command run over SSH from GNOME Terminal on the owner's desktop, with the engine `claude`
-  signed out
-- **WHEN** the hint line is shown above the CLI's sign-in and the owner Ctrl+clicks the CLI's link
-- **THEN** the browser opens the claude.ai authorization page, and the code it gives, entered in the CLI, ends the
-  install with `Duq is installed.`
-
-#### Scenario: The owner copies the Claude sign-in link on a narrow terminal
-- **GIVEN** the install command run over SSH from GNOME Terminal narrower than the CLI's link, with the engine
-  `claude` signed out
-- **WHEN** the owner right-clicks the CLI's link and chooses Copy Link, and pastes it into the browser
-- **THEN** the pasted text is the whole link on one line, and the browser opens the claude.ai authorization page
-
 #### Scenario: The owner opens the Antigravity sign-in link
 - **GIVEN** the install command run over SSH from GNOME Terminal on the owner's desktop, with the engine
   `antigravity` signed out

@@ -23,6 +23,21 @@ func Plain(in io.Reader, out, errOut io.Writer) Screen {
 	return &plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
 }
 
+// PlainSignIn returns the sign-in that reads the code from in and prints to out.
+func PlainSignIn(in io.Reader, out io.Writer) SignIn {
+	return &plain{answers: bufio.NewReader(in), out: out}
+}
+
+// Code asks with the question until a line is not empty.
+func (p *plain) Code(ctx context.Context, question string) (string, error) {
+	for {
+		answer, err := p.ask(ctx, question+": ")
+		if err != nil || answer != "" {
+			return answer, err
+		}
+	}
+}
+
 // Header prints nothing.
 func (*plain) Header() error { return nil }
 

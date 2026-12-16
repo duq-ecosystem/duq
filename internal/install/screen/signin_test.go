@@ -1,0 +1,97 @@
+package screen
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// signInLink is the link of the sign-in tests: the form of the Claude CLI's link, with a made-up code.
+const signInLink = "https://claude.ai/oauth/authorize?IAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+// The prompt and the question of the sign-in tests.
+const (
+	signInPrompt   = "Open this link to sign in to Claude"
+	signInQuestion = "Paste the code from the page"
+)
+
+func (d *display) signIn() SignIn {
+	return StyledSignIn(d.tty, d.tty, []string{"TERM=xterm-256color"})
+}
+
+func TestSignInShowsTheLinkTheHintAndTheCodeField(t *testing.T) {
+	d := newDisplay(t)
+	s := d.signIn()
+	if err := s.Link(signInPrompt, signInLink); err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan answer, 1)
+	go func() {
+		code, err := s.Code(t.Context(), signInQuestion)
+		asked <- answer{code, err}
+	}()
+	screen := d.waitFor(t, signInQuestion)
+	t.Logf("the sign-in:\n%s", screen)
+	if !strings.Contains(d.settled(t), "\x1b]8;;"+signInLink+"\x07") {
+		t.Errorf("the output holds no hyperlink of the link")
+	}
+	prompt := rowOf(t, d, signInPrompt+":")
+	if rowOf(t, d, signInLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
+		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", screen)
+	}
+	if strings.Index(screen, hint) > strings.Index(screen, signInQuestion) {
+		t.Errorf("the question is not under the hint:\n%s", screen)
+	}
+	d.typeKeys(t, "code#state"+enter)
+	got := <-asked
+	if got.err != nil || got.text != "code#state" {
+		t.Errorf("Code returned %q and %v, want %q", got.text, got.err, "code#state")
+	}
+}
+
+func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
+	d := newDisplay(t)
+	s := d.signIn()
+	asked := make(chan answer, 1)
+	go func() {
+		code, err := s.Code(t.Context(), signInQuestion)
+		asked <- answer{code, err}
+	}()
+	d.waitFor(t, signInQuestion)
+	d.typeKeys(t, "  "+enter)
+	t.Logf("the empty code:\n%s", d.waitFor(t, "The code is empty."))
+	d.typeKeys(t, "code#state"+enter)
+	got := <-asked
+	if got.err != nil || got.text != "code#state" {
+		t.Errorf("Code returned %q and %v, want %q", got.text, got.err, "code#state")
+	}
+}
+
+func TestCtrlCInTheCodeFieldInterrupts(t *testing.T) {
+	d := newDisplay(t)
+	s := d.signIn()
+	asked := make(chan answer, 1)
+	go func() {
+		code, err := s.Code(t.Context(), signInQuestion)
+		asked <- answer{code, err}
+	}()
+	d.waitFor(t, signInQuestion)
+	d.typeKeys(t, ctrlC)
+	if got := <-asked; !errors.Is(got.err, ErrInterrupted) {
+		t.Errorf("Code returned %q and %v, want %v", got.text, got.err, ErrInterrupted)
+	}
+}
+
+func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
+	var out bytes.Buffer
+	s := PlainSignIn(strings.NewReader("\n  \ncode#state\n"), &out)
+	code, err := s.Code(t.Context(), signInQuestion)
+	if err != nil || code != "code#state" {
+		t.Errorf("Code returned %q and %v, want %q", code, err, "code#state")
+	}
+	want := strings.Repeat(signInQuestion+": ", 3)
+	if out.String() != want {
+		t.Errorf("the plain screen wrote %q, want %q", out.String(), want)
+	}
+}
