@@ -241,3 +241,43 @@ func TestEngineSignedInBetweenStepsAnswers(t *testing.T) {
 		reply(t, e, "", "echo: ping", "u:ping")
 	})
 }
+
+func TestEngineWithoutASummaryGivesNone(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		reply(t, open(), "", "echo: none", "u:!summary")
+	})
+}
+
+func TestEngineReportsTheUsageOfTheRuntime(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		r := reply(t, open(), "", "echo: !usage 2000", "u:!usage 2000")
+		if r.Usage != (dialog.Usage{InputTokens: 2000, OutputTokens: 10}) {
+			t.Errorf("usage %+v, want 2000 input and 10 output tokens", r.Usage)
+		}
+	})
+}
+
+// summarised runs a call with the system text "be brief", the summary, no session and the messages, and checks the
+// text of its answer.
+func summarised(t *testing.T, e engine.Engine, summary, want string, messages ...string) {
+	t.Helper()
+	r, err := e.Step(t.Context(), engine.Request{System: "be brief", Summary: summary, Messages: conversation(t, messages...)})
+	if err != nil {
+		t.Fatalf("call %q: %v", messages, err)
+	}
+	if got := r.Message.Text(); got != want {
+		t.Errorf("call %q answered %q, want %q", messages, got, want)
+	}
+}
+
+func TestEngineGivesTheRuntimeTheSummary(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		summarised(t, open(), "earlier: tea", "echo: earlier: tea", "u:!summary")
+	})
+}
+
+func TestEngineGivesTheRuntimeTheSummaryBeforeTheMessages(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		summarised(t, open(), "earlier: tea", "echo: one", "u:one", "a:echo: one", "u:!history")
+	})
+}

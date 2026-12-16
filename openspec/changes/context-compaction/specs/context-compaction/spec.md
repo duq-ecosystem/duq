@@ -72,9 +72,8 @@ turn before whose model call it was made.
 
 ### Requirement: A failed compaction fails the turn
 When the summarising call returns an error, the core SHALL finish the turn with the error
-`context compaction failed: ` followed by the cause, and SHALL append no `context.compacted`. When the model returns
-a summary without text, the cause SHALL be `the model returned an empty summary.` The core SHALL make no model call
-with a context it could not compact.
+`context compaction failed: ` followed by the cause, and SHALL append no `context.compacted`. A summary without text
+is an error of the engine. The core SHALL make no model call with a context it could not compact.
 
 #### Scenario: Failed compaction fails the turn
 - **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `!unsummarisable` and
@@ -87,7 +86,7 @@ with a context it could not compact.
 - **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `!blank` and `!usage 2000`
   and has the two answers
 - **WHEN** the owner sends `hello`
-- **THEN** the answer is `Turn failed: context compaction failed: the model returned an empty summary.`
+- **THEN** the answer is `Turn failed: context compaction failed: the engine returned no text.`
 
 ### Requirement: The limits come from the configuration
 The core SHALL read `DUQ_CONTEXT_LIMIT`, a positive number of tokens, and `DUQ_CONTEXT_KEEP_TURNS`, a number of
@@ -97,6 +96,14 @@ list both, and the installer SHALL add them to an existing configuration.
 #### Scenario: Core refuses to start without the context limit
 - **WHEN** the core is started without `DUQ_CONTEXT_LIMIT`
 - **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_LIMIT`
+
+#### Scenario: Core refuses a context limit of zero
+- **WHEN** the core is started with `DUQ_CONTEXT_LIMIT` set to `0`
+- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_LIMIT`
+
+#### Scenario: Core refuses a negative number of kept turns
+- **WHEN** the core is started with `DUQ_CONTEXT_KEEP_TURNS` set to `-1`
+- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_KEEP_TURNS`
 
 #### Scenario: Installer adds the context limits to an existing configuration
 - **GIVEN** an install directory whose `.env` has neither `DUQ_CONTEXT_LIMIT` nor `DUQ_CONTEXT_KEEP_TURNS`

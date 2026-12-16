@@ -184,6 +184,43 @@ func TestExistingConfigurationIsKept(t *testing.T) {
 	}
 }
 
+func TestInstallerAddsTheContextLimitsToAnExistingConfiguration(t *testing.T) {
+	i := newInstallation(t)
+	limits := []string{"DUQ_CONTEXT_LIMIT", "DUQ_CONTEXT_KEEP_TURNS"}
+	var existing []string
+	for _, line := range exampleLines() {
+		key, _, _ := strings.Cut(line, "=")
+		switch key {
+		case "DUQ_CONTEXT_LIMIT", "DUQ_CONTEXT_KEEP_TURNS":
+			continue
+		case "DUQ_POSTGRES_PASSWORD":
+			line = key + "=kept"
+		case "DUQ_TELEGRAM_BOT_TOKEN":
+			line = key + "=" + token
+		case "DUQ_TELEGRAM_OWNER_ID":
+			line = key + "=7"
+		case "DUQ_ENGINE_RUNTIME":
+			line = key + "=" + binary(t, "antigravity")
+		}
+		existing = append(existing, line)
+	}
+	if err := os.WriteFile(filepath.Join(i.dir, ".env"), []byte(strings.Join(existing, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i.succeed(i.env, "")
+	written := i.dotenv()
+	for _, line := range existing {
+		if !slices.Contains(written, line) {
+			t.Errorf(".env lost %s; it holds %q", line, written)
+		}
+	}
+	for _, key := range limits {
+		if got, want := i.value(key), envValue(t, exampleLines(), key); got != want {
+			t.Errorf(".env holds %s=%s, want %s", key, got, want)
+		}
+	}
+}
+
 func TestValuesOfTheEnvironmentAreNotAsked(t *testing.T) {
 	i := newInstallation(t)
 	assertAskedNothing(t, i.succeed(i.answered(), ""))

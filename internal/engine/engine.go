@@ -20,6 +20,8 @@ var ErrSignedOut = errors.New("the engine is signed out; run the install command
 type Request struct {
 	// System is the system text.
 	System string
+	// Summary is the summary of the conversation before Messages, or empty.
+	Summary string
 	// Messages is the context, oldest first; the last message is a user message.
 	Messages []dialog.Message
 	// Session is the runtime session that produced the last assistant message, or empty.

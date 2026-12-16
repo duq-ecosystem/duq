@@ -24,9 +24,9 @@ characters, which is a second, disagreeing measure.
 ### D-2 Configuration
 
 `DUQ_CONTEXT_LIMIT` (tokens, integer above zero) and `DUQ_CONTEXT_KEEP_TURNS` (integer, zero or more) join the
-configuration of `cmd/duq` as required variables, are passed through by `compose.yaml` with `${…:?}`, and are listed
+configuration of `cmd/duq` as required variables, checked for their ranges at start, are passed through by `compose.yaml` with `${…:?}`, and are listed
 in `.env.example` as `DUQ_CONTEXT_LIMIT=150000` and `DUQ_CONTEXT_KEEP_TURNS=10`. The installer needs no change: it
-writes every line of `.env.example` an existing `.env` lacks. `agent.New` gains the two values as a struct:
+writes every line of `.env.example` an existing `.env` lacks. `agent.New` gains the two values as a struct, before its channels:
 
 ```go
 // Limits bound the context of a model call.
@@ -48,8 +48,8 @@ the model call, when `state.size >= Limits.Tokens`:
    `KeepTurns` latest of them; when that leaves nothing before the cut, the cut is after the last of them.
 2. One call: `engine.Request{System: system, Summary: state.summary, Messages: <messages before the cut> + one user
    message with the instruction, Session: ""}`.
-3. An error, or a reply whose `Message.Text()` is empty (cause `the model returned an empty summary.`), finishes the
-   turn with `context compaction failed: <cause>`; `step` returns.
+3. An error finishes the turn with `context compaction failed: <cause>`; `step` returns. An adapter returns a reply
+   without text as an error, so the core does not check for one.
 4. Otherwise `context.compacted` is appended with the turn of the current turn and the data
    `{"summary": <text>, "through": <seq of the last turn before the cut>, "usage": <usage of the call>}`, and the
    line `context compacted` is logged with `request_id`.

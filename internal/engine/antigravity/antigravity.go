@@ -128,7 +128,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	reply, err := rt.prompt(ctx, session, blocks(req.Messages, fresh))
+	reply, err := rt.prompt(ctx, session, blocks(req, fresh))
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
@@ -194,13 +194,18 @@ func writeFiles(dir, system string) error {
 }
 
 // blocks returns the prompt of a call: one text block per message after the last model message, preceded, in a
-// session that does not hold the earlier messages, by one history block of them.
-func blocks(messages []dialog.Message, fresh bool) []acp.ContentBlock {
+// session that does not hold the earlier messages, by one summary block when there is a summary and one history block
+// of the earlier messages when there are any.
+func blocks(req engine.Request, fresh bool) []acp.ContentBlock {
+	messages := req.Messages
 	tail := len(messages)
 	for tail > 0 && messages[tail-1].Role != dialog.Assistant {
 		tail--
 	}
 	var out []acp.ContentBlock
+	if fresh && req.Summary != "" {
+		out = append(out, acp.TextBlock("<conversation_summary>\n"+req.Summary+"\n</conversation_summary>"))
+	}
 	if fresh && tail > 0 {
 		var h strings.Builder
 		h.WriteString("<conversation_history>\n")

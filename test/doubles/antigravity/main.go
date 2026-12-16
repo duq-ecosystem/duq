@@ -6,16 +6,19 @@
 //
 // "agy acp --cli_dir_name=<dir> --agent <name> --include-default-customizations=false" is an Agent Client Protocol
 // server on standard input and output. It reads the agent file $HOME/.gemini/config/agents/<name>.md at start. It
-// keeps the user messages of each session in $HOME/double/<session>.json, written before a prompt is answered, so that
-// another process can load the session. While the file signed-in is absent from $HOME it answers session/new and
-// session/load with the error of the real runtime, -32000 "Authentication required".
+// keeps the summary and the user messages of each session in $HOME/double/<session>.json, written before a prompt is
+// answered, so that another process can load the session. While the file signed-in is absent from $HOME it answers
+// session/new and session/load with the error of the real runtime, -32000 "Authentication required".
 //
-// In a prompt the last text block is the message it acts on. Every earlier block that is not a history block, and
-// every user message of a history block, is recorded as an earlier user message of the session. For a message X it
-// streams the thought "thinking: X" and answers "echo: X" in two text chunks, with the usage 100 and 10. Special
-// messages, whose answers also start with "echo: ":
+// In a prompt the last text block is the message it acts on. A summary block becomes the summary of the session.
+// Every earlier block that is neither a summary block nor a history block, and every user message of a history block,
+// is recorded as an earlier user message of the session. For a message X it streams the thought "thinking: X" and
+// answers "echo: X" in two text chunks, with the usage 100 and 10. Special messages, whose answers also start with
+// "echo: ":
 //
 //	!history     answers the earlier user messages of the session, joined by "|"
+//	!summary     answers the summary of the session, or "none"
+//	!usage <n>   answers "!usage <n>" with the usage <n> and 10
 //	!hold <name> answers only after the test has opened the FIFO $HOME/double/<name> for writing and closed it
 //	!act         asks permission for a tool when its settings say "toolPermission": "strict", and like the real
 //	             runtime ends the turn without text when the answer is the option "deny"; answers "allowed" otherwise
@@ -24,9 +27,14 @@
 //	!system      answers the text after "# Instructions" of its agent file
 //	!tools       answers the entries of "tools" of its agent file joined by "|", or "none"
 //	!account     answers "signed in" when the file signed-in exists in $HOME, otherwise "signed out"
+//
+// A message whose first line is the summarising instruction answers "summary: " and, joined by "|", the summary of
+// the session when it has one, then its earlier user messages, with the usage 100 and 10. When one of those messages
+// is "!unsummarisable" it fails the prompt as "!fail" does; when one is "!blank" it answers with an empty text.
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -40,6 +48,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/coder/acp-go-sdk"
@@ -137,7 +146,7 @@ func (a *agent) NewSession(_ context.Context, _ acp.NewSessionRequest) (acp.NewS
 		return acp.NewSessionResponse{}, err
 	}
 	id := hex.EncodeToString(b)
-	if err := a.save(id, []string{}); err != nil {
+	if err := a.save(id, session{Messages: []string{}}); err != nil {
 		return acp.NewSessionResponse{}, err
 	}
 	return acp.NewSessionResponse{SessionId: acp.SessionId(id)}, nil
@@ -148,11 +157,11 @@ func (a *agent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) 
 	if !signedIn(a.home) {
 		return acp.LoadSessionResponse{}, errSignedOut
 	}
-	messages, err := a.load(string(params.SessionId))
+	s, err := a.load(string(params.SessionId))
 	if err != nil {
 		return acp.LoadSessionResponse{}, err
 	}
-	for _, m := range messages {
+	for _, m := range s.Messages {
 		for _, u := range []acp.SessionUpdate{acp.UpdateUserMessageText(m), acp.UpdateAgentMessageText("echo: " + m)} {
 			if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: params.SessionId, Update: u}); err != nil {
 				return acp.LoadSessionResponse{}, err
@@ -175,22 +184,43 @@ func (a *agent) SetSessionConfigOption(_ context.Context, params acp.SetSessionC
 // historyMessage matches one message of a history block.
 var historyMessage = regexp.MustCompile(`(?s)<message role="(user|assistant)">(.*?)</message>`)
 
-// earlier returns the user messages a prompt carries before its last block.
-func earlier(blocks []acp.ContentBlock) []string {
-	var messages []string
+// summaryBlock matches a summary block.
+var summaryBlock = regexp.MustCompile(`(?s)^<conversation_summary>\n(.*)\n</conversation_summary>$`)
+
+// instruction is the first line of the summarising instruction.
+const instruction = "Summarise the conversation above."
+
+// session is what the double keeps of a session.
+type session struct {
+	Summary  string   `json:"summary"`
+	Messages []string `json:"messages"`
+}
+
+// record adds what a prompt carries before its last block to the session.
+func (s *session) record(blocks []acp.ContentBlock) {
 	for _, b := range blocks {
 		text := b.Text.Text
+		if m := summaryBlock.FindStringSubmatch(text); m != nil {
+			s.Summary = m[1]
+			continue
+		}
 		if !strings.HasPrefix(text, "<conversation_history>") {
-			messages = append(messages, text)
+			s.Messages = append(s.Messages, text)
 			continue
 		}
 		for _, m := range historyMessage.FindAllStringSubmatch(text, -1) {
 			if m[1] == "user" {
-				messages = append(messages, m[2])
+				s.Messages = append(s.Messages, m[2])
 			}
 		}
 	}
-	return messages
+}
+
+// reply is the answer to a prompt.
+type reply struct {
+	text string
+	// input is the number of input tokens the call reports.
+	input int64
 }
 
 func (a *agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.PromptResponse, error) {
@@ -205,30 +235,58 @@ func (a *agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 	}
 	last := len(params.Prompt) - 1
 	text := params.Prompt[last].Text.Text
-	stored, err := a.load(id)
+	s, err := a.load(id)
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
-	before := append(stored, earlier(params.Prompt[:last])...)
-	if err := a.save(id, append(before, text)); err != nil {
+	s.record(params.Prompt[:last])
+	before := s.Messages
+	s.Messages = append(slices.Clone(before), text)
+	if err := a.save(id, s); err != nil {
 		return acp.PromptResponse{}, err
 	}
 	if err := a.update(ctx, id, acp.UpdateAgentThoughtText("thinking: "+text)); err != nil {
 		return acp.PromptResponse{}, err
 	}
-	answer, err := a.act(ctx, id, text, before)
+	if first, _, _ := strings.Cut(text, "\n"); first == instruction {
+		return a.summarise(ctx, id, s.Summary, before)
+	}
+	answer, err := a.act(ctx, id, text, s.Summary, before)
 	if err != nil || answer == nil {
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
 	}
-	return a.answer(ctx, id, "echo: "+*answer)
+	return a.answer(ctx, id, reply{text: "echo: " + answer.text, input: answer.input})
+}
+
+// summarise answers the summarising instruction from the summary and the earlier user messages of the session.
+func (a *agent) summarise(ctx context.Context, id, summary string, before []string) (acp.PromptResponse, error) {
+	parts := before
+	if summary != "" {
+		parts = append([]string{summary}, before...)
+	}
+	switch {
+	case slices.Contains(parts, "!unsummarisable"):
+		return acp.PromptResponse{}, acp.NewInternalError(map[string]any{"error": "the double failed the prompt"})
+	case slices.Contains(parts, "!blank"):
+		return a.answer(ctx, id, reply{input: 100})
+	}
+	return a.answer(ctx, id, reply{text: "summary: " + strings.Join(parts, "|"), input: 100})
 }
 
 // act acts on the message text and returns the answer, or nil when the turn ends without text.
-func (a *agent) act(ctx context.Context, id, text string, before []string) (*string, error) {
-	answer := text
+func (a *agent) act(ctx context.Context, id, text, summary string, before []string) (*reply, error) {
+	answer := reply{text: text, input: 100}
 	switch {
 	case text == "!history":
-		answer = strings.Join(before, "|")
+		answer.text = strings.Join(before, "|")
+	case text == "!summary":
+		answer.text = cmp.Or(summary, "none")
+	case strings.HasPrefix(text, "!usage "):
+		n, err := strconv.ParseInt(strings.TrimPrefix(text, "!usage "), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		answer.input = n
 	case strings.HasPrefix(text, "!hold "):
 		if err := a.hold(strings.TrimPrefix(text, "!hold ")); err != nil {
 			return nil, err
@@ -238,19 +296,19 @@ func (a *agent) act(ctx context.Context, id, text string, before []string) (*str
 		if err != nil || !allowed {
 			return nil, err
 		}
-		answer = "allowed"
+		answer.text = "allowed"
 	case text == "!fail":
 		return nil, acp.NewInternalError(map[string]any{"error": "the double failed the prompt"})
 	case text == "!exit":
 		os.Exit(3)
 	case text == "!system":
-		_, answer, _ = strings.Cut(a.file, "# Instructions\n")
+		_, answer.text, _ = strings.Cut(a.file, "# Instructions\n")
 	case text == "!tools":
-		answer = a.tools()
+		answer.text = a.tools()
 	case text == "!account":
-		answer = "signed out"
+		answer.text = "signed out"
 		if signedIn(a.home) {
-			answer = "signed in"
+			answer.text = "signed in"
 		}
 	}
 	return &answer, nil
@@ -276,17 +334,17 @@ func (a *agent) tools() string {
 	return "none"
 }
 
-// answer sends text as two chunks and ends the turn with the usage of the call.
-func (a *agent) answer(ctx context.Context, id, text string) (acp.PromptResponse, error) {
-	half := strings.Index(text, " ") + 1
-	for _, chunk := range []string{text[:half], text[half:]} {
+// answer sends the text of r as two chunks and ends the turn with the usage of r and 10 output tokens.
+func (a *agent) answer(ctx context.Context, id string, r reply) (acp.PromptResponse, error) {
+	half := strings.Index(r.text, " ") + 1
+	for _, chunk := range []string{r.text[:half], r.text[half:]} {
 		if err := a.update(ctx, id, acp.UpdateAgentMessageText(chunk)); err != nil {
 			return acp.PromptResponse{}, err
 		}
 	}
 	return acp.PromptResponse{
 		StopReason: acp.StopReasonEndTurn,
-		Usage:      &acp.Usage{InputTokens: 100, OutputTokens: 10, TotalTokens: 110},
+		Usage:      &acp.Usage{InputTokens: r.input, OutputTokens: 10, TotalTokens: r.input + 10},
 	}, nil
 }
 
@@ -346,23 +404,22 @@ func (a *agent) path(id string) string {
 	return filepath.Join(a.state, id+".json")
 }
 
-// load returns the stored user messages of the session id, or the error of the real runtime for a session it does
-// not know.
-func (a *agent) load(id string) ([]string, error) {
+// load returns the stored session id, or the error of the real runtime for a session it does not know.
+func (a *agent) load(id string) (session, error) {
+	var s session
 	data, err := os.ReadFile(a.path(id))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, acp.NewRequestError(-32002, "Session not found: "+id, nil)
+		return s, acp.NewRequestError(-32002, "Session not found: "+id, nil)
 	}
 	if err != nil {
-		return nil, err
+		return s, err
 	}
-	var messages []string
-	err = json.Unmarshal(data, &messages)
-	return messages, err
+	err = json.Unmarshal(data, &s)
+	return s, err
 }
 
-func (a *agent) save(id string, messages []string) error {
-	data, err := json.Marshal(messages)
+func (a *agent) save(id string, s session) error {
+	data, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}

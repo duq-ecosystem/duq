@@ -18,6 +18,10 @@ const (
 	answerDelivered = "answer.delivered"
 )
 
+// contextCompacted is the type of the event that records a summary of the conversation, made before the model call
+// of the turn it names.
+const contextCompacted = "context.compacted"
+
 // ownerGreeted is the type of the event that records the greeting of the owner through a channel; it has no turn.
 const ownerGreeted = "owner.greeted"
 
@@ -38,6 +42,14 @@ type repliedData struct {
 	Message dialog.Message `json:"message"`
 	Usage   dialog.Usage   `json:"usage"`
 	Session string         `json:"session"`
+}
+
+// compactedData is the data of a context.compacted: the summary of the turns up to the one whose input.received has
+// the seq Through, and the usage of the summarising call.
+type compactedData struct {
+	Summary string       `json:"summary"`
+	Through int64        `json:"through"`
+	Usage   dialog.Usage `json:"usage"`
 }
 
 // finishedData is the data of a turn.finished; Error is empty when the model answered.
@@ -81,12 +93,51 @@ type state struct {
 	last int64
 	// open holds the turns without answer.delivered, in seq order.
 	open []*turn
-	// context holds the user message of every started turn and the model message of every model.replied.
-	context []dialog.Message
-	// session is the engine session of the latest model.replied.
+	// context holds the user message of every started turn and the model message of every model.replied, of the turns
+	// the summary does not reach.
+	context []entry
+	// summary is the summary of the latest context.compacted.
+	summary string
+	// session is the engine session of the latest model.replied after the latest context.compacted.
 	session string
+	// size is the size of the context: the token counts of the latest model.replied after the latest
+	// context.compacted.
+	size int64
 	// greeted holds the names of the channels with an owner.greeted.
 	greeted map[string]bool
+}
+
+// entry is a message of the context with the seq of the input.received of its turn.
+type entry struct {
+	turn    int64
+	message dialog.Message
+}
+
+// messages returns the messages of the context of the turns up to the one whose input.received has the seq through.
+func (s *state) messages(through int64) []dialog.Message {
+	var out []dialog.Message
+	for _, e := range s.context {
+		if e.turn <= through {
+			out = append(out, e.message)
+		}
+	}
+	return out
+}
+
+// cut returns the seq of the latest turn a compaction before the model call of the turn current summarises: of the
+// turns of the context that started before current, the latest before the keep latest of them, or the latest of them
+// when that leaves none.
+func (s *state) cut(current int64, keep int) int64 {
+	var turns []int64
+	for _, e := range s.context {
+		if e.turn < current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
+			turns = append(turns, e.turn)
+		}
+	}
+	if len(turns) > keep {
+		return turns[len(turns)-keep-1]
+	}
+	return turns[len(turns)-1]
 }
 
 // fold applies the events, read in order, to the state.
@@ -116,15 +167,11 @@ func (s *state) apply(e journal.Event) error {
 	switch e.Type {
 	case turnStarted:
 		t.started = true
-		s.context = append(s.context, t.input.Message)
+		s.context = append(s.context, entry{turn: t.seq, message: t.input.Message})
+	case contextCompacted:
+		return s.compact(e)
 	case modelReplied:
-		var d repliedData
-		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return err
-		}
-		t.answer = d.Message.Text()
-		s.context = append(s.context, d.Message)
-		s.session = d.Session
+		return s.reply(t, e)
 	case turnFinished:
 		var d finishedData
 		if err := json.Unmarshal(e.Data, &d); err != nil {
@@ -136,6 +183,30 @@ func (s *state) apply(e journal.Event) error {
 	default:
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
+	return nil
+}
+
+// compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session and size.
+func (s *state) compact(e journal.Event) error {
+	var d compactedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return err
+	}
+	s.summary, s.session, s.size = d.Summary, "", 0
+	s.context = slices.DeleteFunc(s.context, func(c entry) bool { return c.turn <= d.Through })
+	return nil
+}
+
+// reply records the model.replied of the turn t: its answer, its message in the context, its session and its size.
+func (s *state) reply(t *turn, e journal.Event) error {
+	var d repliedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return err
+	}
+	t.answer = d.Message.Text()
+	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
+	s.session = d.Session
+	s.size = d.Usage.InputTokens + d.Usage.OutputTokens
 	return nil
 }
 

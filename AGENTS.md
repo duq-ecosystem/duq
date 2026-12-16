@@ -32,7 +32,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/inbox` | The inbox port: `Inbox`, `Input`, `ErrInvalid` | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
-| `internal/agent` | The application: the turn loop, the event types, the context assembly, the system text, the greeting | Changing how an input becomes an answer |
+| `internal/agent` | The application: the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting | Changing how an input becomes an answer |
 | `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the sign-in, the start of the stack and the node | Changing what the installer does |
 | `internal/bus` | Bus connection, subjects, headers, request and reply helpers | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |

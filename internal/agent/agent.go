@@ -24,11 +24,24 @@ import (
 //go:embed system.md
 var system string
 
+// compaction is the instruction that has the model summarise the conversation before it.
+//
+//go:embed compaction.md
+var compaction string
+
 // greeting is what the owner is sent through every channel once.
 const greeting = "Duq is installed and ready. Write to me here."
 
 // restarted is the cause of a turn that was running when the core stopped.
 const restarted = "the core restarted."
+
+// Limits bound the context of a model call.
+type Limits struct {
+	// Tokens is the size of the context at which it is compacted.
+	Tokens int64
+	// KeepTurns is the number of latest turns a compaction leaves word for word.
+	KeepTurns int
+}
 
 // Agent is Duq.
 type Agent struct {
@@ -36,6 +49,7 @@ type Agent struct {
 	engine   engine.Engine
 	journal  journal.Journal
 	inbox    inbox.Inbox
+	limits   Limits
 	channels map[string]channel.Channel
 	// wake tells the runner that the journal has new inputs. It holds at most one signal: the runner reads everything
 	// new on each.
@@ -44,13 +58,13 @@ type Agent struct {
 	state state
 }
 
-// New returns the agent that serves the channels with the engine, the journal and the inbox.
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, channels ...channel.Channel) *Agent {
+// New returns the agent that serves the channels with the engine, the journal and the inbox, within the limits.
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, limits Limits, channels ...channel.Channel) *Agent {
 	byName := map[string]channel.Channel{}
 	for _, ch := range channels {
 		byName[ch.Name()] = ch
 	}
-	return &Agent{log: log, engine: eng, journal: j, inbox: in, channels: byName, wake: make(chan struct{}, 1)}
+	return &Agent{log: log, engine: eng, journal: j, inbox: in, limits: limits, channels: byName, wake: make(chan struct{}, 1)}
 }
 
 // Run serves until ctx ends and returns once everything it started has stopped. It returns the first error. Start
@@ -194,15 +208,26 @@ func (a *Agent) advance(ctx context.Context) error {
 	return nil
 }
 
-// step starts the turn and gives the model the context. A call cut short by the end of ctx leaves nothing in the
-// journal: the next start of the core fails the turn.
+// step starts the turn, compacts the context when it has reached the limit, and gives the model the context. A call
+// cut short by the end of ctx leaves nothing in the journal: the next start of the core fails the turn.
 func (a *Agent) step(ctx context.Context, t *turn) error {
 	if !t.started {
 		if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
 			return err
 		}
 	}
-	reply, err := a.engine.Step(ctx, engine.Request{System: system, Messages: a.state.context, Session: a.state.session})
+	if a.state.size >= a.limits.Tokens {
+		compacted, err := a.compact(ctx, t)
+		if err != nil || !compacted {
+			return err
+		}
+	}
+	reply, err := a.engine.Step(ctx, engine.Request{
+		System:   system,
+		Summary:  a.state.summary,
+		Messages: a.state.messages(t.seq),
+		Session:  a.state.session,
+	})
 	switch {
 	case ctx.Err() != nil:
 		return nil
@@ -221,6 +246,30 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 		return err
 	}
 	return a.refresh(ctx)
+}
+
+// compact has the model summarise the turns of the context that started before the turn t but the latest
+// Limits.KeepTurns of them, or all of them when that leaves none, and appends the summary. It reports whether the
+// turn goes on: a compaction that fails finishes the turn, and one cut short by the end of ctx leaves nothing.
+func (a *Agent) compact(ctx context.Context, t *turn) (bool, error) {
+	through := a.state.cut(t.seq, a.limits.KeepTurns)
+	instruction := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: compaction}}}
+	reply, err := a.engine.Step(ctx, engine.Request{
+		System:   system,
+		Summary:  a.state.summary,
+		Messages: append(a.state.messages(through), instruction),
+	})
+	if ctx.Err() != nil {
+		return false, nil
+	}
+	if err != nil {
+		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: "context compaction failed: " + err.Error()})
+	}
+	if err := a.append(ctx, t.seq, contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}); err != nil {
+		return false, err
+	}
+	a.log.Info("context compacted", "request_id", t.origin)
+	return true, nil
 }
 
 // deliver sends the outcome of the finished turn through the channel of its input and reports whether it was sent.

@@ -47,7 +47,20 @@ type config struct {
 	TelegramOwnerID     int64   `env:"DUQ_TELEGRAM_OWNER_ID,required,notEmpty"`
 	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
 	EngineModel         string  `env:"DUQ_ENGINE_MODEL,required,notEmpty"`
+	ContextLimit        int64   `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
+	ContextKeepTurns    int     `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	RuntimeConfig
+}
+
+// limits returns the limits of the context the configuration names.
+func (c config) limits() (agent.Limits, error) {
+	if c.ContextLimit <= 0 {
+		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_LIMIT: not above zero: %d", c.ContextLimit)
+	}
+	if c.ContextKeepTurns < 0 {
+		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
+	}
+	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns}, nil
 }
 
 // parse reads the variables of cfg, a pointer to a configuration struct, from the environment. An error names the
@@ -88,6 +101,10 @@ func Run(w io.Writer) error {
 
 	var cfg config
 	if err := parse(&cfg); err != nil {
+		return err
+	}
+	limits, err := cfg.limits()
+	if err != nil {
 		return err
 	}
 	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
@@ -131,7 +148,7 @@ func Run(w io.Writer) error {
 		return errors.Join(err, eng.Close())
 	}
 	defer pool.Close()
-	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg}
+	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg, limits: limits}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
 }
 
@@ -143,6 +160,7 @@ type server struct {
 	connected chan struct{}
 	eng       engine.Engine
 	tg        *telegram.Channel
+	limits    agent.Limits
 }
 
 // run prepares the database and Telegram, listens on addr, and serves until ctx ends or a part fails.
@@ -162,7 +180,7 @@ func (s *server) run(ctx context.Context, addr string) error {
 		return err
 	}
 	in := inbox.New(js, s.log)
-	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, s.tg)
+	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, s.limits, s.tg)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}

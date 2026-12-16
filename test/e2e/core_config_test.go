@@ -45,6 +45,21 @@ func TestCoreVariableAbsent(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_NATS_URL")
 }
 
+func TestCoreRefusesToStartWithoutTheContextLimit(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_CONTEXT_LIMIT", nil))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_CONTEXT_LIMIT")
+}
+
+func TestCoreRefusesAContextLimitOfZero(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_CONTEXT_LIMIT", ptr("0")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_CONTEXT_LIMIT")
+}
+
+func TestCoreRefusesANegativeNumberOfKeptTurns(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_CONTEXT_KEEP_TURNS", ptr("-1")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_CONTEXT_KEEP_TURNS")
+}
+
 func TestUnparseableDatabaseAddress(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_POSTGRES_DSN", ptr("not a dsn")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_POSTGRES_DSN")

@@ -18,11 +18,7 @@ main() {
 	fi
 	git merge --ff-only "$H"
 	set -a; . ./.env; set +a
-	export DUQ_IMAGE="${DUQ_IMAGE%:*}:$H"
-	docker compose pull
-	docker compose up -d --wait
-	docker compose cp duq:/usr/local/bin/duq-node /usr/local/bin/duq-node
-	/usr/local/bin/duq-node install --env-file "$PWD/.env"
+	DUQ_IMAGE="${DUQ_IMAGE%:*}:$H" DUQ_DIR="$PWD" sh ./install.sh </dev/null
 	curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/health" | grep -F "\"version\":\"$H\""
 	curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/nodes/${DUQ_NODE_NAME}" | grep -F "\"version\":\"$H\""
 }

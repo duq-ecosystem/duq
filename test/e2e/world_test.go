@@ -82,6 +82,8 @@ func newCoreEnv(t *testing.T) ([]string, *telegram.Double) {
 		"DUQ_ENGINE_MODEL=gemini-4-neon-high",
 		"DUQ_ENGINE_COMMAND=" + binary(t, "antigravity"),
 		"DUQ_ENGINE_DIR=" + t.TempDir(),
+		"DUQ_CONTEXT_LIMIT=150000",
+		"DUQ_CONTEXT_KEEP_TURNS=10",
 	}, tg
 }
 
@@ -250,11 +252,13 @@ func (w *world) prompts() []string {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		var messages []string
-		if err := json.Unmarshal(data, &messages); err != nil {
+		var session struct {
+			Messages []string `json:"messages"`
+		}
+		if err := json.Unmarshal(data, &session); err != nil {
 			w.t.Fatal(err)
 		}
-		all = append(all, messages...)
+		all = append(all, session.Messages...)
 	}
 	return all
 }
