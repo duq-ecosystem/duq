@@ -55,5 +55,5 @@
 - [x] 7.4 A clean installation on a test machine: the link with the code, a message without the code ignored,
   Start on the link pairs, `Owner: <name>`, the greeting reaches the paired person
 - [x] 7.5 A second run of the install command prints nothing about the owner
-- [ ] 7.6 Ctrl-C while `duq pair` waits ends the install command with `duq: interrupted` and stores no owner
+- [x] 7.6 Ctrl-C while `duq pair` waits ends the install command with `duq: interrupted` and stores no owner
 - [x] 7.7 A photo of a private sender gets `Only text messages are supported.`; a group message gets nothing
