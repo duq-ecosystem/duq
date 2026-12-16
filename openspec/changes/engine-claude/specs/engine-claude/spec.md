@@ -29,7 +29,7 @@ The adapter SHALL give the CLI the subscription token of the sign-in and SHALL N
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on its terminal, SHALL then ask for the token it
-printed, and SHALL keep the token in the engine's directory, readable by its owner only. The engine SHALL be signed
+printed, and SHALL keep the token in the database. The engine SHALL be signed
 in while a token is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove
 the token.
 
@@ -37,13 +37,13 @@ the token.
 - **GIVEN** the engine `claude` without a token
 - **WHEN** `duq login` runs and the token `t-1` is entered after the CLI's own sign-in
 - **THEN** it exits with 0, the CLI's `setup-token` has run once, and `duq login --status` exits with 0
-- **AND** the token file has the permissions `0600`
+- **AND** the table `credentials` holds the token for the engine `claude`
 
 #### Scenario: Refused token signs the engine out
 - **GIVEN** a running core with the engine `claude` and a token the double refuses
 - **WHEN** the owner sends `hello`
 - **THEN** the answer is `Turn failed: the engine is signed out; run the install command on the server again.`
-- **AND** `duq login --status` exits with 1
+- **AND** `duq login --status` exits with 1, and the table `credentials` holds nothing for the engine `claude`
 
 ### Requirement: The Claude engine names the failures of the CLI
 A usage limit of the subscription SHALL fail the step with `the Claude subscription's usage limit is reached.`, and

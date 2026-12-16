@@ -75,9 +75,9 @@ against `registry.Names()`. The doubles of every engine answer `!model` with the
 | `DISABLE_AUTOUPDATER` | `1` (the executable is mounted from the host) |
 
 `Login` runs `<Command> setup-token` on the terminal of the sign-in; when it has exited with 0, it prints
-`Paste the token: `, reads one line (without echo on a terminal, `golang.org/x/term`), and writes a non-empty one to
-`<Dir>/claude/token` with the mode `0600` by renaming a temporary file; an empty line is asked again, and the end of
-the input is the error `no token was entered`. `SignedIn` is true when the token file exists.
+`Paste the token: `, reads one line (without echo on a terminal, `golang.org/x/term`), and saves a non-empty one
+with `Credentials.Save` (D-7); an empty line is asked again, and the end of the input is the error
+`no token was entered`. `SignedIn` is true when `Credentials.Load` finds a token.
 
 ### D-3 The process and a step
 
@@ -93,7 +93,7 @@ the log, line by line. `Close` closes its input and waits for it.
 
 A step, under the time limit of the port:
 
-1. No token file: `engine.ErrSignedOut`.
+1. No kept token: `engine.ErrSignedOut`. The token is loaded when a process is started.
 2. The process is used when it runs, was started with the system text of the request, and its session is the session
    of the request. Otherwise it is stopped and another is started: with `--resume` when the request names a session,
    with a new session when it names none.
@@ -106,7 +106,7 @@ A step, under the time limit of the port:
 5. The `result`, in this order:
    - `startup_failure_reason` is `resume_target_not_found`: the step starts a process with a new session and sends
      the whole context once. This is not a retry: the session is a cache of the context;
-   - the remembered error is `authentication_failed`: the token file is removed, the process stopped, and the error
+   - the remembered error is `authentication_failed`: the token is removed with `Credentials.Remove`, the process stopped, and the error
      is `engine.ErrSignedOut`;
    - the remembered error is `rate_limit`: `the Claude subscription's usage limit is reached.`;
    - `stop_reason` is `max_tokens`: `engine.ErrCutOff`; `refusal`: `engine.ErrRefused`;
@@ -153,7 +153,7 @@ of D-3 in their order, and an environment that differs from D-2 in its names.
 | `!exit` | the status 1 and no `result` |
 
 The conformance suite builds the double and gains the entry `claude` in its table; its sign-in enters `t-1`, and
-signed out is no token file.
+signed out is no kept token.
 
 ### D-6 The installer and the documents
 
@@ -163,6 +163,43 @@ Code CLI as the way Claude is driven, and a new rule names `models.json` as the 
 `docs/capabilities.md`: `engine-claude` in progress, then done. `AGENTS.md`: rows for `models.json`,
 `internal/models`, `internal/engine/claude` and `test/doubles/claude`. `README.md`: the three engines.
 `.golangci.yml`: the depguard rule of the new adapter.
+
+### D-7 The credentials of a sign-in
+
+The port gains
+
+```go
+// Credentials keeps what the sign-in of one engine handed to Duq.
+type Credentials interface {
+	// Load returns the kept secret and whether there is one.
+	Load(ctx context.Context) (string, bool, error)
+	Save(ctx context.Context, secret string) error
+	Remove(ctx context.Context) error
+}
+```
+
+and `Config.Credentials`. Its adapter `internal/credentials/postgres` is made for one engine name and reads and
+writes the table of the migration `0003_credentials.sql`:
+
+```sql
+CREATE TABLE credentials (
+    engine   text PRIMARY KEY,
+    secret   text NOT NULL,
+    saved_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+`Save` is one `INSERT … ON CONFLICT (engine) DO UPDATE`. The native adapter loads its key with it on every step and
+saves it in `Login`; its file `key` and the code that writes it are removed. The Antigravity adapter does not use it.
+
+`duq login` and `duq login --status` read `DUQ_POSTGRES_DSN`, open the database and apply the migrations, as the
+core does at its start, when the adapter of `DUQ_ENGINE` uses credentials; `Adapter` gains the field
+`Credentials bool` that says so. The installer runs both without `--no-deps`, so that `docker compose run` starts
+the database first; nothing else of its order changes. The conformance suite gives every adapter a `Credentials`
+kept in memory.
+
+`docs/architecture.md`: `A-10` becomes "All configuration comes from one `.env` file; `.env.example` lists every
+variable. A key or a token that a sign-in hands to Duq is kept in the database."
 
 ## Risks / Trade-offs
 

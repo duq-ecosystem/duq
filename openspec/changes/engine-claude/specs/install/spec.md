@@ -42,3 +42,34 @@ value SHALL be kept.
   executable file
 - **WHEN** `duq install` runs with `DUQ_ENGINE=antigravity` in its environment
 - **THEN** `.env` holds `DUQ_ENGINE_RUNTIME=/opt/agy`
+
+### Requirement: The installer signs the engine in
+
+Before it starts the core the installer SHALL start the database and ask the engine whether it is signed in and, when it is not, SHALL run
+the engine's sign-in on its own terminal. `duq login --status` SHALL exit with 0 when the runtime is signed in and
+with 1 when it is not.
+
+#### Scenario: Install signs a signed-out engine in
+- **GIVEN** a signed-out runtime
+- **WHEN** `duq install` runs
+- **THEN** it has run the sign-in in the core's container, with the database started, before it started the core
+
+#### Scenario: Signed-in engine is not signed in again
+- **GIVEN** a signed-in runtime
+- **WHEN** `duq install` runs
+- **THEN** it has not run the sign-in
+
+#### Scenario: Failed sign-in fails the install
+- **GIVEN** a sign-in that exits with a non-zero status
+- **WHEN** `duq install` runs
+- **THEN** it exits with a non-zero status and has not started the stack
+
+#### Scenario: Login status of a signed-in runtime
+- **GIVEN** a signed-in runtime
+- **WHEN** `duq login --status` runs
+- **THEN** it exits with 0
+
+#### Scenario: Login status of a signed-out runtime
+- **GIVEN** a signed-out runtime
+- **WHEN** `duq login --status` runs
+- **THEN** it exits with 1 and prints nothing to standard error

@@ -10,7 +10,9 @@ third engine the models need their one place: a table of models by level, as the
   stream-json protocol, which is what the vendor's Agent SDKs do; there is no Go SDK.
 - The CLI runs with no tools, no settings, no MCP servers and Duq's own system text in place of its own. Its sessions
   are a cache of the context, as with Antigravity.
-- The sign-in is the subscription token of `claude setup-token`, kept in the engine's directory.
+- The sign-in is the subscription token of `claude setup-token`.
+- **BREAKING** What a sign-in hands to Duq (the token of Claude, the API key of the native engine) is kept in the
+  database, in the new table `credentials`, and no longer in a file of the engine's directory.
 - **BREAKING** `models.json` names the model of every engine for the levels `default`, `cheap` and `strong`.
   `DUQ_ENGINE_MODEL` is removed from the configuration; the core calls the model of the level `default`.
 - The installer offers three engines and installs the CLI with the vendor's installer.
@@ -18,11 +20,13 @@ third engine the models need their one place: a table of models by level, as the
 
 ## What is stored
 
-- The file `claude/token` in the engine's directory (the volume `engine-data`), mode `0600`: the subscription token.
-  The CLI keeps its session transcripts next to it.
+- The table `credentials`, one row per engine: the key or the token its sign-in handed to Duq. It exists so that a
+  sign-in is state like any other: in Postgres, in one place, surviving a new volume or a new server with the
+  database.
+- The CLI's session transcripts in the engine's directory (the volume `engine-data`), under `claude`.
 - `models.json` in the repository, embedded into the programs.
 
-No table, no event and no variable is added; one variable is removed.
+No event and no variable is added; one variable is removed.
 
 ## Deliberately absent
 
@@ -31,6 +35,10 @@ No table, no event and no variable is added; one variable is removed.
 - A use of the levels `cheap` and `strong`: the table names them; the first capability that needs another level than
   `default` adds the level to a call.
 - A model chosen by the owner of an installation: the table is the project's.
+- The sign-in files of Antigravity in the database: its runtime writes and refreshes them itself, so they stay its
+  own files in the engine's directory.
+- Encryption of the table and a gateway that hands secrets out: the secrets gateway capability.
+- A move of an existing key file into the table: no installation runs the native engine yet.
 - Retries and waiting on a usage limit: a failed call fails the turn.
 - Cost accounting and the CLI's rate limit events.
 - Switching production to this engine: it is done by the owner's word after this change.
@@ -43,15 +51,16 @@ No table, no event and no variable is added; one variable is removed.
 
 ### Modified Capabilities
 
-- `architecture`: models are named by level in one table.
+- `architecture`: models are named by level in one table; what a sign-in obtains is kept in the database.
 - `telegram-text-turn`: the core reads no model from its environment.
-- `engine-native`: its model comes from the table.
-- `install`: three engines; no model in `.env`.
+- `engine-native`: its model comes from the table; its key is kept in the database.
+- `install`: three engines; no model in `.env`; the database runs during the sign-in.
 
 ## Impact
 
 - `models.json`, `embed.go`, `internal/models` (new), `internal/engine` (`Setup.Model` removed, `Prompt` added),
   `internal/engine/claude` (new), `internal/engine/antigravity`, `internal/engine/native`, `internal/engine/registry`.
+- `internal/engine` (`Credentials`), `internal/credentials/postgres` (new), `internal/migrations` (a third migration).
 - `cmd/duq` configuration, `internal/install`, `compose.yaml`, `.env.example`.
 - `test/doubles/claude` (new, with the recorded exchanges in `testdata`), `test/doubles/antigravity`,
   `test/conformance`, `test/e2e`.
