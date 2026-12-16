@@ -42,3 +42,11 @@ same on every runner.
 
 BuildKit's plain log, which a run of GitHub Actions shows, names `importing cache manifest from
 ghcr.io/duq-ecosystem/duq-ci-cache`, marks a reused step `CACHED`, and ends with `exporting cache to registry`.
+
+## Measurements
+
+Before this change a build of the workflow `environment` took 6 min 39 s to 6 min 41 s per run. The first build with
+the cache, which found no cache to import, took 6 min 15 s for the job, of which 1 min 33 s was the export of the cache
+(`#38 exporting cache to registry ... DONE 92.7s`), partly overlapping the push of the image. The step `Environment` of
+the pull request's run imported nothing, since the cache was not yet written (`failed to configure registry cache
+importer: ghcr.io/duq-ecosystem/duq-ci-cache:latest: not found`), built every stage and exported no cache.
