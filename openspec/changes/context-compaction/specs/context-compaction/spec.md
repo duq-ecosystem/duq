@@ -1,0 +1,113 @@
+## ADDED Requirements
+
+### Requirement: The core compacts the context at the limit
+The size of the context is the sum of the input and output token counts of the latest `model.replied` after the
+latest `context.compacted`, or zero. Before a model call of a turn, when the size is `DUQ_CONTEXT_LIMIT` or more, the
+core SHALL have the model summarise the old part of the conversation in one call and SHALL append the summary as
+`context.compacted` between the `turn.started` and the `model.replied` of that turn.
+
+#### Scenario: Context under the limit is not compacted
+- **GIVEN** a running core with the limit 1000 and one kept turn
+- **WHEN** the owner sends `one`, then `two`, and both answers arrive
+- **THEN** the table `events` holds no `context.compacted`
+
+#### Scenario: Context over the limit is compacted
+- **GIVEN** a running core with the limit 1000 and one kept turn
+- **WHEN** the owner sends `one`, then `!usage 2000`, then `!summary`
+- **THEN** the third answer is `echo: summary: one`
+- **AND** the events of the third turn are, in order, `input.received`, `turn.started`, `context.compacted`,
+  `model.replied`, `turn.finished`, `answer.delivered`
+
+### Requirement: The model gets the summary and the latest turns
+After a compaction the core SHALL give the model, in every call, the system text of Duq, the latest summary, and the
+messages of the turns the summary does not reach, word for word. It SHALL name no engine session in the first call
+after a compaction. The summarised messages SHALL stay in the journal.
+
+#### Scenario: Model gets the latest turns word for word
+- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000` and
+  `!summary` and has the three answers
+- **WHEN** the owner sends `!history`
+- **THEN** the answer is `echo: !usage 2000|!summary`
+
+#### Scenario: Summarised messages stay in the journal
+- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000` and
+  `!summary` and has the three answers
+- **WHEN** the table `events` is read
+- **THEN** it holds three `input.received` and three `model.replied`
+
+#### Scenario: Compacted conversation survives a restart
+- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000` and
+  `two` and has the three answers
+- **WHEN** the core is restarted and the owner sends `!summary`
+- **THEN** the answer is `echo: summary: one`
+
+### Requirement: A compaction summarises what is older than the latest turns
+The summarising call SHALL carry the previous summary, when there is one, then the messages of every turn older than
+the `DUQ_CONTEXT_KEEP_TURNS` latest turns that started before the current one, then the instruction of Duq. When no
+turn is older than those, it SHALL carry every turn that started before the current one. A context SHALL hold one
+summary at most.
+
+#### Scenario: Compaction with nothing older summarises every earlier turn
+- **GIVEN** a running core with the limit 1000 and five kept turns
+- **WHEN** the owner sends `!usage 2000`, then `!summary`
+- **THEN** the second answer is `echo: summary: !usage 2000`
+
+#### Scenario: Second compaction summarises the previous summary
+- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000`, `two`
+  and `!usage 2000` and has the four answers
+- **WHEN** the owner sends `!summary`
+- **THEN** the answer is `echo: summary: summary: one|!usage 2000|two`
+
+### Requirement: A compaction is recorded in the journal
+The data of `context.compacted` SHALL hold the summary, the `seq` of the `input.received` of the latest summarised
+turn, and the input and output token counts the engine reported for the summarising call. The event SHALL name the
+turn before whose model call it was made.
+
+#### Scenario: Compaction event holds the summary
+- **GIVEN** a running core with the limit 1000 and one kept turn and an empty journal
+- **WHEN** the owner sends `one`, then `!usage 2000`, then `two`, and the three answers arrive
+- **THEN** the data of the `context.compacted` row holds the summary `summary: one`, `through` equal to the `seq` of
+  the first `input.received`, and the usage `{"input_tokens":100,"output_tokens":10}`
+- **AND** its `turn` is the `seq` of the third `input.received`
+
+### Requirement: A failed compaction fails the turn
+When the summarising call returns an error, the core SHALL finish the turn with the error
+`context compaction failed: ` followed by the cause, and SHALL append no `context.compacted`. When the model returns
+a summary without text, the cause SHALL be `the model returned an empty summary.` The core SHALL make no model call
+with a context it could not compact.
+
+#### Scenario: Failed compaction fails the turn
+- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `!unsummarisable` and
+  `!usage 2000` and has the two answers
+- **WHEN** the owner sends `hello`
+- **THEN** the answer starts with `Turn failed: context compaction failed: `
+- **AND** the table `events` holds no `context.compacted`, and the third turn has no `model.replied`
+
+#### Scenario: Empty summary fails the turn
+- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `!blank` and `!usage 2000`
+  and has the two answers
+- **WHEN** the owner sends `hello`
+- **THEN** the answer is `Turn failed: context compaction failed: the model returned an empty summary.`
+
+### Requirement: The limits come from the configuration
+The core SHALL read `DUQ_CONTEXT_LIMIT`, a positive number of tokens, and `DUQ_CONTEXT_KEEP_TURNS`, a number of
+turns that is zero or more, from its environment, and SHALL refuse to start without either. `.env.example` SHALL
+list both, and the installer SHALL add them to an existing configuration.
+
+#### Scenario: Core refuses to start without the context limit
+- **WHEN** the core is started without `DUQ_CONTEXT_LIMIT`
+- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_LIMIT`
+
+#### Scenario: Installer adds the context limits to an existing configuration
+- **GIVEN** an install directory whose `.env` has neither `DUQ_CONTEXT_LIMIT` nor `DUQ_CONTEXT_KEEP_TURNS`
+- **WHEN** `duq install` runs there
+- **THEN** the `.env` holds both with the values of `.env.example`, and every other value is kept
+
+### Requirement: Production compacts its context
+After the deployment of this change the configuration of the production server SHALL hold both limits without a
+manual step.
+
+#### Scenario: Pipeline: production gets the context limits
+- **WHEN** the commit of this change is deployed by the pipeline
+- **THEN** the `.env` of the production server holds `DUQ_CONTEXT_LIMIT` and `DUQ_CONTEXT_KEEP_TURNS`
+- **AND** the owner sends a message and gets an answer
