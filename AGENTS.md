@@ -105,7 +105,8 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Cover every scenario of the spec delta with a test: branching logic with unit tests beside the code, the user's path
   with an end-to-end test.
 - Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
-  files. A branch is merged into `master` with its checks green.
+  files. A branch reaches `master` only by a pull request
+  with its checks green, merged by rebase; GitHub deletes the merged branch.
 - Keep state that must survive a restart in Postgres, in exactly one place.
 - Raise on an unexpected condition. Fail fast.
 - Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
