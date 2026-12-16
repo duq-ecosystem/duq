@@ -72,15 +72,17 @@ jobs:
           printf '%s\n' 'go test -race -count=1 -v ./test/compose' > "$RUNNER_TEMP/stack.sh"
           mkfifo "$RUNNER_TEMP/tests.status"
           (
-            in-environment "$RUNNER_TEMP/tests.sh" > "$RUNNER_TEMP/tests.log" 2>&1 &
+            date +"%T.%N start" >> "$RUNNER_TEMP/timeline"
+            { in-environment "$RUNNER_TEMP/tests.sh" > "$RUNNER_TEMP/tests.log" 2>&1; s=$?; date +"%T.%N tests end" >> "$RUNNER_TEMP/timeline"; exit $s; } &
             tests=$!
             stack=0
             {
               image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
               docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" \
                 -t "${image%:*}:$GITHUB_SHA" . > "$RUNNER_TEMP/build.log" 2>&1 \
-              && in-environment "$RUNNER_TEMP/stack.sh" > "$RUNNER_TEMP/stack.log" 2>&1
+              && date +"%T.%N build end" >> "$RUNNER_TEMP/timeline" && in-environment "$RUNNER_TEMP/stack.sh" > "$RUNNER_TEMP/stack.log" 2>&1
             } || stack=$?
+            date +"%T.%N stack end" >> "$RUNNER_TEMP/timeline"
             status=0
             wait "$tests" || status=$?
             echo "$status $stack" > "$RUNNER_TEMP/tests.status"
@@ -90,6 +92,7 @@ jobs:
       - name: Message contract
         shell: in-environment {0}
         run: |
+          set -x
           copy=$(mktemp -d)
           cp -a . "$copy"
           cd "$copy"
@@ -134,6 +137,7 @@ jobs:
           cat "$RUNNER_TEMP/stack.log"
           echo "::endgroup::"
           cat "$RUNNER_TEMP/tests.log"
+          cat "$RUNNER_TEMP/timeline"
           echo "tests: exit $tests; image build and stack tests: exit $stack"
           [ "$tests" = 0 ] && [ "$stack" = 0 ]
 
