@@ -38,7 +38,8 @@ pull request.
 ## Rules contributors most often trip on
 
 - Everything in the repository is in English: code, comments, specs, documents, commit messages.
-- A test is written first and seen to fail for the right reason. A test that passes on its first run is not accepted.
+- A test of new behaviour is written first and seen to fail for the right reason; a regression test of behaviour that
+  already works may pass on its first run. Every scenario of the spec delta is covered by a test.
 - No double, fake, stub or mock of a system outside the repository: Telegram, an engine runtime, a model provider,
   systemd, Docker. That behaviour is verified on a real installation.
 - No secrets, keys, tokens, personal data, real hostnames or IP addresses in any file or commit message. A value

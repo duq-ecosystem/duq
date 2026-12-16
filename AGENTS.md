@@ -96,8 +96,12 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 
 - Work inside one OpenSpec change. No change directory — no code edit.
 - Implement only what the approved spec delta and `tasks.md` state.
-- Write the failing test first and see it fail for the right reason. A test that passes on its first run is not
-  accepted.
+- For new behaviour, write the failing test first and see it fail for the right reason. A regression test of behaviour
+  that already works may pass on its first run; never break working code to make a test red.
+- Cover every scenario of the spec delta with a test: branching logic with unit tests beside the code, the user's path
+  with an end-to-end test.
+- Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
+  files. A branch is merged into `master` with its checks green.
 - Keep state that must survive a restart in Postgres, in exactly one place.
 - Raise on an unexpected condition. Fail fast.
 - Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
@@ -123,8 +127,9 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Add a mechanism the change does not name.
 - Layer a guard, reconciliation, deduplication, or retry over a defect. Fix the place where the defect originates.
 - Add a fallback path, a silent default, or a degraded mode.
-- Use `sleep`, a polling loop, or an artificial pause in code, tests, or infrastructure. Use an event, a signal, or an
-  injected fake clock. A timer that belongs to a tool or library is allowed only when the change's design lists it.
+- Wait with `sleep` or a guessed pause in code or tests. Wait for an event, a signal or a condition; in a test, use an
+  injected fake clock. Long polling of an external API, a health check, and waiting for readiness with the tool's own
+  mechanism (`docker compose up --wait`) are allowed when the change's design names them.
 - Keep restart-surviving state in process memory, or store one fact in two places.
 - Leave dead code, commented-out code, debug output, or `TODO` notes.
 - Add a setup step beyond the install command of `README.md` and the questions it asks.
