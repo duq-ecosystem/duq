@@ -33,7 +33,7 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Build, lint, image, tests, OpenSpec validation, gitleaks
+- [x] 4.1 Build, lint, image, tests, OpenSpec validation, gitleaks
 - [ ] 4.2 On the production server, from GNOME Terminal on the owner's desktop over SSH, without an owner paired: the
   pairing link with the hint line under it; Ctrl+click opens the bot's page; right-click, Copy Link and paste give
   exactly the link; following it pairs the owner
