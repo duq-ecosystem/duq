@@ -19,13 +19,16 @@ func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &state{greeted: map[string]bool{}}
+	s := &state{greeted: map[string]bool{}, session: "kept"}
 	if err := s.fold([]journal.Event{
 		{Seq: 1, Type: inputReceived, Origin: "a", Data: input},
 		{Seq: 2, Turn: 1, Type: turnStarted, Data: json.RawMessage(`{}`)},
 		{Seq: 3, Turn: 1, Type: turnFinished, Data: failed},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if s.session != "" {
+		t.Fatalf("the session %q is kept after a failed turn", s.session)
 	}
 	messages := s.messages(1)
 	if len(messages) != 2 {

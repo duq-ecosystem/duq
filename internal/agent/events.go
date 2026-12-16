@@ -98,7 +98,8 @@ type state struct {
 	context []entry
 	// summary is the summary of the latest context.compacted.
 	summary string
-	// session is the engine session of the latest model.replied after the latest context.compacted.
+	// session is the engine session of the latest model.replied after the latest context.compacted and the latest
+	// failed turn.
 	session string
 	// size is the size of the context: the token counts of the latest model.replied after the latest
 	// context.compacted.
@@ -183,14 +184,20 @@ func (s *state) apply(e journal.Event) error {
 }
 
 // finish records the turn.finished of the turn t. A started turn that failed puts what the owner is told into the
-// context as a message of the assistant, so that the model does not answer its message in a later turn.
+// context as a message of the assistant, so that the model does not answer its message in a later turn; and a failed
+// turn ends the engine session, which may hold that message unanswered, so that the next call builds one from the
+// context.
 func (s *state) finish(t *turn, e journal.Event) error {
 	var d finishedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return err
 	}
 	t.failure, t.finished = d.Error, true
-	if t.failure != "" && t.started {
+	if t.failure == "" {
+		return nil
+	}
+	s.session = ""
+	if t.started {
 		s.context = append(s.context, entry{turn: t.seq, message: dialog.Message{
 			Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: t.text()}},
 		}})

@@ -13,12 +13,20 @@ When the core's `getMe` at start fails for a reason other than a rejected token,
 ### Requirement: A failed turn stays in the context as it was answered
 The context of every later model call SHALL hold, after the owner's message of a failed turn, the text the owner
 was sent for it, `Turn failed: <error>`, as a message of the assistant, so that the model does not answer the
-message of a failed turn in a later turn.
+message of a failed turn in a later turn. The model call after a failed turn SHALL NOT continue the engine session
+of the calls before it: it starts a session from the context.
 
 #### Scenario: Message of a failed turn is not answered later
 - **GIVEN** a turn of the owner's message `write a long story` that failed with the engine's time limit
 - **WHEN** the owner sends `Reply with the one word: ok`
 - **THEN** the owner is sent `ok`, and no story
+
+#### Scenario: Session of a failed turn is not continued
+- **GIVEN** an engine with sessions, and a turn of the owner's message `write a long story` that failed with the
+  engine's time limit
+- **WHEN** the owner sends `Are you here?`
+- **THEN** the `model.replied` of that turn names another session than the `model.replied` before the failed turn,
+  and its answer holds no story
 
 ## MODIFIED Requirements
 
