@@ -1,5 +1,9 @@
 # Duq
 
+[![ci](https://github.com/duq-ecosystem/duq/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/duq-ecosystem/duq/actions/workflows/ci.yaml)
+[![License](https://img.shields.io/github/license/duq-ecosystem/duq)](LICENSE)
+[![Go version](https://img.shields.io/github/go-mod/go-version/duq-ecosystem/duq)](go.mod)
+
 Duq is a self-hosted personal AI assistant. You talk to it in Telegram; it remembers, uses tools, and acts on your
 devices. It runs on your own server from one `compose.yaml` and one `.env` file. Licensed under Apache-2.0.
 
@@ -51,7 +55,27 @@ curl http://127.0.0.1:8080/health
 curl http://127.0.0.1:8080/nodes/server
 ```
 
+## How it works
+
+```mermaid
+flowchart LR
+    owner([Owner]) <-->|Telegram| core
+    subgraph server [Your server]
+        core["duq, the core<br/>one Go process"]
+        core -->|child process| runtime["Model runtime<br/>antigravity, claude or native"]
+        core <-->|SQL| pg[("Postgres<br/>the only store of state")]
+        core <-->|NATS| nats{{"NATS JetStream<br/>the inbox and the bus"}}
+    end
+    node["duq-node<br/>acts on its machine"] <-->|NATS| nats
+```
+
+Everything that makes Duq what it is lives in the core: the journal of the conversation, the context of every model
+call, the order of turns, the compaction of a long conversation. A model runtime is replaceable behind one port and
+keeps nothing Duq depends on. `docs/architecture.md` states the processes, their connections and the rules the linter
+enforces; `docs/capabilities.md` lists what Duq does today and what is planned.
+
 ## Development
 
 Development needs Go (the version in `go.mod`), gcc (the tests run under the race detector) and Docker. The commands
 are listed in `AGENTS.md`, section Commands. To propose a change, read `CONTRIBUTING.md`.
+Everybody who takes part follows `CODE_OF_CONDUCT.md`.

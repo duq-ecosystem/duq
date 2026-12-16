@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question
+    url: https://github.com/duq-ecosystem/duq/discussions
+    about: Ask how to install, run or use Duq.
+  - name: Vulnerability
+    url: https://github.com/duq-ecosystem/duq/security/advisories/new
+    about: Report a vulnerability privately, as SECURITY.md says.

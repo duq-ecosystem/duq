@@ -1,0 +1,46 @@
+name: Bug report
+description: Duq does something other than what its spec or README says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A vulnerability is not reported here: see `SECURITY.md`.
+        Remove tokens, keys and personal data from logs before you paste them.
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The command you ran or the message you sent to Duq.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened instead
+      description: The answer, the error text, the relevant lines of `docker compose logs duq`.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit of your installation
+      description: The `version` field of `curl http://127.0.0.1:8080/health`.
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      options:
+        - antigravity
+        - claude
+        - native
+    validations:
+      required: true

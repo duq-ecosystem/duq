@@ -1,0 +1,27 @@
+name: Capability proposal
+description: Something Duq should do, or do differently
+labels: [capability]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The capabilities of Duq and their order are set by the project owner in `docs/capabilities.md`.
+        Describe what the user should observe, not how to build it.
+  - type: textarea
+    id: observes
+    attributes:
+      label: What the user observes
+      description: One or two sentences in the form of a row of `docs/capabilities.md`.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+    validations:
+      required: true
+  - type: input
+    id: existing
+    attributes:
+      label: Capability it changes
+      description: The ID from `docs/capabilities.md`, when the proposal changes an existing capability.
