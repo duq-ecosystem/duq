@@ -12,4 +12,5 @@ exec docker run --rm --network host \
 	--env TESTCONTAINERS_HOST_OVERRIDE=localhost \
 	--env GITHUB_SHA \
 	--env BASE \
+	--env GORACE \
 	"$CI_IMAGE" bash --noprofile --norc -eo pipefail "$1"

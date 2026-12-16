@@ -155,8 +155,8 @@ type proc struct {
 	code   int
 }
 
-// start runs a program with exactly the given environment. A program still running at the end of
-// the test receives SIGTERM and must exit with code 0.
+// start runs a program with exactly the given environment and the race detector options of the test run. A program
+// still running at the end of the test receives SIGTERM and must exit with code 0.
 func start(t *testing.T, path string, env []string, args ...string) *proc {
 	t.Helper()
 	return startWithInput(t, path, env, nil, args...)
@@ -168,7 +168,7 @@ func startWithInput(t *testing.T, path string, env []string, input io.Reader, ar
 	t.Helper()
 	cmd := exec.Command(path, args...)
 	cmd.Stdin = input
-	cmd.Env = append([]string{}, env...)
+	cmd.Env = append(raceOptions(), env...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +190,14 @@ func startWithInput(t *testing.T, path string, env []string, input io.Reader, ar
 		}
 	})
 	return p
+}
+
+// raceOptions passes GORACE of the test run on to a program built with -race, whose race detector reads it.
+func raceOptions() []string {
+	if options, ok := os.LookupEnv("GORACE"); ok {
+		return []string{"GORACE=" + options}
+	}
+	return nil
 }
 
 // run starts a program and waits for it to exit.

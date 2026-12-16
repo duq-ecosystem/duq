@@ -2,15 +2,21 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -25,31 +31,31 @@ import (
 // discard is the log of the agents of these tests.
 var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// postgresImage reads the Postgres image from compose.yaml, its single source.
-func postgresImage(t *testing.T) string {
-	t.Helper()
-	cmd := exec.Command("docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
-	cmd.Dir = filepath.Join("..", "..")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("docker compose config: %v", err)
+// sharedPostgres is the Postgres container the tests of this package share; it starts with the first test that needs
+// it, and each test gets a database of its own in it.
+var (
+	sharedPostgres   testcontainers.Container
+	postgresEndpoint = sync.OnceValues(startPostgres)
+)
+
+// TestMain removes the shared Postgres container after the tests; the test wrapper exits with the result of m.Run.
+func TestMain(m *testing.M) {
+	m.Run()
+	if sharedPostgres != nil {
+		if err := testcontainers.TerminateContainer(sharedPostgres); err != nil {
+			fmt.Fprintln(os.Stderr, "agent: terminate container:", err)
+		}
 	}
-	var config struct {
-		Services map[string]struct {
-			Image string `json:"image"`
-		} `json:"services"`
-	}
-	if err := json.Unmarshal(out, &config); err != nil {
-		t.Fatal(err)
-	}
-	return config.Services["postgres"].Image
 }
 
-// newJournal starts a Postgres container, migrates its database and returns the journal in it.
-func newJournal(t *testing.T) *postgres.Journal {
-	t.Helper()
+// startPostgres starts the shared Postgres container and returns its host and port.
+func startPostgres() (string, error) {
+	image, err := postgresImage()
+	if err != nil {
+		return "", err
+	}
 	ctx := context.Background()
-	db, err := testcontainers.Run(ctx, postgresImage(t),
+	sharedPostgres, err = testcontainers.Run(ctx, image,
 		testcontainers.WithEnv(map[string]string{"POSTGRES_USER": "duq", "POSTGRES_PASSWORD": "duq", "POSTGRES_DB": "duq"}),
 		testcontainers.WithExposedPorts("5432/tcp"),
 		testcontainers.WithWaitStrategy(
@@ -57,19 +63,58 @@ func newJournal(t *testing.T) *postgres.Journal {
 			wait.ForListeningPort("5432/tcp"),
 		),
 	)
-	t.Cleanup(func() {
-		if err := testcontainers.TerminateContainer(db); err != nil {
+	if err != nil {
+		return "", err
+	}
+	return sharedPostgres.PortEndpoint(ctx, "5432/tcp", "")
+}
+
+// postgresImage reads the Postgres image from compose.yaml, its single source.
+func postgresImage() (string, error) {
+	cmd := exec.Command("docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
+	cmd.Dir = filepath.Join("..", "..")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("docker compose config: %w", err)
+	}
+	var config struct {
+		Services map[string]struct {
+			Image string `json:"image"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(out, &config); err != nil {
+		return "", err
+	}
+	return config.Services["postgres"].Image, nil
+}
+
+// newJournal creates a database of its own for the test in the package's Postgres, migrates it and returns the
+// journal in it.
+func newJournal(t *testing.T) *postgres.Journal {
+	t.Helper()
+	endpoint, err := postgresEndpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	name := make([]byte, 6)
+	if _, err := rand.Read(name); err != nil {
+		t.Fatal(err)
+	}
+	database := "test" + hex.EncodeToString(name)
+	admin, err := pgx.Connect(ctx, "postgres://duq:duq@"+endpoint+"/duq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := admin.Close(ctx); err != nil {
 			t.Error(err)
 		}
-	})
-	if err != nil {
+	}()
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+database); err != nil {
 		t.Fatal(err)
 	}
-	endpoint, err := db.PortEndpoint(ctx, "5432/tcp", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool, err := pgxpool.New(ctx, "postgres://duq:duq@"+endpoint+"/duq")
+	pool, err := pgxpool.New(ctx, "postgres://duq:duq@"+endpoint+"/"+database)
 	if err != nil {
 		t.Fatal(err)
 	}

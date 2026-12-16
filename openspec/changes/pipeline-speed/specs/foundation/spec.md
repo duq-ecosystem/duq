@@ -33,10 +33,10 @@ every check, the publication of the image and the deployment included, within 60
 ## MODIFIED Requirements
 
 ### Requirement: Image is built before the tests
-Before the tests the pipeline SHALL build the image of the commit, tagged with the full commit hash, with the CI
-environment image as the builder of `Dockerfile`. The stack tests SHALL use that image and build none.
+Before the stack tests the pipeline SHALL build the image of the commit, tagged with the full commit hash, with the
+CI environment image as the builder of `Dockerfile`. The stack tests SHALL use that image and build none.
 
 #### Scenario: Pipeline: image is built before the tests
 - **WHEN** the pipeline runs on a commit with hash `H`
-- **THEN** its log of the step `Build the image of the commit, then Tests` shows `ghcr.io/duq-ecosystem/duq:H` built
-  before the output of the tests
+- **THEN** its log of the step `Build the image of the commit, and Tests` shows `ghcr.io/duq-ecosystem/duq:H` built
+  before the output of the stack tests

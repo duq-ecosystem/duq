@@ -18,48 +18,80 @@ jobs:
     env:
       BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      # The race detector's pause of one second at the exit of every race-built process is dropped; races that
+      # happened before the exit are still reported.
+      GORACE: atexit_sleep_ms=0
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Log in to the container registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       # The CI environment image is named by the hash of its inputs. The registry holds it for every set of inputs a
       # push to master has had; the run whose inputs are new builds it, and on master pushes it.
       - name: Environment
         env:
           INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           docker compose --env-file .env.example pull --quiet postgres nats &
           images=$!
           image="ghcr.io/duq-ecosystem/duq-ci:$INPUTS"
-          if ! found=$(docker buildx imagetools inspect "$image" 2>&1); then
-            if ! grep -q ': not found$' <<< "$found"; then
-              echo "$found"
-              exit 1
-            fi
-            output=--load
+          if found=$(docker buildx imagetools inspect "$image" 2>&1); then
+            docker pull --quiet "$image"
+            echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
+          elif grep -q ': not found$' <<< "$found"; then
+            docker buildx create --use --driver docker-container \
+              --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+            build=(docker buildx build -f build/ci/Dockerfile
+              --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" -t "$image")
             if [ "$PUBLISH" = true ]; then
-              output=--push
+              "${build[@]}" --output type=registry,compression=zstd,force-compression=true,oci-mediatypes=true .
+              docker pull --quiet "$image"
+              echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
+            else
+              "${build[@]}" --load .
+              echo "CI_IMAGE=$image" >> "$GITHUB_ENV"
             fi
-            docker buildx build "$output" -f build/ci/Dockerfile \
-              --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" -t "$image" .
+          else
+            echo "$found"
+            exit 1
           fi
-          docker pull --quiet "$image"
-          echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
           wait "$images"
 
+      # The tests and the image build run in the background while the steps below run; the stack tests, which use
+      # the image, run after it is built. The step "Build the image of the commit, and Tests" waits for them on a named
+      # pipe and prints their output.
+      - name: Start the image build and the tests
+        run: |
+          printf '%s\n' 'go test -race -count=1 -v $(go list ./... | grep -vx github.com/duq-ecosystem/duq/test/compose)' \
+            > "$RUNNER_TEMP/tests.sh"
+          printf '%s\n' 'go test -race -count=1 -v ./test/compose' > "$RUNNER_TEMP/stack.sh"
+          mkfifo "$RUNNER_TEMP/tests.status"
+          (
+            in-environment "$RUNNER_TEMP/tests.sh" > "$RUNNER_TEMP/tests.log" 2>&1 &
+            tests=$!
+            stack=0
+            {
+              image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
+              docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" \
+                -t "${image%:*}:$GITHUB_SHA" . > "$RUNNER_TEMP/build.log" 2>&1 \
+              && in-environment "$RUNNER_TEMP/stack.sh" > "$RUNNER_TEMP/stack.log" 2>&1
+            } || stack=$?
+            status=0
+            wait "$tests" || status=$?
+            echo "$status $stack" > "$RUNNER_TEMP/tests.status"
+          ) < /dev/null > /dev/null 2>&1 &
+
+      # Code generation rewrites internal/gen, so the check runs in a copy of the workspace that nothing else reads.
       - name: Message contract
         shell: in-environment {0}
         run: |
+          copy=$(mktemp -d)
+          cp -a . "$copy"
+          cd "$copy"
           buf lint
           rm -r internal/gen
           buf generate
@@ -74,23 +106,6 @@ jobs:
           else
             buf breaking --against ".git#ref=$BASE"
           fi
-
-      # The image build and the tests run in the background while the steps below run; the step Tests waits for
-      # them on a named pipe and prints their output.
-      - name: Start the image build and the tests
-        run: |
-          printf '%s\n' 'go test -race -count=1 -v ./...' > "$RUNNER_TEMP/tests.sh"
-          mkfifo "$RUNNER_TEMP/tests.status"
-          (
-            status=0
-            {
-              image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-              docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" \
-                -t "${image%:*}:$GITHUB_SHA" . > "$RUNNER_TEMP/build.log" 2>&1 \
-              && in-environment "$RUNNER_TEMP/tests.sh" > "$RUNNER_TEMP/tests.log" 2>&1
-            } || status=$?
-            echo "$status" > "$RUNNER_TEMP/tests.status"
-          ) < /dev/null > /dev/null 2>&1 &
 
       - name: Linter
         shell: in-environment {0}
@@ -108,30 +123,26 @@ jobs:
         shell: in-environment {0}
         run: gitleaks git .
 
-      - name: Build the image of the commit, then Tests
+      - name: Build the image of the commit, and Tests
         run: |
-          status=$(cat "$RUNNER_TEMP/tests.status")
+          read -r tests stack < "$RUNNER_TEMP/tests.status"
           echo "::group::Build the image of the commit"
           cat "$RUNNER_TEMP/build.log"
           echo "::endgroup::"
-          if [ -f "$RUNNER_TEMP/tests.log" ]; then
-            cat "$RUNNER_TEMP/tests.log"
-          fi
-          exit "$status"
+          echo "::group::Stack tests"
+          cat "$RUNNER_TEMP/stack.log"
+          echo "::endgroup::"
+          cat "$RUNNER_TEMP/tests.log"
+          echo "tests: exit $tests; image build and stack tests: exit $stack"
+          [ "$tests" = 0 ] && [ "$stack" = 0 ]
 
-      - name: Push the image of the commit
-        if: env.PUBLISH == 'true'
-        run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-          docker push --quiet "${image%:*}:$GITHUB_SHA"
-
-      - name: Publish
+      - name: Publish the image of the commit and latest
         if: env.PUBLISH == 'true'
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
           image=${image%:*}
           docker tag "$image:$GITHUB_SHA" "$image:latest"
-          docker push --quiet "$image:latest"
+          docker push --quiet --all-tags "$image"
 
   deploy:
     needs: check
