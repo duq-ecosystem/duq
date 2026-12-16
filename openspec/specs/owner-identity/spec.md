@@ -2,7 +2,9 @@
 
 ## Purpose
 
-TBD - created by archiving change owner-identity. Update Purpose after archive.
+Duq serves one owner. The first person who opens the pairing link of the installation becomes that owner; every
+inbound message is checked against the owner before it starts a turn, and anybody else is told that Duq is not
+theirs.
 
 ## Requirements
 
