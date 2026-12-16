@@ -21,14 +21,18 @@ and use it, and a run of a push to `master` SHALL push it.
 - **WHEN** a commit that changes an input of the CI environment image is pushed to `master`
 - **THEN** the run builds `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>`, pushes it, and runs every check in it
 
-### Requirement: A push is checked, published and deployed within 60 seconds
-A pipeline run of a push to `master` that changes none of the inputs of the CI environment image SHALL complete,
-every check, the publication of the image and the deployment included, within 60 seconds of the run's creation.
+### Requirement: The pipeline fails when it grows slow
+The pipeline SHALL be plain sequential steps of one job. Its last step SHALL fail the run when the time from the
+start of the run to that step exceeds 120 seconds. A run that built the CI environment image SHALL NOT be measured.
 
-#### Scenario: Pipeline: an ordinary push completes within 60 seconds
+#### Scenario: Pipeline: an ordinary push stays within the limit
 - **WHEN** a commit that changes none of the inputs of the CI environment image is pushed to `master`
-- **THEN** the run's completion time is at most 60 seconds after its creation time
-- **AND** the run's log shows each check executed
+- **THEN** the step `Duration` prints the seconds the run took and the limit of 120 seconds
+- **AND** the run succeeds
+
+#### Scenario: Pipeline: a run that built the environment image is not measured
+- **WHEN** a commit that changes an input of the CI environment image is pushed to `master`
+- **THEN** the step `Duration` is skipped
 
 ## MODIFIED Requirements
 

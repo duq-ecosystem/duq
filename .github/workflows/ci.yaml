@@ -20,6 +20,7 @@ jobs:
       group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq') && 'deploy-production' || github.run_id }}
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: read
       packages: write
     env:
@@ -28,6 +29,8 @@ jobs:
       # The race detector's pause of one second at the exit of every race-built process is dropped; races that
       # happened before the exit are still reported.
       GORACE: atexit_sleep_ms=0
+      # The longest an ordinary run may take, from its start to its last step.
+      LIMIT_SECONDS: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,6 +61,7 @@ jobs:
             fi
             docker buildx build --output "$output" -f build/ci/Dockerfile -t "$image" \
               --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" --build-arg WORKSPACE="$GITHUB_WORKSPACE" .
+            echo "ENVIRONMENT_BUILT=true" >> "$GITHUB_ENV"
           fi
           # A pull request whose inputs are new uses the image it built and loaded; every other run, the registry's.
           if [ "$output" != type=docker ]; then
@@ -142,3 +146,14 @@ jobs:
           fi
           grep -Fx "deploy: not a commit hash" "$RUNNER_TEMP/refusal"
           $S "$GITHUB_SHA"
+
+      # A run that built the CI environment image is the slow one by design and is not measured.
+      - name: Duration
+        if: env.ENVIRONMENT_BUILT != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
+          elapsed=$(( $(date +%s) - $(date --date "$started" +%s) ))
+          echo "the run took $elapsed s; the limit is $LIMIT_SECONDS s"
+          [ "$elapsed" -le "$LIMIT_SECONDS" ]

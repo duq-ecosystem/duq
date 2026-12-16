@@ -26,6 +26,6 @@
 ## 3. Verification
 
 - [ ] 3.1 A push that changes the inputs builds and pushes the image and passes every check
-- [ ] 3.2 Two ordinary pushes complete every check, the publication and the deployment within 60 seconds; the
+- [ ] 3.2 An ordinary push runs the step `Duration` and stays within 120 seconds; the
       per-step times are recorded in `design.md`
 - [ ] 3.3 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` passes

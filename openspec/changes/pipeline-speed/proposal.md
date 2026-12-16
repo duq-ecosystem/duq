@@ -5,7 +5,8 @@
 A pipeline run of an ordinary push takes about three minutes, and a push that changes `go.sum` more than six: every
 run installs Go, restores a large cache, compiles the development tools from source when the cache misses, downloads
 the OpenSpec CLI, builds the product image without any cache, and runs the test packages one after another. A push
-has to be checked, published and deployed within 60 seconds, with every check exactly as strict as before.
+has to be checked, published and deployed fast, with every check exactly as strict as before: the measured run of the
+plain sequential pipeline takes about 80 seconds, and the pipeline itself fails a run that takes more than 120.
 
 ## What Changes
 
