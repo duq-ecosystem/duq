@@ -12,6 +12,13 @@ defaults:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A push to master of this repository deploys in its last step: the job takes the environment production, whose
+    # secrets the deployment uses and which admits master only, and runs one at a time with the other deployments.
+    # Every other run takes no environment and runs alone in its group.
+    environment: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq') && 'production' || '' }}
+    concurrency:
+      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq') && 'deploy-production' || github.run_id }}
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -102,32 +109,18 @@ jobs:
         shell: in-environment {0}
         run: go test -race -count=1 -v ./...
 
-      - name: Push the image of the commit
-        if: env.PUBLISH == 'true'
-        run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-          docker push --quiet "${image%:*}:$GITHUB_SHA"
-
+      # The runner is fresh: the repository of the product image has exactly the tag of the commit, built above, and
+      # latest, tagged here.
       - name: Publish
         if: env.PUBLISH == 'true'
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
           image=${image%:*}
           docker tag "$image:$GITHUB_SHA" "$image:latest"
-          docker push --quiet "$image:latest"
+          docker push --quiet --all-tags "$image"
 
-  deploy:
-    needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    steps:
       - name: Deploy
+        if: env.PUBLISH == 'true' && github.repository == 'duq-ecosystem/duq'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

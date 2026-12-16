@@ -21,7 +21,12 @@ has to be checked, published and deployed within 60 seconds, with every check ex
   the pipeline passes the CI environment image, whose caches make the build of the commit take seconds.
 - **Tests.** The test packages run in parallel; `internal/agent` shares one Postgres container with a database per
   test; `GORACE=atexit_sleep_ms=0` drops the race detector's one-second pause at every process exit.
-- **Deployment.** The deployment job reads the head of `master` with `git ls-remote` instead of a checkout.
+- **Deployment.** The deployment is the last step of the one job instead of a second job that waits for a second
+  runner; its commands are unchanged. The job takes the environment `production` and the concurrency group of the
+  deployments only on a push to `master`.
+- **Publication.** The image of the commit and `latest` are pushed by one `docker push --all-tags`.
+- **End-to-end programs.** The harness builds both programs of a variant in one `go build`, without version control
+  stamping, so that only their links run.
 
 Every check of the pipeline stays: the same linter configuration over the same code, Buf lint, generation and the
 "generated code is current" diff and the breaking check against the base commit, `govulncheck ./...`, the build of the
