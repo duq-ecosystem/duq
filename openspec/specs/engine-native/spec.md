@@ -1,4 +1,11 @@
-## ADDED Requirements
+# engine-native Specification
+
+## Purpose
+
+Duq's own engine: the adapter `native` calls a model by the chat completion protocol of a provider, with the API key
+as its sign-in.
+
+## Requirements
 
 ### Requirement: The native engine calls a model by API
 The engine adapter `native` SHALL make one `POST <URL>/chat/completions` per step, with the key as a bearer token,
