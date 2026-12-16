@@ -20,9 +20,9 @@ SHALL keep no session and SHALL pass every scenario of the engine conformance su
   `{"input_tokens":100,"output_tokens":10}` and an empty session
 
 #### Scenario: Native engine names the model of the configuration
-- **GIVEN** a running core with the engine `native` and the model `m-1`
+- **GIVEN** a running core with the engine `native`
 - **WHEN** the owner sends `!model`
-- **THEN** the answer is `echo: m-1`
+- **THEN** the answer is `echo: deepseek-flash`
 
 ### Requirement: The engine's limits come from the configuration
 The core SHALL read `DUQ_ENGINE_TIMEOUT`, a number of seconds above zero, and SHALL refuse to start without it. For
@@ -39,7 +39,7 @@ address.
 
 ### Requirement: The key is the sign-in of the native engine
 `duq login` with the engine `native` SHALL ask for the API key, SHALL check it with `GET <URL>/models`, and SHALL
-keep an accepted key in the file `key` of the engine's directory, readable by its owner only. It SHALL print
+keep an accepted key in the database. It SHALL print
 `The provider refused this key.` and ask again for a refused key. The engine SHALL be signed in when the provider
 accepts the kept key.
 
@@ -47,7 +47,7 @@ accepts the kept key.
 - **GIVEN** the engine `native` without a key and the chat API double that accepts the key `k-1`
 - **WHEN** `duq login` runs and `k-1` is entered
 - **THEN** it exits with 0, and `duq login --status` exits with 0
-- **AND** the file `key` of the engine's directory has the permissions `0600`
+- **AND** the table `credentials` holds the key for the engine `native`, and the engine's directory holds no file
 
 #### Scenario: Refused key is asked again
 - **GIVEN** the engine `native` without a key and the chat API double that accepts the key `k-1`

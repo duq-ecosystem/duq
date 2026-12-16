@@ -1,4 +1,11 @@
-## ADDED Requirements
+# engine-claude Specification
+
+## Purpose
+
+The engine adapter `claude`: Duq runs on Claude by the owner's subscription, through the Claude Code CLI kept as one
+child process, with the subscription token as its sign-in.
+
+## Requirements
 
 ### Requirement: The Claude engine runs the Claude Code CLI
 The engine adapter `claude` SHALL run the Claude Code CLI as one child process that it keeps between steps, with the

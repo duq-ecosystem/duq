@@ -21,7 +21,7 @@ private chat.
 - **THEN** all tests pass
 
 ### Requirement: Core reads its Telegram and engine configuration
-The core SHALL read the four `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE`, `DUQ_ENGINE_MODEL`, `DUQ_ENGINE_COMMAND`,
+The core SHALL read the four `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`,
 `DUQ_ENGINE_DIR` at start. If one is absent, empty, or invalid, `DUQ_ENGINE` names no adapter, an engine path is not
 absolute, `DUQ_ENGINE_DIR` cannot be created, or Telegram rejects the token, the core SHALL write one line
 `duq: <error>` to standard error and exit with code 1; the error names the variable.
