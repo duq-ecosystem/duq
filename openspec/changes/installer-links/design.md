@@ -44,9 +44,36 @@ uninterrupted run of cells, which a terminal treats as one link also when it wra
 ### D-2. One hint line
 
 `internal/install/screen` holds the one constant `linkHint`:
-`Ctrl+click a link to open it (Cmd+click on macOS), or right-click it and choose Copy Link.` The styled screen prints
-it in the dim colour on a line of its own. `styled.Link` prints it right under the link, before the empty line. The
-plain screen never prints it: without a terminal nobody clicks, and the plain screen prints nothing of its own.
+`Open the link with Ctrl+click (Cmd+click on macOS) where supported, or copy it.` It names no terminal and no menu:
+the installer runs in desktop terminals, IDE terminal panels and over SSH, which open a link on Ctrl+click, Cmd+click
+or a plain click, or not at all, and copy by a menu, by selection or by a key; "where supported" and "copy it" hold in
+each. It is 79 characters, one row of an 80-column terminal. It does not mention the QR code: the same line precedes
+a sign-in, which has none, and a pairing without room for one. The styled screen prints it in the dim colour on a
+line of its own. `styled.Link` prints it right under the link. The plain screen never prints it: without a terminal
+nobody clicks, and the plain screen prints nothing of its own.
+
+### D-2a. The QR code of the pairing link
+
+- The modules come from `github.com/boombuler/barcode/qr`: `qr.Encode(link, qr.L, qr.Auto)`; a module is dark where
+  the image's colour is `barcode.ColorScheme16.Foreground`. Level `L`, the smallest code: a screen is not damaged. A
+  pairing link holds at most 60 bytes (`https://t.me/`, a bot name of at most 32 characters, `?start=`, a code of 8),
+  which is version 4 at most: 33 modules a side.
+- The code is drawn with a quiet zone of 2 light modules around it (`qrQuietZone`). Each terminal row holds two rows
+  of modules, each column one module: the character is `█` where both are dark, `▀` where only the upper is, `▄`
+  where only the lower is, and a space where neither is; a module beyond the code's last row is light. Every row is
+  rendered with `lipgloss.NewStyle().Foreground(qrDark).Background(qrLight)`, where `qrDark` is the ANSI 256 colour
+  16 (`#000000`) and `qrLight` 231 (`#ffffff`): fixed colours of the 256-colour cube, so the code is dark on light
+  whatever the terminal's theme. The characters alone thus give the modules, and the colours the contrast.
+- It is drawn by `styled.Link` under the hint and followed by the empty line before the wait, only when all hold:
+  - the colour profile of the terminal (`colorprofile.Detect`) shows colours (above `Ascii`): without colours the
+    characters alone would draw the code in the terminal's foreground on its background, inverted on a dark theme;
+  - the terminal's width (`term.GetSize` of the output) is at least the code's width, `dimension + 2·qrQuietZone`
+    columns;
+  - the terminal's height is at least the code's rows, `⌈(dimension + 2·qrQuietZone) / 2⌉`, plus 5: the prompt, the
+    link, the hint, the empty line and the wait's line, so that the whole pairing is on the screen at once.
+  For the longest link this is 37 columns and 24 rows: a terminal of 80 × 24 has room for every pairing link.
+- An error of `qr.Encode` or `term.GetSize` ends `Link` with that error.
+- The size is read once, when the link is shown; a later resize redraws nothing.
 
 ### D-3. The hint before a sign-in that shows a link
 
@@ -69,17 +96,16 @@ itself tells the owner to select the URL. The Antigravity CLI's link stays plain
 the right-click menu is the way to it. Making it a hyperlink would need the adapter to read and rewrite the CLI's
 output, a filter over a vendor's output that this change does not take.
 
-## Alternatives (not taken; the owner decides)
+## Alternatives (not taken)
 
-- **Copy key with OSC 52** (`tea.SetClipboard` of `charm.land/bubbletea/v2`, no new dependency) in the pairing wait:
-  `c` puts the link on the clipboard of a terminal that implements OSC 52 (kitty, WezTerm, iTerm2 with the option on,
-  Windows Terminal, foot, Alacritty; tmux with `set-clipboard`). Cost: it does nothing in GNOME Terminal, the owner's
-  terminal, nor in Konsole; the terminal sends no answer, so the screen can only say that it was sent; it cannot cover
-  the CLIs' links, whose dialogues own the keyboard.
-- **QR code of the pairing link** (a new dependency, for example `github.com/mdp/qrterminal/v3`): the phone's camera
-  opens the bot in Telegram with no click and no copy, in any terminal with Unicode block characters. Cost: a new
-  dependency, about 25 rows of screen, and it fits only the pairing link: a sign-in link must be opened where the
-  code is then pasted back.
+- **Copy key with OSC 52** (`tea.SetClipboard` of `charm.land/bubbletea/v2`): `c` would put the link on the clipboard
+  of a terminal that implements OSC 52. It does nothing in GNOME Terminal and Konsole, the terminal sends no answer,
+  and it cannot cover the CLIs' links, whose dialogues own the keyboard. The owner decided against it.
+- **QR libraries.** `github.com/mdp/qrterminal/v4` (MIT, released September 2026) draws half blocks itself, but
+  ignores the error of the encoding and every write error, assumes a dark theme, and brings `rsc.io/qr` (not changed
+  since 2017) and `github.com/mattn/go-colorable`. `github.com/skip2/go-qrcode` (MIT) has had no release since 2020.
+  `github.com/yeqown/go-qrcode/v2` (MIT) is built around image writers. `github.com/boombuler/barcode` is maintained,
+  has no dependencies and returns the modules as an image, which is all the screen needs.
 - **Rewriting the Antigravity link as OSC 8**: the adapter passes the CLI's output through a writer that wraps the URL
   in a hyperlink. Cost: a filter over a vendor's output, which breaks when the CLI changes its text, and `A-11` keeps
   it inside the adapter.
@@ -90,20 +116,27 @@ output, a filter over a vendor's output that this change does not take.
 - `internal/install/screen`, on a pseudo-terminal, reading the raw output besides the emulated screen:
   - the styled `Link` writes `ESC]8;;<link>BEL`, the link, `ESC]8;;BEL`, then the hint line; the screen shows the
     prompt, the link and the hint on rows of their own;
-  - with `NO_COLOR` the hyperlink sequence is still written and no colour is;
-  - with `TERM=dumb` the output holds the link and no escape sequence;
+  - on a terminal of 100 × 30 the rows under the hint, read back into modules from their characters, are the modules
+    `qr.Encode` gives for the link with the quiet zone; on a terminal exactly as wide and as high as the rule of D-2a
+    asks the code is drawn; one column narrower, or one row shorter, no row of half blocks is;
+  - with `NO_COLOR` the hyperlink sequence is still written, and no colour and no QR code are;
+  - with `TERM=dumb` the output holds the link and no escape sequence and no QR code;
   - the styled `LinkHint` shows the hint line; the plain `LinkHint` writes nothing; the plain `Link` writes
     `<prompt>: <link>\n` and no escape sequence.
 - `internal/install`: `linkHint` with each registered adapter, on a `screen.Screen` of the test that records its
   calls (Duq's own interface, not an outside system): `LinkHint` is called exactly when the adapter's `Setup.Link` is
   set. The test iterates the registry and names no adapter.
-- Opening and copying a link in a real terminal is verified on the production installation by the owner.
+- Opening and copying a link in a real terminal, and scanning the QR code with a phone, are verified on the
+  production installation by the owner.
 
 ## Risks / Trade-offs
 
 - A terminal with a broken OSC 8 parser shows stray characters around the link. Known cases are VTE up to 0.48.1 and
   Windows Terminal up to 0.9 (2019 and earlier).
-- The hint names Ctrl+click and Copy Link; a terminal with other bindings (Windows Terminal copies a selection on
-  right-click and has no menu by default) makes part of the hint wrong there.
+- A terminal that opens a link on a plain click, or not at all, makes "Ctrl+click" a suggestion only; "where
+  supported" says so, and copying the link works in every terminal.
+- A QR code of quiet zone 2 is narrower than the 4 of ISO/IEC 18004; phone cameras read it on a screen. Its reading
+  is verified on the production installation.
+- Fonts whose half blocks do not fill the cell leave thin gaps between rows; the cameras tolerate them.
 - A CLI that changes how it draws its link changes what the owner sees after the hint; the hint stays true for any
   link the terminal recognises.
