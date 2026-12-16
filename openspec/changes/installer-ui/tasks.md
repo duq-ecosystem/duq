@@ -27,6 +27,6 @@
 ## 4. Verification
 
 - [x] 4.1 Build, lint, govulncheck, image, tests, OpenSpec validation, gitleaks
-- [ ] 4.2 On the production server, on a terminal: the install command shows the styled dialogue of the scenario
+- [x] 4.2 On the production server, on a terminal: the install command shows the styled dialogue of the scenario
   `Install on a terminal shows the styled dialogue`
 - [ ] 4.3 Archive after `owner-identity` and `claude-signin`

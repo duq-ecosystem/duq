@@ -21,7 +21,7 @@ spec states what that command does and what the owner sees.
 - **AND** `.env` holds the same values and no longer holds the extra variable
 
 #### Scenario: Values of the environment are not asked
-- **GIVEN** an empty install directory and the bot token, the owner identifier, the engine and the runtime path in the environment
+- **GIVEN** an empty install directory and the bot token, the engine and the runtime path in the environment
 - **WHEN** `duq install` runs with an empty standard input
 - **THEN** it asks nothing, and `.env` holds those values
 
@@ -139,13 +139,13 @@ non-zero status and the output of the failed step.
 
 ### Requirement: Duq greets its owner at its first start
 
-At start the core SHALL send `Duq is installed and ready. Write to me here.` to the owner through every channel
-through which it has not done so, and SHALL record each delivery in the journal as an event `owner.greeted` with the
-data `{"channel": "<name>"}`, only after the channel accepted it. A greeting that could not be sent SHALL stop the
-start with `duq: greet the owner through <channel>: <error>` and exit code 1.
+Without an owner in the database the core SHALL NOT start. It SHALL send
+`Duq is installed and ready. Write to me here.` to the owner's account in every channel through which it has not done
+so, and SHALL record each delivery as an event `owner.greeted` with the data `{"channel": "<name>"}`, only after the
+channel accepted it. An unsent greeting SHALL stop the start with `duq: greet the owner through <channel>: <error>`.
 
 #### Scenario: Duq greets its owner at the first start
-- **GIVEN** an empty database
+- **GIVEN** a database with an owner and an empty journal
 - **WHEN** the core starts
 - **THEN** the owner receives `Duq is installed and ready. Write to me here.`
 - **AND** the journal holds one `owner.greeted` with the data `{"channel": "telegram"}`
@@ -156,24 +156,21 @@ start with `duq: greet the owner through <channel>: <error>` and exit code 1.
 - **THEN** the owner receives nothing
 
 #### Scenario: Undelivered greeting stops the start
-- **GIVEN** an empty journal and a channel whose sends fail
+- **GIVEN** a database with an owner, an empty journal and a channel whose sends fail
 - **WHEN** the core starts
 - **THEN** the start fails with the error of the send, and the journal holds nothing
 
 #### Scenario: Undelivered greeting is sent at the next start
-- **GIVEN** an empty database and a Telegram that fails the next send
+- **GIVEN** a database with an owner, an empty journal and a Telegram that fails the next send
 - **WHEN** the core starts, and its container is then restarted
 - **THEN** the first start ends with `duq: greet the owner through telegram: <error>`, and the owner receives the
   greeting once, after the restart
 
-### Requirement: Every channel adapter names its owner
-
-Every channel adapter SHALL name the address of its owner.
-
-#### Scenario: Channel names the address of its owner
-- **GIVEN** a channel configured for an owner
-- **WHEN** a message is sent to the address the channel names as its owner's
-- **THEN** the platform delivers it to that owner
+#### Scenario: Pipeline: Core without an owner does not start
+- **GIVEN** a database without an owner
+- **WHEN** the core starts
+- **THEN** the start fails with `no owner is paired; run the install command on the server`, and the journal holds
+  nothing
 
 ### Requirement: A signed-out engine says so
 
@@ -206,7 +203,7 @@ value SHALL be kept.
 - **WHEN** `duq install` runs with `DUQ_ENGINE=native` in its environment
 - **THEN** `.env` holds `DUQ_ENGINE=native`, `DUQ_ENGINE_URL=https://api.deepseek.com` and
   `DUQ_ENGINE_RUNTIME=/dev/null`
-- **AND** the bot token, the owner and the database password are the ones it held
+- **AND** the bot token and the database password are the ones it held
 
 #### Scenario: Same engine in the environment changes nothing
 - **GIVEN** an install directory whose `.env` holds the engine `antigravity` and the runtime path `/opt/agy`, an
@@ -257,19 +254,42 @@ end the installer with a non-zero status, after the output of `duq login --statu
 - **THEN** it exits with a non-zero status after the line `duq: <error>` of the status, and has neither run the
   sign-in nor started the stack
 
-### Requirement: The installer finds the bot and takes its first sender as the owner
-Without a bot token the installer SHALL ask for one and check it with Telegram. Without an owner identifier it SHALL
-print the link of the bot, wait for the first private message to the bot, print `Owner: <name> (<id>)` of its sender
-and take that sender as the owner without a question. The message that named the owner SHALL NOT start a turn.
-
-#### Scenario: Install takes the first sender as the owner
-- **GIVEN** an empty install directory, and a bot `duq_bot`
-- **WHEN** the token is entered and the user `Ann` with the identifier 42 presses Start
-- **THEN** the installer has printed `https://t.me/duq_bot` and `Owner: Ann (42)`, and goes on without a question about
-  the owner
-- **AND** `.env` holds the token and `DUQ_TELEGRAM_OWNER_ID=42`
-- **AND** the core, once started, answers nothing to that Start
+### Requirement: The installer finds the bot
+Without a bot token the installer SHALL ask for one and check it with Telegram.
 
 #### Scenario: Invalid bot token is asked again
 - **WHEN** a token that Telegram refuses is entered, and then a valid one
 - **THEN** the installer prints `Telegram refused this token.` and asks again, and `.env` holds the valid token
+
+### Requirement: The installer pairs the owner
+After it has written `.env` and before the engine's sign-in, the installer SHALL run `duq pair --status` in the core's
+container as it runs `duq login --status`, and nothing more when an owner exists. Otherwise it SHALL run `duq pair`
+there on its terminal, or, when the previous `.env` holds `DUQ_TELEGRAM_OWNER_ID` other than empty and `0`,
+`duq pair --external-id <that value>`. Any other status, or a failed pairing, SHALL fail the installer. `.env` SHALL
+NOT hold `DUQ_TELEGRAM_OWNER_ID`.
+
+#### Scenario: Install pairs the owner by the link
+- **GIVEN** an empty install directory, and a bot `duq_bot`
+- **WHEN** the token and the engine are entered, and the user `Ann` opens the printed link and presses Start
+- **THEN** the installer has printed `Open https://t.me/duq_bot?start=<code> and press Start.` and `Owner: Ann`, and
+  goes on to the engine's sign-in
+- **AND** `.env` holds the token and no `DUQ_TELEGRAM_OWNER_ID`
+- **AND** the core, once started, greets Ann and answers nothing to that Start
+
+#### Scenario: Paired owner is not paired again
+- **GIVEN** an installation with an owner
+- **WHEN** the install command runs
+- **THEN** it prints nothing about the owner and has not run `duq pair` without `--status`
+
+#### Scenario: Install upgrades an owner identifier to the paired owner
+- **GIVEN** the production installation whose `.env` holds `DUQ_TELEGRAM_OWNER_ID` of the owner, and a database without
+  an owner
+- **WHEN** the pipeline deploys this change with `deploy/deploy.sh`, without a terminal
+- **THEN** the deployment succeeds, the installer has printed `Owner: <that identifier>`, and `.env` no longer holds
+  `DUQ_TELEGRAM_OWNER_ID`
+- **AND** the owner receives no second greeting, and the owner's next message `hello` is answered
+
+#### Scenario: Pipeline: An owner identifier of the old configuration chooses the pairing without a dialogue
+- **WHEN** the installer chooses the pairing command for an old `.env` with `DUQ_TELEGRAM_OWNER_ID=42`, with
+  `DUQ_TELEGRAM_OWNER_ID=0`, and without the variable
+- **THEN** it chooses `duq pair --external-id 42`, `duq pair`, and `duq pair`

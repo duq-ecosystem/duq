@@ -1,4 +1,10 @@
-## ADDED Requirements
+# owner-identity Specification
+
+## Purpose
+
+TBD - created by archiving change owner-identity. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: Duq knows people, not platform identifiers
 Duq SHALL keep every person it knows as a user with an identifier of its own, and how that person is known in a

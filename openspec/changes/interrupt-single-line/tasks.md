@@ -10,9 +10,9 @@
 ## 2. Verification
 
 - [x] 2.1 Build, lint, image, tests, OpenSpec validation, gitleaks
-- [ ] 2.2 On the production server, on a terminal: the install command waiting with `Waiting for you in Telegram`,
+- [x] 2.2 On the production server, on a terminal: the install command waiting with `Waiting for you in Telegram`,
   Ctrl-C: one line `duq: interrupted`, status 130, no owner stored
-- [ ] 2.3 On the production server, on a terminal: the install command with the engine `native` without a key, Ctrl-C
+- [x] 2.3 On the production server, on a terminal: the install command with the engine `native` without a key, Ctrl-C
   at the key question: one line `duq: interrupted` on a line of its own, status 130
 - [ ] 2.4 On the production server, on a terminal: `duq pair` and `duq login` (engine `native`, no key) run alone,
   Ctrl-C in their dialogue: one line `duq: interrupted` on a line of its own, status 130
