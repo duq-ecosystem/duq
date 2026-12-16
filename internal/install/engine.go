@@ -41,6 +41,15 @@ func (c *config) model(ctx context.Context) (string, error) {
 	return adapter.Setup.Model, nil
 }
 
+// url returns the address of the model provider the chosen engine adapter names.
+func (c *config) url(ctx context.Context) (string, error) {
+	adapter, err := c.adapter(ctx)
+	if err != nil {
+		return "", err
+	}
+	return adapter.Setup.URL, nil
+}
+
 // adapter returns the chosen engine adapter.
 func (c *config) adapter(ctx context.Context) (engine.Adapter, error) {
 	name, err := c.value(ctx, keyEngine)
@@ -54,20 +63,26 @@ func (c *config) adapter(ctx context.Context) (engine.Adapter, error) {
 	return adapter, nil
 }
 
-// runtime returns the path of the runtime's executable: the value of the existing .env or of the environment when it
-// names an executable file, otherwise the path the vendor's installer of the chosen adapter puts it at, after running
-// that installer.
+// noRuntime is the path of the runtime's executable for an engine adapter without a runtime.
+const noRuntime = "/dev/null"
+
+// runtime returns the path of the runtime's executable: noRuntime for an adapter without a runtime; the value of the
+// existing .env or of the environment when it names an executable file; otherwise the path the vendor's installer of
+// the chosen adapter puts it at, after running that installer.
 func (c *config) runtime(ctx context.Context) (string, error) {
-	current, ok := c.existing[keyRuntime]
+	adapter, err := c.adapter(ctx)
+	if err != nil {
+		return "", err
+	}
+	if adapter.Setup.Install == "" {
+		return noRuntime, nil
+	}
+	current, ok := c.kept(keyRuntime)
 	if !ok {
 		current, _ = c.o.Env(keyRuntime)
 	}
 	if executable(current) {
 		return current, nil
-	}
-	adapter, err := c.adapter(ctx)
-	if err != nil {
-		return "", err
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", adapter.Setup.Install)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.o.In, c.o.Out, c.o.Err

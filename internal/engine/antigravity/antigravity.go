@@ -49,7 +49,6 @@ const authenticationRequired = -32000
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
 	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck // ST1005: a sentence for the owner.
-	errNoText       = errors.New("the engine returned no text.")                                //nolint:staticcheck // ST1005: a sentence for the owner.
 	errNoUsage      = errors.New("the engine reported no usage.")                               //nolint:staticcheck // ST1005: a sentence for the owner.
 	errClosed       = errors.New("the engine is closed")
 )
@@ -114,8 +113,20 @@ func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// Step gives the context to the runtime in the session of the request, or in a session built from the context.
+// Step gives the context to the runtime in the session of the request, or in a session built from the context. A call
+// that outlasts the time limit stops the runtime, so that the next call starts another.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	call, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
+	defer cancel()
+	reply, err := e.step(call, req)
+	if err != nil && call.Err() != nil && ctx.Err() == nil {
+		return engine.Reply{}, errors.Join(engine.ErrTimeout, e.stop())
+	}
+	return reply, err
+}
+
+// step runs a call without its time limit.
+func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	rt, err := e.runtime(ctx, req.System)
 	if err != nil {
 		return engine.Reply{}, err

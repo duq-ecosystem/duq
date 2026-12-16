@@ -195,10 +195,14 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	switch {
+	case resp.StopReason == acp.StopReasonMaxTokens:
+		return engine.Reply{}, engine.ErrCutOff
+	case resp.StopReason == acp.StopReasonRefusal:
+		return engine.Reply{}, engine.ErrRefused
 	case c.text.Len() == 0 && c.rejected:
 		return engine.Reply{}, errToolRejected
 	case c.text.Len() == 0:
-		return engine.Reply{}, errNoText
+		return engine.Reply{}, engine.ErrNoText
 	case resp.Usage == nil:
 		return engine.Reply{}, errNoUsage
 	}

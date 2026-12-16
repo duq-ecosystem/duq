@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq"
@@ -24,12 +25,14 @@ const (
 	keyPollTimeout = "DUQ_TELEGRAM_POLL_TIMEOUT"
 	keyEngine      = "DUQ_ENGINE"
 	keyModel       = "DUQ_ENGINE_MODEL"
+	keyURL         = "DUQ_ENGINE_URL"
 	keyRuntime     = "DUQ_ENGINE_RUNTIME"
 )
 
 // config resolves the value of every variable of .env.example by the order of preference: the existing .env, the
 // environment, what the installer finds out, .env.example. DUQ_IMAGE prefers the environment, so that a second run
-// upgrades.
+// upgrades; DUQ_ENGINE prefers it too, so that a run switches the engine, and then the existing values of the
+// variables of the engine are not used.
 type config struct {
 	o Options
 	// answers reads the answers from o.In.
@@ -77,13 +80,13 @@ func (c *config) value(ctx context.Context, key string) (string, error) {
 }
 
 func (c *config) resolve(ctx context.Context, key string) (string, error) {
-	if value, ok := c.o.Env(key); ok && key == keyImage {
+	if value, ok := c.o.Env(key); ok && (key == keyImage || key == keyEngine) {
 		return value, nil
 	}
 	if key == keyRuntime {
 		return c.runtime(ctx)
 	}
-	if value, ok := c.existing[key]; ok {
+	if value, ok := c.kept(key); ok {
 		return value, nil
 	}
 	if value, ok := c.o.Env(key); ok {
@@ -95,6 +98,17 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 	return c.example[key], nil
 }
 
+// kept returns the value of the variable key in the existing .env, unless the environment switches the engine and key
+// is a variable of the engine: the model, the provider's address or the runtime.
+func (c *config) kept(key string) (string, bool) {
+	engine, named := c.o.Env(keyEngine)
+	if named && engine != c.existing[keyEngine] && slices.Contains([]string{keyModel, keyURL, keyRuntime}, key) {
+		return "", false
+	}
+	value, ok := c.existing[key]
+	return value, ok
+}
+
 // finders returns what finds out the value of a variable, by variable.
 func (c *config) finders() map[string]func(context.Context) (string, error) {
 	return map[string]func(context.Context) (string, error){
@@ -103,6 +117,7 @@ func (c *config) finders() map[string]func(context.Context) (string, error) {
 		keyOwner:    c.owner,
 		keyEngine:   c.engine,
 		keyModel:    c.model,
+		keyURL:      c.url,
 	}
 }
 

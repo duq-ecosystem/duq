@@ -131,8 +131,9 @@ func composeImages() (pg, nats string, err error) {
 
 // binary builds a program on first use and returns its path. Names: duq, duq-node (with the revision),
 // duq-norev, duq-node-norev (without it), systemctl (the systemctl double, alone in its directory), antigravity
-// (the engine double, built under the vendor's executable name agy, alone in its directory), docker and curl (the
-// doubles of the installer, together in their directory).
+// (the engine double, built under the vendor's executable name agy, alone in its directory), chatapi (the double of
+// a model provider, alone in its directory), docker and curl (the doubles of the installer, together in their
+// directory).
 func binary(t *testing.T, name string) string {
 	t.Helper()
 	b, ok := builds[name]
@@ -166,6 +167,10 @@ func buildBinary(name string) build {
 		path = filepath.Join(binDir, "antigravity", "agy")
 		args = []string{"build", "-o", path}
 		pkg = "./test/doubles/antigravity"
+	case "chatapi":
+		path = filepath.Join(binDir, "chatapi", "chatapi")
+		args = []string{"build", "-o", path}
+		pkg = "./test/doubles/chatapi"
 	case "docker", "curl":
 		path = filepath.Join(binDir, "doubles", name)
 		args = []string{"build", "-o", path}

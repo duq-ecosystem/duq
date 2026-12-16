@@ -82,6 +82,7 @@ func newCoreEnv(t *testing.T) ([]string, *telegram.Double) {
 		"DUQ_ENGINE_MODEL=gemini-4-neon-high",
 		"DUQ_ENGINE_COMMAND=" + binary(t, "antigravity"),
 		"DUQ_ENGINE_DIR=" + t.TempDir(),
+		"DUQ_ENGINE_TIMEOUT=600",
 		"DUQ_CONTEXT_LIMIT=150000",
 		"DUQ_CONTEXT_KEEP_TURNS=10",
 	}, tg

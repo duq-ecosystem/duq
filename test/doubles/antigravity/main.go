@@ -22,6 +22,9 @@
 //	!hold <name> answers only after the test has opened the FIFO $HOME/double/<name> for writing and closed it
 //	!act         asks permission for a tool when its settings say "toolPermission": "strict", and like the real
 //	             runtime ends the turn without text when the answer is the option "deny"; answers "allowed" otherwise
+//	!cut         ends the answer with the stop reason max_tokens
+//	!refuse      ends the answer with the stop reason refusal
+//	!silent      ends the turn without text
 //	!fail        answers the prompt with a JSON-RPC error
 //	!exit        exits with status 3
 //	!system      answers the text after "# Instructions" of its agent file
@@ -221,6 +224,8 @@ type reply struct {
 	text string
 	// input is the number of input tokens the call reports.
 	input int64
+	// stop is the stop reason of the turn; empty is end_turn.
+	stop acp.StopReason
 }
 
 func (a *agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.PromptResponse, error) {
@@ -255,7 +260,7 @@ func (a *agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 	if err != nil || answer == nil {
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
 	}
-	return a.answer(ctx, id, reply{text: "echo: " + answer.text, input: answer.input})
+	return a.answer(ctx, id, reply{text: "echo: " + answer.text, input: answer.input, stop: answer.stop})
 }
 
 // summarise answers the summarising instruction from the summary and the earlier user messages of the session.
@@ -297,6 +302,12 @@ func (a *agent) act(ctx context.Context, id, text, summary string, before []stri
 			return nil, err
 		}
 		answer.text = "allowed"
+	case text == "!cut":
+		answer.stop = acp.StopReasonMaxTokens
+	case text == "!refuse":
+		answer.stop = acp.StopReasonRefusal
+	case text == "!silent":
+		return nil, nil
 	case text == "!fail":
 		return nil, acp.NewInternalError(map[string]any{"error": "the double failed the prompt"})
 	case text == "!exit":
@@ -334,7 +345,8 @@ func (a *agent) tools() string {
 	return "none"
 }
 
-// answer sends the text of r as two chunks and ends the turn with the usage of r and 10 output tokens.
+// answer sends the text of r as two chunks and ends the turn with the stop reason and the usage of r and 10 output
+// tokens.
 func (a *agent) answer(ctx context.Context, id string, r reply) (acp.PromptResponse, error) {
 	half := strings.Index(r.text, " ") + 1
 	for _, chunk := range []string{r.text[:half], r.text[half:]} {
@@ -343,7 +355,7 @@ func (a *agent) answer(ctx context.Context, id string, r reply) (acp.PromptRespo
 		}
 	}
 	return acp.PromptResponse{
-		StopReason: acp.StopReasonEndTurn,
+		StopReason: cmp.Or(r.stop, acp.StopReasonEndTurn),
 		Usage:      &acp.Usage{InputTokens: r.input, OutputTokens: 10, TotalTokens: r.input + 10},
 	}, nil
 }

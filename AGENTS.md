@@ -24,6 +24,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/dialog` | Values of a conversation: `Message`, `Part`, `Role`, `Usage` | Changing the form of a message |
 | `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `ErrSignedOut` | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
+| `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
 | `internal/channel` | The channel port: `Channel` (with the owner's address), `Inbound` | Changing what every channel adapter offers |
 | `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers; the bot's name and its first sender for the installer | Changing how the core talks to Telegram |
@@ -43,6 +44,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `test/conformance` | The engine and channel conformance suites (`A-13`), run against every adapter | Writing an engine or channel scenario test |
 | `test/spec` | The check that every scenario of the specs has a test of its name | Changing how scenarios are tied to tests |
 | `test/doubles/telegram`, `test/doubles/antigravity`, `test/doubles/systemctl`, `test/doubles/docker`, `test/doubles/curl` | The Telegram double, the Antigravity CLI double, the systemctl double, and the Docker and curl doubles of the installer; `testdata` holds a recorded real session | Writing a test that talks to Telegram, to an engine, to systemctl, to Docker or to curl |
+| `test/doubles/chatapi` | The double of a model provider's chat completion API, written from the provider's documentation | Writing a test that talks to a model provider |
 | `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
 | `test/install` | The pipeline's run of `install.sh` as root, under the build tag `install`; never run on a developer's machine | Changing `install.sh` or the installer |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |

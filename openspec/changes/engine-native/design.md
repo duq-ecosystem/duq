@@ -55,7 +55,8 @@ ended and the caller's did not. The timer of that context is the one timer of th
 ### D-2 Configuration
 
 `DUQ_ENGINE_TIMEOUT` (seconds, integer above zero; `.env.example`: `600`) and `DUQ_ENGINE_URL` (`.env.example`:
-empty) join the configuration of `cmd/duq`. `compose.yaml` passes `DUQ_ENGINE_TIMEOUT: ${DUQ_ENGINE_TIMEOUT:?}` and
+empty) join the configuration of `cmd/duq`, for the core and for `duq login`. An error of a sign-in names
+`DUQ_ENGINE_COMMAND` only for an adapter with a runtime. `compose.yaml` passes `DUQ_ENGINE_TIMEOUT: ${DUQ_ENGINE_TIMEOUT:?}` and
 `DUQ_ENGINE_URL: ${DUQ_ENGINE_URL-}`. The core refuses to start when the adapter's `Setup.URL` is not empty and
 `DUQ_ENGINE_URL` is empty or not an absolute `http` or `https` address. `DUQ_ENGINE_RUNTIME` keeps its mount: for an
 adapter without a runtime it is `/dev/null`, and the adapter never runs `Config.Command`.
@@ -76,7 +77,7 @@ A step:
 3. `POST <URL>/chat/completions` with `Authorization: Bearer <key>` and `Content-Type: application/json`.
 4. The status 401 is `engine.ErrSignedOut`; 402 is `the model provider's balance is used up.`; any other status but
    200 is `the model provider answered <status>: <message>`, where the message is `error.message` of the body, or
-   the status text when the body has none.
+   the status text when the body has none. A response without a choice is `ErrNoText`.
 5. Of `choices[0]`: the finish reason `length` is `ErrCutOff`, `content_filter` is `ErrRefused`, `tool_calls` is
    `the model tried to use a tool; tools are not available yet.`, any other but `stop` is
    `the model call ended early: <reason>.`; an empty `message.content` is `ErrNoText`.
@@ -86,7 +87,7 @@ A step:
 `Login` prints `API key of the model provider: `, reads one line (without echo when the input is a terminal, with
 `golang.org/x/term`, already a dependency), calls `GET <URL>/models` with it, and on 200 writes `<Dir>/key` with the
 mode `0600` by renaming a temporary file; on 401 it prints `The provider refused this key.` and asks again; any other
-status ends it with the error of step 4. `SignedIn` is `GET <URL>/models` with the kept key: 200 is true, 401 or a
+status ends it with the error of step 4. Both checks of a key run within the time limit of D-1. `SignedIn` is `GET <URL>/models` with the kept key: 200 is true, 401 or a
 missing file is false, anything else an error. `Close` closes the client's idle connections.
 
 Alternative rejected: the key in `.env`. The installer keeps the values of an existing `.env`, so a revoked key would

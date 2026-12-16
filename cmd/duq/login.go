@@ -35,11 +35,7 @@ func Login() error {
 		return err
 	}
 	err = adapter.Login(ctx, engineCfg, engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
-	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) {
-		return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
-	}
-	return err
+	return runtimeError(adapter, err)
 }
 
 // LoginStatus asks the configured engine whether its runtime is signed in, and returns errStatus when it is not.
@@ -53,7 +49,7 @@ func LoginStatus() error {
 	signedIn, err := adapter.SignedIn(ctx, engineCfg)
 	switch {
 	case err != nil:
-		return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
+		return runtimeError(adapter, err)
 	case !signedIn:
 		return errStatus
 	default:
@@ -68,4 +64,14 @@ func runtimeAdapter() (engine.Adapter, engine.Config, error) {
 		return engine.Adapter{}, engine.Config{}, err
 	}
 	return cfg.adapter("", slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+}
+
+// runtimeError names the runtime's executable in an error of an adapter that has one, unless the runtime itself
+// reported it by its exit status.
+func runtimeError(adapter engine.Adapter, err error) error {
+	var exitErr *exec.ExitError
+	if err == nil || adapter.Setup.Executable == "" || errors.As(err, &exitErr) {
+		return err
+	}
+	return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
 }

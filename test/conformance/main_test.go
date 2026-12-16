@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// binDir holds the executables of the runtime doubles, each alone in its own directory.
+// binDir holds the executables of the doubles of the runtimes and of the providers, each alone in its own directory.
 var binDir string
 
 func TestMain(m *testing.M) {
@@ -38,10 +38,15 @@ func setUp(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	cmd := exec.Command("go", "build", "-o", filepath.Join(binDir, "antigravity", "agy"), "./test/doubles/antigravity")
-	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("build the Antigravity double: %w\n%s", err, out)
+	for _, double := range []struct{ path, pkg string }{
+		{filepath.Join(binDir, "antigravity", "agy"), "./test/doubles/antigravity"},
+		{filepath.Join(binDir, "chatapi", "chatapi"), "./test/doubles/chatapi"},
+	} {
+		cmd := exec.Command("go", "build", "-o", double.path, double.pkg)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return 0, fmt.Errorf("build %s: %w\n%s", double.pkg, err, out)
+		}
 	}
 	return m.Run(), nil
 }

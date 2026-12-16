@@ -8,13 +8,25 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 )
 
-// ErrSignedOut is the error of a step on an engine whose runtime is not signed in. Its text is shown to the owner as
-// a sentence, so it ends with a period.
-var ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck // ST1005: a sentence for the owner.
+// The errors every adapter returns the same way. Their texts are shown to the owner as sentences, so they end with a
+// period.
+var (
+	// ErrSignedOut is the error of a step on an engine that is not signed in.
+	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	// ErrNoText is the error of a step whose answer has no text.
+	ErrNoText = errors.New("the engine returned no text.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	// ErrCutOff is the error of a step whose answer the model did not finish.
+	ErrCutOff = errors.New("the model's answer was cut off at its length limit.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	// ErrRefused is the error of a step the model refused to answer.
+	ErrRefused = errors.New("the model refused to answer.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	// ErrTimeout is the error of a step that took longer than Config.Timeout.
+	ErrTimeout = errors.New("the model did not answer in time.") //nolint:staticcheck // ST1005: a sentence for the owner.
+)
 
 // Request is one call of the model.
 type Request struct {
@@ -54,6 +66,10 @@ type Config struct {
 	Command string
 	// Dir is the absolute path of the directory that holds everything the runtime stores.
 	Dir string
+	// URL is the address of the model provider, for an adapter that calls one.
+	URL string
+	// Timeout is the longest a call may take.
+	Timeout time.Duration
 	// Log receives what the runtime reports outside its protocol.
 	Log *slog.Logger
 }
@@ -68,9 +84,12 @@ type Stdio struct {
 type Setup struct {
 	// Model is the model the installer writes.
 	Model string
-	// Install is the shell command of the vendor's installer of the runtime.
+	// URL is the address of the model provider the installer writes, or empty.
+	URL string
+	// Install is the shell command of the vendor's installer of the runtime; empty for an adapter without a runtime.
 	Install string
-	// Executable is the path of the installed executable, relative to the home directory.
+	// Executable is the path of the installed executable, relative to the home directory; empty for an adapter
+	// without a runtime.
 	Executable string
 }
 

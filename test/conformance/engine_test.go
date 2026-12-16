@@ -1,37 +1,122 @@
 package conformance
 
 import (
+	"bufio"
 	"errors"
 	"log/slog"
+	"maps"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 )
 
-// engineDoubles maps an engine adapter name to the configuration that points the adapter at the double of its
-// runtime.
-var engineDoubles = map[string]func(t *testing.T) engine.Config{
-	"antigravity": func(t *testing.T) engine.Config {
-		return engine.Config{
-			Model:   "gemini-4-neon-high",
-			Command: filepath.Join(binDir, "antigravity", "agy"),
-			Dir:     t.TempDir(),
-			Log:     slog.New(slog.NewTextHandler(t.Output(), nil)),
+// callLimit is the time limit of a call in every scenario but the one of the time limit.
+const callLimit = time.Minute
+
+// engineDouble is the double of an engine adapter's runtime and the configuration that points the adapter at it.
+type engineDouble struct {
+	cfg engine.Config
+	// state is the directory in which the double expects the FIFO of the message "!hold <name>".
+	state string
+	// admit makes the double accept the sign-in and returns what the sign-in reads from its terminal.
+	admit func() string
+}
+
+// engineDoubles maps an engine adapter name to the start of the double of its runtime, which is signed out.
+var engineDoubles = map[string]func(t *testing.T) engineDouble{
+	"antigravity": func(t *testing.T) engineDouble {
+		dir := t.TempDir()
+		return engineDouble{
+			cfg: engine.Config{
+				Model:   "gemini-4-neon-high",
+				Command: filepath.Join(binDir, "antigravity", "agy"),
+				Dir:     dir,
+				Log:     slog.New(slog.NewTextHandler(t.Output(), nil)),
+			},
+			state: filepath.Join(dir, "double"),
+			admit: func() string { return "" },
+		}
+	},
+	"native": func(t *testing.T) engineDouble {
+		const key = "k-1"
+		state := t.TempDir()
+		keys := filepath.Join(state, "keys")
+		if err := os.WriteFile(keys, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return engineDouble{
+			cfg: engine.Config{
+				Model: "deepseek-flash",
+				URL:   startChatAPI(t, keys),
+				Dir:   t.TempDir(),
+				Log:   slog.New(slog.NewTextHandler(t.Output(), nil)),
+			},
+			state: state,
+			admit: func() string {
+				if err := os.WriteFile(keys, []byte(key+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return key + "\n"
+			},
 		}
 	},
 }
 
+// startChatAPI starts the double of a chat completion API that accepts the keys of the file keys, and returns its
+// address. The double is killed at the end of the test.
+func startChatAPI(t *testing.T, keys string) string {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(binDir, "chatapi", "chatapi"))
+	cmd.Env = append(os.Environ(), "CHATAPI_KEYS="+keys)
+	cmd.Stderr = t.Output()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cmd.Process.Kill(); err != nil {
+			t.Error(err)
+		}
+		var exitErr *exec.ExitError
+		if err := cmd.Wait(); !errors.As(err, &exitErr) {
+			t.Errorf("the chat API double ended with %v, want the kill", err)
+		}
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("the chat API double printed %q: %v", line, err)
+	}
+	address, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "listening ")
+	if !ok {
+		t.Fatalf("the chat API double printed %q first", line)
+	}
+	return address
+}
+
 // engineHarness is an engine adapter whose runtime is the double.
 type engineHarness struct {
-	// open returns a new engine of the adapter; every engine of one harness shares the runtime's directory.
+	// open returns a new engine of the adapter with the time limit callLimit; every engine of one harness shares the
+	// runtime's directory.
 	open func() engine.Engine
+	// openWithin returns a new engine of the adapter with the time limit.
+	openWithin func(limit time.Duration) engine.Engine
 	// signIn runs the sign-in of the runtime through the adapter.
 	signIn func()
+	// state is the directory in which the double expects the FIFO of the message "!hold <name>".
+	state string
 }
 
 // eachEngine runs scenario once per registered engine adapter, with its runtime signed in; see eachSignedOutEngine.
@@ -51,36 +136,45 @@ func eachSignedOutEngine(t *testing.T, scenario func(t *testing.T, h engineHarne
 	if len(names) == 0 {
 		t.Fatal("no engine adapter is registered")
 	}
+	// A double without a registered adapter fails its subtest, so that the table and the registry cannot drift apart.
+	names = slices.Compact(slices.Sorted(slices.Values(append(names, slices.Collect(maps.Keys(engineDoubles))...))))
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			prepare, ok := engineDoubles[name]
+			start, ok := engineDoubles[name]
 			if !ok {
 				t.Fatalf("engine adapter %s has no double in the conformance suite", name)
 			}
-			cfg := prepare(t)
+			double := start(t)
 			adapter, err := registry.Get(name)
 			if err != nil {
 				t.Fatal(err)
 			}
-			scenario(t, engineHarness{
-				open: func() engine.Engine {
-					e, err := adapter.New(cfg)
-					if err != nil {
-						t.Fatal(err)
+			openWithin := func(limit time.Duration) engine.Engine {
+				cfg := double.cfg
+				cfg.Timeout = limit
+				e, err := adapter.New(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := e.Close(); err != nil {
+						t.Error(err)
 					}
-					t.Cleanup(func() {
-						if err := e.Close(); err != nil {
-							t.Error(err)
-						}
-					})
-					return e
-				},
+				})
+				return e
+			}
+			scenario(t, engineHarness{
+				open:       func() engine.Engine { return openWithin(callLimit) },
+				openWithin: openWithin,
 				signIn: func() {
-					stdio := engine.Stdio{In: strings.NewReader(""), Out: t.Output(), Err: t.Output()}
+					stdio := engine.Stdio{In: strings.NewReader(double.admit()), Out: t.Output(), Err: t.Output()}
+					cfg := double.cfg
+					cfg.Timeout = callLimit
 					if err := adapter.Login(t.Context(), cfg, stdio); err != nil {
 						t.Fatalf("sign-in: %v", err)
 					}
 				},
+				state: double.state,
 			})
 		})
 	}
@@ -135,9 +229,6 @@ func TestEngineAnswersFromAContext(t *testing.T) {
 		}
 		if r.Usage != (dialog.Usage{InputTokens: 100, OutputTokens: 10}) {
 			t.Errorf("usage %+v, want 100 input and 10 output tokens", r.Usage)
-		}
-		if r.Session == "" {
-			t.Error("session is empty")
 		}
 	})
 }
@@ -200,6 +291,53 @@ func TestEngineRejectsAPermissionRequest(t *testing.T) {
 			t.Fatalf("error %v, want %q", err, want)
 		}
 		reply(t, e, "", "echo: hello", "u:hello")
+	})
+}
+
+// failure runs a call that must fail with the error text want.
+func failure(t *testing.T, e engine.Engine, want string, messages ...string) {
+	t.Helper()
+	if r, err := step(t, e, "", messages...); err == nil || err.Error() != want {
+		t.Fatalf("call %q returned %+v and the error %v, want %q", messages, r, err, want)
+	}
+}
+
+func TestEngineEndsACallAtTheTimeLimit(t *testing.T) {
+	eachSignedOutEngine(t, func(t *testing.T, h engineHarness) {
+		h.signIn()
+		if err := os.MkdirAll(h.state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Mkfifo(filepath.Join(h.state, "gate"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e := h.openWithin(time.Second)
+		failure(t, e, "the model did not answer in time.", "u:!hold gate")
+		reply(t, e, "", "echo: hello", "u:hello")
+	})
+}
+
+func TestEngineReportsAnAnswerThatWasCutOff(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		failure(t, open(), "the model's answer was cut off at its length limit.", "u:!cut")
+	})
+}
+
+func TestEngineReportsARefusal(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		failure(t, open(), "the model refused to answer.", "u:!refuse")
+	})
+}
+
+func TestEngineReportsAnAnswerWithoutText(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		failure(t, open(), "the engine returned no text.", "u:!silent")
+	})
+}
+
+func TestEngineTakesUserMessagesInARow(t *testing.T) {
+	eachEngine(t, func(t *testing.T, open func() engine.Engine) {
+		reply(t, open(), "", "echo: one", "u:one", "u:!history")
 	})
 }
 

@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -36,6 +37,8 @@ type RuntimeConfig struct {
 	Engine        string `env:"DUQ_ENGINE,required,notEmpty"`
 	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
 	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	EngineURL     string `env:"DUQ_ENGINE_URL"`
+	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
 }
 
 type config struct {
@@ -85,13 +88,32 @@ func (c RuntimeConfig) adapter(model string, log *slog.Logger) (engine.Adapter, 
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE: %w", err)
 	}
+	if c.EngineTimeout <= 0 {
+		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_TIMEOUT: not above zero: %d", c.EngineTimeout)
+	}
 	if !filepath.IsAbs(c.EngineCommand) {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
 	}
 	if !filepath.IsAbs(c.EngineDir) {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
 	}
-	return adapter, engine.Config{Model: model, Command: c.EngineCommand, Dir: c.EngineDir, Log: log}, nil
+	if adapter.Setup.URL != "" && !webAddress(c.EngineURL) {
+		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
+	}
+	return adapter, engine.Config{
+		Model:   model,
+		Command: c.EngineCommand,
+		Dir:     c.EngineDir,
+		URL:     c.EngineURL,
+		Timeout: time.Duration(c.EngineTimeout) * time.Second,
+		Log:     log,
+	}, nil
+}
+
+// webAddress reports whether s is an absolute http or https address.
+func webAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // Run reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to w.

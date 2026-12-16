@@ -8,12 +8,14 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/antigravity"
+	"github.com/duq-ecosystem/duq/internal/engine/native"
 )
 
 // adapters returns the engine adapters by name.
 func adapters() map[string]engine.Adapter {
 	return map[string]engine.Adapter{
 		"antigravity": antigravity.Adapter(),
+		"native":      native.Adapter(),
 	}
 }
 

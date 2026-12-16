@@ -339,14 +339,10 @@ func TestDeclinedOwnerWaitsForTheNextSender(t *testing.T) {
 func TestInstallOffersTheEngineAdapters(t *testing.T) {
 	i := newInstallation(t)
 	stdout := i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "1\n")
-	names := registry.Names()
-	for n, name := range names {
-		if line := strconv.Itoa(n+1) + ") " + name; !strings.Contains(stdout, line) {
+	for _, line := range []string{"1) antigravity", "2) native"} {
+		if !strings.Contains(stdout, line) {
 			t.Errorf("the installer did not print %q:\n%s", line, stdout)
 		}
-	}
-	if !strings.Contains(stdout, "1) antigravity") {
-		t.Errorf("the installer did not offer antigravity first:\n%s", stdout)
 	}
 	adapter, err := registry.Get("antigravity")
 	if err != nil {
@@ -363,13 +359,91 @@ func TestInstallOffersTheEngineAdapters(t *testing.T) {
 func TestUnknownEngineChoiceIsAskedAgain(t *testing.T) {
 	i := newInstallation(t)
 	stdout := i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "7\n1\n")
-	question := "Engine [1-" + strconv.Itoa(len(registry.Names())) + "]: "
-	if n := strings.Count(stdout, question); n != 2 {
-		t.Errorf("the installer asked %q %d times, want 2:\n%s", question, n, stdout)
+	if n := strings.Count(stdout, "Engine [1-2]: "); n != 2 {
+		t.Errorf("the installer asked %q %d times, want 2:\n%s", "Engine [1-2]: ", n, stdout)
 	}
-	if got := i.value("DUQ_ENGINE"); got != registry.Names()[0] {
-		t.Errorf(".env holds DUQ_ENGINE=%s, want %s", got, registry.Names()[0])
+	if got := i.value("DUQ_ENGINE"); got != "antigravity" {
+		t.Errorf(".env holds DUQ_ENGINE=%s, want antigravity", got)
 	}
+}
+
+// assertValues checks the values of the written .env.
+func (i *installation) assertValues(want map[string]string) {
+	i.t.Helper()
+	for key, value := range want {
+		if got := i.value(key); got != value {
+			i.t.Errorf(".env holds %s=%s, want %s", key, got, value)
+		}
+	}
+}
+
+func TestInstallWritesTheAddressOfTheChosenEngine(t *testing.T) {
+	i := newInstallation(t)
+	i.succeed(withEnv(i.answered(), "DUQ_ENGINE", nil), "2\n")
+	i.assertValues(map[string]string{
+		"DUQ_ENGINE":       "native",
+		"DUQ_ENGINE_MODEL": "deepseek-flash",
+		"DUQ_ENGINE_URL":   "https://api.deepseek.com",
+	})
+}
+
+func TestEngineWithoutARuntimeInstallsNone(t *testing.T) {
+	i := newInstallation(t)
+	stdout := i.succeed(withEnv(withEnv(i.answered(), "DUQ_ENGINE", nil), "DUQ_ENGINE_RUNTIME", nil), "2\n")
+	if strings.Contains(stdout, "runtime installed") {
+		t.Errorf("the runtime's installer ran:\n%s", stdout)
+	}
+	i.assertValues(map[string]string{"DUQ_ENGINE_RUNTIME": "/dev/null"})
+}
+
+// writeInstalled writes the .env of an installation on the engine antigravity with the model, its runtime, the
+// password "kept", the bot token and the owner 7.
+func (i *installation) writeInstalled(model string) {
+	i.t.Helper()
+	var lines []string
+	for _, line := range exampleLines() {
+		key, _, _ := strings.Cut(line, "=")
+		switch key {
+		case "DUQ_POSTGRES_PASSWORD":
+			line = key + "=kept"
+		case "DUQ_TELEGRAM_BOT_TOKEN":
+			line = key + "=" + token
+		case "DUQ_TELEGRAM_OWNER_ID":
+			line = key + "=7"
+		case "DUQ_ENGINE":
+			line = key + "=antigravity"
+		case "DUQ_ENGINE_MODEL":
+			line = key + "=" + model
+		case "DUQ_ENGINE_RUNTIME":
+			line = key + "=" + binary(i.t, "antigravity")
+		}
+		lines = append(lines, line)
+	}
+	if err := os.WriteFile(filepath.Join(i.dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		i.t.Fatal(err)
+	}
+}
+
+func TestInstallSwitchesAnInstallationToAnotherEngine(t *testing.T) {
+	i := newInstallation(t)
+	i.writeInstalled("gemini-4-neon-high")
+	i.succeed(append(slices.Clone(i.env), "DUQ_ENGINE=native"), "")
+	i.assertValues(map[string]string{
+		"DUQ_ENGINE":             "native",
+		"DUQ_ENGINE_MODEL":       "deepseek-flash",
+		"DUQ_ENGINE_URL":         "https://api.deepseek.com",
+		"DUQ_ENGINE_RUNTIME":     "/dev/null",
+		"DUQ_TELEGRAM_BOT_TOKEN": token,
+		"DUQ_TELEGRAM_OWNER_ID":  "7",
+		"DUQ_POSTGRES_PASSWORD":  "kept",
+	})
+}
+
+func TestSameEngineInTheEnvironmentChangesNothing(t *testing.T) {
+	i := newInstallation(t)
+	i.writeInstalled("m-1")
+	i.succeed(append(slices.Clone(i.env), "DUQ_ENGINE=antigravity"), "")
+	i.assertValues(map[string]string{"DUQ_ENGINE_MODEL": "m-1"})
 }
 
 // installedRuntime is where the curl double installs the runtime.

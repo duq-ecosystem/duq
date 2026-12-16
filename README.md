@@ -24,11 +24,21 @@ It installs Duq into `/opt/duq` and asks only what it cannot know:
 - who you are: open the link it prints and press Start in the bot, then confirm your name;
 - which engine Duq runs on.
 
-It installs the engine's runtime when it is missing and signs it in: follow the link it prints and paste the code
-back into the terminal. Then it starts Duq and its node, and Duq writes to you in Telegram. Send a text message to
-your bot in a private chat; Duq answers it.
+Duq runs on one of two engines:
 
-Run the same command again to upgrade; it asks nothing and keeps your configuration in `/opt/duq/.env`.
+- `antigravity`: the Antigravity CLI, by subscription. The installer installs the runtime when it is missing and signs
+  it in: follow the link it prints and paste the code back into the terminal.
+- `native`: Duq's own engine, which calls a model by API (DeepSeek). The installer asks for the provider's API key.
+
+Then it starts Duq and its node, and Duq writes to you in Telegram. Send a text message to your bot in a private
+chat; Duq answers it.
+
+Run the same command again to upgrade; it asks nothing and keeps your configuration in `/opt/duq/.env`. To switch an
+installation to another engine, name it in the command:
+
+```
+curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/install.sh | sudo DUQ_ENGINE=native sh
+```
 
 Check that the core and the node answer (shown with the `DUQ_HTTP_PORT` and `DUQ_NODE_NAME` of `.env.example`;
 use the values of your `.env`):

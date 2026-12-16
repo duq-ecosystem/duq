@@ -17,6 +17,19 @@ SHALL keep no session and SHALL pass every scenario of the engine conformance su
 - **WHEN** the owner sends `!model`
 - **THEN** the answer is `echo: m-1`
 
+### Requirement: The engine's limits come from the configuration
+The core SHALL read `DUQ_ENGINE_TIMEOUT`, a number of seconds above zero, and SHALL refuse to start without it. For
+an engine that calls a provider it SHALL refuse to start unless `DUQ_ENGINE_URL` is an absolute `http` or `https`
+address.
+
+#### Scenario: Core refuses an engine time limit of zero
+- **WHEN** the core is started with `DUQ_ENGINE_TIMEOUT` set to `0`
+- **THEN** it exits with a non-zero code and its error names `DUQ_ENGINE_TIMEOUT`
+
+#### Scenario: Core refuses the native engine without an address
+- **WHEN** the core is started with the engine `native` and an empty `DUQ_ENGINE_URL`
+- **THEN** it exits with a non-zero code and its error names `DUQ_ENGINE_URL`
+
 ### Requirement: The key is the sign-in of the native engine
 `duq login` with the engine `native` SHALL ask for the API key, SHALL check it with `GET <URL>/models`, and SHALL
 keep an accepted key in the file `key` of the engine's directory, readable by its owner only. It SHALL print

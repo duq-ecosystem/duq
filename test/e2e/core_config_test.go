@@ -60,6 +60,16 @@ func TestCoreRefusesANegativeNumberOfKeptTurns(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_CONTEXT_KEEP_TURNS")
 }
 
+func TestCoreRefusesAnEngineTimeLimitOfZero(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_TIMEOUT", ptr("0")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_TIMEOUT")
+}
+
+func TestCoreRefusesTheNativeEngineWithoutAnAddress(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(withEnv(coreEnv(t), "DUQ_ENGINE", ptr("native")), "DUQ_ENGINE_URL", ptr("")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_URL")
+}
+
 func TestUnparseableDatabaseAddress(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_POSTGRES_DSN", ptr("not a dsn")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_POSTGRES_DSN")
