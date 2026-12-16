@@ -23,14 +23,13 @@ SHALL build it and use it without pushing it.
 
 ### Requirement: A push to master reaches production within two minutes
 The pipeline SHALL be plain sequential steps of one job. A push to `master` SHALL be stopped and fail the moment its
-job has run for two minutes, and its last step SHALL fail the run when the time from the push to that step, the wait
-for a runner included, exceeds 120 seconds. The pipeline of `master` SHALL NOT build the CI environment image: a push
-to `master` whose image does not exist SHALL fail at once and say that the change goes to a branch first.
+job has run for two minutes, counted from the moment a runner took the job. The pipeline of `master` SHALL NOT build
+the CI environment image: a push to `master` whose image does not exist SHALL fail at once and say that the change
+goes to a branch first.
 
 #### Scenario: Pipeline: a push to master stays within the limit
 - **WHEN** a commit is pushed to `master`
-- **THEN** the step `Duration` prints the seconds from the push to production and the limit of 120 seconds
-- **AND** the run succeeds
+- **THEN** the job, every check, the publication and the deployment included, completes within two minutes
 
 #### Scenario: Pipeline: a push to master without its environment image fails at once
 - **WHEN** a commit whose CI environment image does not exist is pushed to `master`

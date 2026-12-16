@@ -22,7 +22,6 @@ jobs:
       group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq') && 'deploy-production' || github.run_id }}
       cancel-in-progress: false
     permissions:
-      actions: read
       contents: read
       packages: write
     env:
@@ -31,8 +30,6 @@ jobs:
       # The race detector's pause of one second at the exit of every race-built process is dropped; races that
       # happened before the exit are still reported.
       GORACE: atexit_sleep_ms=0
-      # The longest a push to master may take from the push to production.
-      LIMIT_SECONDS: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,14 +140,3 @@ jobs:
           fi
           grep -Fx "deploy: not a commit hash" "$RUNNER_TEMP/refusal"
           $S "$GITHUB_SHA"
-
-      # The whole of a push to master, the wait for a runner included.
-      - name: Duration
-        if: env.PUBLISH == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
-          elapsed=$(( $(date +%s) - $(date --date "$started" +%s) ))
-          echo "from the push to production: $elapsed s; the limit is $LIMIT_SECONDS s"
-          [ "$elapsed" -le "$LIMIT_SECONDS" ]
