@@ -32,6 +32,9 @@ var (
 	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck // ST1005: a sentence for the owner.
 )
 
+// ErrInterrupted is the error of a sign-in in which the owner pressed Ctrl-C.
+var ErrInterrupted = errors.New("interrupted")
+
 // Request is one call of the model.
 type Request struct {
 	// System is the system text.

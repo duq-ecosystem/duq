@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -148,6 +149,29 @@ func TestControlKeyAloneIsAskedAgainWithoutAskingTheProvider(t *testing.T) {
 	}
 	if got := strings.Count(shown, "API key of the model provider: "); got != 2 {
 		t.Fatalf("the question was asked %d times, want 2: %q", got, shown)
+	}
+}
+
+func TestCtrlCAtTheKeyQuestionInterruptsTheSignIn(t *testing.T) {
+	keyboard, program := ownerTerminal(t)
+	s := watch(keyboard)
+	done := make(chan error, 1)
+	go func() {
+		done <- Login(t.Context(), unreachable(t), engine.Stdio{In: program, Out: program, Err: io.Discard})
+	}()
+	s.until(t, "API key of the model provider: ")
+	if _, err := keyboard.WriteString("sk-\x03"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, engine.ErrInterrupted) {
+		t.Fatalf("Login returned %v, want %v", err, engine.ErrInterrupted)
+	}
+	termios, err := unix.IoctlGetTermios(int(program.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if termios.Lflag&(unix.ECHO|unix.ICANON|unix.ISIG) != unix.ECHO|unix.ICANON|unix.ISIG {
+		t.Errorf("the terminal is left without echo, line editing or signals: lflag %#o", termios.Lflag)
 	}
 }
 

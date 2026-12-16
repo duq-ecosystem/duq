@@ -264,14 +264,15 @@ var errNoKey = errors.New("no API key was entered")
 
 // lineReader returns what shows the prompt and reads one line of in without the spaces around it. On a terminal the
 // line is edited by golang.org/x/term's Terminal in bracketed paste mode: what is typed or pasted is shown, a paste
-// arrives without its markers, and a control key that is not an edit, such as Ctrl+V, adds nothing. One Terminal reads
-// every line, so that what it has read past a line is the start of the next one.
+// arrives without its markers, a control key that is not an edit, such as Ctrl+V, adds nothing, and Ctrl-C ends the
+// read with engine.ErrInterrupted. One Terminal reads every line, so that what it has read past a line is the start of
+// the next one.
 func lineReader(in io.Reader, out io.Writer, prompt string) func() (string, error) {
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		t := term.NewTerminal(struct {
 			io.Reader
 			io.Writer
-		}{f, out}, prompt)
+		}{keyboard{f}, out}, prompt)
 		return func() (line string, err error) {
 			state, err := term.MakeRaw(int(f.Fd()))
 			if err != nil {
@@ -304,4 +305,22 @@ func lineReader(in io.Reader, out io.Writer, prompt string) func() (string, erro
 		}
 		return strings.TrimSpace(line), nil
 	}
+}
+
+// ctrlC is the byte Ctrl-C sends on a terminal in raw mode.
+const ctrlC = 0x03
+
+// keyboard is the input of a terminal in raw mode, where Ctrl-C arrives as the byte ctrlC instead of SIGINT. Terminal
+// reports that byte as io.EOF, the same as Ctrl-D on an empty line; keyboard ends its input at the byte with
+// engine.ErrInterrupted instead, so that the two are told apart.
+type keyboard struct {
+	in io.Reader
+}
+
+func (k keyboard) Read(p []byte) (int, error) {
+	n, err := k.in.Read(p)
+	if i := bytes.IndexByte(p[:n], ctrlC); i >= 0 {
+		return i, engine.ErrInterrupted
+	}
+	return n, err
 }

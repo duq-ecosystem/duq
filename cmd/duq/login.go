@@ -28,9 +28,9 @@ func loginCommand(flags *flag.FlagSet) func() error {
 }
 
 // Login runs the sign-in of the configured engine's runtime on the terminal of the process, with what the core's
-// engine later runs with.
+// engine later runs with. Ctrl-C in a question of the sign-in ends it as an interrupt does.
 func Login() error {
-	return untilInterrupted(func(ctx context.Context) error {
+	err := untilInterrupted(func(ctx context.Context) error {
 		adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
 		if err != nil {
 			return err
@@ -39,6 +39,10 @@ func Login() error {
 		err = adapter.Login(ctx, engineCfg, engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 		return runtimeError(err)
 	})
+	if errors.Is(err, engine.ErrInterrupted) {
+		return errInterrupted
+	}
+	return err
 }
 
 // LoginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and
