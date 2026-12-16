@@ -26,14 +26,14 @@ owner; the database SHALL refuse a second.
 
 ### Requirement: The owner is paired by a code
 `duq pair` SHALL make a code of 8 cryptographically random characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, kept
-only in its process; SHALL print `Open <link> and press Start.` with the channel's link for the code; SHALL make the
-sender of the first private message that carries the code the owner; and SHALL print `Owner: <name>`. Other messages
-of the wait SHALL be confirmed and ignored.
+only in its process; SHALL print `Open this link in Telegram: <link>` with the channel's link for the code; SHALL make
+the sender of the first private message that carries the code the owner; and SHALL print `Owner: <name>`. Other
+messages of the wait SHALL be confirmed and ignored.
 
 #### Scenario: Owner is paired by the link
 - **GIVEN** a database without an owner, and a bot `duq_bot`
-- **WHEN** `duq pair` runs and the user `Ann` opens the link it printed and presses Start
-- **THEN** it has printed `Open https://t.me/duq_bot?start=<code>` followed by ` and press Start.`, where `<code>` is 8
+- **WHEN** `duq pair` runs and the user `Ann` opens the link it printed in Telegram
+- **THEN** it has printed `Open this link in Telegram: https://t.me/duq_bot?start=<code>`, where `<code>` is 8
   characters of the alphabet, then `Owner: Ann`, and exits with 0
 - **AND** `duq pair --status` exits with 0
 
@@ -107,7 +107,7 @@ line `duq: <error>` on standard error when it cannot tell.
 after `SIGINT` or `SIGTERM` arrived.
 
 #### Scenario: Ctrl-C ends the pairing
-- **GIVEN** the install command waiting after `Open <link> and press Start.`
+- **GIVEN** the install command waiting after `Open this link in Telegram: <link>`
 - **WHEN** the owner presses Ctrl-C
 - **THEN** the command prints `duq: interrupted` and ends with a non-zero status, and no owner is stored
 
@@ -126,3 +126,14 @@ The core SHALL resolve the sender of every inbound message of a channel before t
 - **WHEN** the owner sends `hello`
 - **THEN** the `input.received` of that message holds `"user"` equal to the `id` of the one row of `users` with
   `owner = true`
+
+### Requirement: The pairing on a terminal is styled
+On a terminal `duq pair` SHALL show `Open this link in Telegram:` with the link on a line of its own, an animated duck
+with `Waiting for you in Telegram` while it waits, and `✓ Owner: <name>` once paired; Ctrl-C there SHALL end it as an
+interrupt does.
+
+#### Scenario: Pipeline: The pairing on a terminal shows the link, the duck and the owner
+- **GIVEN** the styled screen on a terminal
+- **WHEN** the link `https://t.me/duq_bot?start=ABCDEFGH` is shown and the wait ends with `Owner: Ann`
+- **THEN** the screen shows `Open this link in Telegram:`, the link and a duck with `Waiting for you in Telegram`
+  while it waits, and `✓ Owner: Ann` in place of the duck's line once it ended
