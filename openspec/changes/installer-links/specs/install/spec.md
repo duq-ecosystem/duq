@@ -2,9 +2,9 @@
 
 ### Requirement: The installer says how to open a sign-in link
 On a terminal, before the sign-in dialogue of a signed-out engine whose sign-in shows a link, the installer SHALL show
-the dim line `Ctrl+click a link to open it (Cmd+click on macOS), or right-click it and choose Copy Link.` on a line of
-its own. It SHALL NOT show it for an engine whose sign-in shows no link, for a signed-in engine, or without a terminal.
-The link the engine's CLI draws SHALL reach the terminal as the CLI wrote it.
+the dim line `Open the link with Ctrl+click (Cmd+click on macOS) where supported, or copy it.` on a line of its own.
+It SHALL NOT show it for an engine whose sign-in shows no link, for a signed-in engine, or without a terminal. The
+link the engine's CLI draws SHALL reach the terminal as the CLI wrote it.
 
 #### Scenario: Pipeline: The hint precedes the sign-in of an engine with a link
 - **GIVEN** each registered engine adapter
