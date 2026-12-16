@@ -1,4 +1,13 @@
-## ADDED Requirements
+# context-compaction Specification
+
+## Purpose
+
+A conversation with Duq has no end and its owner never starts a new one. When the context of a model call reaches
+its limit, the core has the model summarise the old part of the conversation, records the summary in the journal, and
+goes on with the summary and the latest turns. This spec states when that happens, what the model gets, and what a
+failure does.
+
+## Requirements
 
 ### Requirement: The core compacts the context at the limit
 The size of the context is the sum of the input and output token counts of the latest `model.replied` after the

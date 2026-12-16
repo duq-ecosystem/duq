@@ -34,7 +34,7 @@ How to use this file:
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
 | `rich-replies` | Buttons, polls, reactions, edits, pinned messages | planned |
 | `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention | planned |
-| `context-compaction` | A conversation of any length continues; old parts are summarised by Duq itself | in-progress |
+| `context-compaction` | A conversation of any length continues; old parts are summarised by Duq itself | done |
 
 ### Memory
 

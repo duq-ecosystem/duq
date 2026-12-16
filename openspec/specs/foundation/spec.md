@@ -457,11 +457,10 @@ revision. Nothing SHALL be pushed from a pull request or from a run with a faile
 - **THEN** `ghcr.io/duq-ecosystem/duq:H` can be pulled without credentials
 
 ### Requirement: Master is deployed and verified
-After the image of commit `H` is published, and only while `H` is still the head of `master`, the pipeline SHALL
-deploy that image, by its hash tag, to the production server named by the repository's deployment secrets, reinstall
-the node service from it with `duq-node install`, and verify on that server that `GET /health` and
-`GET /nodes/<DUQ_NODE_NAME>` both return 200 with `version` equal to `H`. The run SHALL fail when any step or
-verification fails. Deployments SHALL NOT overlap.
+After the image of commit `H` is published, and only while `H` is the head of `master`, the pipeline SHALL deploy it
+to the production server by running the install script of `H` there with that image, and SHALL verify there that
+`GET /health` and `GET /nodes/<DUQ_NODE_NAME>` return 200 with `version` equal to `H`. The run SHALL fail when a step
+or a verification fails. Deployments SHALL NOT overlap.
 
 #### Scenario: Pipeline: green push is deployed
 - **WHEN** a commit with hash `H` is pushed to `master`, its checks pass, and it is still the head of `master`
