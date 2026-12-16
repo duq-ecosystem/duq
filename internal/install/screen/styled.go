@@ -42,6 +42,11 @@ func Styled(in, out *os.File, environ []string) Screen {
 	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
 }
 
+// StyledPairing returns the styled pairing on the terminals in and out, whose colours are found out from environ.
+func StyledPairing(in, out *os.File, environ []string) Pairing {
+	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
+}
+
 // Header shows the wordmark and what the installer does.
 func (s *styled) Header() error {
 	wordmark := lipgloss.NewStyle().Bold(true).Foreground(accent).Render("Duq")
@@ -132,21 +137,48 @@ func theme(isDark bool) *huh.Styles {
 // Step runs run with one buffer for its output while the spinner turns, then shows a check mark, or a cross and the
 // buffer. Ctrl-C stops run and returns ErrInterrupted once run has returned.
 func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
+	var output bytes.Buffer
+	failed, err := s.spin(ctx, title, func(ctx context.Context) (string, error) {
+		return title, run(ctx, &output, &output)
+	})
+	if failed {
+		_, shown := s.lines.Write(output.Bytes())
+		return errors.Join(err, shown)
+	}
+	return err
+}
+
+// Link shows the prompt, and the link under it in the accent colour.
+func (s *styled) Link(prompt, link string) error {
+	_, err := fmt.Fprintf(s.lines, "%s:\n%s\n\n", prompt, lipgloss.NewStyle().Foreground(accent).Render(link))
+	return err
+}
+
+// Wait runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
+// cross with the title. Ctrl-C stops run and returns ErrInterrupted once run has returned.
+func (s *styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
+	_, err := s.spin(ctx, title, run)
+	return err
+}
+
+// spin runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
+// cross with the title. It reports whether it was run that failed, with run's error.
+func (s *styled) spin(ctx context.Context, title string, run func(ctx context.Context) (string, error)) (failed bool, err error) {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
-	var output bytes.Buffer
-	result := make(chan error, 1)
+	result := make(chan finished, 1)
 	returned := make(chan struct{})
 	go func() {
 		defer close(returned)
-		result <- run(work, &output, &output)
+		line, err := run(work)
+		result <- finished{line: line, err: err}
 	}()
 	model := &step{
 		spinner: spinner.New(spinner.WithSpinner(s.spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(accent))),
 		title:   title,
 		result:  result,
 	}
-	_, err := tea.NewProgram(model,
+	_, err = tea.NewProgram(model,
 		tea.WithContext(ctx),
 		tea.WithInput(s.in),
 		tea.WithOutput(s.out),
@@ -158,16 +190,13 @@ func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	}
 	switch {
 	case ctx.Err() != nil:
-		return ctx.Err()
+		return false, ctx.Err()
 	case model.interrupted:
-		return ErrInterrupted
+		return false, ErrInterrupted
 	case err != nil:
-		return err
-	case model.err != nil:
-		_, err := s.lines.Write(output.Bytes())
-		return errors.Join(model.err, err)
+		return false, err
 	}
-	return nil
+	return model.err != nil, model.err
 }
 
 // spinner returns the paddling duck, or the braille dot where the terminal shows no colours and so, likely, no emoji.
@@ -195,27 +224,33 @@ func mark(ok bool, title string) string {
 	return lipgloss.NewStyle().Foreground(failure).Render("✗") + " " + title
 }
 
-// finished is the message of a step's command that returned.
-type finished struct{ err error }
+// finished is the message of a step's command that returned: the line that names its outcome, or its error.
+type finished struct {
+	line string
+	err  error
+}
 
 // step is the program of one step: the spinner and the title until the command returns or Ctrl-C is pressed.
 type step struct {
 	spinner     spinner.Model
 	title       string
-	result      <-chan error
+	result      <-chan finished
 	ended       bool
 	err         error
 	interrupted bool
 }
 
 func (m *step) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, func() tea.Msg { return finished{<-m.result} })
+	return tea.Batch(m.spinner.Tick, func() tea.Msg { return <-m.result })
 }
 
 func (m *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case finished:
 		m.ended, m.err = true, msg.err
+		if msg.err == nil {
+			m.title = msg.line
+		}
 		return m, tea.Quit
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {

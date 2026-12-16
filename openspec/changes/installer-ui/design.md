@@ -89,7 +89,11 @@ Telegram.")`.
 
 ### D-7. Pairing line and install script
 
-`duq pair` prints `Open this link in Telegram: <link>`. `install.sh` runs `docker pull --quiet` with its output sent
+`duq pair` shows its dialogue through the same package `screen`, by the screen's methods `Link` and `Wait`: plain
+lines `Open this link in Telegram: <link>` and `Owner: <name>` without a terminal, and with one the link on its own
+line in the accent colour, the duck beside `Waiting for you in Telegram`, then `✓ Owner: <name>`. No protocol between
+the installer and the container is needed: the container has the installer's terminal, of the installer's kind
+(`docker compose run -e TERM`). A dialogue that ends with the exit status 130 ends the installer as an interruption. `install.sh` runs `docker pull --quiet` with its output sent
 to `/dev/null` and `docker cp --quiet`, which prints no progress on a terminal; their errors stay on standard error.
 
 ## Testing

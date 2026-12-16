@@ -70,6 +70,22 @@ func (p *plain) Ask(ctx context.Context, question Question, check Check) (string
 	}
 }
 
+// Link prints the prompt and the link as one line.
+func (p *plain) Link(prompt, link string) error {
+	_, err := fmt.Fprintf(p.out, "%s: %s\n", prompt, link)
+	return err
+}
+
+// Wait runs run and prints the line it returned.
+func (p *plain) Wait(ctx context.Context, _ string, run func(ctx context.Context) (string, error)) error {
+	line, err := run(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(p.out, line)
+	return err
+}
+
 // Done prints the title.
 func (p *plain) Done(title, _ string) error {
 	_, err := fmt.Fprintln(p.out, title)

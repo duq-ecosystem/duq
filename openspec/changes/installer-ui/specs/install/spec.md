@@ -36,7 +36,6 @@ On a terminal the question `Telegram bot token` SHALL be an input field with the
 On a terminal each step SHALL show an animated duck with the step's title while it runs, then `✓ <title>` when it
 succeeds, or `✗ <title>` followed by the step's output when it fails; its output SHALL be shown only then. The steps
 SHALL be `Engine runtime` (the runtime's installer, only when it runs), `Database and bus`, `Starting Duq` and `Node`.
-The pairing and the engine's sign-in SHALL pass through on the terminal without progress lines of Docker Compose.
 
 #### Scenario: Pipeline: A failing step shows its output
 - **GIVEN** a step on a terminal whose command prints `boom` and fails
@@ -47,6 +46,16 @@ The pairing and the engine's sign-in SHALL pass through on the terminal without 
 - **GIVEN** a step on a terminal whose command prints `noise` and succeeds
 - **WHEN** the step runs
 - **THEN** the screen shows the duck and the title while it runs, then `✓ <title>`, and never `noise`
+
+### Requirement: A dialogue in the container has the installer's terminal
+The pairing and the engine's sign-in SHALL pass through on the terminal without progress lines of Docker Compose, in
+a terminal of the kind of the installer's (`TERM`). A pairing or a sign-in that ends with the exit status 130 SHALL
+end the installer as an interruption.
+
+#### Scenario: Ctrl-C in the pairing ends the installer
+- **GIVEN** the install command on a terminal, waiting with `Waiting for you in Telegram`
+- **WHEN** the owner presses Ctrl-C
+- **THEN** the command prints `duq: interrupted`, ends with the status 130, and no owner is stored
 
 ### Requirement: The styled dialogue follows the terminal's colours
 The colours SHALL be the ANSI 256 colours 214 (accent), 42 (`✓`), 196 (`✗`) and 245 (dim), and SHALL be dropped

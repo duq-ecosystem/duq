@@ -131,3 +131,30 @@ func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
 		t.Errorf("Step returned %v, want %v", err, failed)
 	}
 }
+
+func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
+	var out strings.Builder
+	s := &plain{out: &out}
+	if err := s.Link("Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+		return "Owner: Ann", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Open this link in Telegram: https://t.me/duq_bot?start=ABCDEFGH\nOwner: Ann\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+func TestPlainWaitReturnsTheErrorAndPrintsNothing(t *testing.T) {
+	failed := errors.New("no connection")
+	var out strings.Builder
+	s := &plain{out: &out}
+	err := s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) { return "", failed })
+	if !errors.Is(err, failed) || out.String() != "" {
+		t.Errorf("Wait returned %v and printed %q, want %v and nothing", err, out.String(), failed)
+	}
+}

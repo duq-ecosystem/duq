@@ -28,6 +28,14 @@ type Screen interface {
 	Done(title, note string) error
 }
 
+// Pairing is the terminal of the command that pairs the owner.
+type Pairing interface {
+	// Link shows the link the owner opens, after what the owner does with it.
+	Link(prompt, link string) error
+	// Wait runs run while it shows what is waited for, then shows the line run returned.
+	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+}
+
 // Option is one answer of a choice.
 type Option struct {
 	Name        string
@@ -48,8 +56,21 @@ type Check func(ctx context.Context, answer string) (problem string, err error)
 // For returns the styled screen when in and out are both terminals, and the plain one otherwise; errOut receives the
 // standard error of the plain screen's steps.
 func For(in, out, errOut *os.File) Screen {
-	if term.IsTerminal(int(in.Fd())) && term.IsTerminal(int(out.Fd())) {
+	if styledFor(in, out) {
 		return Styled(in, out, os.Environ())
 	}
 	return Plain(in, out, errOut)
+}
+
+// ForPairing returns the styled pairing when in and out are both terminals, and the plain one otherwise.
+func ForPairing(in, out *os.File) Pairing {
+	if styledFor(in, out) {
+		return StyledPairing(in, out, os.Environ())
+	}
+	return &plain{out: out}
+}
+
+// styledFor reports whether in and out are both terminals.
+func styledFor(in, out *os.File) bool {
+	return term.IsTerminal(int(in.Fd())) && term.IsTerminal(int(out.Fd()))
 }

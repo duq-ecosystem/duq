@@ -109,18 +109,29 @@ func done(ctx context.Context, o Options, args []string, stdout, stderr io.Write
 }
 
 // dialogue runs the command step in the core's container on the installer's terminal, with a terminal of its own when
-// the installer has one, and without progress lines of Docker Compose.
+// the installer has one, which is of the installer's kind (TERM), and without progress lines of Docker Compose. A command the owner stopped with Ctrl-C ends
+// the installer as an interruption.
 func dialogue(ctx context.Context, o Options, step []string) error {
 	run := []string{"run", "--rm"}
-	if f, ok := o.In.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
+	if f, ok := o.In.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		run = append(run, "-e", "TERM")
+	} else {
 		run = append(run, "-T")
 	}
 	args := quiet(o, append(run, step...)...)
-	if err := command(ctx, o, args).Run(); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(args, " "), err)
+	err := command(ctx, o, args).Run()
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &exitErr) && exitErr.ExitCode() == interrupted:
+		return screen.ErrInterrupted
 	}
-	return nil
+	return fmt.Errorf("%s: %w", strings.Join(args, " "), err)
 }
+
+// interrupted is the exit status of a command the owner stopped with Ctrl-C.
+const interrupted = 130
 
 // commands returns a step that runs the commands of args in order, on the writers of the step; the first that fails
 // ends it.

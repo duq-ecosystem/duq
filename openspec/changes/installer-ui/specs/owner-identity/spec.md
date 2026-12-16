@@ -4,7 +4,15 @@
 `duq pair` SHALL make a code of 8 cryptographically random characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, kept
 only in its process; SHALL print `Open this link in Telegram: <link>` with the channel's link for the code; SHALL make
 the sender of the first private message that carries the code the owner; and SHALL print `Owner: <name>`. Other
-messages of the wait SHALL be confirmed and ignored.
+messages of the wait SHALL be confirmed and ignored. On a terminal it SHALL show `Open this link in Telegram:` with
+the link on a line of its own, an animated duck with `Waiting for you in Telegram` while it waits, and
+`✓ Owner: <name>` once paired; Ctrl-C there SHALL end it as an interrupt does.
+
+#### Scenario: Pipeline: The pairing on a terminal shows the link, the duck and the owner
+- **GIVEN** the styled screen on a terminal
+- **WHEN** the link `https://t.me/duq_bot?start=ABCDEFGH` is shown and the wait ends with `Owner: Ann`
+- **THEN** the screen shows `Open this link in Telegram:`, the link and a duck with `Waiting for you in Telegram`
+  while it waits, and `✓ Owner: Ann` in place of the duck's line once it ended
 
 #### Scenario: Owner is paired by the link
 - **GIVEN** a database without an owner, and a bot `duq_bot`

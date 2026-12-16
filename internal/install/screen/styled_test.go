@@ -114,6 +114,10 @@ func (d *display) styled() Screen {
 	return Styled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 }
 
+func (d *display) pairing() Pairing {
+	return StyledPairing(d.tty, d.tty, []string{"TERM=xterm-256color"})
+}
+
 // The keys of a terminal.
 const (
 	arrowDown = "\x1b[B"
@@ -269,5 +273,49 @@ func TestCtrlCInAStepStopsItsCommandAndInterrupts(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("Step returned before its command stopped")
+	}
+}
+
+func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
+	d := newDisplay(t)
+	s := d.pairing()
+	if err := s.Link("Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	waited := make(chan error, 1)
+	go func() {
+		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+			<-release
+			return "Owner: Ann", nil
+		})
+	}()
+	waiting := d.waitFor(t, "Open this link in Telegram:", "https://t.me/duq_bot?start=ABCDEFGH", "🦆", "Waiting for you in Telegram")
+	t.Logf("the pairing while it waits:\n%s", waiting)
+	close(release)
+	if err := <-waited; err != nil {
+		t.Fatal(err)
+	}
+	screen := d.waitFor(t, "✓ Owner: Ann")
+	t.Logf("the pairing once paired:\n%s", screen)
+	if strings.Contains(screen, "Waiting for you in Telegram") {
+		t.Errorf("the screen still shows what was waited for:\n%s", screen)
+	}
+}
+
+func TestCtrlCInAWaitStopsItAndInterrupts(t *testing.T) {
+	d := newDisplay(t)
+	s := d.pairing()
+	waited := make(chan error, 1)
+	go func() {
+		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		})
+	}()
+	d.waitFor(t, "Waiting for you in Telegram")
+	d.typeKeys(t, "\x03")
+	if err := <-waited; !errors.Is(err, ErrInterrupted) {
+		t.Errorf("Wait returned %v, want %v", err, ErrInterrupted)
 	}
 }

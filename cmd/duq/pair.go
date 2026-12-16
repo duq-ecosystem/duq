@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // pairCommand declares the flags --status and --external-id of the command pair.
@@ -59,17 +61,24 @@ func Pair() error {
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(os.Stdout, "Open this link in Telegram: %s\n", link); err != nil {
+		terminal := screen.ForPairing(os.Stdin, os.Stdout)
+		if err := terminal.Link("Open this link in Telegram", link); err != nil {
 			return err
 		}
-		peer, err := tg.Paired(ctx, code)
-		if err != nil {
-			return err
+		err = terminal.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+			peer, err := tg.Paired(ctx, code)
+			if err != nil {
+				return "", err
+			}
+			account := identity.Account{Channel: tg.Name(), ExternalID: peer.ExternalID, Address: peer.Address}
+			if _, err := ids.PairOwner(ctx, account); err != nil {
+				return "", err
+			}
+			return "Owner: " + peer.Name, nil
+		})
+		if errors.Is(err, screen.ErrInterrupted) {
+			return errInterrupted
 		}
-		if _, err := ids.PairOwner(ctx, identity.Account{Channel: tg.Name(), ExternalID: peer.ExternalID, Address: peer.Address}); err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(os.Stdout, "Owner: %s\n", peer.Name)
 		return err
 	})
 }
