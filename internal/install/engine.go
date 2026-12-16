@@ -3,33 +3,27 @@ package install
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
-// engine lists the engine adapters by number and asks for a number until the answer names one.
+// engine offers the engine adapters, each with its description, and returns the chosen one's name.
 func (c *config) engine(ctx context.Context) (string, error) {
-	names := registry.Names()
-	for n, name := range names {
-		if _, err := fmt.Fprintf(c.o.Out, "%d) %s\n", n+1, name); err != nil {
-			return "", err
-		}
-	}
-	question := fmt.Sprintf("Engine [1-%d]: ", len(names))
-	for {
-		answer, err := c.ask(ctx, question)
+	var options []screen.Option
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
 		if err != nil {
 			return "", err
 		}
-		if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(names) {
-			return names[n-1], nil
-		}
+		options = append(options, screen.Option{Name: name, Description: adapter.Setup.Description})
 	}
+	return c.o.Screen.Choose(ctx, "Engine", options)
 }
 
 // url returns the address of the model provider the chosen engine adapter names.
@@ -75,11 +69,17 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 	if executable(current) {
 		return current, nil
 	}
-	cmd := exec.CommandContext(ctx, "sh", "-c", adapter.Setup.Install)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.o.In, c.o.Out, c.o.Err
-	cmd.Env = append(os.Environ(), "HOME="+c.o.Home)
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("sh -c %q: %w", adapter.Setup.Install, err)
+	err = c.o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {
+		cmd := exec.CommandContext(ctx, "sh", "-c", adapter.Setup.Install)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = c.o.In, stdout, stderr
+		cmd.Env = append(os.Environ(), "HOME="+c.o.Home)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("sh -c %q: %w", adapter.Setup.Install, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
 	}
 	path := filepath.Join(c.o.Home, adapter.Setup.Executable)
 	if !executable(path) {

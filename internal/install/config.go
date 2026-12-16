@@ -1,7 +1,6 @@
 package install
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -30,9 +29,7 @@ const (
 // upgrades; DUQ_ENGINE prefers it too, so that a run switches the engine, and then the existing values of the
 // variables of the engine are not used.
 type config struct {
-	o Options
-	// answers reads the answers from o.In.
-	answers  *bufio.Reader
+	o        Options
 	existing map[string]string
 	example  map[string]string
 	// values holds the values resolved so far.
@@ -42,7 +39,7 @@ type config struct {
 // configure returns the text of the new .env, given the variables of the existing one: the lines of .env.example, each
 // KEY=value line with its value.
 func configure(ctx context.Context, o Options, existing map[string]string) (string, error) {
-	c := &config{o: o, answers: bufio.NewReader(o.In), existing: existing, example: parseEnv(duq.EnvExample), values: map[string]string{}}
+	c := &config{o: o, existing: existing, example: parseEnv(duq.EnvExample), values: map[string]string{}}
 	var out strings.Builder
 	for line := range strings.Lines(duq.EnvExample) {
 		key, _, isVariable := strings.Cut(strings.TrimSuffix(line, "\n"), "=")

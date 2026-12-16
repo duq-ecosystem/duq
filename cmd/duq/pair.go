@@ -59,7 +59,7 @@ func Pair() error {
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(os.Stdout, "Open %s and press Start.\n", link); err != nil {
+		if _, err := fmt.Fprintf(os.Stdout, "Open this link in Telegram: %s\n", link); err != nil {
 			return err
 		}
 		peer, err := tg.Paired(ctx, code)

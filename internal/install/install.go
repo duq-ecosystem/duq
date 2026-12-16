@@ -10,12 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // Options is what an installation runs with.
@@ -31,15 +31,23 @@ type Options struct {
 	Env func(string) (string, bool)
 	// Home is the home directory of the installing user.
 	Home string
+	// Screen shows the questions and the steps.
+	Screen screen.Screen
 }
 
-// closing is the last line of an installation.
-const closing = "Duq is installed."
+// closing is the last line of an installation, and closingNote what the styled screen shows under it.
+const (
+	closing     = "Duq is installed."
+	closingNote = "It has written to you in Telegram."
+)
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
 // pairs the owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
 // node. A command that fails ends it.
 func Run(ctx context.Context, o Options) error {
+	if err := o.Screen.Header(); err != nil {
+		return err
+	}
 	if err := replace(filepath.Join(o.Dir, "compose.yaml"), duq.Compose); err != nil {
 		return err
 	}
@@ -61,54 +69,82 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	node := filepath.Join(o.Dir, "duq-node")
-	steps := [][]string{
-		compose(o, "up", "-d", "--wait"),
+	if err := o.Screen.Step(ctx, "Starting Duq", commands(o, compose(o, "up", "-d", "--wait"))); err != nil {
+		return err
+	}
+	err = o.Screen.Step(ctx, "Node", commands(o,
 		compose(o, "cp", "duq:/usr/local/bin/duq-node", node),
-		{node, "install", "--env-file", filepath.Join(o.Dir, ".env")},
+		[]string{node, "install", "--env-file", filepath.Join(o.Dir, ".env")},
+	))
+	if err != nil {
+		return err
 	}
-	for _, args := range steps {
-		if err := command(ctx, o, args).Run(); err != nil {
-			return fmt.Errorf("%s: %w", strings.Join(args, " "), err)
-		}
-	}
-	_, err = fmt.Fprintln(o.Out, closing)
-	return err
+	return o.Screen.Done(closing, closingNote)
 }
 
 // signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
-// its sign-in there on the installer's terminal. Docker Compose starts the database first, for an engine that keeps
-// its sign-in there.
+// its sign-in there on the installer's terminal. The database is up: the pairing's step started it.
 func signIn(ctx context.Context, o Options) error {
-	return unlessDone(ctx, o, []string{"duq", "login", "--status"}, []string{"duq", "login"})
+	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
+	if err != nil || signedIn {
+		return err
+	}
+	return dialogue(ctx, o, []string{"duq", "login"})
 }
 
-// unlessDone runs the command status in the core's container and, when it answers that the step is not done (the
-// exit status 1), runs the command step there on the installer's terminal; any other failure of status ends the
-// installer, after the output of status.
-func unlessDone(ctx context.Context, o Options, status, step []string) error {
+// done runs the status command of args with its output on stdout and stderr, and reports whether it answers that the
+// step is done (the exit status 0) or not (1); any other failure is an error.
+func done(ctx context.Context, o Options, args []string, stdout, stderr io.Writer) (bool, error) {
+	cmd := command(ctx, o, args)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exitErr) && exitErr.ExitCode() == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("%s: %w", strings.Join(args, " "), err)
+}
+
+// dialogue runs the command step in the core's container on the installer's terminal, with a terminal of its own when
+// the installer has one, and without progress lines of Docker Compose.
+func dialogue(ctx context.Context, o Options, step []string) error {
 	run := []string{"run", "--rm"}
 	if f, ok := o.In.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
 		run = append(run, "-T")
 	}
-	asked := compose(o, append(slices.Clone(run), status...)...)
-	err := command(ctx, o, asked).Run()
-	var exitErr *exec.ExitError
-	switch {
-	case err == nil:
-		return nil
-	case !errors.As(err, &exitErr) || exitErr.ExitCode() != 1:
-		return fmt.Errorf("%s: %w", strings.Join(asked, " "), err)
-	}
-	done := compose(o, append(run, step...)...)
-	if err := command(ctx, o, done).Run(); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(done, " "), err)
+	args := quiet(o, append(run, step...)...)
+	if err := command(ctx, o, args).Run(); err != nil {
+		return fmt.Errorf("%s: %w", strings.Join(args, " "), err)
 	}
 	return nil
+}
+
+// commands returns a step that runs the commands of args in order, on the writers of the step; the first that fails
+// ends it.
+func commands(o Options, args ...[]string) func(ctx context.Context, stdout, stderr io.Writer) error {
+	return func(ctx context.Context, stdout, stderr io.Writer) error {
+		for _, a := range args {
+			cmd := command(ctx, o, a)
+			cmd.Stdout, cmd.Stderr = stdout, stderr
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("%s: %w", strings.Join(a, " "), err)
+			}
+		}
+		return nil
+	}
 }
 
 // compose returns the docker compose command line with args for the install directory.
 func compose(o Options, args ...string) []string {
 	return append([]string{"docker", "compose", "--project-directory", o.Dir}, args...)
+}
+
+// quiet returns the docker compose command line with args for the install directory, without progress lines.
+func quiet(o Options, args ...string) []string {
+	return compose(o, append([]string{"--progress", "quiet"}, args...)...)
 }
 
 // command returns the command of args, run in the install directory on the installer's streams.

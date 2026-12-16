@@ -38,8 +38,9 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
   `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The root package `duq` imports the
   standard library only. `internal/install`, a composition helper of `cmd/duq`, imports the root package,
-  `internal/engine`, `internal/engine/registry`, `internal/channel/telegram` and `golang.org/x/term`. Tests may import
-  anything. The linter enforces this rule.
+  `internal/engine`, `internal/engine/registry`, `internal/channel/telegram`, `internal/install/screen` and
+  `golang.org/x/term`. The Charm stack (`charm.land/...`, `github.com/charmbracelet/...`) only in
+  `internal/install/screen`, the installer's terminal. Tests may import anything. The linter enforces this rule.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** NATS is used only across process boundaries and for the inbox. Parts of P-1 call each other through ports.

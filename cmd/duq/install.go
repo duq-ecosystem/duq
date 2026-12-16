@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // installCommand declares the flag --dir of the command install.
@@ -29,14 +30,19 @@ func Install(dir string) error {
 	if err != nil {
 		return err
 	}
-	return untilInterrupted(func(ctx context.Context) error {
+	err = untilInterrupted(func(ctx context.Context) error {
 		return install.Run(ctx, install.Options{
-			Dir:  dir,
-			In:   os.Stdin,
-			Out:  os.Stdout,
-			Err:  os.Stderr,
-			Env:  os.LookupEnv,
-			Home: home,
+			Dir:    dir,
+			In:     os.Stdin,
+			Out:    os.Stdout,
+			Err:    os.Stderr,
+			Env:    os.LookupEnv,
+			Home:   home,
+			Screen: screen.For(os.Stdin, os.Stdout, os.Stderr),
 		})
 	})
+	if errors.Is(err, screen.ErrInterrupted) {
+		return errInterrupted
+	}
+	return err
 }

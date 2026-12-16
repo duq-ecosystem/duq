@@ -1,0 +1,133 @@
+package screen
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+)
+
+// tokenQuestion is the installer's token question.
+var tokenQuestion = Question{
+	Title:       "Telegram bot token",
+	Description: "Create a bot with @BotFather and paste its token.",
+	Prompt:      "Telegram bot token (create a bot with @BotFather): ",
+}
+
+// engines are the installer's engine options.
+var engines = []Option{
+	{Name: "antigravity", Description: "Google Antigravity CLI, your Google account"},
+	{Name: "claude", Description: "Claude Code CLI, your Claude subscription"},
+	{Name: "native", Description: "any OpenAI-compatible provider, an API key"},
+}
+
+// refusing refuses the answer bad and accepts any other.
+func refusing(_ context.Context, answer string) (string, error) {
+	if answer == "bad" {
+		return "Telegram refused this token.", nil
+	}
+	return "", nil
+}
+
+func TestPlainQuestionIsAskedAgainAfterARefusedAnswer(t *testing.T) {
+	var out strings.Builder
+	s := Plain(strings.NewReader("bad\n good \n"), &out, io.Discard)
+	answer, err := s.Ask(t.Context(), tokenQuestion, refusing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer != "good" {
+		t.Errorf("the answer is %q, want %q", answer, "good")
+	}
+	want := tokenQuestion.Prompt + "Telegram refused this token.\n" + tokenQuestion.Prompt
+	if out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
+	s := Plain(strings.NewReader(""), io.Discard, io.Discard)
+	_, err := s.Ask(t.Context(), tokenQuestion, refusing)
+	want := `no answer to the question "Telegram bot token (create a bot with @BotFather):"`
+	if err == nil || err.Error() != want {
+		t.Errorf("Ask returned %v, want %s", err, want)
+	}
+}
+
+func TestPlainQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
+	failed := errors.New("telegram unreachable")
+	s := Plain(strings.NewReader("token\n"), io.Discard, io.Discard)
+	_, err := s.Ask(t.Context(), tokenQuestion, func(context.Context, string) (string, error) { return "", failed })
+	if !errors.Is(err, failed) {
+		t.Errorf("Ask returned %v, want %v", err, failed)
+	}
+}
+
+func TestInterruptEndsAQuestionNobodyAnswers(t *testing.T) {
+	answers, unanswered := io.Pipe()
+	t.Cleanup(func() {
+		if err := unanswered.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, interrupt := context.WithCancel(t.Context())
+	interrupt()
+	s := Plain(answers, io.Discard, io.Discard)
+	if _, err := s.Ask(ctx, tokenQuestion, refusing); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Ask returned %v, want %v", err, context.Canceled)
+	}
+}
+
+func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testing.T) {
+	var out strings.Builder
+	s := Plain(strings.NewReader("7\n2\n"), &out, io.Discard)
+	name, err := s.Choose(t.Context(), "Engine", engines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "claude" {
+		t.Errorf("chose %q, want %q", name, "claude")
+	}
+	want := "1) antigravity\n2) claude\n3) native\nEngine [1-3]: Engine [1-3]: "
+	if out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
+	var out, errOut strings.Builder
+	s := Plain(strings.NewReader(""), &out, &errOut)
+	if err := s.Header(); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Step(t.Context(), "Starting Duq", func(_ context.Context, stdout, stderr io.Writer) error {
+		if _, err := fmt.Fprint(stdout, "noise\n"); err != nil {
+			return err
+		}
+		_, err := fmt.Fprint(stderr, "progress\n")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Done("Duq is installed.", "It has written to you in Telegram."); err != nil {
+		t.Fatal(err)
+	}
+	if want := "noise\nDuq is installed.\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+	if want := "progress\n"; errOut.String() != want {
+		t.Errorf("printed %q to standard error, want %q", errOut.String(), want)
+	}
+}
+
+func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
+	failed := errors.New("exit status 1")
+	s := Plain(strings.NewReader(""), io.Discard, io.Discard)
+	err := s.Step(t.Context(), "Starting Duq", func(context.Context, io.Writer, io.Writer) error { return failed })
+	if !errors.Is(err, failed) {
+		t.Errorf("Step returned %v, want %v", err, failed)
+	}
+}

@@ -186,6 +186,7 @@ linters:
           list-mode: strict
           files:
             - "**/internal/install/**"
+            - "!**/internal/install/screen/**"
             - "!$test"
           allow:
             - $gostd
@@ -193,6 +194,20 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
+            - github.com/duq-ecosystem/duq/internal/install/screen$
+            - golang.org/x/term
+        install-screen:
+          list-mode: strict
+          files:
+            - "**/internal/install/screen/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - charm.land/huh/v2
+            - charm.land/bubbletea/v2
+            - charm.land/bubbles/v2
+            - charm.land/lipgloss/v2
+            - github.com/charmbracelet/colorprofile
             - golang.org/x/term
         duq-node:
           list-mode: lax
@@ -246,6 +261,15 @@ linters:
           deny:
             - pkg: github.com/mymmrac/telego
               desc: telego is used only in internal/channel/telegram (A-3)
+        charm:
+          files:
+            - $all
+            - "!**/internal/install/screen/**"
+          deny:
+            - pkg: charm.land
+              desc: the Charm stack is used only in internal/install/screen (A-3)
+            - pkg: github.com/charmbracelet
+              desc: the Charm stack is used only in internal/install/screen (A-3)
         acp:
           files:
             - $all

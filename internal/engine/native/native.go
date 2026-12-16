@@ -35,7 +35,8 @@ func Adapter() engine.Adapter {
 		SignedIn:    SignedIn,
 		Credentials: true,
 		Setup: engine.Setup{
-			URL: "https://api.deepseek.com",
+			Description: "any OpenAI-compatible provider, an API key",
+			URL:         "https://api.deepseek.com",
 		},
 	}
 }

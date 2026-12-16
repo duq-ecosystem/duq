@@ -16,10 +16,10 @@ main() {
 		echo "install: Docker with the Compose plugin is required" >&2
 		exit 1
 	fi
-	docker pull "$DUQ_IMAGE"
+	docker pull --quiet "$DUQ_IMAGE" >/dev/null
 	mkdir -p "$DUQ_DIR"
 	container=$(docker create "$DUQ_IMAGE")
-	docker cp "$container:/usr/local/bin/duq" "$DUQ_DIR/duq"
+	docker cp --quiet "$container:/usr/local/bin/duq" "$DUQ_DIR/duq"
 	docker rm "$container" >/dev/null
 	export DUQ_IMAGE
 	# Piped into sh, the script's standard input is the script itself: the questions are asked on the terminal.

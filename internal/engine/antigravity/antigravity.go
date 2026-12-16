@@ -56,8 +56,9 @@ func Adapter() engine.Adapter {
 		Login:    Login,
 		SignedIn: SignedIn,
 		Setup: engine.Setup{
-			Install:    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-			Executable: ".local/bin/agy",
+			Description: "Google Antigravity CLI, your Google account",
+			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+			Executable:  ".local/bin/agy",
 		},
 	}
 }

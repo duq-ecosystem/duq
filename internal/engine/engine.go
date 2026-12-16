@@ -124,6 +124,8 @@ type Stdio struct {
 
 // Setup is what the installer needs to set the adapter's runtime up.
 type Setup struct {
+	// Description is one line that names the runtime and what the owner signs in with.
+	Description string
 	// URL is the address of the model provider the installer writes, or empty.
 	URL string
 	// Install is the shell command of the vendor's installer of the runtime; empty for an adapter without a runtime.
