@@ -5,16 +5,18 @@
 package claude
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 
+	"github.com/creack/pty"
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -27,7 +29,7 @@ var (
 	errNoResult     = errors.New("the Claude CLI exited without a result.")                     //nolint:staticcheck // ST1005: a sentence for the owner.
 	errLimit        = errors.New("the Claude subscription's usage limit is reached.")           //nolint:staticcheck // ST1005: a sentence for the owner.
 	errClosed       = errors.New("the engine is closed")
-	errNoToken      = errors.New("no token was entered")
+	errNoToken      = errors.New("the Claude CLI printed no token")
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
 )
@@ -72,41 +74,79 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 	return cmd, nil
 }
 
-// Login runs "<CLI> setup-token" on the terminal of stdio and then asks for the token it printed until the CLI accepts
-// one, and keeps it. A token is checked by one step of the CLI with it; any failure of that step other than a refused
-// token ends Login.
+// Login runs "<CLI> setup-token" on a terminal of its own that shows on the terminal of stdio, takes the token the CLI
+// prints, checks it by one step of the CLI with it, and keeps it. The owner enters nothing but what the CLI asks.
 func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
 	cmd, err := command(ctx, cfg, "", "setup-token")
 	if err != nil {
 		return err
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdio.In, stdio.Out, stdio.Err
-	if err := cmd.Run(); err != nil {
+	printed, err := onTerminal(cmd, stdio)
+	if err != nil {
 		return err
 	}
-	read := lineReader(stdio.In, stdio.Out)
-	for {
-		if _, err := fmt.Fprint(stdio.Out, "Paste the token: "); err != nil {
-			return err
-		}
-		token, err := read()
-		if err != nil {
-			return err
-		}
-		if token == "" {
-			continue
-		}
-		err = check(ctx, cfg, token)
-		switch {
-		case err == nil:
-			return cfg.Credentials.Save(ctx, token)
-		case !errors.Is(err, errTokenRefused):
-			return err
-		}
-		if _, err := fmt.Fprintln(stdio.Out, "Claude refused this token."); err != nil {
-			return err
-		}
+	token, ok := printedToken(printed)
+	if !ok {
+		return errNoToken
 	}
+	if err := check(ctx, cfg, token); err != nil {
+		return err
+	}
+	return cfg.Credentials.Save(ctx, token)
+}
+
+// onTerminal runs cmd on a pseudo-terminal of the size of the terminal of stdio, passes what the owner types to it
+// and what it prints to stdio, and returns what it printed.
+func onTerminal(cmd *exec.Cmd, stdio engine.Stdio) ([]byte, error) {
+	terminal, err := pty.Start(cmd)
+	if err != nil {
+		return nil, err
+	}
+	defer terminal.Close() //nolint:errcheck // the CLI has exited, and what it printed is read
+	if in, ok := stdio.In.(*os.File); ok && term.IsTerminal(int(in.Fd())) {
+		if err := pty.InheritSize(in, terminal); err != nil {
+			return nil, err
+		}
+		state, err := term.MakeRaw(int(in.Fd()))
+		if err != nil {
+			return nil, err
+		}
+		defer term.Restore(int(in.Fd()), state) //nolint:errcheck // the terminal is left as the CLI left it
+	}
+	// The copy of the owner's typing ends with the program: a read of a terminal cannot be cancelled.
+	go io.Copy(terminal, stdio.In) //nolint:errcheck // it ends when the pseudo-terminal closes
+	var printed bytes.Buffer
+	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
+	_, copyErr := io.Copy(io.MultiWriter(stdio.Out, &printed), terminal)
+	if err := cmd.Wait(); err != nil {
+		return nil, err
+	}
+	if copyErr != nil && !errors.Is(copyErr, syscall.EIO) {
+		return nil, copyErr
+	}
+	return printed.Bytes(), nil
+}
+
+var (
+	// escapes matches the control sequences a terminal program prints between its text.
+	escapes = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]`)
+	// tokenText matches a subscription token, which a narrow terminal breaks into lines.
+	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9_-]+)*`)
+)
+
+// printedToken returns the last subscription token in what the CLI printed.
+func printedToken(printed []byte) (string, bool) {
+	found := tokenText.FindAll(escapes.ReplaceAll(printed, nil), -1)
+	if len(found) == 0 {
+		return "", false
+	}
+	return strings.Join(strings.Fields(string(found[len(found)-1])), ""), true
+}
+
+// SignedIn reports whether a token is kept.
+func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+	_, ok, err := cfg.Credentials.Load(ctx)
+	return ok, err
 }
 
 // check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
@@ -117,37 +157,6 @@ func check(ctx context.Context, cfg engine.Config, token string) error {
 		Messages: []dialog.Message{{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "Hello"}}}},
 	}, token)
 	return errors.Join(err, e.Close())
-}
-
-// lineReader returns what reads one line of in without the spaces around it: without echo when in is a terminal.
-func lineReader(in io.Reader, out io.Writer) func() (string, error) {
-	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		return func() (string, error) {
-			line, err := term.ReadPassword(int(f.Fd()))
-			if err != nil {
-				return "", err
-			}
-			_, err = fmt.Fprintln(out)
-			return strings.TrimSpace(string(line)), err
-		}
-	}
-	lines := bufio.NewReader(in)
-	return func() (string, error) {
-		line, err := lines.ReadString('\n')
-		if errors.Is(err, io.EOF) && line == "" {
-			return "", errNoToken
-		}
-		if err != nil && !errors.Is(err, io.EOF) {
-			return "", err
-		}
-		return strings.TrimSpace(line), nil
-	}
-}
-
-// SignedIn reports whether a token is kept.
-func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
-	_, ok, err := cfg.Credentials.Load(ctx)
-	return ok, err
 }
 
 // Engine runs calls on the Claude Code CLI.

@@ -97,6 +97,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/creack/pty
             - golang.org/x/term
         engine-native:
           list-mode: strict
