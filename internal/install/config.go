@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/duq-ecosystem/duq"
+	"github.com/duq-ecosystem/duq/deploy"
 )
 
 // The variables the installer finds out or needs to find out others.
@@ -39,9 +39,9 @@ type config struct {
 // configure returns the text of the new .env, given the variables of the existing one: the lines of .env.example, each
 // KEY=value line with its value.
 func configure(ctx context.Context, o Options, existing map[string]string) (string, error) {
-	c := &config{o: o, existing: existing, example: parseEnv(duq.EnvExample), values: map[string]string{}}
+	c := &config{o: o, existing: existing, example: parseEnv(deploy.EnvExample), values: map[string]string{}}
 	var out strings.Builder
-	for line := range strings.Lines(duq.EnvExample) {
+	for line := range strings.Lines(deploy.EnvExample) {
 		key, _, isVariable := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
 		if !isVariable || strings.HasPrefix(line, "#") {
 			out.WriteString(line)

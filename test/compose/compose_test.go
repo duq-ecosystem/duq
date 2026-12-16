@@ -10,22 +10,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/duq-ecosystem/duq"
+	"github.com/duq-ecosystem/duq/deploy"
 )
 
-func repoRoot(t *testing.T) string {
+// deployDir returns the directory of compose.yaml.
+func deployDir(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
+	dir, err := filepath.Abs(filepath.Join("..", "..", "deploy"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return root
+	return dir
 }
 
 // exampleEnv returns the KEY=value lines of .env.example, in order.
 func exampleEnv() []string {
 	var lines []string
-	for line := range strings.Lines(duq.EnvExample) {
+	for line := range strings.Lines(deploy.EnvExample) {
 		if line = strings.TrimSuffix(line, "\n"); line != "" && !strings.HasPrefix(line, "#") {
 			lines = append(lines, line)
 		}
@@ -51,11 +52,11 @@ func uniqueProject(t *testing.T) string {
 	return "duqtest" + hex.EncodeToString(b)
 }
 
-// run executes a command in the repository root and returns its combined output and its error.
+// run executes a command in the directory of compose.yaml and returns its combined output and its error.
 func run(t *testing.T, name string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command(name, args...)
-	cmd.Dir = repoRoot(t)
+	cmd.Dir = deployDir(t)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

@@ -36,8 +36,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   only in `internal/journal/postgres`, `internal/credentials/postgres`, `internal/identity/postgres`,
   `internal/migrations`, `cmd/duq`; `nats.go`
   only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
-  `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The root package `duq` imports the
-  standard library only. `internal/install`, a composition helper of `cmd/duq`, imports the root package,
+  `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The package `deploy` imports the
+  standard library only. `internal/install`, a composition helper of `cmd/duq`, imports `deploy`,
   `internal/engine`, `internal/engine/registry`, `internal/channel/telegram`, `internal/install/screen` and
   `golang.org/x/term`. The Charm stack (`charm.land/...`, `github.com/charmbracelet/...`) only in
   `internal/install/screen`, the installer's terminal. Tests may import anything. The linter enforces this rule.
@@ -51,9 +51,9 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   reminder) is published to the inbox, the stream `DUQ_INBOX`. One consumer appends it to the journal. Turns run one
   at a time, in journal order.
 - **A-8** The model runtime runs next to the core, as its child process. A node runs no model.
-- **A-9** Deployment is one static `compose.yaml`. A machine is set up and upgraded by `install.sh`, which runs
+- **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
   `duq install`; production is deployed by the fixed commands of `deploy/deploy.sh`.
-- **A-10** All configuration comes from one `.env` file; `.env.example` lists every variable. A key or a token that a
+- **A-10** All configuration comes from one `.env` file; `deploy/.env.example` lists every variable. A key or a token that a
   sign-in hands to Duq is kept in the database, and so is who the owner is: no variable names a person.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a

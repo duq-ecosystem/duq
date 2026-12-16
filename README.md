@@ -15,7 +15,7 @@ Status: early development.
 On the machine Duq will live on, run:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo sh
 ```
 
 It installs Duq into `/opt/duq` and asks only what it cannot know:
@@ -40,10 +40,10 @@ Run the same command again to upgrade; it asks nothing and keeps your configurat
 installation to another engine, name it in the command:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/install.sh | sudo DUQ_ENGINE=native sh
+curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo DUQ_ENGINE=native sh
 ```
 
-Check that the core and the node answer (shown with the `DUQ_HTTP_PORT` and `DUQ_NODE_NAME` of `.env.example`;
+Check that the core and the node answer (shown with the `DUQ_HTTP_PORT` and `DUQ_NODE_NAME` of `deploy/.env.example`;
 use the values of your `.env`):
 
 ```

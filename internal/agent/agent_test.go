@@ -79,7 +79,7 @@ func startPostgres() (string, error) {
 // composeImage reads the image of the service from compose.yaml, its single source.
 func composeImage(service string) (string, error) {
 	cmd := exec.Command("docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
-	cmd.Dir = filepath.Join("..", "..")
+	cmd.Dir = filepath.Join("..", "..", "deploy")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("docker compose config: %w", err)

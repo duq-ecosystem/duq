@@ -19,15 +19,15 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `.agents/skills/`, `.claude/skills/` | The OpenSpec skills `openspec-*`, generated and not tracked | To run a workflow step |
 | `CONTRIBUTING.md` | How an outside person reports a problem and proposes a change | Changing the workflow or a boundary below |
 | `SECURITY.md` | Supported versions and how to report a vulnerability privately | Changing how releases are published |
-| `install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
-| `compose.yaml` | The stack: Postgres, NATS and the core, their volumes and health checks | Changing a service of the stack |
-| `.env.example` | Every variable of the configuration, with a placeholder and its rules; the installer asks from it | Adding or changing a variable |
-| `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
+| `scripts/install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
+| `deploy/compose.yaml` | The stack: Postgres, NATS and the core, their volumes and health checks | Changing a service of the stack |
+| `deploy/.env.example` | Every variable of the configuration, with a placeholder and its rules; the installer asks from it | Adding or changing a variable |
+| `deploy/embed.go` | The package `deploy`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
 | `Dockerfile` | The image of the core and the node | Changing how the programs are packaged |
 | `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master` | Changing a check or the deployment |
 | `.github/workflows/environment.yaml` | The workflow of a branch that changes an input of the CI environment image: builds and pushes that image | Changing how the pipeline's environment is built |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
-| `buf.yaml`, `buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
+| `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair` and `duq install`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | The build revision of the programs, set by the linker | Never edited |
@@ -56,8 +56,8 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
-| `test/e2e` | Black-box tests of the built programs, of `install.sh` and of `deploy/deploy.sh` that need no system outside the repository but NATS; the tests of one program are in files prefixed `core_` or `node_` | Writing a test of a program's arguments or configuration, or of a script |
-| `test/compose` | Tests of the image and of `compose.yaml` that need no system outside the repository but Docker | Changing `compose.yaml` or `Dockerfile` |
+| `test/e2e` | Black-box tests of the built programs, of `scripts/install.sh` and of `deploy/deploy.sh` that need no system outside the repository but NATS; the tests of one program are in files prefixed `core_` or `node_` | Writing a test of a program's arguments or configuration, or of a script |
+| `test/compose` | Tests of the image and of `deploy/compose.yaml` that need no system outside the repository but Docker | Changing `deploy/compose.yaml` or `Dockerfile` |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 
 ## Commands
@@ -66,14 +66,14 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 npx --yes @fission-ai/openspec@2.4.1 init --tools antigravity,claude    # create the skills under .agents/ and .claude/
 go build ./...                                                     # compile and type-check
 go tool -modfile=tools/deps/go.mod golangci-lint run               # lint, format, architecture rules
-go tool -modfile=tools/deps/go.mod buf lint
-go tool -modfile=tools/deps/go.mod buf generate                    # after any change under proto/
+go tool -modfile=tools/deps/go.mod buf lint proto
+go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.yaml  # after any change under proto/
 go tool -modfile=tools/deps/go.mod govulncheck ./...
 go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem/duq:$(git rev-parse HEAD) .  # the image the stack tests use
 go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc and the image above
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
-docker compose up -d --wait                                        # run the stack from .env
+docker compose --file deploy/compose.yaml --env-file .env up -d --wait  # run the stack from .env at the root
 docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDER=//p' Dockerfile) --build-arg WORKSPACE=$PWD -t duq-ci .  # the pipeline's environment; the pipeline builds it when its inputs change
 ```
 
@@ -127,7 +127,7 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 **Never:**
 
 - Write secrets, keys, tokens, personal data, real hostnames, IP addresses, or personal names into any file or commit
-  message. Read the value from an environment variable and add the variable to `.env.example` with a placeholder.
+  message. Read the value from an environment variable and add the variable to `deploy/.env.example` with a placeholder.
 - Add a mechanism the change does not name.
 - Layer a guard, reconciliation, deduplication, or retry over a defect. Fix the place where the defect originates.
 - Add a fallback path, a silent default, or a degraded mode.

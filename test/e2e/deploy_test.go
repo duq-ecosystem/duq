@@ -50,9 +50,9 @@ func deployCheckout(t *testing.T) (checkout, side string) {
 	return checkout, side
 }
 
-// deploy runs the checkout's deploy/deploy.sh with arg, checks that the checkout's head is unchanged, and returns the
+// runDeploy runs the checkout's deploy/deploy.sh with arg, checks that the checkout's head is unchanged, and returns the
 // script's standard error and exit code.
-func deploy(t *testing.T, checkout, arg string) (stderr string, code int) {
+func runDeploy(t *testing.T, checkout, arg string) (stderr string, code int) {
 	t.Helper()
 	head := git(t, checkout, "rev-parse", "HEAD")
 	_, stderr, code = run(t, filepath.Join(checkout, "deploy", "deploy.sh"), []string{"PATH=" + os.Getenv("PATH")}, arg)
@@ -64,7 +64,7 @@ func deploy(t *testing.T, checkout, arg string) (stderr string, code int) {
 
 func TestDeploymentRefusesAnArgumentThatIsNotAHash(t *testing.T) {
 	checkout, _ := deployCheckout(t)
-	stderr, code := deploy(t, checkout, "id; reboot")
+	stderr, code := runDeploy(t, checkout, "id; reboot")
 	if want := "deploy: not a commit hash\n"; code != 2 || stderr != want {
 		t.Errorf("exit code %d, stderr %q; want 2 and %q", code, stderr, want)
 	}
@@ -72,7 +72,7 @@ func TestDeploymentRefusesAnArgumentThatIsNotAHash(t *testing.T) {
 
 func TestDeploymentRefusesACommitThatIsNotOnMaster(t *testing.T) {
 	checkout, side := deployCheckout(t)
-	stderr, code := deploy(t, checkout, side)
+	stderr, code := runDeploy(t, checkout, side)
 	if want := "deploy: not a commit of master\n"; code != 2 || !strings.HasSuffix(stderr, want) {
 		t.Errorf("exit code %d, stderr %q; want 2 and stderr ending with %q", code, stderr, want)
 	}

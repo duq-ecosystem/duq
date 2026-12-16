@@ -8,13 +8,13 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/duq-ecosystem/duq"
+	"github.com/duq-ecosystem/duq/deploy"
 )
 
 // exampleLines returns the KEY=value lines of .env.example, in order.
 func exampleLines() []string {
 	var out []string
-	for line := range strings.Lines(duq.EnvExample) {
+	for line := range strings.Lines(deploy.EnvExample) {
 		if line = strings.TrimSuffix(line, "\n"); line != "" && !strings.HasPrefix(line, "#") {
 			out = append(out, line)
 		}

@@ -175,11 +175,11 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/nats-io/nats.go
             - google.golang.org/protobuf
-        root:
+        deploy:
           list-mode: strict
           files:
-            # The only file of the root package duq.
-            - "**/embed.go"
+            - "**/deploy/**"
+            - "!$test"
           allow:
             - $gostd
         install:
@@ -190,7 +190,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq$
+            - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$

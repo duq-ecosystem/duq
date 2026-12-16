@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs Duq on this machine, or upgrades it:
-#   curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/install.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo sh
 # DUQ_IMAGE names the image and DUQ_DIR the install directory. The script is one function, called on its last line,
 # so that a partly downloaded script does nothing.
 set -eu

@@ -43,7 +43,7 @@ pull request.
 - No double, fake, stub or mock of a system outside the repository: Telegram, an engine runtime, a model provider,
   systemd, Docker. That behaviour is verified on a real installation.
 - No secrets, keys, tokens, personal data, real hostnames or IP addresses in any file or commit message. A value
-  comes from an environment variable listed in `.env.example` with a placeholder.
+  comes from an environment variable listed in `deploy/.env.example` with a placeholder.
 - Every GitHub Action is pinned by commit hash and every container image by digest.
 - No mechanism the change does not name: no timer, retry, cache, fallback or `sleep`.
 

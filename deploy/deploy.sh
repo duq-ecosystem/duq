@@ -18,7 +18,7 @@ main() {
 	fi
 	git merge --ff-only "$H"
 	set -a; . ./.env; set +a
-	DUQ_IMAGE="${DUQ_IMAGE%:*}:$H" DUQ_DIR="$PWD" sh ./install.sh </dev/null
+	DUQ_IMAGE="${DUQ_IMAGE%:*}:$H" DUQ_DIR="$PWD" sh ./scripts/install.sh </dev/null
 	curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/health" | grep -F "\"version\":\"$H\""
 	curl -fsS "http://127.0.0.1:${DUQ_HTTP_PORT}/nodes/${DUQ_NODE_NAME}" | grep -F "\"version\":\"$H\""
 }

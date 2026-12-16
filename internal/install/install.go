@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/duq-ecosystem/duq"
+	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -48,7 +48,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
 		return err
 	}
-	if err := replace(filepath.Join(o.Dir, "compose.yaml"), duq.Compose); err != nil {
+	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
 		return err
 	}
 	existing, err := readEnv(filepath.Join(o.Dir, ".env"))

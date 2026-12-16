@@ -1,5 +1,5 @@
-// Package duq holds the files of the repository that an installed machine needs, so that it needs no checkout.
-package duq
+// Package deploy holds the files of the repository that an installed machine needs, so that it needs no checkout.
+package deploy
 
 import _ "embed"
 

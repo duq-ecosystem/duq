@@ -67,19 +67,19 @@ jobs:
       - name: Message contract
         shell: in-environment {0}
         run: |
-          buf lint
+          buf lint proto
           rm -r internal/gen
-          buf generate
+          buf generate proto --template proto/buf.gen.yaml
           changes=$(git status --porcelain)
           if [ -n "$changes" ]; then
             echo "generated code is not current:"
             echo "$changes"
             exit 1
           fi
-          if base_buf=$(git ls-tree --name-only "$BASE" buf.yaml) && [ -z "$base_buf" ]; then
-            echo "base commit has no buf.yaml: breaking check skipped"
+          if base_proto=$(git ls-tree --name-only "$BASE" proto) && [ -z "$base_proto" ]; then
+            echo "base commit has no proto: breaking check skipped"
           else
-            buf breaking --against ".git#ref=$BASE"
+            buf breaking proto --against ".git#ref=$BASE,subdir=proto"
           fi
 
       - name: Linter
@@ -100,7 +100,7 @@ jobs:
 
       - name: Build the image of the commit
         run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
+          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
           docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" -t "${image%:*}:$GITHUB_SHA" .
 
       - name: Tests
@@ -112,7 +112,7 @@ jobs:
       - name: Publish
         if: env.PUBLISH == 'true'
         run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
+          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
           image=${image%:*}
           docker tag "$image:$GITHUB_SHA" "$image:latest"
           docker push --quiet --all-tags "$image"
