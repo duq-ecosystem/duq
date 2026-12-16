@@ -70,7 +70,7 @@ docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem
 go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc and the image above
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose up -d --wait                                        # run the stack from .env
-docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDER=//p' Dockerfile) -t duq-ci .  # the pipeline's environment; the pipeline builds it when its inputs change
+docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDER=//p' Dockerfile) --build-arg WORKSPACE=$PWD -t duq-ci .  # the pipeline's environment; the pipeline builds it when its inputs change
 ```
 
 ## Workflow

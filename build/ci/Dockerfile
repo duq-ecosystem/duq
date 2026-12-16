@@ -5,8 +5,17 @@
 # The builder image of the product Dockerfile; the pipeline passes its ARG BUILDER default.
 ARG GO_IMAGE
 
-FROM ${GO_IMAGE} AS go
-ENV GOTOOLCHAIN=local
+FROM ${GO_IMAGE} AS dist
+
+# The Go distribution of the builder image on a slim Debian of the same release, with what the race detector (cgo) and
+# the checks need from the system.
+FROM debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS go
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends ca-certificates gcc git libc6-dev libstdc++6 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=dist /usr/local/go /usr/local/go
+ENV GOPATH=/go PATH=/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    GOTOOLCHAIN=local
 
 FROM go AS tools
 WORKDIR /src/tools
@@ -30,16 +39,20 @@ COPY --from=docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2
 COPY --from=openspec /usr/local/bin/node /usr/local/bin/
 COPY --from=openspec /usr/local/lib/node_modules/@fission-ai/openspec /usr/local/lib/node_modules/@fission-ai/openspec
 RUN ln -s ../lib/node_modules/@fission-ai/openspec/bin/openspec.js /usr/local/bin/openspec \
- && git config --system safe.directory '*'
+ && git config --system safe.directory '*' \
+ && openspec --version
 COPY --from=tools /out/ /usr/local/bin/
 
 # The caches are filled by compiling the commit the image is built from: its tests under the race detector, its
 # programs as the product image and the tests build them, the linter's analysis and the code generator. A later commit
-# reuses every entry whose inputs it has not changed.
+# reuses every entry whose inputs it has not changed. The source is compiled in the directory the pipeline's steps
+# compile it in, since the build cache keys the packages of this module by their directory.
 FROM base AS warm
-WORKDIR /src
+ARG WORKSPACE
+WORKDIR ${WORKSPACE}
 COPY . .
-RUN go mod download \
+RUN : "${WORKSPACE:?build argument WORKSPACE is required}" \
+ && go mod download \
  && go test -race -count=1 -exec /bin/true ./... \
  && CGO_ENABLED=0 go build -o /tmp/programs/ ./cmd/duq ./cmd/duq-node \
  && go build -race -o /tmp/programs-race/ ./cmd/duq ./cmd/duq-node \
