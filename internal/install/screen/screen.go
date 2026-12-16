@@ -14,16 +14,23 @@ import (
 // ErrInterrupted is returned by a method of a screen in which the owner pressed Ctrl-C.
 var ErrInterrupted = errors.New("interrupted")
 
-// Screen is the terminal of the installer.
+// Screen is the terminal of the installer: its dialogue and its steps.
 type Screen interface {
-	// Header shows what is being installed.
-	Header() error
+	Dialogue
 	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
+}
+
+// Dialogue is what the installer shows and asks.
+type Dialogue interface {
+	// Header shows what is being installed.
+	Header() error
 	// Choose asks the question until one of options is chosen, and returns its name.
 	Choose(ctx context.Context, question string, options []Option) (string, error)
 	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it.
 	Ask(ctx context.Context, question Question, check Check) (string, error)
+	// LinkHint shows how to open a link, before a dialogue that shows one.
+	LinkHint() error
 	// Done shows that the installation is over: the title, and the note where there is room for it.
 	Done(title, note string) error
 }

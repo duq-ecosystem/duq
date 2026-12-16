@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"strings"
@@ -14,7 +15,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/boombuler/barcode"
+	"github.com/boombuler/barcode/qr"
 	"github.com/charmbracelet/colorprofile"
+	"golang.org/x/term"
 )
 
 // The colours of the styled screen, ANSI 256 colours.
@@ -24,7 +28,20 @@ const (
 	success = lipgloss.ANSIColor(42)
 	failure = lipgloss.ANSIColor(196)
 	dim     = lipgloss.ANSIColor(245)
+	// qrDark and qrLight are the modules of a QR code: fixed black and white of the colour cube, whatever the theme.
+	qrDark  = lipgloss.ANSIColor(16)
+	qrLight = lipgloss.ANSIColor(231)
 )
+
+// linkHint says how to open a link in any terminal: desktop terminals, IDE panels and terminals over SSH.
+const linkHint = "Open the link with Ctrl+click (Cmd+click on macOS) where supported, or copy it."
+
+// qrQuietZone is the number of light modules around a QR code.
+const qrQuietZone = 2
+
+// pairingRows is the number of rows of the pairing besides its QR code: the prompt, the link, the hint, the empty
+// line and the wait's line.
+const pairingRows = 5
 
 // paddleInterval is the time between two frames of the paddling duck.
 const paddleInterval = 120 * time.Millisecond
@@ -148,10 +165,64 @@ func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	return err
 }
 
-// Link shows the prompt, and the link under it in the accent colour.
+// Link shows the prompt, the link under it in the accent colour as a terminal hyperlink, the hint under the link, and
+// a QR code of the link where the terminal shows colours and has room for it.
 func (s *styled) Link(prompt, link string) error {
-	_, err := fmt.Fprintf(s.lines, "%s:\n%s\n\n", prompt, lipgloss.NewStyle().Foreground(accent).Render(link))
+	code, err := s.qrCode(link)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(s.lines, "%s:\n%s\n%s\n%s\n", prompt,
+		lipgloss.NewStyle().Foreground(accent).Hyperlink(link).Render(link),
+		lipgloss.NewStyle().Foreground(dim).Render(linkHint), code)
 	return err
+}
+
+// qrCode returns the rows of the QR code of link, each ended by a line end, or nothing where the terminal shows no
+// colours or has no room for the code and the rest of the pairing.
+func (s *styled) qrCode(link string) (string, error) {
+	if colorprofile.Detect(s.out, s.environ) <= colorprofile.ASCII {
+		return "", nil
+	}
+	code, err := qr.Encode(link, qr.L, qr.Auto)
+	if err != nil {
+		return "", err
+	}
+	cols, rows, err := term.GetSize(int(s.out.Fd()))
+	if err != nil {
+		return "", err
+	}
+	size := code.Bounds().Dx() + 2*qrQuietZone
+	if cols < size || rows < (size+1)/2+pairingRows {
+		return "", nil
+	}
+	dark := func(x, y int) bool {
+		x, y = x-qrQuietZone, y-qrQuietZone
+		return image.Pt(x, y).In(code.Bounds()) && code.At(x, y) == barcode.ColorScheme16.Foreground
+	}
+	style := lipgloss.NewStyle().Foreground(qrDark).Background(qrLight)
+	var out strings.Builder
+	for y := 0; y < size; y += 2 {
+		var row strings.Builder
+		for x := range size {
+			row.WriteRune(halfBlock(dark(x, y), dark(x, y+1)))
+		}
+		out.WriteString(style.Render(row.String()) + "\n")
+	}
+	return out.String(), nil
+}
+
+// halfBlock returns the character of a cell whose upper and lower halves are dark or not.
+func halfBlock(upper, lower bool) rune {
+	switch {
+	case upper && lower:
+		return '█'
+	case upper:
+		return '▀'
+	case lower:
+		return '▄'
+	}
+	return ' '
 }
 
 // Wait runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
@@ -208,6 +279,12 @@ func (s *styled) spinner() spinner.Spinner {
 		Frames: []string{"🦆   ", " 🦆  ", "  🦆 ", "   🦆", "  🦆 ", " 🦆  "},
 		FPS:    paddleInterval,
 	}
+}
+
+// LinkHint shows the line that says how to open a link, dim.
+func (s *styled) LinkHint() error {
+	_, err := fmt.Fprintln(s.lines, lipgloss.NewStyle().Foreground(dim).Render(linkHint))
+	return err
 }
 
 // Done shows a check mark with the title, and the note dim under it.

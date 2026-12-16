@@ -86,6 +86,9 @@ func (p *plain) Wait(ctx context.Context, _ string, run func(ctx context.Context
 	return err
 }
 
+// LinkHint prints nothing: without a terminal nobody clicks.
+func (*plain) LinkHint() error { return nil }
+
 // Done prints the title.
 func (p *plain) Done(title, _ string) error {
 	_, err := fmt.Fprintln(p.out, title)

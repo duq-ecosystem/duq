@@ -26,20 +26,28 @@ type display struct {
 	mu      sync.Mutex
 	changed *sync.Cond
 	vt      *midterm.Terminal
-	closed  bool
+	// raw is every byte drawn on the display.
+	raw    strings.Builder
+	closed bool
 }
 
 // newDisplay opens a pseudo-terminal of 30 rows and 100 columns and starts reading what is drawn on it.
 func newDisplay(t *testing.T) *display {
 	t.Helper()
+	return newDisplayOf(t, 30, 100)
+}
+
+// newDisplayOf opens a pseudo-terminal of rows and cols and starts reading what is drawn on it.
+func newDisplayOf(t *testing.T, rows, cols uint16) *display {
+	t.Helper()
 	keyboard, tty, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pty.Setsize(tty, &pty.Winsize{Rows: 30, Cols: 100}); err != nil {
+	if err := pty.Setsize(tty, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
 		t.Fatal(err)
 	}
-	d := &display{keyboard: keyboard, tty: tty, vt: midterm.NewTerminal(30, 100)}
+	d := &display{keyboard: keyboard, tty: tty, vt: midterm.NewTerminal(int(rows), int(cols))}
 	d.changed = sync.NewCond(&d.mu)
 	read := make(chan struct{})
 	go func() {
@@ -48,6 +56,7 @@ func newDisplay(t *testing.T) *display {
 		for {
 			n, err := keyboard.Read(buf)
 			d.mu.Lock()
+			d.raw.Write(buf[:n])
 			if _, werr := d.vt.Write(buf[:n]); werr != nil {
 				t.Error(werr)
 			}
@@ -100,6 +109,26 @@ func (d *display) waitFor(t *testing.T, texts ...string) string {
 		}
 		d.changed.Wait()
 	}
+}
+
+// settled marks the end of what was drawn so far with a title sequence of the terminal, which leaves the screen as
+// it is, waits until the display has read up to it, and returns every byte drawn before it.
+func (d *display) settled(t *testing.T) string {
+	t.Helper()
+	const title = "settled"
+	marker := "\x1b]0;" + title + "\x07"
+	if _, err := io.WriteString(d.tty, marker); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for d.vt.Title != title {
+		if d.closed {
+			t.Fatalf("the display closed before it read the marker:\n%s", d.screen())
+		}
+		d.changed.Wait()
+	}
+	return strings.TrimSuffix(d.raw.String(), marker)
 }
 
 // typeKeys types keys on the display.
@@ -291,7 +320,8 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 			return "Owner: Ann", nil
 		})
 	}()
-	waiting := d.waitFor(t, "Open this link in Telegram:", "https://t.me/duq_bot?start=ABCDEFGH", "🦆", "Waiting for you in Telegram")
+	waiting := d.waitFor(t, "Open this link in Telegram:", "https://t.me/duq_bot?start=ABCDEFGH", hint, "🦆",
+		"Waiting for you in Telegram")
 	t.Logf("the pairing while it waits:\n%s", waiting)
 	close(release)
 	if err := <-waited; err != nil {

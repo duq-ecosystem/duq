@@ -15,6 +15,8 @@ import (
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/deploy"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -65,7 +67,11 @@ func Run(ctx context.Context, o Options) error {
 	if err := pairOwner(ctx, o, existing); err != nil {
 		return err
 	}
-	if err := signIn(ctx, o); err != nil {
+	adapter, err := registry.Get(parseEnv(text)[keyEngine])
+	if err != nil {
+		return fmt.Errorf("%s: %w", keyEngine, err)
+	}
+	if err := signIn(ctx, o, adapter); err != nil {
 		return err
 	}
 	node := filepath.Join(o.Dir, "duq-node")
@@ -83,13 +89,25 @@ func Run(ctx context.Context, o Options) error {
 }
 
 // signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
-// its sign-in there on the installer's terminal. The database is up: the pairing's step started it.
-func signIn(ctx context.Context, o Options) error {
+// its sign-in there on the installer's terminal, after the hint of a sign-in that shows a link. The database is up:
+// the pairing's step started it.
+func signIn(ctx context.Context, o Options, adapter engine.Adapter) error {
 	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
 	if err != nil || signedIn {
 		return err
 	}
+	if err := linkHint(o.Screen, adapter); err != nil {
+		return err
+	}
 	return dialogue(ctx, o, []string{"duq", "login"})
+}
+
+// linkHint shows on s how to open a link when the sign-in of adapter shows one.
+func linkHint(s screen.Screen, adapter engine.Adapter) error {
+	if !adapter.Setup.Link {
+		return nil
+	}
+	return s.LinkHint()
 }
 
 // done runs the status command of args with its output on stdout and stderr, and reports whether it answers that the

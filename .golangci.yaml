@@ -208,6 +208,7 @@ linters:
             - charm.land/bubbles/v2
             - charm.land/lipgloss/v2
             - github.com/charmbracelet/colorprofile
+            - github.com/boombuler/barcode
             - golang.org/x/term
         duq-node:
           list-mode: lax
