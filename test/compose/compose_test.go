@@ -1,8 +1,6 @@
 package compose
 
 import (
-	"bufio"
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"net"
@@ -11,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/duq-ecosystem/duq"
 )
 
 func repoRoot(t *testing.T) string {
@@ -23,23 +23,12 @@ func repoRoot(t *testing.T) string {
 }
 
 // exampleEnv returns the KEY=value lines of .env.example, in order.
-func exampleEnv(t *testing.T) []string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".env.example"))
-	if err != nil {
-		t.Fatal(err)
-	}
+func exampleEnv() []string {
 	var lines []string
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	for line := range strings.Lines(duq.EnvExample) {
+		if line = strings.TrimSuffix(line, "\n"); line != "" && !strings.HasPrefix(line, "#") {
+			lines = append(lines, line)
 		}
-		lines = append(lines, line)
-	}
-	if err := scanner.Err(); err != nil {
-		t.Fatal(err)
 	}
 	return lines
 }
@@ -73,7 +62,7 @@ func run(t *testing.T, name string, args ...string) (string, error) {
 
 func TestStackRefusesAMissingVariable(t *testing.T) {
 	var lines []string
-	for _, line := range exampleEnv(t) {
+	for _, line := range exampleEnv() {
 		if !strings.HasPrefix(line, "DUQ_POSTGRES_PASSWORD=") {
 			lines = append(lines, line)
 		}
@@ -120,7 +109,7 @@ func freePort(t *testing.T) string {
 func builtImage(t *testing.T) string {
 	t.Helper()
 	var repository string
-	for _, line := range exampleEnv(t) {
+	for _, line := range exampleEnv() {
 		if value, ok := strings.CutPrefix(line, "DUQ_IMAGE="); ok {
 			repository = value[:strings.LastIndex(value, ":")]
 		}
@@ -143,7 +132,7 @@ func builtImage(t *testing.T) string {
 func TestStackRefusesAMissingRuntime(t *testing.T) {
 	image := builtImage(t)
 	var lines []string
-	for _, line := range exampleEnv(t) {
+	for _, line := range exampleEnv() {
 		key, _, _ := strings.Cut(line, "=")
 		switch key {
 		case "DUQ_IMAGE":

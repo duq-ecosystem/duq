@@ -15,37 +15,42 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `docs/capabilities.md` | Capability map with IDs, order, and status | To find a capability or its ID |
 | `openspec/specs/<capability>/spec.md` | Current requirements of a capability | Before touching that capability |
 | `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
-| `.agents/skills/`, `.claude/skills/` | OpenSpec skills, generated and not tracked: `openspec-propose`, `openspec-apply-change`, `openspec-verify-change`, `openspec-archive-change` | To run a workflow step |
+| `openspec/config.yaml` | The OpenSpec schema and the context every artifact is written in | Changing how changes are written |
+| `.agents/skills/`, `.claude/skills/` | The OpenSpec skills `openspec-*`, generated and not tracked | To run a workflow step |
 | `install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
-| `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer, and `models.json` | Changing what an installation holds |
-| `models.json` | The table of models (`A-22`): the model of every engine adapter for the levels `default`, `cheap` and `strong`; the only place that names a model | Changing a model or adding an engine adapter |
-| `internal/models` | The reader of `models.json`: `Parse`, `Table.Model`, the levels | Changing the form of the table |
+| `compose.yaml` | The stack: Postgres, NATS and the core, their volumes and health checks | Changing a service of the stack |
+| `.env.example` | Every variable of the configuration, with a placeholder and its rules; the installer asks from it | Adding or changing a variable |
+| `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
+| `Dockerfile` | The image of the core and the node | Changing how the programs are packaged |
+| `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master` | Changing a check or the deployment |
+| `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
+| `buf.yaml`, `buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login` and `duq install`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
-| `internal/version` | `var Revision string`, set at build time | Never edited |
-| `internal/dialog` | Values of a conversation: `Message`, `Part`, `Role`, `Usage` | Changing the form of a message |
-| `internal/engine` | The engine port (`A-11`): `Engine`, `Request`, `Reply`, `Config`, `Adapter`, `Setup`, `Credentials`, `Prompt`, `ErrSignedOut`, `ErrNoUsage` | Changing what every engine adapter offers |
+| `internal/version` | The build revision of the programs, set by the linker | Never edited |
+| `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
+| `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in, where its sign-in is kept, the errors every adapter names | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
 | `internal/engine/claude` | The Claude Code CLI adapter: one kept `claude -p` process spoken to in stream-json; the subscription token of `claude setup-token` as its sign-in | Changing how the core talks to the Claude Code CLI |
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
-| `internal/channel` | The channel port: `Channel` (with the owner's address), `Inbound` | Changing what every channel adapter offers |
+| `internal/models` | The table of models (`A-22`), `models.json`: the model of every engine adapter for the levels `default`, `cheap` and `strong`, the only place that names a model; its reader, and its check against the registered adapters | Changing a model or adding an engine adapter |
+| `internal/channel` | The channel port: a place the owner talks to Duq in, with the owner's address, and what arrives from it | Changing what every channel adapter offers |
 | `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers; the bot's name and its first sender for the installer | Changing how the core talks to Telegram |
-| `internal/credentials/postgres` | What a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |
-| `internal/journal` | The journal port: `Journal`, `Event`, `ErrDuplicate` | Changing how facts of the conversation are kept |
+| `internal/credentials/postgres` | The store of the engine port's credentials: what a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |
+| `internal/journal` | The journal port (`A-6`): appending and reading the events of the conversation | Changing how facts of the conversation are kept |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
-| `internal/inbox` | The inbox port: `Inbox`, `Input`, `ErrInvalid` | Changing what starts a turn |
+| `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
 | `internal/agent` | The application: the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting | Changing how an input becomes an answer |
 | `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the sign-in, the start of the stack and the node | Changing what the installer does |
-| `internal/bus` | Bus connection, subjects, headers, request and reply helpers | Sending or receiving a bus message |
+| `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
-| `test/e2e` | Black-box tests of the built programs that need no system outside the repository but NATS | Writing a test of a program's arguments or configuration |
-| `test/models` | The check of `models.json` against the registered engine adapters | Changing `models.json` or adding an engine adapter |
+| `test/e2e` | Black-box tests of the built programs, of `install.sh` and of `deploy/deploy.sh` that need no system outside the repository but NATS; the tests of one program are in files prefixed `core_` or `node_` | Writing a test of a program's arguments or configuration, or of a script |
 | `test/compose` | Tests of the image and of `compose.yaml` that need no system outside the repository but Docker | Changing `compose.yaml` or `Dockerfile` |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 

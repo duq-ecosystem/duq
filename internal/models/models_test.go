@@ -3,21 +3,25 @@ package models_test
 import (
 	"encoding/json"
 	"maps"
+	"os"
 	"slices"
 	"testing"
 
-	"github.com/duq-ecosystem/duq"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/models"
 )
 
 func TestTableNamesAModelOfEveryLevelForEveryAdapter(t *testing.T) {
-	table, err := models.Parse(duq.Models)
+	table, err := models.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("models.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var raw map[string]map[string]string
-	if err := json.Unmarshal(duq.Models, &raw); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
 	levels := []string{models.Cheap, models.Default, models.Strong}

@@ -7,6 +7,3 @@ lint:
 breaking:
   use:
     - FILE
-  ignore_only:
-    FILE_NO_DELETE:
-      - proto/duq/node/v1/turn.proto

@@ -22,7 +22,6 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/duq-ecosystem/duq"
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
@@ -91,7 +90,7 @@ func (c RuntimeConfig) adapter(log *slog.Logger) (engine.Adapter, engine.Config,
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE: %w", err)
 	}
-	table, err := models.Parse(duq.Models)
+	table, err := models.Load()
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, err
 	}

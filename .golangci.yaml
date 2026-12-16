@@ -271,8 +271,6 @@ linters:
         - G703
         - G704
   exclusions:
-    paths:
-      - ^internal/gen/
     rules:
       - path: (_test\.go$|^test/)
         linters:

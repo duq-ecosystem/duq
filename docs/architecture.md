@@ -24,14 +24,17 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `journal`, `inbox`, `memory`,
   `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
-  Adapters: one package per implementation, below its port (`internal/engine/antigravity`). The programs `cmd/duq` and
-  `cmd/duq-node` are composition roots: they read configuration, build adapters and hand them to the application.
+  Adapters: one package per implementation, below its port (`internal/engine/antigravity`); an adapter of a store
+  that a port declares lies below the name of what it stores (`internal/credentials/postgres` implements
+  `engine.Credentials`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
+  build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
   adapter imports its port, `internal/dialog`, `internal/bus`, `internal/gen` and its library; it imports no other
-  adapter and not `internal/agent`. `cmd/duq-node` imports `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd`
-  package. Third-party libraries: `pgx` only in `internal/journal/postgres`, `internal/migrations`, `cmd/duq`;
-  `nats.go` only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
+  adapter and not `internal/agent`. `internal/models` imports the standard library only. `cmd/duq-node` imports
+  `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd` package. Third-party libraries: `pgx`
+  only in `internal/journal/postgres`, `internal/credentials/postgres`, `internal/migrations`, `cmd/duq`; `nats.go`
+  only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
   `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The root package `duq` imports the
   standard library only. `internal/install`, a composition helper of `cmd/duq`, imports the root package,
   `internal/engine`, `internal/engine/registry`, `internal/channel/telegram` and `golang.org/x/term`. Tests may import
@@ -54,7 +57,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
   cache the adapter manages. No code outside an adapter depends on a specific runtime; switching the runtime is a
   configuration change. Engines: the Antigravity CLI and Claude, driven through the Claude Code CLI, by subscription;
-  the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are switched off.
+  the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are
+  switched off.
 - **A-12** P-4 runs as a host service with root rights, never inside a container. A tool with consequences is added
   only after the `owner-approval` capability exists.
 - **A-13** A scenario is verified on the production installation against the real Telegram, the real engine runtimes

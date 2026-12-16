@@ -1,6 +1,6 @@
 # Capability map
 
-Status: DRAFT. This file lists what Duq is meant to do, stated as what the user observes. It is not a specification.
+This file lists what Duq is meant to do, stated as what the user observes. It is not a specification.
 
 How to use this file:
 
@@ -20,6 +20,9 @@ How to use this file:
 | 1 | `telegram-text-turn` | Sends text to Duq in a private Telegram chat and gets a text answer | done |
 | 2 | `architecture` | Nothing new: the text turn runs through the target architecture; the conversation survives a lost runtime session | done |
 | 3 | `install` | Installs and upgrades Duq by one command; Duq writes to its owner first; a signed-out engine says how to fix it | done |
+| 4 | `context-compaction` | A conversation of any length continues; old parts are summarised by Duq itself | done |
+| 5 | `engine-native` | Duq runs on its own engine with a model called by API | done |
+| 6 | `engine-claude` | Duq runs on Claude by the owner's subscription | done |
 
 ## Unordered
 
@@ -34,7 +37,6 @@ How to use this file:
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
 | `rich-replies` | Buttons, polls, reactions, edits, pinned messages | planned |
 | `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention | planned |
-| `context-compaction` | A conversation of any length continues; old parts are summarised by Duq itself | done |
 
 ### Memory
 
@@ -74,13 +76,6 @@ How to use this file:
 | `device-actions` | Duq runs commands, reads the screen, sends and reads messages on a device | planned |
 | `browser` | Duq operates a browser: opens sites, reads and fills pages | planned |
 | `clients` | Android app, web chat, iOS app | planned |
-
-### Engines
-
-| ID | The user observes | Status |
-|---|---|---|
-| `engine-native` | Duq runs on its own engine with a model called by API | done |
-| `engine-claude` | Duq runs on Claude by the owner's subscription | done |
 
 ### Operation
 
