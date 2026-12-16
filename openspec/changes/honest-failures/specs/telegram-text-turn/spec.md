@@ -10,6 +10,16 @@ When the core's `getMe` at start fails for a reason other than a rejected token,
 - **THEN** the check fails with an error that starts with `telegram getMe: `, which the core writes as
   `duq: <error>` before it exits with code 1
 
+### Requirement: A failed turn stays in the context as it was answered
+The context of every later model call SHALL hold, after the owner's message of a failed turn, the text the owner
+was sent for it, `Turn failed: <error>`, as a message of the assistant, so that the model does not answer the
+message of a failed turn in a later turn.
+
+#### Scenario: Message of a failed turn is not answered later
+- **GIVEN** a turn of the owner's message `write a long story` that failed with the engine's time limit
+- **WHEN** the owner sends `Reply with the one word: ok`
+- **THEN** the owner is sent `ok`, and no story
+
 ## MODIFIED Requirements
 
 ### Requirement: Only the owner's private text is served

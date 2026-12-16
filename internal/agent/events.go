@@ -93,8 +93,8 @@ type state struct {
 	last int64
 	// open holds the turns without answer.delivered, in seq order.
 	open []*turn
-	// context holds the user message of every started turn and the model message of every model.replied, of the turns
-	// the summary does not reach.
+	// context holds the user message of every started turn, the model message of every model.replied and, for a
+	// failed turn, what the owner was told as a message of the assistant, of the turns the summary does not reach.
 	context []entry
 	// summary is the summary of the latest context.compacted.
 	summary string
@@ -173,15 +173,27 @@ func (s *state) apply(e journal.Event) error {
 	case modelReplied:
 		return s.reply(t, e)
 	case turnFinished:
-		var d finishedData
-		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return err
-		}
-		t.failure, t.finished = d.Error, true
+		return s.finish(t, e)
 	case answerDelivered:
 		s.open = slices.DeleteFunc(s.open, func(o *turn) bool { return o == t })
 	default:
 		return fmt.Errorf("unknown event type %q", e.Type)
+	}
+	return nil
+}
+
+// finish records the turn.finished of the turn t. A started turn that failed puts what the owner is told into the
+// context as a message of the assistant, so that the model does not answer its message in a later turn.
+func (s *state) finish(t *turn, e journal.Event) error {
+	var d finishedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return err
+	}
+	t.failure, t.finished = d.Error, true
+	if t.failure != "" && t.started {
+		s.context = append(s.context, entry{turn: t.seq, message: dialog.Message{
+			Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: t.text()}},
+		}})
 	}
 	return nil
 }
