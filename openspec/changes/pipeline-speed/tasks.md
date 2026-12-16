@@ -26,6 +26,7 @@
 ## 3. Verification
 
 - [ ] 3.1 A push that changes the inputs builds and pushes the image and passes every check
-- [ ] 3.2 An ordinary push runs the step `Duration` and stays within 120 seconds; the
+- [ ] 3.2 A push to `master` is limited to two minutes of its job, runs the step `Duration` and stays within 120 seconds
+      from the push; a branch that changes an input builds the image by the workflow `environment`; the
       per-step times are recorded in `design.md`
 - [ ] 3.3 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict` passes

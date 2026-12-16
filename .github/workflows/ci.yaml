@@ -12,6 +12,8 @@ defaults:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A push to master is stopped the moment its job has run for two minutes.
+    timeout-minutes: ${{ (github.event_name == 'push') && 2 || 30 }}
     # A push to master of this repository deploys in its last step: the job takes the environment production, whose
     # secrets the deployment uses and which admits master only, and runs one at a time with the other deployments.
     # Every other run takes no environment and runs alone in its group.
@@ -29,7 +31,7 @@ jobs:
       # The race detector's pause of one second at the exit of every race-built process is dropped; races that
       # happened before the exit are still reported.
       GORACE: atexit_sleep_ms=0
-      # The longest the job of an ordinary run may take, from its start on a runner to its last step.
+      # The longest a push to master may take from the push to production.
       LIMIT_SECONDS: 120
     steps:
       - name: Checkout
@@ -37,36 +39,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The CI environment image is tagged with the hash of its inputs. A run whose inputs have no image yet builds it;
-      # a push to master also pushes it.
+      # The CI environment image is tagged with the hash of its inputs and is built by the workflow `environment` when a
+      # branch changes an input. A push to master whose image is missing fails here at once; a pull request builds its
+      # own and loads it.
       - name: Environment
         env:
           INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
-          output=
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           image="ghcr.io/duq-ecosystem/duq-ci:$INPUTS"
-          if ! found=$(docker buildx imagetools inspect "$image" 2>&1); then
-            if ! grep -q ': not found$' <<< "$found"; then
-              echo "$found"
-              exit 1
-            fi
-            docker buildx create --use --driver docker-container \
-              --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-            output=type=docker
-            if [ "$PUBLISH" = true ]; then
-              output=type=registry,compression=zstd,compression-level=22,force-compression=true,oci-mediatypes=true
-            fi
-            docker buildx build --output "$output" -f build/ci/Dockerfile -t "$image" \
-              --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" --build-arg WORKSPACE="$GITHUB_WORKSPACE" .
-            echo "ENVIRONMENT_BUILT=true" >> "$GITHUB_ENV"
-          fi
-          # A pull request whose inputs are new uses the image it built and loaded; every other run, the registry's.
-          if [ "$output" != type=docker ]; then
+          if found=$(docker buildx imagetools inspect "$image" 2>&1); then
             docker pull --quiet "$image"
             image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          elif ! grep -q ': not found$' <<< "$found"; then
+            echo "$found"
+            exit 1
+          elif [ "$PUBLISH" = true ]; then
+            echo "the CI environment image of these inputs is not built: push the change to a branch first"
+            exit 1
+          else
+            docker buildx create --use --driver docker-container \
+              --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+            docker buildx build --output type=docker -f build/ci/Dockerfile -t "$image" \
+              --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" --build-arg WORKSPACE="$GITHUB_WORKSPACE" .
           fi
           echo "CI_IMAGE=$image" >> "$GITHUB_ENV"
 
@@ -147,13 +144,13 @@ jobs:
           grep -Fx "deploy: not a commit hash" "$RUNNER_TEMP/refusal"
           $S "$GITHUB_SHA"
 
-      # A run that built the CI environment image is the slow one by design and is not measured.
+      # The whole of a push to master, the wait for a runner included.
       - name: Duration
-        if: env.ENVIRONMENT_BUILT != 'true'
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[0].started_at')
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
           elapsed=$(( $(date +%s) - $(date --date "$started" +%s) ))
-          echo "the job took $elapsed s; the limit is $LIMIT_SECONDS s"
+          echo "from the push to production: $elapsed s; the limit is $LIMIT_SECONDS s"
           [ "$elapsed" -le "$LIMIT_SECONDS" ]

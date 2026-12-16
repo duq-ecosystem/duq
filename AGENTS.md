@@ -25,6 +25,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `embed.go` | The root package `duq`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
 | `Dockerfile` | The image of the core and the node | Changing how the programs are packaged |
 | `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master` | Changing a check or the deployment |
+| `.github/workflows/environment.yaml` | The workflow of a branch that changes an input of the CI environment image: builds and pushes that image | Changing how the pipeline's environment is built |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
 | `buf.yaml`, `buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair` and `duq install`; configuration, HTTP server, handlers | Working on the core |

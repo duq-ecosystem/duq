@@ -14,25 +14,36 @@ of this module.
 ### Requirement: The CI environment image is named by its inputs
 The tag of the CI environment image SHALL be the hash of its inputs: `Dockerfile`, `build/ci/Dockerfile`,
 `build/ci/Dockerfile.dockerignore`, `go.mod`, `go.sum`, `tools/*/go.mod` and `tools/*/go.sum`. A run SHALL use the
-image by the digest it resolves from that tag. When the registry has no image with that tag, the run SHALL build it
-and use it, and a run of a push to `master` SHALL push it.
+image by the digest it resolves from that tag. When the registry has no image with that tag, a run of a pull request
+SHALL build it and use it without pushing it.
 
-#### Scenario: Pipeline: a push that changes the environment builds it
-- **WHEN** a commit that changes an input of the CI environment image is pushed to `master`
-- **THEN** the run builds `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>`, pushes it, and runs every check in it
+#### Scenario: Pipeline: a pull request that changes the environment builds its own
+- **WHEN** a pull request changes an input of the CI environment image
+- **THEN** its run builds `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>`, loads it, and runs every check in it
 
-### Requirement: The pipeline fails when it grows slow
-The pipeline SHALL be plain sequential steps of one job. Its last step SHALL fail the run when the time from the
-start of the job on its runner to that step exceeds 120 seconds; the time a run waits for a runner is not counted. A run that built the CI environment image SHALL NOT be measured.
+### Requirement: A push to master reaches production within two minutes
+The pipeline SHALL be plain sequential steps of one job. A push to `master` SHALL be stopped and fail the moment its
+job has run for two minutes, and its last step SHALL fail the run when the time from the push to that step, the wait
+for a runner included, exceeds 120 seconds. The pipeline of `master` SHALL NOT build the CI environment image: a push
+to `master` whose image does not exist SHALL fail at once and say that the change goes to a branch first.
 
-#### Scenario: Pipeline: an ordinary push stays within the limit
-- **WHEN** a commit that changes none of the inputs of the CI environment image is pushed to `master`
-- **THEN** the step `Duration` prints the seconds the job took and the limit of 120 seconds
+#### Scenario: Pipeline: a push to master stays within the limit
+- **WHEN** a commit is pushed to `master`
+- **THEN** the step `Duration` prints the seconds from the push to production and the limit of 120 seconds
 - **AND** the run succeeds
 
-#### Scenario: Pipeline: a run that built the environment image is not measured
-- **WHEN** a commit that changes an input of the CI environment image is pushed to `master`
-- **THEN** the step `Duration` is skipped
+#### Scenario: Pipeline: a push to master without its environment image fails at once
+- **WHEN** a commit whose CI environment image does not exist is pushed to `master`
+- **THEN** the step `Environment` fails with `the CI environment image of these inputs is not built: push the change to a branch first`
+
+### Requirement: A branch builds the CI environment image
+A push to a branch other than `master` that changes an input of the CI environment image SHALL build the image of
+those inputs and push it, unless it exists.
+
+#### Scenario: Pipeline: a branch that changes a dependency builds the image
+- **WHEN** a commit that changes `go.sum` is pushed to a branch other than `master`
+- **THEN** the workflow `environment` pushes the image tagged with the hash of the inputs
+- **AND** the later push of that change to `master` finds the image and builds none
 
 ## MODIFIED Requirements
 
