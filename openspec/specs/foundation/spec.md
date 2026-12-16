@@ -218,16 +218,15 @@ SHALL have the form `duq.<domain>.<...>`, with every element matching `[a-z0-9-]
 ### Requirement: The message contract is checked by tools
 The pipeline SHALL fail when a file under `proto/` violates the Buf `STANDARD` lint rules, when deleting
 `internal/gen` and generating it again leaves any difference in the working tree, or when a change breaks a message
-present in the base commit (Buf `FILE` breaking rules). The breaking check SHALL be skipped only when the base commit
-has no `buf.yaml`. A message is retired only by deleting its file and naming that file in `buf.yaml` under the
-breaking rule `FILE_NO_DELETE`.
+present in the base commit (Buf `FILE` breaking rules), skipped only when the base commit has no directory `proto`.
+A message is retired only by deleting its file and naming it in `proto/buf.yaml` under `FILE_NO_DELETE`.
 
 #### Scenario: Pipeline: generated code is current
 - **WHEN** the pipeline deletes `internal/gen` and runs code generation
 - **THEN** `git status --porcelain` prints nothing
 
 #### Scenario: Pipeline: contract passes lint and compatibility
-- **WHEN** the pipeline runs Buf lint and, when the base commit has `buf.yaml`, the Buf breaking check
+- **WHEN** the pipeline runs Buf lint and, when the base commit has the directory `proto`, the Buf breaking check
 - **THEN** both exit with code 0
 
 ### Requirement: Node reads its configuration from the environment
@@ -438,9 +437,9 @@ reaches.
 
 ### Requirement: Image is published from master
 After every check passes on a push to `master`, the pipeline SHALL push the image it built before the tests to
-`ghcr.io/duq-ecosystem/duq` under two tags: the full commit hash and `latest`. The image SHALL contain both programs,
-`/usr/local/bin/duq` and `/usr/local/bin/duq-node`, built for `linux/amd64` with the commit hash as their revision.
-Nothing SHALL be pushed from a pull request or from a run with a failed check.
+`ghcr.io/duq-ecosystem/duq` under two tags, the full commit hash and `latest`, with one push of the repository. The
+image SHALL contain both programs, `/usr/local/bin/duq` and `/usr/local/bin/duq-node`, built for `linux/amd64` with the
+commit hash as their revision. Nothing SHALL be pushed from a pull request or from a run with a failed check.
 
 #### Scenario: Pipeline: push to master publishes the image
 - **WHEN** a commit with hash `H` is pushed to `master` and its checks pass
@@ -449,16 +448,17 @@ Nothing SHALL be pushed from a pull request or from a run with a failed check.
 ### Requirement: Master is deployed and verified
 After the image of commit `H` is published, and only while `H` is the head of `master`, the pipeline SHALL deploy it
 to the production server by running the install script of `H` there with that image, and SHALL verify there that
-`GET /health` and `GET /nodes/<DUQ_NODE_NAME>` return 200 with `version` equal to `H`. The run SHALL fail when a step
-or a verification fails. Deployments SHALL NOT overlap.
+`GET /health` and `GET /nodes/<DUQ_NODE_NAME>` return 200 with `version` equal to `H`. The deployment SHALL be the last
+step of the job that checks and publishes `H`. The run SHALL fail when a step or a verification fails. Deployments
+SHALL NOT overlap.
 
 #### Scenario: Pipeline: green push is deployed
 - **WHEN** a commit with hash `H` is pushed to `master`, its checks pass, and it is still the head of `master`
-- **THEN** the run's deployment job is green
+- **THEN** the run's deployment step is green
 - **AND** on the production server `GET /health` and `GET /nodes/<DUQ_NODE_NAME>` both report `"version":"H"`
 
 #### Scenario: Pipeline: deployment key runs nothing but a deployment
-- **WHEN** the deployment job connects to the production server with the deployment key and asks for the command `id`
+- **WHEN** the deployment step connects to the production server with the deployment key and asks for the command `id`
 - **THEN** the connection ends with a non-zero exit code and standard error equal to `deploy: not a commit hash`
 
 ### Requirement: Deployment takes a commit of master only
@@ -518,3 +518,65 @@ SHALL use that image and build none.
 - **WHEN** the pipeline runs on a commit with hash `H`
 - **THEN** its log shows the step `Build the image of the commit` building `ghcr.io/duq-ecosystem/duq:H` before the
   step `Tests`
+
+### Requirement: The pipeline runs in a prepared environment
+The pipeline SHALL run its checks and tests in the image `ghcr.io/duq-ecosystem/duq-ci`, built by
+`build/ci/Dockerfile` from the builder image of `Dockerfile`. It SHALL hold that Go toolchain and use no other; the
+tools of `tools/*/go.mod` as binaries; the OpenSpec CLI; the Docker CLI with Compose; and the module and build caches
+of this module.
+
+#### Scenario: Pipeline: an ordinary push installs nothing
+- **WHEN** a commit that changes none of the inputs of the CI environment image is pushed to `master`
+- **THEN** the run's log shows the CI environment image pulled by digest and no download or compilation of a Go
+  toolchain, a development tool or the OpenSpec CLI
+
+### Requirement: The CI environment image is named by its inputs
+The tag of the CI environment image SHALL be the hash of its inputs: `Dockerfile`, `build/ci/Dockerfile`,
+`build/ci/Dockerfile.dockerignore`, `go.mod`, `go.sum`, `tools/*/go.mod` and `tools/*/go.sum`. A run SHALL use the
+image by the digest it resolves from that tag. When the registry has no image with that tag, a run of a pull request
+SHALL build it and use it without pushing it.
+
+#### Scenario: Pipeline: a pull request that changes the environment builds its own
+- **WHEN** a pull request changes an input of the CI environment image
+- **THEN** its run builds `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>`, loads it, and runs every check in it
+
+### Requirement: A push to master reaches production within two minutes
+The pipeline SHALL be plain sequential steps of one job. A push to `master` SHALL be stopped and fail the moment its
+job has run for two minutes, counted from the moment a runner took the job. The pipeline of `master` SHALL NOT build
+the CI environment image: a push to `master` whose image does not exist SHALL fail at once and say that the change
+goes to a branch first.
+
+#### Scenario: Pipeline: a push to master stays within the limit
+- **WHEN** a commit is pushed to `master`
+- **THEN** the job, every check, the publication and the deployment included, completes within two minutes
+
+#### Scenario: Pipeline: a push to master without its environment image fails at once
+- **WHEN** a commit whose CI environment image does not exist is pushed to `master`
+- **THEN** the step `Environment` fails with `the CI environment image of these inputs is not built: push the change to a branch first`
+
+### Requirement: A branch builds the CI environment image
+A push to a branch other than `master` that changes an input of the CI environment image SHALL build the image of
+those inputs and push it, unless it exists.
+
+#### Scenario: Pipeline: a branch that changes a dependency builds the image
+- **WHEN** a commit that changes `go.sum` is pushed to a branch other than `master`
+- **THEN** the workflow `environment` pushes the image tagged with the hash of the inputs
+- **AND** the later push of that change to `master` finds the image and builds none
+
+### Requirement: Upstream images come from the project's registry
+Every image of Docker Hub that a build, the stack or the pipeline uses SHALL be named as its copy
+`ghcr.io/duq-ecosystem/mirror/<name on Docker Hub>:<tag>@sha256:<digest of the original>`. A push to a branch that
+names a copy the registry lacks SHALL make it from Docker Hub with the digest unchanged. A run of the pipeline of
+`master` SHALL pull no image from Docker Hub.
+
+#### Scenario: Pipeline: a branch copies an image the registry lacks
+- **WHEN** a commit that names a copy the registry lacks is pushed to a branch other than `master`
+- **THEN** the workflow `environment` creates the copy, and the copy is found by the digest of the original
+
+#### Scenario: Pipeline: master asks Docker Hub for nothing
+- **WHEN** a commit is pushed to `master`
+- **THEN** every image its run pulls is of `ghcr.io` or `gcr.io`
+
+#### Scenario: An installation runs the copies
+- **WHEN** Duq is installed or upgraded
+- **THEN** its Postgres and NATS containers run images of `ghcr.io/duq-ecosystem/mirror`
