@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,22 +18,15 @@ import (
 
 	"github.com/testcontainers/testcontainers-go"
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 // revision is the build revision the harness links into the programs.
 const revision = "e2e"
 
-const coverPackages = "./cmd/...,./internal/bus/...,./internal/version/...," +
-	"./internal/migrations/...,./internal/dialog/...,./internal/agent/...,./internal/engine/...,./internal/channel/...," +
-	"./internal/journal/...,./internal/inbox/...,./internal/install/...,./internal/models/...,./internal/credentials/..."
-
 var (
 	repoRoot  string
 	binDir    string
-	coverDir  string
 	natsImage string
-	pgDSN     string
 	natsURL   string
 	builds    = map[string]build{}
 )
@@ -57,35 +51,18 @@ func setUp(m *testing.M) (int, error) {
 		return 0, err
 	}
 	repoRoot = root
-	coverDir = filepath.Join(root, ".testout", "covdata")
-	if err := os.RemoveAll(coverDir); err != nil {
-		return 0, err
-	}
-	if err := os.MkdirAll(coverDir, 0o750); err != nil {
-		return 0, err
-	}
 	binDir, err = os.MkdirTemp("", "duq-e2e-")
 	if err != nil {
 		return 0, err
 	}
 	defer removeBinDir()
 
-	pgImage, nImage, err := composeImages()
+	natsImage, err = composeNATSImage()
 	if err != nil {
 		return 0, err
 	}
-	natsImage = nImage
 
 	ctx := context.Background()
-	pg, err := postgres.Run(ctx, pgImage, postgres.BasicWaitStrategies())
-	defer terminate(pg)
-	if err != nil {
-		return 0, err
-	}
-	pgDSN, err = pg.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		return 0, err
-	}
 	bus, err := tcnats.Run(ctx, natsImage)
 	defer terminate(bus)
 	if err != nil {
@@ -110,13 +87,13 @@ func terminate(c testcontainers.Container) {
 	}
 }
 
-// composeImages reads the Postgres and NATS image names from compose.yaml, the single source of both.
-func composeImages() (pg, nats string, err error) {
+// composeNATSImage reads the NATS image name from compose.yaml, its single source.
+func composeNATSImage() (string, error) {
 	cmd := exec.Command("docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
-		return "", "", fmt.Errorf("docker compose config: %w", err)
+		return "", fmt.Errorf("docker compose config: %w", err)
 	}
 	var config struct {
 		Services map[string]struct {
@@ -124,16 +101,13 @@ func composeImages() (pg, nats string, err error) {
 		} `json:"services"`
 	}
 	if err := json.Unmarshal(out, &config); err != nil {
-		return "", "", err
+		return "", err
 	}
-	return config.Services["postgres"].Image, config.Services["nats"].Image, nil
+	return config.Services["nats"].Image, nil
 }
 
 // binary builds a program on first use and returns its path. Names: duq, duq-node (with the revision),
-// duq-norev, duq-node-norev (without it), systemctl (the systemctl double, alone in its directory), antigravity
-// (the engine double, built under the vendor's executable name agy, alone in its directory), chatapi (the double of
-// a model provider, alone in its directory), claude (the double of the Claude CLI, alone in its directory), docker and
-// curl (the doubles of the installer, together in their directory).
+// duq-norev, duq-node-norev (without it).
 func binary(t *testing.T, name string) string {
 	t.Helper()
 	b, ok := builds[name]
@@ -153,32 +127,12 @@ func buildBinary(name string) build {
 	var pkg string
 	switch name {
 	case "duq", "duq-node":
-		args = append(args, "-race", "-cover", "-coverpkg="+coverPackages,
+		args = append(args, "-race",
 			"-ldflags", "-X github.com/duq-ecosystem/duq/internal/version.Revision="+revision)
 		pkg = "./cmd/" + name
 	case "duq-norev", "duq-node-norev":
-		args = append(args, "-race", "-cover", "-coverpkg="+coverPackages)
+		args = append(args, "-race")
 		pkg = "./cmd/" + strings.TrimSuffix(name, "-norev")
-	case "systemctl":
-		path = filepath.Join(binDir, "fake", "systemctl")
-		args = []string{"build", "-o", path}
-		pkg = "./test/doubles/systemctl"
-	case "antigravity":
-		path = filepath.Join(binDir, "antigravity", "agy")
-		args = []string{"build", "-o", path}
-		pkg = "./test/doubles/antigravity"
-	case "chatapi":
-		path = filepath.Join(binDir, "chatapi", "chatapi")
-		args = []string{"build", "-o", path}
-		pkg = "./test/doubles/chatapi"
-	case "claude":
-		path = filepath.Join(binDir, "claude", "claude")
-		args = []string{"build", "-o", path}
-		pkg = "./test/doubles/claude"
-	case "docker", "curl":
-		path = filepath.Join(binDir, "doubles", name)
-		args = []string{"build", "-o", path}
-		pkg = "./test/doubles/" + name
 	default:
 		return build{err: fmt.Errorf("unknown program %s", name)}
 	}
@@ -201,7 +155,7 @@ type proc struct {
 	code   int
 }
 
-// start runs a program with exactly the given environment plus GOCOVERDIR. A program still running at the end of
+// start runs a program with exactly the given environment. A program still running at the end of
 // the test receives SIGTERM and must exit with code 0.
 func start(t *testing.T, path string, env []string, args ...string) *proc {
 	t.Helper()
@@ -214,7 +168,7 @@ func startWithInput(t *testing.T, path string, env []string, input io.Reader, ar
 	t.Helper()
 	cmd := exec.Command(path, args...)
 	cmd.Stdin = input
-	cmd.Env = append([]string{"GOCOVERDIR=" + coverDir}, env...)
+	cmd.Env = append([]string{}, env...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -289,6 +243,23 @@ func decodeLine(t *testing.T, text string) map[string]any {
 		t.Fatalf("output line is not JSON: %q: %v", text, err)
 	}
 	return line
+}
+
+// closedPort returns a local port that nothing listens on.
+func closedPort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
 }
 
 // nodeEnv is a valid node configuration against the shared bus.

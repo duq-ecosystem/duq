@@ -9,21 +9,21 @@ child process, with the subscription token as its sign-in.
 
 ### Requirement: The Claude engine runs the Claude Code CLI
 The engine adapter `claude` SHALL run the Claude Code CLI as one child process that it keeps between steps, with the
-system text of the request in place of the CLI's own and with no tools. It SHALL pass every scenario of the engine
-conformance suite.
+system text of the request in place of the CLI's own and with no tools. It SHALL keep the contract of every engine
+adapter.
 
 #### Scenario: Core answers through the Claude engine
-- **GIVEN** a running core with the engine `claude`, the Claude CLI double and a signed-in runtime
+- **GIVEN** a running core with the engine `claude` and a signed-in runtime
 - **WHEN** the owner sends `hello`
-- **THEN** the answer is `echo: hello`
-- **AND** the data of `model.replied` holds the reasoning `thinking: hello`, the usage
-  `{"input_tokens":100,"output_tokens":10}`, which the double reports as 2 input tokens, 90 written to the cache, 8 read
-  from it and 10 output tokens, and a session that is not empty
+- **THEN** the owner receives the model's answer
+- **AND** the data of `model.replied` holds as input tokens the sum of the input tokens, the tokens written to the
+  cache and the tokens read from it that the CLI reported, as output tokens the output tokens it reported, and a
+  session that is not empty
 
 #### Scenario: Claude engine keeps its process between steps
 - **GIVEN** a running core with the engine `claude`
-- **WHEN** the owner sends `!process` twice
-- **THEN** the two answers are equal
+- **WHEN** the owner sends two messages, one after the other's answer
+- **THEN** both steps are made by the same CLI process
 
 ### Requirement: The Claude engine is paid by the subscription
 The adapter SHALL give the CLI the subscription token of the sign-in and SHALL NOT let `ANTHROPIC_API_KEY` or
@@ -31,8 +31,9 @@ The adapter SHALL give the CLI the subscription token of the sign-in and SHALL N
 
 #### Scenario: API key of the environment does not reach the CLI
 - **GIVEN** a running core with the engine `claude` and `ANTHROPIC_API_KEY` in its environment
-- **WHEN** the owner sends `!credentials`
-- **THEN** the answer is `echo: CLAUDE_CODE_OAUTH_TOKEN`
+- **WHEN** the owner sends a message
+- **THEN** the environment of the CLI process holds `CLAUDE_CODE_OAUTH_TOKEN` and neither `ANTHROPIC_API_KEY` nor
+  `ANTHROPIC_AUTH_TOKEN`
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on its terminal, SHALL then ask for the token it
@@ -42,12 +43,12 @@ the token.
 
 #### Scenario: Login keeps the subscription token
 - **GIVEN** the engine `claude` without a token
-- **WHEN** `duq login` runs and the token `t-1` is entered after the CLI's own sign-in
+- **WHEN** `duq login` runs and the token that `claude setup-token` printed is entered after the CLI's own sign-in
 - **THEN** it exits with 0, the CLI's `setup-token` has run once, and `duq login --status` exits with 0
 - **AND** the table `credentials` holds the token for the engine `claude`
 
 #### Scenario: Refused token signs the engine out
-- **GIVEN** a running core with the engine `claude` and a token the double refuses
+- **GIVEN** a running core with the engine `claude` and a kept token that the CLI refuses
 - **WHEN** the owner sends `hello`
 - **THEN** the answer is `Turn failed: the engine is signed out; run the install command on the server again.`
 - **AND** `duq login --status` exits with 1, and the table `credentials` holds nothing for the engine `claude`
@@ -57,14 +58,14 @@ A usage limit of the subscription SHALL fail the step with `the Claude subscript
 any other error the CLI reports with `the Claude CLI failed: <text>`.
 
 #### Scenario: Usage limit of the subscription is named
-- **GIVEN** a running core with the engine `claude`
-- **WHEN** the owner sends `!limit`
+- **GIVEN** a running core with the engine `claude` whose subscription has reached its usage limit
+- **WHEN** the owner sends a message
 - **THEN** the answer is `Turn failed: the Claude subscription's usage limit is reached.`
 
 #### Scenario: Error of the CLI is shown with its text
 - **GIVEN** a running core with the engine `claude`
-- **WHEN** the owner sends `!fail`
-- **THEN** the answer is `Turn failed: the Claude CLI failed: the double failed the call`
+- **WHEN** the owner sends a message and the CLI reports an error with the text T for its step
+- **THEN** the answer is `Turn failed: the Claude CLI failed: T`
 
 ### Requirement: Production keeps its engine after the Claude engine
 The deployment of this change SHALL leave the production server on the engine it runs.

@@ -16,15 +16,15 @@ core SHALL have the model summarise the old part of the conversation in one call
 `context.compacted` between the `turn.started` and the `model.replied` of that turn.
 
 #### Scenario: Context under the limit is not compacted
-- **GIVEN** a running core with the limit 1000 and one kept turn
+- **GIVEN** a running core with one kept turn and a limit above the size the next two turns reach
 - **WHEN** the owner sends `one`, then `two`, and both answers arrive
-- **THEN** the table `events` holds no `context.compacted`
+- **THEN** the table `events` holds no new `context.compacted`
 
 #### Scenario: Context over the limit is compacted
-- **GIVEN** a running core with the limit 1000 and one kept turn
-- **WHEN** the owner sends `one`, then `!usage 2000`, then `!summary`
-- **THEN** the third answer is `echo: summary: one`
-- **AND** the events of the third turn are, in order, `input.received`, `turn.started`, `context.compacted`,
+- **GIVEN** a running core with one kept turn, whose latest `model.replied` reports token counts that sum to the limit
+  or more
+- **WHEN** the owner sends a message and the answer arrives
+- **THEN** the events of that turn are, in order, `input.received`, `turn.started`, `context.compacted`,
   `model.replied`, `turn.finished`, `answer.delivered`
 
 ### Requirement: The model gets the summary and the latest turns
@@ -33,22 +33,22 @@ messages of the turns the summary does not reach, word for word. It SHALL name n
 after a compaction. The summarised messages SHALL stay in the journal.
 
 #### Scenario: Model gets the latest turns word for word
-- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000` and
-  `!summary` and has the three answers
-- **WHEN** the owner sends `!history`
-- **THEN** the answer is `echo: !usage 2000|!summary`
+- **GIVEN** a running core with one kept turn that has compacted its context
+- **WHEN** the owner sends a message
+- **THEN** the engine's call carries the system text of Duq, the summary of the latest `context.compacted`, and the
+  messages of the turns that summary does not reach, word for word
+- **AND** the first call after the compaction names no engine session
 
 #### Scenario: Summarised messages stay in the journal
-- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000` and
-  `!summary` and has the three answers
+- **GIVEN** a running core that has compacted its context
 - **WHEN** the table `events` is read
-- **THEN** it holds three `input.received` and three `model.replied`
+- **THEN** it holds the `input.received` and the `model.replied` of every summarised turn
 
 #### Scenario: Compacted conversation survives a restart
-- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000` and
-  `two` and has the three answers
-- **WHEN** the core is restarted and the owner sends `!summary`
-- **THEN** the answer is `echo: summary: one`
+- **GIVEN** a running core with one kept turn whose latest compaction summarised the turn in which the owner sent
+  `My word is tea.`
+- **WHEN** the core is restarted and the owner sends `What is my word?`
+- **THEN** the answer contains `tea`
 
 ### Requirement: A compaction summarises what is older than the latest turns
 The summarising call SHALL carry the previous summary, when there is one, then the messages of every turn older than
@@ -57,15 +57,16 @@ turn is older than those, it SHALL carry every turn that started before the curr
 summary at most.
 
 #### Scenario: Compaction with nothing older summarises every earlier turn
-- **GIVEN** a running core with the limit 1000 and five kept turns
-- **WHEN** the owner sends `!usage 2000`, then `!summary`
-- **THEN** the second answer is `echo: summary: !usage 2000`
+- **GIVEN** a running core with five kept turns, whose context reaches the limit with its first turn
+- **WHEN** the owner sends a second message
+- **THEN** the summarising call carries the messages of the first turn, then the instruction of Duq
 
 #### Scenario: Second compaction summarises the previous summary
-- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `one`, `!usage 2000`, `two`
-  and `!usage 2000` and has the four answers
-- **WHEN** the owner sends `!summary`
-- **THEN** the answer is `echo: summary: summary: one|!usage 2000|two`
+- **GIVEN** a running core with one kept turn that has compacted its context once
+- **WHEN** its context reaches the limit again and the owner sends a message
+- **THEN** the summarising call carries the previous summary, then the messages of the earlier turns that the
+  previous summary does not reach except the latest of them, then the instruction of Duq
+- **AND** the context of the following call holds only the new summary
 
 ### Requirement: A compaction is recorded in the journal
 The data of `context.compacted` SHALL hold the summary, the `seq` of the `input.received` of the latest summarised
@@ -73,11 +74,12 @@ turn, and the input and output token counts the engine reported for the summaris
 turn before whose model call it was made.
 
 #### Scenario: Compaction event holds the summary
-- **GIVEN** a running core with the limit 1000 and one kept turn and an empty journal
-- **WHEN** the owner sends `one`, then `!usage 2000`, then `two`, and the three answers arrive
-- **THEN** the data of the `context.compacted` row holds the summary `summary: one`, `through` equal to the `seq` of
-  the first `input.received`, and the usage `{"input_tokens":100,"output_tokens":10}`
-- **AND** its `turn` is the `seq` of the third `input.received`
+- **GIVEN** a running core with one kept turn
+- **WHEN** a turn compacts the context
+- **THEN** the data of its `context.compacted` row holds the summary the model returned, `through` equal to the `seq`
+  of the `input.received` of the latest summarised turn, and the token counts the engine reported for the
+  summarising call
+- **AND** its `turn` is the `seq` of the `input.received` of the turn that compacted
 
 ### Requirement: A failed compaction fails the turn
 When the summarising call returns an error, the core SHALL finish the turn with the error
@@ -85,16 +87,14 @@ When the summarising call returns an error, the core SHALL finish the turn with 
 is an error of the engine. The core SHALL make no model call with a context it could not compact.
 
 #### Scenario: Failed compaction fails the turn
-- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `!unsummarisable` and
-  `!usage 2000` and has the two answers
-- **WHEN** the owner sends `hello`
+- **GIVEN** a running core whose context has reached the limit
+- **WHEN** the owner sends `hello` and the summarising call returns an error
 - **THEN** the answer starts with `Turn failed: context compaction failed: `
-- **AND** the table `events` holds no `context.compacted`, and the third turn has no `model.replied`
+- **AND** that turn has no `context.compacted` and no `model.replied`
 
 #### Scenario: Empty summary fails the turn
-- **GIVEN** a running core with the limit 1000 and one kept turn, and the owner has sent `!blank` and `!usage 2000`
-  and has the two answers
-- **WHEN** the owner sends `hello`
+- **GIVEN** a running core whose context has reached the limit
+- **WHEN** the owner sends `hello` and the summarising call returns no text
 - **THEN** the answer is `Turn failed: context compaction failed: the engine returned no text.`
 
 ### Requirement: The limits come from the configuration

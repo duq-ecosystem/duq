@@ -1,4 +1,4 @@
-package conformance
+package models_test
 
 import (
 	"encoding/json"

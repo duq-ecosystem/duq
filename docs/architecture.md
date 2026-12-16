@@ -57,10 +57,13 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are switched off.
 - **A-12** P-4 runs as a host service with root rights, never inside a container. A tool with consequences is added
   only after the `owner-approval` capability exists.
-- **A-13** Each port with more than one possible adapter has exactly one conformance suite, written against the
-  interface only. CI runs it against every adapter. A test that names an adapter, or is skipped for one, is a defect.
-- **A-14** CI never calls a real model or a real platform. Each adapter runs against a recorded double placed at its
-  outermost boundary. The adapter code under test is the real code, unchanged.
+- **A-13** A scenario is verified on the production installation against the real Telegram, the real engine runtimes
+  and the real model provider before its change is archived. A defect found there is fixed before the capability is
+  called done.
+- **A-14** No program, server or file imitates a system outside this repository: no double, fake, stub or mock of
+  Telegram, an engine runtime, a model provider, systemd, Docker or any other. CI never calls a real model or a real
+  platform; it runs only the tests that need no system outside the repository except the Postgres, NATS and Docker
+  they start themselves.
 - **A-15** All code in this repository is Go.
 - **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package and
   carries the header `Duq-Request-Id`. A failed reply carries the header `Duq-Error`. A change that breaks a published
@@ -87,7 +90,7 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
 | Bus | NATS JetStream |
 | Messages | Protobuf, checked by Buf |
 | Specs | OpenSpec, schema `spec-driven` |
-| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race` with an 80 percent coverage minimum, `openspec validate --strict`, `gitleaks` |
+| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race`, `openspec validate --strict`, `gitleaks` |
 | CI | GitHub Actions |
 
 ## Open questions

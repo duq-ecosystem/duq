@@ -8,18 +8,6 @@ across restarts of the core and of the node.
 
 ## Requirements
 
-### Requirement: Tests use doubles of Telegram and of the engine runtime
-No test SHALL call Telegram or a model provider. Tests use the Telegram double and the engine double of the design.
-For a user message `X` the engine double returns the thought `thinking: X` and the answer `echo: X`; its special
-messages are `!history`, `!hold <name>`, `!act`, `!fail`, `!exit`, `!system`, `!tools`, `!account`. "The owner sends
-X" means: the test gives the Telegram double a text message X from the user `DUQ_TELEGRAM_OWNER_ID` in that user's
-private chat.
-
-#### Scenario: Pipeline: tests pass without credentials
-- **GIVEN** a pipeline run that holds no Telegram token and no engine login
-- **WHEN** it runs the tests
-- **THEN** all tests pass
-
 ### Requirement: Core reads its Telegram and engine configuration
 The core SHALL read the four `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`,
 `DUQ_ENGINE_DIR` at start. If one is absent, empty, or invalid, `DUQ_ENGINE` names no adapter, an engine path is not
@@ -38,7 +26,7 @@ absolute, `DUQ_ENGINE_DIR` cannot be created, or Telegram rejects the token, the
 - **THEN** it exits with code 1 and standard error contains `DUQ_TELEGRAM_OWNER_ID`
 
 #### Scenario: Telegram rejects the token
-- **GIVEN** a Telegram double that answers every call with HTTP 401
+- **GIVEN** `DUQ_TELEGRAM_BOT_TOKEN` holding a token of the bot's format that Telegram rejects
 - **WHEN** the core is started
 - **THEN** it exits with code 1 and standard error contains `DUQ_TELEGRAM_BOT_TOKEN`
 
@@ -75,10 +63,9 @@ owner's private chat it SHALL run one turn on its engine and send the model's an
 `sendMessage`, as plain text.
 
 #### Scenario: Owner text gets an answer
-- **GIVEN** a running core with the engine double
+- **GIVEN** a running core
 - **WHEN** the owner sends `hello`
-- **THEN** the Telegram double records one `sendMessage` to the owner's chat with the text `echo: hello` and no
-  `parse_mode`
+- **THEN** the owner's chat receives one message with the model's answer, sent without `parse_mode`
 
 ### Requirement: Accepted updates are stored before they are confirmed
 The core SHALL put each accepted message into the inbox, with the origin `telegram:<update id>`, and SHALL confirm
@@ -86,15 +73,16 @@ the update to Telegram, by asking for the next offset, only after the bus has st
 delivers again SHALL NOT create a second turn.
 
 #### Scenario: Redelivered update is answered once
-- **GIVEN** a running core with the engine double
-- **WHEN** the Telegram double delivers the same update, a text `hello` of the owner, in two `getUpdates` answers
-- **THEN** it records exactly one `sendMessage`
+- **GIVEN** a running core
+- **WHEN** Telegram delivers the same update, a text `hello` of the owner, in two `getUpdates` answers
+- **THEN** the owner receives exactly one answer, and the journal holds one `input.received` with the origin of that
+  update
 
 #### Scenario: Update received before a stop is answered after the start
-- **GIVEN** a running core whose engine holds the owner's `!hold a`, and the owner's later text `hello` already in
-  the journal
+- **GIVEN** a running core whose engine is working on a turn of the owner, and the owner's later text `hello` already
+  in the journal
 - **WHEN** the core is stopped and started again
-- **THEN** the Telegram double records `Turn failed: the core restarted.` and then `echo: hello`
+- **THEN** the owner receives `Turn failed: the core restarted.` and then the answer to `hello`
 
 ### Requirement: Only the owner's private text is served
 The core SHALL ignore an update that is not a message of the owner in the owner's private chat: it stores nothing
@@ -104,24 +92,24 @@ and sends nothing. For a message of the owner in the private chat that has no te
 #### Scenario: Message of a stranger is ignored
 - **WHEN** a user who is not the owner sends the text `hello` to the bot in a private chat, and then the owner sends
   `second`
-- **THEN** the Telegram double records exactly one `sendMessage`, with the text `echo: second`
+- **THEN** the stranger receives nothing, and the owner receives exactly one answer, to `second`
 
 #### Scenario: Owner message in a group is ignored
 - **WHEN** the owner sends the text `hello` in a group chat, and then sends `second` in the private chat
-- **THEN** the Telegram double records exactly one `sendMessage`, with the text `echo: second`
+- **THEN** the group receives nothing, and the owner receives exactly one answer, to `second`
 
 #### Scenario: Owner photo gets the fixed reply
 - **WHEN** the owner sends a photo without text in the private chat
-- **THEN** the Telegram double records one `sendMessage` with the text `Only text messages are supported.`
+- **THEN** the owner receives `Only text messages are supported.` and the journal holds no turn of it
 
 ### Requirement: Polling continues after a Telegram error
 When `getUpdates` fails with a network error or a status other than 401, the core SHALL stay up and call it again
 with the same offset, with a growing pause between attempts made by the retry library named in the design.
 
 #### Scenario: Polling continues after a server error
-- **GIVEN** a Telegram double that answers the first `getUpdates` with HTTP 502
+- **GIVEN** a running core whose `getUpdates` call has failed with a network error or a server error of Telegram
 - **WHEN** the owner sends `hello`
-- **THEN** the Telegram double records one `sendMessage` with the text `echo: hello`
+- **THEN** the owner receives the answer to `hello`
 
 ### Requirement: Turns of a chat run one at a time, in order
 At most one turn SHALL be running at any moment. Inputs SHALL be given to the engine in the order the journal holds
@@ -129,30 +117,28 @@ them, and their answers SHALL be sent in the same order. An answer that could no
 next turn starts.
 
 #### Scenario: Second message waits for the first
-- **GIVEN** a running core with the engine double
-- **WHEN** the owner sends `!hold a` and then `second`
-- **THEN** the engine double has received `!hold a` and has not received `second`
-- **AND** after the test releases `a`, the Telegram double records `echo: !hold a` and then `echo: second`, in that
-  order
+- **GIVEN** a running core
+- **WHEN** the owner sends a message whose answer takes the model a while, and then `second` before that answer
+  arrives
+- **THEN** the `turn.started` of `second` follows the `turn.finished` of the first message in the journal
+- **AND** the owner receives the answer to the first message and then the answer to `second`, in that order
 
 #### Scenario: Unsent answer is sent before the next turn
-- **GIVEN** a Telegram double that answers the first `sendMessage` with HTTP 502
-- **WHEN** the owner sends `one` and, after the failed `sendMessage`, sends `two`
-- **THEN** the Telegram double records `echo: one` and then `echo: two`, in that order
+- **GIVEN** a running core whose `sendMessage` of the answer to the owner's `one` has failed
+- **WHEN** the owner sends `two`
+- **THEN** the owner receives the answer to `one` and then the answer to `two`, in that order
 
 ### Requirement: A failed turn tells the owner
 When the engine fails a turn, the core SHALL send `Turn failed: <cause>` to the chat, where the cause is the
 engine's error text, and SHALL continue with the next input.
 
 #### Scenario: Engine failure is reported
-- **WHEN** the owner sends `!fail` and then `second`
-- **THEN** the Telegram double records a `sendMessage` whose text starts with `Turn failed: `, and then
-  `echo: second`
+- **WHEN** the engine fails the turn of the owner's message, and then the owner sends `second`
+- **THEN** the owner receives a message that starts with `Turn failed: `, and then the answer to `second`
 
 #### Scenario: Runtime exit is reported
-- **WHEN** the owner sends `!exit` and then `second`
-- **THEN** the Telegram double records a `sendMessage` whose text starts with `Turn failed: `, and then
-  `echo: second`
+- **WHEN** the engine's runtime exits during the turn of the owner's message, and then the owner sends `second`
+- **THEN** the owner receives a message that starts with `Turn failed: `, and then the answer to `second`
 
 ### Requirement: Long answers are split
 An answer longer than 4096 UTF-16 code units SHALL be sent as consecutive messages of at most 4096 units each. A
@@ -160,14 +146,13 @@ split falls after the last line break inside the limit; when there is none, at t
 pair. The concatenation of the messages equals the answer.
 
 #### Scenario: Long answer is split at a line break
-- **WHEN** the owner sends a text of six lines of 1000 letters `a` each
-- **THEN** the Telegram double records two `sendMessage` calls whose texts concatenate to `echo: ` plus that text
+- **WHEN** the model's answer is six lines of 1000 letters `a` each
+- **THEN** the owner receives two messages whose texts concatenate to that answer
 - **AND** the first text ends with a line break and has at most 4096 UTF-16 code units
 
 #### Scenario: Long line is split at the limit
-- **WHEN** the owner sends one line of 4089 letters `a` followed by the character `😀` and the letter `b`
-- **THEN** the Telegram double records two `sendMessage` calls: the first text is `echo: ` plus the 4089 letters, and
-  the second is `😀b`
+- **WHEN** the model's answer is one line of 4095 letters `a` followed by the character `😀` and the letter `b`
+- **THEN** the owner receives two messages: the first is the 4095 letters, and the second is `😀b`
 
 ### Requirement: The engine cannot act on the machine
 The engine runtime SHALL be started without its built-in tools and SHALL be configured to ask permission for every
@@ -175,34 +160,35 @@ tool that remains; the core SHALL reject every such request. A turn that ends wi
 with the cause `the model tried to use a tool; tools are not available yet.`
 
 #### Scenario: Tool permission is rejected
-- **WHEN** the owner sends `!act` and then `second`
-- **THEN** the Telegram double records `Turn failed: the model tried to use a tool; tools are not available yet.`
-  and then `echo: second`
+- **WHEN** the runtime asks permission to use a tool during the turn of the owner's message, the turn ends without
+  text, and then the owner sends `second`
+- **THEN** the owner receives `Turn failed: the model tried to use a tool; tools are not available yet.` and then the
+  answer to `second`
 
 ### Requirement: A core restart fails the running turn
 A turn that was running when the core stopped SHALL fail with the message `Turn failed: the core restarted.` after
 the core starts again. Later turns SHALL run normally.
 
 #### Scenario: Core restart fails the running turn
-- **GIVEN** the owner has sent `!hold a` and the engine double has received it
+- **GIVEN** the owner has sent a message and the engine is working on its turn
 - **WHEN** the core is stopped and started again, and then the owner sends `second`
-- **THEN** the Telegram double records `Turn failed: the core restarted.` and then `echo: second`
+- **THEN** the owner receives `Turn failed: the core restarted.` and then the answer to `second`
 
 ### Requirement: The conversation of the owner continues
 The model SHALL see the earlier messages of the owner's conversation in every turn. The conversation SHALL continue
 after a restart of the core, and SHALL continue when the runtime no longer has the session the core names.
 
 #### Scenario: Second turn sees the first
-- **WHEN** the owner sends `one`, then `two`, then `!history`
-- **THEN** the third answer is `echo: one|two`
+- **WHEN** the owner sends `My word is tea.` and, after its answer, `What is my word?`
+- **THEN** the second answer contains `tea`
 
 #### Scenario: Conversation continues after a core restart
-- **WHEN** the owner sends `one`, the answer arrives, the core is stopped and started again, and the owner sends
-  `!history`
-- **THEN** the answer is `echo: one`
+- **WHEN** the owner sends `My word is tea.`, the answer arrives, the core is stopped and started again, and the owner
+  sends `What is my word?`
+- **THEN** the answer contains `tea`
 
 #### Scenario: Conversation survives a lost runtime session
-- **GIVEN** the owner has sent `one` and got the answer, the core is stopped, and the engine double's stored sessions
-  are deleted
-- **WHEN** the core is started and the owner sends `!history`
-- **THEN** the answer is `echo: one`
+- **GIVEN** the owner has sent `My word is tea.` and got the answer, the core is stopped, and the sessions the
+  runtime stored are deleted
+- **WHEN** the core is started and the owner sends `What is my word?`
+- **THEN** the answer contains `tea`

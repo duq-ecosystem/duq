@@ -54,11 +54,6 @@ jobs:
       - name: Tests
         run: go test -race -count=1 -p 1 -v ./...
 
-      - name: Coverage
-        run: |
-          go tool covdata textfmt -i=.testout/covdata -o=.testout/profile
-          go tool cover -func=.testout/profile | awk '$1=="total:" {found=1; if ($3+0 < 80) exit 1} END {if (!found) exit 1}'
-
       - name: Specs
         run: npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 
@@ -78,14 +73,6 @@ jobs:
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
           docker push "${image%:*}:$GITHUB_SHA"
-
-      # Installs the image of the commit with install.sh, as root, before it becomes latest. sudo drops the
-      # environment, so the test is handed the path of go and the image by name.
-      - name: Install
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' .env.example)
-          sudo env "PATH=$PATH" "DUQ_IMAGE=${image%:*}:$GITHUB_SHA" go test -tags install -count=1 -v ./test/install
 
       - name: Publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'

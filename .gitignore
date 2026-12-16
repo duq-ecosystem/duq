@@ -1,7 +1,6 @@
 .env
 /duq
 /duq-node
-.testout/
 .agents/skills/
 .claude/skills/
 openspec/changes/archive/

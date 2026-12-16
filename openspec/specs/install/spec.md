@@ -4,36 +4,9 @@
 
 One command sets Duq up on the machine it will run on, and upgrades it there. The installer asks only for what it
 cannot find, signs the engine in on its own terminal and starts everything; Duq then writes to its owner first. This
-spec states what that command does, what the owner sees, and how the pipeline keeps it working.
+spec states what that command does and what the owner sees.
 
 ## Requirements
-
-### Requirement: One command installs Duq
-
-`README.md` SHALL state one install command. It runs `install.sh`, which SHALL refuse to run without root rights or
-without Docker, and otherwise SHALL leave Duq installed in the install directory and running: the stack healthy, the
-node connected, the owner greeted. The pipeline SHALL publish an image as `latest` only after `install.sh` has
-installed that image on the pipeline machine.
-
-#### Scenario: Pipeline: install script installs Duq on a clean machine
-- **WHEN** a commit is pushed to `master`
-- **THEN** the pipeline runs `install.sh` as root with the image of the commit, a Telegram double and an engine double
-- **AND** the double has received the greeting, and a message `hello` of the owner is answered `echo: hello`
-- **AND** `GET /nodes/server` answers with the revision of the commit
-- **AND** a second run of `install.sh` exits with 0 and leaves `.env` unchanged
-- **AND** only then the image is pushed as `latest`
-
-#### Scenario: Install script refuses a user other than root
-- **WHEN** `install.sh` is run by a user other than root
-- **THEN** it exits with a non-zero status and prints `install: run as root`
-
-#### Scenario: Install script refuses a machine without Docker
-- **WHEN** `install.sh` is run where no `docker` program is found
-- **THEN** it exits with a non-zero status and prints `install: Docker with the Compose plugin is required`
-
-#### Scenario: Install script and example configuration name one image
-- **WHEN** the default image of `install.sh` is compared with `DUQ_IMAGE` of `.env.example`
-- **THEN** they are equal
 
 ### Requirement: The installer writes the configuration
 
@@ -209,7 +182,7 @@ data `{"channel": "<name>"}`. A greeting that could not be sent SHALL be logged 
 
 ### Requirement: Every channel adapter names its owner
 
-Every channel adapter SHALL name the address of its owner; the channel conformance suite checks it.
+Every channel adapter SHALL name the address of its owner.
 
 #### Scenario: Channel names the address of its owner
 - **GIVEN** a channel configured for an owner
@@ -230,7 +203,7 @@ failed so SHALL receive `Turn failed: the engine is signed out; run the install 
 #### Scenario: Engine signed in between steps answers
 - **GIVEN** an engine whose step failed with the signed-out error
 - **WHEN** the runtime is signed in and a step with the message `ping` is made on the same engine
-- **THEN** the reply is `echo: ping`
+- **THEN** the step is answered
 
 #### Scenario: Signed-out engine tells the owner how to sign in
 - **GIVEN** a core whose engine is signed out
@@ -254,3 +227,28 @@ value SHALL be kept.
   executable file
 - **WHEN** `duq install` runs with `DUQ_ENGINE=antigravity` in its environment
 - **THEN** `.env` holds `DUQ_ENGINE_RUNTIME=/opt/agy`
+
+### Requirement: One install command sets Duq up
+
+`README.md` SHALL state one install command. It runs `install.sh`, which SHALL refuse to run without root rights or
+without Docker, and otherwise SHALL leave Duq installed in the install directory and running: the stack healthy, the
+node connected, the owner greeted.
+
+#### Scenario: Install script installs Duq on the production server
+- **WHEN** the install command of `README.md` is run as root on the production server
+- **THEN** the stack is healthy, the owner has received the greeting in Telegram, and a message `hello` of the owner
+  is answered
+- **AND** `GET /nodes/server` answers with the revision of the installed image
+- **AND** a second run of the install command exits with 0 and leaves `.env` unchanged
+
+#### Scenario: Install script refuses a user other than root
+- **WHEN** `install.sh` is run by a user other than root
+- **THEN** it exits with a non-zero status and prints `install: run as root`
+
+#### Scenario: Install script refuses a machine without Docker
+- **WHEN** `install.sh` is run where no `docker` program is found
+- **THEN** it exits with a non-zero status and prints `install: Docker with the Compose plugin is required`
+
+#### Scenario: Install script and example configuration name one image
+- **WHEN** the default image of `install.sh` is compared with `DUQ_IMAGE` of `.env.example`
+- **THEN** they are equal

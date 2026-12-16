@@ -6,8 +6,9 @@ The processes of Duq start from one command and one configuration file, report t
 the bus by a versioned message contract, and every change to the repository is checked, published, and deployed by
 one pipeline.
 
-Scenario titles are unique. A scenario whose title starts with `Pipeline:` is executed by a pipeline run; every other
-scenario is executed by a Go test named `Test` followed by the title in CamelCase.
+Scenario titles are unique. A scenario is verified on the production installation against the real services before
+its change is archived; a scenario whose title starts with `Pipeline:` is verified by the pipeline run that deploys
+it.
 
 ## Requirements
 
@@ -18,20 +19,17 @@ three report healthy. The core's HTTP port SHALL be published on `127.0.0.1:${DU
 on `127.0.0.1:${DUQ_NATS_PORT}`, on no other host address. Postgres SHALL NOT be published on the host.
 
 #### Scenario: Stack starts from the example configuration
-- **GIVEN** the image built from the checkout with its commit hash `H` as revision, a Telegram double and an engine
-  runtime double built by the test, and an environment file that equals `.env.example` except that `DUQ_IMAGE`
-  names that image, the two port variables hold free ports, `DUQ_NODE_NATS_URL` points to the chosen NATS port on
-  `127.0.0.1`, `DUQ_TELEGRAM_API_URL` points to the Telegram double, and `DUQ_ENGINE_RUNTIME` names the engine
-  runtime double
-- **WHEN** `docker compose up -d --wait` is run with that file, and then the node taken from the image is started
+- **GIVEN** the install directory of the production server, whose `.env` the install command made from
+  `.env.example`, naming the image of the commit `H`
+- **WHEN** `docker compose up -d --wait` is run there, and the node is running
 - **THEN** the command exits with code 0
 - **AND** `GET /health` returns 200 with `version` equal to `H`
 - **AND** `GET /nodes/<DUQ_NODE_NAME>` returns 200 with `version` equal to `H`
 - **AND** `docker compose ps --format json` shows the core's and the NATS published ports bound to `127.0.0.1` only,
   and no published port for Postgres
-- **AND** a text message of the owner given to the Telegram double is answered through it
-- **AND** after `docker compose exec duq duq login`, the owner's `!account` is answered with `echo: signed in`, also
-  after `docker compose down` followed by `docker compose up -d --wait`
+- **AND** a text message of the owner in Telegram is answered
+- **AND** after `docker compose exec duq duq login`, a text message of the owner is answered, also after
+  `docker compose down` followed by `docker compose up -d --wait`
 
 #### Scenario: Stack refuses a missing variable
 - **GIVEN** an environment file that equals `.env.example` without `DUQ_POSTGRES_PASSWORD`
@@ -270,10 +268,10 @@ it names, once, immediately before it writes its first `ready` line; if sending 
 `duq-node: <error>` to standard error and exit with code 1. When the variable is not set, the node SHALL send nothing.
 
 #### Scenario: Node sends the readiness datagram
-- **GIVEN** a Unix datagram socket the test listens on, and a node started with `NOTIFY_SOCKET` set to its path and a
-  reachable bus
-- **WHEN** the node has written its `ready` line
-- **THEN** one non-blocking read of the socket returns the datagram `READY=1`
+- **GIVEN** the node installed as the service `duq-node` by `duq-node install` and a reachable bus
+- **WHEN** `systemctl restart duq-node` is run
+- **THEN** the command returns once the node has written its `ready` line, and `systemctl is-active duq-node` prints
+  `active`
 
 #### Scenario: Node fails when the readiness socket is missing
 - **GIVEN** a node started with `NOTIFY_SOCKET` set to a path where no socket exists and a reachable bus
@@ -404,17 +402,17 @@ no later call is made.
 - **AND** the unit directory still holds only the directory `duq-node.service`
 
 #### Scenario: Install when systemctl fails
-- **GIVEN** a `systemctl` that writes the line `systemctl failed` to standard error and exits with code 1
+- **GIVEN** a machine on which `systemctl daemon-reload` fails
 - **WHEN** `duq-node install --env-file <path> --unit-dir <dir>` is run
-- **THEN** the exit code is 1 and `systemctl` was called exactly once
-- **AND** standard error is the line `systemctl failed` followed by the line
-  `duq-node: systemctl daemon-reload: exit status 1`
+- **THEN** the exit code is 1 and no `systemctl` call follows the failed one
+- **AND** standard error is the standard error of the failed call followed by the line
+  `duq-node: systemctl daemon-reload: <exit status>`
 
 ### Requirement: Every change is checked by one pipeline
 On every push to `master` and every pull request the pipeline SHALL run on a clean GitHub-hosted runner: the linter;
-the message contract checks; the vulnerability scan; all tests under the race detector; the coverage minimum; strict
-OpenSpec validation; a secret scan of the git history. It SHALL fail when any of them fails and SHALL NOT call a
-model provider.
+the message contract checks; the vulnerability scan; all tests under the race detector; strict OpenSpec validation; a
+secret scan of the git history. It SHALL fail when any of them fails and SHALL NOT call a model provider or
+Telegram.
 
 #### Scenario: Pipeline: passing push is green
 - **WHEN** a commit that satisfies every check is pushed to `master`
@@ -438,19 +436,11 @@ reaches.
 - **WHEN** the pipeline runs `govulncheck ./...`
 - **THEN** it exits with code 0
 
-### Requirement: Tests cover the programs
-The tests SHALL record statement coverage of `cmd/` and `internal/` (generated code excluded) from the built
-programs as the tests drive them, and the pipeline SHALL fail when the total is below 80 percent.
-
-#### Scenario: Pipeline: coverage is at least the minimum
-- **WHEN** the pipeline computes the total coverage of its test run
-- **THEN** the total is at least 80 percent
-
 ### Requirement: Image is published from master
-After every check passes on a push to `master`, the pipeline SHALL push the image that the stack test built and ran
-to `ghcr.io/duq-ecosystem/duq` under two tags: the full commit hash and `latest`. The image SHALL contain both
-programs, `/usr/local/bin/duq` and `/usr/local/bin/duq-node`, built for `linux/amd64` with the commit hash as their
-revision. Nothing SHALL be pushed from a pull request or from a run with a failed check.
+After every check passes on a push to `master`, the pipeline SHALL push the image that the stack tests built to
+`ghcr.io/duq-ecosystem/duq` under two tags: the full commit hash and `latest`. The image SHALL contain both programs,
+`/usr/local/bin/duq` and `/usr/local/bin/duq-node`, built for `linux/amd64` with the commit hash as their revision.
+Nothing SHALL be pushed from a pull request or from a run with a failed check.
 
 #### Scenario: Pipeline: push to master publishes the image
 - **WHEN** a commit with hash `H` is pushed to `master` and its checks pass

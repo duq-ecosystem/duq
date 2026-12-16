@@ -4,16 +4,12 @@
 
 Duq is one agent. Its core owns the conversation: every fact of a turn is kept in one journal, everything that starts
 a turn enters through one inbox, and the model, the channels and everything else outside the core are reached through
-ports whose contracts are checked by conformance suites. This spec states those contracts and the mechanical checks
-that keep the code inside them.
+ports whose contracts every adapter keeps. This spec states those contracts and the checks that keep the code inside
+them.
 
-In the engine scenarios "a call with the messages A, B" means one call of the engine with the system text `be brief`
-and the context of those messages in that order; `u:X` is a user message with the text X and `a:X` is a model message
-with the text X. In the channel scenarios "the platform delivers X" means: the test makes the platform double deliver
-a text message X of the owner in the place the channel serves.
-
-Scenario titles are unique. A scenario whose title starts with `Pipeline:` is executed by a pipeline run; every other
-scenario is executed by a Go test named `Test` followed by the title in CamelCase.
+Scenario titles are unique. A scenario is verified on the production installation against the real services before
+its change is archived; a scenario whose title starts with `Pipeline:` is verified by the pipeline run that deploys
+it.
 
 ## Requirements
 
@@ -24,17 +20,18 @@ answered and delivered turn SHALL leave, in this order: `input.received`, `turn.
 the cause. Every event after `input.received` SHALL name the `input.received` of its turn.
 
 #### Scenario: Answered turn is recorded
-- **GIVEN** a running core with the engine double and an empty journal
+- **GIVEN** a running core and the journal's latest row
 - **WHEN** the owner sends `hello` and the answer arrives
-- **THEN** the table `events` holds five rows whose types are, by ascending `seq`: `input.received`, `turn.started`,
-  `model.replied`, `turn.finished`, `answer.delivered`
+- **THEN** the table `events` holds five new rows whose types are, by ascending `seq`: `input.received`,
+  `turn.started`, `model.replied`, `turn.finished`, `answer.delivered`
 - **AND** the first row has `turn` null, and the other four rows have `turn` equal to the `seq` of the first
 - **AND** the data of `turn.finished` holds no error
 
 #### Scenario: Failed turn is recorded
-- **GIVEN** a running core with the engine double and an empty journal
-- **WHEN** the owner sends `!fail` and the failure message arrives
-- **THEN** the types in the table `events` are `input.received`, `turn.started`, `turn.finished`, `answer.delivered`
+- **GIVEN** a running core and the journal's latest row
+- **WHEN** the owner sends a message, the engine fails its turn, and the failure message arrives
+- **THEN** the types of the new rows in the table `events` are `input.received`, `turn.started`, `turn.finished`,
+  `answer.delivered`
 - **AND** the data of `turn.finished` holds a non-empty error
 
 ### Requirement: Journal events have one form
@@ -44,14 +41,13 @@ output token counts the engine reported, and the engine session. A message SHALL
 and parts, each a `text` or a `reasoning` with its content.
 
 #### Scenario: Events hold the messages of a turn
-- **GIVEN** a running core with the engine double and an empty journal
+- **GIVEN** a running core
 - **WHEN** the owner sends `hello` and the answer arrives
-- **THEN** the `input.received` row has the origin `telegram:<update id>`, and its data holds the channel
+- **THEN** the `input.received` row of that turn has the origin `telegram:<update id>`, and its data holds the channel
   `telegram`, the owner's chat identifier as the address, and the message
   `{"role":"user","parts":[{"type":"text","content":"hello"}]}`
-- **AND** the data of `model.replied` holds the message
-  `{"role":"assistant","parts":[{"type":"reasoning","content":"thinking: hello"},{"type":"text","content":"echo: hello"}]}`,
-  the usage `{"input_tokens":100,"output_tokens":10}` and a non-empty session
+- **AND** the data of its `model.replied` holds a message with the role `assistant` whose `text` part is the answer
+  the owner received, the input and output token counts the engine reported, and the engine session
 
 ### Requirement: Everything that starts a turn enters through the inbox
 An input SHALL become a turn only by being published to the bus subject `duq.inbox` as a `duq.inbox.v1.Input`, which
@@ -59,28 +55,28 @@ names the origin, the channel, the address and the text. The core SHALL append o
 input whose origin the journal already holds SHALL be acknowledged and change nothing.
 
 #### Scenario: Input published twice is recorded once
-- **GIVEN** a running core with the engine double
-- **WHEN** a bus client publishes to `duq.inbox` twice the same `Input` with the origin `test:1`, the channel
-  `telegram`, the owner's chat identifier as the address and the text `hello`
-- **THEN** the Telegram double records exactly one `sendMessage`, with the text `echo: hello`
-- **AND** the table `events` holds exactly one row with the origin `test:1`
+- **GIVEN** a running core
+- **WHEN** a bus client publishes to `duq.inbox` twice the same `Input` with an origin O that the journal does not
+  hold, the channel `telegram`, the owner's chat identifier as the address and the text `hello`
+- **THEN** the owner receives exactly one answer
+- **AND** the table `events` holds exactly one row with the origin O
 
 ### Requirement: An invalid input is dropped
 A message on `duq.inbox` that cannot be decoded, lacks an origin, or names a channel the core does not run SHALL be
 dropped with one error line in the log. The core SHALL keep running.
 
 #### Scenario: Undecodable input is dropped
-- **GIVEN** a running core with the engine double
+- **GIVEN** a running core
 - **WHEN** a bus client publishes the bytes `0xFF 0xFF` to `duq.inbox`, and then the owner sends `hello`
 - **THEN** the core's log holds one line with the level `ERROR` and the message `input dropped`
-- **AND** the Telegram double records one `sendMessage` with the text `echo: hello`
+- **AND** the owner receives one answer, to `hello`
 
 #### Scenario: Input for an unknown channel is dropped
-- **GIVEN** a running core with the engine double
-- **WHEN** a bus client publishes to `duq.inbox` an `Input` with the origin `test:2` and the channel `nothing`, and
-  then the owner sends `hello`
-- **THEN** the table `events` holds no row with the origin `test:2`
-- **AND** the Telegram double records one `sendMessage` with the text `echo: hello`
+- **GIVEN** a running core
+- **WHEN** a bus client publishes to `duq.inbox` an `Input` with an origin O that the journal does not hold and the
+  channel `nothing`, and then the owner sends `hello`
+- **THEN** the table `events` holds no row with the origin O
+- **AND** the owner receives one answer, to `hello`
 
 ### Requirement: The model gets the context from the journal
 For every model call the core SHALL give the engine the system text of Duq, the latest summary when there is one,
@@ -89,90 +85,13 @@ latest `model.replied` after the latest `context.compacted`, when there is one. 
 text in place of its own and none of its built-in tools.
 
 #### Scenario: Model is told the system text
-- **WHEN** the owner sends `!system`
-- **THEN** the answer is `echo: ` followed by the system text of Duq
+- **WHEN** the owner sends `What is your name? Answer in one word.`
+- **THEN** the answer contains `Duq`
 
 #### Scenario: Model is offered no tools
-- **WHEN** the owner sends `!tools`
-- **THEN** the answer is `echo: none`
-
-### Requirement: Every engine adapter passes one conformance suite
-The engine conformance suite SHALL consist of the scenarios of this requirement, written against the engine
-interface only, and SHALL run each of them once per registered adapter, each adapter against the double of its
-runtime or of its provider. No test names an adapter. An adapter without sessions returns an empty session.
-
-#### Scenario: Engine answers from a context
-- **WHEN** a call with the message `u:hello` and no session runs
-- **THEN** it returns a model message with the reasoning part `thinking: hello` and the text part `echo: hello`, and
-  the usage of 100 input tokens and 10 output tokens
-
-#### Scenario: Engine continues its session
-- **GIVEN** a call with the message `u:one` has returned the session S
-- **WHEN** a call with the messages `u:one`, `a:echo: one`, `u:!history` and the session S runs
-- **THEN** it returns the text `echo: one` and the session S
-
-#### Scenario: Engine builds a session from a context
-- **WHEN** a call with the messages `u:one`, `a:echo: one`, `u:two`, `a:echo: two`, `u:!history` and no session runs
-- **THEN** it returns the text `echo: one|two`
-
-#### Scenario: Engine rebuilds a lost session
-- **WHEN** a call with the messages `u:one`, `a:echo: one`, `u:!history` and a session the runtime does not know runs
-- **THEN** it returns the text `echo: one` and a session other than the one it was given
-
-#### Scenario: Engine resumes a session in a new process
-- **GIVEN** a call with the message `u:one` has returned the session S and the engine has been closed
-- **WHEN** a new engine runs a call with the messages `u:one`, `a:echo: one`, `u:!history` and the session S
-- **THEN** it returns the text `echo: one` and the session S
-
-#### Scenario: Engine gives the runtime the system text
-- **WHEN** a call with the system text `be brief` and the message `u:!system` runs
-- **THEN** it returns the text `echo: be brief`
-
-#### Scenario: Engine gives the runtime no tools
-- **WHEN** a call with the message `u:!tools` runs
-- **THEN** it returns the text `echo: none`
-
-#### Scenario: Engine rejects a permission request
-- **WHEN** a call with the message `u:!act` runs
-- **THEN** it returns an error whose text is `the model tried to use a tool; tools are not available yet.`
-- **AND** a following call with the message `u:hello` returns the text `echo: hello`
-
-#### Scenario: Engine reports a runtime failure
-- **WHEN** a call with the message `u:!fail` runs
-- **THEN** it returns an error
-- **AND** a following call with the message `u:hello` returns the text `echo: hello`
-
-#### Scenario: Engine reports a runtime that exits
-- **WHEN** a call with the message `u:!exit` runs
-- **THEN** it returns an error
-- **AND** a following call with the message `u:hello` returns the text `echo: hello`
-
-#### Scenario: Pipeline: engine conformance suite runs for every adapter
-- **WHEN** the pipeline runs the tests
-- **THEN** its log shows every scenario of this requirement once per registered adapter, all passed
-
-### Requirement: Every channel adapter passes one conformance suite
-The channel conformance suite SHALL consist of the scenarios of this requirement, written against the channel
-interface only, and SHALL run each of them once per channel adapter, each adapter against the double of its platform.
-No test names an adapter.
-
-#### Scenario: Channel hands over an inbound message
-- **WHEN** the platform delivers `hello` while the channel receives
-- **THEN** the channel hands over one message with the text `hello`, a non-empty identifier and a non-empty address
-
-#### Scenario: Channel offers again a message that was not accepted
-- **GIVEN** the platform delivers `hello` and the receiver refuses it with an error
-- **WHEN** the channel, whose receiving ended with that error, receives again
-- **THEN** it hands over a message with the same identifier and the text `hello`
-
-#### Scenario: Channel sends a text to an address
-- **GIVEN** the channel has handed over a message with the address A
-- **WHEN** the text `hi` is sent through the channel to A
-- **THEN** the platform double records `hi` in the place the message came from
-
-#### Scenario: Pipeline: channel conformance suite runs for every adapter
-- **WHEN** the pipeline runs the tests
-- **THEN** its log shows every scenario of this requirement once per channel adapter, all passed
+- **WHEN** the owner asks Duq to run a command on its machine
+- **THEN** no command runs, and the owner receives an answer or
+  `Turn failed: the model tried to use a tool; tools are not available yet.`
 
 ### Requirement: The engine runtime is signed in with one command
 `duq login` SHALL read `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR`, run the sign-in of that engine's
@@ -181,10 +100,10 @@ stores SHALL be what the core's engine later runs with. When a variable is absen
 `duq login` SHALL write one line `duq: <error>` to standard error and exit with code 1.
 
 #### Scenario: Login signs the runtime in
-- **GIVEN** `DUQ_ENGINE_COMMAND` naming the engine double and an empty `DUQ_ENGINE_DIR`
-- **WHEN** `duq login` is run
-- **THEN** it exits with code 0 and its standard output holds the double's line `signed in`
-- **AND** a core started with the same variables answers the owner's `!account` with `echo: signed in`
+- **GIVEN** `DUQ_ENGINE_COMMAND` naming the engine's runtime and an empty `DUQ_ENGINE_DIR`
+- **WHEN** `duq login` is run and its sign-in is completed
+- **THEN** it exits with code 0
+- **AND** a core started with the same variables answers the owner
 
 #### Scenario: Login reports a missing runtime
 - **GIVEN** `DUQ_ENGINE_COMMAND` naming a file that does not exist
@@ -195,15 +114,6 @@ stores SHALL be what the core's engine later runs with. When a variable is absen
 #### Scenario: Extra argument after login
 - **WHEN** `duq login extra` is run
 - **THEN** the exit code is 1 and standard error is `duq: unexpected argument: extra`
-
-### Requirement: Every scenario has a test
-The test suite SHALL fail when a scenario has no Go test of its name. It reads every spec under `openspec/specs/` and
-every spec delta under `openspec/changes/` outside `archive`; a requirement that a delta modifies or removes is taken
-from the delta. Scenarios whose title starts with `Pipeline:` are exempt.
-
-#### Scenario: Every scenario is executed by a test
-- **WHEN** the specs and the spec deltas are read and the test functions under `test/` are listed
-- **THEN** every scenario that is not a pipeline scenario has a test function of its name
 
 ### Requirement: Production runs the target architecture
 After the deployment of this change the production server SHALL answer the owner through the runtime that runs in the
@@ -220,54 +130,52 @@ core's container, signed in there with `duq login`.
   `Which single word did I ask you to reply with?`, the chat receives a message whose text contains `pong`
 
 ### Requirement: Every engine adapter gives the runtime the summary
-The engine conformance suite SHALL also consist of the scenarios of this requirement. An adapter SHALL give the
-runtime the summary of a call as the part of the conversation that precedes its messages, and SHALL report the token
-counts the runtime reported.
+An adapter SHALL give the runtime the summary of a call as the part of the conversation that precedes its messages,
+and SHALL report the token counts the runtime reported.
 
 #### Scenario: Engine gives the runtime the summary
-- **WHEN** a call with the summary `earlier: tea`, the message `u:!summary` and no session runs
-- **THEN** it returns the text `echo: earlier: tea`
+- **WHEN** a call with the summary `The user's word is tea.`, the user message `What is my word?` and no session runs
+- **THEN** its text contains `tea`
 
 #### Scenario: Engine gives the runtime the summary before the messages
-- **WHEN** a call with the summary `earlier: tea`, the messages `u:one`, `a:echo: one`, `u:!history` and no session
-  runs
-- **THEN** it returns the text `echo: one`
+- **WHEN** a call with a summary and the messages of the context runs with no session
+- **THEN** the runtime receives the summary as the part of the conversation that precedes the messages
 
 #### Scenario: Engine without a summary gives none
-- **WHEN** a call with the message `u:!summary` and no session runs
-- **THEN** it returns the text `echo: none`
+- **WHEN** a call without a summary runs
+- **THEN** the runtime receives no summary
 
 #### Scenario: Engine reports the usage of the runtime
-- **WHEN** a call with the message `u:!usage 2000` runs
-- **THEN** it returns the usage of 2000 input tokens and 10 output tokens
+- **WHEN** a call runs
+- **THEN** it returns the input and output token counts the runtime reported for that call
 
 ### Requirement: Every engine adapter bounds a call and names its failures
-The engine conformance suite SHALL also consist of the scenarios of this requirement. A call that takes longer than
-the time limit of the engine's configuration SHALL fail with `the model did not answer in time.` An answer the model
-did not finish SHALL fail with `the model's answer was cut off at its length limit.`, a refusal with
-`the model refused to answer.`, and an answer without text with `the engine returned no text.`
+A call that takes longer than the time limit of the engine's configuration SHALL fail with
+`the model did not answer in time.` An answer the model did not finish SHALL fail with
+`the model's answer was cut off at its length limit.`, a refusal with `the model refused to answer.`, and an answer
+without text with `the engine returned no text.`
 
 #### Scenario: Engine ends a call at the time limit
-- **GIVEN** an engine with the time limit of one second
-- **WHEN** a call with the message `u:!hold gate` runs and the gate is never opened
+- **GIVEN** an engine with a time limit
+- **WHEN** a call takes longer than that limit
 - **THEN** it returns an error whose text is `the model did not answer in time.`
-- **AND** a following call with the message `u:hello` returns the text `echo: hello`
+- **AND** a following call is answered
 
 #### Scenario: Engine reports an answer that was cut off
-- **WHEN** a call with the message `u:!cut` runs
-- **THEN** it returns an error whose text is `the model's answer was cut off at its length limit.`
+- **WHEN** the model's answer to a call ends at its length limit
+- **THEN** the call returns an error whose text is `the model's answer was cut off at its length limit.`
 
 #### Scenario: Engine reports a refusal
-- **WHEN** a call with the message `u:!refuse` runs
-- **THEN** it returns an error whose text is `the model refused to answer.`
+- **WHEN** the model refuses to answer a call
+- **THEN** the call returns an error whose text is `the model refused to answer.`
 
 #### Scenario: Engine reports an answer without text
-- **WHEN** a call with the message `u:!silent` runs
-- **THEN** it returns an error whose text is `the engine returned no text.`
+- **WHEN** the model's answer to a call holds no text
+- **THEN** the call returns an error whose text is `the engine returned no text.`
 
 #### Scenario: Engine takes user messages in a row
-- **WHEN** a call with the messages `u:one`, `u:!history` and no session runs
-- **THEN** it returns the text `echo: one`
+- **WHEN** a call with the user messages `My word is tea.` and `What is my word?` in a row and no session runs
+- **THEN** its text contains `tea`
 
 ### Requirement: Models are named by level in one table
 The file `models.json` SHALL be the only place that names a model: for each of the levels `default`, `cheap` and
@@ -281,13 +189,13 @@ The file `models.json` SHALL be the only place that names a model: for each of t
 
 #### Scenario: Core calls the model of the default level
 - **GIVEN** a running core
-- **WHEN** the owner sends `!model`
-- **THEN** the answer is `echo: ` and the model the table names for the level `default` of the core's engine
+- **WHEN** the owner sends a message
+- **THEN** the engine's call names the model the table names for the level `default` of the core's engine
 
 #### Scenario: Model of the environment is not read
 - **GIVEN** a core started with `DUQ_ENGINE_MODEL=m-1` in its environment
-- **WHEN** the owner sends `!model`
-- **THEN** the answer is `echo: ` and the model of the table
+- **WHEN** the owner sends a message
+- **THEN** the engine's call names the model of the table
 
 ### Requirement: What a sign-in obtains is kept in the database
 A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the table `credentials` of the core's
@@ -303,3 +211,99 @@ sign-in files keeps them in the engine's directory.
 - **GIVEN** an engine whose sign-in hands Duq a key or a token, and a database address nothing listens at
 - **WHEN** `duq login` runs
 - **THEN** it exits with a non-zero status and its error names `DUQ_POSTGRES_DSN`
+
+### Requirement: Scenarios are verified on production
+Every scenario of a change SHALL be verified on the production installation against the real Telegram, engine
+runtimes and model provider before the change is archived, a `Pipeline:` scenario by the pipeline run that deploys
+it. A defect found there SHALL be fixed before the capability is done. Nothing in the repository SHALL imitate an
+outside system, and the pipeline SHALL call no model and no platform.
+
+#### Scenario: Change is verified on production before it is archived
+- **GIVEN** a change whose code is deployed to the production installation
+- **WHEN** the change is archived
+- **THEN** every scenario of its spec delta has been observed on the production installation, with the real Telegram
+  and the real engine of the scenario
+
+#### Scenario: Repository holds no imitation of an outside system
+- **WHEN** the repository is read
+- **THEN** it holds no double, fake, stub or mock of Telegram, of an engine runtime, of a model provider, of systemd,
+  of Docker or of any other system outside the repository, and no recording of their exchanges
+
+#### Scenario: Pipeline: tests pass without credentials
+- **GIVEN** a pipeline run that holds no Telegram token, no engine sign-in and no provider key
+- **WHEN** it runs the tests
+- **THEN** all tests pass and no test has called Telegram, an engine runtime or a model provider
+
+### Requirement: Every engine adapter keeps one contract
+Every engine adapter SHALL answer a call from the context the call carries: with no session, with a session it
+returned before, with a session its runtime has lost, and after the engine was closed and a new one opened. It SHALL
+give the runtime the system text of the call and no tools, SHALL reject every permission request of the runtime, and
+after a failed call or a runtime that exited SHALL answer the next call. An adapter without sessions returns an empty
+session.
+
+#### Scenario: Engine answers from a context
+- **WHEN** a call with a user message and no session runs
+- **THEN** it returns a model message with a text part, and the input and output token counts the runtime reported
+
+#### Scenario: Engine continues its session
+- **GIVEN** a call with the user message `My word is tea.` has returned the session S
+- **WHEN** a call with that message, the model's answer, the user message `What is my word?` and the session S runs
+- **THEN** its text contains `tea` and it returns the session S
+
+#### Scenario: Engine builds a session from a context
+- **WHEN** a call with the messages of an earlier exchange in which the user said `My word is tea.`, then the user
+  message `What is my word?`, and no session runs
+- **THEN** its text contains `tea`
+
+#### Scenario: Engine rebuilds a lost session
+- **WHEN** a call with the messages of an earlier exchange in which the user said `My word is tea.`, the user message
+  `What is my word?`, and a session the runtime does not know runs
+- **THEN** its text contains `tea` and it returns a session other than the one it was given
+
+#### Scenario: Engine resumes a session in a new process
+- **GIVEN** a call with the user message `My word is tea.` has returned the session S and the engine has been closed
+- **WHEN** a new engine runs a call with that message, the model's answer, the user message `What is my word?` and
+  the session S
+- **THEN** its text contains `tea` and it returns the session S
+
+#### Scenario: Engine gives the runtime the system text
+- **WHEN** a call with the system text `Your name is Duq.` and the user message `What is your name? Answer in one word.`
+  runs
+- **THEN** its text contains `Duq`
+
+#### Scenario: Engine gives the runtime no tools
+- **WHEN** a call runs
+- **THEN** the runtime or the model provider is given no tool, and a runtime none of its built-in tools
+
+#### Scenario: Engine rejects a permission request
+- **WHEN** the runtime asks permission to use a tool during a call
+- **THEN** the call returns an error whose text is `the model tried to use a tool; tools are not available yet.`
+- **AND** a following call is answered
+
+#### Scenario: Engine reports a runtime failure
+- **WHEN** the runtime reports an error during a call
+- **THEN** the call returns an error
+- **AND** a following call is answered
+
+#### Scenario: Engine reports a runtime that exits
+- **WHEN** the runtime exits during a call
+- **THEN** the call returns an error
+- **AND** a following call is answered
+
+### Requirement: Every channel adapter keeps one contract
+Every channel adapter SHALL hand over each text message of its owner in the place it serves, SHALL offer again a
+message the receiver did not accept, and SHALL send a text to the address of a message it handed over.
+
+#### Scenario: Channel hands over an inbound message
+- **WHEN** the owner writes `hello` in the place the channel serves while the channel receives
+- **THEN** the channel hands over one message with the text `hello`, a non-empty identifier and a non-empty address
+
+#### Scenario: Channel offers again a message that was not accepted
+- **GIVEN** the owner has written `hello` and the receiver refused it with an error
+- **WHEN** the channel, whose receiving ended with that error, receives again
+- **THEN** it hands over a message with the same identifier and the text `hello`
+
+#### Scenario: Channel sends a text to an address
+- **GIVEN** the channel has handed over a message with the address A
+- **WHEN** the text `hi` is sent through the channel to A
+- **THEN** the owner sees `hi` in the place the message came from

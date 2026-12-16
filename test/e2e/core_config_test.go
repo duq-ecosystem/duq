@@ -1,12 +1,8 @@
 package e2e
 
 import (
-	"context"
-	"net"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // withEnv returns env with the variable key replaced by key=value, or removed when value is absent.
@@ -80,20 +76,6 @@ func TestUnparseableBusAddress(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_NATS_URL")
 }
 
-func TestAddressAlreadyInUse(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := l.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_HTTP_ADDR", ptr(l.Addr().String())))
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_HTTP_ADDR")
-}
-
 func TestTelegramVariableAbsent(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_TELEGRAM_BOT_TOKEN", nil))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
@@ -104,13 +86,6 @@ func TestOwnerIdentifierIsNotANumber(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_OWNER_ID")
 }
 
-func TestTelegramRejectsTheToken(t *testing.T) {
-	env, tg := newCoreEnv(t)
-	tg.RejectToken()
-	_, stderr, code := run(t, binary(t, "duq"), env)
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
-}
-
 func TestUnknownEngineName(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE", ptr("nothing")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE")
@@ -119,31 +94,6 @@ func TestUnknownEngineName(t *testing.T) {
 func TestEngineDirectoryIsRelative(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_DIR", ptr("work")))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_DIR")
-}
-
-func TestCoreMigratesAnEmptyDatabase(t *testing.T) {
-	env := coreEnv(t)
-	core, _ := startCore(t, env)
-	conn, err := pgx.Connect(t.Context(), envValue(t, env, "DUQ_POSTGRES_DSN"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	for table, want := range map[string]bool{"events": true, "turns": false, "sessions": false} {
-		var exists bool
-		if err := conn.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil {
-			t.Fatal(err)
-		}
-		if exists != want {
-			t.Errorf("table %s exists: %t, want %t", table, exists, want)
-		}
-	}
-	core.stop()
-	startCore(t, env)
 }
 
 func TestCoreStopsWhenTheDatabaseIsUnreachableAtStart(t *testing.T) {

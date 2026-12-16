@@ -44,14 +44,9 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
-| `test/e2e` | Black-box tests of the built programs | Writing a scenario test |
-| `test/conformance` | The engine and channel conformance suites (`A-13`), run against every adapter | Writing an engine or channel scenario test |
-| `test/spec` | The check that every scenario of the specs has a test of its name | Changing how scenarios are tied to tests |
-| `test/doubles/telegram`, `test/doubles/antigravity`, `test/doubles/systemctl`, `test/doubles/docker`, `test/doubles/curl` | The Telegram double, the Antigravity CLI double, the systemctl double, and the Docker and curl doubles of the installer; `testdata` holds a recorded real session | Writing a test that talks to Telegram, to an engine, to systemctl, to Docker or to curl |
-| `test/doubles/claude` | The double of the Claude Code CLI; `testdata` holds recorded real exchanges and their README | Writing a test that talks to the Claude Code CLI |
-| `test/doubles/chatapi` | The double of a model provider's chat completion API, written from the provider's documentation | Writing a test that talks to a model provider |
-| `test/compose` | Tests of the image and of the stack started by `docker compose` | Changing `compose.yaml` or `Dockerfile` |
-| `test/install` | The pipeline's run of `install.sh` as root, under the build tag `install`; never run on a developer's machine | Changing `install.sh` or the installer |
+| `test/e2e` | Black-box tests of the built programs that need no system outside the repository but NATS | Writing a test of a program's arguments or configuration |
+| `test/models` | The check of `models.json` against the registered engine adapters | Changing `models.json` or adding an engine adapter |
+| `test/compose` | Tests of the image and of `compose.yaml` that need no system outside the repository but Docker | Changing `compose.yaml` or `Dockerfile` |
 | `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 
 ## Commands
@@ -73,15 +68,18 @@ docker compose up -d --wait                                        # run the sta
 
 1. One change delivers one capability from `docs/capabilities.md`. The change name is the capability ID.
 2. `openspec-propose` writes the change. It is approved before any code is written.
-3. `openspec-apply-change` implements it by TDD: a failing end-to-end test of the scenario, then the minimum code that
-   makes it pass, then refactoring. A test is named after its scenario: `Test` plus the scenario title in CamelCase.
+3. `openspec-apply-change` implements it by TDD where a test needs no system outside the repository: a failing test,
+   then the minimum code that makes it pass, then refactoring.
 4. `openspec-verify-change` checks that the code does exactly what the spec says and nothing more.
-5. `openspec-archive-change` moves the requirements into `openspec/specs/`.
+5. The change is deployed, and every scenario of its spec delta is verified on the production installation against the
+   real Telegram, the real engine runtimes and the real model provider (`A-13`). A defect found there is fixed before
+   the capability is called done.
+6. `openspec-archive-change` moves the requirements into `openspec/specs/`.
 
 A change must leave an implementer with no open question. Its spec delta states what the user observes; its proposal
 states what is stored (every table, with the reason it exists) and what is deliberately absent; its design names every
-mechanism. Every requirement has at least one scenario. Scenario titles are unique; a scenario is executed by a Go test
-named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
+mechanism. Every requirement has at least one scenario. Scenario titles are unique; a scenario is verified on the
+production installation, or, when its title starts with `Pipeline:`, by a pipeline run.
 
 ## Boundaries
 
@@ -96,8 +94,6 @@ named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
 - Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
 - Use a maintained library or a standard when one exists; name it in the change.
 - Write the minimum code that satisfies the spec.
-- Put every scenario of an engine or channel adapter into the conformance suite of its port, so that CI runs it
-  against every adapter (`A-13`).
 - Update spec and code in the same change. A mismatch between `openspec/specs/` and the code is a defect.
 - Write everything in English: code, comments, specs, docs, commit messages.
 - Declare every bus message in `proto/` and send it through `internal/bus` (`A-16`).
@@ -126,5 +122,8 @@ named after it, or, when its title starts with `Pipeline:`, by a pipeline run.
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific adapter or is skipped for one.
+- Write a program, server or file that imitates a system outside this repository (`A-14`): no double, fake, stub or
+  mock of Telegram, an engine runtime, a model provider, systemd, Docker or any other. Verify that behaviour on the
+  production installation.
 - Depend on a specific model runtime outside its adapter (`A-11`).
 - Run `git rebase` or force push.
