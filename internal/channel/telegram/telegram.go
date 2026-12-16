@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf16"
 
@@ -48,14 +49,39 @@ func New(cfg Config, log *slog.Logger) (*Channel, error) {
 }
 
 // newBot returns the client of the bot of token at the Bot API server apiURL. It uses the standard HTTP client, so
-// that a cancelled context ends a call at once.
+// that a cancelled context ends a call at once, and no error of a call holds the token.
 func newBot(token, apiURL string) (*telego.Bot, error) {
 	return telego.NewBot(token,
 		telego.WithAPIServer(apiURL),
-		telego.WithHTTPClient(&http.Client{}),
+		telego.WithAPICaller(caller{inner: ta.HTTPCaller{Client: &http.Client{}}, token: token}),
 		telego.WithDiscardLogger(),
 	)
 }
+
+// caller makes the calls of a bot. The address of a call holds the token, and the error of a failed call quotes the
+// address: caller replaces the token in it.
+type caller struct {
+	inner ta.HTTPCaller
+	token string
+}
+
+func (c caller) Call(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+	resp, err := c.inner.Call(ctx, url, data)
+	if err != nil {
+		return nil, &callError{text: strings.ReplaceAll(err.Error(), c.token, "<token>"), cause: err}
+	}
+	return resp, nil
+}
+
+// callError is the error of a failed call with the token replaced in its text.
+type callError struct {
+	text  string
+	cause error
+}
+
+func (e *callError) Error() string { return e.text }
+
+func (e *callError) Unwrap() error { return e.cause }
 
 // ErrTokenRefused is the error of Username for a token that Telegram does not accept.
 var ErrTokenRefused = errors.New("telegram refused the token")

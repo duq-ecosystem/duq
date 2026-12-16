@@ -59,3 +59,13 @@ func TestUnsentFixedReplyLeavesTheUpdateUnconfirmed(t *testing.T) {
 		t.Fatal("take returned nil after the fixed reply could not be sent")
 	}
 }
+
+func TestErrorOfACallDoesNotHoldTheToken(t *testing.T) {
+	err := unreachable(t).CheckToken(context.Background())
+	if err == nil {
+		t.Fatal("CheckToken returned no error")
+	}
+	if strings.Contains(err.Error(), strings.Repeat("a", 35)) {
+		t.Fatalf("the error holds the token: %v", err)
+	}
+}

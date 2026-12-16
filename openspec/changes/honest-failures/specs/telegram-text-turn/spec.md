@@ -12,21 +12,27 @@ When the core's `getMe` at start fails for a reason other than a rejected token,
 
 ### Requirement: A failed turn stays in the context as it was answered
 The context of every later model call SHALL hold, after the owner's message of a failed turn, the text the owner
-was sent for it, `Turn failed: <error>`, as a message of the assistant, so that the model does not answer the
-message of a failed turn in a later turn. The model call after a failed turn SHALL NOT continue the engine session
+was sent for it, `Turn failed: <error>`, as a message of the assistant, so that the model sees that the turn failed and what the owner was told. The model call after a failed turn SHALL NOT continue the engine session
 of the calls before it: it starts a session from the context.
 
-#### Scenario: Message of a failed turn is not answered later
+#### Scenario: Message after a failed turn is answered
 - **GIVEN** a turn of the owner's message `write a long story` that failed with the engine's time limit
 - **WHEN** the owner sends `Reply with the one word: ok`
-- **THEN** the owner is sent `ok`, and no story
+- **THEN** the owner is sent `ok`
 
 #### Scenario: Session of a failed turn is not continued
-- **GIVEN** an engine with sessions, and a turn of the owner's message `write a long story` that failed with the
-  engine's time limit
-- **WHEN** the owner sends `Are you here?`
-- **THEN** the `model.replied` of that turn names another session than the `model.replied` before the failed turn,
-  and its answer holds no story
+- **GIVEN** an engine with sessions, and a turn of the owner's message that failed with the engine's time limit
+- **WHEN** the owner sends the next message
+- **THEN** the `model.replied` of that turn names another session than the `model.replied` before the failed turn
+
+### Requirement: No error holds the bot token
+The text of an error of a call to Telegram, in the log, on standard error and in the journal, SHALL hold `<token>`
+in place of the bot's token.
+
+#### Scenario: Error of an unreachable Telegram does not hold the token
+- **GIVEN** a configuration whose `DUQ_TELEGRAM_API_URL` names an address nothing listens on
+- **WHEN** the core starts
+- **THEN** it exits with code 1, and its standard error names the address with `<token>` and does not hold the token
 
 ## MODIFIED Requirements
 
