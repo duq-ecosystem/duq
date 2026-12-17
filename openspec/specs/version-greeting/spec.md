@@ -1,4 +1,11 @@
-## ADDED Requirements
+# version-greeting Specification
+
+## Purpose
+
+When Duq comes up on a new version, it greets its owner in the default channel with a message the model writes itself,
+naming the version and telling what came with it since the last greeted version.
+
+## Requirements
 
 ### Requirement: Duq greets its owner on a new version
 Once the core has started, the core SHALL put into the inbox an input of the owner with the origin
