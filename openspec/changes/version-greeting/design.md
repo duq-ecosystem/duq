@@ -40,7 +40,7 @@ alone when `last` is empty or nothing is kept. Versions are compared part by par
 
 ### The notes files
 
-`internal/version/notes/<version>.md`, one per released version from `0.1.0.0` on. Rules, stated in
+`internal/version/notes/<version>.md`, one per released version from `0.0.0.0` on. Rules, stated in
 `CONTRIBUTING.md`:
 
 - a few lines, each one thing the user can do now or notices, in the user's words: what the person who talks to Duq
@@ -48,7 +48,7 @@ alone when `last` is empty or nothing is kept. Versions are compared part by par
 - English; the model retells them in the owner's language;
 - written by the pull request that writes the version into `VERSION`, in the same pull request.
 
-`internal/version/notes/0.1.0.0.md`:
+`internal/version/notes/0.0.0.0.md`:
 
 ```
 - I talk with you in Telegram: write to me there in plain text and I answer.
@@ -114,12 +114,10 @@ oldest first.
 `greet`, which `Start` and the sign-in loop of `channel-setup` call once the engine is signed in, puts the input of
 the version in place of the fixed greeting:
 
-1. The default channel `DUQ_DEFAULT_CHANNEL` must be one the core runs; otherwise the error
-   `the default channel <name> is not run by the core`.
-2. Of the owner's accounts, the one in the default channel; none is the error
-   `the owner has no account in the default channel <name>`.
-3. `ver.Notes(state.lastVersion)`; an error is the error of the greeting.
-4. `inbox.Put` of `Input{Origin: "version:" + ver.Name, Channel: <name>, Address: <account address>,
+1. Of the owner's accounts, the one in the default channel `DUQ_DEFAULT_CHANNEL`, which `channel-setup` checks at the
+   start of the core; none is the error `the owner has no account in the default channel <name>`.
+2. `ver.Notes(state.lastVersion)`; an error is the error of the greeting.
+3. `inbox.Put` of `Input{Origin: "version:" + ver.Name, Channel: <name>, Address: <account address>,
    User: owner.ID, Text: fmt.Sprintf(versionNote, ver.Name, ver.Name, <notes>)}`. An error of `Put` is the error of
    the greeting.
 
@@ -143,7 +141,8 @@ default channel. A send that fails stops the core, and the next start delivers i
 
 ## Version
 
-`internal/version/VERSION` becomes `0.1.0.0`, with `internal/version/notes/0.1.0.0.md` above.
+`internal/version/VERSION` stays `0.0.0.0`: the first release holds everything done before the first installation,
+this change included. The change adds `internal/version/notes/0.0.0.0.md` above.
 
 ## Documents
 
