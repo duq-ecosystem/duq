@@ -92,8 +92,10 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 					end()
 					raw := d.settled(t)
 
-					if n := strings.Count(raw, link); n != 1 {
-						t.Errorf("the output holds the link as one run of characters %d times, want once:\n%q", n, raw)
+					checkHyperlinks(t, raw, link)
+					if n := strings.Count(hyperlinks.ReplaceAllString(raw, ""), link); n != 1 {
+						t.Errorf("the output without its hyperlink sequences holds the link as one run of characters %d "+
+							"times, want once:\n%q", n, raw)
 					}
 					if mode := pointerModes.FindString(raw); mode != "" {
 						t.Errorf("the output turns on the mode %q, in which a click does not select the link", mode)
@@ -107,8 +109,8 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 	}
 }
 
-// rowsOfLink returns the rows of the screen that show the link: the row under the prompt and as many after it as the
-// terminal wrapped the link onto, which, joined, are the link. It fails when they are not.
+// rowsOfLink returns the rows of the screen that show the link: the row under the prompt's row of buttons and as many
+// after it as the terminal wrapped the link onto, which, joined, are the link. It fails when they are not.
 func rowsOfLink(t *testing.T, d *display, link string) string {
 	t.Helper()
 	d.mu.Lock()
@@ -119,15 +121,18 @@ func rowsOfLink(t *testing.T, d *display, link string) string {
 			continue
 		}
 		n := (len(link) + width - 1) / width
-		if i+1+n > len(d.vt.Content) {
+		if i+2+n > len(d.vt.Content) {
 			break
 		}
+		if got := strings.TrimRight(string(d.vt.Content[i+1]), " "); got != buttons {
+			t.Fatalf("the row under the prompt is %q, want the buttons %q:\n%s", got, buttons, d.screen())
+		}
 		var rows []string
-		for _, r := range d.vt.Content[i+1 : i+1+n] {
+		for _, r := range d.vt.Content[i+2 : i+2+n] {
 			rows = append(rows, string(r))
 		}
 		if got := strings.TrimRight(strings.Join(rows, ""), " "); got != link {
-			t.Fatalf("the rows under the prompt are %q, want the link %q wrapped by the terminal:\n%s", got, link, d.screen())
+			t.Fatalf("the rows under the buttons are %q, want the link %q wrapped by the terminal:\n%s", got, link, d.screen())
 		}
 		return strings.Join(rows, "\n")
 	}
