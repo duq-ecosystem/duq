@@ -210,9 +210,14 @@ func (w written) message() dialog.Message {
 	return m
 }
 
+// usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its
+// prompt cache, zero when it sends none.
 type usage struct {
-	PromptTokens     int64 `json:"prompt_tokens"`
-	CompletionTokens int64 `json:"completion_tokens"`
+	PromptTokens        int64 `json:"prompt_tokens"`
+	CompletionTokens    int64 `json:"completion_tokens"`
+	PromptTokensDetails struct {
+		CachedTokens int64 `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 }
 
 // reply returns the model's message, or the error its finish reason, its empty text or its missing usage names.
@@ -240,7 +245,11 @@ func (r completionResponse) reply() (engine.Reply, error) {
 	}
 	return engine.Reply{
 		Message: choice.Message.message(),
-		Usage:   dialog.Usage{InputTokens: r.Usage.PromptTokens, OutputTokens: r.Usage.CompletionTokens},
+		Usage: dialog.Usage{
+			InputTokens:          r.Usage.PromptTokens,
+			OutputTokens:         r.Usage.CompletionTokens,
+			CacheReadInputTokens: r.Usage.PromptTokensDetails.CachedTokens,
+		},
 	}, nil
 }
 

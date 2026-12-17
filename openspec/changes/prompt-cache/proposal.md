@@ -71,7 +71,7 @@ and output token counts, which do not change.
   it; its tests.
 - `internal/engine/claude/process.go`: `outcome` returns the CLI's `cache_read_input_tokens` as the count; its test.
 - `internal/engine/antigravity/runtime.go`: `prompt` returns the runtime's `cachedReadTokens` as the count; its test.
-- `internal/agent/agent_test.go`, `internal/engine/native/native_test.go`: the tests of the unchanged beginning of
+- `internal/agent/events_test.go`, `internal/engine/native/native_test.go`: the tests of the unchanged beginning of
   successive requests.
 - `AGENTS.md`: the row of `internal/dialog` names the cache count of a call's usage.
 - `docs/capabilities.md`: the row of `prompt-cache`.

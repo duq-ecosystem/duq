@@ -330,7 +330,11 @@ func (l outputLine) outcome(reasoning string) (engine.Reply, error) {
 	u := l.Usage
 	return engine.Reply{
 		Message: message,
-		Usage:   dialog.Usage{InputTokens: u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens, OutputTokens: u.OutputTokens},
+		Usage: dialog.Usage{
+			InputTokens:          u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
+			OutputTokens:         u.OutputTokens,
+			CacheReadInputTokens: u.CacheReadInputTokens,
+		},
 		Session: l.SessionID,
 	}, nil
 }

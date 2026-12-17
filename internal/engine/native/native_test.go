@@ -118,3 +118,58 @@ func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 		t.Errorf("the dialogue's checks ended with %v, want the one check of the key", d.checked)
 	}
 }
+
+// usageReply returns the reply of a stream with one answer that ends with the usage.
+func usageReply(t *testing.T, usage string) engine.Reply {
+	t.Helper()
+	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"choices\":[],\"usage\":" + usage + "}\n\n" +
+		"data: [DONE]\n\n"
+	resp, err := readStream(strings.NewReader(stream), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := resp.reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reply
+}
+
+func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
+	got := usageReply(t, `{"prompt_tokens":1200,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":1000}}`).Usage
+	if want := (dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}); got != want {
+		t.Fatalf("the usage is %+v, want %+v", got, want)
+	}
+}
+
+func TestAUsageWithoutCachedTokensReportsNone(t *testing.T) {
+	got := usageReply(t, `{"prompt_tokens":7,"completion_tokens":3}`).Usage
+	if want := (dialog.Usage{InputTokens: 7, OutputTokens: 3}); got != want {
+		t.Fatalf("the usage is %+v, want %+v", got, want)
+	}
+}
+
+// said is a message of the role with one text part.
+func said(role dialog.Role, text string) dialog.Message {
+	return dialog.Message{Role: role, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}}
+}
+
+func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T) {
+	first := engine.Request{System: "system", Summary: "summary", Messages: []dialog.Message{
+		said(dialog.User, "first"), said(dialog.Assistant, "one"), said(dialog.User, "second"),
+	}}
+	second := first
+	second.Messages = append(slices.Clone(first.Messages), said(dialog.Assistant, "two"), said(dialog.User, "third"))
+	before, after := messages(first), messages(second)
+	if len(after) < len(before) {
+		t.Fatalf("the second request has %d messages, fewer than the %d of the first", len(after), len(before))
+	}
+	last := len(before) - 1
+	if !slices.Equal(before[:last], after[:last]) {
+		t.Fatalf("the second request begins with %v, want %v", after[:last], before[:last])
+	}
+	if after[last].Role != before[last].Role || !strings.HasPrefix(after[last].Content, before[last].Content) {
+		t.Fatalf("the message %d of the second request is %v, want one that begins with %v", last, after[last], before[last])
+	}
+}

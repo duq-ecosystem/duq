@@ -149,3 +149,19 @@ func TestTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
 		}
 	}
 }
+
+func TestTheClaudeCLIsCacheReadsBecomeTheCacheCount(t *testing.T) {
+	var line outputLine
+	data := `{"type":"result","result":"pong","stop_reason":"end_turn","session_id":"s","usage":` +
+		`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`
+	if err := json.Unmarshal([]byte(data), &line); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := line.outcome("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}); reply.Usage != want {
+		t.Fatalf("the usage is %+v, want %+v", reply.Usage, want)
+	}
+}
