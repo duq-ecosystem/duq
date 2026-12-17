@@ -9,6 +9,10 @@ devices. It runs on your own server from one `compose.yaml` and one `.env` file.
 
 Status: early development.
 
+![Duq's first message: Hello! I'm Duq, and I've just come up on version 0.0.0.0. Here's what you can do now: Write to me in Telegram in plain text, and I'll answer. Talk as long as you like: I keep our whole conversation, remember it after a restart, and summarise the old parts myself when it gets long. Keep me private: only you can talk to me, and anyone else is told I'm private. Whenever I come up on a new version, I'll tell you what it brought.](docs/images/first-greeting-0.0.0.0.png)
+
+The first message Duq sent, on version 0.0.0.0.
+
 ## Prerequisites
 
 - A Linux machine with Docker and the Compose plugin.
