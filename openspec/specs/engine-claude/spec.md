@@ -36,15 +36,14 @@ The adapter SHALL give the CLI the subscription token of the sign-in and SHALL N
   `ANTHROPIC_AUTH_TOKEN`
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
-`duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal the owner does not see,
-SHALL give it the code the owner enters on Duq's screen, SHALL take the token the CLI then shows, and SHALL keep in the
-database a token that its check accepted. It SHALL ask the owner nothing but the code. The engine SHALL be signed in
-while a token is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove it.
+`duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal the owner does not see, show
+its link on Duq's screen, type the code the owner pastes into Duq's field, and keep in the database the token the CLI
+then shows once its check accepted it. The engine SHALL be signed in while a token is kept. A step the CLI refuses for
+its token SHALL fail with the signed-out error and SHALL remove the token.
 
 #### Scenario: Login keeps the subscription token
 - **GIVEN** the engine `claude` without a token
-- **WHEN** the install command runs on a terminal and the owner opens the link the installer shows and pastes the
-  code of the page into the installer's field
+- **WHEN** the install command runs on a terminal and the owner opens the link Duq shows and pastes the code of the page
 - **THEN** the command ends with `Duq is installed.` without another question, and `duq login --status` exits with 0
 - **AND** the table `credentials` holds the token for the engine `claude`, and the owner's next message is answered
 
@@ -57,7 +56,8 @@ while a token is kept. A step the CLI refuses for its token SHALL fail with the 
 #### Scenario: Login on a narrow terminal keeps the whole token
 - **GIVEN** the engine `claude` without a token and a terminal narrower than the token
 - **WHEN** the install command runs there and the owner completes the sign-in
-- **THEN** the command ends with `Duq is installed.`, and the owner's next message is answered
+- **THEN** the whole token is kept, read off the CLI's screen of the adapter's fixed size, and the command ends with
+  `Duq is installed.`
 
 ### Requirement: The Claude engine names the failures of the CLI
 A usage limit of the subscription SHALL fail the step with `the Claude subscription's usage limit is reached.`, and
@@ -80,29 +80,6 @@ The deployment of this change SHALL leave the production server on the engine it
 - **WHEN** the commit of this change is deployed by the pipeline
 - **THEN** the `.env` of the production server holds the same `DUQ_ENGINE` as before and no `DUQ_ENGINE_MODEL`
 - **AND** the owner sends a message and gets an answer
-
-### Requirement: The Claude sign-in checks the token
-`duq login` with the engine `claude` SHALL check the token it took by one step of the adapter with it before it keeps
-it. When its input is not a terminal, the CLI shows no link, the CLI refuses the code, the CLI shows no token, the CLI
-refuses the token (`authentication_failed`), or the step fails, `duq login` SHALL exit with a non-zero status and the
-error, keeping nothing. A refused code SHALL be named `the Claude CLI refused the code: <text>`, with the text the CLI
-gives for it.
-
-#### Scenario: Refused token is asked again at sign-in
-- **GIVEN** the engine `claude` without a token
-- **WHEN** `duq login` runs and the token the CLI showed is one the CLI refuses
-- **THEN** it exits with a non-zero status, and the table `credentials` holds no token for the engine `claude`
-
-#### Scenario: Sign-in without a terminal fails at once
-- **GIVEN** the engine `claude` without a token
-- **WHEN** `duq login` runs with an input that is not a terminal
-- **THEN** it exits with a non-zero status and `the Claude sign-in needs a terminal`, without starting the CLI
-
-#### Scenario: A refused code ends the sign-in with the CLI's text
-- **GIVEN** the engine `claude` without a token
-- **WHEN** `duq login` runs on a terminal and the owner pastes a code the CLI does not accept
-- **THEN** it exits with a non-zero status and `the Claude CLI refused the code: That code wasn't accepted.` followed
-  by the rest of the CLI's text, and the table `credentials` holds no token for the engine `claude`
 
 ### Requirement: Only an exit of the Claude CLI that the adapter did not ask for is logged
 The adapter SHALL write one log record with `"msg":"engine exited"` and the field `status` when a process of the CLI
@@ -252,3 +229,20 @@ reports. It SHALL complete no sign-in.
 - **WHEN** the adapter starts its sign-in and waits for the link with the link limit of `deploy/.env.example`
 - **THEN** it takes a link `https://claude.ai/oauth/authorize?…`, the CLI's screen shows the version the CLI
   reports, and the CLI is stopped without a code
+
+### Requirement: The Claude sign-in checks the token before it keeps it
+`duq login` with the engine `claude` SHALL check the token it took by one step of the adapter with it before it keeps
+it. When the CLI shows no link, refuses the code, shows no token, refuses the token (`authentication_failed`), or the
+step fails, `duq login` SHALL exit with a non-zero status and the error, keeping nothing. A refused code SHALL be named
+`the Claude CLI refused the code: <text>`. The sign-in SHALL need no terminal of its own.
+
+#### Scenario: Refused token fails the sign-in
+- **GIVEN** the engine `claude` without a token
+- **WHEN** `duq login` runs and the token the CLI showed is one the CLI refuses
+- **THEN** it exits with a non-zero status, and the table `credentials` holds no token for the engine `claude`
+
+#### Scenario: A refused code ends the sign-in with the CLI's text
+- **GIVEN** the install command on a terminal with the engine `claude` signed out
+- **WHEN** the owner pastes a code the CLI does not accept
+- **THEN** the command shows `duq: the Claude CLI refused the code: That code wasn't accepted.` followed by the rest of
+  the CLI's text, and the table `credentials` holds no token for the engine `claude`
