@@ -1,4 +1,10 @@
-## ADDED Requirements
+# signin-terminal Specification
+
+## Purpose
+
+TBD - created by archiving change signin-terminal. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: The engine is signed in on the installer's terminal
 `duq login` SHALL run one attempt of the sign-in of the configured engine on its terminal, through Duq's screen of a
@@ -75,6 +81,7 @@ limits of a sign-in that reads its runtime's screen. A refused code SHALL end th
 - **WHEN** the limit passes
 - **THEN** the attempt fails with `the Antigravity CLI showed no sign-in link within 30 seconds: the output of the
   installed Antigravity CLI is not what Duq expects`
+
 ### Requirement: The core greets in the configured default channel
 The core SHALL read `DUQ_DEFAULT_CHANNEL`, which `deploy/.env.example` sets to `telegram`, and SHALL refuse to
 start, with the status 1 and one error line naming the variable, when it is absent or names no channel the core runs.
