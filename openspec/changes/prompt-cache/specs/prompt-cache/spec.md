@@ -1,0 +1,70 @@
+## Purpose
+
+The calls of a conversation begin the same way, so that a model provider's prompt cache serves them at its lower
+price, and the journal records how many input tokens each call read from that cache.
+
+## ADDED Requirements
+
+### Requirement: A call begins with the whole request of the call before it
+Between two compactions, the request of every model call of the conversation SHALL begin with the system text, the
+summary and the messages of the call before it, unchanged and in the same order, and SHALL add after them only what
+the conversation gained since: the model's answer or the turn's failure, then the next input. The request of a
+summarising call SHALL begin with the system text, the summary and the messages of the turns it summarises, as the
+calls before it sent them, and SHALL add the summarising instruction after them. The first call after a compaction
+SHALL begin with the system text, unchanged.
+
+#### Scenario: Pipeline: the next turn's context continues the previous one
+- **GIVEN** a journal with two answered turns and the input of a third
+- **WHEN** the context of the third turn's call is assembled
+- **THEN** it begins with every message of the context of the second turn's call, in the same order and with the same
+  text, followed by the answer of the second turn and the input of the third
+
+#### Scenario: Pipeline: a failed turn keeps the beginning of the context
+- **GIVEN** a journal with an answered turn, a failed turn and the input of a third
+- **WHEN** the context of the third turn's call is assembled
+- **THEN** it begins with every message of the context of the failed turn's call, followed by the failure of that turn
+  and the input of the third
+
+#### Scenario: Pipeline: the summarising call continues the context
+- **GIVEN** a journal with three answered turns and the input of a fourth, at the context limit, with one kept turn
+- **WHEN** the summarising call of the fourth turn is assembled
+- **THEN** it begins with every message of the first two turns as the calls before it sent them, followed by the
+  summarising instruction
+
+#### Scenario: Pipeline: the native request of a turn begins with the request of the turn before
+- **GIVEN** the contexts of two successive calls of a conversation with a summary
+- **WHEN** the adapter `native` builds the messages of the provider's request for each
+- **THEN** every message of the first request but its last is the same, by role and by content, as the message at the
+  same place of the second, and the last message of the first is the beginning of the message at its place of the
+  second
+
+### Requirement: The journal records the input tokens read from the cache
+The usage of a model call SHALL hold, beside the input and output token counts, `cache_read_input_tokens`: of the
+input tokens, those the runtime reported as read from its prompt cache, and zero when it reported none. The data of
+`model.replied` and of `context.compacted` SHALL hold it in their usage.
+
+#### Scenario: Pipeline: the journal keeps the cache count of a call
+- **GIVEN** a call whose engine reports 1200 input tokens, 1000 of them read from the cache, and 50 output tokens
+- **WHEN** its `model.replied` is appended and the journal is read again
+- **THEN** the usage in the data of that `model.replied` is
+  `{"input_tokens":1200,"output_tokens":50,"cache_read_input_tokens":1000}`
+- **AND** the size of the context is 1250 tokens
+
+### Requirement: The native engine reports the provider's cached tokens
+The engine adapter `native` SHALL report as `cache_read_input_tokens` the `prompt_tokens_details.cached_tokens` of the
+usage the provider sent for the call, and zero for a usage without it.
+
+#### Scenario: Pipeline: the provider's cached tokens become the cache count
+- **WHEN** the provider's stream ends with the usage
+  `{"prompt_tokens":1200,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":1000}}`
+- **THEN** the call returns 1200 input tokens, 50 output tokens and 1000 input tokens read from the cache
+
+#### Scenario: Pipeline: a usage without cached tokens reports none
+- **WHEN** the provider's stream ends with the usage `{"prompt_tokens":7,"completion_tokens":3}`
+- **THEN** the call returns 7 input tokens, 3 output tokens and no input tokens read from the cache
+
+#### Scenario: The second turn of a conversation is read from the provider's cache
+- **GIVEN** a running core with the engine `native`, signed in with a provider that keeps a prompt cache
+- **WHEN** the owner sends a message, receives the answer, and then sends a second message and receives its answer
+- **THEN** the usage in the data of the second turn's `model.replied` holds `cache_read_input_tokens` above zero and
+  not above its `input_tokens`
