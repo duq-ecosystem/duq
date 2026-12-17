@@ -246,6 +246,11 @@ func signedIn(pool *pgxpool.Pool, ch channel.Setup) Setup {
 	}
 }
 
+// current is the version of the agents of these tests that do not look at the greeting of a version.
+var current = Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) {
+	return []Note{{Version: "1.2.3.4", Text: "Reads voice messages."}}, nil
+}}
+
 // appendEvent appends one event and returns its seq.
 func appendEvent(t *testing.T, j journal.Journal, e journal.Event) int64 {
 	t.Helper()
@@ -288,7 +293,7 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	pool := newDatabase(t)
 	j := postgres.New(pool)
 	ch := unreachable(t)
-	a := New(discard, nil, j, nil, identitypg.New(pool), Limits{Tokens: 1}, signedIn(pool, ch), ch)
+	a := New(discard, nil, j, nil, identitypg.New(pool), Limits{Tokens: 1}, current, signedIn(pool, ch), ch)
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "no owner is paired; run the install command on the server" {
@@ -299,25 +304,10 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	}
 }
 
-func TestUndeliveredGreetingStopsTheStart(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	ch := unreachable(t)
-	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 1}, signedIn(pool, ch), ch)
-
-	if err := a.Start(context.Background()); err == nil {
-		t.Fatal("Start returned nil although the greeting could not be sent")
-	}
-	if got := types(t, j); len(got) != 0 {
-		t.Fatalf("the journal holds %v, want nothing", got)
-	}
-}
-
 func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 	pool := newDatabase(t)
 	j := postgres.New(pool)
 	ch := unreachable(t)
-	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, greetedData{Channel: ch.Name()}))
 	input := mustEvent(t, 0, inputReceived, inputData{
 		Channel: ch.Name(),
 		Address: owner,
@@ -331,7 +321,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 100}, signedIn(pool, ch), ch)
+	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 100}, current, signedIn(pool, ch), ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -350,7 +340,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	j := postgres.New(pool)
 	in, stream := newInbox(t)
 	ch := unreachable(t)
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, current, signedIn(pool, ch), ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
@@ -375,7 +365,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, current, signedIn(pool, ch), ch)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	consumed := make(chan error, 1)
@@ -426,7 +416,7 @@ func TestTheCoreStopsWhenItCannotReachTheOwner(t *testing.T) {
 		Questions: questions.New(pool),
 		Progress:  progress,
 	}
-	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 1}, setup, ch)
+	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 1}, current, setup, ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)

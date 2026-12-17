@@ -9,8 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
-	"slices"
+	"strings"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -31,8 +30,11 @@ var system string
 //go:embed compaction.md
 var compaction string
 
-// greeting is what the owner is sent through every channel once.
-const greeting = "Duq is installed and ready. Write to me here."
+// versionNote is the text of the input of a version: the version twice, then the notes of the versions it tells
+// about.
+//
+//go:embed version.md
+var versionNote string
 
 // stranger is the reply to a message of anybody but the owner.
 const stranger = "This is a private assistant. It does not talk to strangers."
@@ -59,14 +61,15 @@ type Agent struct {
 	inbox    inbox.Inbox
 	identity identity.Identity
 	limits   Limits
+	version  Version
 	channels map[string]channel.Channel
 	setup    Setup
-	// address is the address of the owner's account in the default channel, and accounts all the owner's accounts;
+	// owner is the identifier of the owner, and address the address of the owner's account in the default channel;
 	// Start finds them.
-	address  string
-	accounts []identity.Account
-	// signIn asks the sign-in loop to sign the engine in, and signedIn tells the runner that it did, so that it greets
-	// the owner. Each holds at most one signal.
+	owner   string
+	address string
+	// signIn asks the sign-in loop to sign the engine in, and signedIn tells the runner that the engine is signed in,
+	// at the start or by the sign-in loop, so that it greets the owner. Each holds at most one signal.
 	signIn   chan struct{}
 	signedIn chan struct{}
 	// mu guards waiting, the question of a sign-in that waits for the owner's answer, shared by the sign-in loop and
@@ -80,15 +83,30 @@ type Agent struct {
 	state state
 }
 
-// New returns the agent that serves the owner of the identity through the channels with the engine, the journal and
-// the inbox, within the limits, and signs the engine in by the setup.
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, ids identity.Identity, limits Limits, setup Setup, channels ...channel.Channel) *Agent {
+// Version is the version the core runs and the notes of the versions up to it.
+type Version struct {
+	Name string
+	// Notes returns the notes of every version after last up to Name, oldest first; with last empty, or with no
+	// version after last up to Name, the note of Name alone.
+	Notes func(last string) ([]Note, error)
+}
+
+// Note is what one version brought, told to a user.
+type Note struct {
+	Version string
+	Text    string
+}
+
+// New returns the agent of the version that serves the owner of the identity through the channels with the engine,
+// the journal and the inbox, within the limits, and signs the engine in by the setup.
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, ids identity.Identity, limits Limits, ver Version, setup Setup, channels ...channel.Channel) *Agent {
 	byName := map[string]channel.Channel{}
 	for _, ch := range channels {
 		byName[ch.Name()] = ch
 	}
 	return &Agent{
-		log: log, engine: eng, journal: j, inbox: in, identity: ids, limits: limits, channels: byName, setup: setup,
+		log: log, engine: eng, journal: j, inbox: in, identity: ids, limits: limits, version: ver, channels: byName,
+		setup:  setup,
 		signIn: make(chan struct{}, 1), signedIn: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}
 }
@@ -117,19 +135,20 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 // Start finds the owner, reads the journal, fails every turn that was running when the core stopped, closes the
-// questions of sign-ins that are gone, and, when the engine is signed in, greets the owner through every channel that
-// has not done so; otherwise it asks the sign-in loop to sign the engine in, and the greeting follows the sign-in.
+// questions of sign-ins that are gone, and, when the engine is signed in, has the runner greet the owner on the
+// version; otherwise it asks the sign-in loop to sign the engine in, and the greeting follows the sign-in.
 // Without an owner it fails with errNoOwner, and without an account of the owner in the default channel with an error
 // that names it. A finished turn whose answer was not delivered stays open: Run delivers it before it runs the next
 // turn.
 func (a *Agent) Start(ctx context.Context) error {
-	_, accounts, ok, err := a.identity.Owner(ctx)
+	user, accounts, ok, err := a.identity.Owner(ctx)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return errNoOwner
 	}
+	a.owner = user.ID
 	if err := a.refresh(ctx); err != nil {
 		return err
 	}
@@ -149,27 +168,28 @@ func (a *Agent) Start(ctx context.Context) error {
 	return a.begin(ctx, accounts)
 }
 
-// greet sends the greeting to the address of the owner's account of every channel without an owner.greeted, in the
-// order of the channel names. A channel the owner has no account in is an error. A greeting that cannot be sent is an
-// error, and the journal records no owner.greeted of its channel, so that the next start sends it.
+// greet puts into the inbox the input of the owner of the version, addressed to the owner's account in the default
+// channel, whose text gives the model the notes of every version after the last one greeted. The journal keeps one
+// input of an origin, so the owner is greeted once on a version.
 func (a *Agent) greet(ctx context.Context) error {
-	accounts := a.accounts
-	for _, name := range slices.Sorted(maps.Keys(a.channels)) {
-		if a.state.greeted[name] {
-			continue
-		}
-		i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == name })
-		if i < 0 {
-			return fmt.Errorf("the owner has no account in %s", name)
-		}
-		if err := a.channels[name].Send(ctx, accounts[i].Address, greeting); err != nil {
-			return fmt.Errorf("greet the owner through %s: %w", name, err)
-		}
-		if err := a.append(ctx, 0, ownerGreeted, greetedData{Channel: name}); err != nil {
-			return err
-		}
+	notes, err := a.version.Notes(a.state.lastVersion)
+	if err != nil {
+		return err
 	}
-	return nil
+	var told strings.Builder
+	for i, n := range notes {
+		if i > 0 {
+			told.WriteString("\n")
+		}
+		fmt.Fprintf(&told, "Version %s:\n%s\n", n.Version, n.Text)
+	}
+	return a.inbox.Put(ctx, inbox.Input{
+		Origin:  versionOrigin + a.version.Name,
+		Channel: a.setup.Channel.Name(),
+		Address: a.address,
+		User:    a.owner,
+		Text:    fmt.Sprintf(versionNote, a.version.Name, a.version.Name, told.String()),
+	})
 }
 
 // receive hands every message of the channel to accept.

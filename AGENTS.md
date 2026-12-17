@@ -32,7 +32,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair`, `duq install` and `duq deploy`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
-| `internal/version` | The build revision of the programs, set by the linker; the file `VERSION`, the one place of the version | Releasing a version: only `VERSION` is edited |
+| `internal/version` | The build revision of the programs, set by the linker; the file `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user; both embedded into the programs | Releasing a version: only `VERSION` and its notes are edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
 | `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in through a dialogue, where its sign-in and the dialogue's questions are kept, how the sign-in's steps are reported, the errors every adapter names | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter; `signin.go` reads `agy login --no-browser`, a workaround | Changing how the core talks to the Antigravity CLI |
@@ -51,7 +51,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
-| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the sign-in dialogue in the default channel, the greeting | Changing how an input becomes an answer |
+| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the sign-in dialogue in the default channel, the greeting of a version | Changing how an input becomes an answer |
 | `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the start of the stack and the node, following the core's sign-in on the bus; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
 | `internal/install/screen` | The installer's terminal: the styled dialogue of the Charm stack on a terminal, plain lines without one | Changing what the installer shows |
 | `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |

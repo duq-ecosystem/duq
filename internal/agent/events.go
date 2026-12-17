@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -22,13 +23,12 @@ const (
 // of the turn it names.
 const contextCompacted = "context.compacted"
 
-// ownerGreeted is the type of the event that records the greeting of the owner through a channel; it has no turn.
+// ownerGreeted is the type of the event that recorded the fixed greeting of the owner through a channel, which earlier
+// versions sent; journals written by them hold it, and it changes nothing.
 const ownerGreeted = "owner.greeted"
 
-// greetedData is the data of an owner.greeted.
-type greetedData struct {
-	Channel string `json:"channel"`
-}
+// versionOrigin begins the origin of the input of a version, followed by the version.
+const versionOrigin = "version:"
 
 // inputData is the data of an input.received.
 type inputData struct {
@@ -105,8 +105,8 @@ type state struct {
 	// size is the size of the context: the token counts of the latest model.replied after the latest
 	// context.compacted.
 	size int64
-	// greeted holds the names of the channels with an owner.greeted.
-	greeted map[string]bool
+	// lastVersion is the version of the latest input.received whose origin is of a version: the last one greeted.
+	lastVersion string
 }
 
 // entry is a message of the context with the seq of the input.received of its turn.
@@ -158,9 +158,12 @@ func (s *state) apply(e journal.Event) error {
 	case inputReceived:
 		t := &turn{seq: e.Seq, origin: e.Origin}
 		s.open = append(s.open, t)
+		if v, ok := strings.CutPrefix(e.Origin, versionOrigin); ok {
+			s.lastVersion = v
+		}
 		return json.Unmarshal(e.Data, &t.input)
 	case ownerGreeted:
-		return s.greet(e)
+		return nil
 	}
 	t := s.turn(e.Turn)
 	if t == nil {
@@ -227,19 +230,6 @@ func (s *state) reply(t *turn, e journal.Event) error {
 	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
 	s.session = d.Session
 	s.size = d.Usage.InputTokens + d.Usage.OutputTokens
-	return nil
-}
-
-// greet records the channel of an owner.greeted.
-func (s *state) greet(e journal.Event) error {
-	var d greetedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
-		return err
-	}
-	if s.greeted == nil {
-		s.greeted = map[string]bool{}
-	}
-	s.greeted[d.Channel] = true
 	return nil
 }
 

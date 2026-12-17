@@ -34,6 +34,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
 	questions "github.com/duq-ecosystem/duq/internal/questions/postgres"
+	"github.com/duq-ecosystem/duq/internal/version"
 )
 
 // RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
@@ -226,7 +227,8 @@ func (s *server) run(ctx context.Context, addr string) error {
 		return err
 	}
 	in := inbox.New(js, s.log)
-	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, s.setup, s.tg)
+	ver := agent.Version{Name: version.Version, Notes: notesSince}
+	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, ver, s.setup, s.tg)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
@@ -260,6 +262,19 @@ func (s *server) run(ctx context.Context, addr string) error {
 	}
 	stopWork()
 	return errors.Join(failure, httpServer.Shutdown(context.Background()))
+}
+
+// notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.
+func notesSince(last string) ([]agent.Note, error) {
+	notes, err := version.NotesSince(last)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agent.Note, 0, len(notes))
+	for _, n := range notes {
+		out = append(out, agent.Note{Version: n.Version, Text: n.Text})
+	}
+	return out, nil
 }
 
 // runAgent opens the inbox once the bus is connected and then runs the agent until ctx ends.
