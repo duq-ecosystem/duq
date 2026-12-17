@@ -7,7 +7,7 @@
 
 ## 2. Checks
 
-- [ ] 2.1 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
+- [x] 2.1 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
 - [ ] 2.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
 
 ## 3. Production (by the owner)
