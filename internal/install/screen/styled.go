@@ -33,15 +33,22 @@ const (
 	qrLight = lipgloss.ANSIColor(231)
 )
 
-// linkHint says how to open and how to copy a link that is shown as plain text alone on its line: a terminal detects
-// the visible URL and opens it on Ctrl+click (Cmd+click on macOS), and a triple-click selects the whole line.
-const linkHint = "Open the link: Ctrl+click it (Cmd+click on macOS).\n" +
-	"Copy the link: triple-click it, then press Ctrl+Shift+C (Cmd+C on macOS)."
+// The two buttons of a link, and the hint under the link, which says how a terminal acts on its hyperlinks: Ctrl+click
+// opens one, and its right-click menu copies its address.
+const (
+	openButton = "[ Open ]"
+	copyButton = "[ Copy link ]"
+	linkHint   = "Ctrl+click opens the link · right-click copies it"
+)
+
+// linkID is the id parameter of every hyperlink of a link: cells of one id and one URI are one link, so the rows of a
+// link the terminal wraps are one link, and the links of two prompts stay apart by their URI.
+const linkID = "id=duq-link"
 
 // qrQuietZone is the number of light modules around a QR code.
 const qrQuietZone = 2
 
-// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the two rows of the hint, and two
+// linkRows is the number of rows of a link besides its QR code: the prompt, the buttons, the link, the hint, and two
 // rows of what follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of
 // the code.
 const linkRows = 6
@@ -198,17 +205,31 @@ func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	return err
 }
 
-// Link shows the prompt, the link under it alone on its line as plain text in the accent colour, the hint under the
-// link, and a QR code of the link where the terminal shows colours and has room for it.
+// Link shows the prompt; the buttons Open and Copy link; the link alone on its line in the accent colour; the hint;
+// and a QR code of the link where the terminal shows colours and has room for it. The buttons and the link are
+// hyperlinks to the link. Where the terminal keeps no escape sequence, it shows the prompt and the link alone.
 func (s *styled) Link(_ context.Context, prompt, link string) error {
+	if colorprofile.Detect(s.out, s.environ) <= colorprofile.NoTTY {
+		_, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link)
+		return err
+	}
 	code, err := s.qrCode(link)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(s.lines, "%s:\n%s\n%s\n%s\n", prompt,
-		lipgloss.NewStyle().Foreground(accent).Render(link),
+	button := lipgloss.NewStyle().Background(accent).Foreground(qrDark)
+	_, err = fmt.Fprintf(s.lines, "%s:\n%s  %s\n%s\n%s\n%s\n", prompt,
+		hyperlinkTo(link, button.Render(openButton)),
+		hyperlinkTo(link, button.Render(copyButton)),
+		hyperlinkTo(link, lipgloss.NewStyle().Foreground(accent).Render(link)),
 		lipgloss.NewStyle().Foreground(dim).Render(linkHint), code)
 	return err
+}
+
+// hyperlinkTo returns text as an OSC 8 hyperlink to link, ended by ST. It is written around text already styled, so
+// that no styling code sees the sequence.
+func hyperlinkTo(link, text string) string {
+	return "\x1b]8;" + linkID + ";" + link + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
 
 // qrCode returns the rows of the QR code of link, each ended by a line end, or nothing where the terminal shows no
