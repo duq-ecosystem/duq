@@ -83,6 +83,15 @@ func (s styledSignIn) Refused(_ context.Context, text string) error {
 	return err
 }
 
+// Check runs run while the spinner of a step turns beside "Checking the answer", then shows a check mark with
+// "Signed in", or a cross with "Checking the answer".
+func (s styledSignIn) Check(ctx context.Context, run func(ctx context.Context) error) error {
+	_, err := s.spin(ctx, checking, func(ctx context.Context) (string, error) {
+		return signedIn, run(ctx)
+	})
+	return err
+}
+
 // Ask shows an input field with the question as its title, which stays with a problem under it while it is empty.
 func (s styledSignIn) Ask(ctx context.Context, question string) (string, error) {
 	return s.styled.Ask(ctx, Question{Title: question}, notEmpty)

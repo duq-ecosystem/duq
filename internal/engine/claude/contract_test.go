@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"os/exec"
@@ -14,11 +15,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// linkLimit returns the link limit of a sign-in that .env.example holds.
-func linkLimit(t *testing.T) time.Duration {
+// envLimit returns the time limit of a sign-in that .env.example holds in the variable.
+func envLimit(t *testing.T, variable string) time.Duration {
 	t.Helper()
 	for line := range strings.Lines(deploy.EnvExample) {
-		value, ok := strings.CutPrefix(strings.TrimSpace(line), "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT=")
+		value, ok := strings.CutPrefix(strings.TrimSpace(line), variable+"=")
 		if !ok {
 			continue
 		}
@@ -28,14 +29,16 @@ func linkLimit(t *testing.T) time.Duration {
 		}
 		return time.Duration(seconds) * time.Second
 	}
-	t.Fatal(".env.example has no DUQ_ENGINE_SIGNIN_LINK_TIMEOUT")
+	t.Fatalf(".env.example has no %s", variable)
 	return 0
 }
 
-// TestTheInstalledCLIShowsItsSignInLink installs the Claude CLI with the adapter's installer command, as the installer
-// does, so that the CLI under test is the one an installation gets at the time of the run. It runs the adapter's
-// sign-in on it up to the link, then stops the CLI: it types no code, completes no sign-in and needs no account.
-func TestTheInstalledCLIShowsItsSignInLink(t *testing.T) {
+// TestTheInstalledCLIShowsItsLinkAndRefusesAMadeUpCode installs the Claude CLI with the adapter's installer command,
+// as the installer does, so that the CLI under test is the one an installation gets at the time of the run. It runs
+// the adapter's sign-in on it up to the link, types a made-up code of the page's form as the adapter types the owner's,
+// and requires the CLI's refusal of it, read as a refusal, within the outcome limit. It completes no sign-in and needs
+// no account.
+func TestTheInstalledCLIShowsItsLinkAndRefusesAMadeUpCode(t *testing.T) {
 	setup := Adapter().Setup
 	home := t.TempDir()
 	install := exec.CommandContext(t.Context(), "sh", "-c", setup.Install)
@@ -53,12 +56,17 @@ func TestTheInstalledCLIShowsItsSignInLink(t *testing.T) {
 		t.Fatal("the CLI reported no version")
 	}
 
-	cfg := engine.Config{Command: cli, Dir: t.TempDir(), SignInLinkTimeout: linkLimit(t)}
+	cfg := engine.Config{Command: cli, Dir: t.TempDir(), SignInLinkTimeout: envLimit(t, "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT")}
 	s, link, err := begin(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	named := s.cli()
+	_, err = s.outcome(t.Context(), madeUpCode, envLimit(t, "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT"))
+	var refusal engine.Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, errCodeRefused) {
+		t.Errorf("the outcome of a made-up code is %v, want the CLI's refusal of it", err)
+	}
 	if err := s.close(); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -134,9 +135,9 @@ func TestTheWaitForTheLinkStopsAtItsLimit(t *testing.T) {
 	clock.passed()
 	_, err := s.link(t.Context(), 30*time.Second)
 	want := "the Claude CLI 2.1.351 showed no sign-in link within 30 seconds: " +
-		"the output of the installed Claude CLI is not what Duq expects"
-	if err == nil || err.Error() != want || !errors.Is(err, errUnexpectedOutput) {
-		t.Errorf("link returned %v, want %q", err, want)
+		"the output of the installed Claude CLI is not what Duq expects; the CLI's screen: Welcome to Claude Code v2.1.351 | "
+	if err == nil || !strings.HasPrefix(err.Error(), want) || !errors.Is(err, errUnexpectedOutput) {
+		t.Errorf("link returned %v, want it to start with %q", err, want)
 	}
 	if !slices.Equal(clock.limits, []time.Duration{30 * time.Second}) {
 		t.Errorf("the limits given were %v, want [30s]", clock.limits)
@@ -151,18 +152,135 @@ func TestALinkWithinTheLimitIsTaken(t *testing.T) {
 	}
 }
 
-func TestTheWaitForTheOutcomeOfTheCodeStopsAtItsLimit(t *testing.T) {
+// madeUpCode has the form of the code of the sign-in page: two parts joined by "#".
+var madeUpCode = strings.Repeat("Q", 45) + "#" + strings.Repeat("C", 37) + "XYZXYZ"
+
+// maskedField is how the CLI 2.1.351 draws madeUpCode in its field: masked but for its last six characters.
+var maskedField = "\x1b[3C" + strings.Repeat("*", 83) + "XYZXYZ"
+
+// typedTo gives s a pipe as its terminal and returns the end that reads what is typed to it.
+func typedTo(t *testing.T, s *signIn) *os.File {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(r.Close(), w.Close()); err != nil && !errors.Is(err, os.ErrClosed) {
+			t.Error(err)
+		}
+	})
+	s.terminal = w
+	return r
+}
+
+// typed reads n bytes typed to the terminal.
+func typed(t *testing.T, r io.Reader, n int) string {
+	t.Helper()
+	b := make([]byte, n)
+	if _, err := io.ReadFull(r, b); err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+type outcomeOf struct {
+	token string
+	err   error
+}
+
+// submitted starts the outcome of madeUpCode on s with the limit of 120 seconds.
+func submitted(t *testing.T, s *signIn) <-chan outcomeOf {
+	t.Helper()
+	done := make(chan outcomeOf, 1)
+	go func() {
+		token, err := s.outcome(t.Context(), madeUpCode, 120*time.Second)
+		done <- outcomeOf{token, err}
+	}()
+	return done
+}
+
+func TestTheCodeIsTypedWithoutEnterUntilTheCLIDrawsAfterIt(t *testing.T) {
 	clock := newFakeClock()
 	s := recordedSignIn(t, recorded(t, "setup-token-70-columns.out"), clock)
+	r := typedTo(t, s)
 	clock.passed()
-	_, err := s.token(t.Context(), 120*time.Second)
-	want := "the Claude CLI 2.1.351 showed neither a token nor a refusal of the code within 120 seconds: " +
-		"the output of the installed Claude CLI is not what Duq expects"
-	if err == nil || err.Error() != want || !errors.Is(err, errUnexpectedOutput) {
-		t.Errorf("token returned %v, want %q", err, want)
+	got := <-submitted(t, s)
+	if !errors.Is(got.err, errUnexpectedOutput) {
+		t.Errorf("outcome returned %v, want the error of its limit", got.err)
+	}
+	if err := s.terminal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	all, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(all) != madeUpCode {
+		t.Errorf("typed %q, want the code alone, without Enter", all)
 	}
 	if !slices.Equal(clock.limits, []time.Duration{120 * time.Second}) {
 		t.Errorf("the limits given were %v, want [2m0s]", clock.limits)
+	}
+}
+
+func TestEnterFollowsTheCLIsDrawingOfTheCode(t *testing.T) {
+	s := recordedSignIn(t, recorded(t, "setup-token-70-columns.out"), newFakeClock())
+	r := typedTo(t, s)
+	done := submitted(t, s)
+	if code := typed(t, r, len(madeUpCode)); code != madeUpCode {
+		t.Fatalf("typed %q, want the code", code)
+	}
+	if _, err := s.Write([]byte(maskedField)); err != nil {
+		t.Fatal(err)
+	}
+	if enter := typed(t, r, 1); enter != "\r" {
+		t.Fatalf("typed %q after the CLI drew the code, want Enter", enter)
+	}
+	if _, err := s.Write(recorded(t, "setup-token-refused.out")); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	var refusal engine.Refusal
+	if !errors.As(got.err, &refusal) || !errors.Is(got.err, errCodeRefused) {
+		t.Fatalf("outcome returned %v, want the refusal of the code", got.err)
+	}
+}
+
+func TestTheOutcomeLimitErrorCarriesTheMaskedScreen(t *testing.T) {
+	clock := newFakeClock()
+	s := recordedSignIn(t, recorded(t, "setup-token-70-columns.out"), clock)
+	r := typedTo(t, s)
+	done := submitted(t, s)
+	typed(t, r, len(madeUpCode))
+	if _, err := s.Write([]byte(maskedField)); err != nil {
+		t.Fatal(err)
+	}
+	typed(t, r, 1)
+	clock.passed()
+	err := (<-done).err
+	want := "the Claude CLI 2.1.351 showed neither a token nor a refusal of the code within 120 seconds: " +
+		"the output of the installed Claude CLI is not what Duq expects; the CLI's screen: "
+	if err == nil || !strings.HasPrefix(err.Error(), want) || !errors.Is(err, errUnexpectedOutput) {
+		t.Fatalf("outcome returned %v, want it to start with %q", err, want)
+	}
+	t.Logf("the error: %v", err)
+	for _, shown := range []string{"Paste code here if prompted", "[masked]"} {
+		if !strings.Contains(err.Error(), shown) {
+			t.Errorf("the error does not hold %q", shown)
+		}
+	}
+	for _, hidden := range []string{"QQQQ", "XYZ", "IAAAA"} {
+		if strings.Contains(err.Error(), hidden) {
+			t.Errorf("the error holds %q", hidden)
+		}
+	}
+}
+
+func TestATokenOnTheScreenIsMasked(t *testing.T) {
+	shown := masked([]string{"", "  Your OAuth token:  ", "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC", ""})
+	if want := "Your OAuth token: | [masked]"; shown != want {
+		t.Errorf("masked returned %q, want %q", shown, want)
 	}
 }
 
@@ -188,8 +306,7 @@ func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.after = newFakeClock().after
-	token, err := s.token(t.Context(), 120*time.Second)
+	token, err := s.token(t.Context(), newFakeClock().after(120*time.Second))
 	if err := errors.Join(err, s.close()); err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +322,9 @@ func TestSigninFindsNoTokenWhereTheCLIPrintedNone(t *testing.T) {
 }
 
 func TestARefusedCodeEndsTheAttemptAsARefusal(t *testing.T) {
-	s := recordedSignIn(t, recorded(t, "setup-token-refused.out"), newFakeClock())
-	_, err := s.token(t.Context(), 120*time.Second)
+	clock := newFakeClock()
+	s := recordedSignIn(t, recorded(t, "setup-token-refused.out"), clock)
+	_, err := s.token(t.Context(), clock.after(120*time.Second))
 	var refusal engine.Refusal
 	if !errors.As(err, &refusal) || !errors.Is(err, errCodeRefused) {
 		t.Fatalf("token returned %v, want the refusal of the code", err)

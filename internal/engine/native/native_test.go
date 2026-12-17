@@ -37,10 +37,18 @@ func unreachable(t *testing.T) engine.Config {
 	return engine.Config{URL: "http://" + addr, Timeout: time.Minute}
 }
 
-// answers is a sign-in dialogue in which the owner types the given answers in order.
+// answers is a sign-in dialogue in which the owner types the given answers in order. It records the errors of the
+// checks it ran.
 type answers struct {
-	given []string
-	asked []string
+	given   []string
+	asked   []string
+	checked []error
+}
+
+func (a *answers) Check(ctx context.Context, run func(context.Context) error) error {
+	err := run(ctx)
+	a.checked = append(a.checked, err)
+	return err
 }
 
 func (a *answers) Link(context.Context, string, string) error {
@@ -63,5 +71,8 @@ func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 	var dial *net.OpError
 	if !errors.As(err, &dial) {
 		t.Fatalf("Login returned %v, want the failure of asking the unreachable provider about the key", err)
+	}
+	if len(d.checked) != 1 || !errors.As(d.checked[0], &dial) {
+		t.Errorf("the dialogue's checks ended with %v, want the one check of the key", d.checked)
 	}
 }

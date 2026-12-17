@@ -39,6 +39,13 @@ func (p plainSignIn) Refused(_ context.Context, text string) error {
 	return err
 }
 
+// Check runs run and prints "Signed in" as a line after a success.
+func (p plainSignIn) Check(ctx context.Context, run func(ctx context.Context) error) error {
+	return p.Wait(ctx, checking, func(ctx context.Context) (string, error) {
+		return signedIn, run(ctx)
+	})
+}
+
 // Ask asks with the question until a line is not empty.
 func (p plainSignIn) Ask(ctx context.Context, question string) (string, error) {
 	for {

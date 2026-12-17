@@ -127,6 +127,9 @@ type Dialogue interface {
 	Link(ctx context.Context, prompt, link string) error
 	// Ask asks the owner for a value and returns it without the spaces around it, never empty.
 	Ask(ctx context.Context, question string) (string, error)
+	// Check runs run, which works on the owner's last answer, while the owner is shown that it is being checked, then
+	// shows the outcome; it returns run's error.
+	Check(ctx context.Context, run func(ctx context.Context) error) error
 }
 
 // Refusal is the error of a sign-in attempt whose code or key the runtime or the provider refused. The owner is shown
