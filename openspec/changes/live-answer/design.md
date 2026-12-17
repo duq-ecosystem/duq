@@ -14,6 +14,12 @@ thinking from all three engines in Telegram's thinking block, never in the final
 its failure; a silent answer shows no text; everything else the owner observes follows the practice of Telegram's
 documentation and of real implementations, read in their source.
 
+The owner's revision (17.12.2026), after production showed a thought of 170–450 characters arriving whole, often less
+than a second before the first word of the answer, so that it only flashed: the thinking block stays above the growing
+answer for the whole turn, in one rich draft, and never in the final message; the thought is the latest paragraph in
+full, with no length setting; the answer in the rich draft is made from the same goldmark parse as the final message's
+entities, so both show the same formatting.
+
 ### What Telegram offers (Bot API 10.5 of 22 November 2026)
 
 - [`sendMessageDraft`](https://core.telegram.org/bots/api#sendmessagedraft): `chat_id` is "the target private chat";
@@ -22,6 +28,12 @@ documentation and of real implementations, read in their source.
   empty text to show a 'Thinking…' placeholder"; the draft "acts as a temporary 30-second preview".
 - [`sendRichMessageDraft`](https://core.telegram.org/bots/api#sendrichmessagedraft): the same for an
   `InputRichMessage`, given as exactly one of `markdown`, `html` or `blocks`; no `entities`.
+- [Rich message limits](https://core.telegram.org/bots/api#rich-message-limits): "Up to 32768 UTF-8 characters in the
+  rich message text", "Up to 500 blocks, including nested blocks", "Up to 16 levels of nested formatting and blocks".
+- [`RichText`](https://core.telegram.org/bots/api#richtext): a String for plain text, an Array of `RichText`, or a
+  typed text: `RichTextBold`, `RichTextItalic`, `RichTextStrikethrough`, `RichTextCode`, `RichTextUrl` (`text`, `url`)
+  among others. Blocks: `InputRichBlockParagraph` (`text`), `InputRichBlockPreformatted` (`text`, `language`),
+  `InputRichBlockBlockQuotation` (`blocks`).
 - [`InputRichBlockThinking`](https://core.telegram.org/bots/api#inputrichblockthinking): `type` `thinking` and a
   `text` (`RichText`); "may be used only in sendRichMessageDraft". The plain draft has only the empty-text placeholder.
   The [features page](https://core.telegram.org/bots/features#streaming-replies) lets a bot "update a draft with
@@ -110,11 +122,11 @@ still thinking is an event too (D-5).
 ### D-2. The channel port: drafts
 
 ```go
-// Draft is an answer while it is written: its text so far, or, while it has none, the model's thinking so far.
+// Draft is an answer while it is written: the model's thinking so far and its text so far.
 type Draft struct {
 	// Text is Markdown as Send takes it; empty while the model has written no words of the answer.
 	Text string
-	// Thinking is the reasoning so far; shown only while Text is empty.
+	// Thinking is the model's reasoning so far; shown above Text.
 	Thinking string
 }
 
@@ -152,25 +164,45 @@ A new file `internal/agent/live.go`:
   `errDraft`, whatever the engine returned, else the error as today; a compaction cut that way finishes the turn with
   it, not with `context compaction failed`. When `ctx` itself ended (the core stops), nothing is appended, as today.
 - The draft of a message (`draftOf`): `Text` is the text part of the message passed through `shown`, unless `held`
-  (D-6); `Thinking` is the reasoning part. A compaction runs without a watcher, so the draft keeps the start's
+  (D-6); `Thinking` is the reasoning part, always. A compaction runs without a watcher, so the draft keeps the start's
   placeholder meanwhile, and Telegram drops it after 30 seconds without a report.
 
 ### D-4. The Telegram channel draws the draft
 
-- `Text` not empty: `split(format(Text), messageLimit)[0]` — the very functions of the final message — sent with
-  `SendMessageDraft{ChatID, DraftID, Text, Entities}`. The draft and the final message are both plain text with
-  entities, so they look the same; `format` is goldmark's GitHub Markdown parser, which leaves an unclosed `**` or
-  fence as text, so no beginning of an answer is refused.
-- `Text` empty and `Thinking` without words: `SendMessageDraft` with an empty text, the "Thinking…" placeholder.
-- `Text` empty and `Thinking` with words: `SendRichMessageDraft` with `Blocks: [InputRichBlockThinking{Type:
-  "thinking", Text: RichTextPlain(line)}]`. `blocks`, not `markdown`, so that the reasoning is never parsed. The line
-  is the latest paragraph (the text after the last empty line that has words after it), trimmed, its first
-  `DUQ_TELEGRAM_THINKING_LENGTH` characters (runes), the last of them `…` when it was longer — swift-claw's rule (the
-  first 160 characters of the latest reasoning item, table above); 160 is its number.
-- Reconciled: the thinking block exists only in the rich draft and the final message's entities only in the plain one,
-  so a turn's draft id is first a plain placeholder, then a rich draft with the thinking block, then a plain draft with
-  the answer. The documentation lets a draft be updated "with regular text or richly formatted content"; that a client
-  replaces a rich draft by a plain one of the same id is verified in the real Telegram (tasks 6.2).
+- Nothing to show — `Text` empty and `Thinking` without words, or an answer whose first message has no characters yet
+  (a lone `#`): `SendMessageDraft` with an empty text, the "Thinking…" placeholder.
+- Otherwise one `SendRichMessageDraft{ChatID, DraftID, RichMessage{Blocks}}`. The blocks are, in order:
+  - once `Thinking` has words, `InputRichBlockThinking{Type: "thinking", Text: RichTextPlain(line)}`: the line is the
+    latest paragraph (the text after the last empty line that has words after it), trimmed, in full. `blocks`, not
+    `markdown`, so that the reasoning is never parsed;
+  - the answer's blocks, `rich(split(format(Text), messageLimit)[0])` — the very functions of the final message, then
+    each entity turned into its rich form (below).
+- The one bound of the line is Telegram's: the line's characters (runes) and the characters of the answer's first
+  message together are at most `richLimit`, 32768, the first limit of
+  [Rich message limits](https://core.telegram.org/bots/api#rich-message-limits); a longer line is cut to the characters
+  that fit, `…` the last of them. The answer's first message has at most 4096 UTF-16 units, so at least 28672
+  characters of thought always fit.
+- `rich` takes the text and entities `format` made, which obey the Bot API's nesting (no entity crosses another, code
+  and pre contain none, no link or quotation contains another), and walks them in the order of their offsets, an outer
+  entity before one it contains:
+  - `pre` → `InputRichBlockPreformatted{Text: plain, Language}`, a block of its own;
+  - `blockquote` → `InputRichBlockBlockQuotation{Blocks: [InputRichBlockParagraph{its text}]}`, a block of its own;
+  - `bold`, `italic`, `strikethrough`, `code` → `RichTextBold`, `RichTextItalic`, `RichTextStrikethrough`,
+    `RichTextCode` over the rich text of what they contain; `text_link` → `RichTextUrl{URL}`;
+  - every other character is plain text (`RichTextPlain`; several pieces are a `RichTextList`), in an
+    `InputRichBlockParagraph` for each stretch between the pre-formatted and quotation blocks, without the line ends at
+    the edges of the stretch, which are the empty line between blocks in the plain message.
+  An entity of another type, or one that crosses another, is an error of the draft (fail fast, D-8): `format` makes
+  none.
+- What each Markdown mark becomes is decided once, in `format`; the draft adds no rule of its own. Headings are bold,
+  lists, task boxes and the thematic break are text, a table is a pre-formatted block, a link that is not a web address
+  is its text and the address in parentheses, as in the final message. What the rich form cannot show identically:
+  - the empty line between a paragraph and a pre-formatted block or a quotation is, in the rich draft, the space between
+    two blocks, which the client draws;
+  - a pre-formatted block and a quotation are blocks of a rich message, drawn by the client's rich layout, where the
+    final message draws them as entities of a message bubble.
+  The words, the marks over them and the line breaks are the same. Line ends inside a paragraph are kept in its plain
+  text; that the client shows them as line breaks is verified in the real Telegram (tasks 6.2).
 - The draft id is the turn's `seq` as `int`.
 
 ### D-5. Pace: events, Telegram's limit, Telegram's `retry_after`
@@ -187,7 +219,9 @@ A new file `internal/agent/live.go`:
   skip drafts until then (table above); grammY leaves it to a plugin that sleeps, which is a pause of Duq's own and is
   not taken.
 - The clock is only read, at a report, never waited on: nothing is sent when nothing happens. Tests give the times as
-  values.
+  values. A draft the limit or a `429` held goes out with the latest state at the next report of the engine; while the
+  engine reports nothing more, it is not sent, since the moment the limit allows a call again is a time, and only a clock
+  could wait for it.
 
 ### D-6. A possible silence marker is held back
 
@@ -219,7 +253,6 @@ returned through the existing caller that hides the token.
 
 | Variable | `.env.example` | Rule |
 |---|---|---|
-| `DUQ_TELEGRAM_THINKING_LENGTH` | `160` | integer above 0 |
 | `DUQ_TELEGRAM_DRAFTS_SHORT` | `20` | integer above 0 |
 | `DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS` | `5` | integer above 0 |
 | `DUQ_TELEGRAM_DRAFTS_LONG` | `40` | integer above 0 |
@@ -235,8 +268,9 @@ writes them from `.env.example` like every variable.
 
 - Unit tests beside the code: the Claude lines to reports and the arguments of `start` (literal JSON lines); the
   provider's event stream to reports and to the reply (literal text); the Antigravity updates to reports
-  (`SessionUpdate` on a runtime with a running call, no process); the thinking line; the draft's text and entities of
-  an unclosed mark and of a long answer; the limit and the `429` hold with given times; the `429` error to a hold;
+  (`SessionUpdate` on a runtime with a running call, no process); the thinking line in full and its cut at `richLimit`;
+  the order of the blocks; the rich form of every Markdown mark beside the text and entities of the final message; the
+  draft of an unclosed mark and of a long answer; the limit and the `429` hold with given times; the `429` error to a hold;
   `held`; `draftOf`; `failure`.
 - The drafter in `internal/agent` with a plain function as its `Draft` — the agent's own loop, no behaviour of
   Telegram — in a `testing/synctest` bubble, whose `synctest.Wait` waits for the loop to block: the first draft, one
@@ -247,8 +281,10 @@ writes them from `.env.example` like every variable.
 
 ## Risks / Trade-offs
 
-- [The client keeps a rich thinking draft beside the plain answer draft of the same id] → Verified in the real Telegram
-  (6.2); a client that does not replace it shows the thinking above the growing answer until the final message.
+- [A client draws a rich block differently from the same entity in a message] → The words and marks are the same; the
+  look is verified in Telegram Web and the mobile app (6.2).
+- [An answer whose first message holds more than about 500 code blocks or quotations exceeds the 500 blocks of a rich
+  message] → Telegram refuses the draft and the turn fails visibly (D-8); no answer of a model was seen near it.
 - [Telegram drops a draft after 30 seconds without a report, e.g. during a compaction] → The owner chose events only;
   the next report shows the draft again.
 - [`--thinking-display` is not in `claude --help`] → It is the flag the official SDK passes; the CLI's behaviour was
@@ -257,6 +293,6 @@ writes them from `.env.example` like every variable.
 
 ## Migration Plan
 
-The five variables are new and required: `deploy/.env.example` gets them with their values, and the installer adds a
+The four variables are new and required: `deploy/.env.example` gets them with their values, and the installer adds a
 variable missing from an existing `.env` from `.env.example` (`internal/install/config.go`). Rollback is the deployment
 of the previous commit; nothing is stored, so nothing is migrated back.
