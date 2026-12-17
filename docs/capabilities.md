@@ -40,6 +40,7 @@ How to use this file:
 | 21 | `formatted-answers` | Formatting in Duq's answer is shown in Telegram as formatting (bold, italic, code, links, lists, headings, quotations, tables), never as raw markup characters, in a long answer's every part | in-progress |
 | 22 | `chosen-silence` | Duq answers what needs an answer and may stay silent on what does not, such as a bare `/start`; a normal message gets a normal answer and a failure is still reported | in-progress |
 | 23 | `live-answer` | The answer appears in Telegram as it is written, the model's latest thought in Telegram's thinking block above it | in-progress |
+| 24 | `prompt-cache` | Nothing new in the chat: the calls of a conversation begin the same way, so a provider's prompt cache serves them, and the journal records how many input tokens each call read from the cache | in-progress |
 
 ## Unordered
 

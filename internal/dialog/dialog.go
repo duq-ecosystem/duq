@@ -45,8 +45,10 @@ func (m Message) Text() string {
 	return b.String()
 }
 
-// Usage is the token counts a model call reports.
+// Usage is the token counts a model call reports. CacheReadInputTokens is the input tokens the runtime reported as
+// read from its prompt cache, zero when it reported none; it is never added to InputTokens.
 type Usage struct {
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
+	InputTokens          int64 `json:"input_tokens"`
+	OutputTokens         int64 `json:"output_tokens"`
+	CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
 }

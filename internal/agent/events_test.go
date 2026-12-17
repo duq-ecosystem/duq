@@ -2,6 +2,9 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -73,5 +76,123 @@ func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
 	messages := s.messages(1)
 	if len(messages) != 2 || messages[0].Text() != "ok" || messages[1].Role != dialog.Assistant || messages[1].Text() != silence {
 		t.Fatalf("the context holds %v, want the input ok and the assistant's %s", messages, silence)
+	}
+}
+
+func TestTheJournalKeepsTheCacheCountOfACall(t *testing.T) {
+	input, err := json.Marshal(inputData{Channel: "telegram", Address: "1", Message: dialog.Message{
+		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replied, err := json.Marshal(repliedData{
+		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
+		Usage:   dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data struct {
+		Usage json.RawMessage `json:"usage"`
+	}
+	if err := json.Unmarshal(replied, &data); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"input_tokens":1200,"output_tokens":50,"cache_read_input_tokens":1000}`; string(data.Usage) != want {
+		t.Fatalf("the usage of the model.replied is %s, want %s", data.Usage, want)
+	}
+	s := &state{}
+	if err := s.fold([]journal.Event{
+		{Seq: 1, Type: inputReceived, Origin: "a", Data: input},
+		{Seq: 2, Turn: 1, Type: turnStarted, Data: json.RawMessage(`{}`)},
+		{Seq: 3, Turn: 1, Type: modelReplied, Data: replied},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s.size != 1250 {
+		t.Fatalf("the size of the context is %d, want 1250", s.size)
+	}
+}
+
+// conversation folds the events of a conversation into a state one by one, numbering them as the journal does.
+type conversation struct {
+	t     *testing.T
+	state state
+	seq   int64
+}
+
+// add folds an event of the turn with the data and returns its seq.
+func (c *conversation) add(turn int64, eventType string, data any) int64 {
+	c.t.Helper()
+	c.seq++
+	e := mustEvent(c.t, turn, eventType, data)
+	e.Seq, e.Origin = c.seq, fmt.Sprint(c.seq)
+	if err := c.state.fold([]journal.Event{e}); err != nil {
+		c.t.Fatal(err)
+	}
+	return c.seq
+}
+
+// start folds the input.received and turn.started of a turn whose input is the text, and returns the turn's seq.
+func (c *conversation) start(text string) int64 {
+	c.t.Helper()
+	turn := c.add(0, inputReceived, inputData{Channel: "telegram", Address: "1", Message: textOf(dialog.User, text)})
+	c.add(turn, turnStarted, struct{}{})
+	return turn
+}
+
+// answer folds the model.replied with the text, the turn.finished and the answer.delivered of the turn.
+func (c *conversation) answer(turn int64, text string) {
+	c.t.Helper()
+	c.add(turn, modelReplied, repliedData{Message: textOf(dialog.Assistant, text), Usage: dialog.Usage{InputTokens: 100, OutputTokens: 10}})
+	c.add(turn, turnFinished, finishedData{})
+	c.add(turn, answerDelivered, struct{}{})
+}
+
+// textOf is a message of the role with one text part.
+func textOf(role dialog.Role, text string) dialog.Message {
+	return dialog.Message{Role: role, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}}
+}
+
+func TestTheNextTurnsContextContinuesThePreviousOne(t *testing.T) {
+	c := &conversation{t: t}
+	c.answer(c.start("first"), "one")
+	second := c.start("second")
+	before := c.state.messages(second)
+	c.answer(second, "two")
+	third := c.start("third")
+	want := append(slices.Clone(before), textOf(dialog.Assistant, "two"), textOf(dialog.User, "third"))
+	if got := c.state.messages(third); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the context of the third turn is %v, want %v", got, want)
+	}
+}
+
+func TestAFailedTurnKeepsTheBeginningOfTheContext(t *testing.T) {
+	c := &conversation{t: t}
+	c.answer(c.start("first"), "one")
+	second := c.start("second")
+	before := c.state.messages(second)
+	c.add(second, turnFinished, finishedData{Error: "the model did not answer in time."})
+	c.add(second, answerDelivered, struct{}{})
+	third := c.start("third")
+	want := append(slices.Clone(before),
+		textOf(dialog.Assistant, "Turn failed: the model did not answer in time."), textOf(dialog.User, "third"))
+	if got := c.state.messages(third); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the context of the third turn is %v, want %v", got, want)
+	}
+}
+
+func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
+	c := &conversation{t: t}
+	c.answer(c.start("first"), "one")
+	c.answer(c.start("second"), "two")
+	third := c.start("third")
+	before := c.state.messages(third)
+	c.answer(third, "three")
+	fourth := c.start("fourth")
+	got := c.state.messages(c.state.cut(fourth, 1))
+	if want := before[:4]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the summarising call summarises %v, want the first two turns as the third turn's call sent them, %v", got, want)
 	}
 }

@@ -230,8 +230,17 @@ func (c *call) reply(resp acp.PromptResponse) (engine.Reply, error) {
 	case resp.Usage == nil:
 		return engine.Reply{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}
-	usage := dialog.Usage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens}
-	return engine.Reply{Message: c.message(), Usage: usage}, nil
+	return engine.Reply{Message: c.message(), Usage: usage(resp.Usage)}, nil
+}
+
+// usage returns the usage of a call as the runtime reported it: the cache count is its cache read tokens, zero when it
+// reported none. The protocol does not say whether the input tokens include them, so both are passed on as reported.
+func usage(u *acp.Usage) dialog.Usage {
+	got := dialog.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
+	if u.CachedReadTokens != nil {
+		got.CacheReadInputTokens = *u.CachedReadTokens
+	}
+	return got
 }
 
 // SessionUpdate collects the thought and text chunks of the running prompt and reports the message after each; every

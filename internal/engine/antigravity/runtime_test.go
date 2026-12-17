@@ -54,3 +54,27 @@ func TestTheRuntimesFailureReportFailsTheCall(t *testing.T) {
 		t.Fatalf("the call failed with %v, want %q", err, want)
 	}
 }
+
+// reported returns the usage of a call whose runtime reported the usage data.
+func reported(t *testing.T, data string) dialog.Usage {
+	t.Helper()
+	var u acp.Usage
+	if err := json.Unmarshal([]byte(data), &u); err != nil {
+		t.Fatal(err)
+	}
+	return usage(&u)
+}
+
+func TestTheAntigravityRuntimesCacheReadsBecomeTheCacheCount(t *testing.T) {
+	got := reported(t, `{"inputTokens":1200,"outputTokens":50,"cachedReadTokens":1000}`)
+	if want := (dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}); got != want {
+		t.Fatalf("the usage is %+v, want %+v", got, want)
+	}
+}
+
+func TestAnAntigravityUsageWithoutCacheReadsReportsNone(t *testing.T) {
+	got := reported(t, `{"inputTokens":7,"outputTokens":3}`)
+	if want := (dialog.Usage{InputTokens: 7, OutputTokens: 3}); got != want {
+		t.Fatalf("the usage is %+v, want %+v", got, want)
+	}
+}
