@@ -17,7 +17,7 @@
 
 - [x] 3.1 The local reproduction with a delayed link: no stray text at 520 and 700 ms
 - [x] 3.2 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 3.3 Pull request, merged by rebase when `ci` of its commit is green
+- [x] 3.3 Pull request, merged by rebase when `ci` of its commit is green
 
 ## 4. Production
 

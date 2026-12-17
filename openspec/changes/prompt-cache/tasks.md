@@ -27,12 +27,12 @@
 ## 3. Checks
 
 - [x] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 3.2 Pull request, merged by rebase when `ci` of its commit is green
+- [x] 3.2 Pull request, merged by rebase when `ci` of its commit is green
 
 ## 4. Production
 
-- [ ] 4.1 `The second turn of a conversation is read from the provider's cache`: with the engine `native`, two
+- [x] 4.1 `The second turn of a conversation is read from the provider's cache`: with the engine `native`, two
       messages through the core's inbox, then the usage of the second turn's `model.replied` in the table `events`
-- [ ] 4.2 `The second turn on the Claude engine reports its cache reads`: the same with the engine `claude`
+- [x] 4.2 `The second turn on the Claude engine reports its cache reads`: the same with the engine `claude`
 - [ ] 4.3 `A turn on the Antigravity engine records the runtime's cache reads`: the same with the engine `antigravity`;
       record the runtime's `inputTokens` and `cachedReadTokens` of that prompt beside the journal's usage
