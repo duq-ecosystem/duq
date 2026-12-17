@@ -52,7 +52,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   at a time, in journal order.
 - **A-8** The model runtime runs next to the core, as its child process. A node runs no model.
 - **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
-  `duq install`; production is deployed by the fixed commands of `deploy/deploy.sh`.
+  `duq install`; production is deployed by `duq deploy <commit>`, a command of the program the installation already
+  holds; the deployment key can run nothing else.
 - **A-10** All configuration comes from one `.env` file; `deploy/.env.example` lists every variable. A key or a token that a
   sign-in hands to Duq is kept in the database, and so is who the owner is: no variable names a person.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
