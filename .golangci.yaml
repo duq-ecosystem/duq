@@ -100,6 +100,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/creack/pty
+            - github.com/muesli/cancelreader
             - github.com/vito/midterm
             - golang.org/x/term
         engine-native:
