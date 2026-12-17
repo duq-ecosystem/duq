@@ -41,11 +41,9 @@ type Pairing interface {
 	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
 }
 
-// SignIn is the terminal of an engine's sign-in, which Duq draws for every engine: the runtime's link, shown by the
-// one Link of the screen that shows the pairing's link too, and each value the sign-in asks for.
+// SignIn is Duq's screen of an engine's sign-in: each value Duq asks for and the check of its outcome. A runtime's own
+// sign-in draws its own screen.
 type SignIn interface {
-	// Link shows the link the owner opens, after what the owner does with it.
-	Link(ctx context.Context, prompt, link string) error
 	// Ask asks the question until the answer is not empty, and returns it without the spaces around it.
 	Ask(ctx context.Context, question string) (string, error)
 	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.

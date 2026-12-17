@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// The links of the wrapping tests, one of each form a link of the installer takes, with made-up codes: the pairing's
-// start link, the short link of a CLI that encodes its query, and a long authorization link with its whole query.
+// The links of the wrapping tests, with made-up codes: the pairing's start link, a short link whose query is encoded,
+// and a long authorization link with its whole query.
 var wrapLinks = []string{
 	pairingLink,
 	"https://claude.ai/oauth/authorize?IQG7wbt3qd8GY81vBYVfH7RGKCyU6q1h9TV-XEWNRTN0",
@@ -37,29 +37,15 @@ const (
 	focusOut = "\x1b[O"
 )
 
-// flows are the screens that show a link and then wait while the owner uses it: the sign-in's question and the
-// pairing's wait. Each shows the link and returns the title it then shows, and a function that ends the wait.
+// linkPrompt is the prompt of the links of the wrapping tests.
+const linkPrompt = "Open this link"
+
+// flows are the screens that show a link and then wait while the owner uses it: the pairing's wait. Each shows the
+// link and returns the title it then shows, and a function that ends the wait.
 var flows = map[string]func(t *testing.T, d *display, link string) (title string, end func()){
-	"sign-in": func(t *testing.T, d *display, link string) (string, func()) {
-		s := d.signIn()
-		if err := s.Link(t.Context(), signInPrompt, link); err != nil {
-			t.Fatal(err)
-		}
-		asked := make(chan error, 1)
-		go func() {
-			_, err := s.Ask(t.Context(), signInQuestion)
-			asked <- err
-		}()
-		return signInQuestion, func() {
-			d.typeKeys(t, "code"+enter)
-			if err := <-asked; err != nil {
-				t.Fatal(err)
-			}
-		}
-	},
 	"pairing": func(t *testing.T, d *display, link string) (string, func()) {
 		p := d.pairing()
-		if err := p.Link(t.Context(), signInPrompt, link); err != nil {
+		if err := p.Link(t.Context(), linkPrompt, link); err != nil {
 			t.Fatal(err)
 		}
 		release := make(chan struct{})
@@ -117,7 +103,7 @@ func rowsOfLink(t *testing.T, d *display, link string) string {
 	defer d.mu.Unlock()
 	width := len(d.vt.Content[0])
 	for i, row := range d.vt.Content {
-		if strings.TrimRight(string(row), " ") != signInPrompt+":" {
+		if strings.TrimRight(string(row), " ") != linkPrompt+":" {
 			continue
 		}
 		n := (len(link) + width - 1) / width

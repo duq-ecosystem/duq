@@ -4,29 +4,15 @@ import (
 	"testing"
 )
 
-// loginEnv is a valid configuration of duq login whose Postgres and engine runtime are never reached.
-func loginEnv(t *testing.T) []string {
-	t.Helper()
-	return append(coreEnv(t), "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT=30", "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT=120")
-}
-
-func TestLoginReportsAMissingRuntime(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(loginEnv(t), "DUQ_ENGINE_COMMAND", ptr("/nonexistent/runtime")), "login")
+// TestLoginStartsWithoutTimeLimitsAndReportsAMissingRuntime runs duq login with the core's configuration, which holds
+// no time limit of a sign-in, so that it reaches the engine's runtime.
+func TestLoginStartsWithoutTimeLimitsAndReportsAMissingRuntime(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_COMMAND", ptr("/nonexistent/runtime")), "login")
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_COMMAND")
 }
 
-func TestLoginRefusesToStartWithoutTheLinkLimit(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(loginEnv(t), "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT", nil), "login")
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT")
-}
-
-func TestLoginRefusesAnOutcomeLimitOfZero(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(loginEnv(t), "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT", ptr("0")), "login")
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT")
-}
-
 func TestExtraArgumentAfterLogin(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), loginEnv(t), "login", "extra")
+	_, stderr, code := run(t, binary(t, "duq"), coreEnv(t), "login", "extra")
 	assertExit(t, code, stderr, 1, "duq: unexpected argument: extra")
 }
 

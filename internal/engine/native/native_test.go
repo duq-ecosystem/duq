@@ -51,10 +51,6 @@ func (a *answers) Check(ctx context.Context, run func(context.Context) error) er
 	return err
 }
 
-func (a *answers) Link(context.Context, string, string) error {
-	return errors.New("the native sign-in shows no link")
-}
-
 func (a *answers) Ask(_ context.Context, question string) (string, error) {
 	a.asked = append(a.asked, question)
 	answer := a.given[0]
@@ -64,7 +60,7 @@ func (a *answers) Ask(_ context.Context, question string) (string, error) {
 
 func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 	d := &answers{given: []string{"sk-sent"}}
-	err := Login(t.Context(), unreachable(t), d)
+	err := Login(t.Context(), unreachable(t), d, engine.Terminal{})
 	if want := []string{"API key of the model provider"}; !slices.Equal(d.asked, want) {
 		t.Fatalf("the sign-in asked %q, want %q", d.asked, want)
 	}

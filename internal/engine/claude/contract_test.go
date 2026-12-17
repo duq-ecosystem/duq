@@ -1,44 +1,50 @@
 package claude
 
 import (
-	"errors"
-	"net/url"
+	"bufio"
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/duq-ecosystem/duq/deploy"
+	"github.com/creack/pty"
+
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// envLimit returns the time limit of a sign-in that .env.example holds in the variable.
-func envLimit(t *testing.T, variable string) time.Duration {
+// signInLink is how the link of the CLI's sign-in starts.
+const signInLink = "https://claude.ai/oauth/authorize?"
+
+// ownersTerminal opens a pseudo-terminal of 50 × 200 and returns its two sides: the one the owner looks at and types
+// into, and the terminal a program is given. Both are closed when the test ends.
+func ownersTerminal(t *testing.T) (owner, terminal *os.File) {
 	t.Helper()
-	for line := range strings.Lines(deploy.EnvExample) {
-		value, ok := strings.CutPrefix(strings.TrimSpace(line), variable+"=")
-		if !ok {
-			continue
-		}
-		seconds, err := strconv.Atoi(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return time.Duration(seconds) * time.Second
+	owner, terminal, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf(".env.example has no %s", variable)
-	return 0
+	t.Cleanup(func() {
+		if err := terminal.Close(); err != nil {
+			t.Error(err)
+		}
+		if err := owner.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := pty.Setsize(terminal, &pty.Winsize{Rows: 50, Cols: 200}); err != nil {
+		t.Fatal(err)
+	}
+	return owner, terminal
 }
 
-// TestTheInstalledCLIShowsItsLinkAndRefusesAMadeUpCode installs the Claude CLI with the adapter's installer command,
-// as the installer does, so that the CLI under test is the one an installation gets at the time of the run. It runs
-// the adapter's sign-in on it up to the link, types a made-up code of the page's form as the adapter types the owner's,
-// and requires the CLI's refusal of it, read as a refusal, within the outcome limit. It completes no sign-in and needs
-// no account.
-func TestTheInstalledCLIShowsItsLinkAndRefusesAMadeUpCode(t *testing.T) {
+// TestTheInstalledCLIShowsItsSignInOnTheOwnersTerminal installs the Claude CLI with the adapter's installer command, as
+// the installer does, so that the CLI under test is the one an installation gets at the time of the run. It runs the
+// adapter's sign-in with a pseudo-terminal as the owner's terminal, reads that terminal until the CLI's link appears on
+// it, then stops the sign-in: it types no code, completes no sign-in and needs no account.
+func TestTheInstalledCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	setup := Adapter().Setup
 	home := t.TempDir()
 	install := exec.CommandContext(t.Context(), "sh", "-c", setup.Install)
@@ -46,36 +52,29 @@ func TestTheInstalledCLIShowsItsLinkAndRefusesAMadeUpCode(t *testing.T) {
 	if out, err := install.CombinedOutput(); err != nil {
 		t.Fatalf("sh -c %q: %v\n%s", setup.Install, err, out)
 	}
-	cli := filepath.Join(home, setup.Executable)
-	reported, err := exec.CommandContext(t.Context(), cli, "--version").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	version := strings.Fields(string(reported))
-	if len(version) == 0 {
-		t.Fatal("the CLI reported no version")
-	}
+	owner, terminal := ownersTerminal(t)
 
-	cfg := engine.Config{Command: cli, Dir: t.TempDir(), SignInLinkTimeout: envLimit(t, "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT")}
-	s, link, err := begin(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	named := s.cli()
-	_, err = s.outcome(t.Context(), madeUpCode, envLimit(t, "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT"))
-	var refusal engine.Refusal
-	if !errors.As(err, &refusal) || !errors.Is(err, errCodeRefused) {
-		t.Errorf("the outcome of a made-up code is %v, want the CLI's refusal of it", err)
-	}
-	if err := s.close(); err != nil {
-		t.Fatal(err)
-	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	cfg := engine.Config{Command: filepath.Join(home, setup.Executable), Dir: t.TempDir()}
+	ended := make(chan error, 1)
+	go func() {
+		ended <- Login(ctx, cfg, nil, engine.Terminal{In: terminal, Out: terminal, Err: terminal})
+	}()
 
-	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Host != "claude.ai" || u.Path != "/oauth/authorize" || u.RawQuery == "" {
-		t.Errorf("the link %q is not a claude.ai authorization address", link)
+	shown := bufio.NewReader(owner)
+	var seen strings.Builder
+	for !strings.Contains(seen.String(), signInLink) {
+		b, err := shown.ReadByte()
+		if err != nil {
+			t.Fatalf("the owner's terminal ended without the link %s: %v; it showed %q", signInLink, err, seen.String())
+		}
+		seen.WriteByte(b)
 	}
-	if want := "the Claude CLI " + version[0]; named != want {
-		t.Errorf("the CLI's screen names %q, want %q", named, want)
+	// What the CLI draws until it stops is read off, so that its writes to the owner's terminal do not block.
+	go io.Copy(io.Discard, shown) //nolint:errcheck // it ends when the owner's side is closed
+	stop()
+	if err := <-ended; err == nil {
+		t.Error("the sign-in stopped at the CLI's link succeeded")
 	}
 }

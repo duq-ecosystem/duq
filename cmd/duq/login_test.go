@@ -14,8 +14,6 @@ type shownRefusals struct {
 	refused []string
 }
 
-func (*shownRefusals) Link(context.Context, string, string) error { return nil }
-
 func (*shownRefusals) Ask(context.Context, string) (string, error) { return "answer", nil }
 
 func (*shownRefusals) Check(ctx context.Context, run func(context.Context) error) error {

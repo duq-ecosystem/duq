@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -109,22 +111,14 @@ type Config struct {
 	URL string
 	// Timeout is the longest a call may take.
 	Timeout time.Duration
-	// SignInLinkTimeout is the longest a sign-in that reads its runtime's screen waits for the runtime's link.
-	SignInLinkTimeout time.Duration
-	// SignInOutcomeTimeout is the longest such a sign-in waits, after the owner's code is typed, for the runtime's
-	// token or its refusal of the code.
-	SignInOutcomeTimeout time.Duration
 	// Log receives what the runtime reports outside its protocol.
 	Log *slog.Logger
 	// Credentials keeps what the sign-in handed to Duq, for an adapter that uses it.
 	Credentials Credentials
 }
 
-// Dialogue is where a sign-in talks to the owner: the terminal of the installation, drawn by Duq. Every adapter's
-// sign-in is made of its steps.
+// Dialogue is where a sign-in talks to the owner on Duq's own screen of the installation's terminal.
 type Dialogue interface {
-	// Link shows the owner the link to open, after what the owner does with it.
-	Link(ctx context.Context, prompt, link string) error
 	// Ask asks the owner for a value and returns it without the spaces around it, never empty.
 	Ask(ctx context.Context, question string) (string, error)
 	// Check runs run, which works on the owner's last answer, while the owner is shown that it is being checked, then
@@ -132,8 +126,15 @@ type Dialogue interface {
 	Check(ctx context.Context, run func(ctx context.Context) error) error
 }
 
-// Refusal is the error of a sign-in attempt whose code or key the runtime or the provider refused. The owner is shown
-// its text and a new attempt starts: a refused code is spent, so a runtime with a link shows a new one.
+// Terminal is the owner's terminal. A runtime whose sign-in is a dialogue of its own runs it there, on its own screen:
+// Duq neither redraws it nor types into it.
+type Terminal struct {
+	In       *os.File
+	Out, Err io.Writer
+}
+
+// Refusal is the error of a sign-in attempt whose key the provider refused. The owner is shown its text and a new
+// attempt starts.
 type Refusal struct {
 	Err error
 }
@@ -159,9 +160,9 @@ type Setup struct {
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) (Engine, error)
-	// Login runs one attempt of the sign-in of the runtime through the dialogue. An attempt whose code or key the
-	// runtime or the provider refused ends with a Refusal.
-	Login func(ctx context.Context, cfg Config, d Dialogue) error
+	// Login runs one attempt of the sign-in of the runtime: the runtime's own sign-in on the owner's terminal t, and
+	// what Duq itself asks and checks in the dialogue d. An attempt whose key the provider refused ends with a Refusal.
+	Login func(ctx context.Context, cfg Config, d Dialogue, t Terminal) error
 	// SignedIn reports whether the runtime is signed in.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
 	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials.
