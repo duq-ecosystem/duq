@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"github.com/duq-ecosystem/duq/internal/engine"
+
 	"bytes"
 	"errors"
 	"os"
@@ -199,5 +201,14 @@ func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
 func TestSigninFindsNoTokenWhereTheCLIPrintedNone(t *testing.T) {
 	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
 		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
+	}
+}
+
+func TestARefusedCodeEndsTheAttemptAsARefusal(t *testing.T) {
+	s := recordedSignIn(t, recorded(t, "setup-token-refused.out"), newFakeClock())
+	_, err := s.token(t.Context(), 120*time.Second)
+	var refusal engine.Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, errCodeRefused) {
+		t.Fatalf("token returned %v, want the refusal of the code", err)
 	}
 }

@@ -270,7 +270,7 @@ func (s *signIn) token(ctx context.Context, limit time.Duration) (string, error)
 	case err != nil:
 		return "", err
 	case refused:
-		return "", fmt.Errorf("%w: %s", errCodeRefused, text)
+		return "", engine.Refusal{Err: fmt.Errorf("%w: %s", errCodeRefused, text)}
 	}
 	if err := s.exit(); err != nil {
 		return "", err

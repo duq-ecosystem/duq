@@ -33,6 +33,12 @@ type plainSignIn struct {
 	*plain
 }
 
+// Refused prints the text as a line.
+func (p plainSignIn) Refused(_ context.Context, text string) error {
+	_, err := fmt.Fprintln(p.out, text)
+	return err
+}
+
 // Ask asks with the question until a line is not empty.
 func (p plainSignIn) Ask(ctx context.Context, question string) (string, error) {
 	for {

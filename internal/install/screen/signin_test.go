@@ -103,3 +103,36 @@ func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
 		t.Errorf("the plain screen wrote %q, want %q", out.String(), want)
 	}
 }
+
+func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
+	d := newDisplay(t)
+	s := d.signIn()
+	const refusal = "the provider refused this key"
+	if err := s.Refused(t.Context(), refusal); err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan answer, 1)
+	go func() {
+		code, err := s.Ask(t.Context(), signInQuestion)
+		asked <- answer{code, err}
+	}()
+	screen := d.waitFor(t, signInQuestion)
+	if strings.Index(screen, refusal) > strings.Index(screen, signInQuestion) {
+		t.Errorf("the refusal is not above the question:\n%s", screen)
+	}
+	rowOf(t, d, "✗ "+refusal)
+	d.typeKeys(t, "key"+enter)
+	if got := <-asked; got.err != nil || got.text != "key" {
+		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "key")
+	}
+}
+
+func TestThePlainRefusalIsALine(t *testing.T) {
+	var out bytes.Buffer
+	if err := PlainSignIn(strings.NewReader(""), &out).Refused(t.Context(), "the provider refused this key"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "the provider refused this key\n"; got != want {
+		t.Errorf("the plain refusal is %q, want %q", got, want)
+	}
+}

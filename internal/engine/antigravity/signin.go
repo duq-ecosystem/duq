@@ -224,12 +224,18 @@ func (s *signIn) outcome(ctx context.Context, limit time.Duration) error {
 		return nil
 	}
 	s.mu.Lock()
-	text, ok := refusal(s.written.Bytes())
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	return refused(s.written.Bytes(), exitErr)
+}
+
+// refused returns the refusal of the code by a CLI that exited with exitErr after it wrote written: named with the
+// CLI's text when written holds one, with the exit otherwise.
+func refused(written []byte, exitErr error) error {
+	text, ok := refusal(written)
 	if !ok {
-		return fmt.Errorf("%w: %w", errCodeRefused, exitErr)
+		return engine.Refusal{Err: fmt.Errorf("%w: %w", errCodeRefused, exitErr)}
 	}
-	return fmt.Errorf("%w: %s", errCodeRefused, text)
+	return engine.Refusal{Err: fmt.Errorf("%w: %s", errCodeRefused, text)}
 }
 
 // exit waits for the end of the CLI's output and for its exit.
