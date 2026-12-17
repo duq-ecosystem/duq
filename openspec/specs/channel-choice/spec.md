@@ -1,4 +1,10 @@
-## ADDED Requirements
+# channel-choice Specification
+
+## Purpose
+
+TBD - created by archiving change channel-choice. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: The installer offers the channels that implement the pairing
 Without a default channel the installer SHALL ask for it first, before any other question, offering every registered
