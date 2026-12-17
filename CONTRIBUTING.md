@@ -48,6 +48,11 @@ The file `internal/version/VERSION` is the one place of the version. A pull requ
 writes the next version into it; when the pull request is merged and the pipeline of `master` is green, the pipeline
 releases that version. Nobody pushes a tag by hand.
 
+The same pull request writes the notes of the version, `internal/version/notes/<version>.md`: a few lines, in English,
+each one thing the person who talks to Duq can do now or notices, in that person's words, not what changed in the
+code. Duq tells its owner about them when it comes up on the version, and the GitHub release of the version shows
+them. A version without its notes fails the pipeline.
+
 ## Rules contributors most often trip on
 
 - Everything in the repository is in English: code, comments, specs, documents, commit messages.

@@ -142,8 +142,8 @@ jobs:
 
   # A green push to master of this repository releases the version of its commit, read from internal/version/VERSION,
   # when that version has no tag yet: the image the job check published gets the tags of the version and latest, and
-  # the GitHub release of the version creates its tag on the commit. The job alone holds a token that writes the
-  # repository, and one release runs at a time.
+  # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the
+  # commit. The job alone holds a token that writes the repository, and one release runs at a time.
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
@@ -176,4 +176,4 @@ jobs:
           fi
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           docker buildx imagetools create --tag "$image:$version" --tag "$image:latest" "$image:$GITHUB_SHA"
-          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --generate-notes --latest
+          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest

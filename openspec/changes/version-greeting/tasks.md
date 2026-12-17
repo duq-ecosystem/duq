@@ -1,33 +1,33 @@
 ## 0. Prerequisites
 
-- [ ] 0.1 `release-versions` and `channel-setup` are archived; this change is rebased on them
+- [x] 0.1 `release-versions` and `channel-setup` are merged; this change is rebased on them and archived after both
 
 ## 1. Version and notes in the programs
 
-- [ ] 1.1 `internal/version`: tests that `Version` is the text of `VERSION` without its newline; that the pipeline
+- [x] 1.1 `internal/version`: tests that `Version` is the text of `VERSION` without its newline; that the pipeline
       fails when `notes/<version>.md` of `VERSION` is missing or blank, or a file of `notes` is not named by a version
       (`Pipeline: A version without notes fails the pipeline`); the table test of `since` of `design.md`, which covers
       `Pipeline: Versions jumped over are told oldest first`, `Pipeline: A journal without a greeted version gets the
       current notes` and `Pipeline: An older version gets its own notes`
-- [ ] 1.2 The embedding of `VERSION` and `notes`, `Note`, `NotesSince` and `since` of `design.md`
-- [ ] 1.3 `internal/version/notes/0.0.0.0.md` of `design.md`
+- [x] 1.2 The embedding of `VERSION` and `notes`, `Note`, `NotesSince` and `since` of `design.md`
+- [x] 1.3 `internal/version/notes/0.0.0.0.md` of `design.md`
 
 ## 2. The greeting of a version
 
-- [ ] 2.1 Tests of `internal/agent`: every `Pipeline:` scenario of `specs/version-greeting/spec.md` that names an
+- [x] 2.1 Tests of `internal/agent`: every `Pipeline:` scenario of `specs/version-greeting/spec.md` that names an
       agent, and of `specs/install/spec.md`; a test that the notes are asked with the version of the latest
       `input.received` of an origin `version:*`, or with an empty version when the journal holds none; the tests of
       the fixed greeting (`TestUndeliveredGreetingStopsTheStart` and the others that expect `Duq is installed and
       ready. Write to me here.`) are removed
-- [ ] 2.2 `internal/agent/version.md`, `agent.Version`, `agent.Note`, `state.lastVersion`, the argument of `agent.New`,
+- [x] 2.2 `internal/agent/version.md`, `agent.Version`, `agent.Note`, `state.lastVersion`, the argument of `agent.New`,
       the input of the version in `greet`; the fixed greeting removed and `owner.greeted` read as nothing
-- [ ] 2.3 `cmd/duq/core.go`: `version.Version` and `version.NotesSince` passed to `agent.New`
+- [x] 2.3 `cmd/duq/core.go`: `version.Version` and `version.NotesSince` passed to `agent.New`
 
 ## 3. Release and documents
 
-- [ ] 3.1 `.github/workflows/ci.yaml`: the step `Release` publishes `--notes-file "internal/version/notes/$version.md"`
+- [x] 3.1 `.github/workflows/ci.yaml`: the step `Release` publishes `--notes-file "internal/version/notes/$version.md"`
       in place of `--generate-notes`
-- [ ] 3.2 `CONTRIBUTING.md`: the notes of a version and their rules; `AGENTS.md`: the rows of `internal/version` and
+- [x] 3.2 `CONTRIBUTING.md`: the notes of a version and their rules; `AGENTS.md`: the rows of `internal/version` and
       `internal/agent`; `docs/capabilities.md`: the status of `version-greeting`
 
 ## 4. Verification

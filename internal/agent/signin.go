@@ -47,14 +47,15 @@ type waiting struct {
 	answer chan string
 }
 
-// begin keeps the owner's accounts, and greets the owner when the engine is signed in; otherwise it asks the sign-in
-// loop to sign the engine in, and the greeting follows the sign-in.
+// begin keeps the address of the owner's account in the default channel and, when the engine is signed in, tells the
+// runner so, which greets the owner once Run has opened the inbox; otherwise it asks the sign-in loop to sign the
+// engine in, and the greeting follows the sign-in.
 func (a *Agent) begin(ctx context.Context, accounts []identity.Account) error {
 	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.setup.Channel.Name() })
 	if i < 0 {
 		return fmt.Errorf(noAccountText, a.setup.Channel.Name())
 	}
-	a.address, a.accounts = accounts[i].Address, accounts
+	a.address = accounts[i].Address
 	signedIn, err := a.setup.SignedIn(ctx)
 	if err != nil {
 		return err
@@ -63,7 +64,18 @@ func (a *Agent) begin(ctx context.Context, accounts []identity.Account) error {
 		a.signIn <- struct{}{}
 		return nil
 	}
-	return a.greet(ctx)
+	a.greetOnceSignedIn()
+	return nil
+}
+
+// greetOnceSignedIn is the one place that has the owner greeted on the version: it tells the runner that the engine
+// is signed in, and the runner greets the owner. It is called when the start finds the engine signed in and when the
+// sign-in loop has signed it in; a signal already waiting stands for this one.
+func (a *Agent) greetOnceSignedIn() {
+	select {
+	case a.signedIn <- struct{}{}:
+	default:
+	}
 }
 
 // signInWhenSignedOut asks the sign-in loop to sign the engine in when err of a model call says it is signed out,
@@ -114,10 +126,7 @@ func (a *Agent) signInOnce(ctx context.Context) error {
 	if err := a.report(ctx, engine.Step{Text: signedInText, Outcome: engine.OutcomeSignedIn}); err != nil {
 		return err
 	}
-	select {
-	case a.signedIn <- struct{}{}:
-	default:
-	}
+	a.greetOnceSignedIn()
 	return nil
 }
 

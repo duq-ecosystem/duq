@@ -1,8 +1,15 @@
 # Design
 
-Prerequisites: `release-versions` and `channel-setup` are archived. This design is written against the code they leave:
-`DUQ_DEFAULT_CHANNEL` read by `cmd/duq`, the default channel handed to `agent.New` in `Setup`, and the greeting sent
-by `Start` when the engine is signed in and by the sign-in loop after a successful sign-in.
+Prerequisites: `release-versions` and `channel-setup` are merged; this change is archived after both. This design is
+written against the code they leave: `DUQ_DEFAULT_CHANNEL` read by `cmd/duq`, the default channel handed to
+`agent.New` as `Setup.Channel`, `begin` (called by `Start`), which keeps the address of the owner's account in the
+default channel or fails with `the owner has no account in the default channel <name>`, and `greet`, called by the
+runner when the sign-in loop signals `signedIn`.
+
+`Start` runs before the inbox is opened: `runAgent` opens it once the bus is connected, and only then `Run` starts the
+runner. So `greet` is not called from `Start`: `begin`, when the engine is signed in, puts the signal on `signedIn` (a
+channel of capacity one that nothing else has filled before `Run`), and the runner greets on it, as after a sign-in.
+No new mechanism: the signal of `channel-setup` is reused.
 
 ## Version and notes in the programs
 
@@ -30,7 +37,7 @@ func NotesSince(last string) ([]Note, error)
 ```
 
 `NotesSince` reads every file of `notes`, takes the version from its name without `.md` and the text without its final
-newline, and calls `since(all []Note, current, last string) []Note`, a pure function that keeps the notes whose
+newline, and calls `since(all []Note, current, last string) ([]Note, error)`, a pure function that keeps the notes whose
 version is greater than `last` and not greater than `current`, ordered by version, and returns the note of `current`
 alone when `last` is empty or nothing is kept. Versions are compared part by part as integers, `major` first
 (`strconv.Atoi` of each of the four parts). A file name that is not a version of four parts, or a missing note of
@@ -55,6 +62,7 @@ alone when `last` is empty or nothing is kept. Versions are compared part by par
 - I keep our whole conversation and remember it after a restart.
 - A long conversation goes on: I summarise its old parts myself.
 - Only you, my owner, can talk to me; anyone else is told that I am private.
+- You sign my engine in right here in the chat, and I delete your secret answers at once.
 - When I come up on a new version, I tell you what it brought.
 ```
 
@@ -111,15 +119,12 @@ your owner writes to you in, or in English when your owner has not written yet.
 The notes are joined as `Version <version>:` on a line, the note's text below it, and one empty line between versions,
 oldest first.
 
-`greet`, which `Start` and the sign-in loop of `channel-setup` call once the engine is signed in, puts the input of
-the version in place of the fixed greeting:
+`greet` puts the input of the version in place of the fixed greeting:
 
-1. Of the owner's accounts, the one in the default channel `DUQ_DEFAULT_CHANNEL`, which `channel-setup` checks at the
-   start of the core; none is the error `the owner has no account in the default channel <name>`.
-2. `ver.Notes(state.lastVersion)`; an error is the error of the greeting.
-3. `inbox.Put` of `Input{Origin: "version:" + ver.Name, Channel: <name>, Address: <account address>,
-   User: owner.ID, Text: fmt.Sprintf(versionNote, ver.Name, ver.Name, <notes>)}`. An error of `Put` is the error of
-   the greeting.
+1. `ver.Notes(state.lastVersion)`; an error is the error of the greeting.
+2. `inbox.Put` of `Input{Origin: "version:" + ver.Name, Channel: setup.Channel.Name(), Address: <the address begin
+   keeps>, User: <the owner's identifier, kept by Start>, Text: fmt.Sprintf(versionNote, ver.Name, ver.Name,
+   <notes>)}`. An error of `Put` is the error of the greeting.
 
 Each of these errors stops the core: `duq: <error>`.
 
