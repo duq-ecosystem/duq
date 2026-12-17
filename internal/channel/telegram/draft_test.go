@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
@@ -16,46 +17,197 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
-func TestTheThinkingTextIsTheLatestParagraphCut(t *testing.T) {
-	for _, c := range []struct {
-		name, reasoning string
-		length          int
-		want            string
-	}{
-		{"the latest paragraph is cut", "First step.\n\nSecond, a much longer step", 10, "Second, a…"},
-		{"a short paragraph is whole", "First step.\n\nSecond.", 10, "Second."},
-		{"an empty paragraph after the last is passed over", "First step.\n\n", 160, "First step."},
-		{"white space around a paragraph is trimmed", "  Plan the answer \n", 160, "Plan the answer"},
-		{"no words are no text", " \n\n ", 160, ""},
-		{"characters are counted, not bytes", "Ünïcödé thoughts", 5, "Ünïc…"},
+func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
+	long := "Second, a much longer step " + strings.Repeat("of many words ", 20)
+	for _, c := range []struct{ name, reasoning, want string }{
+		{"the latest paragraph is whole", "First step.\n\n" + long, strings.TrimSpace(long)},
+		{"an empty paragraph after the last is passed over", "First step.\n\n", "First step."},
+		{"white space around a paragraph is trimmed", "  Plan the answer \n", "Plan the answer"},
+		{"a line break inside a paragraph is kept", "One line\nthe next", "One line\nthe next"},
+		{"no words are no text", " \n\n ", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := thinkingLine(c.reasoning, c.length); got != c.want {
-				t.Fatalf("thinkingLine(%q, %d) = %q, want %q", c.reasoning, c.length, got, c.want)
+			if got := thinkingLine(c.reasoning); got != c.want {
+				t.Fatalf("thinkingLine(%q) = %q, want %q", c.reasoning, got, c.want)
 			}
 		})
 	}
 }
 
-func TestTheThinkingIsTelegramsThinkingBlock(t *testing.T) {
-	got, err := json.Marshal(thinkingDraft(42, 7, "Plan the **answer**"))
+// thinkingText returns the text of the thinking block the rich draft of d begins with.
+func thinkingText(t *testing.T, d channel.Draft) string {
+	t.Helper()
+	params, err := richDraft(42, 7, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"chat_id":42,"draft_id":7,"rich_message":{"blocks":[{"type":"thinking","text":"Plan the **answer**"}]}}`
-	if string(got) != want {
-		t.Fatalf("the thinking draft is %s, want %s", got, want)
+	block, ok := params.RichMessage.Blocks[0].(*telego.InputRichBlockThinking)
+	if !ok {
+		t.Fatalf("the first block is %T, want the thinking block", params.RichMessage.Blocks[0])
+	}
+	text, ok := block.Text.(*telego.RichTextPlain)
+	if !ok {
+		t.Fatalf("the thinking block's text is %T, want plain text", block.Text)
+	}
+	return string(*text)
+}
+
+func TestTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
+	answer := strings.Repeat("a", messageLimit)
+	room := richLimit - messageLimit
+	fits := strings.Repeat("я", room)
+	if got := thinkingText(t, channel.Draft{Thinking: fits, Text: answer}); got != fits {
+		t.Errorf("a thought that fits beside the answer is %d characters, want all %d", utf8.RuneCountInString(got), room)
+	}
+	got := thinkingText(t, channel.Draft{Thinking: fits + "я", Text: answer})
+	if want := strings.Repeat("я", room-1) + "…"; got != want {
+		t.Errorf("a thought one character too long is %d characters ending with %q, want %d ending with …",
+			utf8.RuneCountInString(got), got[len(got)-3:], room)
 	}
 }
 
-func TestAnUnclosedMarkIsDrawnAsText(t *testing.T) {
-	if got, want := answerDraft("Here is **bold"), (formatted{Text: "Here is **bold"}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("answerDraft of an unclosed mark = %+v, want %+v", got, want)
+func TestTheThinkingBlockComesFirstThenTheAnswer(t *testing.T) {
+	params, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Hi"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	closed := "Here is **bold** text"
-	got := answerDraft(closed)
-	if want := format(closed); !reflect.DeepEqual(got, want) || len(got.Entities) != 1 || got.Entities[0].Type != telego.EntityTypeBold {
-		t.Fatalf("answerDraft of a closed mark = %+v, want the final message %+v with its bold", got, want)
+	got, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"chat_id":42,"draft_id":7,"rich_message":{"blocks":[{"type":"thinking","text":"Plan"},` +
+		`{"type":"paragraph","text":"Hi"}]}}`
+	if string(got) != want {
+		t.Fatalf("the draft is %s, want %s", got, want)
+	}
+}
+
+func TestNothingToShowIsThePlaceholder(t *testing.T) {
+	for _, d := range []channel.Draft{{}, {Thinking: " \n"}, {Text: "#"}} {
+		params, err := richDraft(42, 7, d)
+		if err != nil || params != nil {
+			t.Errorf("richDraft(%+v) = %+v, %v, want none: the placeholder", d, params, err)
+		}
+	}
+}
+
+func TestEveryMarkOfTheFinalMessageHasItsRichForm(t *testing.T) {
+	for _, c := range []struct {
+		name, markdown string
+		final          formatted
+		rich           string
+	}{
+		{"a heading is bold", "# Title",
+			formatted{"Title", []telego.MessageEntity{entity("bold", 0, 5)}},
+			`[{"type":"paragraph","text":{"type":"bold","text":"Title"}}]`},
+		{"bold", "a **b** c",
+			formatted{"a b c", []telego.MessageEntity{entity("bold", 2, 1)}},
+			`[{"type":"paragraph","text":["a ",{"type":"bold","text":"b"}," c"]}]`},
+		{"italic", "*i*",
+			formatted{"i", []telego.MessageEntity{entity("italic", 0, 1)}},
+			`[{"type":"paragraph","text":{"type":"italic","text":"i"}}]`},
+		{"strikethrough", "~~s~~",
+			formatted{"s", []telego.MessageEntity{entity("strikethrough", 0, 1)}},
+			`[{"type":"paragraph","text":{"type":"strikethrough","text":"s"}}]`},
+		{"code", "`c`",
+			formatted{"c", []telego.MessageEntity{entity("code", 0, 1)}},
+			`[{"type":"paragraph","text":{"type":"code","text":"c"}}]`},
+		{"a web link", "[t](https://example.com)",
+			formatted{"t", []telego.MessageEntity{link(0, 1, "https://example.com")}},
+			`[{"type":"paragraph","text":{"type":"url","text":"t","url":"https://example.com"}}]`},
+		{"a link that is not a web address", "[t](./doc)",
+			formatted{"t (./doc)", nil},
+			`[{"type":"paragraph","text":"t (./doc)"}]`},
+		{"a bullet list", "- a\n- b",
+			formatted{"• a\n• b", nil},
+			`[{"type":"paragraph","text":"• a\n• b"}]`},
+		{"a task list", "- [x] a\n- [ ] b",
+			formatted{"• ☑ a\n• ☐ b", nil},
+			`[{"type":"paragraph","text":"• ☑ a\n• ☐ b"}]`},
+		{"a quotation", "> one\n>\n> two",
+			formatted{"one\n\ntwo", []telego.MessageEntity{entity("blockquote", 0, 8)}},
+			`[{"type":"blockquote","blocks":[{"type":"paragraph","text":"one\n\ntwo"}]}]`},
+		{"a fenced code block with a language", "```go\nx := 1\n```",
+			formatted{"x := 1", []telego.MessageEntity{{Type: "pre", Offset: 0, Length: 6, Language: "go"}}},
+			`[{"type":"pre","text":"x := 1","language":"go"}]`},
+		{"a table", "| a | b |\n|---|---|\n| 1 | 2 |",
+			formatted{"a | b\n--+--\n1 | 2", []telego.MessageEntity{entity("pre", 0, 17)}},
+			`[{"type":"pre","text":"a | b\n--+--\n1 | 2"}]`},
+		{"a thematic break", "a\n\n---\n\nb",
+			formatted{"a\n\n———\n\nb", nil},
+			`[{"type":"paragraph","text":"a\n\n———\n\nb"}]`},
+		{"paragraphs around a code block", "Intro\n\n```\ncode\n```\n\nOutro",
+			formatted{"Intro\n\ncode\n\nOutro", []telego.MessageEntity{entity("pre", 7, 4)}},
+			`[{"type":"paragraph","text":"Intro"},{"type":"pre","text":"code"},{"type":"paragraph","text":"Outro"}]`},
+		{"nested marks", "**bold *both***",
+			formatted{"bold both", []telego.MessageEntity{entity("bold", 0, 9), entity("italic", 5, 4)}},
+			`[{"type":"paragraph","text":{"type":"bold","text":["bold ",{"type":"italic","text":"both"}]}}]`},
+		{"code inside bold", "**a `c` b**",
+			formatted{"a c b", []telego.MessageEntity{entity("bold", 0, 2), entity("code", 2, 1), entity("bold", 3, 2)}},
+			`[{"type":"paragraph","text":[{"type":"bold","text":"a "},{"type":"code","text":"c"},` +
+				`{"type":"bold","text":" b"}]}]`},
+		{"a link inside a quotation", "> see [x](https://e.com) now",
+			formatted{"see x now", []telego.MessageEntity{
+				entity("blockquote", 0, 4), link(4, 1, "https://e.com"),
+				entity("blockquote", 5, 4),
+			}},
+			`[{"type":"blockquote","blocks":[{"type":"paragraph","text":"see "}]},` +
+				`{"type":"paragraph","text":{"type":"url","text":"x","url":"https://e.com"}},` +
+				`{"type":"blockquote","blocks":[{"type":"paragraph","text":" now"}]}]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			final := format(c.markdown)
+			if !reflect.DeepEqual(final, c.final) {
+				t.Fatalf("the final message of %q is %+v, want %+v", c.markdown, final, c.final)
+			}
+			blocks, err := rich(final)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(blocks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.rich {
+				t.Fatalf("the rich form of %q is %s, want %s", c.markdown, got, c.rich)
+			}
+		})
+	}
+}
+
+func TestAnEntityWithoutARichFormIsAnError(t *testing.T) {
+	for _, f := range []formatted{
+		{"a", []telego.MessageEntity{entity("spoiler", 0, 1)}},
+		{"abc", []telego.MessageEntity{entity("bold", 0, 2), entity("italic", 1, 2)}},
+		{"ab", []telego.MessageEntity{entity("bold", 0, 2), entity("pre", 0, 1)}},
+	} {
+		if _, err := rich(f); err == nil {
+			t.Errorf("rich(%+v) made blocks, want an error", f)
+		}
+	}
+}
+
+// answerJSON returns the answer's blocks of the rich draft of markdown, as JSON.
+func answerJSON(t *testing.T, markdown string) string {
+	t.Helper()
+	params, err := richDraft(42, 7, channel.Draft{Text: markdown})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(params.RichMessage.Blocks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got)
+}
+
+func TestAnUnclosedMarkIsDrawnAsText(t *testing.T) {
+	if got, want := answerJSON(t, "Here is **bold"), `[{"type":"paragraph","text":"Here is **bold"}]`; got != want {
+		t.Errorf("the draft of an unclosed mark is %s, want %s", got, want)
+	}
+	want := `[{"type":"paragraph","text":["Here is ",{"type":"bold","text":"bold"}," text"]}]`
+	if got := answerJSON(t, "Here is **bold** text"); got != want {
+		t.Errorf("the draft of a closed mark is %s, want %s", got, want)
 	}
 }
 
@@ -65,8 +217,16 @@ func TestTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
 	if len(parts) != 2 {
 		t.Fatalf("the answer is split into %d messages, want 2", len(parts))
 	}
-	if got := answerDraft(answer); !reflect.DeepEqual(got, parts[0]) {
-		t.Fatalf("the draft of a long answer is %d units long, want the first message", units(got.Text))
+	first, err := rich(parts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answerJSON(t, answer); got != string(want) {
+		t.Fatalf("the draft of a long answer is %d bytes of JSON, want the first message's %d", len(got), len(want))
 	}
 }
 
@@ -140,8 +300,10 @@ func TestASkippedDraftMakesNoCall(t *testing.T) {
 }
 
 func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
-	err := unreachable(t).Draft(context.Background(), "42", 7, channel.Draft{Thinking: "Plan"})
-	if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), strings.Repeat("a", 35)) {
-		t.Fatalf("Draft to an unreachable Telegram returned %v, want an error without the token", err)
+	for _, d := range []channel.Draft{{}, {Thinking: "Plan", Text: "Hi"}} {
+		err := unreachable(t).Draft(context.Background(), "42", 7, d)
+		if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), strings.Repeat("a", 35)) {
+			t.Fatalf("Draft of %+v to an unreachable Telegram returned %v, want an error without the token", d, err)
+		}
 	}
 }

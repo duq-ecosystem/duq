@@ -48,16 +48,16 @@
 
 ## 6a. The owner's revision of 17.12.2026: the thinking stays above the answer
 
-- [ ] 6a.1 `draftOf` keeps the thinking beside the text: change the cases of `TestTheDraftOfAMessage`; see them fail;
+- [x] 6a.1 `draftOf` keeps the thinking beside the text: change the cases of `TestTheDraftOfAMessage`; see them fail;
   then change `draftOf` and the comment of `channel.Draft` (D-2, D-3).
-- [ ] 6a.2 Write the failing unit tests "Pipeline: The thinking text is the latest paragraph in full" and "Pipeline: The
+- [x] 6a.2 Write the failing unit tests "Pipeline: The thinking text is the latest paragraph in full" and "Pipeline: The
   thinking is cut only at Telegram's limit"; see them fail; then make the line the latest paragraph in full, cut at
   `richLimit` (D-4).
-- [ ] 6a.3 Write the failing unit tests "Pipeline: Every mark of the final message has its rich form" (each mark's rich
+- [x] 6a.3 Write the failing unit tests "Pipeline: Every mark of the final message has its rich form" (each mark's rich
   form next to the final message's text and entities), "Pipeline: An unclosed mark is drawn as text", "Pipeline: The
   draft of a long answer is its first message" and "Pipeline: The thinking block comes first, then the answer"; see them
   fail; then write `rich` and the rich draft (D-4).
-- [ ] 6a.4 Remove `DUQ_TELEGRAM_THINKING_LENGTH` from the adapter's variables and their tests, `deploy/.env.example`,
+- [x] 6a.4 Remove `DUQ_TELEGRAM_THINKING_LENGTH` from the adapter's variables and their tests, `deploy/.env.example`,
   `deploy/compose.yaml` and the environment of `test/e2e` (D-9).
 - [ ] 6a.5 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
   at a time; verify all pass.

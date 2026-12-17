@@ -31,7 +31,8 @@ func TestTheDraftOfAMessage(t *testing.T) {
 	}{
 		{"no words yet is thinking", written("", ""), channel.Draft{}},
 		{"reasoning without text is thinking", written("Plan", ""), channel.Draft{Thinking: "Plan"}},
-		{"text gives way to no thinking", written("Plan", "Hello"), channel.Draft{Text: "Hello"}},
+		{"the thinking stays beside the text", written("Plan", "Hello"), channel.Draft{Text: "Hello", Thinking: "Plan"}},
+		{"the thinking stays beside a leading marker line removed", written("Plan", "NO_REPLY\nHi"), channel.Draft{Text: "Hi", Thinking: "Plan"}},
 		{"a beginning of the marker is held back", written("Plan", "NO_"), channel.Draft{Thinking: "Plan"}},
 		{"the marker in any letter case with white space is held back", written("", " no_reply "), channel.Draft{}},
 		{"a leading marker line is removed", written("", "NO_REPLY\nHi"), channel.Draft{Text: "Hi"}},

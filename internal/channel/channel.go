@@ -33,11 +33,11 @@ type Channel interface {
 	Check(ctx context.Context) error
 }
 
-// Draft is an answer while it is written: its text so far, or, while it has none, the model's thinking so far.
+// Draft is an answer while it is written: the model's thinking so far and its text so far.
 type Draft struct {
 	// Text is Markdown as Send takes it; empty while the model has written no words of the answer.
 	Text string
-	// Thinking is the model's reasoning so far; shown only while Text is empty.
+	// Thinking is the model's reasoning so far; shown above Text.
 	Thinking string
 }
 

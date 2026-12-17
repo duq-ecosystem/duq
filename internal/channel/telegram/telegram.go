@@ -30,8 +30,6 @@ type Config struct {
 	APIURL string
 	// PollTimeout is the number of seconds Telegram holds a getUpdates call open when there is nothing to deliver.
 	PollTimeout int
-	// ThinkingLength is the most characters of the model's thinking a draft shows.
-	ThinkingLength int
 	// DraftLimits are Telegram's limits of draft calls to one chat.
 	DraftLimits []Limit
 }
@@ -47,7 +45,6 @@ type variables struct {
 	Token              string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
 	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-	ThinkingLength     int     `env:"DUQ_TELEGRAM_THINKING_LENGTH,required,notEmpty"`
 	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
 	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
 	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
@@ -72,7 +69,6 @@ func readVariables() (Config, error) {
 		name  string
 		value int
 	}{
-		{"DUQ_TELEGRAM_THINKING_LENGTH", v.ThinkingLength},
 		{"DUQ_TELEGRAM_DRAFTS_SHORT", v.DraftsShort},
 		{"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", v.DraftsShortSeconds},
 		{"DUQ_TELEGRAM_DRAFTS_LONG", v.DraftsLong},
@@ -83,7 +79,7 @@ func readVariables() (Config, error) {
 		}
 	}
 	return Config{
-		Token: v.Token, APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout, ThinkingLength: v.ThinkingLength,
+		Token: v.Token, APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout,
 		DraftLimits: []Limit{
 			{Calls: v.DraftsShort, Within: time.Duration(v.DraftsShortSeconds) * time.Second},
 			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
@@ -361,6 +357,10 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 
 // messageLimit is the most UTF-16 code units the Bot API accepts in the text of one message.
 const messageLimit = 4096
+
+// richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message
+// limits (https://core.telegram.org/bots/api#rich-message-limits).
+const richLimit = 32768
 
 // Send sends text, Markdown, to the chat whose decimal identifier is address, its formatting shown as Telegram shows it.
 func (c *Channel) Send(ctx context.Context, address, text string) error {

@@ -17,25 +17,26 @@ import (
 
 var _ channel.Drafts = (*Channel)(nil)
 
-// Draft shows d in the private chat whose decimal identifier is address as the draft id: the answer's text as the
-// first message of the final answer would show it; without text, the latest paragraph of the thinking in Telegram's
-// thinking block, or Telegram's "Thinking…" placeholder while the thinking has no words. A draft Telegram's limits do
+// Draft shows d in the private chat whose decimal identifier is address as the draft id: one rich draft of the latest
+// paragraph of the thinking in Telegram's thinking block, followed by the answer as the first message of the final
+// answer would show it; Telegram's "Thinking…" placeholder while there is nothing to show. A draft Telegram's limits do
 // not allow now, by the published limits of the chat or by the retry_after of a 429, is ErrDraftLater without a call.
 func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) error {
 	chatID, err := chat(address)
 	if err != nil {
 		return err
 	}
+	params, err := richDraft(chatID, id, d)
+	if err != nil {
+		return err
+	}
 	if !c.pace.allow(chatID, time.Now()) {
 		return channel.ErrDraftLater
 	}
-	if line := thinkingLine(d.Thinking, c.cfg.ThinkingLength); d.Text == "" && line != "" {
-		err = c.bot.SendRichMessageDraft(ctx, thinkingDraft(chatID, id, line))
+	if params == nil {
+		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{ChatID: chatID, DraftID: int(id)})
 	} else {
-		answer := answerDraft(d.Text)
-		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{
-			ChatID: chatID, DraftID: int(id), Text: answer.Text, Entities: answer.Entities,
-		})
+		err = c.bot.SendRichMessageDraft(ctx, params)
 	}
 	if wait, ok := retryAfter(err); ok {
 		c.pace.hold(chatID, time.Now().Add(wait))
@@ -45,39 +46,50 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	return err
 }
 
-// thinkingDraft returns the rich draft id of the chat that is Telegram's thinking block with the text line, given as a
-// block so that Telegram parses nothing of it.
-func thinkingDraft(chatID, id int64, line string) *telego.SendRichMessageDraftParams {
-	text := telego.RichTextPlain(line)
-	return &telego.SendRichMessageDraftParams{
-		ChatID:  chatID,
-		DraftID: int(id),
-		RichMessage: telego.InputRichMessage{
-			Blocks: []telego.InputRichBlock{&telego.InputRichBlockThinking{Type: telego.BlockTypeThinking, Text: &text}},
-		},
+// richDraft returns the rich draft id of the chat that shows d: Telegram's thinking block with the latest paragraph of
+// the thinking, given as a block so that Telegram parses nothing of it, then the rich form of the first message of the
+// final answer. It returns nil when there is nothing to show.
+func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftParams, error) {
+	var answer formatted
+	var blocks []telego.InputRichBlock
+	if d.Text != "" {
+		answer = split(format(d.Text), messageLimit)[0]
+		var err error
+		if blocks, err = rich(answer); err != nil {
+			return nil, err
+		}
 	}
-}
-
-// answerDraft returns the text and entities of the first message of the final answer markdown.
-func answerDraft(markdown string) formatted {
-	return split(format(markdown), messageLimit)[0]
+	if line := thinkingLine(d.Thinking); line != "" {
+		text := telego.RichTextPlain(cut(line, richLimit-utf8.RuneCountInString(answer.Text)))
+		thinking := &telego.InputRichBlockThinking{Type: telego.BlockTypeThinking, Text: &text}
+		blocks = append([]telego.InputRichBlock{thinking}, blocks...)
+	}
+	if len(blocks) == 0 {
+		return nil, nil
+	}
+	return &telego.SendRichMessageDraftParams{
+		ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Blocks: blocks},
+	}, nil
 }
 
 // thinkingLine returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
-// line, without the white space around it, cut to length characters, the last of them '…' when it was longer.
-func thinkingLine(reasoning string, length int) string {
+// line, without the white space around it.
+func thinkingLine(reasoning string) string {
 	paragraphs := strings.Split(reasoning, "\n\n")
 	for i := len(paragraphs) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(paragraphs[i])
-		if line == "" {
-			continue
-		}
-		if utf8.RuneCountInString(line) <= length {
+		if line := strings.TrimSpace(paragraphs[i]); line != "" {
 			return line
 		}
-		return string([]rune(line)[:length-1]) + "…"
 	}
 	return ""
+}
+
+// cut returns line cut to length characters, the last of them '…' when it was longer.
+func cut(line string, length int) string {
+	if utf8.RuneCountInString(line) <= length {
+		return line
+	}
+	return string([]rune(line)[:length-1]) + "…"
 }
 
 // retryAfter returns the wait a 429 of Telegram names.
