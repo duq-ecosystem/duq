@@ -38,7 +38,7 @@
 - [x] 4.3 On the production server the owner receives in Telegram one message written by the model that names
       `0.0.0.0` and tells what its notes say, in the owner's language; the journal holds the turn of the origin
       `version:0.0.0.0`, delivered
-- [ ] 4.4 `docker compose restart duq` on the production server: the owner receives nothing more, and the journal
+- [x] 4.4 `docker compose restart duq` on the production server: the owner receives nothing more, and the journal
       holds one `input.received` of `version:0.0.0.0`
 - [x] 4.5 Cancelled by `signin-terminal`, which removed the sign-in in the chat: a failed greeting: in a temporary
       database of the production Postgres holding a copy of the owner's `users` and `channel_accounts` rows and a stored

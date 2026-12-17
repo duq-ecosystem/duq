@@ -26,15 +26,15 @@
 
 ## 4. Production migration and verification
 
-- [ ] 4.1 The pipeline of the merge commit `M` publishes its image; its step `Deploy` fails at the probe (Migration
+- [x] 4.1 The pipeline of the merge commit `M` publishes its image; its step `Deploy` fails at the probe (Migration
   Plan, step 1)
-- [ ] 4.2 On the server: the install command with `DUQ_IMAGE=ghcr.io/duq-ecosystem/duq:M`, the sudoers rule and the
+- [x] 4.2 On the server: the install command with `DUQ_IMAGE=ghcr.io/duq-ecosystem/duq:M`, the sudoers rule and the
   forced command of D-6, `visudo -c`; when the install directory was a checkout, list and remove what the install
   command does not make (Migration Plan, steps 2–4)
-- [ ] 4.3 Re-run the failed job of `M`: the probe sees `duq: not a commit hash` and the deployment is green; the
+- [x] 4.3 Re-run the failed job of `M`: the probe sees `duq: not a commit hash` and the deployment is green; the
   install directory holds `compose.yaml`, `.env`, `duq`, `duq-node` only, each of `M` (scenarios "Pipeline: green
   push is deployed", "Pipeline: deployment key runs nothing but a deployment", "Deployment leaves the install
   directory on the commit")
-- [ ] 4.4 The next push to `master` is deployed green with no step on the server (scenario "An installation by the
+- [x] 4.4 The next push to `master` is deployed green with no step on the server (scenario "An installation by the
   install command is deployed")
-- [ ] 4.5 The owner's message `hello` is answered after the deployment
+- [x] 4.5 The owner's message `hello` is answered after the deployment
