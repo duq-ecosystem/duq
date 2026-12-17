@@ -23,8 +23,8 @@ How to use this file:
 | 4 | `context-compaction` | A conversation of any length continues; old parts are summarised by Duq itself | done |
 | 5 | `engine-native` | Duq runs on its own engine with a model called by API | done |
 | 6 | `engine-claude` | Duq runs on Claude by the owner's subscription | done |
-| 7 | `owner-identity` | Becomes Duq's owner by a link with a one-time code; anybody else is told that Duq is private | in-progress |
-| 8 | `installer-ui` | Installs Duq through a styled dialogue on a terminal: a menu of engines, animated steps, a step's output only when it fails | in-progress |
+| 7 | `owner-identity` | Becomes Duq's owner by a link with a one-time code; anybody else is told that Duq is private | done |
+| 8 | `installer-ui` | Installs Duq through a styled dialogue on a terminal: a menu of engines, animated steps, a step's output only when it fails | done |
 | 9 | `signin-terminal` | The installer signs the engine in on its terminal: every engine's link and question through one screen of Duq's | in-progress |
 | 10 | `version-greeting` | When Duq comes up on a new version, it greets its owner in the default channel with a message it writes itself, naming the version and telling what the owner can do now that came with it | in-progress |
 | 11 | `channel-choice` | The installer asks which channel Duq talks in, from the channel adapters that implement the pairing; every question and text of a channel comes from its adapter | in-progress |
@@ -34,7 +34,7 @@ How to use this file:
 | 15 | `signin-native-screens` | The engines `claude` and `antigravity` sign in on their CLIs' own screens on the owner's terminal: the owner opens the CLI's link and types the code into the CLI; Duq draws and types nothing of it | in-progress |
 | 16 | `link-without-buttons` | The pairing link has no buttons: the link itself opens by a Ctrl+click and is copied from its right-click menu, as the hint under it says | in-progress |
 | 17 | `notes-without-chat-signin` | The notes of `0.0.0.0`, which the greeting retells and the release shows, do not say the engine is signed in in the chat | in-progress |
-| 18 | `signin-terminal-handback` | After the Claude sign-in the owner's terminal is handed back whole: nothing of Duq's reads it after the CLI has exited, so a terminal's late reply reaches its next reader | in-progress |
+| 18 | `signin-terminal-handback` | After the Claude sign-in the owner's terminal is handed back whole: nothing of Duq's reads it after the CLI has exited, so a terminal's late reply reaches its next reader | done |
 | 19 | `claude-default-opus` | Duq on the engine `claude` answers on Claude Opus by default | in-progress |
 
 ## Unordered
