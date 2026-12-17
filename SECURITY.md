@@ -2,10 +2,10 @@
 
 ## Supported versions
 
-Duq has no releases. Every commit to `master` that passes the pipeline is published as the image
-`ghcr.io/duq-ecosystem/duq:<commit>` and as `ghcr.io/duq-ecosystem/duq:latest`, which the install command uses. Only
-the latest commit of `master` is supported; a fix is made there and reaches an installation when the install command
-is run again.
+Duq is released in versions `major.minor.patch.fix`. Each release is a GitHub release and the image
+`ghcr.io/duq-ecosystem/duq:<version>`; the latest release is also `ghcr.io/duq-ecosystem/duq:latest`, which the
+install command installs. Only the latest release is supported; a fix is made on `master` and reaches users in the next
+release.
 
 ## Reporting a vulnerability
 
