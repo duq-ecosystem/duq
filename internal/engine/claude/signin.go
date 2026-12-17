@@ -1,3 +1,19 @@
+// This file is a workaround, and the only place of the repository that reads the screen of the Claude CLI.
+//
+// "claude setup-token" has no machine-readable mode: "claude setup-token --help" lists no option but --help, and the
+// authentication page of the Claude Code documentation
+// (https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) says that the token prints to the
+// terminal after the browser approval and is not saved anywhere. So the sign-in runs the CLI on a pseudo-terminal and
+// reads what it draws there: the link from its OSC 8 hyperlink, the version from its banner, the refusal of a code
+// after refusalMark, and the token by tokenText. It types the owner's code with a carriage return.
+//
+// A CLI version that shows any of them differently makes the sign-in stop at its time limit with an error that says
+// the CLI's output is not what Duq expects. TestTheInstalledCLIShowsItsSignInLink detects a change of the link and of
+// the banner in the CLI the vendor's installer gives at the time of the run; the refusal and the token come after a
+// code, which needs an account, and are held by the tests on the recorded output in testdata.
+//
+// This file is to be removed when the CLI offers a machine-readable sign-in.
+
 package claude
 
 import (
@@ -12,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
@@ -31,6 +48,12 @@ const (
 var (
 	errNoLink      = errors.New("the Claude CLI showed no link")
 	errCodeRefused = errors.New("the Claude CLI refused the code")
+	errNoToken     = errors.New("the Claude CLI printed no token")
+	errNoTerminal  = errors.New("the Claude sign-in needs a terminal")
+	// errUnexpectedOutput ends a sign-in whose wait for the CLI's output passed its time limit.
+	errUnexpectedOutput = errors.New("the output of the installed Claude CLI is not what Duq expects")
+	// errTimeLimit is the outcome of a wait whose time limit passed.
+	errTimeLimit = errors.New("the time limit passed")
 )
 
 // hyperlinkSequence matches an OSC 8 hyperlink with a target: ESC ] 8 ; parameters ; target, ended by BEL or by
@@ -40,11 +63,21 @@ var hyperlinkSequence = regexp.MustCompile("\x1b\\]8;[^;\x07\x1b]*;([^\x07\x1b]+
 // refusalMark is what the CLI writes before the text of a code it refuses.
 const refusalMark = "OAuth error: "
 
+var (
+	// bannerVersion matches the version in the CLI's banner, "Welcome to Claude Code v2.1.351".
+	bannerVersion = regexp.MustCompile(`Claude Code v(\d+(?:\.\d+)+)`)
+	// tokenText matches a subscription token.
+	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+`)
+	// tokenRest matches a row that holds nothing but characters of a token.
+	tokenRest = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+)
+
 // Login runs "<CLI> setup-token" on a pseudo-terminal of its own of the size of the owner's terminal, which the owner
 // does not see. It shows the link of the CLI's hyperlink on stdio.Screen, asks there for the code the page of the link
 // gives, and types it to the CLI. While the screen shows that it waits, it reads the token off the screen the CLI
 // leaves, checks it by one step of the CLI with it, and keeps it. A code the CLI refuses ends the sign-in with the
-// CLI's text. The size is the owner's terminal's, so Login needs a terminal.
+// CLI's text. The waits for the link and for the outcome of the code end at the time limits of cfg; the wait for the
+// owner's code has none. The size is the owner's terminal's, so Login needs a terminal.
 func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) (err error) {
 	in, ok := stdio.In.(*os.File)
 	if !ok || !term.IsTerminal(int(in.Fd())) {
@@ -54,19 +87,11 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) (err erro
 	if err != nil {
 		return err
 	}
-	cmd, err := command(ctx, cfg, "", "setup-token")
-	if err != nil {
-		return err
-	}
-	s, err := startSignIn(cmd, size)
+	s, link, err := begin(ctx, cfg, size)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, s.close()) }()
-	link, err := s.link(ctx)
-	if err != nil {
-		return err
-	}
 	if err := stdio.Screen.Link(linkPrompt, link); err != nil {
 		return err
 	}
@@ -78,7 +103,7 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) (err erro
 		return err
 	}
 	return stdio.Screen.Wait(ctx, signingIn, func(ctx context.Context) (string, error) {
-		token, err := s.token(ctx)
+		token, err := s.token(ctx, cfg.SignInOutcomeTimeout)
 		if err != nil {
 			return "", err
 		}
@@ -87,6 +112,24 @@ func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) (err erro
 		}
 		return signedIn, cfg.Credentials.Save(ctx, token)
 	})
+}
+
+// begin starts "<CLI> setup-token" on a new pseudo-terminal of size and waits for its link at most
+// cfg.SignInLinkTimeout. On an error the CLI is stopped.
+func begin(ctx context.Context, cfg engine.Config, size *pty.Winsize) (*signIn, string, error) {
+	cmd, err := command(ctx, cfg, "", "setup-token")
+	if err != nil {
+		return nil, "", err
+	}
+	s, err := startSignIn(cmd, size)
+	if err != nil {
+		return nil, "", err
+	}
+	link, err := s.link(ctx, cfg.SignInLinkTimeout)
+	if err != nil {
+		return nil, "", errors.Join(err, s.close())
+	}
+	return s, link, nil
 }
 
 // signIn is a run of the CLI's sign-in on a pseudo-terminal of its own: what the CLI writes there is kept as written
@@ -106,6 +149,8 @@ type signIn struct {
 	copyErr error
 	// exited says that the CLI's exit has been waited for.
 	exited bool
+	// after returns a channel that fires when the time limit it is given has passed.
+	after func(time.Duration) <-chan time.Time
 }
 
 // startSignIn starts cmd on a new pseudo-terminal of size and starts keeping what it writes.
@@ -120,6 +165,7 @@ func startSignIn(cmd *exec.Cmd, size *pty.Winsize) (*signIn, error) {
 		screen:   midterm.NewTerminal(int(size.Rows), int(size.Cols)),
 		changed:  make(chan struct{}, 1),
 		ended:    make(chan struct{}),
+		after:    time.After, //nolint:forbidigo // the time limit of a sign-in, change signin-time-limit.
 	}
 	go func() {
 		defer close(s.ended)
@@ -147,8 +193,9 @@ func (s *signIn) Write(p []byte) (int, error) {
 }
 
 // wait waits until done holds for what the CLI has written and the rows of its screen, or its output has ended, and
-// reports whether done holds.
-func (s *signIn) wait(ctx context.Context, done func(written []byte, rows []string) bool) (bool, error) {
+// reports whether done holds. It fails with errTimeLimit when limit passes first.
+func (s *signIn) wait(ctx context.Context, limit time.Duration, done func(written []byte, rows []string) bool) (bool, error) {
+	passed := s.after(limit)
 	for {
 		select {
 		case <-s.ended:
@@ -161,6 +208,8 @@ func (s *signIn) wait(ctx context.Context, done func(written []byte, rows []stri
 		select {
 		case <-s.changed:
 		case <-s.ended:
+		case <-passed:
+			return false, errTimeLimit
 		case <-ctx.Done():
 			return false, ctx.Err()
 		}
@@ -182,15 +231,29 @@ func (s *signIn) rows() []string {
 	return rows
 }
 
-// link waits for the CLI's hyperlink and returns its target.
-func (s *signIn) link(ctx context.Context) (string, error) {
+// cli names the CLI with the version its banner shows, if it shows one.
+func (s *signIn) cli() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, row := range s.rows() {
+		if match := bannerVersion.FindStringSubmatch(row); match != nil {
+			return "the Claude CLI " + match[1]
+		}
+	}
+	return "the Claude CLI"
+}
+
+// link waits for the CLI's hyperlink at most limit and returns its target.
+func (s *signIn) link(ctx context.Context, limit time.Duration) (string, error) {
 	var link string
-	shown, err := s.wait(ctx, func(written []byte, _ []string) bool {
+	shown, err := s.wait(ctx, limit, func(written []byte, _ []string) bool {
 		var ok bool
 		link, ok = hyperlink(written)
 		return ok
 	})
 	switch {
+	case errors.Is(err, errTimeLimit):
+		return "", fmt.Errorf("%s showed no sign-in link within %.0f seconds: %w", s.cli(), limit.Seconds(), errUnexpectedOutput)
 	case err != nil:
 		return "", err
 	case !shown:
@@ -199,16 +262,19 @@ func (s *signIn) link(ctx context.Context) (string, error) {
 	return link, nil
 }
 
-// token waits for the outcome of the code: the token on the screen the CLI leaves when it exits, or the CLI's refusal,
-// which stops it.
-func (s *signIn) token(ctx context.Context) (string, error) {
+// token waits at most limit for the outcome of the code: the end of the CLI's output, after which it takes the token
+// on the screen the CLI leaves when it exits, or the CLI's refusal, which stops it.
+func (s *signIn) token(ctx context.Context, limit time.Duration) (string, error) {
 	var text string
-	refused, err := s.wait(ctx, func(_ []byte, rows []string) bool {
+	refused, err := s.wait(ctx, limit, func(_ []byte, rows []string) bool {
 		var ok bool
 		text, ok = refusal(rows)
 		return ok
 	})
 	switch {
+	case errors.Is(err, errTimeLimit):
+		return "", fmt.Errorf("%s showed neither a token nor a refusal of the code within %.0f seconds: %w",
+			s.cli(), limit.Seconds(), errUnexpectedOutput)
 	case err != nil:
 		return "", err
 	case refused:
@@ -279,6 +345,26 @@ func refusal(rows []string) (string, bool) {
 			text = append(text, next)
 		}
 		return strings.Join(text, " "), true
+	}
+	return "", false
+}
+
+// printedToken returns the last subscription token on the rows of a screen: its text and the rows right below that
+// hold nothing but more of it, which is how the CLI shows a token on a terminal narrower than the token.
+func printedToken(rows []string) (string, bool) {
+	for i := len(rows) - 1; i >= 0; i-- {
+		token := tokenText.FindString(rows[i])
+		if token == "" {
+			continue
+		}
+		for _, row := range rows[i+1:] {
+			rest := strings.TrimSpace(row)
+			if !tokenRest.MatchString(rest) {
+				break
+			}
+			token += rest
+		}
+		return token, true
 	}
 	return "", false
 }

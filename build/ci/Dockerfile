@@ -12,10 +12,10 @@ RUN rm -r /usr/local/go/test \
  && find /usr/local/go/src -type d -name testdata -prune -exec rm -r {} +
 
 # The Go distribution of the builder image on a slim Debian of the same release, with what the race detector (cgo) and
-# the checks need from the system.
+# the checks need from the system; curl for the Claude CLI's installer command, which the adapter's contract test runs.
 FROM ghcr.io/duq-ecosystem/mirror/debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS go
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends ca-certificates gcc git libc6-dev libstdc++6 \
+ && apt-get install --yes --no-install-recommends ca-certificates curl gcc git libc6-dev libstdc++6 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=dist /usr/local/go /usr/local/go
 ENV GOPATH=/go PATH=/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"time"
 
 	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -32,12 +33,21 @@ func loginCommand(flags *flag.FlagSet) func() error {
 // engine later runs with, and with Duq's own screen of a sign-in. Ctrl-C in a question of the sign-in ends it as an
 // interrupt does.
 func Login() error {
+	var limits signInConfig
+	if err := parse(&limits); err != nil {
+		return err
+	}
+	if err := limits.check(); err != nil {
+		return err
+	}
 	err := untilInterrupted(func(ctx context.Context) error {
 		adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeDatabase()
+		engineCfg.SignInLinkTimeout = time.Duration(limits.LinkTimeout) * time.Second
+		engineCfg.SignInOutcomeTimeout = time.Duration(limits.OutcomeTimeout) * time.Second
 		stdio := engine.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Screen: screen.ForSignIn(os.Stdin, os.Stdout)}
 		err = adapter.Login(ctx, engineCfg, stdio)
 		return runtimeError(err)
@@ -46,6 +56,23 @@ func Login() error {
 		return errInterrupted
 	}
 	return err
+}
+
+// signInConfig holds the time limits of a sign-in that reads its runtime's screen, in seconds.
+type signInConfig struct {
+	LinkTimeout    int `env:"DUQ_ENGINE_SIGNIN_LINK_TIMEOUT,required,notEmpty"`
+	OutcomeTimeout int `env:"DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT,required,notEmpty"`
+}
+
+// check refuses a limit that is not above zero.
+func (c signInConfig) check() error {
+	if c.LinkTimeout <= 0 {
+		return fmt.Errorf("DUQ_ENGINE_SIGNIN_LINK_TIMEOUT: not above zero: %d", c.LinkTimeout)
+	}
+	if c.OutcomeTimeout <= 0 {
+		return fmt.Errorf("DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT: not above zero: %d", c.OutcomeTimeout)
+	}
+	return nil
 }
 
 // LoginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and

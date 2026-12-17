@@ -113,6 +113,11 @@ type Config struct {
 	URL string
 	// Timeout is the longest a call may take.
 	Timeout time.Duration
+	// SignInLinkTimeout is the longest a sign-in that reads its runtime's screen waits for the runtime's link.
+	SignInLinkTimeout time.Duration
+	// SignInOutcomeTimeout is the longest such a sign-in waits, after the owner's code is typed, for the runtime's
+	// token or its refusal of the code.
+	SignInOutcomeTimeout time.Duration
 	// Log receives what the runtime reports outside its protocol.
 	Log *slog.Logger
 	// Credentials keeps what the sign-in handed to Duq, for an adapter that uses it.
