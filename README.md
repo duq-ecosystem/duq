@@ -24,6 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/in
 
 It installs the latest release of Duq into `/opt/duq` and asks only what it cannot know:
 
+- which channel you talk to Duq in, chosen from a menu (today: `telegram`);
 - the token of your bot;
 - which engine Duq runs on, chosen from a menu with the arrow keys;
 - who you are: open the link it prints in Telegram; the person who does becomes Duq's owner.

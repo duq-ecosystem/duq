@@ -39,9 +39,9 @@ func unreachable(t *testing.T) *Channel {
 }
 
 func TestCoreStopsWhenTelegramCannotBeAskedAtStart(t *testing.T) {
-	err := unreachable(t).CheckToken(context.Background())
+	err := unreachable(t).Check(context.Background())
 	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") {
-		t.Fatalf("CheckToken returned %v, want an error that starts with %q", err, "telegram getMe: ")
+		t.Fatalf("Check returned %v, want an error that starts with %q", err, "telegram getMe: ")
 	}
 }
 
@@ -60,9 +60,9 @@ func TestUnsentFixedReplyLeavesTheUpdateUnconfirmed(t *testing.T) {
 }
 
 func TestErrorOfACallDoesNotHoldTheToken(t *testing.T) {
-	err := unreachable(t).CheckToken(context.Background())
+	err := unreachable(t).Check(context.Background())
 	if err == nil {
-		t.Fatal("CheckToken returned no error")
+		t.Fatal("Check returned no error")
 	}
 	if strings.Contains(err.Error(), strings.Repeat("a", 35)) {
 		t.Fatalf("the error holds the token: %v", err)
@@ -87,5 +87,66 @@ func TestATelegramMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	if got, want := startLink("duq_bot", "K7PQ2MXA"), "https://t.me/duq_bot?start=K7PQ2MXA"; got != want {
 		t.Fatalf("startLink returned %q, want %q", got, want)
+	}
+}
+
+// setVariables sets the adapter's variables to values of the form it accepts, and returns them.
+func setVariables(t *testing.T) map[string]string {
+	t.Helper()
+	vars := map[string]string{
+		"DUQ_TELEGRAM_BOT_TOKEN":    "1:" + strings.Repeat("a", 35),
+		"DUQ_TELEGRAM_API_URL":      "http://127.0.0.1:1",
+		"DUQ_TELEGRAM_POLL_TIMEOUT": "50",
+	}
+	for key, value := range vars {
+		t.Setenv(key, value)
+	}
+	return vars
+}
+
+func TestTheAdapterBuildsTheChannelFromItsVariables(t *testing.T) {
+	setVariables(t)
+	ch, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ch.(channel.Pairing); !ok {
+		t.Error("the channel cannot pair the owner")
+	}
+}
+
+func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
+	for key := range setVariables(t) {
+		t.Run(key, func(t *testing.T) {
+			setVariables(t)
+			t.Setenv(key, "")
+			_, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("New returned %v, want an error that names %s", err, key)
+			}
+		})
+	}
+}
+
+func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
+	setVariables(t)
+	t.Setenv("DUQ_TELEGRAM_POLL_TIMEOUT", "soon")
+	_, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil || !strings.HasPrefix(err.Error(), "DUQ_TELEGRAM_POLL_TIMEOUT: ") {
+		t.Fatalf("New returned %v, want an error that starts with the variable", err)
+	}
+}
+
+func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
+	credential := Adapter().Pairing.Credential
+	value := func(_ context.Context, key string) (string, error) {
+		if key != "DUQ_TELEGRAM_API_URL" {
+			t.Errorf("the check asked for %s", key)
+		}
+		return "http://127.0.0.1:1", nil
+	}
+	problem, err := credential.Check(context.Background(), "1:"+strings.Repeat("a", 35), value)
+	if err == nil || problem != "" {
+		t.Fatalf("Check returned %q and %v, want no line and an error", problem, err)
 	}
 }

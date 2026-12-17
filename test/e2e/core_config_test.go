@@ -76,7 +76,7 @@ func TestUnparseableBusAddress(t *testing.T) {
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_NATS_URL")
 }
 
-func TestTelegramVariableAbsent(t *testing.T) {
+func TestAMissingVariableOfTheDefaultChannelStopsTheCore(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_TELEGRAM_BOT_TOKEN", nil))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_TELEGRAM_BOT_TOKEN")
 }

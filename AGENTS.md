@@ -40,8 +40,9 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
 | `internal/models` | The table of models (`A-22`), `models.json`: the model of every engine adapter for the levels `default`, `cheap` and `strong`, the only place that names a model; its reader, and its check against the registered adapters | Changing a model or adding an engine adapter |
-| `internal/channel` | The channel port: a place people talk to Duq in, what arrives from it with its sender, and the link and wait of a pairing code | Changing what every channel adapter offers |
-| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers, the start link of a pairing code; the bot's name for the installer | Changing how the core talks to Telegram |
+| `internal/channel` | The channel port: a place people talk to Duq in, what arrives from it with its sender, the link and wait of a pairing code, and what an adapter declares to the installer (its menu line, its credential question, its texts) | Changing what every channel adapter offers |
+| `internal/channel/registry` | The channel adapters by name; the only importer of a channel adapter | Adding a channel adapter |
+| `internal/channel/telegram` | The Telegram adapter: its variables, polling, sending, splitting of long answers, the start link of a pairing code; its token question and texts for the installer | Changing how the core talks to Telegram |
 | `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner, pairing | Changing who Duq knows |
 | `internal/identity/postgres` | The identity in the tables `users` and `channel_accounts` | Changing those tables |
 | `internal/credentials/postgres` | The store of the engine port's credentials: what a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |

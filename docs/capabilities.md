@@ -27,6 +27,7 @@ How to use this file:
 | 8 | `installer-ui` | Installs Duq through a styled dialogue on a terminal: a menu of engines, animated steps, a step's output only when it fails | in-progress |
 | 9 | `signin-terminal` | The installer signs the engine in on its terminal: every engine's link and question through one screen of Duq's | in-progress |
 | 10 | `version-greeting` | When Duq comes up on a new version, it greets its owner in the default channel with a message it writes itself, naming the version and telling what the owner can do now that came with it | in-progress |
+| 11 | `channel-choice` | The installer asks which channel Duq talks in, from the channel adapters that implement the pairing; every question and text of a channel comes from its adapter | in-progress |
 
 ## Unordered
 

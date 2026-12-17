@@ -16,12 +16,12 @@ import (
 // The variables the installer finds out or needs to find out others.
 const (
 	keyImage    = "DUQ_IMAGE"
-	keyPassword = "DUQ_POSTGRES_PASSWORD"  //nolint:gosec // G101: the name of a variable, not a credential.
-	keyToken    = "DUQ_TELEGRAM_BOT_TOKEN" //nolint:gosec // G101: the name of a variable, not a credential.
-	keyAPIURL   = "DUQ_TELEGRAM_API_URL"
+	keyPassword = "DUQ_POSTGRES_PASSWORD" //nolint:gosec // G101: the name of a variable, not a credential.
 	keyEngine   = "DUQ_ENGINE"
 	keyURL      = "DUQ_ENGINE_URL"
 	keyRuntime  = "DUQ_ENGINE_RUNTIME"
+	// keyDefaultChannel names the channel the owner is paired and greeted in.
+	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
 )
 
 // config resolves the value of every variable of .env.example by the order of preference: the existing .env, the
@@ -82,7 +82,11 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 	if value, ok := c.o.Env(key); ok {
 		return value, nil
 	}
-	if find, ok := c.finders()[key]; ok {
+	finders, err := c.finders()
+	if err != nil {
+		return "", err
+	}
+	if find, ok := finders[key]; ok {
 		return find(ctx)
 	}
 	return c.example[key], nil
@@ -99,14 +103,18 @@ func (c *config) kept(key string) (string, bool) {
 	return value, ok
 }
 
-// finders returns what finds out the value of a variable, by variable.
-func (c *config) finders() map[string]func(context.Context) (string, error) {
-	return map[string]func(context.Context) (string, error){
-		keyPassword: password,
-		keyToken:    c.token,
-		keyEngine:   c.engine,
-		keyURL:      c.url,
+// finders returns what finds out the value of a variable, by variable: among them the credential of every channel
+// that leads the setup dialogue.
+func (c *config) finders() (map[string]func(context.Context) (string, error), error) {
+	finders, err := c.credentials()
+	if err != nil {
+		return nil, err
 	}
+	finders[keyPassword] = password
+	finders[keyDefaultChannel] = c.channel
+	finders[keyEngine] = c.engine
+	finders[keyURL] = c.url
+	return finders, nil
 }
 
 // password returns 16 random bytes in hexadecimal.

@@ -35,11 +35,8 @@ type Options struct {
 	Screen screen.Screen
 }
 
-// closing is the last line of an installation, and closingNote what the styled screen shows under it.
-const (
-	closing     = "Duq is installed."
-	closingNote = "It has written to you in Telegram."
-)
+// closing is the last line of an installation; the styled screen shows the default channel's closing line under it.
+const closing = "Duq is installed."
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
 // pairs the owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
@@ -62,7 +59,12 @@ func Run(ctx context.Context, o Options) error {
 	if err := replace(filepath.Join(o.Dir, ".env"), text); err != nil {
 		return err
 	}
-	if err := pairOwner(ctx, o, existing); err != nil {
+	values := parseEnv(text)
+	setup, err := pairingOf(values[keyDefaultChannel])
+	if err != nil {
+		return err
+	}
+	if err := pairOwner(ctx, o, existing, setup.OldOwner); err != nil {
 		return err
 	}
 	if err := signIn(ctx, o); err != nil {
@@ -79,7 +81,7 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	return o.Screen.Done(closing, closingNote)
+	return o.Screen.Done(closing, setup.Texts.Written)
 }
 
 // signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs

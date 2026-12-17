@@ -1,5 +1,5 @@
-// Package telegram is the Telegram channel: the check of the token, the polling loop, sending, and pairing by the
-// start link of the bot; and, for the installer, the name of a bot.
+// Package telegram is the Telegram channel: its variables, the check of the token, the polling loop, sending, and
+// pairing by the start link of the bot; and, for the installer, its question, its check of a token and its texts.
 package telegram
 
 import (
@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/cenkalti/backoff/v5"
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
@@ -28,6 +31,81 @@ type Config struct {
 	APIURL string
 	// PollTimeout is the number of seconds Telegram holds a getUpdates call open when there is nothing to deliver.
 	PollTimeout int
+}
+
+// variables are the channel's variables of the environment.
+type variables struct {
+	Token       string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
+	APIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
+	PollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+}
+
+// readVariables reads the channel's variables from the environment. An error names the variable.
+func readVariables() (Config, error) {
+	var v variables
+	err := env.Parse(&v)
+	var parseErr env.ParseError
+	if errors.As(err, &parseErr) {
+		if field, ok := reflect.TypeFor[variables]().FieldByName(parseErr.Name); ok {
+			name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+			return Config{}, fmt.Errorf("%s: %w", name, parseErr.Err)
+		}
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{Token: v.Token, APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout}, nil
+}
+
+// Name is the name of the channel: in origins, accounts and the configuration.
+const Name = "telegram"
+
+// tokenRefused is the installer's line under a token Telegram does not know.
+const tokenRefused = "Telegram refused this token."
+
+// keyAPIURL is the variable of the Bot API's address, which the installer's check of a token asks for.
+const keyAPIURL = "DUQ_TELEGRAM_API_URL"
+
+// Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
+func Adapter() channel.Adapter {
+	return channel.Adapter{
+		New: func(log *slog.Logger) (channel.Channel, error) {
+			cfg, err := readVariables()
+			if err != nil {
+				return nil, err
+			}
+			return New(cfg, log)
+		},
+		Pairing: &channel.Install{
+			Description: "Telegram bot, a token from @BotFather",
+			Credential: channel.Credential{
+				Variable:    "DUQ_TELEGRAM_BOT_TOKEN",
+				Title:       "Telegram bot token",
+				Description: "Create a bot with @BotFather and paste its token.",
+				Prompt:      "Telegram bot token (create a bot with @BotFather): ",
+				Check:       checkToken,
+			},
+			Texts: channel.Texts{
+				Link:    "Open this link in Telegram",
+				Waiting: "Waiting for you in Telegram",
+				Written: "It has written to you in Telegram.",
+			},
+			OldOwner: "DUQ_TELEGRAM_OWNER_ID",
+		},
+	}
+}
+
+// checkToken asks Telegram, at the Bot API address of the configuration, whether it knows the bot of token.
+func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error)) (string, error) {
+	apiURL, err := value(ctx, keyAPIURL)
+	if err != nil {
+		return "", err
+	}
+	_, err = Username(ctx, token, apiURL)
+	if errors.Is(err, ErrTokenRefused) {
+		return tokenRefused, nil
+	}
+	return "", err
 }
 
 // Channel talks to the Telegram Bot API as one bot.
@@ -158,7 +236,7 @@ func private(m *telego.Message) bool {
 
 // Name is the name of the channel in origins, inputs and accounts.
 func (c *Channel) Name() string {
-	return "telegram"
+	return Name
 }
 
 // rejectsToken reports whether err is Telegram's answer for a token it does not know.
@@ -167,9 +245,9 @@ func rejectsToken(err error) bool {
 	return errors.As(err, &apiErr) && (apiErr.ErrorCode == http.StatusUnauthorized || apiErr.ErrorCode == http.StatusNotFound)
 }
 
-// CheckToken asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names
+// Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names
 // DUQ_TELEGRAM_BOT_TOKEN, any other failure names the call.
-func (c *Channel) CheckToken(ctx context.Context) error {
+func (c *Channel) Check(ctx context.Context) error {
 	_, err := c.bot.GetMe(ctx)
 	switch {
 	case err == nil:
