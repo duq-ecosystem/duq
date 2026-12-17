@@ -33,14 +33,14 @@ func TestSignInShowsTheLinkTheHintAndTheCodeField(t *testing.T) {
 	}()
 	screen := d.waitFor(t, signInQuestion)
 	t.Logf("the sign-in:\n%s", screen)
-	if !strings.Contains(d.settled(t), "\x1b]8;;"+signInLink+"\x07") {
-		t.Errorf("the output holds no hyperlink of the link")
+	if strings.Contains(d.settled(t), hyperlink) {
+		t.Errorf("the output holds a terminal hyperlink")
 	}
 	prompt := rowOf(t, d, signInPrompt+":")
-	if rowOf(t, d, signInLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
-		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", screen)
+	if rowOf(t, d, signInLink) != prompt+1 || rowOf(t, d, hintOpen) != prompt+2 || rowOf(t, d, hintCopy) != prompt+3 {
+		t.Errorf("the prompt, the link and the two hint lines are not rows of their own in order:\n%s", screen)
 	}
-	if strings.Index(screen, hint) > strings.Index(screen, signInQuestion) {
+	if strings.Index(screen, hintCopy) > strings.Index(screen, signInQuestion) {
 		t.Errorf("the question is not under the hint:\n%s", screen)
 	}
 	d.typeKeys(t, "code#state"+enter)

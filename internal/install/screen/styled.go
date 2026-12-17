@@ -33,15 +33,18 @@ const (
 	qrLight = lipgloss.ANSIColor(231)
 )
 
-// linkHint says how to open a link in any terminal: desktop terminals, IDE panels and terminals over SSH.
-const linkHint = "Open the link with Ctrl+click (Cmd+click on macOS) where supported, or copy it."
+// linkHint says how to open and how to copy a link that is shown as plain text alone on its line: a terminal detects
+// the visible URL and opens it on Ctrl+click (Cmd+click on macOS), and a triple-click selects the whole line.
+const linkHint = "Open the link: Ctrl+click it (Cmd+click on macOS).\n" +
+	"Copy the link: triple-click it, then press Ctrl+Shift+C (Cmd+C on macOS)."
 
 // qrQuietZone is the number of light modules around a QR code.
 const qrQuietZone = 2
 
-// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the hint, and two rows of what
-// follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of the code.
-const linkRows = 5
+// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the two rows of the hint, and two
+// rows of what follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of
+// the code.
+const linkRows = 6
 
 // paddleInterval is the time between two frames of the paddling duck.
 const paddleInterval = 120 * time.Millisecond
@@ -175,15 +178,15 @@ func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	return err
 }
 
-// Link shows the prompt, the link under it in the accent colour as a terminal hyperlink, the hint under the link, and
-// a QR code of the link where the terminal shows colours and has room for it.
+// Link shows the prompt, the link under it alone on its line as plain text in the accent colour, the hint under the
+// link, and a QR code of the link where the terminal shows colours and has room for it.
 func (s *styled) Link(prompt, link string) error {
 	code, err := s.qrCode(link)
 	if err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(s.lines, "%s:\n%s\n%s\n%s\n", prompt,
-		lipgloss.NewStyle().Foreground(accent).Hyperlink(link).Render(link),
+		lipgloss.NewStyle().Foreground(accent).Render(link),
 		lipgloss.NewStyle().Foreground(dim).Render(linkHint), code)
 	return err
 }
@@ -291,7 +294,7 @@ func (s *styled) spinner() spinner.Spinner {
 	}
 }
 
-// LinkHint shows the line that says how to open a link, dim.
+// LinkHint shows the lines that say how to open and how to copy a link, dim.
 func (s *styled) LinkHint() error {
 	_, err := fmt.Fprintln(s.lines, lipgloss.NewStyle().Foreground(dim).Render(linkHint))
 	return err

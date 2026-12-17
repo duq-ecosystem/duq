@@ -10,8 +10,14 @@ import (
 	"github.com/boombuler/barcode/qr"
 )
 
-// hint is the line that says how to open a link.
-const hint = "Open the link with Ctrl+click (Cmd+click on macOS) where supported, or copy it."
+// The two lines that say how to open and how to copy a link.
+const (
+	hintOpen = "Open the link: Ctrl+click it (Cmd+click on macOS)."
+	hintCopy = "Copy the link: triple-click it, then press Ctrl+Shift+C (Cmd+C on macOS)."
+)
+
+// hyperlink is the start of a terminal hyperlink sequence (OSC 8).
+const hyperlink = "\x1b]8;"
 
 // pairingLink is the link of the pairing tests.
 const pairingLink = "https://t.me/duq_bot?start=ABCDEFGH"
@@ -64,36 +70,33 @@ func rowOf(t *testing.T, d *display, text string) int {
 	return 0
 }
 
-func TestPairingLinkIsOneHyperlinkWithTheHintUnderIt(t *testing.T) {
+func TestPairingLinkIsPlainTextOnARowOfItsOwnWithTheHintUnderIt(t *testing.T) {
 	d := newDisplay(t)
 	if err := d.pairing().Link("Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
-	opening := "\x1b]8;;" + pairingLink + "\x07"
-	opened := strings.Index(raw, opening)
-	closed := strings.Index(raw, "\x1b]8;;\x07")
-	if opened < 0 || closed < opened+len(opening) || !strings.Contains(raw[opened+len(opening):closed], pairingLink) {
-		t.Errorf("the output holds no hyperlink of the link:\n%q", raw)
+	if strings.Contains(raw, hyperlink) {
+		t.Errorf("the output holds a terminal hyperlink:\n%q", raw)
 	}
 	prompt := rowOf(t, d, "Open this link in Telegram:")
-	if rowOf(t, d, pairingLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
-		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
+	if rowOf(t, d, pairingLink) != prompt+1 || rowOf(t, d, hintOpen) != prompt+2 || rowOf(t, d, hintCopy) != prompt+3 {
+		t.Errorf("the prompt, the link and the two hint lines are not rows of their own in order:\n%s", d.screen())
 	}
 }
 
-func TestPairingLinkWithoutColoursStaysAHyperlinkWithoutAQRCode(t *testing.T) {
+func TestPairingLinkWithoutColoursIsPlainTextWithoutAQRCode(t *testing.T) {
 	d := newDisplay(t)
 	s := StyledPairing(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	if err := s.Link("Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
-	if !strings.Contains(raw, "\x1b]8;;"+pairingLink+"\x07") || !strings.Contains(raw, "\x1b]8;;\x07") {
-		t.Errorf("the output holds no hyperlink of the link:\n%q", raw)
+	if !strings.Contains(raw, pairingLink) || !strings.Contains(raw, hintOpen) || !strings.Contains(raw, hintCopy) {
+		t.Errorf("the output does not hold the link and the two hint lines:\n%q", raw)
 	}
-	if colour.MatchString(raw) || strings.ContainsAny(raw, halfBlocks) {
-		t.Errorf("the output without colours holds a colour or a QR code:\n%q", raw)
+	if strings.Contains(raw, hyperlink) || colour.MatchString(raw) || strings.ContainsAny(raw, halfBlocks) {
+		t.Errorf("the output without colours holds a hyperlink, a colour or a QR code:\n%q", raw)
 	}
 }
 
@@ -104,7 +107,8 @@ func TestPairingLinkOnADumbTerminalIsText(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
-	if !strings.Contains(raw, pairingLink) || !strings.Contains(raw, hint) || strings.Contains(raw, "\x1b") || strings.ContainsAny(raw, halfBlocks) {
+	if !strings.Contains(raw, pairingLink) || !strings.Contains(raw, hintOpen) || !strings.Contains(raw, hintCopy) ||
+		strings.Contains(raw, "\x1b") || strings.ContainsAny(raw, halfBlocks) {
 		t.Errorf("the output on a dumb terminal is not the link and the hint as text:\n%q", raw)
 	}
 }
@@ -126,7 +130,7 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	d.waitFor(t, "Waiting for you in Telegram")
 	raw := d.settled(t)
 	want := qrModules(t, pairingLink)
-	under := rowOf(t, d, hint) + 1
+	under := rowOf(t, d, hintCopy) + 1
 	d.mu.Lock()
 	t.Logf("the pairing with its QR code:\n%s", d.screen())
 	got := make([][]bool, 2*qrRows(want))
@@ -164,8 +168,8 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 	// The link is of version 3, 29 modules a side: 33 with the quiet zone, 17 rows of the terminal.
 	modules := qrModules(t, pairingLink)
-	const width, height = 33, 17 + 5
-	if len(modules) != width || qrRows(modules)+5 != height {
+	const width, height = 33, 17 + 6
+	if len(modules) != width || qrRows(modules)+6 != height {
 		t.Fatalf("the QR code of the link is %d modules a side, %d rows", len(modules), qrRows(modules))
 	}
 	for _, size := range []struct {
@@ -191,7 +195,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 	}
 }
 
-func TestStyledLinkHintIsALineOfItsOwn(t *testing.T) {
+func TestStyledLinkHintIsTwoLinesOfTheirOwn(t *testing.T) {
 	d := newDisplay(t)
 	if err := d.styled().LinkHint(); err != nil {
 		t.Fatal(err)
@@ -200,8 +204,8 @@ func TestStyledLinkHintIsALineOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.settled(t)
-	if rowOf(t, d, "next") != rowOf(t, d, hint)+1 {
-		t.Errorf("the hint is not a row of its own:\n%s", d.screen())
+	if rowOf(t, d, hintCopy) != rowOf(t, d, hintOpen)+1 || rowOf(t, d, "next") != rowOf(t, d, hintCopy)+1 {
+		t.Errorf("the two hint lines are not rows of their own:\n%s", d.screen())
 	}
 }
 
