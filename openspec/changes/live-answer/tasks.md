@@ -43,7 +43,7 @@
 
 ## 5. Checks
 
-- [ ] 5.1 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
+- [x] 5.1 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
   at a time; verify all pass.
 
 ## 6. Production (by a person, in the real Telegram)
