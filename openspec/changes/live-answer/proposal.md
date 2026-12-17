@@ -78,8 +78,12 @@ bus message (`A-5`, `A-16`).
 
 ### Modified Capabilities
 
-None. The final message, its splitting and its formatting stay as `telegram-text-turn` and `formatted-answers` state
-them; silence stays as `chosen-silence` states it; the journal stays as `architecture` states it.
+- `architecture`: a runtime that reports the failure of its model request in place of an answer fails the call with
+  its own text of the failure (D-11). The verification on production found it: the Antigravity runtime writes a failed
+  request as a message chunk, which the live answer showed, and the turn failed with `the engine reported no usage.`
+
+The final message, its splitting and its formatting stay as `telegram-text-turn` and `formatted-answers` state them;
+silence stays as `chosen-silence` states it; the journal stays as `architecture` states it.
 
 ## Impact
 

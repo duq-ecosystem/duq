@@ -40,6 +40,9 @@ type call struct {
 	thought  strings.Builder
 	text     strings.Builder
 	rejected bool
+	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime writes
+	// what failed as one message chunk and ends the prompt without usage.
+	lastChunk string
 	// watch, when set, gets the model's message after every chunk.
 	watch func(dialog.Message)
 }
@@ -210,6 +213,11 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	return c.reply(resp)
+}
+
+// reply returns the outcome of the call that the runtime ended with resp.
+func (c *call) reply(resp acp.PromptResponse) (engine.Reply, error) {
 	switch {
 	case resp.StopReason == acp.StopReasonMaxTokens:
 		return engine.Reply{}, engine.ErrCutOff
@@ -220,7 +228,7 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	case c.text.Len() == 0:
 		return engine.Reply{}, engine.ErrNoText
 	case resp.Usage == nil:
-		return engine.Reply{}, engine.ErrNoUsage
+		return engine.Reply{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}
 	usage := dialog.Usage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens}
 	return engine.Reply{Message: c.message(), Usage: usage}, nil
@@ -240,7 +248,8 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	case u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil:
 		c.thought.WriteString(u.AgentThoughtChunk.Content.Text.Text)
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
-		c.text.WriteString(u.AgentMessageChunk.Content.Text.Text)
+		c.lastChunk = u.AgentMessageChunk.Content.Text.Text
+		c.text.WriteString(c.lastChunk)
 	default:
 		return nil
 	}

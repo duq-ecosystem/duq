@@ -62,6 +62,15 @@
 - [x] 6a.5 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
   at a time; verify all pass.
 
+## 6b. Found on production: the Antigravity runtime's failed request
+
+- [x] 6b.1 Write the failing unit test "Pipeline: The Antigravity runtime's failed request fails the call with its
+  text" (the runtime's frames of D-11 as literal JSON, through `SessionUpdate` and the call's `reply`); see it fail
+  with `the engine reported no usage.`; then keep the latest message chunk and fail a prompt without usage with it
+  (D-11); verify it passes.
+- [x] 6b.2 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
+  at a time; verify all pass.
+
 ## 6. Production (by a person, in the real Telegram)
 
 - [ ] 6.1 Deploy, then verify every scenario of the spec delta without `Pipeline:` in its title, on Telegram Web and the
