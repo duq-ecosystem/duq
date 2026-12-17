@@ -17,7 +17,19 @@ type Inbound struct {
 	// Address is where an answer to it goes.
 	Address string
 	Text    string
+	// Command is what the message means as a command of the channel's registry; NoCommand for any other message.
+	Command Command
 }
+
+// Command is what a command of a channel's registry means to Duq. A channel declares which of its commands means what.
+type Command int
+
+const (
+	// NoCommand is a message that is no command of the registry: it reaches the model as any other text.
+	NoCommand Command = iota
+	// Start is the client's start signal: its user opened the chat or pressed Start. Duq answers nothing.
+	Start
+)
 
 // Channel is one platform people talk to Duq on.
 type Channel interface {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/cenkalti/backoff/v5"
@@ -352,7 +353,33 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		Sender:  strconv.FormatInt(m.From.ID, 10),
 		Address: strconv.FormatInt(m.Chat.ID, 10),
 		Text:    m.Text,
+		Command: command(m),
 	})
+}
+
+// registry is the registry of the bot's commands: what the command of name, without its slash, means to Duq;
+// NoCommand for a name Duq does not know.
+func registry(name string) channel.Command {
+	switch name {
+	case "start":
+		return channel.Start
+	default:
+		return channel.NoCommand
+	}
+}
+
+// command returns what m means as a command of the registry. m is a command when Telegram marks its whole text as one,
+// by a bot_command entity at offset 0 whose length is the text's (https://core.telegram.org/bots/api#messageentity); its
+// name is the text after the slash, without the bot's username after an "@". Any other message is NoCommand.
+func command(m *telego.Message) channel.Command {
+	whole := len(utf16.Encode([]rune(m.Text)))
+	for _, e := range m.Entities {
+		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && e.Length == whole {
+			name, _, _ := strings.Cut(m.Text[1:], "@")
+			return registry(name)
+		}
+	}
+	return channel.NoCommand
 }
 
 // richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message

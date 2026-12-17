@@ -375,6 +375,61 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	}
 }
 
+func TestABareStartOfTheOwnerStartsNoTurn(t *testing.T) {
+	pool := newDatabase(t)
+	j := postgres.New(pool)
+	in, stream := newInbox(t)
+	ch := unreachable(t)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: channel.Start})
+
+	if err != nil {
+		t.Fatalf("accept returned %v, want the start signal confirmed with nothing sent", err)
+	}
+	if n := stored(t, stream); n != 0 {
+		t.Fatalf("the inbox holds %d inputs, want none", n)
+	}
+	if got := types(t, j); len(got) != 0 {
+		t.Fatalf("the journal holds %v, want nothing", got)
+	}
+}
+
+func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
+	pool := newDatabase(t)
+	j := postgres.New(pool)
+	in, stream := newInbox(t)
+	ch := unreachable(t)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: channel.Start})
+
+	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") {
+		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
+	}
+	if n := stored(t, stream); n != 0 {
+		t.Fatalf("the inbox holds %d inputs, want none", n)
+	}
+	if got := types(t, j); len(got) != 0 {
+		t.Fatalf("the journal holds %v, want nothing", got)
+	}
+}
+
+func TestAnUndeclaredCommandOfTheOwnerEntersTheInbox(t *testing.T) {
+	pool := newDatabase(t)
+	j := postgres.New(pool)
+	in, stream := newInbox(t)
+	ch := unreachable(t)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := stored(t, stream); n != 1 {
+		t.Fatalf("the inbox holds %d inputs, want the command", n)
+	}
+}
+
 func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	pool := newDatabase(t)
 	j := postgres.New(pool)

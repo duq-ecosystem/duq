@@ -60,6 +60,49 @@ func TestUnsentFixedReplyLeavesTheUpdateUnconfirmed(t *testing.T) {
 	}
 }
 
+// commandEntity is the entity Telegram marks a command with, at offset and of length in UTF-16 code units.
+func commandEntity(offset, length int) []telego.MessageEntity {
+	return []telego.MessageEntity{{Type: telego.EntityTypeBotCommand, Offset: offset, Length: length}}
+}
+
+func TestAMessageCarriesTheMeaningOfItsCommand(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		text     string
+		entities []telego.MessageEntity
+		want     channel.Command
+	}{
+		{"bare start", "/start", commandEntity(0, 6), channel.Start},
+		{"start with the bot's username", "/start@duq_bot", commandEntity(0, 14), channel.Start},
+		{"start with text", "/start hello", commandEntity(0, 6), channel.NoCommand},
+		{"start with a deep link parameter", "/start K7PQ2MXA", commandEntity(0, 6), channel.NoCommand},
+		{"undeclared command", "/help", commandEntity(0, 5), channel.NoCommand},
+		{"start without an entity", "/start", nil, channel.NoCommand},
+		{"command not at offset 0", "hi /start", commandEntity(3, 6), channel.NoCommand},
+		{"plain text", "hello", nil, channel.NoCommand},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			update := telego.Update{UpdateID: 7, Message: &telego.Message{
+				From:     &telego.User{ID: sender},
+				Chat:     telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
+				Text:     c.text,
+				Entities: c.entities,
+			}}
+			var got channel.Inbound
+			accept := func(_ context.Context, m channel.Inbound) error {
+				got = m
+				return nil
+			}
+			if err := unreachable(t).take(context.Background(), update, accept); err != nil {
+				t.Fatal(err)
+			}
+			if got.Text != c.text || got.Command != c.want {
+				t.Fatalf("accept got the text %q with the command %v, want %q with %v", got.Text, got.Command, c.text, c.want)
+			}
+		})
+	}
+}
+
 func TestErrorOfACallDoesNotHoldTheToken(t *testing.T) {
 	err := unreachable(t).Check(context.Background())
 	if err == nil {

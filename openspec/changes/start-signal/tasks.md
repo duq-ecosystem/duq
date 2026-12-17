@@ -1,22 +1,22 @@
 ## 1. Tests
 
-- [ ] 1.1 `command`: `/start` and `/start@<bot>` with a `bot_command` entity spanning the text are `Start`; `/start hello`,
+- [x] 1.1 `command`: `/start` and `/start@<bot>` with a `bot_command` entity spanning the text are `Start`; `/start hello`,
       `/help`, `/start` without an entity and a `bot_command` entity not at offset 0 are `NoCommand` (D-2); fails before
       the code
-- [ ] 1.2 `accept`: the owner's `Start` puts nothing into the inbox, appends nothing to the journal and sends nothing,
+- [x] 1.2 `accept`: the owner's `Start` puts nothing into the inbox, appends nothing to the journal and sends nothing,
       on a channel whose sends fail and with no engine (D-3); fails before the code
-- [ ] 1.3 `accept`: a stranger's `Start` fails with the error of sending the stranger's reply and keeps nothing (D-3,
+- [x] 1.3 `accept`: a stranger's `Start` fails with the error of sending the stranger's reply and keeps nothing (D-3,
       regression)
-- [ ] 1.4 `accept`: the owner's `/help` with `NoCommand` goes into the inbox (regression)
-- [ ] 1.5 The pairing test `TestATelegramMessageCarriesTheCodeAsAStartCommandOrAsItself` passes unchanged (regression)
+- [x] 1.4 `accept`: the owner's `/help` with `NoCommand` goes into the inbox (regression)
+- [x] 1.5 The pairing test `TestATelegramMessageCarriesTheCodeAsAStartCommandOrAsItself` passes unchanged (regression)
 
 ## 2. Code
 
-- [ ] 2.1 `internal/channel/channel.go`: `Command`, `NoCommand`, `Start`, `Inbound.Command` (D-1)
-- [ ] 2.2 `internal/channel/telegram/telegram.go`: `commands`, `command`, `take` sets the command (D-2)
-- [ ] 2.3 `internal/agent/agent.go`: `accept` returns for the owner's `Start` (D-3)
-- [ ] 2.4 `chosen-silence` spec delta and proposal name an undeclared command; `AGENTS.md` rows of `internal/channel`
-      and `internal/channel/telegram`; `docs/capabilities.md` row of `start-signal`
+- [x] 2.1 `internal/channel/channel.go`: `Command`, `NoCommand`, `Start`, `Inbound.Command` (D-1)
+- [x] 2.2 `internal/channel/telegram/telegram.go`: `registry`, `command`, `take` sets the command (D-2)
+- [x] 2.3 `internal/agent/agent.go`: `accept` returns for the owner's `Start` (D-3)
+- [x] 2.4 `chosen-silence` spec delta and proposal name an undeclared command; `AGENTS.md` rows of `internal/channel`,
+      `internal/channel/telegram` and `internal/agent`; `docs/capabilities.md` row of `start-signal`
 
 ## 3. Checks
 
