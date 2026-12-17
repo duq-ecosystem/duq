@@ -40,5 +40,5 @@
 
 - [x] 7.1 A clean install with the engine `claude`: the CLI's own screen, its link and field; the code entered into the
       CLI; `Checking the answer`, `✓ Signed in`, `Duq is installed.`
-- [ ] 7.2 The same with the engine `antigravity`, and Ctrl-C at the CLI's question ends the command with 130
+- [x] 7.2 The same with the engine `antigravity`, and Ctrl-C at the CLI's question ends the command with 130
 - [x] 7.3 `.env` of the production server holds neither sign-in limit after the install command
