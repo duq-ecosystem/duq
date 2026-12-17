@@ -36,6 +36,7 @@ How to use this file:
 | 17 | `notes-without-chat-signin` | The notes of `0.0.0.0`, which the greeting retells and the release shows, do not say the engine is signed in in the chat | done |
 | 18 | `signin-terminal-handback` | After the Claude sign-in the owner's terminal is handed back whole: nothing of Duq's reads it after the CLI has exited, so a terminal's late reply reaches its next reader | done |
 | 19 | `claude-default-opus` | Duq on the engine `claude` answers on Claude Opus by default | done |
+| 20 | `stray-terminal-reply` | A second install over a slow link shows the engine CLI's sign-in screen without a terminal's reply in front of it; Ctrl-C at a step of the installer still ends it | in-progress |
 
 ## Unordered
 

@@ -284,25 +284,62 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 	}
 }
 
-func TestCtrlCInAStepStopsItsCommandAndInterrupts(t *testing.T) {
+func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 	d := newDisplay(t)
 	s := d.styled()
+	// The installer's context, which the SIGINT of Ctrl-C cancels.
+	ctx, interrupt := context.WithCancel(t.Context())
 	var stopped bool
 	stepped := make(chan error, 1)
 	go func() {
-		stepped <- s.Step(t.Context(), "Starting Duq", func(ctx context.Context, _, _ io.Writer) error {
+		stepped <- s.Step(ctx, "Starting Duq", func(ctx context.Context, _, _ io.Writer) error {
 			<-ctx.Done()
 			stopped = true
 			return ctx.Err()
 		})
 	}()
 	d.waitFor(t, "Starting Duq")
-	d.typeKeys(t, ctrlC)
-	if err := <-stepped; !errors.Is(err, ErrInterrupted) {
-		t.Errorf("Step returned %v, want %v", err, ErrInterrupted)
+	interrupt()
+	if err := <-stepped; !errors.Is(err, context.Canceled) {
+		t.Errorf("Step returned %v, want %v", err, context.Canceled)
 	}
 	if !stopped {
 		t.Error("Step returned before its command stopped")
+	}
+}
+
+// queries are the terminal queries of the styled dialogue's library: synchronized output, Unicode core, the keyboard
+// enhancements and Primary Device Attributes.
+var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
+
+func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
+	for name, run := range map[string]func(t *testing.T, d *display) error{
+		"step": func(t *testing.T, d *display) error {
+			return d.styled().Step(t.Context(), "Database and bus", func(context.Context, io.Writer, io.Writer) error {
+				return nil
+			})
+		},
+		"wait": func(t *testing.T, d *display) error {
+			return d.pairing().Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+				return "Owner: Ann", nil
+			})
+		},
+		"check": func(t *testing.T, d *display) error {
+			return d.signIn().Check(t.Context(), func(context.Context) error { return nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDisplay(t)
+			if err := run(t, d); err != nil {
+				t.Fatal(err)
+			}
+			drawn := d.settled(t)
+			for _, query := range queries {
+				if strings.Contains(drawn, query) {
+					t.Errorf("the %s sent the terminal the query %q:\n%q", name, query, drawn)
+				}
+			}
+		})
 	}
 }
 
@@ -334,20 +371,22 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	}
 }
 
-func TestCtrlCInAWaitStopsItAndInterrupts(t *testing.T) {
+func TestInterruptOfAWaitStopsItAndReturnsTheInterrupt(t *testing.T) {
 	d := newDisplay(t)
 	s := d.pairing()
+	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
+	ctx, interrupt := context.WithCancel(t.Context())
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+		waited <- s.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		})
 	}()
 	d.waitFor(t, "Waiting for you in Telegram")
-	d.typeKeys(t, "\x03")
-	if err := <-waited; !errors.Is(err, ErrInterrupted) {
-		t.Errorf("Wait returned %v, want %v", err, ErrInterrupted)
+	interrupt()
+	if err := <-waited; !errors.Is(err, context.Canceled) {
+		t.Errorf("Wait returned %v, want %v", err, context.Canceled)
 	}
 }
 
@@ -357,17 +396,19 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
+	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
+	ctx, interrupt := context.WithCancel(t.Context())
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+		waited <- s.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		})
 	}()
 	d.waitFor(t, "Waiting for you in Telegram")
-	d.typeKeys(t, ctrlC)
-	if err := <-waited; !errors.Is(err, ErrInterrupted) {
-		t.Fatalf("Wait returned %v, want %v", err, ErrInterrupted)
+	interrupt()
+	if err := <-waited; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Wait returned %v, want %v", err, context.Canceled)
 	}
 	if _, err := io.WriteString(d.tty, "duq: interrupted\n"); err != nil {
 		t.Fatal(err)
