@@ -128,7 +128,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	reply, err := rt.prompt(ctx, session, blocks(req, fresh))
+	reply, err := rt.prompt(ctx, session, blocks(req, fresh), req.Watch)
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}

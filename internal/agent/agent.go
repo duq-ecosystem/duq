@@ -294,26 +294,37 @@ func (a *Agent) advance(ctx context.Context) error {
 	return nil
 }
 
-// step starts the turn, compacts the context when it has reached the limit, and gives the model the context. A call
-// cut short by the end of ctx leaves nothing in the journal: the next start of the core fails the turn.
+// step starts the turn, compacts the context when it has reached the limit, and gives the model the context. While it
+// runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails fails the turn. A
+// call cut short by the end of ctx leaves nothing in the journal: the next start of the core fails the turn.
 func (a *Agent) step(ctx context.Context, t *turn) error {
 	if !t.started {
 		if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
 			return err
 		}
 	}
+	call, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var live *drafter
+	if drafts, ok := a.channels[t.input.Channel].(channel.Drafts); ok {
+		live = startDrafter(call, cancel, drafts, t.input.Address, t.seq)
+	}
+	defer live.close()
 	if a.state.size >= a.limits.Tokens {
-		compacted, err := a.compact(ctx, t)
+		compacted, err := a.compact(ctx, call, t)
 		if err != nil || !compacted {
 			return err
 		}
 	}
-	reply, err := a.engine.Step(ctx, engine.Request{
+	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),
 		Summary:  a.state.summary,
 		Messages: a.state.messages(t.seq),
 		Session:  a.state.session,
+		Watch:    live.watcher(),
 	})
+	live.close()
+	err = failure(call, err)
 	switch {
 	case ctx.Err() != nil:
 		return nil
@@ -335,18 +346,23 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 }
 
 // compact has the model summarise the turns of the context that started before the turn t but the latest
-// Limits.KeepTurns of them, or all of them when that leaves none, and appends the summary. It reports whether the
-// turn goes on: a compaction that fails finishes the turn, and one cut short by the end of ctx leaves nothing.
-func (a *Agent) compact(ctx context.Context, t *turn) (bool, error) {
+// Limits.KeepTurns of them, or all of them when that leaves none, in the turn's call, and appends the summary. It
+// reports whether the turn goes on: a compaction that fails, or whose turn's draft failed, finishes the turn, and one
+// cut short by the end of ctx leaves nothing.
+func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
 	through := a.state.cut(t.seq, a.limits.KeepTurns)
 	instruction := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: compaction}}}
-	reply, err := a.engine.Step(ctx, engine.Request{
+	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),
 		Summary:  a.state.summary,
 		Messages: append(a.state.messages(through), instruction),
 	})
 	if ctx.Err() != nil {
 		return false, nil
+	}
+	var draftErr errDraft
+	if failed := failure(call, err); errors.As(failed, &draftErr) {
+		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: failed.Error()})
 	}
 	if err != nil {
 		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: "context compaction failed: " + err.Error()})

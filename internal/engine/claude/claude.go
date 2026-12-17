@@ -128,14 +128,14 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	reply, err := e.call(ctx, p, engine.Prompt(req, fresh))
+	reply, err := e.call(ctx, p, engine.Prompt(req, fresh), req.Watch)
 	if !errors.Is(err, errSessionLost) {
 		return reply, err
 	}
 	if p, _, err = e.process(req.System, "", token); err != nil {
 		return engine.Reply{}, err
 	}
-	return e.call(ctx, p, engine.Prompt(req, true))
+	return e.call(ctx, p, engine.Prompt(req, true), req.Watch)
 }
 
 // process returns the running process of the system text and the session, and whether its session is fresh, that is,
@@ -175,19 +175,22 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 	return token, err
 }
 
-// call gives the texts to the process as one user message and returns the answer the result of the CLI names.
-func (e *Engine) call(ctx context.Context, p *process, texts []string) (engine.Reply, error) {
+// call gives the texts to the process as one user message and returns the answer the result of the CLI names; watch,
+// when set, gets the model's message as it is written.
+func (e *Engine) call(ctx context.Context, p *process, texts []string, watch func(dialog.Message)) (engine.Reply, error) {
 	defer context.AfterFunc(ctx, p.kill)()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
 	var reasoning strings.Builder
 	// failure is the error an assistant line named.
 	var failure string
+	written := progress{watch: watch}
 	for {
 		line, err := p.next()
 		if err != nil {
 			return engine.Reply{}, errors.Join(sent, err)
 		}
+		written.read(line)
 		if line.Type == "result" {
 			return e.result(p, line, reasoning.String(), failure)
 		}

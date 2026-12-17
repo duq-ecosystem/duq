@@ -6,9 +6,12 @@ import (
 	"errors"
 	"log/slog"
 	"os/exec"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
@@ -61,5 +64,88 @@ func TestEngineReportsAnExitItDidNotAskFor(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), `"msg":"engine exited"`) {
 		t.Fatalf("the log holds %q, without the exit", log.String())
+	}
+}
+
+// reports feeds the literal output lines to a progress and returns the messages it reported.
+func reports(t *testing.T, lines ...string) []dialog.Message {
+	t.Helper()
+	var got []dialog.Message
+	p := progress{watch: func(m dialog.Message) { got = append(got, m) }}
+	for _, l := range lines {
+		var line outputLine
+		if err := json.Unmarshal([]byte(l), &line); err != nil {
+			t.Fatal(err)
+		}
+		p.read(line)
+	}
+	return got
+}
+
+// said is an assistant message with a reasoning part when thought, and a text part when text is not empty.
+func said(thought bool, reasoning, text string) dialog.Message {
+	m := dialog.Message{Role: dialog.Assistant}
+	if thought {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: reasoning})
+	}
+	if text != "" {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: text})
+	}
+	return m
+}
+
+func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
+	got := reports(t,
+		`{"type":"stream_event","event":{"type":"message_start"}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`,
+		`{"type":"system","subtype":"thinking_tokens","estimated_tokens":5}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"x"}}}`,
+		`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Count"}]}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}}`,
+		`{"type":"system","subtype":"post_turn_summary"}`,
+	)
+	want := []dialog.Message{
+		said(true, "", ""),
+		said(true, "", ""),
+		said(true, "Count", ""),
+		said(true, "Count", "Hel"),
+		said(true, "Count", "Hello"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the lines were reported as %v, want %v", got, want)
+	}
+}
+
+func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
+	got := reports(t,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me think."}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}}`,
+	)
+	want := []dialog.Message{said(false, "", "Let me think."), said(true, "", "")}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the lines were reported as %v, want %v", got, want)
+	}
+}
+
+func TestACallWithoutAWatcherReportsNothing(t *testing.T) {
+	var p progress
+	var line outputLine
+	if err := json.Unmarshal([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}`), &line); err != nil {
+		t.Fatal(err)
+	}
+	p.read(line)
+}
+
+func TestTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
+	args := arguments("claude-opus-5-5", "system", "session", true)
+	for _, flag := range [][]string{{"--include-partial-messages"}, {"--thinking-display", "summarized"}} {
+		i := slices.Index(args, flag[0])
+		if i < 0 || !slices.Equal(args[i:i+len(flag)], flag) {
+			t.Errorf("the arguments %q do not hold %q", args, flag)
+		}
 	}
 }
