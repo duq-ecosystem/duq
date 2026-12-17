@@ -64,9 +64,9 @@ func start(t *testing.T, a *Agent) error {
 		return err
 	}
 	select {
-	case <-a.signedIn:
+	case <-a.greeting:
 	default:
-		t.Fatal("the start of an agent whose engine is signed in did not have the runner greet the owner")
+		t.Fatal("the start did not have the runner greet the owner")
 	}
 	return a.greet(ctx)
 }
@@ -115,7 +115,7 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked []string
-	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "Reads voice messages.", &asked), signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "Reads voice messages.", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
 	ch := unreachable(t)
 	greeted(t, j, "1.2.3.4")
 	var asked []string
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
 	greeted(t, j, "1.1.0.0")
 	greeted(t, j, "1.0.0.0")
 	var asked []string
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.0.0", "n", &asked), signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.0.0", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 	ver := Version{Name: "1.2.0.0", Notes: func(string) ([]Note, error) {
 		return []Note{{Version: "1.1.0.0", Text: "b"}, {Version: "1.2.0.0", Text: "c"}}, nil
 	}}
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ver, signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ver, ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 		}
 	}
 	var asked []string
-	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked []string
-	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
 
 	err := start(t, a)
 
@@ -263,7 +263,7 @@ func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
 	ch := unreachable(t)
 	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	var asked []string
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func TestNotesThatCannotBeReadStopTheStart(t *testing.T) {
 	in, stream := newInbox(t)
 	ch := unreachable(t)
 	ver := Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) { return nil, errors.New("version 1.2.3.4 has no notes") }}
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ver, signedIn(pool, ch), ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ver, ch.Name(), ch)
 
 	err := start(t, a)
 

@@ -230,7 +230,7 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 }
 
 // keyQuestion is what the sign-in asks the owner.
-const keyQuestion = "Send the API key of the model provider."
+const keyQuestion = "API key of the model provider"
 
 // errKeyRefused ends an attempt whose key the provider refused.
 var errKeyRefused = errors.New("the provider refused this key")

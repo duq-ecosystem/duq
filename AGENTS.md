@@ -34,25 +34,24 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | The build revision of the programs, set by the linker; the file `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user; both embedded into the programs | Releasing a version: only `VERSION` and its notes are edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
-| `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in through a dialogue, where its sign-in and the dialogue's questions are kept, how the sign-in's steps are reported, the errors every adapter names | Changing what every engine adapter offers |
+| `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in through a dialogue of a link and a question, where its sign-in is kept, the errors every adapter names | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter; `signin.go` reads `agy login --no-browser`, a workaround | Changing how the core talks to the Antigravity CLI |
 | `internal/engine/claude` | The Claude Code CLI adapter: one kept `claude -p` process spoken to in stream-json; the subscription token of `claude setup-token` as its sign-in; `signin.go` is the one place that reads the CLI's screen, a workaround | Changing how the core talks to the Claude Code CLI |
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
 | `internal/models` | The table of models (`A-22`), `models.json`: the model of every engine adapter for the levels `default`, `cheap` and `strong`, the only place that names a model; its reader, and its check against the registered adapters | Changing a model or adding an engine adapter |
-| `internal/channel` | The channel port: a place people talk to Duq in, what arrives from it with its sender, the link and wait of a pairing code, and a channel that can lead the setup dialogue | Changing what every channel adapter offers |
-| `internal/channel/telegram` | The Telegram adapter: polling, sending, deleting the owner's message, splitting of long answers, the start link of a pairing code; the bot's name for the installer | Changing how the core talks to Telegram |
+| `internal/channel` | The channel port: a place people talk to Duq in, what arrives from it with its sender, and the link and wait of a pairing code | Changing what every channel adapter offers |
+| `internal/channel/telegram` | The Telegram adapter: polling, sending, splitting of long answers, the start link of a pairing code; the bot's name for the installer | Changing how the core talks to Telegram |
 | `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner, pairing | Changing who Duq knows |
 | `internal/identity/postgres` | The identity in the tables `users` and `channel_accounts` | Changing those tables |
-| `internal/questions/postgres` | The questions a sign-in asked the owner, in the table `sign_in_questions` | Changing that table |
 | `internal/credentials/postgres` | The store of the engine port's credentials: what a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |
 | `internal/journal` | The journal port (`A-6`): appending and reading the events of the conversation | Changing how facts of the conversation are kept |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
 | `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
-| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the sign-in dialogue in the default channel, the greeting of a version | Changing how an input becomes an answer |
-| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the start of the stack and the node, following the core's sign-in on the bus; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
+| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting of a version | Changing how an input becomes an answer |
+| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the sign-in, the start of the stack and the node; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
 | `internal/install/screen` | The installer's terminal: the styled dialogue of the Charm stack on a terminal, plain lines without one | Changing what the installer shows |
 | `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |

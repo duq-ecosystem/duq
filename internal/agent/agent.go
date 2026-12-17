@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
-	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -42,6 +42,9 @@ const stranger = "This is a private assistant. It does not talk to strangers."
 // errNoOwner stops the start of a core whose database has no owner.
 var errNoOwner = errors.New("no owner is paired; run the install command on the server")
 
+// noAccountText is the error of a start whose owner has no account in the default channel, with the channel's name.
+const noAccountText = "the owner has no account in the default channel %s"
+
 // restarted is the cause of a turn that was running when the core stopped.
 const restarted = "the core restarted."
 
@@ -63,19 +66,14 @@ type Agent struct {
 	limits   Limits
 	version  Version
 	channels map[string]channel.Channel
-	setup    Setup
+	// defaultChannel is the name of the channel the owner is greeted in.
+	defaultChannel string
 	// owner is the identifier of the owner, and address the address of the owner's account in the default channel;
 	// Start finds them.
 	owner   string
 	address string
-	// signIn asks the sign-in loop to sign the engine in, and signedIn tells the runner that the engine is signed in,
-	// at the start or by the sign-in loop, so that it greets the owner. Each holds at most one signal.
-	signIn   chan struct{}
-	signedIn chan struct{}
-	// mu guards waiting, the question of a sign-in that waits for the owner's answer, shared by the sign-in loop and
-	// the receivers.
-	mu      sync.Mutex
-	waiting *waiting
+	// greeting tells the runner, once, to greet the owner on the version: Start signals it.
+	greeting chan struct{}
 	// wake tells the runner that the journal has new inputs. It holds at most one signal: the runner reads everything
 	// new on each.
 	wake chan struct{}
@@ -98,16 +96,15 @@ type Note struct {
 }
 
 // New returns the agent of the version that serves the owner of the identity through the channels with the engine,
-// the journal and the inbox, within the limits, and signs the engine in by the setup.
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, ids identity.Identity, limits Limits, ver Version, setup Setup, channels ...channel.Channel) *Agent {
+// the journal and the inbox, within the limits, and greets the owner in the channel named defaultChannel.
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, ids identity.Identity, limits Limits, ver Version, defaultChannel string, channels ...channel.Channel) *Agent {
 	byName := map[string]channel.Channel{}
 	for _, ch := range channels {
 		byName[ch.Name()] = ch
 	}
 	return &Agent{
 		log: log, engine: eng, journal: j, inbox: in, identity: ids, limits: limits, version: ver, channels: byName,
-		setup:  setup,
-		signIn: make(chan struct{}, 1), signedIn: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+		defaultChannel: defaultChannel, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}
 }
 
@@ -116,7 +113,7 @@ func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox,
 func (a *Agent) Run(ctx context.Context) error {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
-	parts := []func(context.Context) error{a.run, a.consume, a.signIns}
+	parts := []func(context.Context) error{a.run, a.consume}
 	for _, ch := range a.channels {
 		parts = append(parts, func(ctx context.Context) error { return a.receive(ctx, ch) })
 	}
@@ -134,10 +131,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	return first
 }
 
-// Start finds the owner, reads the journal, fails every turn that was running when the core stopped, closes the
-// questions of sign-ins that are gone, and, when the engine is signed in, has the runner greet the owner on the
-// version; otherwise it asks the sign-in loop to sign the engine in, and the greeting follows the sign-in.
-// Without an owner it fails with errNoOwner, and without an account of the owner in the default channel with an error
+// Start finds the owner, reads the journal, fails every turn that was running when the core stopped, and has the
+// runner greet the owner on the version once Run has opened the inbox. Without an owner it fails with errNoOwner, and without an account of the owner in the default channel with an error
 // that names it. A finished turn whose answer was not delivered stays open: Run delivers it before it runs the next
 // turn.
 func (a *Agent) Start(ctx context.Context) error {
@@ -162,10 +157,13 @@ func (a *Agent) Start(ctx context.Context) error {
 	if err := a.refresh(ctx); err != nil {
 		return err
 	}
-	if err := a.setup.Questions.CloseOpen(ctx); err != nil {
-		return err
+	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.defaultChannel })
+	if i < 0 {
+		return fmt.Errorf(noAccountText, a.defaultChannel)
 	}
-	return a.begin(ctx, accounts)
+	a.address = accounts[i].Address
+	a.greeting <- struct{}{}
+	return nil
 }
 
 // greet puts into the inbox the input of the owner of the version, addressed to the owner's account in the default
@@ -185,7 +183,7 @@ func (a *Agent) greet(ctx context.Context) error {
 	}
 	return a.inbox.Put(ctx, inbox.Input{
 		Origin:  versionOrigin + a.version.Name,
-		Channel: a.setup.Channel.Name(),
+		Channel: a.defaultChannel,
 		Address: a.address,
 		User:    a.owner,
 		Text:    fmt.Sprintf(versionNote, a.version.Name, a.version.Name, told.String()),
@@ -197,10 +195,9 @@ func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
 	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error { return a.accept(ctx, ch, m) })
 }
 
-// accept resolves the sender of the message of the channel. A message of the owner in the default channel that answers
-// a question of a sign-in is taken by the sign-in and nothing of it is kept; any other message of the owner goes into
-// the inbox with the owner as its user; anybody else is sent the stranger's reply, and nothing of the message is kept. A reply that
-// cannot be sent is an error, so that the message is not confirmed.
+// accept resolves the sender of the message of the channel. A message of the owner goes into the inbox with the owner
+// as its user; anybody else is sent the stranger's reply, and nothing of the message is kept. A reply that cannot be
+// sent is an error, so that the message is not confirmed.
 func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	user, known, err := a.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
@@ -211,11 +208,6 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 			return fmt.Errorf("message %s:%s: send the stranger's reply: %w", ch.Name(), m.ID, err)
 		}
 		return nil
-	}
-	if ch.Name() == a.setup.Channel.Name() {
-		if answered, err := a.answer(ctx, m); err != nil || answered {
-			return err
-		}
 	}
 	return a.inbox.Put(ctx, inbox.Input{Origin: ch.Name() + ":" + m.ID, Channel: ch.Name(), Address: m.Address, User: user.ID, Text: m.Text})
 }
@@ -265,7 +257,7 @@ func (a *Agent) run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-a.wake:
-		case <-a.signedIn:
+		case <-a.greeting:
 			if err := a.greet(ctx); err != nil {
 				return err
 			}
@@ -321,7 +313,6 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 	case ctx.Err() != nil:
 		return nil
 	case err != nil:
-		a.signInWhenSignedOut(err)
 		return a.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
 	replied, err := event(t.seq, modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})
