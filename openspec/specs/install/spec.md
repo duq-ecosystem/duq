@@ -291,7 +291,7 @@ NOT hold `DUQ_TELEGRAM_OWNER_ID`.
 #### Scenario: Install upgrades an owner identifier to the paired owner
 - **GIVEN** the production installation whose `.env` holds `DUQ_TELEGRAM_OWNER_ID` of the owner, and a database without
   an owner
-- **WHEN** the pipeline deploys this change with `deploy/deploy.sh`, without a terminal
+- **WHEN** the pipeline deploys this change, without a terminal
 - **THEN** the deployment succeeds, the installer has printed `Owner: <that identifier>`, and `.env` no longer holds
   `DUQ_TELEGRAM_OWNER_ID`
 - **AND** the owner receives no second greeting, and the owner's next message `hello` is answered
