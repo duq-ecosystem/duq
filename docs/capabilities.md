@@ -38,6 +38,7 @@ How to use this file:
 | 19 | `claude-default-opus` | Duq on the engine `claude` answers on Claude Opus by default | done |
 | 20 | `stray-terminal-reply` | A second install over a slow link shows the engine CLI's sign-in screen without a terminal's reply in front of it; Ctrl-C at a step of the installer still ends it | in-progress |
 | 21 | `formatted-answers` | Formatting in Duq's answer is shown in Telegram as formatting (bold, italic, code, links, lists, headings, quotations, tables), never as raw markup characters, in a long answer's every part | in-progress |
+| 22 | `chosen-silence` | Duq answers what needs an answer and may stay silent on what does not, such as a bare `/start`; a normal message gets a normal answer and a failure is still reported | in-progress |
 
 ## Unordered
 

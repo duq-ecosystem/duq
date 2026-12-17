@@ -20,10 +20,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
 
-// system is the system text of Duq, given to the model in every call.
+// systemText is the system text of Duq with the place of the silence marker.
 //
 //go:embed system.md
-var system string
+var systemText string
+
+// system returns the system text of Duq, given to the model in every call.
+func system() string {
+	return fmt.Sprintf(systemText, silence)
+}
 
 // compaction is the instruction that has the model summarise the conversation before it.
 //
@@ -304,7 +309,7 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 		}
 	}
 	reply, err := a.engine.Step(ctx, engine.Request{
-		System:   system,
+		System:   system(),
 		Summary:  a.state.summary,
 		Messages: a.state.messages(t.seq),
 		Session:  a.state.session,
@@ -336,7 +341,7 @@ func (a *Agent) compact(ctx context.Context, t *turn) (bool, error) {
 	through := a.state.cut(t.seq, a.limits.KeepTurns)
 	instruction := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: compaction}}}
 	reply, err := a.engine.Step(ctx, engine.Request{
-		System:   system,
+		System:   system(),
 		Summary:  a.state.summary,
 		Messages: append(a.state.messages(through), instruction),
 	})
@@ -353,15 +358,24 @@ func (a *Agent) compact(ctx context.Context, t *turn) (bool, error) {
 	return true, nil
 }
 
-// deliver sends the outcome of the finished turn through the channel of its input and appends its answer.delivered.
-// An outcome that could not be sent is an error and leaves the turn without answer.delivered, so that the next start
-// of the core sends it again from the journal; a send cut short by the end of ctx leaves the turn the same way.
+// deliver sends the outcome of the finished turn through the channel of its input and appends its answer.delivered;
+// an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. An outcome that could
+// not be sent is an error and leaves the turn without answer.delivered, so that the next start of the core sends it
+// again from the journal; a send cut short by the end of ctx leaves the turn the same way.
 func (a *Agent) deliver(ctx context.Context, t *turn) error {
 	ch, ok := a.channels[t.input.Channel]
 	if !ok {
 		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
 	}
-	if err := ch.Send(ctx, t.input.Address, t.text()); err != nil {
+	text, sent := t.text()
+	if !sent {
+		if err := a.append(ctx, t.seq, answerWithheld, struct{}{}); err != nil {
+			return err
+		}
+		a.log.Info("answer withheld", "request_id", t.origin)
+		return nil
+	}
+	if err := ch.Send(ctx, t.input.Address, text); err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
