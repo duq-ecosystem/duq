@@ -26,13 +26,13 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `deploy/.env.example` | Every variable of the configuration, with a placeholder and its rules; the installer asks from it | Adding or changing a variable |
 | `deploy/embed.go` | The package `deploy`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
 | `Dockerfile` | The image of the core and the node | Changing how the programs are packaged |
-| `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master` | Changing a check or the deployment |
+| `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master`; the job `release`, which releases the version of a green push to `master` that has no tag yet | Changing a check, the deployment or how a version is released |
 | `.github/workflows/environment.yaml` | The workflow of a branch: copies a new upstream image into the project's registry, and builds and pushes the CI environment image when its inputs changed | Changing how the pipeline's environment is built, or the version of an upstream image |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
 | `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair`, `duq install` and `duq deploy`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
-| `internal/version` | The build revision of the programs, set by the linker | Never edited |
+| `internal/version` | The build revision of the programs, set by the linker; the file `VERSION`, the one place of the version | Releasing a version: only `VERSION` is edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
 | `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in, where its sign-in is kept, the errors every adapter names | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |

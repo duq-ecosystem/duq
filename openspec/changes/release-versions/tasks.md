@@ -1,24 +1,24 @@
 ## 1. Version
 
-- [ ] 1.1 `internal/version/version_test.go`: the test of the form of `VERSION` of `design.md`; it fails while the file
+- [x] 1.1 `internal/version/version_test.go`: the test of the form of `VERSION` of `design.md`; it fails while the file
       is missing
-- [ ] 1.2 `internal/version/VERSION`: `0.0.0.0` and a newline
+- [x] 1.2 `internal/version/VERSION`: `0.0.0.0` and a newline
 
 ## 2. Pipeline
 
-- [ ] 2.1 `.github/workflows/ci.yaml`, step `Publish`: push the image under the commit hash only; the comment above the
+- [x] 2.1 `.github/workflows/ci.yaml`, step `Publish`: push the image under the commit hash only; the comment above the
       step says so
-- [ ] 2.2 `.github/workflows/ci.yaml`: the job `release` of `design.md`, its action pinned by the commit hash of the
+- [x] 2.2 `.github/workflows/ci.yaml`: the job `release` of `design.md`, its action pinned by the commit hash of the
       job `check`
 
 ## 3. Documents
 
-- [ ] 3.1 `SECURITY.md`, section `Supported versions`: releases in versions `major.minor.patch.fix`, only the latest
+- [x] 3.1 `SECURITY.md`, section `Supported versions`: releases in versions `major.minor.patch.fix`, only the latest
       release supported
-- [ ] 3.2 `README.md`, section `Install`: the command installs the latest release
-- [ ] 3.3 `CONTRIBUTING.md`: section `Releases` with the meaning of the four parts and how a pull request releases a
+- [x] 3.2 `README.md`, section `Install`: the command installs the latest release
+- [x] 3.3 `CONTRIBUTING.md`: section `Releases` with the meaning of the four parts and how a pull request releases a
       version
-- [ ] 3.4 `AGENTS.md`: the rows of `internal/version` and `.github/workflows/ci.yaml`
+- [x] 3.4 `AGENTS.md`: the rows of `internal/version` and `.github/workflows/ci.yaml`
 
 ## 4. Verification
 

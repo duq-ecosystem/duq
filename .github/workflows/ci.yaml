@@ -109,14 +109,12 @@ jobs:
         run: go test -race -count=1 -v ./...
 
       # The runner is fresh: the repository of the product image has exactly the tag of the commit, built above, and
-      # latest, tagged here.
+      # receives only that tag; latest is moved by the job release.
       - name: Publish
         if: env.PUBLISH == 'true'
         run: |
           image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
-          image=${image%:*}
-          docker tag "$image:$GITHUB_SHA" "$image:latest"
-          docker push --quiet --all-tags "$image"
+          docker push --quiet "${image%:*}:$GITHUB_SHA"
 
       - name: Deploy
         if: env.PUBLISH == 'true' && github.repository == 'duq-ecosystem/duq'
@@ -141,3 +139,41 @@ jobs:
           fi
           grep -Fx "duq: not a commit hash" "$RUNNER_TEMP/refusal"
           $S "$GITHUB_SHA"
+
+  # A green push to master of this repository releases the version of its commit, read from internal/version/VERSION,
+  # when that version has no tag yet: the image the job check published gets the tags of the version and latest, and
+  # the GitHub release of the version creates its tag on the commit. The job alone holds a token that writes the
+  # repository, and one release runs at a time.
+  release:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(cat internal/version/VERSION)
+          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
+          image=${image%:*}
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$version" || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "release $version exists"
+            exit 0
+          elif [ "$status" -ne 2 ]; then
+            exit "$status"
+          fi
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker buildx imagetools create --tag "$image:$version" --tag "$image:latest" "$image:$GITHUB_SHA"
+          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --generate-notes --latest

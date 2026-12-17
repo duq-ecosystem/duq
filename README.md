@@ -22,7 +22,7 @@ On the machine Duq will live on, run:
 curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo sh
 ```
 
-It installs Duq into `/opt/duq` and asks only what it cannot know:
+It installs the latest release of Duq into `/opt/duq` and asks only what it cannot know:
 
 - the token of your bot;
 - which engine Duq runs on, chosen from a menu with the arrow keys;

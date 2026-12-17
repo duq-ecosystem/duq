@@ -35,6 +35,19 @@ run every command of the section Commands of `AGENTS.md` and make sure each one 
 vulnerability and secret scans, all tests and the OpenSpec validation. The pipeline runs the same checks on every
 pull request.
 
+## Releases
+
+Duq is released in versions of four parts, `major.minor.patch.fix`; a higher part resets the lower parts to `0`:
+
+- `major` grows only on the project owner's word;
+- `minor` grows when a capability of `docs/capabilities.md` is delivered;
+- `patch` grows when an existing capability is improved and no capability is added;
+- `fix` grows for a release of bug fixes only, including an urgent fix of a broken installation.
+
+The file `internal/version/VERSION` is the one place of the version. A pull request that wants its work released
+writes the next version into it; when the pull request is merged and the pipeline of `master` is green, the pipeline
+releases that version. Nobody pushes a tag by hand.
+
 ## Rules contributors most often trip on
 
 - Everything in the repository is in English: code, comments, specs, documents, commit messages.
