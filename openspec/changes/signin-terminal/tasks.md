@@ -28,7 +28,7 @@
 ## 4. Documents and checks
 
 - [x] 4.1 `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/capabilities.md`, `deploy/.env.example`
-- [ ] 4.2 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
+- [x] 4.2 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
 - [ ] 4.3 Pull request, merged by rebase when `ci` and `environment` of its commit are green
 
 ## 5. Production (by the owner)
