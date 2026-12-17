@@ -2,16 +2,15 @@
 
 ## Purpose
 
-TBD - created by archiving change signin-retry. Update Purpose after archive.
+A key the model provider refuses is shown and asked again on the spot, without ending the installer.
 
 ## Requirements
 
 ### Requirement: A refused attempt is shown and a new one starts
 When the provider refuses the key of a sign-in attempt of the engine `native`, `duq login` SHALL show the refusal's
-text on a line of its own, after a cross on a terminal, and SHALL start a new attempt through the same screen: the
-question again. The number of attempts SHALL have no limit, and an attempt SHALL have no time limit. Ctrl-C SHALL end
-it with `duq: interrupted`. A code a runtime's own sign-in refuses SHALL be the runtime's to show and to ask again on
-its own screen; Duq SHALL start no attempt for it.
+text on a line of its own, after a cross on a terminal, and SHALL ask the question again through the same screen,
+with no limit on attempts and no time limit. Ctrl-C SHALL end it with `duq: interrupted`. A code a runtime's own
+sign-in refuses SHALL be the runtime's to show and ask again on its screen; Duq SHALL start no attempt for it.
 
 #### Scenario: Pipeline: A refused attempt is shown and a new one starts
 - **GIVEN** a sign-in whose first two attempts are refused with `the provider refused this key`

@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change channel-choice. Update Purpose after archive.
+The installer asks which channel Duq talks in, and every question and text of a platform comes from that
+platform's channel adapter; nothing outside the adapter and the configuration names a platform.
 
 ## Requirements
 
