@@ -26,7 +26,7 @@ How to use this file:
 | 7 | `owner-identity` | Becomes Duq's owner by a link with a one-time code; anybody else is told that Duq is private | done |
 | 8 | `installer-ui` | Installs Duq through a styled dialogue on a terminal: a menu of engines, animated steps, a step's output only when it fails | done |
 | 9 | `signin-terminal` | The installer signs the engine in on its terminal: every engine's link and question through one screen of Duq's | in-progress |
-| 10 | `version-greeting` | When Duq comes up on a new version, it greets its owner in the default channel with a message it writes itself, naming the version and telling what the owner can do now that came with it | in-progress |
+| 10 | `version-greeting` | When Duq comes up on a new version, it greets its owner in the default channel with a message it writes itself, naming the version and telling what the owner can do now that came with it | done |
 | 11 | `channel-choice` | The installer asks which channel Duq talks in, from the channel adapters that implement the pairing; every question and text of a channel comes from its adapter | in-progress |
 | 12 | `signin-retry` | A refused key or code of the sign-in is shown and asked again on the spot, with a new link where the engine has one | in-progress |
 | 13 | `signin-outcome` | After the code or key of the sign-in is submitted, the terminal shows it is being checked until the outcome; the pasted Claude code is submitted; a Claude CLI that shows no outcome is named with what its screen showed | in-progress |

@@ -144,41 +144,6 @@ non-zero status and the output of the failed step.
 - **WHEN** `duq install extra` runs
 - **THEN** it exits with a non-zero status and prints `duq: unexpected argument: extra`
 
-### Requirement: Duq greets its owner at its first start
-
-Without an owner in the database the core SHALL NOT start. It SHALL send
-`Duq is installed and ready. Write to me here.` to the owner's account in every channel through which it has not done
-so, and SHALL record each delivery as an event `owner.greeted` with the data `{"channel": "<name>"}`, only after the
-channel accepted it. An unsent greeting SHALL stop the start with `duq: greet the owner through <channel>: <error>`.
-
-#### Scenario: Duq greets its owner at the first start
-- **GIVEN** a database with an owner and an empty journal
-- **WHEN** the core starts
-- **THEN** the owner receives `Duq is installed and ready. Write to me here.`
-- **AND** the journal holds one `owner.greeted` with the data `{"channel": "telegram"}`
-
-#### Scenario: Duq greets its owner once
-- **GIVEN** a core that has greeted its owner
-- **WHEN** the core is restarted
-- **THEN** the owner receives nothing
-
-#### Scenario: Undelivered greeting stops the start
-- **GIVEN** a database with an owner, an empty journal and a channel whose sends fail
-- **WHEN** the core starts
-- **THEN** the start fails with the error of the send, and the journal holds nothing
-
-#### Scenario: Undelivered greeting is sent at the next start
-- **GIVEN** a database with an owner, an empty journal and a Telegram that fails the next send
-- **WHEN** the core starts, and its container is then restarted
-- **THEN** the first start ends with `duq: greet the owner through telegram: <error>`, and the owner receives the
-  greeting once, after the restart
-
-#### Scenario: Pipeline: Core without an owner does not start
-- **GIVEN** a database without an owner
-- **WHEN** the core starts
-- **THEN** the start fails with `no owner is paired; run the install command on the server`, and the journal holds
-  nothing
-
 ### Requirement: A signed-out engine says so
 
 A step on an engine whose runtime is not signed in SHALL fail with the error of the engine port for a signed-out
@@ -418,3 +383,17 @@ the caller may close the terminal as soon as it returns.
 - **WHEN** Ctrl-C is pressed and the terminal is closed as soon as the question returns
 - **THEN** the race detector reports no data race in `go test -race -count=400 -timeout=40m -run 'TestCtrlC'` of
   `internal/install/screen`, and every pipeline run's tests under the race detector pass
+
+### Requirement: The core does not start without an owner
+Without an owner in the database the core SHALL NOT start, and its first start SHALL append no `owner.greeted`.
+
+#### Scenario: Pipeline: Core without an owner does not start
+- **GIVEN** a database without an owner
+- **WHEN** the core starts
+- **THEN** the start fails with `no owner is paired; run the install command on the server`, and the journal holds
+  nothing
+
+#### Scenario: Pipeline: The first start greets with the version
+- **GIVEN** a database with an owner, an empty journal, and an engine signed in
+- **WHEN** the core starts
+- **THEN** the inbox holds the input of its version, and the journal holds no `owner.greeted`
