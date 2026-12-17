@@ -201,8 +201,9 @@ func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
 }
 
 // accept resolves the sender of the message of the channel. A message of the owner goes into the inbox with the owner
-// as its user; anybody else is sent the stranger's reply, and nothing of the message is kept. A reply that cannot be
-// sent is an error, so that the message is not confirmed.
+// as its user, except the start signal, which is confirmed and changes nothing; anybody else is sent the stranger's
+// reply, and nothing of the message is kept. A reply that cannot be sent is an error, so that the message is not
+// confirmed.
 func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	user, known, err := a.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
@@ -212,6 +213,9 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 		if err := ch.Send(ctx, m.Address, stranger); err != nil {
 			return fmt.Errorf("message %s:%s: send the stranger's reply: %w", ch.Name(), m.ID, err)
 		}
+		return nil
+	}
+	if m.Command == channel.Start {
 		return nil
 	}
 	return a.inbox.Put(ctx, inbox.Input{Origin: ch.Name() + ":" + m.ID, Channel: ch.Name(), Address: m.Address, User: user.ID, Text: m.Text})

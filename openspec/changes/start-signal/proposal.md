@@ -62,5 +62,6 @@ message that starts no turn to be journaled. No table, column, event type, bus m
 - `internal/agent/agent.go`: `accept` confirms the owner's start signal and does nothing else; its tests.
 - `openspec/changes/chosen-silence/specs/chosen-silence/spec.md`, `openspec/changes/chosen-silence/proposal.md`: the
   bare command that reaches the model is one the registry does not declare.
-- `AGENTS.md`: the rows of `internal/channel` and `internal/channel/telegram` name the command registry.
+- `AGENTS.md`: the rows of `internal/channel`, `internal/channel/telegram` and `internal/agent` name the command
+  registry and the start signal.
 - `docs/capabilities.md`: the row of `start-signal`.

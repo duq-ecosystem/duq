@@ -37,12 +37,12 @@ Rejected: a registry field in `channel.Adapter`. Its only reader would be the Te
 
 ### D-2. The Telegram adapter declares its registry and reads the entity
 
-`internal/channel/telegram/telegram.go` declares `var commands = map[string]channel.Command{"start": channel.Start}`,
-the bot's registry, keyed by the command's name without its slash. `command(m *telego.Message) channel.Command` returns
+`internal/channel/telegram/telegram.go` declares the bot's registry as `registry(name string) channel.Command`, a
+`switch` on the command's name without its slash: `start` is `channel.Start`, any other name `NoCommand` (a function,
+not a package variable, as the linter's `gochecknoglobals` requires). `command(m *telego.Message) channel.Command` returns
 the meaning of a message: when one of `m.Entities` has the type `bot_command` (`telego.EntityTypeBotCommand`), offset 0
 and a length equal to the text's length in UTF-16 code units (`unicode/utf16`), the name is the text after its slash
-with an `@<bot username>` suffix cut off (`strings.Cut`), looked up in `commands`; any other message, and a name the
-registry lacks, is `NoCommand`. `take` sets `Inbound.Command` from it. A command followed by text is not the whole text,
+with an `@<bot username>` suffix cut off (`strings.Cut`), looked up in `registry`; any other message is `NoCommand`. `take` sets `Inbound.Command` from it. A command followed by text is not the whole text,
 so `/start hello` and a deep link's `/start <parameter>` are `NoCommand`.
 
 ### D-3. The agent confirms the start signal after the owner check
