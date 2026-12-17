@@ -22,5 +22,5 @@
 
 ## 4. Production (by a person in the real Telegram)
 
-- [ ] 4.1 Every scenario of `chosen-silence` that names a running core: a bare `/start`, a message the model chooses
+- [ ] 4.1 Every scenario of `chosen-silence` that names a running core: a bare command the channel does not declare, a message the model chooses
       not to answer, a normal message, and the journal of each (`Silent turn is recorded`)
