@@ -13,7 +13,6 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 |---|---|---|
 | `docs/architecture.md` | Processes, connections, architecture rules `A-*`, open questions `Q-*` | Before any design or code decision |
 | `docs/capabilities.md` | Capability map with IDs, order, and status | To find a capability or its ID |
-| `docs/installer.png` | The picture of the installer in `README.md`: the screen of `duq install` at the question of the engine | Changing what that screen shows |
 | `openspec/specs/<capability>/spec.md` | Current requirements of a capability | Before touching that capability |
 | `openspec/changes/<change>/` | A change in progress: `proposal.md`, spec delta, `tasks.md`, optional `design.md` | While working on that change |
 | `openspec/config.yaml` | The OpenSpec schema and the context every artifact is written in | Changing how changes are written |
