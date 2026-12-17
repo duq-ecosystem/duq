@@ -21,7 +21,7 @@
 ## 3. Checks
 
 - [x] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 3.2 Pull request, `ci` green on its head commit, merged by rebase
+- [x] 3.2 Pull request, `ci` green on its head commit, merged by rebase
 
 ## 4. Production (by a person in the real Telegram)
 

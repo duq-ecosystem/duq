@@ -1,4 +1,11 @@
-## ADDED Requirements
+# chosen-silence Specification
+
+## Purpose
+
+The model chooses, for every input of the owner, to answer or to stay silent: an answer that is the marker `NO_REPLY`
+sends the owner nothing, and the journal records the silent turn.
+
+## Requirements
 
 ### Requirement: Every input reaches the model, which may choose silence
 Every input of the owner SHALL reach the model as an ordinary message, a messenger's command that its channel does not
