@@ -8,10 +8,7 @@ price, and the journal records how many input tokens each call read from that ca
 ### Requirement: A call begins with the whole request of the call before it
 Between two compactions, the request of every model call of the conversation SHALL begin with the system text, the
 summary and the messages of the call before it, unchanged and in the same order, and SHALL add after them only what
-the conversation gained since: the model's answer or the turn's failure, then the next input. The request of a
-summarising call SHALL begin with the system text, the summary and the messages of the turns it summarises, as the
-calls before it sent them, and SHALL add the summarising instruction after them. The first call after a compaction
-SHALL begin with the system text, unchanged.
+the conversation gained since: the model's answer or the turn's failure, then the next input.
 
 #### Scenario: Pipeline: the next turn's context continues the previous one
 - **GIVEN** a journal with two answered turns and the input of a third
@@ -25,18 +22,23 @@ SHALL begin with the system text, unchanged.
 - **THEN** it begins with every message of the context of the failed turn's call, followed by the failure of that turn
   and the input of the third
 
-#### Scenario: Pipeline: the summarising call continues the context
-- **GIVEN** a journal with three answered turns and the input of a fourth, at the context limit, with one kept turn
-- **WHEN** the summarising call of the fourth turn is assembled
-- **THEN** it begins with every message of the first two turns as the calls before it sent them, followed by the
-  summarising instruction
-
 #### Scenario: Pipeline: the native request of a turn begins with the request of the turn before
 - **GIVEN** the contexts of two successive calls of a conversation with a summary
 - **WHEN** the adapter `native` builds the messages of the provider's request for each
 - **THEN** every message of the first request but its last is the same, by role and by content, as the message at the
   same place of the second, and the last message of the first is the beginning of the message at its place of the
   second
+
+### Requirement: A summarising call begins with the context it summarises
+The request of a summarising call SHALL begin with the system text, the summary and the messages of the turns it
+summarises, as the calls before it sent them, and SHALL add the summarising instruction after them. The first call
+after a compaction SHALL begin with the system text, unchanged.
+
+#### Scenario: Pipeline: the summarising call continues the context
+- **GIVEN** a journal with three answered turns and the input of a fourth, at the context limit, with one kept turn
+- **WHEN** the summarising call of the fourth turn is assembled
+- **THEN** it begins with every message of the first two turns as the calls before it sent them, followed by the
+  summarising instruction
 
 ### Requirement: The journal records the input tokens read from the cache
 The usage of a model call SHALL hold, beside the input and output token counts, `cache_read_input_tokens`: of the
