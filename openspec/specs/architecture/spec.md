@@ -312,3 +312,11 @@ message the receiver did not accept, and SHALL send a text to the address of a m
 - **GIVEN** the channel has handed over a message with the address A
 - **WHEN** the text `hi` is sent through the channel to A
 - **THEN** the owner sees `hi` in the place the message came from
+
+### Requirement: The default model of the engine claude is Opus
+The table of models SHALL name `claude-opus-5-5` for the level `default` of the engine adapter `claude`.
+
+#### Scenario: Claude engine calls Opus by default
+- **GIVEN** a running core whose engine is `claude`
+- **WHEN** the owner sends a message
+- **THEN** the engine's call names the model `claude-opus-5-5`
