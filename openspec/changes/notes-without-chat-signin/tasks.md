@@ -12,7 +12,7 @@
 ## 3. Checks
 
 - [x] 3.1 Build, lint, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 3.2 Pull request, merged by rebase when `ci` of its commit is green
+- [x] 3.2 Pull request, merged by rebase when `ci` of its commit is green
 
 ## 4. Production
 

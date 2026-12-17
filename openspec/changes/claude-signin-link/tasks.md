@@ -28,14 +28,17 @@
 
 ## 4. Production verification
 
-- [ ] 4.1 From the owner's terminal over SSH, with the engine `claude` signed out: Duq's link, hint and field, none of
-  the CLI's screen; the link opens the claude.ai authorization page; the code ends the install with
-  `Duq is installed.`, and the owner's message is answered
-- [ ] 4.2 From the owner's terminal narrower than the link: mouse selection, copy and paste give the whole link on one
-  line
-- [ ] 4.3 On a terminal of at least 45 × 30: the QR code under the hint opens the claude.ai authorization page on the
-  phone
-- [ ] 4.4 Ctrl-C in the code field: the installer ends as interrupted, no CLI process is left in the core's container,
-  no token is kept
-- [ ] 4.5 A made-up code: the installer ends with `the Claude CLI refused the code: …`
-- [ ] 4.6 Production is back on its engine and its owner after the checks, and answers the owner's message
+- [x] 4.1 Cancelled by `signin-native-screens`, which removed Duq's link and field of the Claude sign-in: from the
+  owner's terminal over SSH, with the engine `claude` signed out: Duq's link, hint and field, none of the CLI's screen;
+  the link opens the claude.ai authorization page; the code ends the install with `Duq is installed.`, and the owner's
+  message is answered
+- [x] 4.2 Cancelled by `signin-native-screens`, which removed Duq's link and field of the Claude sign-in: from the
+  owner's terminal narrower than the link: mouse selection, copy and paste give the whole link on one line
+- [x] 4.3 Cancelled by `signin-native-screens`, which removed Duq's link and field of the Claude sign-in: on a terminal
+  of at least 45 × 30: the QR code under the hint opens the claude.ai authorization page on the phone
+- [x] 4.4 Cancelled by `signin-native-screens`, which removed Duq's link and field of the Claude sign-in: Ctrl-C in the
+  code field: the installer ends as interrupted, no CLI process is left in the core's container, no token is kept
+- [x] 4.5 Cancelled by `signin-native-screens`, which removed Duq's link and field of the Claude sign-in: a made-up
+  code: the installer ends with `the Claude CLI refused the code: …`
+- [x] 4.6 Cancelled by `signin-native-screens`, which removed Duq's link and field of the Claude sign-in: production is
+  back on its engine and its owner after the checks, and answers the owner's message

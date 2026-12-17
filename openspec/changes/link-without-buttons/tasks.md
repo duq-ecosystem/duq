@@ -15,8 +15,8 @@
 ## 3. Checks
 
 - [x] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 3.2 Pull request, merged by rebase when `ci` of its commit is green
+- [x] 3.2 Pull request, merged by rebase when `ci` of its commit is green
 
 ## 4. Production (by the owner)
 
-- [ ] 4.1 `The owner opens and copies the pairing link by the link itself in GNOME Terminal`
+- [x] 4.1 `The owner opens and copies the pairing link by the link itself in GNOME Terminal`

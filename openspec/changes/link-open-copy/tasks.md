@@ -21,12 +21,13 @@
 
 ## 4. Production verification
 
-- [ ] 4.1 In the terminal panel of the Claude desktop application on Linux, over SSH, `duq pair` without an owner: the
-  link alone on its row, the two hint lines; Ctrl+click opens the bot's page in the system browser without a dialog;
-  following it pairs the owner
-- [ ] 4.2 There: triple-click on the pairing link, Ctrl+Shift+C, paste into the browser: exactly the link
-- [ ] 4.3 There, `duq login` with the engine `claude` signed out, on a panel narrower than the link: Ctrl+click opens
-  the claude.ai authorization page; triple-click, Ctrl+Shift+C and paste give the whole link on one line; the code
-  ends the sign-in
+- [x] 4.1 Cancelled by `link-buttons`, which replaced the two hint lines of the link: in the terminal panel of the
+  Claude desktop application on Linux, over SSH, `duq pair` without an owner: the link alone on its row, the two hint
+  lines; Ctrl+click opens the bot's page in the system browser without a dialog; following it pairs the owner
+- [x] 4.2 Cancelled by `link-buttons`, which replaced the two hint lines of the link: there: triple-click on the pairing
+  link, Ctrl+Shift+C, paste into the browser: exactly the link
+- [x] 4.3 Cancelled by `signin-native-screens`, which removed Duq's link of the Claude sign-in: there, `duq login` with
+  the engine `claude` signed out, on a panel narrower than the link: Ctrl+click opens the claude.ai authorization page;
+  triple-click, Ctrl+Shift+C and paste give the whole link on one line; the code ends the sign-in
 - [ ] 4.4 On a terminal of at least 80 × 24: the QR code under the hint lines opens the bot in Telegram on the phone
 - [ ] 4.5 Production is back on its engine and its owner after the checks, and answers the owner's message

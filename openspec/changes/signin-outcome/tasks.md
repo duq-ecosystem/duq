@@ -21,9 +21,10 @@
 ## 4. Checks
 
 - [x] 4.1 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 4.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
+- [x] 4.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
 
 ## 5. Production (by the owner)
 
-- [ ] 5.1 A clean install with the engine `claude`: the pasted code is submitted, `Checking the answer` turns, then
-      `✓ Signed in`, and the command ends with `Duq is installed.`
+- [x] 5.1 The submission of the pasted code cancelled by `signin-native-screens`, which has the owner type the code into
+      the CLI; the rest verified. A clean install with the engine `claude`: the pasted code is submitted, `Checking the
+      answer` turns, then `✓ Signed in`, and the command ends with `Duq is installed.`

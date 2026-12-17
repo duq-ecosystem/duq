@@ -28,9 +28,9 @@
 
 Each on a clean installation by the install command of `README.md`.
 
-- [ ] 5.1 The first question is the menu `Channel` with `telegram — Telegram bot, a token from @BotFather`
+- [x] 5.1 The first question is the menu `Channel` with `telegram — Telegram bot, a token from @BotFather`
 - [ ] 5.2 A refused token shows `Telegram refused this token.` under `Telegram bot token`; the bot's token is accepted
       and `.env` holds it and `DUQ_DEFAULT_CHANNEL=telegram`
-- [ ] 5.3 The pairing shows `Open this link in Telegram` and `Waiting for you in Telegram`; the installer closes with
+- [x] 5.3 The pairing shows `Open this link in Telegram` and `Waiting for you in Telegram`; the installer closes with
       `It has written to you in Telegram.`
 - [ ] 5.4 `hello` to the bot is answered in the same chat

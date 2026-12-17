@@ -34,15 +34,18 @@
 ## 4. Verification
 
 - [x] 4.1 Build, lint, image, tests, OpenSpec validation, gitleaks
-- [ ] 4.2 On the production server, from GNOME Terminal on the owner's desktop over SSH, without an owner paired: the
-  pairing link with the hint line under it; Ctrl+click opens the bot's page; right-click, Copy Link and paste give
-  exactly the link; following it pairs the owner
+- [x] 4.2 Cancelled by `link-open-copy`, which redrew the pairing link as plain text with two hint lines: on the
+  production server, from GNOME Terminal on the owner's desktop over SSH, without an owner paired: the pairing link
+  with the hint line under it; Ctrl+click opens the bot's page; right-click, Copy Link and paste give exactly the link;
+  following it pairs the owner
 - [ ] 4.3 On the production server, from GNOME Terminal of 80 × 24 over SSH, without an owner paired: the QR code
   under the hint; the phone's camera opens the bot in Telegram with the start code, and following it pairs the owner
-- [ ] 4.4 On the production server, inside tmux without the `hyperlinks` terminal feature: the pairing link shown
-  whole as text, with no stray characters
-- [ ] 4.7 On the production server, from GNOME Terminal over SSH, with the engine `antigravity` signed out: the hint
-  line above the CLI's sign-in; Ctrl+click on the CLI's link opens the Google sign-in page
-- [ ] 4.8 On the production server, with the engine `native` signed out: no hint line before
-  `API key of the model provider:`
+- [x] 4.4 Cancelled by `link-open-copy`, which removed this hyperlink of the pairing link: on the production server,
+  inside tmux without the `hyperlinks` terminal feature: the pairing link shown whole as text, with no stray
+  characters
+- [x] 4.7 Cancelled by `signin-terminal`, which removed the hint above a CLI's sign-in: on the production server,
+  from GNOME Terminal over SSH, with the engine `antigravity` signed out: the hint line above the CLI's sign-in;
+  Ctrl+click on the CLI's link opens the Google sign-in page
+- [x] 4.8 Cancelled by `signin-terminal`, which removed the hint above a CLI's sign-in: on the production server, with
+  the engine `native` signed out: no hint line before `API key of the model provider:`
 - [ ] 4.9 Production is back on its engine and its owner after the checks, and answers the owner's message

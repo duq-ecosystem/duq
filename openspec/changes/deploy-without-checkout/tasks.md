@@ -16,8 +16,9 @@
 - [x] 2.4 Remove `deploy/deploy.sh` and `test/e2e/deploy_test.go` (D-7)
 - [x] 2.5 `.github/workflows/ci.yaml`: the refusal probe expects `duq: not a commit hash` (D-5)
 - [x] 2.6 `docs/architecture.md` A-9 and `AGENTS.md` (D-8)
-- [ ] 2.7 When `release-versions` is merged before this change: `internal/version/VERSION` holds the next fix version
-  (D-9)
+- [x] 2.7 Void, its condition did not hold: `release-versions` (pull request 11) was merged after this change (pull
+  request 17). When `release-versions` is merged before this change: `internal/version/VERSION` holds the next fix
+  version (D-9)
 
 ## 3. Checks
 

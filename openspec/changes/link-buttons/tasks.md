@@ -18,8 +18,10 @@
 ## 3. Checks
 
 - [x] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 3.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
+- [x] 3.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
 
 ## 4. Production (by the owner)
 
-- [ ] 4.1 `The owner opens and copies the Claude sign-in link in GNOME Terminal`, and the pairing link the same way
+- [x] 4.1 Cancelled by `signin-native-screens`, which removed Duq's Claude sign-in link, and by `link-without-buttons`,
+      which removed the buttons: `The owner opens and copies the Claude sign-in link in GNOME Terminal`, and the pairing
+      link the same way
