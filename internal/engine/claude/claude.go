@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -23,8 +22,6 @@ var (
 	errNoResult     = errors.New("the Claude CLI exited without a result.")                     //nolint:staticcheck // ST1005: a sentence for the owner.
 	errLimit        = errors.New("the Claude subscription's usage limit is reached.")           //nolint:staticcheck // ST1005: a sentence for the owner.
 	errClosed       = errors.New("the engine is closed")
-	errNoToken      = errors.New("the Claude CLI printed no token")
-	errNoTerminal   = errors.New("the Claude sign-in needs a terminal")
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
 )
@@ -68,33 +65,6 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+token)
 	}
 	return cmd, nil
-}
-
-var (
-	// tokenText matches a subscription token.
-	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+`)
-	// tokenRest matches a row that holds nothing but characters of a token.
-	tokenRest = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-)
-
-// printedToken returns the last subscription token on the rows of a screen: its text and the rows right below that
-// hold nothing but more of it, which is how the CLI shows a token on a terminal narrower than the token.
-func printedToken(rows []string) (string, bool) {
-	for i := len(rows) - 1; i >= 0; i-- {
-		token := tokenText.FindString(rows[i])
-		if token == "" {
-			continue
-		}
-		for _, row := range rows[i+1:] {
-			rest := strings.TrimSpace(row)
-			if !tokenRest.MatchString(rest) {
-				break
-			}
-			token += rest
-		}
-		return token, true
-	}
-	return "", false
 }
 
 // SignedIn reports whether a token is kept.

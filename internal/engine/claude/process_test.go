@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"os/exec"
 	"strings"
 	"testing"
-
-	"github.com/creack/pty"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -22,40 +19,6 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	}
 	if _, err := line.outcome(""); !errors.Is(err, engine.ErrNoUsage) {
 		t.Fatalf("outcome returned %v, want %v", err, engine.ErrNoUsage)
-	}
-}
-
-func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
-	// What the CLI draws on a terminal 40 columns wide: an earlier frame, then over it the frame with the token
-	// broken into rows, the words of a sentence placed by column, and a cell it does not draw again.
-	frame := `\033[2GPaste code here if prompted >\r\n\033[1A\033[2K\033[1G` +
-		`\033[2GYour\033[7GOAuth\033[13Gtoken:\r\n\r\n` +
-		`\033[33msk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA\033[39m\r\n` +
-		`\033[33mBBBBB\033[1CBB_CC-DD\033[39m\033[6GX\r\n\r\n` +
-		`\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n`
-	s, err := startSignIn(exec.CommandContext(t.Context(), "printf", frame), &pty.Winsize{Rows: 24, Cols: 40})
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := s.token(t.Context())
-	if err := errors.Join(err, s.close()); err != nil {
-		t.Fatal(err)
-	}
-	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; token != want {
-		t.Fatalf("the token read off the screen is %q, want %q", token, want)
-	}
-}
-
-func TestSigninFindsNoTokenWhereTheCLIPrintedNone(t *testing.T) {
-	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
-		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
-	}
-}
-
-func TestSigninNeedsATerminal(t *testing.T) {
-	err := Login(t.Context(), engine.Config{}, engine.Stdio{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
-	if !errors.Is(err, errNoTerminal) {
-		t.Fatalf("Login returned %v, want %v", err, errNoTerminal)
 	}
 }
 

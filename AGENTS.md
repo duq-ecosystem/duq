@@ -36,7 +36,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
 | `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in, where its sign-in is kept, the errors every adapter names | Changing what every engine adapter offers |
 | `internal/engine/antigravity` | The Antigravity CLI adapter | Changing how the core talks to the Antigravity CLI |
-| `internal/engine/claude` | The Claude Code CLI adapter: one kept `claude -p` process spoken to in stream-json; the subscription token of `claude setup-token` as its sign-in | Changing how the core talks to the Claude Code CLI |
+| `internal/engine/claude` | The Claude Code CLI adapter: one kept `claude -p` process spoken to in stream-json; the subscription token of `claude setup-token` as its sign-in; `signin.go` is the one place that reads the CLI's screen, a workaround | Changing how the core talks to the Claude Code CLI |
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider; the API key as its sign-in | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name | Adding an engine adapter |
 | `internal/models` | The table of models (`A-22`), `models.json`: the model of every engine adapter for the levels `default`, `cheap` and `strong`, the only place that names a model; its reader, and its check against the registered adapters | Changing a model or adding an engine adapter |
@@ -72,7 +72,7 @@ go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.y
 go tool -modfile=tools/deps/go.mod govulncheck ./...
 go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem/duq:$(git rev-parse HEAD) .  # the image the stack tests use
-go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc and the image above
+go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc, curl, the image above and the network to the Claude CLI's download
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose --file deploy/compose.yaml --env-file .env up -d --wait  # run the stack from .env at the root
 docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDER=//p' Dockerfile) --build-arg WORKSPACE=$PWD -t duq-ci .  # the pipeline's environment; the pipeline builds it when its inputs change

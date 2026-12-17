@@ -2,10 +2,19 @@ package claude
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
+	"os/exec"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/creack/pty"
 	"github.com/vito/midterm"
+
+	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
 // The files of testdata are what "claude setup-token" 2.1.351 wrote on a pseudo-terminal with the adapter's
@@ -73,5 +82,132 @@ func TestRefusalOfTheCodeIsReadOffTheScreen(t *testing.T) {
 func TestScreenWithTheLinkHoldsNoRefusal(t *testing.T) {
 	if text, ok := refusal(drawn(t, recorded(t, "setup-token-70-columns.out"), 40, 70)); ok {
 		t.Errorf("refusal read %q off the screen with the link", text)
+	}
+}
+
+// fakeClock is the time of a sign-in in a test: it records the limits it is given, and its channel fires when the test
+// sends on it.
+type fakeClock struct {
+	limits []time.Duration
+	fire   chan time.Time
+}
+
+func newFakeClock() *fakeClock {
+	return &fakeClock{fire: make(chan time.Time, 1)}
+}
+
+func (c *fakeClock) after(limit time.Duration) <-chan time.Time {
+	c.limits = append(c.limits, limit)
+	return c.fire
+}
+
+// passed fires the limit.
+func (c *fakeClock) passed() {
+	c.fire <- time.Time{}
+}
+
+// recordedSignIn returns a sign-in of a terminal of 40 × 120 that holds written as the CLI's output, on the time of
+// clock. It has no process: what is tested is how it reads the output it holds.
+func recordedSignIn(t *testing.T, written []byte, clock *fakeClock) *signIn {
+	t.Helper()
+	s := &signIn{
+		screen:  midterm.NewTerminal(40, 120),
+		changed: make(chan struct{}, 1),
+		ended:   make(chan struct{}),
+		after:   clock.after,
+	}
+	if _, err := s.Write(written); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// beforeLink is the recorded output up to its first hyperlink.
+func beforeLink(t *testing.T) []byte {
+	t.Helper()
+	written := recorded(t, "setup-token-70-columns.out")
+	return written[:bytes.Index(written, []byte("\x1b]8;"))]
+}
+
+func TestTheWaitForTheLinkStopsAtItsLimit(t *testing.T) {
+	clock := newFakeClock()
+	s := recordedSignIn(t, beforeLink(t), clock)
+	clock.passed()
+	_, err := s.link(t.Context(), 30*time.Second)
+	want := "the Claude CLI 2.1.351 showed no sign-in link within 30 seconds: " +
+		"the output of the installed Claude CLI is not what Duq expects"
+	if err == nil || err.Error() != want || !errors.Is(err, errUnexpectedOutput) {
+		t.Errorf("link returned %v, want %q", err, want)
+	}
+	if !slices.Equal(clock.limits, []time.Duration{30 * time.Second}) {
+		t.Errorf("the limits given were %v, want [30s]", clock.limits)
+	}
+}
+
+func TestALinkWithinTheLimitIsTaken(t *testing.T) {
+	s := recordedSignIn(t, recorded(t, "setup-token-70-columns.out"), newFakeClock())
+	link, err := s.link(t.Context(), 30*time.Second)
+	if err != nil || link != recordedLink {
+		t.Errorf("link returned %q and %v, want %q", link, err, recordedLink)
+	}
+}
+
+func TestTheWaitForTheOutcomeOfTheCodeStopsAtItsLimit(t *testing.T) {
+	clock := newFakeClock()
+	s := recordedSignIn(t, recorded(t, "setup-token-70-columns.out"), clock)
+	clock.passed()
+	_, err := s.token(t.Context(), 120*time.Second)
+	want := "the Claude CLI 2.1.351 showed neither a token nor a refusal of the code within 120 seconds: " +
+		"the output of the installed Claude CLI is not what Duq expects"
+	if err == nil || err.Error() != want || !errors.Is(err, errUnexpectedOutput) {
+		t.Errorf("token returned %v, want %q", err, want)
+	}
+	if !slices.Equal(clock.limits, []time.Duration{120 * time.Second}) {
+		t.Errorf("the limits given were %v, want [2m0s]", clock.limits)
+	}
+}
+
+func TestACLIWithoutAVersionOnItsScreenIsNamedWithoutOne(t *testing.T) {
+	clock := newFakeClock()
+	s := recordedSignIn(t, []byte("Sign in\r\n"), clock)
+	clock.passed()
+	_, err := s.link(t.Context(), 30*time.Second)
+	if err == nil || !strings.HasPrefix(err.Error(), "the Claude CLI showed no sign-in link within 30 seconds: ") {
+		t.Errorf("link returned %v, want the error without a version", err)
+	}
+}
+
+func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
+	// What the CLI draws on a terminal 40 columns wide: an earlier frame, then over it the frame with the token
+	// broken into rows, the words of a sentence placed by column, and a cell it does not draw again.
+	frame := `\033[2GPaste code here if prompted >\r\n\033[1A\033[2K\033[1G` +
+		`\033[2GYour\033[7GOAuth\033[13Gtoken:\r\n\r\n` +
+		`\033[33msk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA\033[39m\r\n` +
+		`\033[33mBBBBB\033[1CBB_CC-DD\033[39m\033[6GX\r\n\r\n` +
+		`\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n`
+	s, err := startSignIn(exec.CommandContext(t.Context(), "printf", frame), &pty.Winsize{Rows: 24, Cols: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.after = newFakeClock().after
+	token, err := s.token(t.Context(), 120*time.Second)
+	if err := errors.Join(err, s.close()); err != nil {
+		t.Fatal(err)
+	}
+	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; token != want {
+		t.Fatalf("the token read off the screen is %q, want %q", token, want)
+	}
+}
+
+func TestSigninFindsNoTokenWhereTheCLIPrintedNone(t *testing.T) {
+	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
+		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
+	}
+}
+
+func TestSigninNeedsATerminal(t *testing.T) {
+	err := Login(t.Context(), engine.Config{}, engine.Stdio{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
+	if !errors.Is(err, errNoTerminal) {
+		t.Fatalf("Login returned %v, want %v", err, errNoTerminal)
 	}
 }
