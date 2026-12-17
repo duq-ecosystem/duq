@@ -1,6 +1,8 @@
 package antigravity
 
 import (
+	"github.com/duq-ecosystem/duq/internal/engine"
+
 	"bytes"
 	"errors"
 	"os"
@@ -103,5 +105,14 @@ func TestTheWaitForTheAntigravityOutcomeStopsAtItsLimit(t *testing.T) {
 		"the output of the installed Antigravity CLI is not what Duq expects"
 	if err == nil || err.Error() != want || !errors.Is(err, errUnexpectedOutput) {
 		t.Errorf("outcome returned %v, want %q", err, want)
+	}
+}
+
+func TestARefusedAntigravityCodeEndsTheAttemptAsARefusal(t *testing.T) {
+	err := refused(recorded(t, "login-refused.out"), errors.New("exit status 1"))
+	var refusal engine.Refusal
+	want := `the Antigravity CLI refused the code: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."`
+	if !errors.As(err, &refusal) || err.Error() != want {
+		t.Fatalf("refused returned %v, want the refusal %q", err, want)
 	}
 }

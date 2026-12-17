@@ -29,9 +29,9 @@ func loginCommand(flags *flag.FlagSet) func() error {
 	}
 }
 
-// Login runs one attempt of the sign-in of the configured engine's runtime, with what the core's engine later runs
-// with, through Duq's screen of a sign-in on the terminal of the process: every engine's link and question are shown
-// there. Ctrl-C in a question of the sign-in ends it as an interrupt does.
+// Login runs attempts of the sign-in of the configured engine's runtime, with what the core's engine later runs with,
+// through Duq's screen of a sign-in on the terminal of the process, until one is not refused: every engine's link and
+// question are shown there. Ctrl-C in a question of the sign-in ends it as an interrupt does.
 func Login() error {
 	var limits signInConfig
 	if err := parse(&limits); err != nil {
@@ -48,7 +48,9 @@ func Login() error {
 		defer closeDatabase()
 		engineCfg.SignInLinkTimeout = time.Duration(limits.LinkTimeout) * time.Second
 		engineCfg.SignInOutcomeTimeout = time.Duration(limits.OutcomeTimeout) * time.Second
-		err = adapter.Login(ctx, engineCfg, screen.ForSignIn(os.Stdin, os.Stdout))
+		err = signInUntilAccepted(ctx, screen.ForSignIn(os.Stdin, os.Stdout), func(ctx context.Context, d engine.Dialogue) error {
+			return adapter.Login(ctx, engineCfg, d)
+		})
 		return runtimeError(err)
 	})
 	if errors.Is(err, screen.ErrInterrupted) {
@@ -138,4 +140,20 @@ func runtimeError(err error) error {
 		return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
 	}
 	return err
+}
+
+// signInUntilAccepted runs attempts of login through s until one ends otherwise than refused. The text of a refused
+// attempt is shown on s, and the next attempt starts: a runtime with a link shows a new one, its code being spent.
+// Each attempt has the time limits of the sign-in.
+func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engine.Dialogue) error) error {
+	for {
+		err := login(ctx, s)
+		var refusal engine.Refusal
+		if !errors.As(err, &refusal) {
+			return err
+		}
+		if err := s.Refused(ctx, refusal.Error()); err != nil {
+			return err
+		}
+	}
 }

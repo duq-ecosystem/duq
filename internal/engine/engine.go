@@ -129,6 +129,16 @@ type Dialogue interface {
 	Ask(ctx context.Context, question string) (string, error)
 }
 
+// Refusal is the error of a sign-in attempt whose code or key the runtime or the provider refused. The owner is shown
+// its text and a new attempt starts: a refused code is spent, so a runtime with a link shows a new one.
+type Refusal struct {
+	Err error
+}
+
+func (r Refusal) Error() string { return r.Err.Error() }
+
+func (r Refusal) Unwrap() error { return r.Err }
+
 // Setup is what the installer needs to set the adapter's runtime up.
 type Setup struct {
 	// Description is one line that names the runtime and what the owner signs in with.
@@ -146,8 +156,8 @@ type Setup struct {
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) (Engine, error)
-	// Login runs one attempt of the sign-in of the runtime through the dialogue. An attempt that the runtime or the
-	// provider refused ends with an error that says so.
+	// Login runs one attempt of the sign-in of the runtime through the dialogue. An attempt whose code or key the
+	// runtime or the provider refused ends with a Refusal.
 	Login func(ctx context.Context, cfg Config, d Dialogue) error
 	// SignedIn reports whether the runtime is signed in.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)

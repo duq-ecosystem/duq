@@ -77,6 +77,12 @@ type styledSignIn struct {
 	*styled
 }
 
+// Refused shows the text after a cross, on a line of its own.
+func (s styledSignIn) Refused(_ context.Context, text string) error {
+	_, err := fmt.Fprintln(s.lines, mark(false, text))
+	return err
+}
+
 // Ask shows an input field with the question as its title, which stays with a problem under it while it is empty.
 func (s styledSignIn) Ask(ctx context.Context, question string) (string, error) {
 	return s.styled.Ask(ctx, Question{Title: question}, notEmpty)

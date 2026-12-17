@@ -48,6 +48,8 @@ type SignIn interface {
 	Link(ctx context.Context, prompt, link string) error
 	// Ask asks the question until the answer is not empty, and returns it without the spaces around it.
 	Ask(ctx context.Context, question string) (string, error)
+	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.
+	Refused(ctx context.Context, text string) error
 }
 
 // Option is one answer of a choice.

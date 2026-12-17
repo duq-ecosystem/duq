@@ -1,0 +1,55 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/engine"
+)
+
+// shownRefusals is a screen of a sign-in that records the refusals it is shown.
+type shownRefusals struct {
+	refused []string
+}
+
+func (*shownRefusals) Link(context.Context, string, string) error { return nil }
+
+func (*shownRefusals) Ask(context.Context, string) (string, error) { return "answer", nil }
+
+func (s *shownRefusals) Refused(_ context.Context, text string) error {
+	s.refused = append(s.refused, text)
+	return nil
+}
+
+func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
+	s := &shownRefusals{}
+	attempts := 0
+	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
+		attempts++
+		if attempts < 3 {
+			return engine.Refusal{Err: errors.New("the provider refused this key")}
+		}
+		return nil
+	})
+	if err != nil || attempts != 3 {
+		t.Fatalf("the sign-in ended with %v after %d attempts, want success after 3", err, attempts)
+	}
+	if want := []string{"the provider refused this key", "the provider refused this key"}; !slices.Equal(s.refused, want) {
+		t.Errorf("the screen was shown %q, want %q", s.refused, want)
+	}
+}
+
+func TestAFailureThatIsNotARefusalEndsTheSignIn(t *testing.T) {
+	s := &shownRefusals{}
+	failure := errors.New("the Claude CLI showed no sign-in link within 30 seconds")
+	attempts := 0
+	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
+		attempts++
+		return failure
+	})
+	if !errors.Is(err, failure) || attempts != 1 || len(s.refused) != 0 {
+		t.Fatalf("the sign-in ended with %v after %d attempts and showed %q, want the failure after one", err, attempts, s.refused)
+	}
+}
