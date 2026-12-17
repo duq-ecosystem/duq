@@ -22,7 +22,7 @@
 ## 4. Documents and checks
 
 - [x] 4.1 `.golangci.yaml` (D-5), `docs/architecture.md` (A-3), `AGENTS.md`, `docs/capabilities.md`, `README.md`
-- [ ] 4.2 Build, lint, image, tests, OpenSpec validation, govulncheck, gitleaks
+- [x] 4.2 Build, lint, image, tests, OpenSpec validation, govulncheck, gitleaks
 
 ## 5. Production verification
 
