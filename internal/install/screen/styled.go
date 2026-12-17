@@ -33,25 +33,20 @@ const (
 	qrLight = lipgloss.ANSIColor(231)
 )
 
-// The two buttons of a link, and the hint under the link, which says how a terminal acts on its hyperlinks: Ctrl+click
-// opens one, and its right-click menu copies its address.
-const (
-	openButton = "[ Open ]"
-	copyButton = "[ Copy link ]"
-	linkHint   = "Ctrl+click opens the link · right-click copies it"
-)
+// linkHint is the line under a link, which says how a terminal acts on its hyperlink: Ctrl+click opens it, and its
+// right-click menu copies its address.
+const linkHint = "Ctrl+click opens the link · right-click copies it"
 
-// linkID is the id parameter of every hyperlink of a link: cells of one id and one URI are one link, so the rows of a
+// linkID is the id parameter of the hyperlink of a link: cells of one id and one URI are one link, so the rows of a
 // link the terminal wraps are one link, and the links of two prompts stay apart by their URI.
 const linkID = "id=duq-link"
 
 // qrQuietZone is the number of light modules around a QR code.
 const qrQuietZone = 2
 
-// linkRows is the number of rows of a link besides its QR code: the prompt, the buttons, the link, the hint, and two
-// rows of what follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of
-// the code.
-const linkRows = 6
+// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the hint, and two rows of what
+// follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of the code.
+const linkRows = 5
 
 // paddleInterval is the time between two frames of the paddling duck.
 const paddleInterval = 120 * time.Millisecond
@@ -205,9 +200,9 @@ func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	return err
 }
 
-// Link shows the prompt; the buttons Open and Copy link; the link alone on its line in the accent colour; the hint;
-// and a QR code of the link where the terminal shows colours and has room for it. The buttons and the link are
-// hyperlinks to the link. Where the terminal keeps no escape sequence, it shows the prompt and the link alone.
+// Link shows the prompt; the link alone on its line in the accent colour, a hyperlink to the link; the hint; and a QR
+// code of the link where the terminal shows colours and has room for it. Where the terminal keeps no escape sequence,
+// it shows the prompt and the link alone.
 func (s *styled) Link(_ context.Context, prompt, link string) error {
 	if colorprofile.Detect(s.out, s.environ) <= colorprofile.NoTTY {
 		_, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link)
@@ -217,10 +212,7 @@ func (s *styled) Link(_ context.Context, prompt, link string) error {
 	if err != nil {
 		return err
 	}
-	button := lipgloss.NewStyle().Background(accent).Foreground(qrDark)
-	_, err = fmt.Fprintf(s.lines, "%s:\n%s  %s\n%s\n%s\n%s\n", prompt,
-		hyperlinkTo(link, button.Render(openButton)),
-		hyperlinkTo(link, button.Render(copyButton)),
+	_, err = fmt.Fprintf(s.lines, "%s:\n%s\n%s\n%s\n", prompt,
 		hyperlinkTo(link, lipgloss.NewStyle().Foreground(accent).Render(link)),
 		lipgloss.NewStyle().Foreground(dim).Render(linkHint), code)
 	return err
