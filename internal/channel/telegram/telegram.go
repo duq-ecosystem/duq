@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/cenkalti/backoff/v5"
@@ -327,7 +326,7 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 // messageLimit is the most UTF-16 code units the Bot API accepts in the text of one message.
 const messageLimit = 4096
 
-// Send sends text to the chat whose decimal identifier is address.
+// Send sends text, Markdown, to the chat whose decimal identifier is address, its formatting shown as Telegram shows it.
 func (c *Channel) Send(ctx context.Context, address, text string) error {
 	chatID, err := strconv.ParseInt(address, 10, 64)
 	if err != nil {
@@ -336,40 +335,18 @@ func (c *Channel) Send(ctx context.Context, address, text string) error {
 	return c.send(ctx, chatID, text)
 }
 
-// send sends text to the chat as plain text, in consecutive messages of the pieces of Split.
+// send sends text, Markdown, to the chat as the text and entities of format, in consecutive messages of the parts of
+// split.
 func (c *Channel) send(ctx context.Context, chatID int64, text string) error {
-	for _, piece := range Split(text, messageLimit) {
-		_, err := c.bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: telego.ChatID{ID: chatID}, Text: piece})
+	for _, part := range split(format(text), messageLimit) {
+		_, err := c.bot.SendMessage(ctx, &telego.SendMessageParams{
+			ChatID:   telego.ChatID{ID: chatID},
+			Text:     part.Text,
+			Entities: part.Entities,
+		})
 		if err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// Split cuts text into pieces of at most limit UTF-16 code units. A cut falls after the last line break inside the
-// limit; when there is none, at the limit, one unit earlier when it would fall inside a surrogate pair.
-func Split(text string, limit int) []string {
-	units := utf16.Encode([]rune(text))
-	var pieces []string
-	for len(units) > limit {
-		cut := limit
-		for cut > 0 && units[cut-1] != '\n' {
-			cut--
-		}
-		if cut == 0 {
-			cut = limit
-			if highSurrogate(units[cut-1]) {
-				cut--
-			}
-		}
-		pieces = append(pieces, string(utf16.Decode(units[:cut])))
-		units = units[cut:]
-	}
-	return append(pieces, string(utf16.Decode(units)))
-}
-
-// highSurrogate reports whether unit is the first unit of a surrogate pair.
-func highSurrogate(unit uint16) bool {
-	return unit >= 0xd800 && unit < 0xdc00
 }
