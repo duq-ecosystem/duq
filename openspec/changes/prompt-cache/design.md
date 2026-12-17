@@ -34,16 +34,17 @@ parts are not sent (`Message.Text`), so a model's thinking never shifts the text
 **Goals:** the property "a call begins with the request of the call before it" is stated and held by tests; the
 journal shows the cached input tokens of every call; the adapter `native` reports them.
 
-**Non-Goals:** controlling the provider's cache; keeping it warm; changing compaction; the cache counts of `claude` and
-`antigravity`; any report to the owner; cost in money.
+**Non-Goals:** controlling the provider's cache; keeping it warm; changing compaction; any report to the owner; cost in
+money.
 
 ## Decisions
 
 ### D-1. The count: `CacheReadInputTokens`, a part of `InputTokens`
 
 `dialog.Usage` gains `CacheReadInputTokens int64` with the JSON name `cache_read_input_tokens`, written always (no
-`omitempty`), after `OutputTokens`. The name and the meaning follow `gen_ai.usage.cache_read.input_tokens`: it is a
-part of `InputTokens`, never added to it. `state.size` stays `InputTokens + OutputTokens`.
+`omitempty`), after `OutputTokens`. The name follows `gen_ai.usage.cache_read.input_tokens`. It is never added to
+`InputTokens`: `state.size` stays `InputTokens + OutputTokens`. For `native` and `claude` it is a part of `InputTokens`,
+as the convention says; for `antigravity` see D-5.
 
 Alternative rejected: a count of uncached tokens. The convention and both protocols name the cached part.
 
@@ -76,6 +77,23 @@ Boundaries). The tests of D-1 and D-2 fail first.
 `context.compacted` by D-1 alone. `apply` in `events.go` decodes an older event, which has no such field, to zero; no
 code reads the count yet.
 
+### D-5. The adapters `claude` and `antigravity` pass on what their runtimes report
+
+`claude` (`internal/engine/claude/process.go`, `outcome`): `CacheReadInputTokens` is the result line's
+`usage.cache_read_input_tokens`, which the adapter already decodes and adds into `InputTokens`; the sum stays, so the
+count is a part of it.
+
+`antigravity` (`internal/engine/antigravity/runtime.go`, `prompt`): `CacheReadInputTokens` is `*resp.Usage.CachedReadTokens`
+of the Agent Client Protocol's `Usage`, and zero when the pointer is nil. `InputTokens` stays `resp.Usage.InputTokens`.
+The protocol marks `Usage` unstable and describes the fields as `Total cache read tokens` and `Total input tokens`
+(`github.com/coder/acp-go-sdk` v0.20.0, `types_gen.go`); it does not say whether the input total includes the cache
+reads. The adapter therefore passes both as reported and derives nothing from them; the production task records the two
+numbers the runtime reports.
+
+The tests decode the scenario's usage JSON into the adapter's own type and call the function that builds the reply
+(`line.outcome` for `claude`; for `antigravity` a function `usage(*acp.Usage) dialog.Usage` taken out of `prompt`, the
+only new function of the change).
+
 ## Risks / Trade-offs
 
 - The provider's cache is best effort: a call may report zero cached tokens with nothing wrong on Duq's side. → The
@@ -84,8 +102,9 @@ code reads the count yet.
 - Every compaction makes the next call uncached but for the system text. → Accepted: the compaction exists to shorten
   the context, and the summarising call itself is served from the cache up to its instruction.
 - A new version with a changed system text makes the first call after the deployment uncached. → Accepted: one call.
-- The engines `claude` and `antigravity` report zero although their runtimes read from a cache. → Stated in the
-  proposal as absent; the field's meaning for them is "not reported to Duq".
+- The Agent Client Protocol does not define whether `inputTokens` includes `cachedReadTokens`, so for `antigravity` the
+  count may exceed or be outside the input count. → Nothing in Duq computes with the count; D-5 passes both on as
+  reported and the production task records them.
 
 ## Migration Plan
 
