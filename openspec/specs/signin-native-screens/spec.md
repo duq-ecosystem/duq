@@ -1,4 +1,10 @@
-## ADDED Requirements
+# signin-native-screens Specification
+
+## Purpose
+
+TBD - created by archiving change signin-native-screens. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: A runtime's own sign-in runs on its own screen
 `duq login` with an engine whose runtime has a sign-in of its own (`claude`, `antigravity`) SHALL run that sign-in on
