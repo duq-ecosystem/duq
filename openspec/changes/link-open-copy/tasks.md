@@ -29,5 +29,5 @@
 - [x] 4.3 Cancelled by `signin-native-screens`, which removed Duq's link of the Claude sign-in: there, `duq login` with
   the engine `claude` signed out, on a panel narrower than the link: Ctrl+click opens the claude.ai authorization page;
   triple-click, Ctrl+Shift+C and paste give the whole link on one line; the code ends the sign-in
-- [ ] 4.4 On a terminal of at least 80 × 24: the QR code under the hint lines opens the bot in Telegram on the phone
+- [x] 4.4 On a terminal of at least 80 × 24: the QR code under the hint lines opens the bot in Telegram on the phone
 - [x] 4.5 Production is back on its engine and its owner after the checks, and answers the owner's message

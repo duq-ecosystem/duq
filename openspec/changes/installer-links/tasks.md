@@ -38,7 +38,7 @@
   production server, from GNOME Terminal on the owner's desktop over SSH, without an owner paired: the pairing link
   with the hint line under it; Ctrl+click opens the bot's page; right-click, Copy Link and paste give exactly the link;
   following it pairs the owner
-- [ ] 4.3 On the production server, from GNOME Terminal of 80 × 24 over SSH, without an owner paired: the QR code
+- [x] 4.3 On the production server, from GNOME Terminal of 80 × 24 over SSH, without an owner paired: the QR code
   under the hint; the phone's camera opens the bot in Telegram with the start code, and following it pairs the owner
 - [x] 4.4 Cancelled by `link-open-copy`, which removed this hyperlink of the pairing link: on the production server,
   inside tmux without the `hyperlinks` terminal feature: the pairing link shown whole as text, with no stray
