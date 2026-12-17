@@ -59,7 +59,7 @@
   fail; then write `rich` and the rich draft (D-4).
 - [x] 6a.4 Remove `DUQ_TELEGRAM_THINKING_LENGTH` from the adapter's variables and their tests, `deploy/.env.example`,
   `deploy/compose.yaml` and the environment of `test/e2e` (D-9).
-- [ ] 6a.5 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
+- [x] 6a.5 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
   at a time; verify all pass.
 
 ## 6. Production (by a person, in the real Telegram)
