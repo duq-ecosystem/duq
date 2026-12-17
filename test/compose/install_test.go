@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/creack/pty"
@@ -101,9 +102,86 @@ func installer(t *testing.T, image, dir string) string {
 
 func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
 	image := builtImage(t)
+	dir := installation(t, image)
+	keyboard, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	screen := watch(t, keyboard)
+	t.Logf("the key question:\n%s", screen.waitFor(t, "API key of the model provider"))
+	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
+		t.Fatal(err)
+	}
+	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
+}
+
+func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
+	image := builtImage(t)
+	dir := installation(t, image)
+	keyboard, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	// The terminal is the installer's controlling terminal, as a login's is: Ctrl-C there is the SIGINT of its line
+	// discipline.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	screen := watch(t, keyboard)
+	t.Logf("the database step:\n%s", screen.waitFor(t, "Database and bus"))
+	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
+		t.Fatal(err)
+	}
+	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
+}
+
+// assertInterruptedOnce waits for the installer cmd on the terminal tty, whose controlling side is keyboard, and
+// requires that it ended with 130 and the terminal shows `duq: interrupted` once, on a line of its own.
+func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, screen *terminalScreen) {
+	t.Helper()
+	err := cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
+		t.Errorf("the installer ended with %v, want the exit status 130", err)
+	}
+	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
+	if err := tty.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shown := screen.untilClosed()
+	t.Logf("the terminal after Ctrl-C:\n%s", shown)
+	if err := keyboard.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := strings.Count(shown, "duq: interrupted"); got != 1 {
+		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
+	}
+	if !slices.Contains(strings.Split(shown, "\n"), "duq: interrupted") {
+		t.Errorf("`duq: interrupted` is not on a line of its own")
+	}
+}
+
+// installation returns an install directory whose .env names an owner identifier and the engine native, of image:
+// the installer pairs the owner without Telegram and asks for the key in the core's container.
+func installation(t *testing.T, image string) string {
+	t.Helper()
 	dir := t.TempDir()
-	// An installation whose .env names an owner identifier and the engine native: the installer pairs the owner
-	// without Telegram and asks for the key in the core's container.
 	var lines []string
 	for _, line := range exampleEnv() {
 		key, _, _ := strings.Cut(line, "=")
@@ -132,42 +210,5 @@ func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
 			t.Errorf("docker compose down: %v\n%s", err, out)
 		}
 	})
-	keyboard, tty, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	screen := watch(t, keyboard)
-	t.Logf("the key question:\n%s", screen.waitFor(t, "API key of the model provider"))
-	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
-		t.Fatal(err)
-	}
-	err = cmd.Wait()
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
-		t.Errorf("the installer ended with %v, want the exit status 130", err)
-	}
-	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
-	if err := tty.Close(); err != nil {
-		t.Fatal(err)
-	}
-	shown := screen.untilClosed()
-	t.Logf("the terminal after Ctrl-C:\n%s", shown)
-	if err := keyboard.Close(); err != nil {
-		t.Error(err)
-	}
-	if got := strings.Count(shown, "duq: interrupted"); got != 1 {
-		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
-	}
-	if !slices.Contains(strings.Split(shown, "\n"), "duq: interrupted") {
-		t.Errorf("`duq: interrupted` is not on a line of its own")
-	}
+	return dir
 }

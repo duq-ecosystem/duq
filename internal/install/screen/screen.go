@@ -11,7 +11,7 @@ import (
 	"golang.org/x/term"
 )
 
-// ErrInterrupted is returned by a method of a screen in which the owner pressed Ctrl-C.
+// ErrInterrupted is returned by a question of a screen in which the owner pressed Ctrl-C.
 var ErrInterrupted = errors.New("interrupted")
 
 // Screen is the terminal of the installer: its dialogue and its steps.

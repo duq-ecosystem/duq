@@ -187,7 +187,8 @@ func theme(isDark bool) *huh.Styles {
 }
 
 // Step runs run with one buffer for its output while the spinner turns, then shows a check mark, or a cross and the
-// buffer. Ctrl-C stops run and returns ErrInterrupted once run has returned.
+// buffer. When ctx is cancelled, as the SIGINT of Ctrl-C does, run is stopped and the step returns ctx's error once
+// run has returned, without a line of its own.
 func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
 	var output bytes.Buffer
 	failed, err := s.spin(ctx, title, func(ctx context.Context) (string, error) {
@@ -272,7 +273,8 @@ func halfBlock(upper, lower bool) rune {
 }
 
 // Wait runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
-// cross with the title. Ctrl-C stops run and returns ErrInterrupted once run has returned.
+// cross with the title. When ctx is cancelled, as the SIGINT of Ctrl-C does, run is stopped and the wait returns
+// ctx's error once run has returned, without a line of its own.
 func (s *styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
 	_, err := s.spin(ctx, title, run)
 	return err
@@ -291,13 +293,16 @@ func (s *styled) spin(ctx context.Context, title string, run func(ctx context.Co
 		result <- finished{line: line, err: err}
 	}()
 	model := &step{
-		spinner: spinner.New(spinner.WithSpinner(s.spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(accent))),
-		title:   title,
-		result:  result,
+		spinner:     spinner.New(spinner.WithSpinner(s.spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(accent))),
+		title:       title,
+		result:      result,
+		interrupted: ctx.Done(),
 	}
+	// The program has no input: it sends the terminal no query, so no reply of the terminal can come after it
+	// returned, and the terminal stays in its line discipline, where Ctrl-C is the SIGINT that cancels ctx.
 	_, err = tea.NewProgram(model,
-		tea.WithContext(ctx),
-		tea.WithInput(s.in),
+		tea.WithInput(nil),
+		tea.WithoutSignalHandler(),
 		tea.WithOutput(s.out),
 		tea.WithEnvironment(s.environ),
 	).Run()
@@ -308,8 +313,6 @@ func (s *styled) spin(ctx context.Context, title string, run func(ctx context.Co
 	switch {
 	case ctx.Err() != nil:
 		return false, ctx.Err()
-	case model.interrupted:
-		return false, ErrInterrupted
 	case err != nil:
 		return false, err
 	}
@@ -347,14 +350,17 @@ type finished struct {
 	err  error
 }
 
-// step is the program of one step: the spinner and the title until the command returns or Ctrl-C is pressed.
+// step is the program of one step: the spinner and the title until the command returns.
 type step struct {
-	spinner     spinner.Model
-	title       string
-	result      <-chan finished
+	spinner spinner.Model
+	title   string
+	result  <-chan finished
+	// interrupted is closed once the step is interrupted, which stops its command.
+	interrupted <-chan struct{}
 	ended       bool
 	err         error
-	interrupted bool
+	// cleared is whether the step ended interrupted, which leaves no line of it.
+	cleared bool
 }
 
 func (m *step) Init() tea.Cmd {
@@ -362,18 +368,17 @@ func (m *step) Init() tea.Cmd {
 }
 
 func (m *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case finished:
+	if msg, ok := msg.(finished); ok {
 		m.ended, m.err = true, msg.err
-		if msg.err == nil {
-			m.title = msg.line
+		select {
+		case <-m.interrupted:
+			m.cleared = true
+		default:
+			if msg.err == nil {
+				m.title = msg.line
+			}
 		}
 		return m, tea.Quit
-	case tea.KeyPressMsg:
-		if msg.String() == "ctrl+c" {
-			m.interrupted = true
-			return m, tea.Quit
-		}
 	}
 	var cmd tea.Cmd
 	m.spinner, cmd = m.spinner.Update(msg)
@@ -382,7 +387,7 @@ func (m *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *step) View() tea.View {
 	switch {
-	case m.interrupted:
+	case m.cleared:
 		return tea.NewView("")
 	case m.ended:
 		return tea.NewView(mark(m.err == nil, m.title) + "\n")

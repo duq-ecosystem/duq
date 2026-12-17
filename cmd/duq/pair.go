@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -56,7 +55,7 @@ func Pair() error {
 		if err := terminal.Link(ctx, p.texts.Link, link); err != nil {
 			return err
 		}
-		err = terminal.Wait(ctx, p.texts.Waiting, func(ctx context.Context) (string, error) {
+		return terminal.Wait(ctx, p.texts.Waiting, func(ctx context.Context) (string, error) {
 			peer, err := p.Paired(ctx, code)
 			if err != nil {
 				return "", err
@@ -67,10 +66,6 @@ func Pair() error {
 			}
 			return "Owner: " + peer.Name, nil
 		})
-		if errors.Is(err, screen.ErrInterrupted) {
-			return errInterrupted
-		}
-		return err
 	})
 }
 
