@@ -19,6 +19,9 @@ type Screen interface {
 	Dialogue
 	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
+	// Follow shows the title while it waits for each line next returns, shows each line, and ends with the line next
+	// returns as done, or with its error.
+	Follow(ctx context.Context, title string, next func(ctx context.Context) (line string, done bool, err error)) error
 }
 
 // Dialogue is what the installer shows and asks.
@@ -29,8 +32,6 @@ type Dialogue interface {
 	Choose(ctx context.Context, question string, options []Option) (string, error)
 	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it.
 	Ask(ctx context.Context, question Question, check Check) (string, error)
-	// LinkHint shows how to open a link, before a dialogue that shows one.
-	LinkHint() error
 	// Done shows that the installation is over: the title, and the note where there is room for it.
 	Done(title, note string) error
 }
@@ -41,14 +42,6 @@ type Pairing interface {
 	Link(prompt, link string) error
 	// Wait runs run while it shows what is waited for, then shows the line run returned.
 	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
-}
-
-// SignIn is the terminal of an engine's sign-in that Duq draws itself: the runtime's link, the code the owner brings
-// back from it, and the wait while the runtime takes the code.
-type SignIn interface {
-	Pairing
-	// Code asks the question until the answer is not empty, and returns it without the spaces around it.
-	Code(ctx context.Context, question string) (string, error)
 }
 
 // Option is one answer of a choice.
@@ -68,14 +61,6 @@ type Question struct {
 // Check checks an answer. A problem asks the question again and is shown with it; an error ends the question.
 type Check func(ctx context.Context, answer string) (problem string, err error)
 
-// codeCheck refuses an empty code: a runtime ignores an empty line where it asks for its code.
-func codeCheck(_ context.Context, code string) (string, error) {
-	if code == "" {
-		return "The code is empty.", nil
-	}
-	return "", nil
-}
-
 // For returns the styled screen when in and out are both terminals, and the plain one otherwise; errOut receives the
 // standard error of the plain screen's steps.
 func For(in, out, errOut *os.File) Screen {
@@ -91,14 +76,6 @@ func ForPairing(in, out *os.File) Pairing {
 		return StyledPairing(in, out, os.Environ())
 	}
 	return &plain{out: out}
-}
-
-// ForSignIn returns the styled sign-in when in and out are both terminals, and the plain one otherwise.
-func ForSignIn(in, out *os.File) SignIn {
-	if styledFor(in, out) {
-		return StyledSignIn(in, out, os.Environ())
-	}
-	return PlainSignIn(in, out)
 }
 
 // styledFor reports whether in and out are both terminals.

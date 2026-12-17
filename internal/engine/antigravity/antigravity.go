@@ -59,7 +59,6 @@ func Adapter() engine.Adapter {
 			Description: "Google Antigravity CLI, your Google account",
 			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 			Executable:  ".local/bin/agy",
-			Link:        true,
 		},
 	}
 }
@@ -74,13 +73,6 @@ type Engine struct {
 // New returns the engine. The runtime starts with the first call.
 func New(cfg engine.Config) (engine.Engine, error) {
 	return &Engine{cfg: cfg}, nil
-}
-
-// Login runs the sign-in of the runtime with the environment and directory the engine runs it with.
-func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) error {
-	cmd := command(ctx, cfg, "login", "--no-browser")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdio.In, stdio.Out, stdio.Err
-	return cmd.Run()
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit

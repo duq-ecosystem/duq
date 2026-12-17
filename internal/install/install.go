@@ -1,5 +1,5 @@
 // Package install sets Duq up on the machine it runs on, and upgrades it: it writes the configuration into the
-// install directory, signs the engine in, starts the stack and installs the node.
+// install directory, pairs the owner, starts the stack, installs the node and follows the engine's sign-in.
 package install
 
 import (
@@ -15,8 +15,8 @@ import (
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/deploy"
-	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/bus"
+	signinv1 "github.com/duq-ecosystem/duq/internal/gen/duq/signin/v1"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -44,8 +44,9 @@ const (
 )
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
-// pairs the owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
-// node. A command that fails ends it.
+// pairs the owner when there is none, starts the stack, installs the node, and, when the engine is signed out,
+// follows its sign-in, which the core leads in the default channel, until the core reports it signed in. A command
+// that fails ends it; Ctrl-C ends it without ending the sign-in.
 func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
 		return err
@@ -67,11 +68,14 @@ func Run(ctx context.Context, o Options) error {
 	if err := pairOwner(ctx, o, existing); err != nil {
 		return err
 	}
-	adapter, err := registry.Get(parseEnv(text)[keyEngine])
+	values := parseEnv(text)
+	progress, err := bus.Subscribe("nats://127.0.0.1:"+values[keyNATSPort], "duq-install", bus.SignInProgressSubject)
 	if err != nil {
-		return fmt.Errorf("%s: %w", keyEngine, err)
+		return fmt.Errorf("follow the sign-in on the bus: %w", err)
 	}
-	if err := signIn(ctx, o, adapter); err != nil {
+	defer progress.Close()
+	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
+	if err != nil {
 		return err
 	}
 	node := filepath.Join(o.Dir, "duq-node")
@@ -85,29 +89,39 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
+	return finish(ctx, o, signedIn, values[keyDefaultChannel], progress)
+}
+
+// finish follows the sign-in in the channel when the engine was signed out, and shows that Duq is installed.
+func finish(ctx context.Context, o Options, signedIn bool, channel string, progress *bus.Subscription) error {
+	if !signedIn {
+		if err := o.Screen.Follow(ctx, fmt.Sprintf(following, channel), signInSteps(progress)); err != nil {
+			return err
+		}
+	}
 	return o.Screen.Done(closing, closingNote)
 }
 
-// signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
-// its sign-in there on the installer's terminal, after the hint of a sign-in that shows a link. The database is up:
-// the pairing's step started it.
-func signIn(ctx context.Context, o Options, adapter engine.Adapter) error {
-	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
-	if err != nil || signedIn {
-		return err
-	}
-	if err := linkHint(o.Screen, adapter); err != nil {
-		return err
-	}
-	return dialogue(ctx, o, []string{"duq", "login"})
-}
+// following is the title of the wait for the sign-in, with the name of the default channel.
+const following = "Signing in the engine in %s"
 
-// linkHint shows on s how to open a link when the sign-in of adapter shows one.
-func linkHint(s screen.Screen, adapter engine.Adapter) error {
-	if !adapter.Setup.Link {
-		return nil
+// signInSteps returns the steps of the core's sign-in as Follow takes them: the text of each, done at the step that
+// signed the engine in, and an error with the text at the step after which the core stops.
+func signInSteps(progress *bus.Subscription) func(ctx context.Context) (string, bool, error) {
+	return func(ctx context.Context) (string, bool, error) {
+		var p signinv1.Progress
+		if err := progress.Next(ctx, &p); err != nil {
+			return "", false, err
+		}
+		switch p.GetOutcome() {
+		case signinv1.Outcome_OUTCOME_SIGNED_IN:
+			return p.GetText(), true, nil
+		case signinv1.Outcome_OUTCOME_FAILED:
+			return "", false, errors.New(p.GetText())
+		default:
+			return p.GetText(), false, nil
+		}
 	}
-	return s.LinkHint()
 }
 
 // done runs the status command of args with its output on stdout and stderr, and reports whether it answers that the

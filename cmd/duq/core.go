@@ -33,6 +33,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
+	questions "github.com/duq-ecosystem/duq/internal/questions/postgres"
 )
 
 // RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
@@ -53,7 +54,9 @@ type config struct {
 	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
 	ContextLimit        int64   `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns    int     `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	DefaultChannel      string  `env:"DUQ_DEFAULT_CHANNEL,required,notEmpty"`
 	RuntimeConfig
+	SignInConfig
 }
 
 // limits returns the limits of the context the configuration names.
@@ -135,7 +138,7 @@ func Run(w io.Writer) error {
 	if err := parse(&cfg); err != nil {
 		return err
 	}
-	limits, err := cfg.limits()
+	limits, err := cfg.checked()
 	if err != nil {
 		return err
 	}
@@ -151,11 +154,7 @@ func Run(w io.Writer) error {
 	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
 		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
-	tg, err := telegram.New(telegram.Config{
-		Token:       cfg.TelegramToken,
-		APIURL:      cfg.TelegramAPIURL.String(),
-		PollTimeout: cfg.TelegramPollTimeout,
-	}, log)
+	tg, defaultChannel, err := cfg.channels(log)
 	if err != nil {
 		return err
 	}
@@ -165,6 +164,8 @@ func Run(w io.Writer) error {
 	}
 	defer pool.Close()
 	engineCfg.Credentials = credentials.New(pool, cfg.Engine)
+	engineCfg.SignInLinkTimeout = time.Duration(cfg.LinkTimeout) * time.Second
+	engineCfg.SignInOutcomeTimeout = time.Duration(cfg.OutcomeTimeout) * time.Second
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
@@ -180,7 +181,14 @@ func Run(w io.Writer) error {
 		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
 	}
 	defer nc.Close()
-	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg, limits: limits}
+	setup := agent.Setup{
+		Channel:   defaultChannel,
+		SignedIn:  func(ctx context.Context) (bool, error) { return adapter.SignedIn(ctx, engineCfg) },
+		Login:     func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d) },
+		Questions: questions.New(pool),
+		Progress:  progress{nc: nc},
+	}
+	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg, limits: limits, setup: setup}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
 }
 
@@ -202,6 +210,7 @@ type server struct {
 	eng       engine.Engine
 	tg        *telegram.Channel
 	limits    agent.Limits
+	setup     agent.Setup
 }
 
 // run prepares the database and Telegram, listens on addr, and serves until ctx ends or a part fails.
@@ -217,7 +226,7 @@ func (s *server) run(ctx context.Context, addr string) error {
 		return err
 	}
 	in := inbox.New(js, s.log)
-	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, s.tg)
+	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, s.setup, s.tg)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}

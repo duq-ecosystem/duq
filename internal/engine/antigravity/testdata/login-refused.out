@@ -1,0 +1,8 @@
+Open this URL in a browser to sign in with Google:
+
+  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com&code_challenge=AmYp1JLFK8j2kPePyiVPhhO4w23ecAU17oDe05SLsQw&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fflexible-api&state=QCHD2gDEPTcJ1bjrDnmkYg
+
+Paste the authorization code (or full callback URL) and press Enter:
+madeupcode
+E1216 23:31:35.081299       1 unified_oauth.go:278] unifiedOAuth: token exchange failed
+Error: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."

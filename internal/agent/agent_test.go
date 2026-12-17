@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -27,12 +28,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/inbox/jetstream"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
+	questions "github.com/duq-ecosystem/duq/internal/questions/postgres"
 )
 
 // discard is the log of the agents of these tests.
@@ -219,6 +222,30 @@ func unreachable(t *testing.T) *telegram.Channel {
 	return ch
 }
 
+// steps records the steps of a sign-in an agent reports.
+type steps struct {
+	mu   sync.Mutex
+	seen []engine.Step
+}
+
+func (s *steps) Report(_ context.Context, step engine.Step) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen = append(s.seen, step)
+	return nil
+}
+
+// signedIn returns the setup of an agent whose engine is signed in, with ch as the default channel.
+func signedIn(pool *pgxpool.Pool, ch channel.Setup) Setup {
+	return Setup{
+		Channel:   ch,
+		SignedIn:  func(context.Context) (bool, error) { return true, nil },
+		Login:     func(context.Context, engine.Dialogue) error { return errors.New("the engine is signed in") },
+		Questions: questions.New(pool),
+		Progress:  &steps{},
+	}
+}
+
 // appendEvent appends one event and returns its seq.
 func appendEvent(t *testing.T, j journal.Journal, e journal.Event) int64 {
 	t.Helper()
@@ -260,7 +287,8 @@ func types(t *testing.T, j journal.Journal) []string {
 func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	pool := newDatabase(t)
 	j := postgres.New(pool)
-	a := New(discard, nil, j, nil, identitypg.New(pool), Limits{Tokens: 1}, unreachable(t))
+	ch := unreachable(t)
+	a := New(discard, nil, j, nil, identitypg.New(pool), Limits{Tokens: 1}, signedIn(pool, ch), ch)
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "no owner is paired; run the install command on the server" {
@@ -274,7 +302,8 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 func TestUndeliveredGreetingStopsTheStart(t *testing.T) {
 	pool := newDatabase(t)
 	j := postgres.New(pool)
-	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 1}, unreachable(t))
+	ch := unreachable(t)
+	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 1}, signedIn(pool, ch), ch)
 
 	if err := a.Start(context.Background()); err == nil {
 		t.Fatal("Start returned nil although the greeting could not be sent")
@@ -302,7 +331,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 100}, ch)
+	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 100}, signedIn(pool, ch), ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -321,7 +350,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	j := postgres.New(pool)
 	in, stream := newInbox(t)
 	ch := unreachable(t)
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ch)
+	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, signedIn(pool, ch), ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
@@ -346,7 +375,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, ch)
+	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, signedIn(pool, ch), ch)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	consumed := make(chan error, 1)
@@ -380,5 +409,38 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	}
 	if data.User != user.ID {
 		t.Fatalf("the input.received names the user %q, want the owner %q", data.User, user.ID)
+	}
+}
+
+func TestTheCoreStopsWhenItCannotReachTheOwner(t *testing.T) {
+	pool := newDatabase(t)
+	j := postgres.New(pool)
+	ch := unreachable(t)
+	progress := &steps{}
+	setup := Setup{
+		Channel:  ch,
+		SignedIn: func(context.Context) (bool, error) { return false, nil },
+		Login: func(ctx context.Context, d engine.Dialogue) error {
+			return d.Link(ctx, "Open this link", "https://example.org/")
+		},
+		Questions: questions.New(pool),
+		Progress:  progress,
+	}
+	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 1}, setup, ch)
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	err := a.signIns(ctx)
+
+	if err == nil || !strings.Contains(err.Error(), "sendMessage") {
+		t.Fatalf("the sign-in ended with %v, want the error of the send", err)
+	}
+	if n := len(progress.seen); n != 1 || progress.seen[0].Outcome != engine.OutcomeFailed || progress.seen[0].Text != err.Error() {
+		t.Fatalf("the steps reported are %+v, want one failed step with the error", progress.seen)
+	}
+	if got := types(t, j); len(got) != 0 {
+		t.Fatalf("the journal holds %v, want nothing", got)
 	}
 }

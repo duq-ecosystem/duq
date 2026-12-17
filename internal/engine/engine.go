@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -19,7 +18,7 @@ import (
 // period.
 var (
 	// ErrSignedOut is the error of a step on an engine that is not signed in.
-	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrSignedOut = errors.New("the engine is signed out.") //nolint:staticcheck // ST1005: a sentence for the owner.
 	// ErrNoText is the error of a step whose answer has no text.
 	ErrNoText = errors.New("the engine returned no text.") //nolint:staticcheck // ST1005: a sentence for the owner.
 	// ErrCutOff is the error of a step whose answer the model did not finish.
@@ -31,9 +30,6 @@ var (
 	// ErrNoUsage is the error of a step whose answer does not report its token counts.
 	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck // ST1005: a sentence for the owner.
 )
-
-// ErrInterrupted is the error of a sign-in in which the owner pressed Ctrl-C.
-var ErrInterrupted = errors.New("interrupted")
 
 // Request is one call of the model.
 type Request struct {
@@ -124,23 +120,58 @@ type Config struct {
 	Credentials Credentials
 }
 
-// Stdio is the terminal a sign-in talks to.
-type Stdio struct {
-	In       io.Reader
-	Out, Err io.Writer
-	// Screen is Duq's own screen on that terminal.
-	Screen Screen
+// Dialogue is where a sign-in talks to the owner: the owner's default channel. Every adapter's sign-in is made of its
+// steps.
+type Dialogue interface {
+	// Link shows the owner the link to open, after what the owner does with it.
+	Link(ctx context.Context, prompt, link string) error
+	// Ask asks the owner for a value and returns it without the spaces around it, never empty. The owner's message is
+	// deleted as soon as it is taken.
+	Ask(ctx context.Context, question string) (string, error)
 }
 
-// Screen is Duq's own screen on the terminal of a sign-in, for an adapter that shows its runtime's link and asks for
-// its code itself.
-type Screen interface {
-	// Link shows the link the owner opens, after what the owner does with it.
-	Link(prompt, link string) error
-	// Code asks the question until the answer is not empty, and returns it without the spaces around it.
-	Code(ctx context.Context, question string) (string, error)
-	// Wait runs run while it shows the title, then shows the line run returned.
-	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+// Question is one question a sign-in asked the owner.
+type Question struct {
+	ID    int64
+	Asked time.Time
+}
+
+// Questions keeps the questions sign-ins asked the owner and when their answers were taken: the one place that says
+// which messages of the owner are answers of a sign-in rather than conversation.
+type Questions interface {
+	// Open records a question asked now.
+	Open(ctx context.Context) (Question, error)
+	// Answer records that the answer of the question was taken now.
+	Answer(ctx context.Context, id int64) error
+	// CloseOpen records that every question without an answer was answered now: their sign-ins are gone.
+	CloseOpen(ctx context.Context) error
+	// Covers reports whether a message sent at t, a time in whole seconds, was sent while a question waited for its
+	// answer.
+	Covers(ctx context.Context, t time.Time) (bool, error)
+}
+
+// Outcome is how a sign-in stands after a step.
+type Outcome int
+
+// The outcomes of a step of a sign-in.
+const (
+	// OutcomeNone is a step of a sign-in that goes on.
+	OutcomeNone Outcome = iota
+	// OutcomeSignedIn is the step that signed the engine in.
+	OutcomeSignedIn
+	// OutcomeFailed is the step after which the sign-in cannot go on: the core stops.
+	OutcomeFailed
+)
+
+// Step is one step of a sign-in as whoever follows it sees it.
+type Step struct {
+	Text    string
+	Outcome Outcome
+}
+
+// Progress tells whoever follows a sign-in what it is doing.
+type Progress interface {
+	Report(ctx context.Context, step Step) error
 }
 
 // Setup is what the installer needs to set the adapter's runtime up.
@@ -154,16 +185,15 @@ type Setup struct {
 	// Executable is the path of the installed executable, relative to the home directory; empty for an adapter
 	// without a runtime.
 	Executable string
-	// Link says that the runtime's own sign-in screen shows a link the owner opens in a browser.
-	Link bool
 }
 
 // Adapter is one engine adapter.
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) (Engine, error)
-	// Login runs the sign-in of the runtime on the terminal of stdio.
-	Login func(ctx context.Context, cfg Config, stdio Stdio) error
+	// Login runs one attempt of the sign-in of the runtime through the dialogue. An attempt that the runtime or the
+	// provider refused ends with an error that says so.
+	Login func(ctx context.Context, cfg Config, d Dialogue) error
 	// SignedIn reports whether the runtime is signed in.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
 	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials.

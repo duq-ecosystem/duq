@@ -22,6 +22,10 @@ const (
 	keyEngine   = "DUQ_ENGINE"
 	keyURL      = "DUQ_ENGINE_URL"
 	keyRuntime  = "DUQ_ENGINE_RUNTIME"
+	// keyNATSPort is the port of the bus on the host, which the installer follows the sign-in on.
+	keyNATSPort = "DUQ_NATS_PORT"
+	// keyDefaultChannel names the channel the sign-in is led in.
+	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
 )
 
 // config resolves the value of every variable of .env.example by the order of preference: the existing .env, the

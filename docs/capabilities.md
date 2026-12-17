@@ -25,6 +25,7 @@ How to use this file:
 | 6 | `engine-claude` | Duq runs on Claude by the owner's subscription | done |
 | 7 | `owner-identity` | Becomes Duq's owner by a link with a one-time code; anybody else is told that Duq is private | in-progress |
 | 8 | `installer-ui` | Installs Duq through a styled dialogue on a terminal: a menu of engines, animated steps, a step's output only when it fails | in-progress |
+| 9 | `channel-setup` | After the terminal part of the installer, Duq signs its engine in through a dialogue in the default channel; the owner's secret answers are deleted at once | in-progress |
 
 ## Unordered
 

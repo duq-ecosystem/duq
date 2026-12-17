@@ -158,3 +158,14 @@ func TestPlainWaitReturnsTheErrorAndPrintsNothing(t *testing.T) {
 		t.Errorf("Wait returned %v and printed %q, want %v and nothing", err, out.String(), failed)
 	}
 }
+
+func TestPlainFollowPrintsEachLine(t *testing.T) {
+	var out strings.Builder
+	s := &plain{out: &out}
+	if err := s.Follow(t.Context(), "Signing in the engine in telegram", lines("Answer received.", "Signed in.")); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Answer received.\nSigned in.\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}

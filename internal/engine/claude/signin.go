@@ -32,24 +32,27 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
-	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// What the sign-in shows and asks on Duq's screen.
+// What the sign-in shows and asks the owner in the dialogue.
 const (
 	linkPrompt   = "Open this link to sign in to Claude"
-	codeQuestion = "Paste the code from the page"
-	signingIn    = "Signing in to Claude"
-	signedIn     = "Signed in to Claude"
+	codeQuestion = "Paste the code from the page."
+)
+
+// The size of the CLI's pseudo-terminal: wide enough that the CLI shows its link and its token on one row each. A
+// narrower screen would still be read: printedToken joins a token the CLI wraps.
+const (
+	screenRows    = 50
+	screenColumns = 200
 )
 
 var (
 	errNoLink      = errors.New("the Claude CLI showed no link")
 	errCodeRefused = errors.New("the Claude CLI refused the code")
 	errNoToken     = errors.New("the Claude CLI printed no token")
-	errNoTerminal  = errors.New("the Claude sign-in needs a terminal")
 	// errUnexpectedOutput ends a sign-in whose wait for the CLI's output passed its time limit.
 	errUnexpectedOutput = errors.New("the output of the installed Claude CLI is not what Duq expects")
 	// errTimeLimit is the outcome of a wait whose time limit passed.
@@ -72,56 +75,45 @@ var (
 	tokenRest = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
-// Login runs "<CLI> setup-token" on a pseudo-terminal of its own of the size of the owner's terminal, which the owner
-// does not see. It shows the link of the CLI's hyperlink on stdio.Screen, asks there for the code the page of the link
-// gives, and types it to the CLI. While the screen shows that it waits, it reads the token off the screen the CLI
-// leaves, checks it by one step of the CLI with it, and keeps it. A code the CLI refuses ends the sign-in with the
-// CLI's text. The waits for the link and for the outcome of the code end at the time limits of cfg; the wait for the
-// owner's code has none. The size is the owner's terminal's, so Login needs a terminal.
-func Login(ctx context.Context, cfg engine.Config, stdio engine.Stdio) (err error) {
-	in, ok := stdio.In.(*os.File)
-	if !ok || !term.IsTerminal(int(in.Fd())) {
-		return errNoTerminal
-	}
-	size, err := pty.GetsizeFull(in)
-	if err != nil {
-		return err
-	}
-	s, link, err := begin(ctx, cfg, size)
+// Login runs "<CLI> setup-token" on a pseudo-terminal of its own, which the owner does not see. It shows the link of
+// the CLI's hyperlink in the dialogue, asks there for the code the page of the link gives, and types it to the CLI.
+// It reads the token off the screen the CLI leaves, checks it by one step of the CLI with it, and keeps it. A code the
+// CLI refuses ends the attempt with the CLI's text. The waits for the link and for the outcome of the code end at the
+// time limits of cfg; the wait for the owner's code has none.
+func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue) (err error) {
+	s, link, err := begin(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, s.close()) }()
-	if err := stdio.Screen.Link(linkPrompt, link); err != nil {
+	if err := d.Link(ctx, linkPrompt, link); err != nil {
 		return err
 	}
-	code, err := stdio.Screen.Code(ctx, codeQuestion)
+	code, err := d.Ask(ctx, codeQuestion)
 	if err != nil {
 		return err
 	}
 	if _, err := io.WriteString(s.terminal, code+"\r"); err != nil {
 		return err
 	}
-	return stdio.Screen.Wait(ctx, signingIn, func(ctx context.Context) (string, error) {
-		token, err := s.token(ctx, cfg.SignInOutcomeTimeout)
-		if err != nil {
-			return "", err
-		}
-		if err := check(ctx, cfg, token); err != nil {
-			return "", err
-		}
-		return signedIn, cfg.Credentials.Save(ctx, token)
-	})
+	token, err := s.token(ctx, cfg.SignInOutcomeTimeout)
+	if err != nil {
+		return err
+	}
+	if err := check(ctx, cfg, token); err != nil {
+		return err
+	}
+	return cfg.Credentials.Save(ctx, token)
 }
 
-// begin starts "<CLI> setup-token" on a new pseudo-terminal of size and waits for its link at most
-// cfg.SignInLinkTimeout. On an error the CLI is stopped.
-func begin(ctx context.Context, cfg engine.Config, size *pty.Winsize) (*signIn, string, error) {
+// begin starts "<CLI> setup-token" on a new pseudo-terminal of screenRows × screenColumns and waits for its link at
+// most cfg.SignInLinkTimeout. On an error the CLI is stopped.
+func begin(ctx context.Context, cfg engine.Config) (*signIn, string, error) {
 	cmd, err := command(ctx, cfg, "", "setup-token")
 	if err != nil {
 		return nil, "", err
 	}
-	s, err := startSignIn(cmd, size)
+	s, err := startSignIn(cmd, &pty.Winsize{Rows: screenRows, Cols: screenColumns})
 	if err != nil {
 		return nil, "", err
 	}

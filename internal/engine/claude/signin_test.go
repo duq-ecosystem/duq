@@ -3,7 +3,6 @@ package claude
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -13,8 +12,6 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
-
-	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
 // The files of testdata are what "claude setup-token" 2.1.351 wrote on a pseudo-terminal with the adapter's
@@ -202,12 +199,5 @@ func TestSigninReadsTheTokenOffTheScreenTheCLILeaves(t *testing.T) {
 func TestSigninFindsNoTokenWhereTheCLIPrintedNone(t *testing.T) {
 	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
 		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
-	}
-}
-
-func TestSigninNeedsATerminal(t *testing.T) {
-	err := Login(t.Context(), engine.Config{}, engine.Stdio{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
-	if !errors.Is(err, errNoTerminal) {
-		t.Fatalf("Login returned %v, want %v", err, errNoTerminal)
 	}
 }

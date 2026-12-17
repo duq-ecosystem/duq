@@ -166,3 +166,22 @@ func TestStackRefusesAMissingRuntime(t *testing.T) {
 		t.Fatalf("a container of the core is running: %s", ps)
 	}
 }
+
+// installer copies the program duq out of image into dir, as install.sh does, and returns its path.
+func installer(t *testing.T, image, dir string) string {
+	t.Helper()
+	out, err := run(t, "docker", "create", image)
+	if err != nil {
+		t.Fatalf("docker create: %v\n%s", err, out)
+	}
+	container := strings.TrimSpace(out)
+	path := filepath.Join(dir, "duq")
+	out, err = run(t, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path)
+	if err != nil {
+		t.Fatalf("docker cp: %v\n%s", err, out)
+	}
+	if out, err := run(t, "docker", "rm", container); err != nil {
+		t.Fatalf("docker rm: %v\n%s", err, out)
+	}
+	return path
+}
