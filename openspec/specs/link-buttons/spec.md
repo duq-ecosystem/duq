@@ -1,4 +1,10 @@
-## ADDED Requirements
+# link-buttons Specification
+
+## Purpose
+
+TBD - created by archiving change link-buttons. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: A link has an Open and a Copy link button
 On a terminal, every link the installer shows SHALL be drawn under `<prompt>:` as: one row of the two buttons
