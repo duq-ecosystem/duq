@@ -10,7 +10,7 @@
       `Pipeline: Versions jumped over are told oldest first`, `Pipeline: A journal without a greeted version gets the
       current notes` and `Pipeline: An older version gets its own notes`
 - [ ] 1.2 The embedding of `VERSION` and `notes`, `Note`, `NotesSince` and `since` of `design.md`
-- [ ] 1.3 `internal/version/notes/0.1.0.0.md` of `design.md`
+- [ ] 1.3 `internal/version/notes/0.0.0.0.md` of `design.md`
 
 ## 2. The greeting of a version
 
@@ -27,25 +27,24 @@
 
 - [ ] 3.1 `.github/workflows/ci.yaml`: the step `Release` publishes `--notes-file "internal/version/notes/$version.md"`
       in place of `--generate-notes`
-- [ ] 3.2 `internal/version/VERSION`: `0.1.0.0`
-- [ ] 3.3 `CONTRIBUTING.md`: the notes of a version and their rules; `AGENTS.md`: the rows of `internal/version` and
+- [ ] 3.2 `CONTRIBUTING.md`: the notes of a version and their rules; `AGENTS.md`: the rows of `internal/version` and
       `internal/agent`; `docs/capabilities.md`: the status of `version-greeting`
 
 ## 4. Verification
 
 - [ ] 4.1 Every command of the section Commands of `AGENTS.md` passes, `openspec validate --all --strict` included
-- [ ] 4.2 After the merge the pipeline releases `0.1.0.0` with the notes of `internal/version/notes/0.1.0.0.md` and
-      deploys it (`Pipeline: the release of 0.1.0.0 shows its notes`)
+- [ ] 4.2 After the merge the pipeline releases `0.0.0.0` with the notes of `internal/version/notes/0.0.0.0.md` and
+      deploys it (`Pipeline: the release of 0.0.0.0 shows its notes`)
 - [ ] 4.3 On the production server the owner receives in Telegram one message written by the model that names
-      `0.1.0.0` and tells what its notes say, in the owner's language; the journal holds the turn of the origin
-      `version:0.1.0.0`, delivered
+      `0.0.0.0` and tells what its notes say, in the owner's language; the journal holds the turn of the origin
+      `version:0.0.0.0`, delivered
 - [ ] 4.4 `docker compose restart duq` on the production server: the owner receives nothing more, and the journal
-      holds one `input.received` of `version:0.1.0.0`
+      holds one `input.received` of `version:0.0.0.0`
 - [ ] 4.5 A failed greeting: in a temporary database of the production Postgres holding a copy of the owner's `users`
       and `channel_accounts` rows and a stored sign-in the runtime no longer accepts, with the core stopped meanwhile,
       a one-off core run; the owner receives `Turn failed: the engine is signed out.` and the sign-in, after
       `Signed in.` no greeting, and a second run sends nothing; the core is started again and the temporary database
       dropped
-- [ ] 4.6 A clean installation of the release `0.1.0.0` by the install command of `README.md`, at the next clean
+- [ ] 4.6 A clean installation of the release `0.0.0.0` by the install command of `README.md`, at the next clean
       installation of the production server: after `Signed in.` the owner receives the model's greeting naming
-      `0.1.0.0` and telling its notes, and no `Duq is installed and ready. Write to me here.`
+      `0.0.0.0` and telling its notes, and no `Duq is installed and ready. Write to me here.`

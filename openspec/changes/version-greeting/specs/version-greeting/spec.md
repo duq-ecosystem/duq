@@ -7,11 +7,11 @@ to greet the owner, name that version and tell what the owner can do now. The ow
 and no fixed greeting text. A start whose version the journal already holds SHALL send nothing.
 
 #### Scenario: Duq greets its owner when it comes up on a new version
-- **GIVEN** the production installation, whose journal holds no input with the origin `version:0.1.0.0`
-- **WHEN** the pipeline deploys the commit whose `internal/version/VERSION` holds `0.1.0.0`
-- **THEN** the owner receives in Telegram one message, written by the model, that names the version `0.1.0.0` and
-  tells, in the owner's language and in words for the owner, what `internal/version/notes/0.1.0.0.md` says
-- **AND** the journal holds one `input.received` with the origin `version:0.1.0.0` and the channel `telegram`, followed
+- **GIVEN** the production installation, whose journal holds no input with the origin `version:0.0.0.0`
+- **WHEN** the pipeline deploys the commit whose `internal/version/VERSION` holds `0.0.0.0`
+- **THEN** the owner receives in Telegram one message, written by the model, that names the version `0.0.0.0` and
+  tells, in the owner's language and in words for the owner, what `internal/version/notes/0.0.0.0.md` says
+- **AND** the journal holds one `input.received` with the origin `version:0.0.0.0` and the channel `telegram`, followed
   by the `turn.started`, `model.replied`, `turn.finished` and `answer.delivered` of its turn
 
 #### Scenario: A restart on the same version sends nothing
@@ -21,9 +21,9 @@ and no fixed greeting text. A start whose version the journal already holds SHAL
 
 #### Scenario: A new installation greets its owner on its version
 - **GIVEN** an empty install directory
-- **WHEN** the install command of `README.md` installs the release `0.1.0.0`, the owner pairs and signs the engine in
+- **WHEN** the install command of `README.md` installs the release `0.0.0.0`, the owner pairs and signs the engine in
 - **THEN** after `Signed in.` the owner receives in Telegram one message, written by the model, that names the version
-  `0.1.0.0` and tells what its notes say, and no `Duq is installed and ready. Write to me here.`
+  `0.0.0.0` and tells what its notes say, and no `Duq is installed and ready. Write to me here.`
 
 #### Scenario: Pipeline: The start puts the input of its version
 - **GIVEN** an agent of the version `1.2.3.4` with the notes `Reads voice messages.` of `1.2.3.4`, whose owner is known
@@ -76,8 +76,7 @@ named by a version, SHALL fail the pipeline before anything is published.
 ### Requirement: The greeting goes to the default channel
 The input of the version SHALL name the default channel `DUQ_DEFAULT_CHANNEL` and the address of the owner's account
 in it. A greeting whose owner has no account in the default channel SHALL stop the core with `the owner has no account
-in the default channel <name>`; a greeting whose default channel is not one the core runs SHALL stop the core with
-`the default channel <name> is not run by the core`. Neither SHALL put an input.
+in the default channel <name>` and SHALL put no input.
 
 #### Scenario: Pipeline: The input names the default channel among the owner's accounts
 - **GIVEN** an agent with the channel `telegram` as its default channel, whose owner has accounts in `other` and in
@@ -89,12 +88,6 @@ in the default channel <name>`; a greeting whose default channel is not one the 
 - **GIVEN** an agent with the default channel `other`, whose owner has an account in `telegram` only
 - **WHEN** it starts
 - **THEN** the start fails with `the owner has no account in the default channel other`, and the inbox holds nothing
-
-#### Scenario: Pipeline: A default channel the core does not run stops the start
-- **GIVEN** an agent with the channel `telegram` only and the default channel `other`, whose owner has accounts in
-  `other` and `telegram`
-- **WHEN** it starts
-- **THEN** the start fails with `the default channel other is not run by the core`, and the inbox holds nothing
 
 ### Requirement: A failed greeting is a failed turn
 A model call of the greeting that fails SHALL finish its turn with the error, and the owner SHALL receive
