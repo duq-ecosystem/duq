@@ -33,4 +33,4 @@ Each on a clean installation by the install command of `README.md`.
       and `.env` holds it and `DUQ_DEFAULT_CHANNEL=telegram`
 - [x] 5.3 The pairing shows `Open this link in Telegram` and `Waiting for you in Telegram`; the installer closes with
       `It has written to you in Telegram.`
-- [ ] 5.4 `hello` to the bot is answered in the same chat
+- [x] 5.4 `hello` to the bot is answered in the same chat

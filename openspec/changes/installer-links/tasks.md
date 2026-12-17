@@ -48,4 +48,4 @@
   Ctrl+click on the CLI's link opens the Google sign-in page
 - [x] 4.8 Cancelled by `signin-terminal`, which removed the hint above a CLI's sign-in: on the production server, with
   the engine `native` signed out: no hint line before `API key of the model provider:`
-- [ ] 4.9 Production is back on its engine and its owner after the checks, and answers the owner's message
+- [x] 4.9 Production is back on its engine and its owner after the checks, and answers the owner's message
