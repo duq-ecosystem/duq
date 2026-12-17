@@ -22,7 +22,7 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Build, lint, Buf lint, image, tests, OpenSpec validation, govulncheck, gitleaks
+- [x] 3.1 Build, lint, Buf lint, image, tests, OpenSpec validation, govulncheck, gitleaks
 
 ## 4. Production migration and verification
 
