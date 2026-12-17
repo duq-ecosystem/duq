@@ -52,7 +52,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
-| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting of a version | Changing how an input becomes an answer |
+| `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting of a version, the silence marker `NO_REPLY` and its rule (`silence.go`) | Changing how an input becomes an answer |
 | `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the sign-in, the start of the stack and the node; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
 | `internal/install/screen` | The installer's terminal: the styled dialogue of the Charm stack on a terminal, plain lines without one | Changing what the installer shows |
 | `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |

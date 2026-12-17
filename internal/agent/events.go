@@ -19,6 +19,9 @@ const (
 	answerDelivered = "answer.delivered"
 )
 
+// answerWithheld is the type of the event that closes a turn whose answer is the silence marker: nothing was sent.
+const answerWithheld = "answer.withheld"
+
 // contextCompacted is the type of the event that records a summary of the conversation, made before the model call
 // of the turn it names.
 const contextCompacted = "context.compacted"
@@ -67,7 +70,7 @@ func event(turn int64, eventType string, data any) (journal.Event, error) {
 	return journal.Event{Turn: turn, Type: eventType, Data: raw}, nil
 }
 
-// turn is what the journal says about one turn whose answer is not delivered yet.
+// turn is what the journal says about one turn whose answer is not delivered or withheld yet.
 type turn struct {
 	seq     int64
 	origin  string
@@ -80,19 +83,19 @@ type turn struct {
 	finished bool
 }
 
-// text is what the owner is sent once the turn has finished.
-func (t *turn) text() string {
+// text is what the owner is sent once the turn has finished, and whether anything is sent.
+func (t *turn) text() (string, bool) {
 	if t.failure != "" {
-		return "Turn failed: " + t.failure
+		return "Turn failed: " + t.failure, true
 	}
-	return t.answer
+	return shown(t.answer)
 }
 
 // state is the view of the journal the runner works from.
 type state struct {
 	// last is the seq of the last event read.
 	last int64
-	// open holds the turns without answer.delivered, in seq order.
+	// open holds the turns without answer.delivered or answer.withheld, in seq order.
 	open []*turn
 	// context holds the user message of every started turn, the model message of every model.replied and, for a
 	// failed turn, what the owner was told as a message of the assistant, of the turns the summary does not reach.
@@ -179,7 +182,7 @@ func (s *state) apply(e journal.Event) error {
 		return s.reply(t, e)
 	case turnFinished:
 		return s.finish(t, e)
-	case answerDelivered:
+	case answerDelivered, answerWithheld:
 		s.open = slices.DeleteFunc(s.open, func(o *turn) bool { return o == t })
 	default:
 		return fmt.Errorf("unknown event type %q", e.Type)
@@ -202,8 +205,9 @@ func (s *state) finish(t *turn, e journal.Event) error {
 	}
 	s.session = ""
 	if t.started {
+		told, _ := t.text()
 		s.context = append(s.context, entry{turn: t.seq, message: dialog.Message{
-			Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: t.text()}},
+			Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: told}},
 		}})
 	}
 	return nil

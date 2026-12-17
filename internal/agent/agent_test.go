@@ -319,6 +319,42 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 	}
 }
 
+func TestASilentAnswerNeedsNoChannel(t *testing.T) {
+	pool := newDatabase(t)
+	j := postgres.New(pool)
+	ch := unreachable(t)
+	input := mustEvent(t, 0, inputReceived, inputData{
+		Channel: ch.Name(),
+		Address: owner,
+		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "one"}}},
+	})
+	input.Origin = "telegram:1"
+	seq := appendEvent(t, j, input)
+	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
+	appendEvent(t, j, mustEvent(t, seq, modelReplied, repliedData{
+		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: silence}}},
+		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
+	}))
+	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
+	a := New(discard, nil, j, nil, withOwner(t, pool), Limits{Tokens: 100}, current, ch.Name(), ch)
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.advance(ctx); err != nil {
+		t.Fatalf("advance returned %v, want nothing sent and no error", err)
+	}
+	events, err := j.Read(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := events[len(events)-1]
+	if last.Type != answerWithheld || last.Turn != seq || string(last.Data) != "{}" {
+		t.Fatalf("the journal ends with %s of turn %d holding %s, want %s of turn %d holding {}", last.Type, last.Turn, last.Data, answerWithheld, seq)
+	}
+}
+
 func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	pool := newDatabase(t)
 	j := postgres.New(pool)
