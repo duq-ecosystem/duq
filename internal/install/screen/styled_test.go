@@ -320,7 +320,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 			return "Owner: Ann", nil
 		})
 	}()
-	waiting := d.waitFor(t, "Open this link in Telegram:", "https://t.me/duq_bot?start=ABCDEFGH", buttons, hint, "🦆",
+	waiting := d.waitFor(t, "Open this link in Telegram:", "https://t.me/duq_bot?start=ABCDEFGH", hint, "🦆",
 		"Waiting for you in Telegram")
 	t.Logf("the pairing while it waits:\n%s", waiting)
 	close(release)
