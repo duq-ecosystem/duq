@@ -364,7 +364,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
-	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") || !strings.Contains(err.Error(), "sendMessage") {
+	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") || !strings.Contains(err.Error(), "sendRichMessage") {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
 	}
 	if n := stored(t, stream); n != 0 {

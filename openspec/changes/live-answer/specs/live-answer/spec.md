@@ -1,15 +1,15 @@
 ## Purpose
 
 The owner sees Duq's answer in the private chat while the model writes it, the model's latest thought in Telegram's
-thinking block above it, and then the final message as before; every engine adapter reports a call's message as it is written.
+thinking block above it, and then the final message, a rich message that takes the draft's place; every engine adapter reports a call's message as it is written.
 
 ## ADDED Requirements
 
 ### Requirement: The answer appears as it is written
 In a private chat, from the start of a turn until its outcome is sent, the core SHALL show the owner a Telegram draft
 of the turn, with one draft identifier, not zero, for the whole turn. Once the model has written words of the answer,
-the draft SHALL show the answer written so far with `sendRichMessageDraft` and SHALL grow as the model writes. The final
-message SHALL then be sent as the answer is sent today, and no draft SHALL remain in the chat after it.
+the draft SHALL show the answer written so far with `sendRichMessageDraft` and SHALL grow as the model writes. No draft
+SHALL remain in the chat after the final message.
 
 #### Scenario: Owner sees the answer grow
 - **GIVEN** a running core
@@ -54,12 +54,17 @@ in full.
 ### Requirement: The thinking is cut only at Telegram's limit
 The thinking block's paragraph SHALL be cut only where the rich draft would exceed Telegram's published limit of 32768
 characters of a rich message's text, counted as the thinking block's text and the text of the answer's first message:
-then to the characters that fit, `…` the last of them.
+then to the characters that fit, `…` the last of them. When the answer's first message leaves no character, the draft
+SHALL be the answer alone.
 
 #### Scenario: Pipeline: The thinking is cut only at Telegram's limit
 - **WHEN** the latest paragraph of the reasoning and the draft's answer together have more than 32768 characters
 - **THEN** the thinking block holds the paragraph's first characters, `…` the last of them, so that its text and the
   text of the answer's first message have 32768 characters together
+
+#### Scenario: Pipeline: The thinking is left out when the answer fills the draft
+- **WHEN** the draft has the reasoning `Plan` and an answer of 32768 letters `a`
+- **THEN** the rich draft is the answer's blocks alone, without a thinking block
 
 ### Requirement: The thinking stays above the answer
 When words of the answer arrive, the draft SHALL show the thinking block first and the answer written so far after it,
@@ -110,10 +115,27 @@ formatting mark the model has opened but not yet closed SHALL NOT make a draft f
   italic, strikethrough, code and a link the rich text of the same kind, a pre-formatted entity a pre-formatted block
   with its language, a quotation a quotation block, and the rest plain text in paragraphs between those blocks
 
+### Requirement: The final message takes the draft's place
+Every message a turn ends with, the answer or the `Turn failed: ` message, SHALL be sent with `sendRichMessage`, the
+call the Bot API names to persist a rich draft, as the blocks the draft makes of the same text without the thinking
+block. The answer SHALL be in the chat once.
+
+#### Scenario: After the turn the chat holds the answer once
+- **GIVEN** a running core
+- **WHEN** the owner sends `Is 1001 a prime number? Think it through, then explain in a few paragraphs.` and the turn
+  ends
+- **THEN** the chat holds one message with the answer below the owner's message, and neither the draft nor its thinking
+  block stays above or below it
+
+#### Scenario: Pipeline: The final message is the rich message of the draft's answer
+- **WHEN** the answer is `Here is **bold** text` and the last draft has the reasoning `Plan`
+- **THEN** the final message is one `sendRichMessage` to the chat whose blocks are the draft's blocks after its thinking
+  block, and it carries no draft identifier
+
 ### Requirement: A long answer shows its first message while it is written
 When the answer written so far is longer than one Telegram message, the draft SHALL show the first message of the final
 answer as it would be split if the answer ended at that point. At the end every message of the answer SHALL be sent as
-today, and none before the turn has finished.
+a rich message, and none before the turn has finished.
 
 #### Scenario: Pipeline: The draft of a long answer is its first message
 - **WHEN** the answer written so far would be split into two messages

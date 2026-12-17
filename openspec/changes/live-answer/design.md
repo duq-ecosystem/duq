@@ -69,8 +69,7 @@ entities, so both show the same formatting.
 **Goals:** one mechanism for every engine and every channel with drafts, the engine and the agent ignorant of Telegram
 (`A-11`, `A-2`); drafts driven by events and Telegram's answers only; the journal, the inbox and the bus unchanged.
 
-**Non-Goals:** stopping or steering a turn (`stop-and-steer`), groups (`group-chats`), tool progress (no tools yet), a
-rich final message.
+**Non-Goals:** stopping or steering a turn (`stop-and-steer`), groups (`group-chats`), tool progress (no tools yet).
 
 ## Decisions
 
@@ -175,13 +174,13 @@ A new file `internal/agent/live.go`:
   - once `Thinking` has words, `InputRichBlockThinking{Type: "thinking", Text: RichTextPlain(line)}`: the line is the
     latest paragraph (the text after the last empty line that has words after it), trimmed, in full. `blocks`, not
     `markdown`, so that the reasoning is never parsed;
-  - the answer's blocks, `rich(split(format(Text), messageLimit)[0])` — the very functions of the final message, then
-    each entity turned into its rich form (below).
+  - the answer's blocks, `rich(split(format(Text), richLimit)[0])` — the very blocks of the first final message
+    (D-12).
 - The one bound of the line is Telegram's: the line's characters (runes) and the characters of the answer's first
   message together are at most `richLimit`, 32768, the first limit of
   [Rich message limits](https://core.telegram.org/bots/api#rich-message-limits); a longer line is cut to the characters
-  that fit, `…` the last of them. The answer's first message has at most 4096 UTF-16 units, so at least 28672
-  characters of thought always fit.
+  that fit, `…` the last of them. The answer's first message may fill the limit; then no character is left and the
+  draft is the answer alone, without a thinking block.
 - `rich` takes the text and entities `format` made, which obey the Bot API's nesting (no entity crosses another, code
   and pre contain none, no link or quotation contains another), and walks them in the order of their offsets, an outer
   entity before one it contains:
@@ -238,7 +237,7 @@ marker line are removed exactly as from the final message. A whole answer `NO_RE
   then fails (the owner's decision: only the failure stays) and would need a journal event to be sent once (the
   journal keeps nothing of a partial answer). The draft of the first message is sent again on every report, which keeps
   it alive while the rest is written.
-- A failed turn: `deliver` sends `Turn failed: <cause>`, a normal message, which removes the draft; a core that
+- A failed turn: `deliver` sends `Turn failed: <cause>`, a rich message (D-12), which removes the draft; a core that
   restarts sends `Turn failed: the core restarted.` the same way, and a draft left by the stopped core has expired or is
   removed by it.
 
@@ -302,7 +301,49 @@ Claude adapter. The live answer still shows the chunk while the prompt runs, as 
 prompt; the failure message that follows carries the same text. Not done: telling the chunk from an answer by its
 words, which the runtime does not promise.
 
+### D-12. The final message completes the rich draft
+
+Production (build `21d249d`, Telegram Web A) showed the answer twice after a turn: the rich draft, thinking and answer,
+stayed on the screen, and the final `sendMessage` arrived below it as a separate message. Before the rich draft the
+answer's draft was a `sendMessageDraft` and the final `sendMessage` took its place.
+
+- What Telegram documents. [`sendMessageDraft`](https://core.telegram.org/bots/api#sendmessagedraft): "once the output
+  is finalized, you must call sendMessage with the complete message to persist it";
+  [`sendRichMessageDraft`](https://core.telegram.org/bots/api#sendrichmessagedraft): "you must call sendRichMessage
+  with the complete message to persist it". Neither `sendMessage` nor `sendRichMessage` has a `draft_id`; the
+  [MTProto page](https://core.telegram.org/api/bots/ai) has clients delete a draft "when receiving a normal message
+  within the same chat", and the [features page](https://core.telegram.org/bots/features#streaming-replies) says
+  "sendMessage or sendRichMessage" without pairing them with a kind of draft. The one pairing the Bot API states is a
+  rich draft with `sendRichMessage`, and production refutes the plain message for Telegram Web A.
+- What the real implementations do: grammY ends `sendRichMessageDraft` with `sendRichMessage`
+  (`src/stream.ts:630`, `651` at `c8b2fc9`) and `sendMessageDraft` with `sendMessage` (`src/stream.ts:768`, `782`);
+  swift-claw ends its rich drafts (`Sources/ClawTelegram/Client/TelegramRichDraftStreamer.swift:59`) with
+  `sendRichMessage` (`Sources/ClawGateway/Services/OutboxDispatcher.swift:168` at `7947501`). Hermes keeps rich
+  messages and rich drafts opt-in, because "current clients make rich messages hard to copy as plain text" and
+  "Desktop can leave rich draft frames overlaid", and with them on "the final reply still lands via sendRichMessage"
+  (`plugins/platforms/telegram/adapter.py:507-510` at `5fc5c88`).
+- Taken: the documented pairing. `send` sends every part with `SendRichMessage{ChatID, RichMessage{Blocks}}`, the
+  blocks `rich(part)` — the same function and the same parts as the draft's answer (D-4), so draft and final message
+  show the same formatting and the final message is the draft without its thinking block. Every text Duq sends goes
+  this one way: the answer, the greeting, `Turn failed: ` (which must take the draft's place too) and the fixed
+  replies; there is no second sending path.
+- Splitting: a long answer is split at `richLimit`, 32768, the first of the
+  [Rich message limits](https://core.telegram.org/bots/api#rich-message-limits), counted in UTF-16 units, which are
+  never fewer than the characters. Telegram documents no splitting; swift-claw splits a reply into rich messages of
+  32768 characters (`Sources/ClawCore/Domain/Delivery/ReplySplitter.swift:8`,
+  `Sources/ClawCore/Domain/Support/TelegramMessageLimits.swift:3`), Hermes sends one rich message up to 32768
+  (`plugins/platforms/telegram/adapter.py:426`), grammY one rich message of any length. The owner's decision that a
+  long answer arrives as several messages stands; the draft shows the first of them (D-7).
+- Not done: a plain `sendMessage` after the rich draft, a last plain draft before it, or a fall back to `sendMessage`
+  when the rich message fails (swift-claw's `sendPlain`): a refused rich message fails the delivery visibly.
+
 ## Risks / Trade-offs
+
+- [A rich message looks, copies and edits unlike a plain message; Hermes reports that clients make it hard to copy as
+  plain text] → It is the form the Bot API names for the end of a rich draft; the look and copying are checked in the
+  real Telegram (6.4).
+- [An answer part of more than 500 blocks, about 250 code blocks or quotations within 32768 characters, is refused by
+  Telegram] → The delivery fails visibly, as an undelivered answer does; no answer of a model was seen near it.
 
 - [A client draws a rich block differently from the same entity in a message] → The words and marks are the same; the
   look is verified in Telegram Web and the mobile app (6.2).
