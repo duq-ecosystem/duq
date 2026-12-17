@@ -278,6 +278,29 @@ writes them from `.env.example` like every variable.
   the stop.
 - The user's path in the chat and "Engine reports the text before the reply" on each adapter are verified on
   production by a person (`A-13`).
+- The Antigravity runtime's failed request (D-11): the `session/update` and `session/prompt` result it wrote, as
+  literal JSON decoded into the SDK's types, fed to `SessionUpdate` and to the call's `reply`, no process.
+
+### D-11. The Antigravity runtime's failed request
+
+Found on production in 6.1: the second turn of a kept session failed within 0.35 s with `the engine reported no usage.`
+Reproduced with the real `agy` 1.5.32 by cutting its network between two prompts of one session; its frames:
+
+```
+> {"id":5,"method":"session/prompt","params":{"prompt":[{"text":"привет","type":"text"}],"sessionId":"S"}}
+< {"method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ agent executor error: generating and executing: request failed: Post \"U\": Bad Gateway\n"},"messageId":"step-3"}}}
+< {"result":{"stopReason":"end_turn"},"id":5}
+```
+
+The runtime writes the failure of its model request as one message chunk and ends the prompt with `end_turn` and no
+usage; every prompt whose model request ran ends with its usage. The adapter read the chunk as the answer, so the live
+answer showed it as text, and the missing usage as `the engine reported no usage.`, which hid the cause.
+
+The adapter keeps the text of the call's latest message chunk; a prompt that ends with text and no usage fails with
+`the Antigravity CLI failed: <that text without the white space around it>`, beside `the Claude CLI failed: T` of the
+Claude adapter. The live answer still shows the chunk while the prompt runs, as the runtime sends it before it ends the
+prompt; the failure message that follows carries the same text. Not done: telling the chunk from an answer by its
+words, which the runtime does not promise.
 
 ## Risks / Trade-offs
 
