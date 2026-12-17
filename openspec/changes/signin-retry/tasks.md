@@ -8,9 +8,10 @@
 ## 2. Checks
 
 - [x] 2.1 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 2.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
+- [x] 2.2 Pull request, merged by rebase when `ci` and `environment` of its commit are green
 
 ## 3. Production (by the owner)
 
-- [ ] 3.1 A refused native key and a refused Claude code are shown and asked again, and the install command ends with
-      `Duq is installed.`
+- [x] 3.1 The refused Claude code cancelled by `signin-native-screens`, which leaves a refused code to the CLI's own
+      screen; the rest verified. A refused native key and a refused Claude code are shown and asked again, and the
+      install command ends with `Duq is installed.`

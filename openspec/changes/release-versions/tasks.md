@@ -25,11 +25,11 @@
 - [x] 4.1 Every command of the section Commands of `AGENTS.md` passes, `openspec validate --all --strict` included
 - [x] 4.2 Before the merge, a commit of this change's branch that writes `0.1.0` into `VERSION` fails the step `Tests`
       of its pull request's pipeline, which runs no job `release`; the commit is then dropped from the branch
-- [ ] 4.3 After the merge, the pipeline of the head `H` of `master` is green, the job `check` pushes only
+- [x] 4.3 After the merge, the pipeline of the head `H` of `master` is green, the job `check` pushes only
       `ghcr.io/duq-ecosystem/duq:H`, and the job `release` releases `0.0.0.0`: `:0.0.0.0` and `:latest` pull without
       credentials with the digest of `:H`, the tag `0.0.0.0` is on `H`, and the GitHub release `0.0.0.0` is the latest
       release
-- [ ] 4.4 The next push to `master`, `VERSION` unchanged, prints `release 0.0.0.0 exists` and leaves the digest of
+- [x] 4.4 The next push to `master`, `VERSION` unchanged, prints `release 0.0.0.0 exists` and leaves the digest of
       `:latest` on `0.0.0.0`
-- [ ] 4.5 The install command of `README.md`, run as root on the production server, installs `0.0.0.0`:
+- [x] 4.5 The install command of `README.md`, run as root on the production server, installs `0.0.0.0`:
       `GET /health` reports `"version":"H"`

@@ -27,9 +27,12 @@
 
 ## 4. Production verification
 
-- [ ] 4.1 After the deploy, the `.env` of the production server holds `DUQ_ENGINE_SIGNIN_LINK_TIMEOUT=30` and
+- [x] 4.1 Cancelled by `signin-native-screens`, which removed the time limits and Duq's code field of the Claude
+  sign-in: after the deploy, the `.env` of the production server holds `DUQ_ENGINE_SIGNIN_LINK_TIMEOUT=30` and
   `DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT=120`
-- [ ] 4.2 With the engine `claude` signed out and the default limits, a made-up code ends the install with
-  `the Claude CLI refused the code: …`, not with a limit's error: the refusal text of the installed CLI is still read
-- [ ] 4.3 With the engine `claude` signed out, the owner waits at the code field for more than three minutes, then
+- [x] 4.2 Cancelled by `signin-native-screens`, which removed the time limits and Duq's code field of the Claude
+  sign-in: with the engine `claude` signed out and the default limits, a made-up code ends the install with `the Claude
+  CLI refused the code: …`, not with a limit's error: the refusal text of the installed CLI is still read
+- [x] 4.3 Cancelled by `signin-native-screens`, which removed the time limits and Duq's code field of the Claude
+  sign-in: with the engine `claude` signed out, the owner waits at the code field for more than three minutes, then
   pastes the code: the install ends with `Duq is installed.`, and the owner's next message is answered

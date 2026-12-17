@@ -32,19 +32,19 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Every command of the section Commands of `AGENTS.md` passes, `openspec validate --all --strict` included
-- [ ] 4.2 After the merge the pipeline releases `0.0.0.0` with the notes of `internal/version/notes/0.0.0.0.md` and
+- [x] 4.1 Every command of the section Commands of `AGENTS.md` passes, `openspec validate --all --strict` included
+- [x] 4.2 After the merge the pipeline releases `0.0.0.0` with the notes of `internal/version/notes/0.0.0.0.md` and
       deploys it (`Pipeline: the release of 0.0.0.0 shows its notes`)
-- [ ] 4.3 On the production server the owner receives in Telegram one message written by the model that names
+- [x] 4.3 On the production server the owner receives in Telegram one message written by the model that names
       `0.0.0.0` and tells what its notes say, in the owner's language; the journal holds the turn of the origin
       `version:0.0.0.0`, delivered
 - [ ] 4.4 `docker compose restart duq` on the production server: the owner receives nothing more, and the journal
       holds one `input.received` of `version:0.0.0.0`
-- [ ] 4.5 A failed greeting: in a temporary database of the production Postgres holding a copy of the owner's `users`
-      and `channel_accounts` rows and a stored sign-in the runtime no longer accepts, with the core stopped meanwhile,
-      a one-off core run; the owner receives `Turn failed: the engine is signed out.` and the sign-in, after
-      `Signed in.` no greeting, and a second run sends nothing; the core is started again and the temporary database
-      dropped
-- [ ] 4.6 A clean installation of the release `0.0.0.0` by the install command of `README.md`, at the next clean
+- [x] 4.5 Cancelled by `signin-terminal`, which removed the sign-in in the chat: a failed greeting: in a temporary
+      database of the production Postgres holding a copy of the owner's `users` and `channel_accounts` rows and a stored
+      sign-in the runtime no longer accepts, with the core stopped meanwhile, a one-off core run; the owner receives
+      `Turn failed: the engine is signed out.` and the sign-in, after `Signed in.` no greeting, and a second run sends
+      nothing; the core is started again and the temporary database dropped
+- [x] 4.6 A clean installation of the release `0.0.0.0` by the install command of `README.md`, at the next clean
       installation of the production server: after `Signed in.` the owner receives the model's greeting naming
       `0.0.0.0` and telling its notes, and no `Duq is installed and ready. Write to me here.`

@@ -29,9 +29,11 @@
 
 - [x] 4.1 `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/capabilities.md`, `deploy/.env.example`
 - [x] 4.2 Build, lint, Buf, image, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 4.3 Pull request, merged by rebase when `ci` and `environment` of its commit are green
+- [x] 4.3 Pull request, merged by rebase when `ci` and `environment` of its commit are green
 
 ## 5. Production (by the owner)
 
-- [ ] 5.1 The scenarios without `Pipeline:` on the production installation: the Claude and Antigravity sign-ins on the
-      terminal, the copy of the link in the desktop application's terminal panel, a refused native key, the greeting
+- [x] 5.1 The Claude and Antigravity sign-ins on Duq's screen and the copy of the Claude link in the panel cancelled by
+      `signin-native-screens`, which moved both sign-ins onto their CLIs' own screens; the rest verified. The scenarios
+      without `Pipeline:` on the production installation: the Claude and Antigravity sign-ins on the terminal, the copy
+      of the link in the desktop application's terminal panel, a refused native key, the greeting
