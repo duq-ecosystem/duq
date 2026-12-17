@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change link-buttons. Update Purpose after archive.
+How a link the installer shows on a terminal is drawn: one hyperlink with a hint, opened or copied only by the
+owner's click.
 
 ## Requirements
 

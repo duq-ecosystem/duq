@@ -2,17 +2,17 @@
 
 ## Purpose
 
-TBD - created by archiving change signin-terminal. Update Purpose after archive.
+The engine is signed in on the installer's terminal, never in a channel, and every link of Duq's screen is drawn
+by one function.
 
 ## Requirements
 
 ### Requirement: The engine is signed in on the installer's terminal
-`duq login` SHALL run the sign-in of the configured engine on its terminal: for an engine whose runtime has a sign-in
-of its own (`claude`, `antigravity`), that sign-in on the runtime's own screen, as `A runtime's own sign-in runs on its
-own screen` of `signin-native-screens` says; for the engine `native`, its key question through Duq's screen of a
-sign-in. A refused key SHALL be followed by a new attempt, as `A refused attempt is shown and a new one starts` of
-`signin-retry` says; any other failure SHALL end it with the status 1 and `duq: <error>`; Ctrl-C at Duq's question
-SHALL end it with the status 130 and `duq: interrupted`. The core SHALL NOT sign its engine in.
+`duq login` SHALL run the sign-in of the configured engine on its terminal: for `claude` and `antigravity`, the
+runtime's own sign-in on its own screen (`signin-native-screens`); for `native`, its key question on Duq's sign-in
+screen. A refused key SHALL be asked again (`signin-retry`); any other failure SHALL end it with the status 1 and
+`duq: <error>`; Ctrl-C at Duq's question SHALL end it with the status 130 and `duq: interrupted`. The core SHALL NOT
+sign its engine in.
 
 #### Scenario: A refused key ends the install command
 - **GIVEN** the install command on a terminal with the engine `native` signed out

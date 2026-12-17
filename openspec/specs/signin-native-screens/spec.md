@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change signin-native-screens. Update Purpose after archive.
+An engine whose runtime has a sign-in of its own is signed in on that runtime's own screen, shown on the owner's
+terminal as the runtime draws it.
 
 ## Requirements
 

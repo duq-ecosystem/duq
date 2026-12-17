@@ -131,7 +131,7 @@ fails.
 - **THEN** that terminal shows a link `https://claude.ai/oauth/authorize?…`, and the sign-in stopped there fails
 
 ### Requirement: The Claude sign-in checks the token before it keeps it
-`duq login` with the engine `claude` SHALL check the token it took by one step of the adapter with it, inside the
+`duq login` with the engine `claude` SHALL check the token it took by one step of the adapter, inside the
 sign-in screen's check, before it keeps it. When its input is not a terminal, the CLI exits without a token on its
 screen, the CLI exits with an error, the CLI refuses the token (`authentication_failed`), or the step fails, `duq login`
 SHALL exit with a non-zero status and the error, keeping nothing. A code the CLI refuses SHALL be the CLI's own to show

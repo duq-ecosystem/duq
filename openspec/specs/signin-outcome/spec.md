@@ -2,17 +2,16 @@
 
 ## Purpose
 
-TBD - created by archiving change signin-outcome. Update Purpose after archive.
+While Duq checks the outcome of a sign-in, the terminal shows that it is checking, and then the outcome.
 
 ## Requirements
 
 ### Requirement: The check of the answer is shown while it runs
-After the owner submits the key of the native sign-in, and after the own sign-in of the Claude CLI or the Antigravity
-CLI has ended on the owner's terminal, the sign-in screen SHALL show the spinner of the installer's steps with
-`Checking the answer` while Duq checks the outcome: the key with the provider, the Claude token by one step of the CLI,
-the Antigravity sign-in by `agy login --status`. It SHALL then show `✓ Signed in` after a success, or
-`✗ Checking the answer` followed by the refusal or the error. Without a terminal, `Signed in` SHALL be printed as a line
-after a success. Ctrl-C during the check SHALL end it with `duq: interrupted`.
+After the native key is submitted, or the Claude or Antigravity CLI's own sign-in has ended, the sign-in
+screen SHALL show the steps' spinner with `Checking the answer` while Duq checks the outcome (the key with the
+provider, the Claude token by a CLI step, the Antigravity sign-in by `agy login --status`), then `✓ Signed in`
+or `✗ Checking the answer` and the refusal or error; without a terminal, the line `Signed in` after a success. Ctrl-C
+during the check SHALL end it with `duq: interrupted`.
 
 #### Scenario: Pipeline: The styled screen shows the check and its outcome
 - **GIVEN** the styled sign-in screen
