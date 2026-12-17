@@ -27,20 +27,22 @@ func failure(call context.Context, err error) error {
 	return err
 }
 
-// draftOf returns the draft of the model's message as it stands: the text the owner would be sent if the answer ended
-// there, unless that may still be the silence marker or is empty; otherwise the model's thinking.
+// draftOf returns the draft of the model's message as it stands: the model's thinking, and the text the owner would be
+// sent if the answer ended there, unless that may still be the silence marker or is empty.
 func draftOf(m dialog.Message) channel.Draft {
-	answer := m.Text()
-	if text, sent := shown(answer); sent && !held(answer) && strings.TrimSpace(text) != "" {
-		return channel.Draft{Text: text}
-	}
+	var d channel.Draft
 	var thinking strings.Builder
 	for _, p := range m.Parts {
 		if p.Type == dialog.Reasoning {
 			thinking.WriteString(p.Content)
 		}
 	}
-	return channel.Draft{Thinking: thinking.String()}
+	d.Thinking = thinking.String()
+	answer := m.Text()
+	if text, sent := shown(answer); sent && !held(answer) && strings.TrimSpace(text) != "" {
+		d.Text = text
+	}
+	return d
 }
 
 // drafter shows the draft of one turn while its model call runs. It is driven only by events: the start of the turn

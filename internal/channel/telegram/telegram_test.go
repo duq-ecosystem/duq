@@ -28,11 +28,10 @@ func unreachable(t *testing.T) *Channel {
 		t.Fatal(err)
 	}
 	c, err := New(Config{
-		Token:          "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
-		APIURL:         "http://" + addr,
-		PollTimeout:    50,
-		ThinkingLength: 160,
-		DraftLimits:    limits,
+		Token:       "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
+		APIURL:      "http://" + addr,
+		PollTimeout: 50,
+		DraftLimits: limits,
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +98,6 @@ func setVariables(t *testing.T) map[string]string {
 		"DUQ_TELEGRAM_BOT_TOKEN":            "1:" + strings.Repeat("a", 35),
 		"DUQ_TELEGRAM_API_URL":              "http://127.0.0.1:1",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
-		"DUQ_TELEGRAM_THINKING_LENGTH":      "160",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
 		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
@@ -140,7 +138,7 @@ func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
 
 func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 	for _, key := range []string{
-		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_THINKING_LENGTH", "DUQ_TELEGRAM_DRAFTS_SHORT",
+		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_DRAFTS_SHORT",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
@@ -156,7 +154,7 @@ func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 
 func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
 	for _, key := range []string{
-		"DUQ_TELEGRAM_THINKING_LENGTH", "DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
+		"DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
 		"DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
