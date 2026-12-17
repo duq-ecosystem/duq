@@ -3,7 +3,8 @@
 The owner sends a message and sees nothing until the whole answer arrives, sometimes a minute later. The owner decided
 that the live answer is part of the current version `0.0.0.0` and is done now: the answer appears in Telegram as it is
 written, with Telegram's own drafts for AI bots, and the real text of the model's thinking is shown in Telegram's
-thinking block while the model thinks, on every engine. Every engine runtime already writes the answer and the thinking
+thinking block above the answer for the whole turn, on every engine (revised by the owner on 17.12.2026: the thought
+stays above the growing answer, and it is the latest paragraph in full). Every engine runtime already writes the answer and the thinking
 in pieces, or does when asked.
 
 ## What Changes
@@ -20,20 +21,21 @@ in pieces, or does when asked.
   - `antigravity`: the `agent_thought_chunk` and `agent_message_chunk` updates the adapter already receives are
     reported as they arrive.
 - **The channel port gets drafts.** `internal/channel` gets the interface `Drafts`, the value `Draft` (the answer so far
-  as Markdown, or the thinking so far while there is no answer text) and the error `ErrDraftLater`. The engine and the
+  as Markdown and the thinking so far) and the error `ErrDraftLater`. The engine and the
   agent do not learn which platform shows it.
 - **The agent drafts every turn in a channel that has drafts.** From the start of a turn until its outcome is sent, a
   drafter shows the turn's draft. It is driven only by events: the start of the turn and each report of the engine. One
   draft call is on its way at a time; a report that arrives meanwhile is shown by the next call, with the latest state.
   No timer, interval or keep-alive of Duq's own. The beginning of an answer that may still be the silence marker
   `NO_REPLY` is held back as thinking (OpenClaw's rule). A draft call that fails fails the turn.
-- **The Telegram channel draws drafts.** Answer text: `sendMessageDraft` with the text and entities of the very
-  function that makes the final message, its first message when the answer is longer than one. Thinking words:
-  `sendRichMessageDraft` with one `InputRichBlockThinking` block. Thinking without words yet: `sendMessageDraft` with an
-  empty text, Telegram's "Thinking…" placeholder. One draft identifier per turn. The adapter keeps Telegram's published
+- **The Telegram channel draws drafts.** One `sendRichMessageDraft` whose blocks are an `InputRichBlockThinking` with
+  the latest paragraph of the thinking in full, once the thinking has words, followed by the answer so far: the text and
+  entities of the very functions that make the final message, its first message when the answer is longer than one,
+  each entity turned into its rich form. Nothing to show yet: `sendMessageDraft` with an empty text, Telegram's
+  "Thinking…" placeholder. One draft identifier per turn. The adapter keeps Telegram's published
   limit of drafts per chat (20 calls in 5 seconds, 40 in 30 seconds) and the `retry_after` of a `429`: a draft the
   limit does not allow now is not sent, and the next report tries again.
-- **Configuration.** `DUQ_TELEGRAM_THINKING_LENGTH` (160), `DUQ_TELEGRAM_DRAFTS_SHORT` (20),
+- **Configuration.** `DUQ_TELEGRAM_DRAFTS_SHORT` (20),
   `DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS` (5), `DUQ_TELEGRAM_DRAFTS_LONG` (40) and `DUQ_TELEGRAM_DRAFTS_LONG_SECONDS` (30)
   are added to `deploy/.env.example` and `deploy/compose.yaml`; the core refuses to start without them.
 
@@ -61,6 +63,9 @@ bus message (`A-5`, `A-16`).
 - A typing indicator (`sendChatAction`): the draft shows from the start of the turn, and the indicator would spend the
   same per-chat limit.
 - A rich final message (`sendRichMessage`): the final message stays the entities of `formatted-answers`.
+- A length of the thought of Duq's own: the paragraph is cut only at Telegram's limit of a rich message.
+- A second Markdown parser for the draft, or Telegram's `markdown` field: the draft's rich blocks are made from the
+  final message's text and entities.
 - The thinking of the summarising call of a compaction: that call has no watcher.
 - Any change of what the journal, the inbox or the bus hold.
 

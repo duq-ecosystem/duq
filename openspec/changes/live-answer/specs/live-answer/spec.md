@@ -1,14 +1,14 @@
 ## Purpose
 
-The owner sees Duq's answer in the private chat while the model writes it, the model's thinking in Telegram's thinking
-block before it, and then the final message as before; every engine adapter reports a call's message as it is written.
+The owner sees Duq's answer in the private chat while the model writes it, the model's latest thought in Telegram's
+thinking block above it, and then the final message as before; every engine adapter reports a call's message as it is written.
 
 ## ADDED Requirements
 
 ### Requirement: The answer appears as it is written
 In a private chat, from the start of a turn until its outcome is sent, the core SHALL show the owner a Telegram draft
 of the turn, with one draft identifier, not zero, for the whole turn. Once the model has written words of the answer,
-the draft SHALL show the answer written so far with `sendMessageDraft` and SHALL grow as the model writes. The final
+the draft SHALL show the answer written so far with `sendRichMessageDraft` and SHALL grow as the model writes. The final
 message SHALL then be sent as the answer is sent today, and no draft SHALL remain in the chat after it.
 
 #### Scenario: Owner sees the answer grow
@@ -30,10 +30,10 @@ message SHALL then be sent as the answer is sent today, and no draft SHALL remai
 - **THEN** the greeting appears in the owner's chat as a growing draft before its final message
 
 ### Requirement: The thinking is shown in Telegram's thinking block
-From the start of a turn until the first words of the answer, the draft SHALL show the model's thinking: without words
-of reasoning, `sendMessageDraft` with an empty text, Telegram's "Thinking…" placeholder; with them,
-`sendRichMessageDraft` with one `InputRichBlockThinking` block holding the latest paragraph of the reasoning, cut to
-`DUQ_TELEGRAM_THINKING_LENGTH` characters with `…` as the last of them when it is longer.
+While the draft has neither words of reasoning nor anything of the answer to show, it SHALL be `sendMessageDraft` with an
+empty text, Telegram's "Thinking…" placeholder. Once the model has written words of reasoning, the draft SHALL be
+`sendRichMessageDraft` whose first block is one `InputRichBlockThinking` holding the latest paragraph of the reasoning
+in full.
 
 #### Scenario: Thinking block before the answer
 - **GIVEN** a running core
@@ -44,17 +44,38 @@ of reasoning, `sendMessageDraft` with an empty text, Telegram's "Thinking…" pl
 - **GIVEN** a running core with the engine `claude`, then `antigravity`, then `native`
 - **WHEN** the owner sends `How many positive integers below 500 are divisible by 3 or 5 but not by 15? Think it through.`
   on each
-- **THEN** each time the thinking block shows words of the model's reasoning, never longer than
-  `DUQ_TELEGRAM_THINKING_LENGTH` characters, before the answer starts
+- **THEN** each time the thinking block shows the latest paragraph of the model's reasoning whole, before the answer
+  starts
 
-#### Scenario: Pipeline: The thinking text is the latest paragraph, cut
-- **WHEN** the reasoning so far is `First step.\n\nSecond, a much longer step` and the length is 10
-- **THEN** the thinking block's text is `Second, a…`
+#### Scenario: Pipeline: The thinking text is the latest paragraph in full
+- **WHEN** the reasoning so far is `First step.\n\nSecond, a much longer step of 300 characters…` and no answer
+- **THEN** the thinking block's text is the whole second paragraph
 
-### Requirement: The thinking gives way to the answer
-When words of the answer arrive, the draft SHALL show the answer in place of the thinking. When the model starts
-thinking again and the engine's reply would not hold the words written before, the draft SHALL show the thinking
-again. The final message SHALL hold no thinking.
+### Requirement: The thinking is cut only at Telegram's limit
+The thinking block's paragraph SHALL be cut only where the rich draft would exceed Telegram's published limit of 32768
+characters of a rich message's text, counted as the thinking block's text and the text of the answer's first message:
+then to the characters that fit, `…` the last of them.
+
+#### Scenario: Pipeline: The thinking is cut only at Telegram's limit
+- **WHEN** the latest paragraph of the reasoning and the draft's answer together have more than 32768 characters
+- **THEN** the thinking block holds the paragraph's first characters, `…` the last of them, so that its text and the
+  text of the answer's first message have 32768 characters together
+
+### Requirement: The thinking stays above the answer
+When words of the answer arrive, the draft SHALL show the thinking block first and the answer written so far after it,
+in one rich draft, until the turn's outcome is sent. When the model starts thinking again and the engine's reply would
+not hold the words written before, the draft SHALL show the thinking block alone again. The final message SHALL hold no
+thinking.
+
+#### Scenario: Thinking stays above the growing answer
+- **GIVEN** a running core
+- **WHEN** the owner sends `Is 1001 a prime number? Think it through, then explain in a few paragraphs.`
+- **THEN** while the answer grows, the draft shows the thinking block above it with the latest thought, until the final
+  message arrives
+
+#### Scenario: Pipeline: The thinking block comes first, then the answer
+- **WHEN** the draft has the reasoning `Plan` and the answer `Hi`
+- **THEN** the rich draft's blocks are a thinking block with `Plan`, then a paragraph with `Hi`
 
 #### Scenario: Thinking is gone from the answer
 - **GIVEN** a running core
@@ -66,9 +87,9 @@ again. The final message SHALL hold no thinking.
 - **THEN** the adapter reports a message with the text, then a message with only a reasoning part
 
 ### Requirement: The live answer looks like the final message
-The text of a draft SHALL be formatted by the same function, and split by the same rule, as the final message would be
-if the answer ended at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft
-fail.
+The answer in a draft SHALL be made from the text and entities of the final message as it would be formatted and split
+if the answer ended at that point, each entity becoming its rich form and every other character plain rich text. A
+formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
 
 #### Scenario: Formatting is shown while it is written
 - **GIVEN** a running core
@@ -78,8 +99,16 @@ fail.
 
 #### Scenario: Pipeline: An unclosed mark is drawn as text
 - **WHEN** the answer written so far is `Here is **bold`
-- **THEN** the draft's text is `Here is **bold` with no entity, and for `Here is **bold** text` it is the text and
-  entities of the final message
+- **THEN** the draft's answer is one paragraph of the plain text `Here is **bold`, and for `Here is **bold** text` it
+  is the plain `Here is `, the bold `bold` and the plain ` text`
+
+#### Scenario: Pipeline: Every mark of the final message has its rich form
+- **WHEN** the answer written so far has a heading, bold, italic, strikethrough, code, a web link, a link that is not a
+  web address, a bullet list, a task list, a quotation, a fenced code block with a language, a table and a thematic
+  break
+- **THEN** each part of the draft's answer is the rich form of the final message's text and entity over it: bold,
+  italic, strikethrough, code and a link the rich text of the same kind, a pre-formatted entity a pre-formatted block
+  with its language, a quotation a quotation block, and the rest plain text in paragraphs between those blocks
 
 ### Requirement: A long answer shows its first message while it is written
 When the answer written so far is longer than one Telegram message, the draft SHALL show the first message of the final
@@ -88,7 +117,7 @@ today, and none before the turn has finished.
 
 #### Scenario: Pipeline: The draft of a long answer is its first message
 - **WHEN** the answer written so far would be split into two messages
-- **THEN** the draft's text and entities are those of the first of them
+- **THEN** the draft's answer is made from the text and entities of the first of them
 
 #### Scenario: A long answer streams and arrives whole
 - **GIVEN** a running core
@@ -161,8 +190,8 @@ nothing of the half-written answer SHALL stay in the chat.
 
 ### Requirement: A possible silence marker is held back
 While the answer written so far, without the white space before it and in any letter case, is empty, a beginning of
-`NO_REPLY` or `NO_REPLY` with white space after it, the draft SHALL show the thinking, not the text. Otherwise the
-draft's text SHALL be the text the owner would be sent if the answer ended there, without its marker line.
+`NO_REPLY` or `NO_REPLY` with white space after it, the draft SHALL show the thinking only, no text. Otherwise the
+draft's answer SHALL be the text the owner would be sent if the answer ended there, without its marker line.
 
 #### Scenario: A silent answer shows no text
 - **GIVEN** a running core

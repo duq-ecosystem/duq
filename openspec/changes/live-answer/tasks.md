@@ -46,15 +46,34 @@
 - [x] 5.1 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
   at a time; verify all pass.
 
+## 6a. The owner's revision of 17.12.2026: the thinking stays above the answer
+
+- [ ] 6a.1 `draftOf` keeps the thinking beside the text: change the cases of `TestTheDraftOfAMessage`; see them fail;
+  then change `draftOf` and the comment of `channel.Draft` (D-2, D-3).
+- [ ] 6a.2 Write the failing unit tests "Pipeline: The thinking text is the latest paragraph in full" and "Pipeline: The
+  thinking is cut only at Telegram's limit"; see them fail; then make the line the latest paragraph in full, cut at
+  `richLimit` (D-4).
+- [ ] 6a.3 Write the failing unit tests "Pipeline: Every mark of the final message has its rich form" (each mark's rich
+  form next to the final message's text and entities), "Pipeline: An unclosed mark is drawn as text", "Pipeline: The
+  draft of a long answer is its first message" and "Pipeline: The thinking block comes first, then the answer"; see them
+  fail; then write `rich` and the rich draft (D-4).
+- [ ] 6a.4 Remove `DUQ_TELEGRAM_THINKING_LENGTH` from the adapter's variables and their tests, `deploy/.env.example`,
+  `deploy/compose.yaml` and the environment of `test/e2e` (D-9).
+- [ ] 6a.5 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
+  at a time; verify all pass.
+
 ## 6. Production (by a person, in the real Telegram)
 
 - [ ] 6.1 Deploy, then verify every scenario of the spec delta without `Pipeline:` in its title, on Telegram Web and the
   mobile app: "Owner sees the answer grow", "Every engine streams", "The greeting of a version streams", "Thinking block
-  before the answer", "Thinking words on every engine", "Thinking is gone from the answer", "Formatting is shown while
+  before the answer", "Thinking words on every engine", "Thinking stays above the growing answer", "Thinking is gone from the
+  answer", "Formatting is shown while
   it is written", "A long answer streams and arrives whole", "Restart in the middle of an answer", "A silent answer
   shows no text", "A streamed turn leaves the usual events" (a query of the table `events`) and "Engine reports the
   text before the reply" on each engine; record what was seen per scenario here; fix any defect found first.
-- [ ] 6.2 Record whether the plain answer draft replaces the rich thinking draft of the same id in each client.
+- [ ] 6.2 Verify "Thinking stays above the growing answer" and "Formatting is shown while it is written" in each
+  client: the thinking block above the answer, line breaks inside a paragraph shown, and the formatting of the draft the
+  same as the final message's; record the look of a pre-formatted block and a quotation in the draft.
 - [ ] 6.3 Count the `429` answers to drafts in the core's log of 6.1 and record them.
 
 ## Workflow follow-up
