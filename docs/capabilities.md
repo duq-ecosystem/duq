@@ -35,6 +35,7 @@ How to use this file:
 | 16 | `link-without-buttons` | The pairing link has no buttons: the link itself opens by a Ctrl+click and is copied from its right-click menu, as the hint under it says | in-progress |
 | 17 | `notes-without-chat-signin` | The notes of `0.0.0.0`, which the greeting retells and the release shows, do not say the engine is signed in in the chat | in-progress |
 | 18 | `signin-terminal-handback` | After the Claude sign-in the owner's terminal is handed back whole: nothing of Duq's reads it after the CLI has exited, so a terminal's late reply reaches its next reader | in-progress |
+| 19 | `claude-default-opus` | Duq on the engine `claude` answers on Claude Opus by default | in-progress |
 
 ## Unordered
 
