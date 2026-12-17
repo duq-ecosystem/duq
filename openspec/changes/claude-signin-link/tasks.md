@@ -22,7 +22,7 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Build, lint, image, tests, OpenSpec validation, govulncheck, gitleaks
+- [x] 3.1 Build, lint, image, tests, OpenSpec validation, govulncheck, gitleaks
 - [x] 3.2 With the real Claude CLI on the development machine, `duq login` on tmux: Duq's screen without the CLI's,
   and a made-up code ends it with `the Claude CLI refused the code: That code wasn't accepted. …`
 
