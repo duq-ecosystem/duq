@@ -22,6 +22,7 @@ import (
 	"syscall"
 
 	"github.com/creack/pty"
+	"github.com/muesli/cancelreader"
 	"github.com/vito/midterm"
 	"golang.org/x/term"
 
@@ -85,12 +86,25 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err e
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, terminal.Close()) }()
-	// A read of a terminal cannot be cancelled: this copy ends with the process.
-	go io.Copy(terminal, in) //nolint:errcheck // it fails when the pseudo-terminal is closed
+	input, err := cancelreader.NewReader(in)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, input.Close()) }()
+	typed := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(terminal, input)
+		typed <- err
+	}()
 	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
 	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
 	if _, err := io.Copy(io.MultiWriter(out, screen), terminal); !errors.Is(err, syscall.EIO) {
-		return nil, errors.Join(err, cmd.Process.Kill(), cmd.Wait())
+		return nil, errors.Join(err, stopTyping(input, typed), cmd.Process.Kill(), cmd.Wait())
+	}
+	// What the owner's terminal sends from now on is its next reader's, such as a terminal's late reply to a query of
+	// the CLI: the copy stops reading it.
+	if err := stopTyping(input, typed); err != nil {
+		return nil, err
 	}
 	if err := cmd.Wait(); err != nil {
 		return nil, err
@@ -99,6 +113,16 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err e
 		rows = append(rows, string(row))
 	}
 	return rows, nil
+}
+
+// stopTyping stops the copy of what the owner types to the CLI and waits for it to end. A write to a pseudo-terminal
+// whose program has exited fails with EIO on Linux: what was typed was the exited CLI's.
+func stopTyping(input cancelreader.CancelReader, typed <-chan error) error {
+	input.Cancel()
+	if err := <-typed; !errors.Is(err, cancelreader.ErrCanceled) && !errors.Is(err, syscall.EIO) {
+		return err
+	}
+	return nil
 }
 
 // printedToken returns the last subscription token on the rows of a screen: its text and the rows right below that

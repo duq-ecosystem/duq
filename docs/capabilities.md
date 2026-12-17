@@ -34,6 +34,7 @@ How to use this file:
 | 15 | `signin-native-screens` | The engines `claude` and `antigravity` sign in on their CLIs' own screens on the owner's terminal: the owner opens the CLI's link and types the code into the CLI; Duq draws and types nothing of it | in-progress |
 | 16 | `link-without-buttons` | The pairing link has no buttons: the link itself opens by a Ctrl+click and is copied from its right-click menu, as the hint under it says | in-progress |
 | 17 | `notes-without-chat-signin` | The notes of `0.0.0.0`, which the greeting retells and the release shows, do not say the engine is signed in in the chat | in-progress |
+| 18 | `signin-terminal-handback` | After the Claude sign-in the owner's terminal is handed back whole: nothing of Duq's reads it after the CLI has exited, so a terminal's late reply reaches its next reader | in-progress |
 
 ## Unordered
 
