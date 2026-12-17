@@ -1,4 +1,10 @@
-## ADDED Requirements
+# signin-retry Specification
+
+## Purpose
+
+TBD - created by archiving change signin-retry. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: A refused attempt is shown and a new one starts
 When the runtime or the provider refuses the code or the key of a sign-in attempt, `duq login` SHALL show the refusal's

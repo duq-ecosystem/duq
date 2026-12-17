@@ -7,10 +7,11 @@ TBD - created by archiving change signin-terminal. Update Purpose after archive.
 ## Requirements
 
 ### Requirement: The engine is signed in on the installer's terminal
-`duq login` SHALL run one attempt of the sign-in of the configured engine on its terminal, through Duq's screen of a
-sign-in, for every engine: the engine's link, if it has one, and each value the sign-in asks for. A refused attempt
-SHALL end it with the status 1 and `duq: <error>`; Ctrl-C SHALL end it with the status 130 and `duq: interrupted`.
-The core SHALL NOT sign its engine in.
+`duq login` SHALL run the sign-in of the configured engine on its terminal, through Duq's screen of a sign-in, for
+every engine: the engine's link, if it has one, and each value the sign-in asks for. A refused attempt SHALL be followed
+by a new one, as `A refused attempt is shown and a new one starts` of `signin-retry` says; any other failure SHALL end
+it with the status 1 and `duq: <error>`; Ctrl-C SHALL end it with the status 130 and `duq: interrupted`. The core SHALL
+NOT sign its engine in.
 
 #### Scenario: The owner signs the Claude engine in on the terminal
 - **GIVEN** the install command run over SSH on a terminal, with the engine `claude` signed out
@@ -25,8 +26,8 @@ The core SHALL NOT sign its engine in.
 #### Scenario: A refused key ends the install command
 - **GIVEN** the install command on a terminal with the engine `native` signed out
 - **WHEN** the owner types a key the provider refuses into the field `API key of the model provider`
-- **THEN** the command shows `duq: the provider refused this key` and ends with a non-zero status, and the install
-  command run again asks for the key again
+- **THEN** the terminal shows `✗ the provider refused this key` and the field again, and the install command goes on
+  once a key the provider accepts is typed
 
 ### Requirement: Every link is drawn by one function of the screen
 The sign-in of every engine and the pairing SHALL show a link through the one `Link` of the screen: `<prompt>:`, the
