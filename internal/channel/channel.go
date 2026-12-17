@@ -25,7 +25,8 @@ type Channel interface {
 	// Receive hands every inbound message to accept until ctx ends. A message is confirmed to the platform only
 	// after accept returned nil; an error of accept ends Receive with that error.
 	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
-	// Send delivers text to the address.
+	// Send delivers text to the address. text is Markdown (CommonMark with GitHub's tables, strikethrough, task lists
+	// and bare links); the adapter shows its formatting as the platform can, never as the characters of its marks.
 	Send(ctx context.Context, address, text string) error
 	// Check makes sure the platform accepts the channel's credential; an error names the variable that holds it.
 	Check(ctx context.Context) error

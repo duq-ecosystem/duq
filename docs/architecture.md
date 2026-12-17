@@ -35,8 +35,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/credentials/postgres`, `internal/identity/postgres`,
   `internal/migrations`, `cmd/duq`; `nats.go`
-  only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
-  `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The package `deploy` imports the
+  only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` and `goldmark` only
+  in `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The package `deploy` imports the
   standard library only. `internal/install`, a composition helper of `cmd/duq`, imports `deploy`,
   `internal/engine`, `internal/engine/registry`, `internal/channel`, `internal/channel/registry`,
   `internal/install/screen` and `golang.org/x/term`. A channel adapter is imported only by `internal/channel/registry`,
