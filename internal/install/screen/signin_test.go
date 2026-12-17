@@ -2,6 +2,7 @@ package screen
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -134,5 +135,44 @@ func TestThePlainRefusalIsALine(t *testing.T) {
 	}
 	if got, want := out.String(), "the provider refused this key\n"; got != want {
 		t.Errorf("the plain refusal is %q, want %q", got, want)
+	}
+}
+
+func TestTheCheckOfTheAnswerTurnsThenShowsSignedIn(t *testing.T) {
+	d := newDisplay(t)
+	s := d.signIn()
+	release := make(chan struct{})
+	checked := make(chan error, 1)
+	go func() {
+		checked <- s.Check(t.Context(), func(context.Context) error {
+			<-release
+			return nil
+		})
+	}()
+	t.Logf("the running check:\n%s", d.waitFor(t, "🦆", "Checking the answer"))
+	close(release)
+	if err := <-checked; err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the finished check:\n%s", d.waitFor(t, "✓ Signed in"))
+}
+
+func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
+	d := newDisplay(t)
+	s := d.signIn()
+	failed := errors.New("the provider refused this key")
+	if err := s.Check(t.Context(), func(context.Context) error { return failed }); !errors.Is(err, failed) {
+		t.Errorf("Check returned %v, want %v", err, failed)
+	}
+	t.Logf("the failed check:\n%s", d.waitFor(t, "✗ Checking the answer"))
+}
+
+func TestThePlainCheckPrintsSignedIn(t *testing.T) {
+	var out bytes.Buffer
+	if err := PlainSignIn(strings.NewReader(""), &out).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "Signed in\n"; got != want {
+		t.Errorf("the plain check printed %q, want %q", got, want)
 	}
 }

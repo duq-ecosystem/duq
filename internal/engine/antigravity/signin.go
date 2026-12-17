@@ -69,7 +69,8 @@ var (
 
 // Login runs "<runtime> login --no-browser" with the engine's environment on a pseudo-terminal of its own, which the
 // owner does not see. It shows the CLI's link in the dialogue, asks there for the code the page of the link gives,
-// types it to the CLI, and takes the CLI's exit as the outcome, confirmed by the runtime's status. The waits for the
+// and, within the dialogue's check, types it to the CLI and takes the CLI's exit as the outcome, confirmed by the
+// runtime's status. The waits for the
 // link and for the outcome of the code end at the time limits of cfg; the wait for the owner's code has none.
 func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue) (err error) {
 	s, link, err := begin(ctx, cfg)
@@ -84,20 +85,22 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue) (err error
 	if err != nil {
 		return err
 	}
-	if _, err := io.WriteString(s.terminal, code+"\r"); err != nil {
-		return err
-	}
-	if err := s.outcome(ctx, cfg.SignInOutcomeTimeout); err != nil {
-		return err
-	}
-	signedIn, err := SignedIn(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	if !signedIn {
-		return errNotSignedIn
-	}
-	return nil
+	return d.Check(ctx, func(ctx context.Context) error {
+		if _, err := io.WriteString(s.terminal, code+"\r"); err != nil {
+			return err
+		}
+		if err := s.outcome(ctx, cfg.SignInOutcomeTimeout); err != nil {
+			return err
+		}
+		signedIn, err := SignedIn(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		if !signedIn {
+			return errNotSignedIn
+		}
+		return nil
+	})
 }
 
 // begin starts "<runtime> login --no-browser" on a new pseudo-terminal of screenRows × screenColumns and waits for its

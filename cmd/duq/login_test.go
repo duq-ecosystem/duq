@@ -18,6 +18,10 @@ func (*shownRefusals) Link(context.Context, string, string) error { return nil }
 
 func (*shownRefusals) Ask(context.Context, string) (string, error) { return "answer", nil }
 
+func (*shownRefusals) Check(ctx context.Context, run func(context.Context) error) error {
+	return run(ctx)
+}
+
 func (s *shownRefusals) Refused(_ context.Context, text string) error {
 	s.refused = append(s.refused, text)
 	return nil

@@ -5,12 +5,15 @@
 // (https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) says that the token prints to the
 // terminal after the browser approval and is not saved anywhere. So the sign-in runs the CLI on a pseudo-terminal and
 // reads what it draws there: the link from its OSC 8 hyperlink, the version from its banner, the refusal of a code
-// after refusalMark, and the token by tokenText. It types the owner's code with a carriage return.
+// after refusalMark, and the token by tokenText. It types the owner's code, waits until the CLI has drawn something
+// after it, and only then types a carriage return: the CLI (2.1.335 and 2.1.351 measured) takes a carriage return that
+// arrives in one read with the text before it as part of a paste, not as Enter, and then never submits the code.
 //
 // A CLI version that shows any of them differently makes the sign-in stop at its time limit with an error that says
-// the CLI's output is not what Duq expects. TestTheInstalledCLIShowsItsSignInLink detects a change of the link and of
-// the banner in the CLI the vendor's installer gives at the time of the run; the refusal and the token come after a
-// code, which needs an account, and are held by the tests on the recorded output in testdata.
+// the CLI's output is not what Duq expects and what its screen showed. TestTheInstalledCLIShowsItsLinkAndRefusesAMadeUpCode
+// detects a change of the link, of the banner, of how the CLI takes the typed code and of its refusal, in the CLI the
+// vendor's installer gives at the time of the run; the token comes after a real code, which needs an account, and is
+// held by the tests on recorded output.
 //
 // This file is to be removed when the CLI offers a machine-readable sign-in.
 
@@ -77,9 +80,9 @@ var (
 
 // Login runs "<CLI> setup-token" on a pseudo-terminal of its own, which the owner does not see. It shows the link of
 // the CLI's hyperlink in the dialogue, asks there for the code the page of the link gives, and types it to the CLI.
-// It reads the token off the screen the CLI leaves, checks it by one step of the CLI with it, and keeps it. A code the
-// CLI refuses ends the attempt with the CLI's text. The waits for the link and for the outcome of the code end at the
-// time limits of cfg; the wait for the owner's code has none.
+// Within the dialogue's check, it reads the token off the screen the CLI leaves, checks it by one step of the CLI with
+// it, and keeps it. A code the CLI refuses ends the attempt with the CLI's text. The waits for the link and for the
+// outcome of the code end at the time limits of cfg; the wait for the owner's code has none.
 func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue) (err error) {
 	s, link, err := begin(ctx, cfg)
 	if err != nil {
@@ -93,17 +96,16 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue) (err error
 	if err != nil {
 		return err
 	}
-	if _, err := io.WriteString(s.terminal, code+"\r"); err != nil {
-		return err
-	}
-	token, err := s.token(ctx, cfg.SignInOutcomeTimeout)
-	if err != nil {
-		return err
-	}
-	if err := check(ctx, cfg, token); err != nil {
-		return err
-	}
-	return cfg.Credentials.Save(ctx, token)
+	return d.Check(ctx, func(ctx context.Context) error {
+		token, err := s.outcome(ctx, code, cfg.SignInOutcomeTimeout)
+		if err != nil {
+			return err
+		}
+		if err := check(ctx, cfg, token); err != nil {
+			return err
+		}
+		return cfg.Credentials.Save(ctx, token)
+	})
 }
 
 // begin starts "<CLI> setup-token" on a new pseudo-terminal of screenRows × screenColumns and waits for its link at
@@ -185,9 +187,8 @@ func (s *signIn) Write(p []byte) (int, error) {
 }
 
 // wait waits until done holds for what the CLI has written and the rows of its screen, or its output has ended, and
-// reports whether done holds. It fails with errTimeLimit when limit passes first.
-func (s *signIn) wait(ctx context.Context, limit time.Duration, done func(written []byte, rows []string) bool) (bool, error) {
-	passed := s.after(limit)
+// reports whether done holds. It fails with errTimeLimit when passed fires first.
+func (s *signIn) wait(ctx context.Context, passed <-chan time.Time, done func(written []byte, rows []string) bool) (bool, error) {
 	for {
 		select {
 		case <-s.ended:
@@ -235,17 +236,30 @@ func (s *signIn) cli() string {
 	return "the Claude CLI"
 }
 
+// shownScreen returns the CLI's screen as masked shows it.
+func (s *signIn) shownScreen() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return masked(s.rows())
+}
+
+// unexpected returns the error of a wait whose limit passed: what the CLI did not show, and its screen.
+func (s *signIn) unexpected(missing string, limit time.Duration) error {
+	return fmt.Errorf("%s showed %s within %.0f seconds: %w; the CLI's screen: %s",
+		s.cli(), missing, limit.Seconds(), errUnexpectedOutput, s.shownScreen())
+}
+
 // link waits for the CLI's hyperlink at most limit and returns its target.
 func (s *signIn) link(ctx context.Context, limit time.Duration) (string, error) {
 	var link string
-	shown, err := s.wait(ctx, limit, func(written []byte, _ []string) bool {
+	shown, err := s.wait(ctx, s.after(limit), func(written []byte, _ []string) bool {
 		var ok bool
 		link, ok = hyperlink(written)
 		return ok
 	})
 	switch {
 	case errors.Is(err, errTimeLimit):
-		return "", fmt.Errorf("%s showed no sign-in link within %.0f seconds: %w", s.cli(), limit.Seconds(), errUnexpectedOutput)
+		return "", s.unexpected("no sign-in link", limit)
 	case err != nil:
 		return "", err
 	case !shown:
@@ -254,19 +268,48 @@ func (s *signIn) link(ctx context.Context, limit time.Duration) (string, error) 
 	return link, nil
 }
 
-// token waits at most limit for the outcome of the code: the end of the CLI's output, after which it takes the token
-// on the screen the CLI leaves when it exits, or the CLI's refusal, which stops it.
-func (s *signIn) token(ctx context.Context, limit time.Duration) (string, error) {
+// outcome types the code, waits until the CLI has written something after it, types a carriage return, and returns
+// the token or the refusal of the code, all within limit.
+func (s *signIn) outcome(ctx context.Context, code string, limit time.Duration) (string, error) {
+	passed := s.after(limit)
+	var token string
+	err := s.submit(ctx, code, passed)
+	if err == nil {
+		token, err = s.token(ctx, passed)
+	}
+	if errors.Is(err, errTimeLimit) {
+		return "", s.unexpected("neither a token nor a refusal of the code", limit)
+	}
+	return token, err
+}
+
+// submit types the code and, once the CLI has written something after it, a carriage return. A CLI whose output ends
+// first is given no carriage return.
+func (s *signIn) submit(ctx context.Context, code string, passed <-chan time.Time) error {
+	s.mu.Lock()
+	before := s.written.Len()
+	s.mu.Unlock()
+	if _, err := io.WriteString(s.terminal, code); err != nil {
+		return err
+	}
+	drawn, err := s.wait(ctx, passed, func(written []byte, _ []string) bool { return len(written) > before })
+	if err != nil || !drawn {
+		return err
+	}
+	_, err = io.WriteString(s.terminal, "\r")
+	return err
+}
+
+// token waits until passed fires for the outcome of the code: the end of the CLI's output, after which it takes the
+// token on the screen the CLI leaves when it exits, or the CLI's refusal, which stops it.
+func (s *signIn) token(ctx context.Context, passed <-chan time.Time) (string, error) {
 	var text string
-	refused, err := s.wait(ctx, limit, func(_ []byte, rows []string) bool {
+	refused, err := s.wait(ctx, passed, func(_ []byte, rows []string) bool {
 		var ok bool
 		text, ok = refusal(rows)
 		return ok
 	})
 	switch {
-	case errors.Is(err, errTimeLimit):
-		return "", fmt.Errorf("%s showed neither a token nor a refusal of the code within %.0f seconds: %w",
-			s.cli(), limit.Seconds(), errUnexpectedOutput)
 	case err != nil:
 		return "", err
 	case refused:
@@ -339,6 +382,21 @@ func refusal(rows []string) (string, bool) {
 		return strings.Join(text, " "), true
 	}
 	return "", false
+}
+
+// secretText matches what may be a token, a code, the CLI's masked field of a code or a parameter of a link.
+var secretText = regexp.MustCompile(`[A-Za-z0-9_#*-]{20,}`)
+
+// masked returns the non-empty rows of a screen, trimmed and joined by " | ", with every match of secretText replaced
+// by "[masked]".
+func masked(rows []string) string {
+	shown := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row = strings.TrimSpace(row); row != "" {
+			shown = append(shown, secretText.ReplaceAllString(row, "[masked]"))
+		}
+	}
+	return strings.Join(shown, " | ")
 }
 
 // printedToken returns the last subscription token on the rows of a screen: its text and the rows right below that

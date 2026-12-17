@@ -50,7 +50,16 @@ type SignIn interface {
 	Ask(ctx context.Context, question string) (string, error)
 	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.
 	Refused(ctx context.Context, text string) error
+	// Check runs run, which works on the owner's last answer, while it shows that the answer is being checked, then
+	// shows the outcome; it returns run's error.
+	Check(ctx context.Context, run func(ctx context.Context) error) error
 }
+
+// The texts of the check of a sign-in's answer: the same for every engine.
+const (
+	checking = "Checking the answer"
+	signedIn = "Signed in"
+)
 
 // Option is one answer of a choice.
 type Option struct {
