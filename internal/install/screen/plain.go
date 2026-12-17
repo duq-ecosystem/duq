@@ -23,6 +23,26 @@ func Plain(in io.Reader, out, errOut io.Writer) Screen {
 	return &plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
 }
 
+// PlainSignIn returns the sign-in that reads the answers from in and prints to out.
+func PlainSignIn(in io.Reader, out io.Writer) SignIn {
+	return plainSignIn{&plain{answers: bufio.NewReader(in), out: out}}
+}
+
+// plainSignIn is the plain screen of a sign-in: the screen's Link, and its own Ask.
+type plainSignIn struct {
+	*plain
+}
+
+// Ask asks with the question until a line is not empty.
+func (p plainSignIn) Ask(ctx context.Context, question string) (string, error) {
+	for {
+		answer, err := p.ask(ctx, question+": ")
+		if err != nil || answer != "" {
+			return answer, err
+		}
+	}
+}
+
 // Header prints nothing.
 func (*plain) Header() error { return nil }
 
@@ -71,7 +91,7 @@ func (p *plain) Ask(ctx context.Context, question Question, check Check) (string
 }
 
 // Link prints the prompt and the link as one line.
-func (p *plain) Link(prompt, link string) error {
+func (p *plain) Link(_ context.Context, prompt, link string) error {
 	_, err := fmt.Fprintf(p.out, "%s: %s\n", prompt, link)
 	return err
 }
@@ -84,19 +104,6 @@ func (p *plain) Wait(ctx context.Context, _ string, run func(ctx context.Context
 	}
 	_, err = fmt.Fprintln(p.out, line)
 	return err
-}
-
-// Follow prints each line next returns, the last one too.
-func (p *plain) Follow(ctx context.Context, _ string, next func(ctx context.Context) (string, bool, error)) error {
-	for {
-		line, done, err := next(ctx)
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintln(p.out, line); err != nil || done {
-			return err
-		}
-	}
 }
 
 // Done prints the title.

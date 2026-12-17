@@ -5,3 +5,7 @@ lint:
 breaking:
   use:
     - FILE
+  ignore_only:
+    # Retired: the sign-in is no longer followed on the bus (signin-terminal).
+    FILE_NO_DELETE:
+      - duq/signin/v1/progress.proto

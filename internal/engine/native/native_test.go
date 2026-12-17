@@ -37,7 +37,7 @@ func unreachable(t *testing.T) engine.Config {
 	return engine.Config{URL: "http://" + addr, Timeout: time.Minute}
 }
 
-// answers is a sign-in dialogue in which the owner sends the given answers in order.
+// answers is a sign-in dialogue in which the owner types the given answers in order.
 type answers struct {
 	given []string
 	asked []string
@@ -57,7 +57,7 @@ func (a *answers) Ask(_ context.Context, question string) (string, error) {
 func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 	d := &answers{given: []string{"sk-sent"}}
 	err := Login(t.Context(), unreachable(t), d)
-	if want := []string{"Send the API key of the model provider."}; !slices.Equal(d.asked, want) {
+	if want := []string{"API key of the model provider"}; !slices.Equal(d.asked, want) {
 		t.Fatalf("the sign-in asked %q, want %q", d.asked, want)
 	}
 	var dial *net.OpError

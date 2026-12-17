@@ -62,7 +62,7 @@ func Pair() error {
 			return err
 		}
 		terminal := screen.ForPairing(os.Stdin, os.Stdout)
-		if err := terminal.Link("Open this link in Telegram", link); err != nil {
+		if err := terminal.Link(ctx, "Open this link in Telegram", link); err != nil {
 			return err
 		}
 		err = terminal.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {

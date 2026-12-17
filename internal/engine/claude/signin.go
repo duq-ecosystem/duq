@@ -39,7 +39,7 @@ import (
 // What the sign-in shows and asks the owner in the dialogue.
 const (
 	linkPrompt   = "Open this link to sign in to Claude"
-	codeQuestion = "Paste the code from the page."
+	codeQuestion = "Paste the code from the page"
 )
 
 // The size of the CLI's pseudo-terminal: wide enough that the CLI shows its link and its token on one row each. A

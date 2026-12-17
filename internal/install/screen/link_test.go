@@ -72,7 +72,7 @@ func rowOf(t *testing.T, d *display, text string) int {
 
 func TestPairingLinkIsPlainTextOnARowOfItsOwnWithTheHintUnderIt(t *testing.T) {
 	d := newDisplay(t)
-	if err := d.pairing().Link("Open this link in Telegram", pairingLink); err != nil {
+	if err := d.pairing().Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
@@ -88,7 +88,7 @@ func TestPairingLinkIsPlainTextOnARowOfItsOwnWithTheHintUnderIt(t *testing.T) {
 func TestPairingLinkWithoutColoursIsPlainTextWithoutAQRCode(t *testing.T) {
 	d := newDisplay(t)
 	s := StyledPairing(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
-	if err := s.Link("Open this link in Telegram", pairingLink); err != nil {
+	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
@@ -103,7 +103,7 @@ func TestPairingLinkWithoutColoursIsPlainTextWithoutAQRCode(t *testing.T) {
 func TestPairingLinkOnADumbTerminalIsText(t *testing.T) {
 	d := newDisplay(t)
 	s := StyledPairing(d.tty, d.tty, []string{"TERM=dumb"})
-	if err := s.Link("Open this link in Telegram", pairingLink); err != nil {
+	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
@@ -116,7 +116,7 @@ func TestPairingLinkOnADumbTerminalIsText(t *testing.T) {
 func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link("Open this link in Telegram", pairingLink); err != nil {
+	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	release := make(chan struct{})
@@ -183,7 +183,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 	} {
 		t.Run(size.name, func(t *testing.T) {
 			d := newDisplayOf(t, size.rows, size.cols)
-			if err := d.pairing().Link("Open this link in Telegram", pairingLink); err != nil {
+			if err := d.pairing().Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 				t.Fatal(err)
 			}
 			raw := d.settled(t)
@@ -197,7 +197,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 
 func TestPlainLinkIsOneLine(t *testing.T) {
 	var out strings.Builder
-	if err := (&plain{out: &out}).Link("Open this link in Telegram", pairingLink); err != nil {
+	if err := (&plain{out: &out}).Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	if want := "Open this link in Telegram: " + pairingLink + "\n"; out.String() != want {

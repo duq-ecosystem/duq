@@ -135,7 +135,7 @@ func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
 func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
 	var out strings.Builder
 	s := &plain{out: &out}
-	if err := s.Link("Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
 	err := s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
@@ -156,16 +156,5 @@ func TestPlainWaitReturnsTheErrorAndPrintsNothing(t *testing.T) {
 	err := s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) { return "", failed })
 	if !errors.Is(err, failed) || out.String() != "" {
 		t.Errorf("Wait returned %v and printed %q, want %v and nothing", err, out.String(), failed)
-	}
-}
-
-func TestPlainFollowPrintsEachLine(t *testing.T) {
-	var out strings.Builder
-	s := &plain{out: &out}
-	if err := s.Follow(t.Context(), "Signing in the engine in telegram", lines("Answer received.", "Signed in.")); err != nil {
-		t.Fatal(err)
-	}
-	if want := "Answer received.\nSigned in.\n"; out.String() != want {
-		t.Errorf("printed %q, want %q", out.String(), want)
 	}
 }

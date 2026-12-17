@@ -26,7 +26,7 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   `memory`, `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); an adapter of a store
   that a port declares lies below the name of what it stores (`internal/credentials/postgres` implements
-  `engine.Credentials`, `internal/questions/postgres` implements `engine.Questions`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
+  `engine.Credentials`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
@@ -34,12 +34,12 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   adapter and not `internal/agent`. `internal/models` imports the standard library only. `cmd/duq-node` imports
   `internal/bus`, `internal/gen`, `internal/version`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/credentials/postgres`, `internal/identity/postgres`,
-  `internal/questions/postgres`, `internal/migrations`, `cmd/duq`; `nats.go`
+  `internal/migrations`, `cmd/duq`; `nats.go`
   only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`, `cmd/duq-node`; `telego` only in
   `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The package `deploy` imports the
   standard library only. `internal/install`, a composition helper of `cmd/duq`, imports `deploy`,
-  `internal/bus`, the sign-in's messages in `internal/gen`, `internal/engine`, `internal/engine/registry`,
-  `internal/channel/telegram`, `internal/install/screen` and `golang.org/x/term`. The Charm stack (`charm.land/...`, `github.com/charmbracelet/...`) only in
+  `internal/engine`, `internal/engine/registry`, `internal/channel/telegram`, `internal/install/screen` and
+  `golang.org/x/term`. The Charm stack (`charm.land/...`, `github.com/charmbracelet/...`) only in
   `internal/install/screen`, the installer's terminal. Tests may import anything. The linter enforces this rule.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.

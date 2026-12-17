@@ -106,13 +106,3 @@ func TestCoreRefusesToStartWithoutTheDefaultChannel(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_DEFAULT_CHANNEL", nil))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_DEFAULT_CHANNEL")
 }
-
-func TestCoreRefusesToStartWithoutTheSignInLinkLimit(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT", nil))
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT")
-}
-
-func TestCoreRefusesASignInOutcomeLimitOfZero(t *testing.T) {
-	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT", ptr("0")))
-	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT")
-}

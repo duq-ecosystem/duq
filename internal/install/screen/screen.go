@@ -19,9 +19,6 @@ type Screen interface {
 	Dialogue
 	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
-	// Follow shows the title while it waits for each line next returns, shows each line, and ends with the line next
-	// returns as done, or with its error.
-	Follow(ctx context.Context, title string, next func(ctx context.Context) (line string, done bool, err error)) error
 }
 
 // Dialogue is what the installer shows and asks.
@@ -39,9 +36,18 @@ type Dialogue interface {
 // Pairing is the terminal of the command that pairs the owner.
 type Pairing interface {
 	// Link shows the link the owner opens, after what the owner does with it.
-	Link(prompt, link string) error
+	Link(ctx context.Context, prompt, link string) error
 	// Wait runs run while it shows what is waited for, then shows the line run returned.
 	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+}
+
+// SignIn is the terminal of an engine's sign-in, which Duq draws for every engine: the runtime's link, shown by the
+// one Link of the screen that shows the pairing's link too, and each value the sign-in asks for.
+type SignIn interface {
+	// Link shows the link the owner opens, after what the owner does with it.
+	Link(ctx context.Context, prompt, link string) error
+	// Ask asks the question until the answer is not empty, and returns it without the spaces around it.
+	Ask(ctx context.Context, question string) (string, error)
 }
 
 // Option is one answer of a choice.
@@ -61,6 +67,14 @@ type Question struct {
 // Check checks an answer. A problem asks the question again and is shown with it; an error ends the question.
 type Check func(ctx context.Context, answer string) (problem string, err error)
 
+// notEmpty refuses an empty answer: a sign-in has nothing to do with one.
+func notEmpty(_ context.Context, answer string) (string, error) {
+	if answer == "" {
+		return "The answer is empty.", nil
+	}
+	return "", nil
+}
+
 // For returns the styled screen when in and out are both terminals, and the plain one otherwise; errOut receives the
 // standard error of the plain screen's steps.
 func For(in, out, errOut *os.File) Screen {
@@ -76,6 +90,14 @@ func ForPairing(in, out *os.File) Pairing {
 		return StyledPairing(in, out, os.Environ())
 	}
 	return &plain{out: out}
+}
+
+// ForSignIn returns the styled sign-in when in and out are both terminals, and the plain one otherwise.
+func ForSignIn(in, out *os.File) SignIn {
+	if styledFor(in, out) {
+		return StyledSignIn(in, out, os.Environ())
+	}
+	return PlainSignIn(in, out)
 }
 
 // styledFor reports whether in and out are both terminals.

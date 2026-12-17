@@ -18,7 +18,7 @@ import (
 // period.
 var (
 	// ErrSignedOut is the error of a step on an engine that is not signed in.
-	ErrSignedOut = errors.New("the engine is signed out.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck // ST1005: a sentence for the owner.
 	// ErrNoText is the error of a step whose answer has no text.
 	ErrNoText = errors.New("the engine returned no text.") //nolint:staticcheck // ST1005: a sentence for the owner.
 	// ErrCutOff is the error of a step whose answer the model did not finish.
@@ -120,58 +120,13 @@ type Config struct {
 	Credentials Credentials
 }
 
-// Dialogue is where a sign-in talks to the owner: the owner's default channel. Every adapter's sign-in is made of its
-// steps.
+// Dialogue is where a sign-in talks to the owner: the terminal of the installation, drawn by Duq. Every adapter's
+// sign-in is made of its steps.
 type Dialogue interface {
 	// Link shows the owner the link to open, after what the owner does with it.
 	Link(ctx context.Context, prompt, link string) error
-	// Ask asks the owner for a value and returns it without the spaces around it, never empty. The owner's message is
-	// deleted as soon as it is taken.
+	// Ask asks the owner for a value and returns it without the spaces around it, never empty.
 	Ask(ctx context.Context, question string) (string, error)
-}
-
-// Question is one question a sign-in asked the owner.
-type Question struct {
-	ID    int64
-	Asked time.Time
-}
-
-// Questions keeps the questions sign-ins asked the owner and when their answers were taken: the one place that says
-// which messages of the owner are answers of a sign-in rather than conversation.
-type Questions interface {
-	// Open records a question asked now.
-	Open(ctx context.Context) (Question, error)
-	// Answer records that the answer of the question was taken now.
-	Answer(ctx context.Context, id int64) error
-	// CloseOpen records that every question without an answer was answered now: their sign-ins are gone.
-	CloseOpen(ctx context.Context) error
-	// Covers reports whether a message sent at t, a time in whole seconds, was sent while a question waited for its
-	// answer.
-	Covers(ctx context.Context, t time.Time) (bool, error)
-}
-
-// Outcome is how a sign-in stands after a step.
-type Outcome int
-
-// The outcomes of a step of a sign-in.
-const (
-	// OutcomeNone is a step of a sign-in that goes on.
-	OutcomeNone Outcome = iota
-	// OutcomeSignedIn is the step that signed the engine in.
-	OutcomeSignedIn
-	// OutcomeFailed is the step after which the sign-in cannot go on: the core stops.
-	OutcomeFailed
-)
-
-// Step is one step of a sign-in as whoever follows it sees it.
-type Step struct {
-	Text    string
-	Outcome Outcome
-}
-
-// Progress tells whoever follows a sign-in what it is doing.
-type Progress interface {
-	Report(ctx context.Context, step Step) error
 }
 
 // Setup is what the installer needs to set the adapter's runtime up.

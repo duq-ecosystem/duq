@@ -24,6 +24,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/bus"
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
 	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -33,7 +34,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
-	questions "github.com/duq-ecosystem/duq/internal/questions/postgres"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -57,7 +57,6 @@ type config struct {
 	ContextKeepTurns    int     `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	DefaultChannel      string  `env:"DUQ_DEFAULT_CHANNEL,required,notEmpty"`
 	RuntimeConfig
-	SignInConfig
 }
 
 // limits returns the limits of the context the configuration names.
@@ -124,6 +123,29 @@ func (c RuntimeConfig) adapter(log *slog.Logger) (engine.Adapter, engine.Config,
 	}, nil
 }
 
+// telegram returns the Telegram channel, the one channel the core runs, and refuses a default channel that is not it.
+func (c config) telegram(log *slog.Logger) (*telegram.Channel, error) {
+	tg, err := telegram.New(telegram.Config{
+		Token:       c.TelegramToken,
+		APIURL:      c.TelegramAPIURL.String(),
+		PollTimeout: c.TelegramPollTimeout,
+	}, log)
+	if err != nil {
+		return nil, err
+	}
+	return tg, runs(c.DefaultChannel, tg)
+}
+
+// runs refuses a default channel that is none of the channels the core runs.
+func runs(name string, channels ...channel.Channel) error {
+	for _, ch := range channels {
+		if ch.Name() == name {
+			return nil
+		}
+	}
+	return fmt.Errorf("DUQ_DEFAULT_CHANNEL: no channel named %q is run by the core", name)
+}
+
 // webAddress reports whether s is an absolute http or https address.
 func webAddress(s string) bool {
 	u, err := url.Parse(s)
@@ -139,7 +161,7 @@ func Run(w io.Writer) error {
 	if err := parse(&cfg); err != nil {
 		return err
 	}
-	limits, err := cfg.checked()
+	limits, err := cfg.limits()
 	if err != nil {
 		return err
 	}
@@ -155,7 +177,7 @@ func Run(w io.Writer) error {
 	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
 		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
-	tg, defaultChannel, err := cfg.channels(log)
+	tg, err := cfg.telegram(log)
 	if err != nil {
 		return err
 	}
@@ -165,8 +187,6 @@ func Run(w io.Writer) error {
 	}
 	defer pool.Close()
 	engineCfg.Credentials = credentials.New(pool, cfg.Engine)
-	engineCfg.SignInLinkTimeout = time.Duration(cfg.LinkTimeout) * time.Second
-	engineCfg.SignInOutcomeTimeout = time.Duration(cfg.OutcomeTimeout) * time.Second
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
@@ -182,14 +202,7 @@ func Run(w io.Writer) error {
 		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
 	}
 	defer nc.Close()
-	setup := agent.Setup{
-		Channel:   defaultChannel,
-		SignedIn:  func(ctx context.Context) (bool, error) { return adapter.SignedIn(ctx, engineCfg) },
-		Login:     func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d) },
-		Questions: questions.New(pool),
-		Progress:  progress{nc: nc},
-	}
-	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg, limits: limits, setup: setup}
+	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, tg: tg, limits: limits, defaultChannel: cfg.DefaultChannel}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
 }
 
@@ -211,7 +224,8 @@ type server struct {
 	eng       engine.Engine
 	tg        *telegram.Channel
 	limits    agent.Limits
-	setup     agent.Setup
+	// defaultChannel is the name of the channel the owner is greeted in.
+	defaultChannel string
 }
 
 // run prepares the database and Telegram, listens on addr, and serves until ctx ends or a part fails.
@@ -228,7 +242,7 @@ func (s *server) run(ctx context.Context, addr string) error {
 	}
 	in := inbox.New(js, s.log)
 	ver := agent.Version{Name: version.Version, Notes: notesSince}
-	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, ver, s.setup, s.tg)
+	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, ver, s.defaultChannel, s.tg)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}

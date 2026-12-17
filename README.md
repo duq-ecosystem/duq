@@ -31,15 +31,14 @@ It installs the latest release of Duq into `/opt/duq` and asks only what it cann
 
 Duq runs on one of three engines:
 
-- `antigravity`: the Antigravity CLI, by subscription. The installer installs the runtime when it is missing.
+- `antigravity`: the Antigravity CLI, by subscription. The installer installs the runtime when it is missing and signs
+  it in: open the link it shows and paste the code back into the terminal.
 - `claude`: Claude through the Claude Code CLI, by your Claude subscription. The installer installs the CLI when it is
-  missing.
-- `native`: Duq's own engine, which calls a model by API (DeepSeek).
+  missing and signs it in: open the link it shows and paste the code back into the terminal.
+- `native`: Duq's own engine, which calls a model by API (DeepSeek). The installer asks for the provider's API key.
 
-Then it starts Duq and its node. When the engine is not signed in yet, Duq signs it in with you in Telegram: it sends
-you the sign-in link of the CLI, or asks for the provider's API key; send back what it asks for, and Duq deletes your
-message at once. The installer shows each step and ends when the engine is signed in. Duq then writes to you in
-Telegram. Send a text message to your bot in a private chat; Duq answers it.
+Then it starts Duq and its node, and Duq writes to you in Telegram. Send a text message to your bot in a private
+chat; Duq answers it.
 
 Run the same command again to upgrade; it asks nothing and keeps your configuration in `/opt/duq/.env`. To switch an
 installation to another engine, name it in the command:

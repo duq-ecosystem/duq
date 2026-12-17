@@ -32,9 +32,6 @@ func NodeInfoSubject(name string) string {
 // InboxSubject is the subject of the inbox: every input that starts a turn is published to it.
 const InboxSubject = "duq.inbox"
 
-// SignInProgressSubject is the subject the core publishes each step of the sign-in of its engine to.
-const SignInProgressSubject = "duq.signin.progress"
-
 // Connect connects to the bus at url under the client name program. The client library tries the server once
 // synchronously and then keeps reconnecting with no limit; an error is returned only for an unparseable URL.
 // connected is called from the library's goroutine each time a connection is established.
@@ -148,53 +145,4 @@ func Request(ctx context.Context, nc *nats.Conn, subject, requestID string, in, 
 		return &DecodeError{Err: err}
 	}
 	return nil
-}
-
-// Publish sends out to subject with the request identifier, to whoever is subscribed at that moment.
-func Publish(nc *nats.Conn, subject, requestID string, out proto.Message) error {
-	msg, err := message(subject, requestID, out)
-	if err != nil {
-		return err
-	}
-	return nc.PublishMsg(msg)
-}
-
-// Subscription receives the messages of one subject over a connection of its own.
-type Subscription struct {
-	nc  *nats.Conn
-	sub *nats.Subscription
-}
-
-// Subscribe connects to the bus at url under the client name program and subscribes to subject. It fails when the bus
-// cannot be reached at once.
-func Subscribe(url, program, subject string) (*Subscription, error) {
-	nc, err := nats.Connect(url, nats.Name(program))
-	if err != nil {
-		return nil, err
-	}
-	sub, err := nc.SubscribeSync(subject)
-	if err != nil {
-		nc.Close()
-		return nil, err
-	}
-	if err := nc.Flush(); err != nil {
-		nc.Close()
-		return nil, err
-	}
-	return &Subscription{nc: nc, sub: sub}, nil
-}
-
-// Next waits for the next message of the subject and unmarshals it into out.
-func (s *Subscription) Next(ctx context.Context, out proto.Message) error {
-	msg, err := s.sub.NextMsgWithContext(ctx)
-	if err != nil {
-		return err
-	}
-	_, err = Decode(msg, out)
-	return err
-}
-
-// Close ends the subscription and its connection.
-func (s *Subscription) Close() {
-	s.nc.Close()
 }

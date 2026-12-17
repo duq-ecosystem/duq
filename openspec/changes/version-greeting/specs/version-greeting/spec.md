@@ -1,10 +1,9 @@
 ## ADDED Requirements
 
 ### Requirement: Duq greets its owner on a new version
-Once the core has started with its engine signed in, or its engine has been signed in, the core SHALL put into the
-inbox an input of the owner with the origin `version:<version>` of `internal/version/VERSION`, whose text asks the model
-to greet the owner, name that version and tell what the owner can do now. The owner SHALL receive the model's answer,
-and no fixed greeting text. A start whose version the journal already holds SHALL send nothing.
+Once the core has started, the core SHALL put into the inbox an input of the owner with the origin
+`version:<version>` of `internal/version/VERSION`, whose text asks the model to greet the owner, name that version and
+tell what the owner can do now. The owner SHALL receive the model's answer, and no fixed greeting text. A start whose version the journal already holds SHALL send nothing.
 
 #### Scenario: Duq greets its owner when it comes up on a new version
 - **GIVEN** the production installation, whose journal holds no input with the origin `version:0.0.0.0`
@@ -22,7 +21,8 @@ and no fixed greeting text. A start whose version the journal already holds SHAL
 #### Scenario: A new installation greets its owner on its version
 - **GIVEN** an empty install directory
 - **WHEN** the install command of `README.md` installs the release `0.0.0.0`, the owner pairs and signs the engine in
-- **THEN** after `Signed in.` the owner receives in Telegram one message, written by the model, that names the version
+  on the installer's terminal
+- **THEN** after `Duq is installed.` the owner receives in Telegram one message, written by the model, that names the version
   `0.0.0.0` and tells what its notes say, and no `Duq is installed and ready. Write to me here.`
 
 #### Scenario: Pipeline: The start puts the input of its version
@@ -98,8 +98,9 @@ SHALL NOT be tried again, and a later start on the same version SHALL send nothi
 - **GIVEN** a core on the production server whose stored sign-in the model runtime no longer accepts, and whose
   journal holds no input with the origin of its version
 - **WHEN** the core starts
-- **THEN** the owner receives `Turn failed: the engine is signed out.` and the sign-in of `channel-setup`
-- **AND** after `Signed in.` the owner receives no greeting, and after the core's container is restarted nothing more
+- **THEN** the owner receives `Turn failed: the engine is signed out; run the install command on the server again.`
+- **AND** after the install command has signed the engine in again the owner receives no greeting, and after the
+  core's container is restarted nothing more
 
 ### Requirement: Old greeting events are read
 A journal that holds `owner.greeted` events, written by earlier versions, SHALL be read without an error; the events

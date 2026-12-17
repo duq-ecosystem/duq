@@ -39,7 +39,7 @@ import (
 // What the sign-in shows and asks the owner in the dialogue.
 const (
 	linkPrompt   = "Open this link to sign in with Google"
-	codeQuestion = "Paste the authorization code from the page."
+	codeQuestion = "Paste the authorization code from the page"
 )
 
 // The size of the CLI's pseudo-terminal: wide enough that the CLI prints its link on one row.
@@ -113,7 +113,7 @@ func begin(ctx context.Context, cfg engine.Config) (*signIn, string, error) {
 		terminal: terminal,
 		changed:  make(chan struct{}, 1),
 		ended:    make(chan struct{}),
-		after:    time.After, //nolint:forbidigo // the time limit of a sign-in, change channel-setup.
+		after:    time.After, //nolint:forbidigo // the time limit of a sign-in, change signin-terminal.
 	}
 	go func() {
 		defer close(s.ended)
