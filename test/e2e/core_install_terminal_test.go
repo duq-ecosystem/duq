@@ -53,7 +53,7 @@ func (s *terminalScreen) waitFor(t *testing.T, texts ...string) string {
 	}
 }
 
-func TestCtrlCAtTheStyledTokenFieldEndsTheInstaller(t *testing.T) {
+func TestCtrlCAtTheStyledCredentialFieldAfterTheChannelMenuEndsTheInstaller(t *testing.T) {
 	keyboard, tty, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +88,14 @@ func TestCtrlCAtTheStyledTokenFieldEndsTheInstaller(t *testing.T) {
 			}
 		}
 	}()
-	t.Logf("the installer on a terminal:\n%s", screen.waitFor(t, "Duq", "Personal AI assistant. Setting up this server.",
-		"Telegram bot token", "Create a bot with @BotFather and paste its token."))
+	names, pairings := offeredChannels(t)
+	t.Logf("the channel menu:\n%s", screen.waitFor(t, "Duq", "Personal AI assistant. Setting up this server.", "Channel",
+		names[0]+" — "+pairings[0].Description))
+	if _, err := io.WriteString(keyboard, "\r"); err != nil {
+		t.Fatal(err)
+	}
+	credential := pairings[0].Credential
+	t.Logf("the credential field:\n%s", screen.waitFor(t, credential.Title, credential.Description))
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}

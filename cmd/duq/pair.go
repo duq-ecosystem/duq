@@ -7,14 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/duq-ecosystem/duq/internal/channel/telegram"
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
@@ -36,15 +35,7 @@ func pairCommand(flags *flag.FlagSet) func() error {
 	}
 }
 
-// pairConfig is what pairing needs: the core's database and the channel the owner is paired in.
-type pairConfig struct {
-	PostgresDSN         string  `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
-	TelegramToken       string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
-	TelegramAPIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
-	TelegramPollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-}
-
-// Pair prints the link of a new pairing code, waits for the person who sends the code to the bot, makes that person
+// Pair prints the link of a new pairing code in the default channel, waits for the person who sends the code there, makes that person
 // the owner and prints the person's name.
 func Pair() error {
 	return untilInterrupted(func(ctx context.Context) error {
@@ -52,25 +43,25 @@ func Pair() error {
 		if err != nil {
 			return err
 		}
-		ids, tg, closeDatabase, err := pairing(ctx)
+		ids, p, closeDatabase, err := pairing(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeDatabase()
-		link, err := tg.Link(ctx, code)
+		link, err := p.Link(ctx, code)
 		if err != nil {
 			return err
 		}
 		terminal := screen.ForPairing(os.Stdin, os.Stdout)
-		if err := terminal.Link(ctx, "Open this link in Telegram", link); err != nil {
+		if err := terminal.Link(ctx, p.texts.Link, link); err != nil {
 			return err
 		}
-		err = terminal.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
-			peer, err := tg.Paired(ctx, code)
+		err = terminal.Wait(ctx, p.texts.Waiting, func(ctx context.Context) (string, error) {
+			peer, err := p.Paired(ctx, code)
 			if err != nil {
 				return "", err
 			}
-			account := identity.Account{Channel: tg.Name(), ExternalID: peer.ExternalID, Address: peer.Address}
+			account := identity.Account{Channel: p.name, ExternalID: peer.ExternalID, Address: peer.Address}
 			if _, err := ids.PairOwner(ctx, account); err != nil {
 				return "", err
 			}
@@ -87,12 +78,12 @@ func Pair() error {
 // prints it. It asks nobody.
 func PairByIdentifier(id string) error {
 	return untilInterrupted(func(ctx context.Context) error {
-		ids, tg, closeDatabase, err := pairing(ctx)
+		ids, p, closeDatabase, err := pairing(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeDatabase()
-		if _, err := ids.PairOwner(ctx, identity.Account{Channel: tg.Name(), ExternalID: id, Address: id}); err != nil {
+		if _, err := ids.PairOwner(ctx, identity.Account{Channel: p.name, ExternalID: id, Address: id}); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(os.Stdout, "Owner: %s\n", id)
@@ -131,26 +122,33 @@ func pairStatus() (bool, error) {
 	return paired, err
 }
 
-// pairing returns the identity in the core's database and the Telegram channel the configuration names; the returned
-// function closes the database.
-func pairing(ctx context.Context) (*identitypg.Identity, *telegram.Channel, func(), error) {
-	var cfg pairConfig
+// pairer is the default channel as the pairing uses it: its name, its pairing and its adapter's texts.
+type pairer struct {
+	channel.Pairing
+	name  string
+	texts channel.Texts
+}
+
+// pairing returns the identity in the core's database and the default channel, which must implement the pairing; the
+// returned function closes the database.
+func pairing(ctx context.Context) (*identitypg.Identity, pairer, func(), error) {
+	var cfg databaseConfig
 	if err := parse(&cfg); err != nil {
-		return nil, nil, nil, err
+		return nil, pairer{}, nil, err
 	}
-	tg, err := telegram.New(telegram.Config{
-		Token:       cfg.TelegramToken,
-		APIURL:      cfg.TelegramAPIURL.String(),
-		PollTimeout: cfg.TelegramPollTimeout,
-	}, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	ch, adapter, err := defaultChannel(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, pairer{}, nil, err
 	}
-	pool, err := openDatabase(ctx, databaseConfig{PostgresDSN: cfg.PostgresDSN})
+	p, ok := ch.(channel.Pairing)
+	if !ok || adapter.Pairing == nil {
+		return nil, pairer{}, nil, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", ch.Name())
+	}
+	pool, err := openDatabase(ctx, cfg)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, pairer{}, nil, err
 	}
-	return identitypg.New(pool), tg, pool.Close, nil
+	return identitypg.New(pool), pairer{Pairing: p, name: ch.Name(), texts: adapter.Pairing.Texts}, pool.Close, nil
 }
 
 // openDatabase opens the core's database and applies its migrations, as the core does at its start.

@@ -149,6 +149,16 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/mymmrac/telego
             - github.com/cenkalti/backoff/v5
+            - github.com/caarlos0/env/v11
+        channel-registry:
+          list-mode: strict
+          files:
+            - "**/internal/channel/registry/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/telegram$
         journal-postgres:
           list-mode: strict
           files:
@@ -192,7 +202,8 @@ linters:
             - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/registry$
-            - github.com/duq-ecosystem/duq/internal/channel/telegram$
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/registry$
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - golang.org/x/term
         install-screen:
@@ -252,6 +263,15 @@ linters:
           deny:
             - pkg: github.com/nats-io/nats.go
               desc: nats.go is used only in internal/bus, internal/inbox/jetstream, cmd/duq and cmd/duq-node (A-3)
+        channel-adapters:
+          files:
+            - $all
+            - "!$test"
+            - "!**/test/**"
+            - "!**/internal/channel/registry/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/channel/telegram
+              desc: a channel adapter is imported only by internal/channel/registry (A-3)
         telego:
           files:
             - $all

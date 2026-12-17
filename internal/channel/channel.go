@@ -2,7 +2,10 @@
 // this one. A channel does not know who the owner is.
 package channel
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
 
 // Inbound is one message to Duq.
 type Inbound struct {
@@ -24,6 +27,8 @@ type Channel interface {
 	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
 	// Send delivers text to the address.
 	Send(ctx context.Context, address, text string) error
+	// Check makes sure the platform accepts the channel's credential; an error names the variable that holds it.
+	Check(ctx context.Context) error
 }
 
 // Peer is the person who sent a message.
@@ -43,4 +48,48 @@ type Pairing interface {
 	// Paired waits for the first private message that carries the code and returns its sender. Every other message
 	// that arrives meanwhile is confirmed to the platform and ignored.
 	Paired(ctx context.Context, code string) (Peer, error)
+}
+
+// Adapter is one channel adapter.
+type Adapter struct {
+	// New returns the channel, configured from the adapter's own variables of the environment, without a call to the
+	// platform. An error names the variable.
+	New func(log *slog.Logger) (Channel, error)
+	// Pairing is what the installer needs to pair the owner in the channel and make it the default one; nil for an
+	// adapter whose channel does not implement the pairing. With it, New returns a channel that is also a Pairing.
+	Pairing *Install
+}
+
+// Install is how the installer offers a channel and sets it up.
+type Install struct {
+	// Description is the channel's line in the menu: what it is and what it needs.
+	Description string
+	Credential  Credential
+	Texts       Texts
+	// OldOwner is the variable in which a configuration older than the pairing named the owner's identifier in the
+	// channel; empty for none.
+	OldOwner string
+}
+
+// Credential is the secret the channel needs from the owner, kept in one variable of the configuration.
+type Credential struct {
+	// Variable is the variable of the configuration that holds the credential.
+	Variable string
+	// Title and Description are the question on a terminal; Prompt is the question as a line.
+	Title       string
+	Description string
+	Prompt      string
+	// Check returns the line to show when the platform refuses answer, and an error when it cannot tell. value returns
+	// another variable of the configuration.
+	Check func(ctx context.Context, answer string, value func(ctx context.Context, key string) (string, error)) (string, error)
+}
+
+// Texts are what the installer and the pairing say about the channel.
+type Texts struct {
+	// Link is the prompt of the pairing's link.
+	Link string
+	// Waiting is the line while the pairing waits for the owner.
+	Waiting string
+	// Written is the installer's closing line: where Duq has written to the owner.
+	Written string
 }

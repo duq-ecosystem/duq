@@ -3,13 +3,38 @@ package e2e
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/deploy"
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/registry"
 )
+
+// offeredChannels returns the registered channel adapters that implement the pairing, in the order of their names:
+// the options of the installer's question Channel.
+func offeredChannels(t *testing.T) ([]string, []*channel.Install) {
+	t.Helper()
+	var names []string
+	var pairings []*channel.Install
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if adapter.Pairing != nil {
+			names = append(names, name)
+			pairings = append(pairings, adapter.Pairing)
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("no channel adapter implements the pairing")
+	}
+	return names, pairings
+}
 
 // exampleLines returns the KEY=value lines of .env.example, in order.
 func exampleLines() []string {
@@ -41,13 +66,21 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
 	p := startWithInput(t, binary(t, "duq"), []string{"HOME=" + t.TempDir()}, answers, "install", "--dir", t.TempDir())
 	// The question ends without a newline: the output is read rune by rune until it is printed.
 	p.out.Split(bufio.ScanRunes)
-	question := "Telegram bot token (create a bot with @BotFather): "
+	names, _ := offeredChannels(t)
+	question := fmt.Sprintf("Channel [1-%d]: ", len(names))
 	var shown strings.Builder
 	for !strings.HasSuffix(shown.String(), question) && p.out.Scan() {
 		shown.WriteString(p.out.Text())
 	}
 	if !strings.HasSuffix(shown.String(), question) {
 		t.Fatalf("the installer printed %q, without the question %q", shown.String(), question)
+	}
+	var options strings.Builder
+	for i, name := range names {
+		fmt.Fprintf(&options, "%d) %s\n", i+1, name)
+	}
+	if shown.String() != options.String()+question {
+		t.Errorf("the installer printed %q before its first question, want %q", shown.String(), options.String()+question)
 	}
 	if err := p.cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
