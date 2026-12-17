@@ -51,6 +51,19 @@ func TestTheVersionHasItsNotes(t *testing.T) {
 	}
 }
 
+func TestNoLineOfTheNotesSignsTheEngineInInTheChat(t *testing.T) {
+	notes, err := NotesSince("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for line := range strings.Lines(notes[0].Text) {
+		if lower := strings.ToLower(line); strings.Contains(lower, "sign") && strings.Contains(lower, "chat") {
+			t.Errorf("the notes of %s hold %q; the engine is signed in on the installer's terminal", Version, line)
+		}
+	}
+}
+
 func TestEveryNotesFileIsNamedByAVersion(t *testing.T) {
 	entries, err := os.ReadDir("notes")
 	if err != nil {
