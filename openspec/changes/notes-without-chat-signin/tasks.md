@@ -16,4 +16,4 @@
 
 ## 4. Production
 
-- [ ] 4.1 `The greeting of 0.0.0.0 does not ask for a sign-in in the chat`, with the greeting of `version-greeting`
+- [x] 4.1 `The greeting of 0.0.0.0 does not ask for a sign-in in the chat`, with the greeting of `version-greeting`

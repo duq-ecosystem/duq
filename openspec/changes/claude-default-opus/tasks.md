@@ -6,8 +6,8 @@
 ## 2. Checks
 
 - [x] 2.1 Build, lint, all tests, govulncheck, gitleaks, OpenSpec validation
-- [ ] 2.2 Pull request, merged by rebase when `ci` of its commit is green
+- [x] 2.2 Pull request, merged by rebase when `ci` of its commit is green
 
 ## 3. Production
 
-- [ ] 3.1 `Claude engine calls Opus by default`
+- [x] 3.1 `Claude engine calls Opus by default`
