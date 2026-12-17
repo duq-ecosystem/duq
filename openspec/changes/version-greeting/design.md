@@ -62,7 +62,6 @@ alone when `last` is empty or nothing is kept. Versions are compared part by par
 - I keep our whole conversation and remember it after a restart.
 - A long conversation goes on: I summarise its old parts myself.
 - Only you, my owner, can talk to me; anyone else is told that I am private.
-- You sign my engine in right here in the chat, and I delete your secret answers at once.
 - When I come up on a new version, I tell you what it brought.
 ```
 
