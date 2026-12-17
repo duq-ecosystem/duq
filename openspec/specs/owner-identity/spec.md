@@ -133,33 +133,34 @@ The core SHALL resolve the sender of every inbound message of a channel before t
   `owner = true`
 
 ### Requirement: The pairing on a terminal is styled
-On a terminal `duq pair` SHALL show `Open this link in Telegram:`, the link under it as plain text in the accent
-colour alone on its line with no terminal hyperlink sequence, the two dim hint lines under the link, a QR code of the
-link under them where the terminal has room for it, an animated duck with `Waiting for you in Telegram` while it waits,
-and `✓ Owner: <name>` once paired; Ctrl-C there SHALL end it as an interrupt does.
+On a terminal `duq pair` SHALL show `Open this link in Telegram:`, under it the link as `link-buttons` draws it (one
+OSC 8 hyperlink to the link in the accent colour alone on its line, the one dim hint line under it, no button), a QR
+code of the link under the hint where the terminal has room for it, an animated duck with `Waiting for you in Telegram`
+while it waits, and `✓ Owner: <name>` once paired. The link SHALL open only by the owner's click; Ctrl-C there SHALL
+end it as an interrupt does.
 
 #### Scenario: Pipeline: The pairing on a terminal shows the link, the duck and the owner
 - **GIVEN** the styled screen on a terminal
 - **WHEN** the link `https://t.me/duq_bot?start=ABCDEFGH` is shown and the wait ends with `Owner: Ann`
-- **THEN** the screen shows `Open this link in Telegram:`, the link, the two hint lines and a duck with
+- **THEN** the screen shows `Open this link in Telegram:`, the link, the hint line and a duck with
   `Waiting for you in Telegram` while it waits, and `✓ Owner: Ann` in place of the duck's line once it ended
 
-#### Scenario: Pipeline: The pairing link is plain text on a row of its own
+#### Scenario: Pipeline: The pairing link is one hyperlink with one hint line under it
 - **GIVEN** the styled screen on a terminal
 - **WHEN** the link `https://t.me/duq_bot?start=ABCDEFGH` is shown
-- **THEN** the output holds no `ESC]8;` sequence, the row under the prompt is exactly the link, and the next two rows
-  are `Open the link: Ctrl+click it (Cmd+click on macOS).` and
-  `Copy the link: triple-click it, then press Ctrl+Shift+C (Cmd+C on macOS).`
+- **THEN** the row under the prompt is exactly the link, the next row is
+  `Ctrl+click opens the link · right-click copies it`, the screen holds no button, and the output holds one hyperlink,
+  opened with `id=duq-link` and that exact link and closed, around exactly the link
 
-#### Scenario: Pipeline: Without colours the pairing link is plain text
+#### Scenario: Pipeline: Without colours the pairing link keeps its hyperlink and its hint
 - **GIVEN** the styled screen on a terminal with `NO_COLOR` set
 - **WHEN** the link is shown
-- **THEN** the output holds the link and the two hint lines, no `ESC]8;` sequence, no colour sequence and no QR code
+- **THEN** the output holds the link, the hint line and the one hyperlink, no colour sequence, no button and no QR code
 
 #### Scenario: Pipeline: A dumb terminal gets the pairing link as text
 - **GIVEN** the styled screen on a terminal with `TERM=dumb`
 - **WHEN** the link is shown
-- **THEN** the output holds the link and the two hint lines, no escape sequence and no QR code
+- **THEN** the output is the prompt and the link, with no escape sequence, no hint line and no QR code
 
 #### Scenario: The owner opens the bot by the QR code
 - **GIVEN** the install command run over SSH from the owner's terminal of at least 80 columns and 24 rows, without an
@@ -194,12 +195,12 @@ modules in 231. Where the terminal shows no colours, and in the plain pairing, t
 
 ### Requirement: The QR code is drawn only where it fits
 The styled pairing SHALL draw the QR code only when the terminal has at least as many columns as the code with its
-quiet zone has modules, and at least as many rows as the code takes plus 6 (the prompt, the link, the two hint lines,
-the empty line and the wait's line); otherwise it SHALL show the pairing without a QR code.
+quiet zone has modules, and at least as many rows as the code takes plus 5 (the prompt, the link, the hint line, the
+empty line and the wait's line); otherwise it SHALL show the pairing without a QR code.
 
 #### Scenario: Pipeline: A terminal exactly as large as the QR code needs shows it
 - **GIVEN** the styled screen on a colour terminal exactly as wide as the code with its quiet zone and exactly as
-  high as its rows plus 6
+  high as its rows plus 5
 - **WHEN** the link `https://t.me/duq_bot?start=ABCDEFGH` is shown
 - **THEN** the QR code is drawn
 
@@ -207,7 +208,7 @@ the empty line and the wait's line); otherwise it SHALL show the pairing without
 - **GIVEN** the styled screen on a colour terminal one column narrower, and on one one row shorter, than the code
   needs
 - **WHEN** the link `https://t.me/duq_bot?start=ABCDEFGH` is shown
-- **THEN** the screen shows the prompt, the link and the two hint lines, and no half-block character
+- **THEN** the screen shows the prompt, the link and the hint line, and no half-block character
 
 ### Requirement: Without a terminal the pairing prints the link as text
 When its standard input or its standard output is not a terminal, `duq pair` SHALL print
