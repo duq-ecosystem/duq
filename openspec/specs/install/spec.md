@@ -21,7 +21,8 @@ spec states what that command does and what the owner sees.
 - **AND** `.env` holds the same values and no longer holds the extra variable
 
 #### Scenario: Values of the environment are not asked
-- **GIVEN** an empty install directory and the bot token, the engine and the runtime path in the environment
+- **GIVEN** an empty install directory and the default channel, its credential, the engine and the runtime path in the
+  environment
 - **WHEN** `duq install` runs with an empty standard input
 - **THEN** it asks nothing, and `.env` holds those values
 
@@ -227,18 +228,19 @@ end the installer with a non-zero status, after the output of `duq login --statu
   sign-in nor started the stack
 
 ### Requirement: The installer finds the bot
-Without a bot token the installer SHALL ask for one and check it with Telegram.
+Without the credential of the chosen channel the installer SHALL ask for it with the question of the channel's
+adapter and check it with the adapter's check; for `telegram` that is the bot token, checked with Telegram.
 
 #### Scenario: Invalid bot token is asked again
-- **WHEN** a token that Telegram refuses is entered, and then a valid one
+- **WHEN** `telegram` is chosen, a token that Telegram refuses is entered, and then a valid one
 - **THEN** the installer prints `Telegram refused this token.` and asks again, and `.env` holds the valid token
 
 ### Requirement: The installer pairs the owner
-After it has written `.env` and before the engine's sign-in, the installer SHALL run `duq pair --status` in the core's
-container as it runs `duq login --status`, and nothing more when an owner exists. Otherwise it SHALL run `duq pair`
-there on its terminal, or, when the previous `.env` holds `DUQ_TELEGRAM_OWNER_ID` other than empty and `0`,
-`duq pair --external-id <that value>`. Any other status, or a failed pairing, SHALL fail the installer. `.env` SHALL
-NOT hold `DUQ_TELEGRAM_OWNER_ID`.
+After it has written `.env`, the installer SHALL run `duq pair --status` in the core's container, and nothing more when
+an owner exists. Otherwise it SHALL run `duq pair` there on its terminal, or `duq pair --external-id <value>` when the
+previous `.env` holds the default channel's old owner variable (`DUQ_TELEGRAM_OWNER_ID` for `telegram`) with a value
+other than empty and `0`. Any other status, or a failed pairing, SHALL fail the installer. `.env` SHALL NOT hold that
+variable.
 
 #### Scenario: Install pairs the owner by the link
 - **GIVEN** an empty install directory, and a bot `duq_bot`
@@ -262,8 +264,8 @@ NOT hold `DUQ_TELEGRAM_OWNER_ID`.
 - **AND** the owner receives no second greeting, and the owner's next message `hello` is answered
 
 #### Scenario: Pipeline: An owner identifier of the old configuration chooses the pairing without a dialogue
-- **WHEN** the installer chooses the pairing command for an old `.env` with `DUQ_TELEGRAM_OWNER_ID=42`, with
-  `DUQ_TELEGRAM_OWNER_ID=0`, and without the variable
+- **WHEN** the installer chooses the pairing command for an old `.env` whose old owner variable of the default channel
+  holds `42`, holds `0`, and is absent
 - **THEN** it chooses `duq pair --external-id 42`, `duq pair`, and `duq pair`
 
 ### Requirement: An interrupt ends the installer at a question
@@ -278,15 +280,15 @@ waits for an answer.
 - **THEN** the command prints `duq: interrupted`, ends with the exit status 130, and the shell prompt returns
 
 #### Scenario: Pipeline: SIGINT at the first question ends the installer
-- **GIVEN** `duq install` waiting at `Telegram bot token (create a bot with @BotFather):` for an input nobody writes to
+- **GIVEN** `duq install` waiting at its first question, `Channel [1-<n>]: `, for an input nobody writes to
 - **WHEN** it receives `SIGINT`
 - **THEN** it exits with 130 and standard error is `duq: interrupted`
 
 ### Requirement: On a terminal the installer shows a styled dialogue
 When its standard input and its standard output are both terminals, the installer SHALL show, top to bottom: the
-wordmark `Duq` in the accent colour and the dim line `Personal AI assistant. Setting up this server.`; the token
-field; the question `Engine` as a menu chosen with the arrow keys and Enter; its steps; and `✓ Duq is installed.`
-with the dim line `It has written to you in Telegram.`
+wordmark `Duq` in the accent colour and the dim line `Personal AI assistant. Setting up this server.`; the menu
+`Channel` (arrow keys and Enter); the chosen channel's credential field; the menu `Engine`; its steps; and
+`✓ Duq is installed.` with the channel's dim closing line.
 
 #### Scenario: Install on a terminal shows the styled dialogue
 - **GIVEN** the production installation
@@ -300,7 +302,8 @@ with the dim line `It has written to you in Telegram.`
 - **THEN** the answer is `claude`
 
 #### Scenario: Pipeline: Ctrl-C at the token field ends the installer
-- **GIVEN** `duq install` on a terminal, showing the wordmark and the token field
+- **GIVEN** `duq install` on a terminal, showing the wordmark and, after Enter on the channel menu, the credential field
+  of the first channel
 - **WHEN** Ctrl-C is pressed
 - **THEN** it exits with 130, standard error ends with `duq: interrupted`, and the terminal is restored
 
@@ -358,9 +361,9 @@ braille spinner.
 
 ### Requirement: Without a terminal the installer prints plain lines
 When its standard input or its standard output is not a terminal, the installer SHALL print the questions as lines
-(`Telegram bot token (create a bot with @BotFather): `, `<n>) <engine>` and `Engine [1-<n>]: `), `Telegram refused this
-token.` for a refused token, the output of every command it runs as that command prints it, and the closing line
-`Duq is installed.`, and nothing else of its own.
+(`<n>) <channel>`, `Channel [1-<n>]: `, the channel's credential prompt, `<n>) <engine>`, `Engine [1-<n>]: `), the
+line of the channel's check for a refused credential, the output of every command it runs as that command prints it,
+and the closing line `Duq is installed.`, and nothing else of its own.
 
 #### Scenario: Pipeline: Plain questions are lines
 - **GIVEN** the installer without a terminal
