@@ -22,6 +22,8 @@ On the machine Duq will live on, run:
 curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo sh
 ```
 
+![The installer asks which engine Duq runs on](docs/installer.png)
+
 It installs Duq into `/opt/duq` and asks only what it cannot know:
 
 - the token of your bot;
