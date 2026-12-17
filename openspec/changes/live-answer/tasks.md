@@ -71,6 +71,15 @@
 - [x] 6b.2 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
   at a time; verify all pass.
 
+## 6c. Found on production: the answer twice after a rich draft
+
+- [x] 6c.1 Write the failing unit tests "Pipeline: The final message is the rich message of the draft's answer" and
+  "Pipeline: The thinking is left out when the answer fills the draft", and change "Pipeline: The draft of a long answer
+  is its first message" and the split tests to the limit of a rich message; see them fail; then send every part with
+  `sendRichMessage`, split at `richLimit` (D-12).
+- [x] 6c.2 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
+  at a time; verify all pass.
+
 ## 6. Production (by a person, in the real Telegram)
 
 - [ ] 6.1 Deploy, then verify every scenario of the spec delta without `Pipeline:` in its title, on Telegram Web and the
@@ -84,6 +93,9 @@
   client: the thinking block above the answer, line breaks inside a paragraph shown, and the formatting of the draft the
   same as the final message's; record the look of a pre-formatted block and a quotation in the draft.
 - [ ] 6.3 Count the `429` answers to drafts in the core's log of 6.1 and record them.
+- [ ] 6.4 Verify "After the turn the chat holds the answer once" on Telegram Web A, Telegram Desktop and the mobile app,
+  with a `Turn failed: ` message too; record how the rich final message looks against the draft, whether its text can
+  be selected and copied, and the scenarios of the `telegram-text-turn` and `formatted-answers` deltas of this change.
 
 ## Workflow follow-up
 

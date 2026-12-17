@@ -35,6 +35,10 @@ in pieces, or does when asked.
   "Thinking…" placeholder. One draft identifier per turn. The adapter keeps Telegram's published
   limit of drafts per chat (20 calls in 5 seconds, 40 in 30 seconds) and the `retry_after` of a `429`: a draft the
   limit does not allow now is not sent, and the next report tries again.
+- **The final message takes the draft's place.** Every message Telegram receives from Duq is a rich message
+  (`sendRichMessage`) of the same blocks as the draft's answer: the Bot API names `sendRichMessage` as the call that
+  persists a rich draft, and production showed a `sendMessage` after a rich draft leaving the draft on the screen with
+  the answer twice. A long answer is split at the rich message's limit of 32768 characters, not at 4096.
 - **Configuration.** `DUQ_TELEGRAM_DRAFTS_SHORT` (20),
   `DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS` (5), `DUQ_TELEGRAM_DRAFTS_LONG` (40) and `DUQ_TELEGRAM_DRAFTS_LONG_SECONDS` (30)
   are added to `deploy/.env.example` and `deploy/compose.yaml`; the core refuses to start without them.
@@ -62,7 +66,6 @@ bus message (`A-5`, `A-16`).
 - The stop button of a draft (`can_stop`): stopping a turn is the capability `stop-and-steer`.
 - A typing indicator (`sendChatAction`): the draft shows from the start of the turn, and the indicator would spend the
   same per-chat limit.
-- A rich final message (`sendRichMessage`): the final message stays the entities of `formatted-answers`.
 - A length of the thought of Duq's own: the paragraph is cut only at Telegram's limit of a rich message.
 - A second Markdown parser for the draft, or Telegram's `markdown` field: the draft's rich blocks are made from the
   final message's text and entities.
@@ -82,13 +85,17 @@ bus message (`A-5`, `A-16`).
   its own text of the failure (D-11). The verification on production found it: the Antigravity runtime writes a failed
   request as a message chunk, which the live answer showed, and the turn failed with `the engine reported no usage.`
 
-The final message, its splitting and its formatting stay as `telegram-text-turn` and `formatted-answers` state them;
-silence stays as `chosen-silence` states it; the journal stays as `architecture` states it.
+- `telegram-text-turn`: the answer is sent with `sendRichMessage`, and a long answer is split at 32768 UTF-16 units
+  (D-12).
+- `formatted-answers`: every text reaches Telegram as the blocks of a rich message made from the same text and
+  entities (D-12). Archived after `formatted-answers`, whose requirements these deltas modify.
+
+Silence stays as `chosen-silence` states it; the journal stays as `architecture` states it.
 
 ## Impact
 
 - Code: `internal/engine` (the watcher), `internal/engine/claude`, `internal/engine/native`,
   `internal/engine/antigravity`, `internal/channel` (drafts), `internal/channel/telegram`, `internal/agent`.
 - Configuration: `deploy/.env.example`, `deploy/compose.yaml`, the environment of `test/e2e`.
-- Dependencies: none new; `telego` v1.14.0, already in `go.mod`, has `SendMessageDraft`, `SendRichMessageDraft` and
-  `InputRichBlockThinking`.
+- Dependencies: none new; `telego` v1.14.0, already in `go.mod`, has `SendMessageDraft`, `SendRichMessageDraft`,
+  `SendRichMessage` and `InputRichBlockThinking`.

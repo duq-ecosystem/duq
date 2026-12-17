@@ -53,8 +53,8 @@ func thinkingText(t *testing.T, d channel.Draft) string {
 }
 
 func TestTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
-	answer := strings.Repeat("a", messageLimit)
-	room := richLimit - messageLimit
+	answer := strings.Repeat("a", 4096)
+	room := richLimit - 4096
 	fits := strings.Repeat("я", room)
 	if got := thinkingText(t, channel.Draft{Thinking: fits, Text: answer}); got != fits {
 		t.Errorf("a thought that fits beside the answer is %d characters, want all %d", utf8.RuneCountInString(got), room)
@@ -212,21 +212,54 @@ func TestAnUnclosedMarkIsDrawnAsText(t *testing.T) {
 }
 
 func TestTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
-	answer := "**" + strings.Repeat("a", 3000) + "**\n" + strings.Repeat("b", 3000)
-	parts := split(format(answer), messageLimit)
-	if len(parts) != 2 {
-		t.Fatalf("the answer is split into %d messages, want 2", len(parts))
-	}
-	first, err := rich(parts[0])
+	answer := "**" + strings.Repeat("a", 30000) + "**\n" + strings.Repeat("b", 30000)
+	final, err := messages(42, answer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := json.Marshal(first)
+	if len(final) != 2 {
+		t.Fatalf("the answer is sent as %d messages, want 2", len(final))
+	}
+	want, err := json.Marshal(final[0].RichMessage.Blocks)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := answerJSON(t, answer); got != string(want) {
 		t.Fatalf("the draft of a long answer is %d bytes of JSON, want the first message's %d", len(got), len(want))
+	}
+}
+
+func TestTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
+	final, err := messages(42, "Here is **bold** text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"chat_id":42,"rich_message":{"blocks":[{"type":"paragraph","text":["Here is ",` +
+		`{"type":"bold","text":"bold"}," text"]}]}}]`
+	if string(got) != want {
+		t.Fatalf("the final messages are %s, want %s", got, want)
+	}
+	draft, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Here is **bold** text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(draft.RichMessage.Blocks[1:], final[0].RichMessage.Blocks) {
+		t.Fatal("the final message's blocks are not the draft's blocks after its thinking block")
+	}
+}
+
+func TestTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
+	params, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: strings.Repeat("a", richLimit)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := params.RichMessage.Blocks[0].(*telego.InputRichBlockThinking); ok || len(params.RichMessage.Blocks) != 1 {
+		t.Fatalf("the draft of an answer of %d characters has %d blocks, the first %T, want the answer alone",
+			richLimit, len(params.RichMessage.Blocks), params.RichMessage.Blocks[0])
 	}
 }
 

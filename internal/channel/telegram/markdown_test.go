@@ -292,19 +292,19 @@ func texts(parts []formatted) []string {
 
 func TestLongAnswerIsSplitAtALineBreak(t *testing.T) {
 	line := strings.Repeat("a", 1000)
-	answer := strings.TrimSuffix(strings.Repeat(line+"\n", 6), "\n")
-	parts := split(format(answer), messageLimit)
+	answer := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
+	parts := split(format(answer), richLimit)
 	if len(parts) != 2 || strings.Join(texts(parts), "") != answer {
 		t.Fatalf("split returned %d parts that do not concatenate to the answer", len(parts))
 	}
-	if !strings.HasSuffix(parts[0].Text, "\n") || units(parts[0].Text) > messageLimit {
+	if !strings.HasSuffix(parts[0].Text, "\n") || units(parts[0].Text) > richLimit {
 		t.Fatalf("the first part has %d units and ends with %q", units(parts[0].Text), parts[0].Text[len(parts[0].Text)-1:])
 	}
 }
 
 func TestLongLineIsSplitAtTheLimit(t *testing.T) {
-	letters := strings.Repeat("a", 4095)
-	got := texts(split(format(letters+"😀b"), messageLimit))
+	letters := strings.Repeat("a", richLimit-1)
+	got := texts(split(format(letters+"😀b"), richLimit))
 	if want := []string{letters, "😀b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("split returned %q, want %q", got, want)
 	}
@@ -312,11 +312,11 @@ func TestLongLineIsSplitAtTheLimit(t *testing.T) {
 
 func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
 	line := strings.Repeat("a", 1000)
-	code := strings.TrimSuffix(strings.Repeat(line+"\n", 6), "\n")
-	parts := split(format("```\n"+code+"\n```"), messageLimit)
+	code := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
+	parts := split(format("```\n"+code+"\n```"), richLimit)
 	want := []formatted{
-		{Text: strings.Repeat(line+"\n", 4), Entities: []telego.MessageEntity{pre(0, 4004, "")}},
-		{Text: line + "\n" + line, Entities: []telego.MessageEntity{pre(0, 2001, "")}},
+		{Text: strings.Repeat(line+"\n", 32), Entities: []telego.MessageEntity{pre(0, 32032, "")}},
+		{Text: strings.Repeat(line+"\n", 7) + line, Entities: []telego.MessageEntity{pre(0, 8007, "")}},
 	}
 	if !reflect.DeepEqual(parts, want) {
 		t.Fatalf("split returned %d parts with entities %v", len(parts), entitiesOf(parts))
@@ -324,10 +324,10 @@ func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
 }
 
 func TestABoldLineCutByASplitIsBoldInBothMessages(t *testing.T) {
-	parts := split(format("**"+strings.Repeat("a", 5000)+"**"), messageLimit)
+	parts := split(format("**"+strings.Repeat("a", 40000)+"**"), richLimit)
 	want := []formatted{
-		{Text: strings.Repeat("a", 4096), Entities: []telego.MessageEntity{entity(telego.EntityTypeBold, 0, 4096)}},
-		{Text: strings.Repeat("a", 904), Entities: []telego.MessageEntity{entity(telego.EntityTypeBold, 0, 904)}},
+		{Text: strings.Repeat("a", richLimit), Entities: []telego.MessageEntity{entity(telego.EntityTypeBold, 0, richLimit)}},
+		{Text: strings.Repeat("a", 7232), Entities: []telego.MessageEntity{entity(telego.EntityTypeBold, 0, 7232)}},
 	}
 	if !reflect.DeepEqual(parts, want) {
 		t.Fatalf("split returned %d parts with entities %v", len(parts), entitiesOf(parts))

@@ -355,9 +355,6 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	})
 }
 
-// messageLimit is the most UTF-16 code units the Bot API accepts in the text of one message.
-const messageLimit = 4096
-
 // richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message
 // limits (https://core.telegram.org/bots/api#rich-message-limits).
 const richLimit = 32768
@@ -380,18 +377,33 @@ func chat(address string) (int64, error) {
 	return chatID, nil
 }
 
-// send sends text, Markdown, to the chat as the text and entities of format, in consecutive messages of the parts of
-// split.
+// send sends text, Markdown, to the chat as the rich messages of messages, one after another.
 func (c *Channel) send(ctx context.Context, chatID int64, text string) error {
-	for _, part := range split(format(text), messageLimit) {
-		_, err := c.bot.SendMessage(ctx, &telego.SendMessageParams{
-			ChatID:   telego.ChatID{ID: chatID},
-			Text:     part.Text,
-			Entities: part.Entities,
-		})
-		if err != nil {
+	final, err := messages(chatID, text)
+	if err != nil {
+		return err
+	}
+	for _, params := range final {
+		if _, err := c.bot.SendRichMessage(ctx, params); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// messages returns the rich messages that show text, Markdown, in the chat: for each part of split of the text and
+// entities of format, the blocks of rich over it. A rich message is what completes a rich draft
+// (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn gives way to them.
+func messages(chatID int64, text string) ([]*telego.SendRichMessageParams, error) {
+	var final []*telego.SendRichMessageParams
+	for _, part := range split(format(text), richLimit) {
+		blocks, err := rich(part)
+		if err != nil {
+			return nil, err
+		}
+		final = append(final, &telego.SendRichMessageParams{
+			ChatID: telego.ChatID{ID: chatID}, RichMessage: telego.InputRichMessage{Blocks: blocks},
+		})
+	}
+	return final, nil
 }
