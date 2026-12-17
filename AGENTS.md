@@ -30,7 +30,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `.github/workflows/environment.yaml` | The workflow of a branch: copies a new upstream image into the project's registry, and builds and pushes the CI environment image when its inputs changed | Changing how the pipeline's environment is built, or the version of an upstream image |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
 | `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
-| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair` and `duq install`; configuration, HTTP server, handlers | Working on the core |
+| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair`, `duq install` and `duq deploy`; configuration, HTTP server, handlers | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
 | `internal/version` | The build revision of the programs, set by the linker | Never edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
@@ -51,16 +51,15 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
 | `internal/agent` | The application: the owner check of every inbound message, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting | Changing how an input becomes an answer |
-| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the sign-in, the start of the stack and the node | Changing what the installer does |
+| `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the sign-in, the start of the stack and the node; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
 | `internal/install/screen` | The installer's terminal: the styled dialogue of the Charm stack on a terminal, plain lines without one | Changing what the installer shows |
 | `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
-| `test/e2e` | Black-box tests of the built programs, of `scripts/install.sh` and of `deploy/deploy.sh` that need no system outside the repository but NATS; the tests of one program are in files prefixed `core_` or `node_` | Writing a test of a program's arguments or configuration, or of a script |
+| `test/e2e` | Black-box tests of the built programs, and of `scripts/install.sh` that need no system outside the repository but NATS; the tests of one program are in files prefixed `core_` or `node_` | Writing a test of a program's arguments or configuration, or of a script |
 | `test/compose` | Tests of the image and of `deploy/compose.yaml` that need no system outside the repository but Docker | Changing `deploy/compose.yaml` or `Dockerfile` |
-| `deploy/deploy.sh` | The deployment commands the production server runs | Changing how a push reaches production |
 
 ## Commands
 
