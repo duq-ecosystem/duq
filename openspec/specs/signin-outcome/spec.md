@@ -1,4 +1,10 @@
-## ADDED Requirements
+# signin-outcome Specification
+
+## Purpose
+
+TBD - created by archiving change signin-outcome. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: The Claude CLI is given the code so that it submits it
 `duq login` with the engine `claude` SHALL type the owner's code to the CLI, wait until the CLI has drawn something
