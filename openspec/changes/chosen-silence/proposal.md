@@ -3,7 +3,8 @@
 Today every input the owner sends gets a message back: a bare `/start`, a stray emoji, the same line sent ten times.
 The project owner decided that Duq is not obliged to answer everything it receives: the model itself chooses, for every
 input, to answer or to stay silent. Nothing is hidden from the model (a Telegram command reaches it as an ordinary
-message), and it may still write when it sees fit, for example when the owner keeps sending noise.
+message, except the start signal of `start-signal`), and it may still write when it sees fit, for example when the
+owner keeps sending noise.
 
 ## What Changes
 
@@ -28,7 +29,7 @@ No table, column or migration is added.
 ## What is deliberately absent
 
 - No filter of inputs before the model: no command, emoji or repeated text is dropped by the channel adapter or the
-  agent.
+  agent; the start signal, which is not an input, is the change `start-signal`'s.
 - No forms of the marker beyond OpenClaw's: no punctuated, quoted, bracketed or translated marker, no second marker
   word (`[SILENT]`, `SILENT`, `NO REPLY`), no repair of a mistyped marker.
 - No setting that turns silence off or on, and no count, limit or timer of silent turns.

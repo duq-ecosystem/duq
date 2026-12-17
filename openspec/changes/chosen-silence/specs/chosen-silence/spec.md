@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Every input reaches the model, which may choose silence
-Every input of the owner SHALL reach the model as an ordinary message, a messenger's command such as `/start`
-included. The system text of Duq SHALL tell the model that when an input needs no answer it may reply with exactly
+Every input of the owner SHALL reach the model as an ordinary message, a messenger's command that its channel does not
+declare included; the start signal of `start-signal` is not an input. The system text of Duq SHALL tell the model that when an input needs no answer it may reply with exactly
 `NO_REPLY` and nothing else, that its owner then gets no message, and that the choice is its own for every input.
 
 #### Scenario: A bare command reaches the model
 - **GIVEN** a running core
-- **WHEN** the owner sends `/start`
-- **THEN** the journal holds an `input.received` whose message text is `/start`, followed by the `turn.started` and the
+- **WHEN** the owner sends `/stop`
+- **THEN** the journal holds an `input.received` whose message text is `/stop`, followed by the `turn.started` and the
   `model.replied` of its turn
 
 #### Scenario: The system text names the marker
