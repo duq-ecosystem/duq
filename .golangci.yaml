@@ -90,7 +90,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/bus$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/coder/acp-go-sdk
-            - github.com/creack/pty
         engine-claude:
           list-mode: strict
           files:
@@ -102,6 +101,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/creack/pty
             - github.com/vito/midterm
+            - golang.org/x/term
         engine-native:
           list-mode: strict
           files:

@@ -9,45 +9,11 @@ import (
 	"testing"
 )
 
-// signInLink is the link of the sign-in tests: the form of the Claude CLI's link, with a made-up code.
-const signInLink = "https://claude.ai/oauth/authorize?IAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-
-// The prompt and the question of the sign-in tests.
-const (
-	signInPrompt   = "Open this link to sign in to Claude"
-	signInQuestion = "Paste the code from the page"
-)
+// signInQuestion is the question of the sign-in tests.
+const signInQuestion = "API key of the model provider"
 
 func (d *display) signIn() SignIn {
 	return StyledSignIn(d.tty, d.tty, []string{"TERM=xterm-256color"})
-}
-
-func TestSignInShowsTheLinkTheHintAndTheCodeField(t *testing.T) {
-	d := newDisplay(t)
-	s := d.signIn()
-	if err := s.Link(t.Context(), signInPrompt, signInLink); err != nil {
-		t.Fatal(err)
-	}
-	asked := make(chan answer, 1)
-	go func() {
-		code, err := s.Ask(t.Context(), signInQuestion)
-		asked <- answer{code, err}
-	}()
-	screen := d.waitFor(t, signInQuestion)
-	t.Logf("the sign-in:\n%s", screen)
-	checkHyperlinks(t, d.settled(t), signInLink)
-	prompt := rowOf(t, d, signInPrompt+":")
-	if rowOf(t, d, buttons) != prompt+1 || rowOf(t, d, signInLink) != prompt+2 || rowOf(t, d, hint) != prompt+3 {
-		t.Errorf("the prompt, the buttons, the link and the hint are not rows of their own in order:\n%s", screen)
-	}
-	if strings.Index(screen, hint) > strings.Index(screen, signInQuestion) {
-		t.Errorf("the question is not under the hint:\n%s", screen)
-	}
-	d.typeKeys(t, "code#state"+enter)
-	got := <-asked
-	if got.err != nil || got.text != "code#state" {
-		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "code#state")
-	}
 }
 
 func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {

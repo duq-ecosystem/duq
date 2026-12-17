@@ -28,7 +28,7 @@ func PlainSignIn(in io.Reader, out io.Writer) SignIn {
 	return plainSignIn{&plain{answers: bufio.NewReader(in), out: out}}
 }
 
-// plainSignIn is the plain screen of a sign-in: the screen's Link, and its own Ask.
+// plainSignIn is the plain screen of a sign-in: its own Ask, Refused and Check.
 type plainSignIn struct {
 	*plain
 }

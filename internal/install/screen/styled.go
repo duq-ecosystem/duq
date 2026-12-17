@@ -79,7 +79,7 @@ func StyledSignIn(in, out *os.File, environ []string) SignIn {
 	return styledSignIn{&styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}}
 }
 
-// styledSignIn is the styled screen of a sign-in: the screen's Link, and its own Ask.
+// styledSignIn is the styled screen of a sign-in: its own Ask, Refused and Check.
 type styledSignIn struct {
 	*styled
 }

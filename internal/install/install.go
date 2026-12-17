@@ -85,8 +85,8 @@ func Run(ctx context.Context, o Options) error {
 }
 
 // signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
-// its sign-in there on the installer's terminal, where Duq's screen of a sign-in shows the engine's link and asks its
-// question. The database is up: the pairing's step started it.
+// its sign-in there on the installer's terminal: the runtime's own sign-in on its own screen, or Duq's question. The
+// database is up: the pairing's step started it.
 func signIn(ctx context.Context, o Options) error {
 	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
 	if err != nil || signedIn {
