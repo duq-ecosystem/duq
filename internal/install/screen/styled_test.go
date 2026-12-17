@@ -377,3 +377,25 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 		t.Errorf("the line printed after the interrupted wait shares a row:\n%s", screen)
 	}
 }
+
+// lines returns what next of Follow returns: each line in turn, and the last as done.
+func lines(texts ...string) func(context.Context) (string, bool, error) {
+	return func(context.Context) (string, bool, error) {
+		line := texts[0]
+		texts = texts[1:]
+		return line, len(texts) == 0, nil
+	}
+}
+
+func TestFollowShowsEachLineAndItsEnd(t *testing.T) {
+	d := newDisplay(t)
+	s := d.styled()
+	if err := s.Follow(t.Context(), "Signing in the engine in telegram", lines("Sent you the sign-in link in telegram.", "Answer received.", "Signed in.")); err != nil {
+		t.Fatal(err)
+	}
+	screen := d.waitFor(t, "Sent you the sign-in link in telegram.", "Answer received.", "✓ Signed in.")
+	t.Logf("the finished follow:\n%s", screen)
+	if strings.Contains(screen, "🦆") {
+		t.Errorf("the screen shows the duck of a finished follow:\n%s", screen)
+	}
+}

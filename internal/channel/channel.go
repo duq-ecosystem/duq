@@ -2,7 +2,10 @@
 // this one. A channel does not know who the owner is.
 package channel
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Inbound is one message to Duq.
 type Inbound struct {
@@ -13,6 +16,10 @@ type Inbound struct {
 	// Address is where an answer to it goes.
 	Address string
 	Text    string
+	// Message is the platform's identifier of the message within its address: what Setup.Delete takes.
+	Message string
+	// Sent is when the platform says the message was sent.
+	Sent time.Time
 }
 
 // Channel is one platform people talk to Duq on.
@@ -24,6 +31,15 @@ type Channel interface {
 	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
 	// Send delivers text to the address.
 	Send(ctx context.Context, address, text string) error
+}
+
+// Setup is a channel that can lead the owner's setup dialogue: besides what every channel does, it deletes a message
+// of the owner, so that a secret the owner sent does not stay in the chat. A platform that cannot delete a message of
+// its user cannot be the default channel.
+type Setup interface {
+	Channel
+	// Delete deletes the message m that the channel handed over.
+	Delete(ctx context.Context, m Inbound) error
 }
 
 // Peer is the person who sent a message.

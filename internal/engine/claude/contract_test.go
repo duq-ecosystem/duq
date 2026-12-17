@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty"
-
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -56,7 +54,7 @@ func TestTheInstalledCLIShowsItsSignInLink(t *testing.T) {
 	}
 
 	cfg := engine.Config{Command: cli, Dir: t.TempDir(), SignInLinkTimeout: linkLimit(t)}
-	s, link, err := begin(t.Context(), cfg, &pty.Winsize{Rows: 40, Cols: 120})
+	s, link, err := begin(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

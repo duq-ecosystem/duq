@@ -90,6 +90,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/bus$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/coder/acp-go-sdk
+            - github.com/creack/pty
         engine-claude:
           list-mode: strict
           files:
@@ -101,7 +102,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/creack/pty
             - github.com/vito/midterm
-            - golang.org/x/term
         engine-native:
           list-mode: strict
           files:
@@ -111,7 +111,6 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
-            - golang.org/x/term
         models:
           list-mode: strict
           files:
@@ -136,6 +135,15 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/identity$
+            - github.com/jackc/pgx/v5
+        questions-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/questions/postgres/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/jackc/pgx/v5
         channel-telegram:
           list-mode: strict
@@ -191,6 +199,8 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
+            - github.com/duq-ecosystem/duq/internal/bus$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/signin/
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
@@ -236,11 +246,12 @@ linters:
             - "!**/internal/journal/postgres/**"
             - "!**/internal/credentials/postgres/**"
             - "!**/internal/identity/postgres/**"
+            - "!**/internal/questions/postgres/**"
             - "!**/internal/migrations/**"
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/jackc/pgx/v5
-              desc: pgx is used only in internal/journal/postgres, internal/credentials/postgres, internal/identity/postgres, internal/migrations and cmd/duq (A-3)
+              desc: pgx is used only in internal/journal/postgres, internal/credentials/postgres, internal/identity/postgres, internal/questions/postgres, internal/migrations and cmd/duq (A-3)
         nats:
           files:
             - $all

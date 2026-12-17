@@ -243,7 +243,25 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		Sender:  strconv.FormatInt(m.From.ID, 10),
 		Address: strconv.FormatInt(m.Chat.ID, 10),
 		Text:    m.Text,
+		Message: strconv.Itoa(m.MessageID),
+		Sent:    time.Unix(m.Date, 0),
 	})
+}
+
+var _ channel.Setup = (*Channel)(nil)
+
+// Delete deletes the message m from its chat. Telegram lets a bot delete an incoming message of a private chat sent
+// less than 48 hours ago.
+func (c *Channel) Delete(ctx context.Context, m channel.Inbound) error {
+	chatID, err := strconv.ParseInt(m.Address, 10, 64)
+	if err != nil {
+		return fmt.Errorf("address %q is not a chat identifier: %w", m.Address, err)
+	}
+	id, err := strconv.Atoi(m.Message)
+	if err != nil {
+		return fmt.Errorf("message %q is not a message identifier: %w", m.Message, err)
+	}
+	return c.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: telego.ChatID{ID: chatID}, MessageID: id})
 }
 
 // messageLimit is the most UTF-16 code units the Bot API accepts in the text of one message.

@@ -23,21 +23,6 @@ func Plain(in io.Reader, out, errOut io.Writer) Screen {
 	return &plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
 }
 
-// PlainSignIn returns the sign-in that reads the code from in and prints to out.
-func PlainSignIn(in io.Reader, out io.Writer) SignIn {
-	return &plain{answers: bufio.NewReader(in), out: out}
-}
-
-// Code asks with the question until a line is not empty.
-func (p *plain) Code(ctx context.Context, question string) (string, error) {
-	for {
-		answer, err := p.ask(ctx, question+": ")
-		if err != nil || answer != "" {
-			return answer, err
-		}
-	}
-}
-
 // Header prints nothing.
 func (*plain) Header() error { return nil }
 
@@ -101,8 +86,18 @@ func (p *plain) Wait(ctx context.Context, _ string, run func(ctx context.Context
 	return err
 }
 
-// LinkHint prints nothing: without a terminal nobody clicks.
-func (*plain) LinkHint() error { return nil }
+// Follow prints each line next returns, the last one too.
+func (p *plain) Follow(ctx context.Context, _ string, next func(ctx context.Context) (string, bool, error)) error {
+	for {
+		line, done, err := next(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(p.out, line); err != nil || done {
+			return err
+		}
+	}
+}
 
 // Done prints the title.
 func (p *plain) Done(title, _ string) error {

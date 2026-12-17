@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package duq.signin.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/signin/v1;signinv1";
+
+// Progress is one step of the sign-in of the engine, published by the core to the subject duq.signin.progress for
+// whoever follows it.
+message Progress {
+  // text is the step as the follower shows it.
+  string text = 1;
+  Outcome outcome = 2;
+}
+
+// Outcome is how the sign-in stands after the step.
+enum Outcome {
+  // OUTCOME_UNSPECIFIED is a step of a sign-in that goes on.
+  OUTCOME_UNSPECIFIED = 0;
+  // OUTCOME_SIGNED_IN is the step that signed the engine in.
+  OUTCOME_SIGNED_IN = 1;
+  // OUTCOME_FAILED is the step after which the sign-in cannot go on: the core stops.
+  OUTCOME_FAILED = 2;
+}

@@ -41,9 +41,8 @@ const linkHint = "Open the link: Ctrl+click it (Cmd+click on macOS).\n" +
 // qrQuietZone is the number of light modules around a QR code.
 const qrQuietZone = 2
 
-// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the two rows of the hint, and two
-// rows of what follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of
-// the code.
+// linkRows is the number of rows of a link besides its QR code: the prompt, the link, the two rows of the hint, and the
+// two rows of the pairing that follow: the empty line and the wait's line.
 const linkRows = 6
 
 // paddleInterval is the time between two frames of the paddling duck.
@@ -65,16 +64,6 @@ func Styled(in, out *os.File, environ []string) Screen {
 // StyledPairing returns the styled pairing on the terminals in and out, whose colours are found out from environ.
 func StyledPairing(in, out *os.File, environ []string) Pairing {
 	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
-}
-
-// StyledSignIn returns the styled sign-in on the terminals in and out, whose colours are found out from environ.
-func StyledSignIn(in, out *os.File, environ []string) SignIn {
-	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
-}
-
-// Code shows an input field with the question as its title, which stays with a problem under it while it is empty.
-func (s *styled) Code(ctx context.Context, question string) (string, error) {
-	return s.Ask(ctx, Question{Title: question}, codeCheck)
 }
 
 // Header shows the wordmark and what the installer does.
@@ -238,6 +227,24 @@ func halfBlock(upper, lower bool) rune {
 	return ' '
 }
 
+// Follow runs next while the spinner turns beside the title and prints each line it returns above the spinner, then
+// shows a check mark with the line it returns as done, or a cross with the title. Ctrl-C stops it and returns
+// ErrInterrupted.
+func (s *styled) Follow(ctx context.Context, title string, next func(ctx context.Context) (string, bool, error)) error {
+	_, err := s.spinWith(ctx, title, func(ctx context.Context, show func(line string) error) (string, error) {
+		for {
+			line, done, err := next(ctx)
+			if err != nil || done {
+				return line, err
+			}
+			if err := show(line); err != nil {
+				return "", err
+			}
+		}
+	})
+	return err
+}
+
 // Wait runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
 // cross with the title. Ctrl-C stops run and returns ErrInterrupted once run has returned.
 func (s *styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
@@ -248,19 +255,33 @@ func (s *styled) Wait(ctx context.Context, title string, run func(ctx context.Co
 // spin runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
 // cross with the title. It reports whether it was run that failed, with run's error.
 func (s *styled) spin(ctx context.Context, title string, run func(ctx context.Context) (string, error)) (failed bool, err error) {
+	return s.spinWith(ctx, title, func(ctx context.Context, _ func(string) error) (string, error) { return run(ctx) })
+}
+
+// spinWith is spin whose run may print lines above the spinner with show, in order, before it returns.
+func (s *styled) spinWith(ctx context.Context, title string, run func(ctx context.Context, show func(line string) error) (string, error)) (failed bool, err error) {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
-	result := make(chan finished, 1)
+	// events carries the printed lines and then the finished run, in the order run produced them.
+	events := make(chan tea.Msg, 1)
 	returned := make(chan struct{})
+	show := func(line string) error {
+		select {
+		case events <- printed(line):
+			return nil
+		case <-work.Done():
+			return work.Err()
+		}
+	}
 	go func() {
 		defer close(returned)
-		line, err := run(work)
-		result <- finished{line: line, err: err}
+		line, err := run(work, show)
+		events <- finished{line: line, err: err}
 	}()
 	model := &step{
 		spinner: spinner.New(spinner.WithSpinner(s.spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(accent))),
 		title:   title,
-		result:  result,
+		events:  events,
 	}
 	_, err = tea.NewProgram(model,
 		tea.WithContext(ctx),
@@ -294,12 +315,6 @@ func (s *styled) spinner() spinner.Spinner {
 	}
 }
 
-// LinkHint shows the lines that say how to open and how to copy a link, dim.
-func (s *styled) LinkHint() error {
-	_, err := fmt.Fprintln(s.lines, lipgloss.NewStyle().Foreground(dim).Render(linkHint))
-	return err
-}
-
 // Done shows a check mark with the title, and the note dim under it.
 func (s *styled) Done(title, note string) error {
 	_, err := fmt.Fprintf(s.lines, "%s\n%s\n", mark(true, title), lipgloss.NewStyle().Foreground(dim).Render(note))
@@ -322,20 +337,31 @@ type finished struct {
 
 // step is the program of one step: the spinner and the title until the command returns or Ctrl-C is pressed.
 type step struct {
-	spinner     spinner.Model
-	title       string
-	result      <-chan finished
+	spinner spinner.Model
+	title   string
+	// events delivers the lines to print above the spinner, and then the finished run.
+	events      <-chan tea.Msg
 	ended       bool
 	err         error
 	interrupted bool
 }
 
+// printed is the message of a line to print above the spinner.
+type printed string
+
 func (m *step) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, func() tea.Msg { return <-m.result })
+	return tea.Batch(m.spinner.Tick, m.next)
+}
+
+// next waits for the next event of the run.
+func (m *step) next() tea.Msg {
+	return <-m.events
 }
 
 func (m *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case printed:
+		return m, tea.Sequence(tea.Println(string(msg)), m.next)
 	case finished:
 		m.ended, m.err = true, msg.err
 		if msg.err == nil {

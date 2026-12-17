@@ -195,30 +195,6 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 	}
 }
 
-func TestStyledLinkHintIsTwoLinesOfTheirOwn(t *testing.T) {
-	d := newDisplay(t)
-	if err := d.styled().LinkHint(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.tty.WriteString("next\n"); err != nil {
-		t.Fatal(err)
-	}
-	d.settled(t)
-	if rowOf(t, d, hintCopy) != rowOf(t, d, hintOpen)+1 || rowOf(t, d, "next") != rowOf(t, d, hintCopy)+1 {
-		t.Errorf("the two hint lines are not rows of their own:\n%s", d.screen())
-	}
-}
-
-func TestPlainLinkHintWritesNothing(t *testing.T) {
-	var out strings.Builder
-	if err := Plain(strings.NewReader(""), &out, &out).LinkHint(); err != nil {
-		t.Fatal(err)
-	}
-	if out.Len() != 0 {
-		t.Errorf("the plain hint wrote %q", out.String())
-	}
-}
-
 func TestPlainLinkIsOneLine(t *testing.T) {
 	var out strings.Builder
 	if err := (&plain{out: &out}).Link("Open this link in Telegram", pairingLink); err != nil {

@@ -96,3 +96,23 @@ func TestCoreStopsWhenTheDatabaseIsUnreachableAtStart(t *testing.T) {
 	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_POSTGRES_DSN", ptr(dsn)))
 	assertOneLineError(t, code, stderr, "duq: ", "DUQ_POSTGRES_DSN")
 }
+
+func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_DEFAULT_CHANNEL", ptr("nothing")))
+	assertExit(t, code, stderr, 1, `duq: DUQ_DEFAULT_CHANNEL: no channel named "nothing" is run by the core`)
+}
+
+func TestCoreRefusesToStartWithoutTheDefaultChannel(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_DEFAULT_CHANNEL", nil))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_DEFAULT_CHANNEL")
+}
+
+func TestCoreRefusesToStartWithoutTheSignInLinkLimit(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT", nil))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_SIGNIN_LINK_TIMEOUT")
+}
+
+func TestCoreRefusesASignInOutcomeLimitOfZero(t *testing.T) {
+	_, stderr, code := run(t, binary(t, "duq"), withEnv(coreEnv(t), "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT", ptr("0")))
+	assertOneLineError(t, code, stderr, "duq: ", "DUQ_ENGINE_SIGNIN_OUTCOME_TIMEOUT")
+}
