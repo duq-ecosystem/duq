@@ -1,44 +1,60 @@
 # Design
 
-## Version and tag
+## The version file
 
-A version matches the GitHub Actions filter pattern `[0-9]+.[0-9]+.[0-9]+.[0-9]+`: `[0-9]` matches one digit and `+`
-one or more of the preceding character
-(https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet). The
-tag is the version itself, `0.0.0.0`, annotated (`git tag -a <version> -m <version>`). A tag of any other name runs
-nothing. The meaning of the four parts is written in `CONTRIBUTING.md`, section `Releases`, with the release commands.
+`internal/version/VERSION` holds the version followed by one newline, nothing else: `0.0.0.0\n`. The form is the
+pattern `^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$` applied to the content without its final newline. The meaning of the four
+parts is written in `CONTRIBUTING.md`, section `Releases`.
 
-## Workflow `release`
+The file is part of the source, so the image `ghcr.io/duq-ecosystem/duq:H` built by the pipeline of the commit `H`
+already holds the version of `H`. That resolves the contradiction between a version known to the program and a release
+that re-tags a built image: the version is fixed when the commit is made, not when the release is cut, so no rebuild
+and no linker flag is needed. The programs read the file through `go:embed` from the package `internal/version`; the
+embedding is added by the change `version-greeting`, which is the first to use the version in a program, so that this
+change leaves no unused code.
 
-`.github/workflows/release.yaml`, triggered by `on: push: tags: ['[0-9]+.[0-9]+.[0-9]+.[0-9]+']`. One job,
-`release`, on `ubuntu-latest`, with `permissions: contents: write` (the GitHub release) and `packages: write` (the
-image tags), shell `bash`. Steps:
+`internal/version/version_test.go` (package `version`) reads `VERSION` with `os.ReadFile` and fails when the content is
+not one line ending in a newline whose text matches the pattern. It runs in the step `Tests`, so a malformed version
+fails the pipeline before anything is published.
 
-1. **Checkout**: `actions/checkout`, pinned by the same commit hash as in `ci.yaml`, checks out the tag; `HEAD` is the
-   tagged commit.
-2. **Image**: reads the image name from `DUQ_IMAGE` of `deploy/.env.example` and drops its tag, as the step `Publish`
-   of `ci.yaml` does; logs in to `ghcr.io` with `GITHUB_TOKEN`; runs
-   `docker buildx imagetools create --tag "$image:$GITHUB_REF_NAME" --tag "$image:latest" "$image:$(git rev-parse HEAD)"`.
-   `imagetools create` writes the existing manifest under the new tags in the registry, without pulling or building
-   (https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/). When the registry has no image of the
-   commit, because the commit is not on `master`, its pipeline failed or has not published yet, the command fails and
-   so does the run; nothing is tagged and no GitHub release is created.
-3. **GitHub release**: `gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME"
-   --generate-notes --latest`, with `GH_TOKEN` set to `GITHUB_TOKEN`
-   (https://cli.github.com/manual/gh_release_create). `--verify-tag` refuses to create the tag on the server;
-   `--generate-notes` writes the notes GitHub generates from the pull requests merged since the previous release.
+## Job `check`
 
-The tool versions are those of the runner image (`docker buildx`, `gh`); the workflow adds no action besides
-`actions/checkout`.
+The step `Publish` of `.github/workflows/ci.yaml` pushes `"$image:$GITHUB_SHA"` only; the line that tags `latest` is
+removed and the comment above the step says that the repository receives the tag of the commit. The step `Deploy` and
+the command `duq deploy <hash>` it runs on the server are unchanged: production runs the image of the commit hash.
 
-A run that failed because the pipeline of the commit had not published yet is re-run with `gh run rerun <run>` once
-it has. No retry, wait or poll is in the workflow.
+## Job `release`
 
-## Pipeline of `master`
+A second job of `.github/workflows/ci.yaml`, `release`, with:
 
-The step `Publish` of `ci.yaml` pushes `"$image:$GITHUB_SHA"` only; the line that tags `latest` is removed and the
-comment above the step says that the repository receives the tag of the commit. The step `Deploy` and
-`deploy/deploy.sh` are unchanged: production runs the image of the commit hash.
+- `needs: check`;
+- `if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'`;
+- `runs-on: ubuntu-latest`, `timeout-minutes: 2`;
+- `permissions: contents: write` (the tag and the GitHub release) and `packages: write` (the image tags); the job
+  `check` keeps `contents: read`, so code under test never holds a token that writes the repository;
+- `concurrency: group: release, cancel-in-progress: false`: two pushes in a row never release at once.
+
+Steps:
+
+1. **Checkout**: `actions/checkout`, pinned by the same commit hash as in the job `check`, at `GITHUB_SHA`.
+2. **Release**, with `GH_TOKEN` and the registry password set to `GITHUB_TOKEN`:
+   - `version=$(cat internal/version/VERSION)`; the image name is `DUQ_IMAGE` of `deploy/.env.example` without its
+     tag, as in the step `Publish`;
+   - `git ls-remote --exit-code --tags origin "refs/tags/$version"`: status 0 prints `release <version> exists` and
+     ends the step with success; status 2 (no such tag) goes on; any other status fails the job;
+   - logs in to `ghcr.io` and runs
+     `docker buildx imagetools create --tag "$image:$version" --tag "$image:latest" "$image:$GITHUB_SHA"`, which writes
+     the existing manifest under the new tags without pulling or building
+     (https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/);
+   - runs `gh release create "$version" --target "$GITHUB_SHA" --title "$version" --generate-notes --latest`, which
+     creates the tag `<version>` on the commit and the release (https://cli.github.com/manual/gh_release_create).
+
+The tag is created last, so a tag exists only for a version whose image tags are written. A job that failed after the
+image tags and before the release is re-run with `gh run rerun <run> --job <job>`: `imagetools create` writes the same
+tags again. No retry, wait or poll is in the job.
+
+A later push to `master` whose `VERSION` names a released version releases nothing: production still runs it, and its
+image keeps only the tag of its commit.
 
 ## Install command
 
@@ -53,11 +69,12 @@ the image and runs `duq install` from the image, so the installation is that of 
   command installs; only the latest release is supported; a fix is made on `master` and reaches users in the next
   release.
 - `README.md`, section `Install`: the command installs the latest release.
-- `CONTRIBUTING.md`: a section `Releases` with the meaning of the four parts and the two commands that cut a release.
-- `AGENTS.md`: a row of `.github/workflows/release.yaml` in the repository table, and the release commands in
-  `Commands`.
+- `CONTRIBUTING.md`: a section `Releases` with the meaning of the four parts, the file `internal/version/VERSION`, and
+  that a pull request which changes it releases the new version when it is merged.
+- `AGENTS.md`: the row of `internal/version` names the file `VERSION`, the one place of the version; the row of
+  `.github/workflows/ci.yaml` names the job `release`.
 
 ## First release
 
-After the pull request of this change is merged and the pipeline of the resulting head `H` of `master` is green, a
-maintainer runs `git tag -a 0.0.0.0 -m 0.0.0.0 H` and `git push origin 0.0.0.0`.
+This change writes `0.0.0.0` into `internal/version/VERSION`. The pipeline of the push that merges it releases
+`0.0.0.0` on the resulting head `H` of `master`.
