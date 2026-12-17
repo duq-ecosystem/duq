@@ -40,6 +40,21 @@ type call struct {
 	thought  strings.Builder
 	text     strings.Builder
 	rejected bool
+	// watch, when set, gets the model's message after every chunk.
+	watch func(dialog.Message)
+}
+
+// message returns the model's message as it stands: a reasoning part when it thought, then a text part when it wrote
+// any.
+func (c *call) message() dialog.Message {
+	m := dialog.Message{Role: dialog.Assistant}
+	if c.thought.Len() > 0 {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: c.thought.String()})
+	}
+	if c.text.Len() > 0 {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: c.text.String()})
+	}
+	return m
 }
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
@@ -177,9 +192,10 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 	return nil
 }
 
-// prompt sends the blocks into the session and returns the model's message and the usage of the call.
-func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock) (engine.Reply, error) {
-	c := &call{session: acp.SessionId(session)}
+// prompt sends the blocks into the session and returns the model's message and the usage of the call; watch, when set,
+// gets the message as it is written.
+func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, watch func(dialog.Message)) (engine.Reply, error) {
+	c := &call{session: acp.SessionId(session), watch: watch}
 	rt.mu.Lock()
 	rt.call = c
 	rt.mu.Unlock()
@@ -206,16 +222,12 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	case resp.Usage == nil:
 		return engine.Reply{}, engine.ErrNoUsage
 	}
-	message := dialog.Message{Role: dialog.Assistant}
-	if c.thought.Len() > 0 {
-		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Reasoning, Content: c.thought.String()})
-	}
-	message.Parts = append(message.Parts, dialog.Part{Type: dialog.Text, Content: c.text.String()})
 	usage := dialog.Usage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens}
-	return engine.Reply{Message: message, Usage: usage}, nil
+	return engine.Reply{Message: c.message(), Usage: usage}, nil
 }
 
-// SessionUpdate collects the thought and text chunks of the running prompt; every other update is dropped.
+// SessionUpdate collects the thought and text chunks of the running prompt and reports the message after each; every
+// other update is dropped.
 func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -229,6 +241,11 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 		c.thought.WriteString(u.AgentThoughtChunk.Content.Text.Text)
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
 		c.text.WriteString(u.AgentMessageChunk.Content.Text.Text)
+	default:
+		return nil
+	}
+	if c.watch != nil {
+		c.watch(c.message())
 	}
 	return nil
 }

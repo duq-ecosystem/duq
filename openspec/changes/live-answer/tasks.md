@@ -1,75 +1,61 @@
 # Tasks
 
-Start only after the owner has answered the open questions of `proposal.md` and the change has been revised to the
-answers. Group 4 starts after the parallel change of the formatting of answers has reached `master`: it edits the same
-package and reuses its function that makes the final message.
-
 ## 1. The engine port
 
-- [ ] 1.1 Add `Watch func(dialog.Message)` to `engine.Request` with the comment of design D-3; verify `go build ./...`
-  and `golangci-lint run` pass with no adapter changed yet (a nil `Watch` is never called).
+- [x] 1.1 Add `Watch func(dialog.Message)` to `engine.Request` with the comment of design D-1; verify `go build ./...`.
 
 ## 2. Engine adapters report the message as it is written
 
-- [ ] 2.1 `claude`: write the failing unit test "Pipeline: The Claude stream lines become reports" in `process_test.go`
-  (literal `stream_event` JSON lines: a thinking block start, an empty `thinking_delta`, a text block start, the
-  `text_delta`s `Hel` and `lo`; and a second thinking block after text that empties the text); see it fail; then add
-  `--include-partial-messages` to `start` and the handling of `stream_event` in `call` (D-3); verify the test passes and
-  that the reply is still built from the `result` line.
-- [ ] 2.2 `native`: write the failing unit tests "Pipeline: The provider's chunks become reports" (literal event-stream
-  text with a `:` comment line, reasoning and content chunks, a final chunk with `finish_reason` `stop` and usage, and
-  `data: [DONE]`), a stream without `[DONE]` that fails with `the model provider's stream ended early.`, and a stream
-  whose last chunk has no usage that fails with `engine.ErrNoUsage`; see them fail; then send `stream: true` with
-  `stream_options.include_usage` and read the body as in D-3; verify the tests and the existing `native_test.go` pass.
-- [ ] 2.3 `antigravity`: report the call's snapshot from `SessionUpdate` after each thought or message chunk (D-3);
-  verify `go test ./internal/engine/antigravity/` passes and `go vet` reports no lock copied.
+- [x] 2.1 `claude`: write the failing unit tests "Pipeline: The Claude stream lines become reports", "Pipeline: A new
+  thought after text shows the thinking again" and "Pipeline: The Claude CLI is asked for its thinking" (literal JSON
+  lines; the arguments of `start`); see them fail; then add the two flags and the reading of `stream_event` and
+  `thinking_tokens` lines (D-1); verify they pass and the reply is still built from the `result` line.
+- [x] 2.2 `native`: write the failing unit tests "Pipeline: The provider's chunks become reports" and "Pipeline: A
+  provider's stream that ends early fails the call" (literal event-stream text); see them fail; then send `stream: true`
+  with `stream_options.include_usage` and read the stream (D-1); verify they and the existing tests pass.
+- [x] 2.3 `antigravity`: write the failing unit test "Pipeline: The runtime's chunks become reports" (`SessionUpdate`
+  on a runtime with a running call); see it fail; then report the call's snapshot (D-1); verify it passes and `go vet`
+  reports no lock copied.
 
 ## 3. The channel port and the agent's drafter
 
-- [ ] 3.1 Add `channel.Drafts` and `channel.Slow` (D-4); verify `go build ./...`.
-- [ ] 3.2 Write the failing tests of the drafter in `internal/agent/live_test.go`, in `testing/synctest` bubbles, with a
-  plain function as `Draft`: "Pipeline: Only the latest state follows a slow draft", "Pipeline: A draft answered with
-  429 waits the time Telegram names" (the function returns `channel.Slow{After: 3s}`), "Pipeline: The draft is sent
-  again after the pause and stops with the outcome", "Pipeline: A new thought after text shows the thinking again",
-  and that the first draft is the empty message; see them fail; then write `internal/agent/live.go` (D-5); verify they
-  pass under `go test -race`.
-- [ ] 3.3 Write the failing tests of "Pipeline: A refused draft fails the turn": in `live_test.go`, that a `Draft` error E
-  ends the drafter and cancels the call's context with the cause `errDraft{E}`; in `agent_test.go` (journal as the
-  existing tests build it, Postgres of the test), that the step's outcome for a call context cancelled with that cause
-  appends a `turn.finished` with the error `the live answer could not be shown: E` and no `model.replied`, and for a
-  core whose own context ended appends nothing; see them fail; then wire the drafter into `step` with
-  `context.WithCancelCause`, the draft id the turn's `seq`, compaction and model call under the call's context, and
-  the outcome as one function of `step` (D-5); verify they pass under `go test -race`.
-- [ ] 3.4 Verify the existing tests of `internal/agent` pass unchanged, which shows a channel without drafts answers as
-  before and a streamed turn leaves the usual events.
+- [x] 3.1 Add `channel.Draft`, `channel.Drafts` and `channel.ErrDraftLater` (D-2); verify `go build ./...`.
+- [x] 3.2 Write the failing tests of `held` and of `draftOf` ("Pipeline: The beginning of the marker is held back");
+  see them fail; then write them (D-3, D-6).
+- [x] 3.3 Write the failing tests of the drafter in `internal/agent/live_test.go`, in `testing/synctest` bubbles, with a
+  plain function as `Draft`: "Pipeline: The first draft is the thinking", "Pipeline: Only the latest state follows a
+  slow draft", "Pipeline: No draft after the outcome", that `ErrDraftLater` ends nothing, and that an error E cancels
+  the call with `errDraft{E}`; and of `failure` ("Pipeline: A refused draft fails the turn"); see them fail; then write
+  `live.go` and wire it into `step` (D-3); verify they pass under `go test -race`.
+- [x] 3.4 Verify the existing tests of `internal/agent` pass unchanged.
 
 ## 4. The Telegram channel draws drafts
 
-- [ ] 4.1 Add `DUQ_TELEGRAM_THINKING_LENGTH` and `DUQ_TELEGRAM_DRAFT_REFRESH` to the adapter's variables, to
-  `deploy/.env.example` (120 and 20, with their rules) and to `deploy/compose.yaml` (D-8); extend the tests of the
-  adapter's variables with an empty value and a malformed value of each and `DUQ_TELEGRAM_DRAFT_REFRESH` of 30; see them
-  fail, then pass; verify `test/e2e/core_env_test.go` and `test/compose` pass with the new variables.
-- [ ] 4.2 Write the failing unit tests "Pipeline: A thinking line is the last line, cut" (and `&`, `<`, `>` escaped, an
-  empty reasoning giving an empty `<tg-thinking>`), "Pipeline: The draft of a long answer is its last message" and
-  "Pipeline: An unclosed mark is drawn" against the adapter's function that turns a message into the draft's
-  `InputRichMessage`; see them fail; then write it on top of the formatting change's function and `Split` (D-6); verify
-  they pass.
-- [ ] 4.3 Implement `Draft` with `SendRichMessageDraft` (chat, draft id, no stop button) and `Refresh`; map a `429` to
-  `channel.Slow` with a unit test on a `ta.Error` value with `RetryAfter` 3 (seen failing first); verify
-  `go test ./internal/channel/telegram/` passes and that the error of a failed draft holds no token (the existing
-  `TestErrorOfACallDoesNotHoldTheToken` pattern).
+- [x] 4.1 Add the five variables of D-9 to the adapter's variables, `deploy/.env.example`, `deploy/compose.yaml` and the
+  environment of `test/e2e`; extend the tests of the adapter's variables; see them fail, then pass.
+- [x] 4.2 Write the failing unit tests "Pipeline: The thinking text is the latest paragraph, cut", "Pipeline: An unclosed
+  mark is drawn as text" and "Pipeline: The draft of a long answer is its first message" against the adapter's
+  functions that make a draft's parameters; see them fail; then write them on `format` and `split` (D-4).
+- [x] 4.3 Write the failing unit tests "Pipeline: The short limit skips a draft", "Pipeline: The long limit skips a
+  draft" and "Pipeline: A 429 holds the drafts of the chat" (the limit with given times, and a `ta.Error` 429 with
+  `retry_after` 3 to a hold); see them fail; then implement the limit and `Draft` (D-4, D-5); verify
+  `go test ./internal/channel/telegram/` passes.
 
-## 5. Checks and production
+## 5. Checks
 
-- [ ] 5.1 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`; verify all pass.
-- [ ] 5.2 Deploy through the pipeline and verify on production, in the owner's chat in Telegram Web, every scenario of
-  the spec delta without `Pipeline:` in its title: "Owner sees the answer grow", "Every engine streams" (switching the
-  engine by the install command), "The greeting of a version streams", "Thinking block before the answer", "Thinking
-  line follows the reasoning", "Thinking is gone from the answer", "Formatting is shown while it is written", "Long
-  thinking keeps its draft", "Restart in the middle of an answer", "A streamed turn leaves the usual events" (a query of
-  the table `events`) and "Engine reports the text before the reply" for each adapter; record what was seen per
-  scenario in this file; fix any defect found before the next step.
-- [ ] 5.3 Check the core's log of the production run for `429` answers to drafts; record their count beside 5.2.
+- [ ] 5.1 Run every command of `AGENTS.md` "Commands" up to `openspec validate --all --strict`, one `go test` process
+  at a time; verify all pass.
+
+## 6. Production (by a person, in the real Telegram)
+
+- [ ] 6.1 Deploy, then verify every scenario of the spec delta without `Pipeline:` in its title, on Telegram Web and the
+  mobile app: "Owner sees the answer grow", "Every engine streams", "The greeting of a version streams", "Thinking block
+  before the answer", "Thinking words on every engine", "Thinking is gone from the answer", "Formatting is shown while
+  it is written", "A long answer streams and arrives whole", "Restart in the middle of an answer", "A silent answer
+  shows no text", "A streamed turn leaves the usual events" (a query of the table `events`) and "Engine reports the
+  text before the reply" on each engine; record what was seen per scenario here; fix any defect found first.
+- [ ] 6.2 Record whether the plain answer draft replaces the rich thinking draft of the same id in each client.
+- [ ] 6.3 Count the `429` answers to drafts in the core's log of 6.1 and record them.
 
 ## Workflow follow-up
 

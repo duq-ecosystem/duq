@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -37,17 +38,8 @@ type process struct {
 
 // start starts the process with the token, in the session: a new one when fresh, else the one to resume.
 func start(cfg engine.Config, token, system, session string, fresh bool) (*process, error) {
-	args := []string{
-		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--model", cfg.Model, "--system-prompt", system,
-		"--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-		"--resume", session,
-	}
-	if fresh {
-		args[len(args)-2] = "--session-id"
-	}
 	// The process outlives the call that starts it: it stops with stop or close.
-	cmd, err := command(context.Background(), cfg, token, args...)
+	cmd, err := command(context.Background(), cfg, token, arguments(cfg.Model, system, session, fresh)...)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +49,23 @@ func start(cfg engine.Config, token, system, session string, fresh bool) (*proce
 	}
 	p.system, p.session = system, session
 	return p, nil
+}
+
+// arguments returns the arguments of the CLI for the model and the system text in the session: a new one when fresh,
+// else the one to resume. The CLI writes the events of the call as they happen, with the words of the model's thinking,
+// which the CLI leaves out unless asked (--thinking-display is how the Agent SDK asks for it).
+func arguments(model, system, session string, fresh bool) []string {
+	sessionFlag := "--resume"
+	if fresh {
+		sessionFlag = "--session-id"
+	}
+	return []string{
+		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--include-partial-messages", "--thinking-display", "summarized",
+		"--model", model, "--system-prompt", system,
+		"--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
+		sessionFlag, session,
+	}
 }
 
 // launch starts cmd as a process of the CLI.
@@ -188,6 +197,20 @@ func (p *process) send(texts []string) error {
 // outputLine is what the adapter reads of a line of the output.
 type outputLine struct {
 	Type string `json:"type"`
+	// Subtype is the kind of a system line.
+	Subtype string `json:"subtype"`
+	// Event is the model's event of a stream_event line.
+	Event struct {
+		Type         string `json:"type"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
+		Delta struct {
+			Type     string `json:"type"`
+			Thinking string `json:"thinking"`
+			Text     string `json:"text"`
+		} `json:"delta"`
+	} `json:"event"`
 	// Error is the error of an assistant line.
 	Error   string `json:"error"`
 	Message struct {
@@ -225,6 +248,64 @@ func (p *process) next() (outputLine, error) {
 		return line, fmt.Errorf("the Claude CLI wrote %q: %w", data, err)
 	}
 	return line, nil
+}
+
+// progress is what the model of a call has written so far, reported to watch, which may be nil.
+type progress struct {
+	watch func(dialog.Message)
+	// thought is set once the model has started to think.
+	thought   bool
+	reasoning strings.Builder
+	// text is the text block being written: the result of the call holds the last one.
+	text strings.Builder
+}
+
+// read takes the model's progress from a line and reports the message as it stands: on the start of a thinking block,
+// on every piece of thinking or text, and on the CLI's sign that the model is still thinking.
+func (p *progress) read(line outputLine) {
+	if p.watch != nil && p.take(line) {
+		p.watch(p.message())
+	}
+}
+
+// take takes the model's progress from a line and reports whether the line is one to report the message on.
+func (p *progress) take(line outputLine) bool {
+	if line.Type == "system" {
+		return line.Subtype == "thinking_tokens"
+	}
+	if line.Type != "stream_event" {
+		return false
+	}
+	e := line.Event
+	switch {
+	case e.Type == "content_block_start" && e.ContentBlock.Type == "thinking":
+		p.thought = true
+		p.text.Reset()
+		return true
+	case e.Type == "content_block_start" && e.ContentBlock.Type == "text":
+		p.text.Reset()
+	case e.Delta.Type == "thinking_delta":
+		p.thought = true
+		p.reasoning.WriteString(e.Delta.Thinking)
+		return true
+	case e.Delta.Type == "text_delta":
+		p.text.WriteString(e.Delta.Text)
+		return true
+	}
+	return false
+}
+
+// message returns the model's message as it stands: a reasoning part once it has started to think, then a text part
+// when the text block being written has any.
+func (p *progress) message() dialog.Message {
+	message := dialog.Message{Role: dialog.Assistant}
+	if p.thought {
+		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Reasoning, Content: p.reasoning.String()})
+	}
+	if p.text.Len() > 0 {
+		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Text, Content: p.text.String()})
+	}
+	return message
 }
 
 // outcome returns the answer of a result line, or the error it names.

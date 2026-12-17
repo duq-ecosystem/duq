@@ -43,6 +43,11 @@ type Request struct {
 	Messages []dialog.Message
 	// Session is the runtime session that produced the last assistant message, or empty.
 	Session string
+	// Watch, when set, receives the model's message as it stands each time the runtime reports progress: a reasoning
+	// part with the reasoning so far once the model has started to think, then a text part with the text so far as the
+	// Reply would hold it if the call ended there. It is called in order, never after Step has returned, and must not
+	// block.
+	Watch func(dialog.Message)
 }
 
 // Prompt returns the texts an engine with sessions gives its runtime for the request: one text per message after the

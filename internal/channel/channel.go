@@ -4,6 +4,7 @@ package channel
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 )
 
@@ -31,6 +32,24 @@ type Channel interface {
 	// Check makes sure the platform accepts the channel's credential; an error names the variable that holds it.
 	Check(ctx context.Context) error
 }
+
+// Draft is an answer while it is written: its text so far, or, while it has none, the model's thinking so far.
+type Draft struct {
+	// Text is Markdown as Send takes it; empty while the model has written no words of the answer.
+	Text string
+	// Thinking is the model's reasoning so far; shown only while Text is empty.
+	Thinking string
+}
+
+// Drafts shows answers at an address while they are written.
+type Drafts interface {
+	// Draft shows d as the draft id at the address, in place of the last draft of that id; a message sent to the
+	// address ends it. It returns ErrDraftLater, having shown nothing, when the platform's limits allow no draft now.
+	Draft(ctx context.Context, address string, id int64, d Draft) error
+}
+
+// ErrDraftLater is the outcome of a draft the platform's limits do not allow now; a later one may be shown.
+var ErrDraftLater = errors.New("the platform allows no draft now")
 
 // Peer is the person who sent a message.
 type Peer struct {

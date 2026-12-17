@@ -2,23 +2,69 @@ package native
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
-	var resp completionResponse
-	if err := json.Unmarshal([]byte(`{"choices":[{"message":{"content":"pong"},"finish_reason":"stop"}]}`), &resp); err != nil {
+	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	resp, err := readStream(strings.NewReader(stream), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := resp.reply(); !errors.Is(err, engine.ErrNoUsage) {
 		t.Fatalf("reply returned %v, want %v", err, engine.ErrNoUsage)
+	}
+}
+
+func TestTheProvidersChunksBecomeReports(t *testing.T) {
+	stream := ": keep-alive\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Think\"},\"finish_reason\":null}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}\n\n" +
+		"data: [DONE]\n\n"
+	var got []dialog.Message
+	resp, err := readStream(strings.NewReader(stream), func(m dialog.Message) { got = append(got, m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	think := dialog.Part{Type: dialog.Reasoning, Content: "Think"}
+	hi := dialog.Part{Type: dialog.Text, Content: "Hi"}
+	want := []dialog.Message{
+		{Role: dialog.Assistant, Parts: []dialog.Part{think}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the chunks were reported as %v, want %v", got, want)
+	}
+	reply, err := resp.reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantReply := engine.Reply{
+		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
+		Usage:   dialog.Usage{InputTokens: 7, OutputTokens: 3},
+	}
+	if !reflect.DeepEqual(reply, wantReply) {
+		t.Fatalf("the reply is %v, want %v", reply, wantReply)
+	}
+}
+
+func TestAProvidersStreamThatEndsEarlyFailsTheCall(t *testing.T) {
+	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n"
+	_, err := readStream(strings.NewReader(stream), nil)
+	if err == nil || err.Error() != "the model provider's stream ended early." {
+		t.Fatalf("readStream returned %v, want the stream that ended early", err)
 	}
 }
 

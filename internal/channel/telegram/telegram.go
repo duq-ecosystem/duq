@@ -30,13 +30,28 @@ type Config struct {
 	APIURL string
 	// PollTimeout is the number of seconds Telegram holds a getUpdates call open when there is nothing to deliver.
 	PollTimeout int
+	// ThinkingLength is the most characters of the model's thinking a draft shows.
+	ThinkingLength int
+	// DraftLimits are Telegram's limits of draft calls to one chat.
+	DraftLimits []Limit
+}
+
+// Limit is at most Calls draft calls to one chat within any Within.
+type Limit struct {
+	Calls  int
+	Within time.Duration
 }
 
 // variables are the channel's variables of the environment.
 type variables struct {
-	Token       string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
-	APIURL      url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
-	PollTimeout int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	Token              string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
+	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
+	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	ThinkingLength     int     `env:"DUQ_TELEGRAM_THINKING_LENGTH,required,notEmpty"`
+	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
+	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
+	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
+	DraftsLongSeconds  int     `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
 }
 
 // readVariables reads the channel's variables from the environment. An error names the variable.
@@ -53,7 +68,27 @@ func readVariables() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{Token: v.Token, APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout}, nil
+	for _, n := range []struct {
+		name  string
+		value int
+	}{
+		{"DUQ_TELEGRAM_THINKING_LENGTH", v.ThinkingLength},
+		{"DUQ_TELEGRAM_DRAFTS_SHORT", v.DraftsShort},
+		{"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", v.DraftsShortSeconds},
+		{"DUQ_TELEGRAM_DRAFTS_LONG", v.DraftsLong},
+		{"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS", v.DraftsLongSeconds},
+	} {
+		if n.value <= 0 {
+			return Config{}, fmt.Errorf("%s: not above zero: %d", n.name, n.value)
+		}
+	}
+	return Config{
+		Token: v.Token, APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout, ThinkingLength: v.ThinkingLength,
+		DraftLimits: []Limit{
+			{Calls: v.DraftsShort, Within: time.Duration(v.DraftsShortSeconds) * time.Second},
+			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
+		},
+	}, nil
 }
 
 // Name is the name of the channel: in origins, accounts and the configuration.
@@ -109,9 +144,10 @@ func checkToken(ctx context.Context, token string, value func(context.Context, s
 
 // Channel talks to the Telegram Bot API as one bot.
 type Channel struct {
-	cfg Config
-	bot *telego.Bot
-	log *slog.Logger
+	cfg  Config
+	bot  *telego.Bot
+	log  *slog.Logger
+	pace *pace
 }
 
 // New returns the channel of the bot.
@@ -120,7 +156,7 @@ func New(cfg Config, log *slog.Logger) (*Channel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
 	}
-	return &Channel{cfg: cfg, bot: bot, log: log}, nil
+	return &Channel{cfg: cfg, bot: bot, log: log, pace: newPace(cfg.DraftLimits)}, nil
 }
 
 // newBot returns the client of the bot of token at the Bot API server apiURL. It uses the standard HTTP client, so
@@ -328,11 +364,20 @@ const messageLimit = 4096
 
 // Send sends text, Markdown, to the chat whose decimal identifier is address, its formatting shown as Telegram shows it.
 func (c *Channel) Send(ctx context.Context, address, text string) error {
-	chatID, err := strconv.ParseInt(address, 10, 64)
+	chatID, err := chat(address)
 	if err != nil {
-		return fmt.Errorf("address %q is not a chat identifier: %w", address, err)
+		return err
 	}
 	return c.send(ctx, chatID, text)
+}
+
+// chat returns the chat whose decimal identifier is address.
+func chat(address string) (int64, error) {
+	chatID, err := strconv.ParseInt(address, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("address %q is not a chat identifier: %w", address, err)
+	}
+	return chatID, nil
 }
 
 // send sends text, Markdown, to the chat as the text and entities of format, in consecutive messages of the parts of
