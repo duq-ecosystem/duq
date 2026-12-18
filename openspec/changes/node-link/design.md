@@ -49,9 +49,9 @@ and the core (the owner: Duq is one process).
 ### D-3. The core's side
 
 `internal/nodes/link` implements `nodes.Nodes` and `LinkServiceServer`. It accepts a stream when the name matches the
-node name pattern and the SHA-256 of the key equals, by `crypto/subtle.ConstantTimeCompare`, the value of
-`node/<name>` in the store of secrets; otherwise it ends the call with the gRPC status `Unauthenticated` (also when
-the store has no such row). An accepted stream replaces an older stream of the same name, which is ended; then
+node name pattern and the SHA-256 of the key's text (its 64 hexadecimal digits as sent), written as lowercase hexadecimal digits, equals, by
+`crypto/subtle.ConstantTimeCompare`, the value of `node/<name>` in the store of secrets; otherwise it ends the call with the gRPC status `Unauthenticated` (also when
+the store has no such row); a store that fails ends the call with that error. An accepted stream replaces an older stream of the same name, which is ended; then
 `welcome` is sent. `Info` sends `info` with the request's identifier on the stream of that name and returns the
 node's `InfoResponse`; it returns `ErrNotConnected` when no stream of the name exists, `RemoteError` with the node's
 error text, `RemoteError{"node disconnected"}` when the stream ends while it waits, and `RemoteError{"empty reply"}`

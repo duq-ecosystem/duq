@@ -1,0 +1,27 @@
+// Package nodes is the port through which the core asks a node, on the server or on another device.
+package nodes
+
+import (
+	"context"
+	"errors"
+)
+
+// NamePattern is the pattern of a node name.
+const NamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
+
+// ErrNotConnected is the error of a name with no connected node.
+var ErrNotConnected = errors.New("node not connected")
+
+// RemoteError is the error a node answered with, or the end of its stream while a request waited.
+type RemoteError struct{ Cause string }
+
+func (e *RemoteError) Error() string { return e.Cause }
+
+// Info is what a node tells about itself.
+type Info struct{ Name, Version string }
+
+// Nodes is what the core asks of a node.
+type Nodes interface {
+	// Info asks the node name for its information under the request identifier requestID.
+	Info(ctx context.Context, name, requestID string) (Info, error)
+}
