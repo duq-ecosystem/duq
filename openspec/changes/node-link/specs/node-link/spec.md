@@ -133,6 +133,12 @@ nothing.
 - **THEN** NATS has no published port, the connection is refused, and the core's node port is bound to
   `127.0.0.1` only
 
+#### Scenario: Nothing on the host puts an input into the inbox
+- **GIVEN** the production installation
+- **WHEN** a NATS client on the server publishes to `duq.inbox` at `127.0.0.1:4222` an input that names a user who is
+  not the owner
+- **THEN** the client cannot connect, the journal gains no event, and nobody receives a message
+
 #### Scenario: Pipeline: The node does not import the bus
 - **WHEN** the linter checks a file of `cmd/duq-node` that imports `internal/bus`
 - **THEN** it fails
