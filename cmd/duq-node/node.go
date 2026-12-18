@@ -7,12 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"reflect"
 	"regexp"
-	"strings"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
@@ -20,6 +17,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/duq-ecosystem/duq/internal/environment"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
@@ -36,7 +34,7 @@ type config struct {
 // logging to the standard output.
 func (p program) node(ctx context.Context) (err error) {
 	var cfg config
-	if err := env.ParseWithOptions(&cfg, env.Options{Environment: environment[config](p.env)}); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
 	if !nodeName.MatchString(cfg.Name) {
@@ -146,16 +144,4 @@ func answerInfo(log *slog.Logger, stream nodev1.LinkService_ConnectClient, reque
 		RequestId: requestID,
 		Result:    &nodev1.InfoResult_Response{Response: &nodev1.InfoResponse{Name: name, Version: revision}},
 	}}})
-}
-
-// environment returns the variables of the struct T that lookup holds, by the names of their env tags.
-func environment[T any](lookup func(string) (string, bool)) map[string]string {
-	out := map[string]string{}
-	for field := range reflect.TypeFor[T]().Fields() {
-		name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-		if value, ok := lookup(name); ok {
-			out[name] = value
-		}
-	}
-	return out
 }

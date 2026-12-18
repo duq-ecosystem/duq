@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -133,7 +134,7 @@ var testCredential = channel.Credential{
 	Variable: "DUQ_TEST_CREDENTIAL",
 	Title:    "Test credential",
 	Prompt:   "Test credential: ",
-	Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error)) (string, error) {
+	Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, error) {
 		if answer != "abc" {
 			return "refused", nil
 		}

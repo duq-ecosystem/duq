@@ -293,3 +293,14 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 		t.Fatalf("Check returned %v, want an error that names the credential of the channel telegram", err)
 	}
 }
+
+func TestTheInstallersCheckAsksTelegramThroughTheGivenTransport(t *testing.T) {
+	t.Parallel()
+	value := func(context.Context, string) (string, error) { return "https://api.telegram.invalid", nil }
+
+	refusal, err := Adapter().Pairing.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unauthorizedTransport{})
+
+	if err != nil || refusal != tokenRefused {
+		t.Errorf("Check = %q, %v; want %q, nil", refusal, err, tokenRefused)
+	}
+}

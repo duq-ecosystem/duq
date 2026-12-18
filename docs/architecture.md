@@ -32,9 +32,9 @@ repository connects to Duq by MCP or by A2A.
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
-  adapter imports its port, `internal/dialog`, `internal/gen` and its library; it imports no other
+  adapter imports its port, `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other
   adapter and not `internal/agent`. `internal/models` imports the standard library only. `cmd/duq-node` imports
-  `internal/gen`, `internal/version`, `internal/nodes` for its node name pattern and gRPC; `internal/nodes/link` is
+  `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and gRPC; `internal/nodes/link` is
   imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
   `internal/migrations`, `cmd/duq`; no client of a message broker; `telego` and `goldmark` only
