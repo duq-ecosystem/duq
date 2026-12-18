@@ -22,6 +22,8 @@ The test of `0.0.0.2` from clean installations on the production server found th
   the engine over gRPC returns it for gRPC's `Unavailable`; the owner receives
   `Turn failed: the engine is not reachable.`
 - The installer prints the channel's closing line only when the run has paired the owner.
+- Switching an installation back to an engine without a runtime removes the runtime's service: it was left running,
+  because Docker Compose does not stop a service whose profile is no longer active.
 - The version is raised to `0.0.0.3`.
 
 ## What is stored
@@ -48,6 +50,7 @@ Nothing new. No table, column, event type, variable or migration.
 - `engine-claude`: the sign-in shows no token.
 - `telegram-text-turn`: a turn on an engine that cannot be reached names that.
 - `channel-choice`: the closing line only after a pairing.
+- `install`: an engine without a runtime leaves no runtime's service.
 
 ## Impact
 

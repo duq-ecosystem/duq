@@ -30,7 +30,16 @@ otherwise. The pipeline scenario is a unit test of the client against a `bufconn
 screen prints no line for an empty note; the plain screen prints no note at all, as today. The unit test calls the
 function that chooses the note.
 
-### D-4: Version `0.0.0.3`
+### D-4: The runtime's service is removed for an engine without a runtime
+
+`docker compose up -d` and `up --remove-orphans` leave running the container of a service whose profile is no longer
+active, so switching from `claude` or `antigravity` back to `native` left `engine` running. The step `Starting Duq`
+of `internal/install/install.go` runs, for an engine adapter without a runtime, first
+`docker compose --project-directory <dir> --profile runtime rm --stop --force engine` and then `up -d --wait`; for an
+adapter with a runtime, `up -d --wait` only. The commands of the step are returned by a function of the engine's name,
+which the unit test calls for every registered adapter.
+
+### D-5: Version `0.0.0.3`
 
 `internal/version/VERSION` is `0.0.0.3`; `internal/version/notes/0.0.0.3.md` says, to the owner, that the Claude
 sign-in no longer shows its token, that a stopped engine is named in plain words, and that a repeated install no
