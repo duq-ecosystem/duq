@@ -6,11 +6,11 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 1. The store
 
-- [ ] 1.1 The sealing in `internal/secrets/postgres` (D-1): a sealed value opens with its key and its name; it does
+- [x] 1.1 The sealing in `internal/secrets/postgres` (D-1): a sealed value opens with its key and its name; it does
       not open under another name; it does not open with another key, and the error names `DUQ_STORE_KEY`; two
       sealings of one value differ; a key that is not 64 hexadecimal digits is refused. Verified by
       `go test ./internal/secrets/...`
-- [ ] 1.2 `internal/secrets/secretstest` (D-1): the contract suite of `Get`, `Put`, `Delete` and `ErrNotFound`, one
+- [x] 1.2 `internal/secrets/secretstest` (D-1): the contract suite of `Get`, `Put`, `Delete` and `ErrNotFound`, one
       scenario at a time, against the in-memory store. Verified by `go test ./internal/secrets/...`
 - [ ] 1.3 `0007_secrets.sql` and the adapter (D-1, D-3): in `test/integration` the contract suite runs against the
       adapter, the column `sealed` does not contain the value, and the migrated database has no table
