@@ -74,3 +74,25 @@ func TestTheEngineIsAskedInTheServiceThatRunsIt(t *testing.T) {
 		})
 	}
 }
+
+func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *testing.T) {
+	t.Parallel()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := [][]string{{"docker", "compose", "--project-directory", "/srv/duq", "up", "-d", "--wait"}}
+		if !adapter.Runtime {
+			want = append([][]string{{"docker", "compose", "--project-directory", "/srv/duq",
+				"--profile", "runtime", "rm", "--stop", "--force", "engine"}}, want...)
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := starting(Options{Dir: "/srv/duq"}, name)
+			if err != nil || !slices.EqualFunc(got, want, slices.Equal) {
+				t.Errorf("the start's commands are %q, %v; want %q", got, err, want)
+			}
+		})
+	}
+}

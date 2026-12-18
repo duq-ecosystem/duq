@@ -10,9 +10,13 @@
 
 - [x] 3.1 Unit test "Pipeline: A run that pairs no one closes without the channel's line", seen failing; `pairOwner` and `Run` (D-3); the test of the closing line after a pairing passes
 
+## 3a. Runtime's service
+
+- [x] 3a.1 Unit test "Pipeline: The start of an engine without a runtime removes the runtime's service first", seen failing; the step's commands (D-4)
+
 ## 4. Release
 
-- [x] 4.1 `VERSION` `0.0.0.3`, its notes, `docs/capabilities.md` row 32 (D-4)
+- [x] 4.1 `VERSION` `0.0.0.3`, its notes, `docs/capabilities.md` row 32 (D-5)
 - [x] 4.2 Build, lint, all short tests, `openspec validate --all --strict`
 - [ ] 4.3 Pull request, `ci` green on its head commit, merged by rebase; the release `0.0.0.3` published
 
@@ -21,3 +25,4 @@
 - [ ] 5.1 `A repeated install command says nothing of Telegram`
 - [ ] 5.2 `A stopped runtime's service is named`
 - [ ] 5.3 `The sign-in shows no token`
+- [ ] 5.4 `Switching back to an engine without a runtime removes the runtime's service`

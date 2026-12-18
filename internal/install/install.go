@@ -76,7 +76,11 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	node := filepath.Join(o.Dir, "duq-node")
-	if err := o.Screen.Step(ctx, "Starting Duq", commands(o, compose(o, "up", "-d", "--wait"))); err != nil {
+	start, err := starting(o, values[keyEngine])
+	if err != nil {
+		return err
+	}
+	if err := o.Screen.Step(ctx, "Starting Duq", commands(o, start...)); err != nil {
 		return err
 	}
 	err = o.Screen.Step(ctx, "Node", commands(o,
@@ -164,6 +168,20 @@ func engineService(name string) (string, error) {
 		return "engine", nil
 	}
 	return "duq", nil
+}
+
+// starting returns the commands that start the stack for the engine named name. For an adapter without a runtime
+// they first remove the runtime's service, which Docker Compose leaves running once its profile is not active.
+func starting(o Options, name string) ([][]string, error) {
+	service, err := engineService(name)
+	if err != nil {
+		return nil, err
+	}
+	up := compose(o, "up", "-d", "--wait")
+	if service == "engine" {
+		return [][]string{up}, nil
+	}
+	return [][]string{compose(o, "--profile", "runtime", "rm", "--stop", "--force", "engine"), up}, nil
 }
 
 // loginStatus returns the command that asks the engine in service whether it is signed in.
