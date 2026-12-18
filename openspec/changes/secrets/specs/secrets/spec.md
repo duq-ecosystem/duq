@@ -94,9 +94,9 @@ A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the
 - **THEN** the table `secrets` holds the row `engine/native`, the database has no table `credentials`, and the
   owner's first message is answered
 
-#### Scenario: Pipeline: The migrations leave no table of credentials
+#### Scenario: Pipeline: The schema has no table of credentials
 - **GIVEN** the empty database of the integration tests
-- **WHEN** the migrations are applied
+- **WHEN** the schema is applied
 - **THEN** the database has the table `secrets` and no table `credentials`
 
 #### Scenario: Pipeline: The engine's credentials are one row of the store

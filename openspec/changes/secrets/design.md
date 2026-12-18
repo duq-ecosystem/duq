@@ -43,9 +43,12 @@ Rejected: pgcrypto (the key would travel to Postgres in every statement and appe
 hexadecimal digits. `deploy/.env.example` lists it; the installer generates it when the existing `.env` has none, by
 the function that generates the database password, and keeps an existing one.
 
-### D-3. The migration
+### D-3. The schema
 
-`0007_secrets.sql` creates `secrets` and drops `credentials`.
+The six migrations are replaced by one, `0001_schema.sql`, that creates the schema as it stands after them, with the
+table `secrets` and without the table `credentials`. The owner decided that an existing database is not carried
+over: it holds nothing of value, and the installation is made anew on an empty database. goose stays the tool that
+applies the schema at start.
 
 ### D-4. The channel adapter is given its credential
 
@@ -60,7 +63,7 @@ answer in its environment.
 `duq credential` reads standard input to its end, cuts one trailing line break, refuses an empty value, and puts it
 into the store under `channel/<DUQ_DEFAULT_CHANNEL>`; it prints nothing. `duq credential --status` exits with 0 when
 the row exists and the adapter's check of a credential accepts its value, 1 with no output when there is no row or
-the check refuses it, 2 with one line `duq: <error>` when it cannot tell. Both apply the migrations first, as
+the check refuses it, 2 with one line `duq: <error>` when it cannot tell. Both apply the schema first, as
 `duq pair` does.
 
 ### D-6. The engine's credentials
