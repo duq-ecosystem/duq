@@ -58,7 +58,7 @@ split this change makes: "if the data is stored in a database, the keys should b
 ## Impact
 
 - New: `internal/secrets` (the port), `internal/secrets/postgres` (the adapter and the sealing),
-  `internal/secrets/secretstest`, `internal/migrations/0007_secrets.sql`, the command `duq credential`.
+  `internal/secrets/secretstest`, `internal/migrations/0001_schema.sql` in place of the six migrations, the command `duq credential`.
 - Changed: `internal/channel` (`Adapter.New` takes the credential), `internal/channel/telegram` (no token variable),
   `cmd/duq` (the store, the credential, the engine's credentials on the store), `internal/install`,
   `deploy/compose.yaml`, `deploy/.env.example`, `.golangci.yaml`, `docs/architecture.md`, `docs/capabilities.md`,
