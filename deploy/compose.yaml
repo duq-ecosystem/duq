@@ -60,6 +60,39 @@ services:
       DUQ_CONTEXT_KEEP_TURNS: ${DUQ_CONTEXT_KEEP_TURNS:?}
       DUQ_ENGINE_COMMAND: /opt/duq/engine/runtime
       DUQ_ENGINE_DIR: /var/lib/duq/engine
+      DUQ_ENGINE_ADDR: engine:9091
+    networks:
+      - default
+      - runtime
+    ports:
+      - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      engine:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/duq", "healthcheck"]
+      <<: *healthcheck
+    restart: unless-stopped
+    logging: *logging
+
+  # The vendor's runtime of an engine that has one, apart from the database, the bus and Duq's keys.
+  engine:
+    image: ${DUQ_IMAGE:?}
+    command: ["engine"]
+    profiles: ["runtime"]
+    environment:
+      DUQ_ENGINE: ${DUQ_ENGINE:?}
+      DUQ_ENGINE_COMMAND: /opt/duq/engine/runtime
+      DUQ_ENGINE_DIR: /var/lib/duq/engine
+      DUQ_ENGINE_TIMEOUT: ${DUQ_ENGINE_TIMEOUT:?}
+      DUQ_ENGINE_GRPC_ADDR: ":9091"
+    networks:
+      - runtime
     volumes:
       - type: bind
         source: ${DUQ_ENGINE_RUNTIME:?}
@@ -68,18 +101,15 @@ services:
         bind:
           create_host_path: false
       - engine-data:/var/lib/duq/engine
-    ports:
-      - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
-    depends_on:
-      postgres:
-        condition: service_healthy
-      nats:
-        condition: service_healthy
     healthcheck:
-      test: ["CMD", "/usr/local/bin/duq", "healthcheck"]
+      test: ["CMD", "/usr/local/bin/duq", "engine", "healthcheck"]
       <<: *healthcheck
     restart: unless-stopped
     logging: *logging
+
+networks:
+  # The core and the runtime's service only: no route from the runtime to Postgres or NATS.
+  runtime:
 
 volumes:
   postgres-data:

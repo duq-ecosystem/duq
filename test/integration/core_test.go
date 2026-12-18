@@ -23,6 +23,7 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_ENGINE_COMMAND=/nonexistent/agy",
 		"DUQ_ENGINE_DIR=" + t.TempDir(),
 		"DUQ_ENGINE_TIMEOUT=600",
+		"DUQ_ENGINE_ADDR=127.0.0.1:" + closedPort(t),
 		"DUQ_CONTEXT_LIMIT=150000",
 		"DUQ_CONTEXT_KEEP_TURNS=10",
 		"DUQ_DEFAULT_CHANNEL=telegram",

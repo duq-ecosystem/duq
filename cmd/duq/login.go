@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -80,9 +81,10 @@ type databaseConfig struct {
 	PostgresDSN string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
 }
 
-// runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime. For an adapter
-// that keeps what its sign-in obtains, it opens the core's database and applies its migrations, as the core does at
-// its start, and keeps what the sign-in obtains in the store of secrets; the returned function closes the database.
+// runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime. An adapter with a
+// runtime that keeps what its sign-in obtains keeps it in the file of the engine's directory. Any other adapter that
+// keeps it does so in the store of secrets: the core's database is opened and its migrations applied, as the core does
+// at its start; the returned function closes the database.
 func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
 	var cfg RuntimeConfig
 	if err := parse(p.env, &cfg); err != nil {
@@ -91,6 +93,10 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 	adapter, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)
 	if err != nil || !adapter.Credentials {
 		return adapter, engineCfg, func() {}, err
+	}
+	if adapter.Runtime {
+		engineCfg.Credentials = file.New(cfg.EngineDir)
+		return adapter, engineCfg, func() {}, nil
 	}
 	var db databaseConfig
 	if err := parse(p.env, &db); err != nil {

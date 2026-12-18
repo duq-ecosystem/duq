@@ -173,3 +173,10 @@ func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T
 		t.Fatalf("the message %d of the second request is %v, want one that begins with %v", last, after[last], before[last])
 	}
 }
+
+func TestTheAdapterHasNoRuntime(t *testing.T) {
+	t.Parallel()
+	if Adapter().Runtime {
+		t.Error("the adapter states that it starts a runtime; it calls the model provider itself")
+	}
+}

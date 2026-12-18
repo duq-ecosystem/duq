@@ -112,6 +112,25 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
+        engine-remote:
+          list-mode: strict
+          files:
+            - "**/internal/engine/remote/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - google.golang.org/grpc
+        credentials-file:
+          files:
+            - $all
+            - "!**/internal/credentials/file/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/credentials/file
+              desc: the file of a runtime's sign-in is imported only by cmd/duq, the composition root (D-8)
         models:
           list-mode: strict
           files:

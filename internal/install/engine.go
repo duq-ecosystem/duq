@@ -48,6 +48,19 @@ func (c *config) adapter(ctx context.Context) (engine.Adapter, error) {
 	return adapter, nil
 }
 
+// profiles returns the Compose profiles of the stack: runtime for an adapter with a runtime, which runs in the service
+// engine; empty otherwise.
+func (c *config) profiles(ctx context.Context) (string, error) {
+	adapter, err := c.adapter(ctx)
+	if err != nil {
+		return "", err
+	}
+	if adapter.Runtime {
+		return "runtime", nil
+	}
+	return "", nil
+}
+
 // noRuntime is the path of the runtime's executable for an engine adapter without a runtime.
 const noRuntime = "/dev/null"
 
@@ -59,7 +72,7 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if adapter.Setup.Install == "" {
+	if !adapter.Runtime {
 		return noRuntime, nil
 	}
 	current, ok := c.kept(keyRuntime)

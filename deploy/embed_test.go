@@ -56,3 +56,10 @@ func TestTheCoreIsGivenTheStoreKeyAndNoToken(t *testing.T) {
 		t.Error("compose.yaml names DUQ_TELEGRAM_BOT_TOKEN")
 	}
 }
+
+func TestTheExampleConfigurationHasTheComposeProfiles(t *testing.T) {
+	t.Parallel()
+	if value, ok := exampleValue("COMPOSE_PROFILES"); !ok || value != "" {
+		t.Errorf("deploy/.env.example has COMPOSE_PROFILES=%q, %v; want it empty", value, ok)
+	}
+}

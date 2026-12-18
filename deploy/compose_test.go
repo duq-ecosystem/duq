@@ -1,0 +1,115 @@
+package deploy
+
+import (
+	"slices"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// composeFile is the part of compose.yaml the tests read.
+type composeFile struct {
+	Services map[string]composeService `yaml:"services"`
+}
+
+type composeService struct {
+	Command     []string                     `yaml:"command"`
+	Profiles    []string                     `yaml:"profiles"`
+	Environment map[string]string            `yaml:"environment"`
+	Volumes     []yaml.Node                  `yaml:"volumes"`
+	Networks    []string                     `yaml:"networks"`
+	DependsOn   map[string]composeDependency `yaml:"depends_on"`
+}
+
+type composeDependency struct {
+	Condition string `yaml:"condition"`
+	Required  *bool  `yaml:"required"`
+}
+
+// parsedCompose returns the embedded compose.yaml, parsed.
+func parsedCompose(t *testing.T) composeFile {
+	t.Helper()
+	var f composeFile
+	if err := yaml.Unmarshal([]byte(Compose), &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// mountTargets returns the paths in the container of the volumes of s, short or long syntax.
+func mountTargets(t *testing.T, s composeService) []string {
+	t.Helper()
+	var targets []string
+	for _, v := range s.Volumes {
+		switch v.Kind {
+		case yaml.ScalarNode:
+			var short string
+			if err := v.Decode(&short); err != nil {
+				t.Fatal(err)
+			}
+			targets = append(targets, short)
+		default:
+			var long struct {
+				Source string `yaml:"source"`
+				Target string `yaml:"target"`
+			}
+			if err := v.Decode(&long); err != nil {
+				t.Fatal(err)
+			}
+			targets = append(targets, long.Source+":"+long.Target)
+		}
+	}
+	return targets
+}
+
+func TestWithoutARuntimeTheStackHasNoServiceEngine(t *testing.T) {
+	t.Parallel()
+	f := parsedCompose(t)
+	engine, ok := f.Services["engine"]
+	if !ok {
+		t.Fatal("compose.yaml has no service engine")
+	}
+	if !slices.Equal(engine.Command, []string{"engine"}) {
+		t.Errorf("the service engine runs %q, want the command engine", engine.Command)
+	}
+	if !slices.Equal(engine.Profiles, []string{"runtime"}) {
+		t.Errorf("the service engine has the profiles %q, want runtime", engine.Profiles)
+	}
+	want := []string{"${DUQ_ENGINE_RUNTIME:?}:/opt/duq/engine/runtime", "engine-data:/var/lib/duq/engine"}
+	if got := mountTargets(t, engine); !slices.Equal(got, want) {
+		t.Errorf("the service engine mounts %q, want %q", got, want)
+	}
+	if got := mountTargets(t, f.Services["duq"]); len(got) != 0 {
+		t.Errorf("the service duq mounts %q, want nothing", got)
+	}
+	dependency, ok := f.Services["duq"].DependsOn["engine"]
+	if !ok || dependency.Condition != "service_healthy" || dependency.Required == nil || *dependency.Required {
+		t.Errorf("the service duq depends on engine as %+v, want service_healthy and required: false", dependency)
+	}
+}
+
+func TestTheRuntimesServiceIsGivenFiveVariablesAndOneNetwork(t *testing.T) {
+	t.Parallel()
+	f := parsedCompose(t)
+	engine := f.Services["engine"]
+	var names []string
+	for name := range engine.Environment {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	want := []string{"DUQ_ENGINE", "DUQ_ENGINE_COMMAND", "DUQ_ENGINE_DIR", "DUQ_ENGINE_GRPC_ADDR", "DUQ_ENGINE_TIMEOUT"}
+	if !slices.Equal(names, want) {
+		t.Errorf("the service engine is given %q, want exactly %q", names, want)
+	}
+	if !slices.Equal(engine.Networks, []string{"runtime"}) {
+		t.Errorf("the service engine is on the networks %q, want runtime only", engine.Networks)
+	}
+	for _, name := range []string{"postgres", "nats"} {
+		if slices.Contains(f.Services[name].Networks, "runtime") {
+			t.Errorf("the service %s is on the network runtime", name)
+		}
+	}
+	if !slices.Equal(f.Services["duq"].Networks, []string{"default", "runtime"}) {
+		t.Errorf("the service duq is on the networks %q, want default and runtime", f.Services["duq"].Networks)
+	}
+}
