@@ -32,8 +32,9 @@ authenticates with a credential of its own) and how OpenClaw and ZeroClaw connec
 
 ## What is deliberately absent
 
-- No TLS and no listener on an address other than `127.0.0.1`: a node on another device is the capability `nodes`,
-  which adds them without changing the messages of this change.
+- No TLS and no listener on an address other than `127.0.0.1`. The interface of a node is complete in this change:
+  a node on another device (the capability `nodes`) connects by the same service `LinkService.Connect`, with the same
+  messages and the same key; that capability adds only TLS and an address reachable from outside.
 - No pairing dialogue, no registration token and no list of nodes: the installer sets up the one node of the server.
 - No time limit, heartbeat or retry of its own: the node reconnects by gRPC's own reconnection, and a request to a
   node waits as a bus request to it waited.

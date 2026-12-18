@@ -10,16 +10,17 @@ Rules are numbered; cite the ID.
 | P-2 | Postgres | server, compose | The only store of state |
 | P-3 | NATS JetStream | server, compose | The inbox; messages between the core and the gateway |
 | P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
-| P-5 | `duq-gateway` (gateway) | server, compose | The one door to the outside: the channels, the model provider, the nodes; holds every key, sealed in P-2 |
+| P-5 | `duq-gateway` (gateway) | server, compose | The one door to the outside: the channels, the nodes, the key added to a call of the model provider; holds every key, sealed in P-2 |
 | P-6 | `duq-engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child, apart from every other process |
 
 ## Connections
 
-P-1 to P-2 (SQL), to P-3 (NATS) and to P-5 (gRPC, the model call). P-5 to the Telegram Bot API (HTTPS, long
-polling), to the model provider (HTTPS), to P-2 (SQL), to P-3 (NATS) and to P-6 (gRPC). P-6 to P-5 (gRPC, its own
-secret), to its runtime (child process, the runtime's protocol), and the runtime to its vendor (HTTPS). P-4 to P-5
-(gRPC, one stream that P-4 opens, with its key). P-1 reaches the outside, P-4 and P-6 only through P-5. P-4 and P-6
-have no connection to P-2 or P-3: P-3 is published on no host address, and P-6 shares a network with P-5 only.
+P-1 to P-2 (SQL), to P-3 (NATS), to P-5 (HTTP, the call of the model provider, to which P-5 adds the key) and to
+P-6 (gRPC, the call of a vendor's runtime). P-5 to the Telegram Bot API (HTTPS, long polling), to the model provider
+(HTTPS), to P-2 (SQL) and to P-3 (NATS). P-6 to P-5 (gRPC on a Unix socket, its own secret), to its runtime (child
+process, the runtime's protocol), and the runtime to its vendor (HTTPS). P-4 to P-5 (gRPC, one stream that P-4 opens,
+with its key). P-1 reaches the outside and P-4 only through P-5. P-4 and P-6 have no connection to P-2 or P-3: P-3
+is published on no host address, and P-6 shares a network with P-1 only.
 Software outside this repository connects to Duq by MCP or by A2A, never over P-3.
 
 ## Rules
@@ -50,16 +51,17 @@ Software outside this repository connects to Duq by MCP or by A2A, never over P-
   `internal/install/screen`, the installer's terminal. Tests may import anything. The linter enforces this rule.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
-- **A-5** NATS is used only between P-1 and P-5 and for the inbox. gRPC carries a call that streams its answer (the
-  model call) and the connections of P-4 and P-6 to P-5. Parts of one process call each other through ports.
+- **A-5** NATS is used only between P-1 and P-5 and for the inbox. gRPC carries the call of a vendor's runtime, which
+  streams its answer, from P-1 to P-6, and the connections of P-4 and P-6 to P-5. Parts of one process call each other through ports.
 - **A-6** All state is in Postgres. The journal, the table `events`, is the single source of truth of the
   conversation: rows are appended, never changed, never deleted. Every other view of the conversation is derived
   from it. After a restart a process reads its state from Postgres; there is no reconciliation step.
 - **A-7** Everything that starts a turn (a message of a channel, a notification of a delegated task, a webhook, a
   reminder) is published to the inbox, the stream `DUQ_INBOX`. One consumer appends it to the journal. Turns run one
   at a time, in journal order.
-- **A-8** The model is called through P-5. An engine without a vendor's runtime runs in P-5; a vendor's runtime
-  runs as the child of P-6, in a container that reaches P-5 and the internet only. A node runs no model.
+- **A-8** The model is called by P-1. An engine without a vendor's runtime runs in P-1 and calls the provider at
+  P-5's address without a key; P-5 adds the key. A vendor's runtime runs as the child of P-6, in a container that
+  shares a network with P-1 only. A node runs no model.
 - **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
   `duq install`; production is deployed by `duq deploy <commit>`, a command of the program the installation already
   holds; the deployment key can run nothing else.

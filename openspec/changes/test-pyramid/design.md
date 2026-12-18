@@ -34,6 +34,9 @@ A unit test:
 6. reads no environment variable of the machine: a function under test takes its environment as a value;
 7. passes in any order and in parallel with every other test (`t.Parallel()`).
 
+A pseudo-terminal opened in the test's process (the tests of the installer's screen) starts no program and is
+allowed.
+
 Item 5 is softer than Feathers's rule: the installer's subject is files, and `t.TempDir()` needs no setup.
 
 ### D-2. Where an integration test is allowed
@@ -47,8 +50,14 @@ its run. Its tests: the migrations apply to an empty database and a second time 
 Postgres and of JetStream passes the contract suite of its port (D-3), each test in a database schema or a stream of
 its own so that the tests run in parallel; the bus's request, reply and error header.
 
+It also holds the tests whose subject is a program outside the repository or the operating system, which no unit
+test can show: the two contract tests that install a vendor's CLI with the adapter's installer command and read its
+sign-in screen (`claude`, `antigravity`); the pass-through of a pseudo-terminal to a started program; a connection
+to an address nothing listens at (the health check, the pairing status, the core's start).
+
 `test/compose` keeps what it has: the image and `compose.yaml`, the installer and the deployment on the real Docker
-Compose.
+Compose. It gains the one test of `test/e2e` that sends a signal to the running installer, beside the test of Ctrl-C
+it already has, on the program of the image.
 
 ### D-3. A port's contract is one suite
 
@@ -63,11 +72,22 @@ package implements a port of this repository and imitates no outside system's pr
 
 ### D-4. A program is tested by calling its function
 
-`main` of `cmd/duq` and of `cmd/duq-node` calls one function that takes the arguments, the environment as a lookup
-function, and the standard streams, and returns the exit code. The tests of a program's arguments, configuration
-and exit statuses call it. `test/e2e` is removed: each of its tests becomes a unit test of that function, or, when
-its subject is an adapter, a test of `test/integration`; a test whose subject is a vendor's runtime or a platform is
-removed and its scenario, when titled `Pipeline:`, loses that word in the spec delta of this change.
+`main` of `cmd/duq` and of `cmd/duq-node` calls one function that takes the build revision, the arguments, the
+environment as a lookup function, the standard streams, and the functions that open what the program uses outside
+its process (the identity, the journal, the inbox, the bus, the HTTP transport), and returns the exit code. `main`
+passes the real ones; a test passes those of the `<port>test` packages and an `http.RoundTripper` of its own. The
+tests of a program's arguments, configuration, exit statuses and texts call that function. `test/e2e` is removed:
+each of its tests becomes a unit test of that function, or a test of `test/integration` or `test/compose` by D-2. No
+scenario of a spec loses its test, so this change modifies no `Pipeline:` scenario.
+
+### D-6. Boundaries inside the adapters
+
+The Telegram adapter and the adapter `native` take the `http.RoundTripper` of their HTTP client in their
+configuration; the composition root passes `http.DefaultTransport`, a test passes its own, so no test listens on a
+port. The Telegram adapter takes its variables as a lookup function, not from the process environment. The adapter
+`claude` starts its runtime through a function value that returns the started process's streams and its wait; the
+adapter passes the one built on `os/exec`, and the tests of how the engine reports an exit pass one built on
+`io.Pipe`.
 
 ### D-5. TDD
 

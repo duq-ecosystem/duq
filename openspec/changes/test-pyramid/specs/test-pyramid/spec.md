@@ -29,12 +29,17 @@ pass in any order and in parallel with the others.
 ### Requirement: The real systems are started once, for the tests whose subject they are
 The integration tests SHALL be in `test/integration` and `test/compose` only. `test/integration` SHALL start one
 Postgres and one NATS for its whole run and SHALL check the migrations, each adapter of Postgres and of JetStream,
-and the bus. Under `-short` neither package SHALL start anything.
+the bus, and what needs a program outside the repository. Under `-short` neither package SHALL start anything.
 
 #### Scenario: Pipeline: The migrations apply once
 - **GIVEN** the empty database of `test/integration`
 - **WHEN** the migrations are applied, and applied again
 - **THEN** the first run creates the tables and the second changes nothing
+
+#### Scenario: Pipeline: The vendors' installed CLIs are still checked on every push
+- **WHEN** the pipeline runs the tests
+- **THEN** `test/integration` has installed the Claude CLI and the Antigravity CLI with their adapters' installer
+  commands and has seen each show its sign-in on the owner's terminal
 
 #### Scenario: Pipeline: The integration packages are quiet under the short flag
 - **WHEN** `go test -short ./test/...` is run on a machine without Docker

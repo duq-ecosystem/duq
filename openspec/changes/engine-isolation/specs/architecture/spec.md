@@ -1,8 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The engine runtime is signed in with one command
-The engine's sign-in command, `duq-gateway login` for an engine without a runtime and `duq-engine login` for an
-engine with one, SHALL read the engine's variables, run the sign-in of that engine with the terminal of the caller,
+The engine's sign-in command, `duq-engine login`, SHALL read the engine's variables, run the sign-in of that engine with the terminal of the caller,
 and exit with the code 0 when it succeeds. What the sign-in stores SHALL be what the engine later runs with. When a
 variable is absent or invalid or the sign-in fails, it SHALL write one line `<program>: <error>` to standard error
 and exit with code 1.
@@ -20,12 +19,12 @@ and exit with code 1.
   `DUQ_ENGINE_COMMAND`
 
 #### Scenario: Extra argument after login
-- **WHEN** `duq-engine login extra` and `duq-gateway login extra` are run
-- **THEN** each exits with 1 and standard error is `<program>: unexpected argument: extra`
+- **WHEN** `duq-engine login extra` is run
+- **THEN** it exits with 1 and standard error is `duq-engine: unexpected argument: extra`
 
 ### Requirement: Production runs the target architecture
-After the deployment of this change the production server SHALL answer the owner through the gateway: by the model
-provider the gateway calls for an engine without a runtime, and by the runtime in the container of the service
+After the deployment of this change the production server SHALL answer the owner by the engine the core calls: the
+model provider through the gateway for an engine without a runtime, and the runtime in the container of the service
 `engine` for an engine with one.
 
 #### Scenario: Pipeline: production answers through the core's engine
@@ -49,6 +48,7 @@ itself and keeps its own sign-in files keeps them in the engine's directory.
 - **THEN** it exits with 0
 
 #### Scenario: Login without a database fails
-- **GIVEN** the engine `native`, and a database address nothing listens at
-- **WHEN** `duq-gateway login` runs
-- **THEN** it exits with a non-zero status and its error names `DUQ_POSTGRES_DSN`
+- **GIVEN** the engine `native`, and no gateway, and so no database, at the socket of the gateway's credentials
+  service
+- **WHEN** `duq-engine login --status` runs
+- **THEN** it exits with 2 and its error names `DUQ_GATEWAY_ENGINE_SOCKET`

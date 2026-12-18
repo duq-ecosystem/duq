@@ -69,11 +69,12 @@ core ran the channel.
 - **WHEN** it answers a draft request, and the core's channel is given that reply
 - **THEN** the reply has `later` true and no `Duq-Error`, and the core's channel returns `channel.ErrDraftLater`
 
-### Requirement: A stopped gateway fails the turn and loses no message
-While the gateway is not running, a turn whose answer cannot be sent SHALL fail as a turn with an unsent answer
-fails. A message the owner sends while the gateway is not running SHALL be answered after the gateway starts.
+### Requirement: A stopped gateway stops the core and loses no message
+A core whose answer cannot be sent because the gateway is not running SHALL stop with that error, as a core with an
+unsent answer stops; its input SHALL stay in the inbox. A message the owner sends while the gateway is not running
+SHALL be answered after the gateway starts.
 
-#### Scenario: A stopped gateway fails the turn and keeps the next message
+#### Scenario: A stopped gateway stops the core and keeps the next message
 - **GIVEN** the production installation
 - **WHEN** `docker compose stop gateway` is run, the owner sends `are you there`, and `docker compose start gateway`
   is run
@@ -116,6 +117,12 @@ nowhere else: not in `.env`, not in a file, not in the environment of any contai
 SHALL write `duq-gateway: the channel <name> has no credential; run the install command on the server` and exit with
 code 1.
 
+#### Scenario: A clean installation keeps the bot token in the store
+- **GIVEN** the production server without an installation
+- **WHEN** the owner runs the install command and enters the bot's token
+- **THEN** the table `secrets` holds the row `channel/telegram`, `.env` holds `DUQ_GATEWAY_STORE_KEY` and no
+  `DUQ_TELEGRAM_BOT_TOKEN`, and the owner's first message is answered
+
 #### Scenario: The core holds no key of a channel
 - **GIVEN** the production installation
 - **WHEN** `docker compose exec duq env` is run, and `.env` is read
@@ -130,11 +137,17 @@ code 1.
 ### Requirement: The credential is kept by a command of the gateway
 `duq-gateway credential` SHALL read the credential from standard input to its end, cut one trailing line break, and
 keep it; an empty value SHALL be refused with `duq-gateway: the credential is empty` and the exit code 1.
-`duq-gateway credential --status` SHALL exit with 0 when the credential is kept, with 1 and no output when it is not,
-and with 2 and one line `duq-gateway: <error>` when it cannot tell.
+`duq-gateway credential --status` SHALL exit with 0 when the credential is kept and the platform accepts it, with 1
+and no output when none is kept or the platform refuses it, and with 2 and one line `duq-gateway: <error>` when it
+cannot tell.
+
+#### Scenario: Pipeline: A kept credential the platform refuses is not signed in
+- **GIVEN** a store with a credential that the channel's check refuses
+- **WHEN** `duq-gateway credential --status` runs
+- **THEN** it exits with 1 and prints nothing
 
 #### Scenario: Pipeline: Credential status and keeping
-- **GIVEN** a store without a credential
+- **GIVEN** a store without a credential, and a channel whose check accepts `abc`
 - **WHEN** `duq-gateway credential --status` runs, then `duq-gateway credential` with `abc` and a line break on
   standard input, then the status again
 - **THEN** the statuses are 1 with no output, then 0, and the store holds `abc` under the default channel's name
@@ -147,25 +160,6 @@ and with 2 and one line `duq-gateway: <error>` when it cannot tell.
 - **GIVEN** a store whose reads fail
 - **WHEN** `duq-gateway credential --status` runs
 - **THEN** it exits with 2 and standard error is one line that starts with `duq-gateway: `
-
-### Requirement: An installation with the token in its configuration is upgraded without a question
-When the store holds no credential of the default channel and the existing `.env` holds the adapter's credential
-variable, the installer SHALL keep that value in the store without asking and SHALL write `.env` without the
-variable.
-
-#### Scenario: Deployment moves the bot token into the store
-- **GIVEN** the production installation whose `.env` holds `DUQ_TELEGRAM_BOT_TOKEN`
-- **WHEN** the pipeline deploys this change, without a terminal
-- **THEN** the deployment succeeds, `.env` holds `DUQ_GATEWAY_STORE_KEY` and no `DUQ_TELEGRAM_BOT_TOKEN`, and the
-  table `secrets` holds the row `channel/telegram`
-- **AND** the owner's next message `hello` is answered
-
-#### Scenario: Pipeline: The credential of an older configuration is not asked
-- **GIVEN** a store without a credential, and an existing `.env` that holds the credential variable of the default
-  channel
-- **WHEN** the installer runs with an empty standard input
-- **THEN** it asks nothing, has handed that value to `duq-gateway credential`, and the written `.env` does not hold
-  the variable
 
 ### Requirement: Only the gateway is given the store key and the channel's variables
 `deploy/compose.yaml` SHALL give `DUQ_GATEWAY_STORE_KEY` and the variables of a channel to the service `gateway` only.

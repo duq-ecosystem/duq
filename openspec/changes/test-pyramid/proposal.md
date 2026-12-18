@@ -34,8 +34,9 @@ implementation design", "Until the list is empty, go back to #2".
 - **BREAKING** `test/e2e` is removed. What it checked of a program's arguments, configuration and exit statuses is
   checked by unit tests of the function the program's `main` calls; what it checked of an adapter moves to
   `test/integration`.
-- A test that installs a vendor's runtime is removed; a test that starts another program, listens on a port or
-  sleeps is rewritten on an injected boundary.
+- Nothing the pipeline checks today is lost. A test that installs a vendor's CLI, starts another program or dials a
+  closed port moves to `test/integration`; a test that only needed a listener or a helper program for its logic is
+  rewritten on an injected boundary.
 - The pipeline runs every test as before, by one `go test`. `AGENTS.md` and `A-14` state the rule and the TDD cycle.
 
 ## What is stored
@@ -66,7 +67,7 @@ Nothing. No table, column, variable or file of an installation changes.
 ## Impact
 
 - Removed: `test/e2e`, `internal/identity/postgres/postgres_test.go`, the container helpers of `internal/agent`'s
-  tests, the contract tests that install a vendor's runtime.
+  tests. Moved to `test/integration`: the contract tests that install a vendor's CLI.
 - New: `internal/journal/journaltest`, `internal/inbox/inboxtest`, `internal/identity/identitytest`,
   `test/integration`; unit tests of `cmd/duq` and `cmd/duq-node`.
 - Changed: `internal/agent`'s tests, `cmd/duq` and `cmd/duq-node` (the function `main` calls takes its arguments,
