@@ -69,9 +69,8 @@ flowchart LR
         core["duq, the core<br/>one Go process"]
         core -->|child process| runtime["Model runtime<br/>antigravity, claude or native"]
         core <-->|SQL| pg[("Postgres<br/>the only store of state")]
-        core <-->|NATS| nats{{"NATS JetStream<br/>the inbox and the bus"}}
     end
-    node["duq-node<br/>acts on its machine"] <-->|NATS| nats
+    node["duq-node<br/>acts on its machine"] -->|gRPC, with its key| core
 ```
 
 Everything that makes Duq what it is lives in the core: the journal of the conversation, the context of every model

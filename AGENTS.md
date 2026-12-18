@@ -23,14 +23,14 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `CODE_OF_CONDUCT.md` | The conduct expected in the project's spaces and how to report a breach | Changing how conduct is reported |
 | `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` | The forms of a bug report and a capability proposal, the links for a question and a vulnerability, the checklist of a pull request | Changing what a reporter or a contributor is asked |
 | `scripts/install.sh` | The install command of `README.md`: checks root and Docker, takes `duq` out of the image, runs `duq install` | Changing how a machine is set up |
-| `deploy/compose.yaml` | The stack: Postgres, NATS without a port on the host, the core with its HTTP port and its node port on `127.0.0.1` and, in the profile `runtime`, the service `engine` that runs a vendor's runtime on a network of its own with the core; their volumes and health checks | Changing a service of the stack |
+| `deploy/compose.yaml` | The stack: Postgres, the core with its HTTP port and its node port on `127.0.0.1` and, in the profile `runtime`, the service `engine` that runs a vendor's runtime on a network of its own with the core; their volumes and health checks | Changing a service of the stack |
 | `deploy/.env.example` | Every variable of the configuration, with a placeholder and its rules; the installer asks from it | Adding or changing a variable |
 | `deploy/embed.go` | The package `deploy`: `compose.yaml` and `.env.example` embedded, for the installer | Changing what an installation holds |
 | `Dockerfile` | The image of the core and the node | Changing how the programs are packaged |
 | `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master`; the job `release`, which releases the version of a green push to `master` that has no tag yet | Changing a check, the deployment or how a version is released |
 | `.github/workflows/environment.yaml` | The workflow of a branch: copies a new upstream image into the project's registry, and builds and pushes the CI environment image when its inputs changed | Changing how the pipeline's environment is built, or the version of an upstream image |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
-| `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
+| `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a message or changing code generation |
 | `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair`, `duq credential`, `duq node` (the hash of a node's key into the store of secrets), `duq engine` (the service of a vendor's runtime) and `duq engine healthcheck`, `duq install` and `duq deploy`; configuration, HTTP server, handlers, the node listener that serves the link of the nodes, the lookup `GET /nodes/{name}` on the port `nodes`; the channel built with its credential, kept in the store of secrets (`credential.go`); the engine in the core's process with its credentials in the store (`credentials.go`), or, for an engine with a runtime, the engine port at `DUQ_ENGINE_ADDR` (`engine.go`); `main` calls one function that takes the revision, the arguments, the environment, the streams and what the core opens outside its process (`outside.go`), and returns the exit status | Working on the core |
 | `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, the stream to the core opened with the node's key and opened again after a pause of gRPC's default backoff, information responder, readiness notification, installer; `main` calls one function that takes the revision, the arguments, the environment, the streams and the options of the connection to the core, and returns the exit status | Working on the node |
 | `internal/version` | The build revision of the programs, set by the linker; the file `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user; both embedded into the programs | Releasing a version: only `VERSION` and its notes are edited |
@@ -55,9 +55,6 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/journal` | The journal port (`A-6`): appending and reading the events of the conversation | Changing how facts of the conversation are kept |
 | `internal/journal/journaltest` | The contract of the journal port as one suite of tests, and the journal in memory that passes it; imported by tests only | Testing code that uses the journal, or changing the port |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
-| `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
-| `internal/inbox/inboxtest` | The contract of the inbox port as one suite of tests, and the inbox in memory that passes it; imported by tests only | Testing code that uses the inbox, or changing the port |
-| `internal/inbox/jetstream` | The inbox in the JetStream stream and subject it is given; the core gives it `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/nodes` | The nodes port: what the core asks of a node, the errors of a node that is not connected or answers with an error, the node name pattern `NamePattern` | Changing what the core asks of a node |
 | `internal/nodes/nodestest` | The contract of the nodes port as one suite of tests, and the nodes in memory that pass it; imported by tests only | Testing code that uses the nodes, or changing the port |
 | `internal/nodes/link` | The nodes port over the stream a node opens (`LinkService` of `proto/duq/node/v1`): the check of a node's key against the hash under `node/<name>` in the store of secrets, the requests on the stream; imported only by `cmd/duq` | Changing how the core reaches a node |
@@ -65,12 +62,11 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/agent` | The application: the owner check of every inbound message and the confirmation of the owner's start signal, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting of a version, the silence marker `NO_REPLY` and its rule (`silence.go`), the draft of a turn (`live.go`) | Changing how an input becomes an answer |
 | `internal/install` | `duq install`: the configuration with the generated database password and store key, the questions, the runtime's installation and the profile of the stack, the channel's credential, the node's key generated once and given to the core, the pairing of the owner, the sign-in in the service that runs the engine, the start of the stack and the node; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
 | `internal/install/screen` | The installer's terminal: the styled dialogue of the Charm stack on a terminal, plain lines without one | Changing what the installer shows |
-| `internal/bus` | How the core talks to NATS: connection, subjects, the name of the inbox's stream, headers and events; the bus carries no request and no reply | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | The schema of the core's database as embedded goose SQL migrations, from `0001_schema.sql`, applied at start | Adding or changing a table |
-| `proto/` | Protobuf message declarations: the bus's, and the gRPC services of a vendor's runtime and of a node's link | Adding or changing a bus message or a gRPC message |
+| `proto/` | Protobuf message declarations: the gRPC services of a vendor's runtime and of a node's link | Adding or changing a gRPC message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
-| `test/integration` | Integration tests that start one Postgres and one NATS for the whole run: the migrations, the contract suites against the adapters of Postgres and JetStream, the bus, the built programs at an address nothing listens at, the vendors' CLIs, the pass-through of a pseudo-terminal; nothing under `-short` | Changing a migration, an adapter of Postgres or JetStream, the bus, or what a program does with a system outside it |
+| `test/integration` | Integration tests that start one Postgres for the whole run: the migrations, the contract suites against the adapters of Postgres, the built programs at an address nothing listens at, the vendors' CLIs, the pass-through of a pseudo-terminal; nothing under `-short` | Changing a migration, an adapter of Postgres, or what a program does with a system outside it |
 | `test/compose` | Tests of the image, of `deploy/compose.yaml` and of the installer and the deployment on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
 
 ## Commands
@@ -128,8 +124,7 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
   with `httptest.NewRecorder`; an HTTP client is given a `http.RoundTripper` of the test; a gRPC pair is joined by
   `bufconn`; time passes by the fake clock of `testing/synctest`.
 - Write an integration test only for what a unit test cannot show, and only in two packages: `test/integration` (the
-  migrations, an adapter of Postgres or JetStream by its port's contract suite, the bus; one Postgres and one NATS
-  for the whole run) and `test/compose` (the image, `compose.yaml`, the installer on the real Docker Compose). Both
+  migrations, an adapter of Postgres by its port's contract suite; one Postgres for the whole run) and `test/compose` (the image, `compose.yaml`, the installer on the real Docker Compose). Both
   start nothing under `go test -short`.
 - Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
   files. A branch reaches `master` only by a pull request
@@ -141,7 +136,7 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Write the minimum code that satisfies the spec.
 - Update spec and code in the same change. A mismatch between `openspec/specs/` and the code is a defect.
 - Write everything in English: code, comments, specs, docs, commit messages.
-- Declare every bus message in `proto/` and send it through `internal/bus` (`A-16`).
+- Declare every gRPC message in `proto/` (`A-16`).
 - Pin every GitHub Action by commit hash and every container image by digest.
 
 **Stop and report instead of deciding:**
