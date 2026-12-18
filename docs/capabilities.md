@@ -107,6 +107,7 @@ How to use this file:
 | ID | The user observes | Status |
 |---|---|---|
 | `telemetry` | The owner and Duq see what Duq does and where it fails | planned |
+| `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | planned |
 
 ### Self-development
 
