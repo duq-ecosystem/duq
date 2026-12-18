@@ -2,10 +2,9 @@
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal of the owner's terminal's size,
-passing the owner's input through unchanged and the CLI's output through until the token appears on the CLI's screen,
-and from then on only the output's control sequences, none of its text; it SHALL take the token off the screen the CLI leaves
-when it exits, and SHALL keep in the database a token its check accepted. The engine SHALL be signed in while a token
-is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove the token.
+SHALL take the token off the screen the CLI leaves when it exits, and SHALL keep in the database a token its check
+accepted. The engine SHALL be signed in while a token is kept. A step the CLI refuses for its token SHALL fail with the
+signed-out error and SHALL remove the token.
 
 #### Scenario: Login keeps the subscription token
 - **GIVEN** the engine `claude` without a token
@@ -29,6 +28,12 @@ is kept. A step the CLI refuses for its token SHALL fail with the signed-out err
 - **GIVEN** a screen 40 columns wide on which the CLI drew an earlier frame and then the token broken into rows
 - **WHEN** the adapter reads the token off it
 - **THEN** it takes the whole token, and from a screen without a token it takes none
+
+## ADDED Requirements
+
+### Requirement: The Claude sign-in shows no token
+The owner's input SHALL reach the CLI unchanged. The CLI's output SHALL reach the owner's terminal until the token
+appears on the CLI's screen, and from then on only its control sequences, none of its text.
 
 #### Scenario: The sign-in shows no token
 - **GIVEN** the engine `claude` without a token
