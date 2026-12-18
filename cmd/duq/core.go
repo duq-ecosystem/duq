@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"os/signal"
 	"path/filepath"
 	"reflect"
@@ -54,8 +53,8 @@ type config struct {
 	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
 	StoreConfig
-	RuntimeConfig
 }
 
 // limits returns the limits of the context the configuration names.
@@ -169,12 +168,9 @@ func (p program) core() error {
 		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
 	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))
-	adapter, engineCfg, err := cfg.adapter(log, p.open.transport)
+	newEngine, err := p.coreEngine(cfg.Engine, log)
 	if err != nil {
 		return err
-	}
-	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
-		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
 	channelName, channelAdapter, err := p.channelAdapter()
 	if err != nil {
@@ -186,7 +182,7 @@ func (p program) core() error {
 	}
 	defer db.close()
 	store := db.secrets(sealer)
-	ch, eng, err := p.parts(ctx, store, channelName, channelAdapter, cfg.Engine, adapter, engineCfg, log)
+	ch, eng, err := p.parts(ctx, store, channelName, channelAdapter, newEngine, log)
 	if err != nil {
 		return err
 	}
@@ -200,17 +196,16 @@ func (p program) core() error {
 	return errors.Join(s.run(ctx, cfg.HTTPAddr, cfg.NodesAddr), eng.Close())
 }
 
-// parts builds the default channel named name through its adapter and the engine named engineName through its
-// adapter, both with what they keep in store.
+// parts builds the default channel named name through its adapter, and the engine by newEngine, both with what they
+// keep in store.
 func (p program) parts(ctx context.Context, store secrets.Store, name string, chAdapter channel.Adapter,
-	engineName string, engAdapter engine.Adapter, engineCfg engine.Config, log *slog.Logger,
+	newEngine func(secrets.Store) (engine.Engine, error), log *slog.Logger,
 ) (channel.Channel, engine.Engine, error) {
 	ch, err := defaultChannel(ctx, name, chAdapter, p.env, store, p.open.transport, log)
 	if err != nil {
 		return nil, nil, err
 	}
-	engineCfg.Credentials = engineCredentials(store, engineName)
-	eng, err := engAdapter.New(engineCfg)
+	eng, err := newEngine(store)
 	return ch, eng, err
 }
 

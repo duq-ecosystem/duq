@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 
@@ -32,6 +33,10 @@ type outside struct {
 	channels func(name string) (channel.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
+	// engineListen listens at the address duq engine serves the engine port at.
+	engineListen func(addr string) (net.Listener, error)
+	// engineDial connects to the address of a served engine port.
+	engineDial func(ctx context.Context, addr string) (net.Conn, error)
 }
 
 // database is the core's database as the core uses it.
@@ -51,7 +56,11 @@ type database struct {
 func realOutside() outside {
 	return outside{
 		database: openPostgres, bus: bus.Connect, transport: http.DefaultTransport, channels: registry.Get,
-		executable: os.Executable,
+		executable:   os.Executable,
+		engineListen: func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) },
+		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+		},
 	}
 }
 

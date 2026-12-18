@@ -107,6 +107,9 @@ func (p program) run(args []string) error {
 	if args[0] == "deploy" {
 		return p.deploy(args[1:])
 	}
+	if args[0] == "engine" {
+		return p.engine(args[1:])
+	}
 	command, ok := p.commands()[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command: %s", args[0])

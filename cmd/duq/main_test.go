@@ -41,6 +41,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_ENGINE_COMMAND":                "/nonexistent/agy",
 		"DUQ_ENGINE_DIR":                    t.TempDir(),
 		"DUQ_ENGINE_TIMEOUT":                "600",
+		"DUQ_ENGINE_ADDR":                   "engine.invalid:9091",
 		"DUQ_CONTEXT_LIMIT":                 "150000",
 		"DUQ_CONTEXT_KEEP_TURNS":            "10",
 		"DUQ_DEFAULT_CHANNEL":               "telegram",
@@ -236,7 +237,8 @@ func TestCoreRefusesANegativeNumberOfKeptTurns(t *testing.T) {
 
 func TestCoreRefusesAnEngineTimeLimitOfZero(t *testing.T) {
 	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE_TIMEOUT", "0")), "DUQ_ENGINE_TIMEOUT")
+	env := with(with(coreEnvironment(t), "DUQ_ENGINE", "native"), "DUQ_ENGINE_URL", "http://provider.invalid")
+	assertOneLineError(t, runCore(t, "rev", with(env, "DUQ_ENGINE_TIMEOUT", "0")), "DUQ_ENGINE_TIMEOUT")
 }
 
 func TestCoreRefusesTheNativeEngineWithoutAnAddress(t *testing.T) {
@@ -259,11 +261,6 @@ func TestAMissingVariableOfTheDefaultChannelStopsTheCore(t *testing.T) {
 func TestUnknownEngineName(t *testing.T) {
 	t.Parallel()
 	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing")), "DUQ_ENGINE")
-}
-
-func TestEngineDirectoryIsRelative(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE_DIR", "work")), "DUQ_ENGINE_DIR")
 }
 
 // assertExit checks the exit code and that the standard error is the one line want.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -69,7 +70,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := credentialAndOwner(ctx, o, existing, values, setup); err != nil {
 		return err
 	}
-	if err := signIn(ctx, o); err != nil {
+	if err := signIn(ctx, o, values[keyEngine]); err != nil {
 		return err
 	}
 	node := filepath.Join(o.Dir, "duq-node")
@@ -122,15 +123,37 @@ func runCommand(cmd *exec.Cmd) error {
 	return nil
 }
 
-// signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
-// its sign-in there on the installer's terminal: the runtime's own sign-in on its own screen, or Duq's question. The
-// database is up: the step Database and bus started it.
-func signIn(ctx context.Context, o Options) error {
-	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
+// signIn asks the engine named name, in the service of the stack that runs it, whether it is signed in and, when it
+// answers that it is not, runs its sign-in there on the installer's terminal: the runtime's own sign-in on its own
+// screen, or Duq's question. The database is up: the step Database and bus started it.
+func signIn(ctx context.Context, o Options, name string) error {
+	service, err := engineService(name)
+	if err != nil {
+		return err
+	}
+	signedIn, err := done(ctx, o, loginStatus(o, service), o.Out, o.Err)
 	if err != nil || signedIn {
 		return err
 	}
-	return dialogue(ctx, o, []string{"duq", "login"})
+	return dialogue(ctx, o, []string{service, "login"})
+}
+
+// engineService returns the service of the stack that runs the engine named name: engine for an adapter with a
+// runtime, duq otherwise.
+func engineService(name string) (string, error) {
+	adapter, err := registry.Get(name)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", keyEngine, err)
+	}
+	if adapter.Runtime {
+		return "engine", nil
+	}
+	return "duq", nil
+}
+
+// loginStatus returns the command that asks the engine in service whether it is signed in.
+func loginStatus(o Options, service string) []string {
+	return quiet(o, "run", "--rm", "-T", service, "login", "--status")
 }
 
 // done runs the status command of args with its output on stdout and stderr, and reports whether it answers that the

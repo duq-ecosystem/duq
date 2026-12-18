@@ -58,3 +58,10 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 		t.Fatalf("Login returned %v, want %v without starting the CLI", err, errNoTerminal)
 	}
 }
+
+func TestTheAdapterHasARuntime(t *testing.T) {
+	t.Parallel()
+	if !Adapter().Runtime {
+		t.Error("the adapter does not state that it starts a runtime")
+	}
+}
