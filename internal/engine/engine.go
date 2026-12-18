@@ -32,6 +32,8 @@ var (
 	ErrTimeout = errors.New("the model did not answer in time.") //nolint:staticcheck // ST1005: a sentence for the owner.
 	// ErrNoUsage is the error of a step whose answer does not report its token counts.
 	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	// ErrUnreachable is the error of a step on an engine the core cannot reach.
+	ErrUnreachable = errors.New("the engine is not reachable.") //nolint:staticcheck // ST1005: a sentence for the owner.
 )
 
 // Request is one call of the model.

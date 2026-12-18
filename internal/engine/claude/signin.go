@@ -6,12 +6,15 @@
 // token prints to the terminal and is not saved anywhere. So the sign-in runs the CLI on a pseudo-terminal that passes
 // the owner's terminal through, the CLI's own screen, and reads the token off the screen the CLI leaves when it exits.
 // It reads nothing else and types nothing: the owner reads the CLI's link and types the code into the CLI.
+// From the moment the token appears on the CLI's screen, the owner's terminal receives only the control sequences of
+// the CLI's output, so the token stays out of the terminal's screen and scrollback.
 //
 // This file is to be reduced to the CLI's own sign-in when the CLI offers a machine-readable one.
 
 package claude
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -69,7 +72,7 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 }
 
 // onTerminal runs cmd on a pseudo-terminal of the size of the terminal in, passes what the owner types there to it
-// and what it prints to out, and returns the rows of the screen it leaves. A terminal program draws by moving the
+// and what it prints to out until its screen shows a token, and returns the rows of the screen it leaves. A terminal program draws by moving the
 // cursor, so its text is read off a screen, not out of its output.
 func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err error) {
 	size, err := pty.GetsizeFull(in)
@@ -98,7 +101,7 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err e
 	}()
 	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
 	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
-	if _, err := io.Copy(io.MultiWriter(out, screen), terminal); !errors.Is(err, syscall.EIO) {
+	if _, err := io.Copy(&untilToken{out: out, screen: screen}, terminal); !errors.Is(err, syscall.EIO) {
 		return nil, errors.Join(err, stopTyping(input, typed), cmd.Process.Kill(), cmd.Wait())
 	}
 	// What the owner's terminal sends from now on is its next reader's, such as a terminal's late reply to a query of
@@ -113,6 +116,90 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err e
 		rows = append(rows, string(row))
 	}
 	return rows, nil
+}
+
+// untilToken passes the CLI's output to the owner's terminal out and draws it on screen. Once a row of the screen
+// holds a token, it passes only the control sequences of the output, which keep the terminal's modes as the CLI sets
+// them, and none of its text.
+type untilToken struct {
+	out    io.Writer
+	screen *midterm.Terminal
+	// shown is whether a row of the screen has held a token.
+	shown bool
+	// held is the start of a control sequence cut at the end of the last write.
+	held []byte
+}
+
+// Write draws p on the screen and passes it, or once the screen has shown a token its control sequences, to out.
+func (w *untilToken) Write(p []byte) (int, error) {
+	if _, err := w.screen.Write(p); err != nil {
+		return 0, err
+	}
+	if !w.shown {
+		w.shown = w.showsToken()
+	}
+	if !w.shown {
+		return w.out.Write(p)
+	}
+	var sequences []byte
+	sequences, w.held = controlSequences(append(w.held, p...))
+	if _, err := w.out.Write(sequences); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// showsToken returns whether a row of the screen holds a token.
+func (w *untilToken) showsToken() bool {
+	for _, row := range w.screen.Content {
+		if tokenText.MatchString(string(row)) {
+			return true
+		}
+	}
+	return false
+}
+
+// controlSequences returns the control sequences of output, without its other bytes, and the start of a sequence
+// cut at its end: ESC [ up to its final byte, ESC ] up to BEL or ESC \, and ESC with the one byte after it.
+func controlSequences(output []byte) (sequences, cut []byte) {
+	const esc = 0x1b
+	for i := 0; i < len(output); {
+		if output[i] != esc {
+			i++
+			continue
+		}
+		end := -1
+		switch {
+		case i+1 == len(output):
+		case output[i+1] == '[':
+			if j := bytes.IndexFunc(output[i+2:], func(r rune) bool { return r >= 0x40 && r <= 0x7e }); j >= 0 {
+				end = i + 2 + j + 1
+			}
+		case output[i+1] == ']':
+			end = oscEnd(output, i+2)
+		default:
+			end = i + 2
+		}
+		if end < 0 {
+			return sequences, output[i:]
+		}
+		sequences = append(sequences, output[i:end]...)
+		i = end
+	}
+	return sequences, nil
+}
+
+// oscEnd returns the index after the BEL or ESC \ that ends the operating system command whose text starts at start,
+// or -1 when output does not hold it.
+func oscEnd(output []byte, start int) int {
+	end := -1
+	if j := bytes.IndexByte(output[start:], '\a'); j >= 0 {
+		end = start + j + 1
+	}
+	if j := bytes.Index(output[start:], []byte("\x1b\\")); j >= 0 && (end < 0 || start+j+2 < end) {
+		end = start + j + 2
+	}
+	return end
 }
 
 // stopTyping stops the copy of what the owner types to the CLI and waits for it to end. A write to a pseudo-terminal

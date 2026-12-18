@@ -23,12 +23,12 @@ func databaseStep(ctx context.Context, o Options) (kept, paired bool, err error)
 
 // pairOwner pairs an owner unless one is paired: by the owner identifier of the existing .env in the old owner
 // variable of the default channel, oldOwner, when it names one, otherwise by the dialogue of duq pair on the
-// installer's terminal.
-func pairOwner(ctx context.Context, o Options, existing map[string]string, oldOwner string, paired bool) error {
+// installer's terminal. It returns whether it ran the pairing.
+func pairOwner(ctx context.Context, o Options, existing map[string]string, oldOwner string, paired bool) (bool, error) {
 	if paired {
-		return nil
+		return false, nil
 	}
-	return dialogue(ctx, o, pairing(existing, oldOwner))
+	return true, dialogue(ctx, o, pairing(existing, oldOwner))
 }
 
 // pairing returns the command that pairs the owner for the variables of the existing .env, whose owner identifier of an

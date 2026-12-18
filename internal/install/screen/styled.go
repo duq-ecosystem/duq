@@ -330,9 +330,12 @@ func (s *styled) spinner() spinner.Spinner {
 	}
 }
 
-// Done shows a check mark with the title, and the note dim under it.
+// Done shows a check mark with the title, and the note dim under it unless the note is empty.
 func (s *styled) Done(title, note string) error {
-	_, err := fmt.Fprintf(s.lines, "%s\n%s\n", mark(true, title), lipgloss.NewStyle().Foreground(dim).Render(note))
+	if _, err := fmt.Fprintln(s.lines, mark(true, title)); err != nil || note == "" {
+		return err
+	}
+	_, err := fmt.Fprintln(s.lines, lipgloss.NewStyle().Foreground(dim).Render(note))
 	return err
 }
 

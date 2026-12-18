@@ -213,15 +213,19 @@ func TestCancelledStepIsCancelledInTheServedEngine(t *testing.T) {
 	<-cancelled
 }
 
-func TestStepToAServiceThatIsDownFailsAtOnce(t *testing.T) {
+func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	t.Parallel()
 	lis := bufconn.Listen(1 << 20)
-	if err := lis.Close(); err != nil {
-		t.Fatal(err)
+	srv := grpc.NewServer()
+	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(served{}))
+	srv.Stop()
+	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
+		t.Fatalf("Serve: %v, want %v", err, grpc.ErrServerStopped)
 	}
 	c := dial(t, lis)
 
-	if _, err := c.Step(t.Context(), engine.Request{}); err == nil {
-		t.Error("Step: no error, want one")
+	_, err := c.Step(t.Context(), engine.Request{})
+	if !errors.Is(err, engine.ErrUnreachable) || err.Error() != "the engine is not reachable." {
+		t.Errorf("Step: %v, want %v", err, engine.ErrUnreachable)
 	}
 }
