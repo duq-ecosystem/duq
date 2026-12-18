@@ -248,6 +248,17 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	}
 }
 
+func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
+	d := newDisplay(t)
+	s := Styled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+	if err := s.Done("Duq is installed.", ""); err != nil {
+		t.Fatal(err)
+	}
+	if raw := d.settled(t); !strings.HasSuffix(raw, "Duq is installed.\r\n") {
+		t.Errorf("the closing without a note drew %q, want nothing after its title's line", raw)
+	}
+}
+
 func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	d := newDisplay(t)
 	s := Styled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})

@@ -37,7 +37,8 @@ type Options struct {
 	Screen screen.Screen
 }
 
-// closing is the last line of an installation; the styled screen shows the default channel's closing line under it.
+// closing is the last line of an installation; after a pairing the styled screen shows the default channel's closing
+// line under it.
 const closing = "Duq is installed."
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
@@ -67,7 +68,8 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	if err := credentialAndOwner(ctx, o, existing, values, setup); err != nil {
+	paired, err := credentialAndOwner(ctx, o, existing, values, setup)
+	if err != nil {
 		return err
 	}
 	if err := signIn(ctx, o, values[keyEngine]); err != nil {
@@ -84,25 +86,35 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	return o.Screen.Done(closing, setup.Texts.Written)
+	return o.Screen.Done(closing, closingNote(setup, paired))
+}
+
+// closingNote returns the line under the closing of an installation whose default channel's installation is setup:
+// the channel's closing line when the run paired the owner, and none otherwise.
+func closingNote(setup *channel.Install, paired bool) string {
+	if !paired {
+		return ""
+	}
+	return setup.Texts.Written
 }
 
 // credentialAndOwner brings the database up, hands the credential of the default channel, whose
 // installation is setup, to the store of secrets unless it keeps one the platform accepts, gives the core the node's
-// key, and pairs the owner unless one is paired; existing and values are the variables of the existing .env and of the written one.
-func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channel.Install) error {
+// key, and pairs the owner unless one is paired; existing and values are the variables of the existing .env and of the
+// written one. It returns whether it paired the owner.
+func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channel.Install) (bool, error) {
 	kept, paired, err := databaseStep(ctx, o)
 	if err != nil {
-		return err
+		return false, err
 	}
 	err = keepCredential(ctx, o, setup.Credential, configured(values), kept, func(ctx context.Context, credential string) error {
 		return runCommand(handOver(ctx, o, credential))
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := runCommand(giveNodeKey(ctx, o, values[keyNodeName], values[keyNodeKey])); err != nil {
-		return err
+		return false, err
 	}
 	return pairOwner(ctx, o, existing, setup.OldOwner, paired)
 }

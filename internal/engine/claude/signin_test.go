@@ -3,6 +3,7 @@ package claude
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/vito/midterm"
@@ -35,6 +36,36 @@ func TestTheTokenIsReadOffTheScreenTheCLILeaves(t *testing.T) {
 	token, ok := printedToken(drawn(t, frame, 24, 40))
 	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; !ok || token != want {
 		t.Fatalf("the token read off the screen is %q, want %q", token, want)
+	}
+}
+
+func TestTheOutputStopsReachingTheTerminalAtTheToken(t *testing.T) {
+	t.Parallel()
+	const shown = "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAA_BB-CC"
+	chunks := []string{
+		"\033[2J\033[HBrowser didn't open? Use the url below to sign in:\r\n\r\nhttps://claude.ai/oauth/authorize?code=true\r\n",
+		"\033[2J\033[H\033[33m" + shown + "\033[39m\r\n",
+		"\033[2GStore\033[8Gthis token securely.\033]0;claude\007\0337\033]8;;\033\\done\033[3",
+		"9m\r\n\033[?25h",
+	}
+	var out strings.Builder
+	screen := midterm.NewTerminal(24, 80)
+	w := &untilToken{out: &out, screen: screen}
+	for _, chunk := range chunks {
+		if n, err := w.Write([]byte(chunk)); err != nil || n != len(chunk) {
+			t.Fatalf("Write(%q) = %d, %v", chunk, n, err)
+		}
+	}
+	want := chunks[0] + "\033[2J\033[H\033[33m\033[39m" + "\033[2G\033[8G\033]0;claude\007\0337\033]8;;\033\\\033[39m" + "\033[?25h"
+	if out.String() != want {
+		t.Errorf("the terminal received %q, want %q", out.String(), want)
+	}
+	rows := make([]string, 0, len(screen.Content))
+	for _, row := range screen.Content {
+		rows = append(rows, string(row))
+	}
+	if got, ok := printedToken(rows); !ok || got != shown {
+		t.Errorf("the token taken off the screen is %q, want %q", got, shown)
 	}
 }
 

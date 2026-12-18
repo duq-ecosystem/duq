@@ -8,6 +8,8 @@ import (
 	"fmt"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -26,7 +28,8 @@ func NewClient(conn grpc.ClientConnInterface) *Client {
 	return &Client{service: enginev1.NewEngineServiceClient(conn)}
 }
 
-// Step gives the served engine the context and returns its next message.
+// Step gives the served engine the context and returns its next message. A call that gRPC finds Unavailable fails
+// with engine.ErrUnreachable.
 func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	stream, err := c.service.Step(ctx, &enginev1.StepRequest{
 		System:   req.System,
@@ -35,7 +38,7 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		Session:  req.Session,
 	})
 	if err != nil {
-		return engine.Reply{}, err
+		return engine.Reply{}, reached(err)
 	}
 	for {
 		resp, err := stream.Recv()
@@ -43,7 +46,7 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		case err != nil && ctx.Err() != nil:
 			return engine.Reply{}, ctx.Err()
 		case err != nil:
-			return engine.Reply{}, err
+			return engine.Reply{}, reached(err)
 		}
 		switch event := resp.GetEvent().(type) {
 		case *enginev1.StepResponse_Watched:
@@ -62,6 +65,14 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 			return engine.Reply{}, fmt.Errorf("remote: unexpected event %T", event)
 		}
 	}
+}
+
+// reached returns engine.ErrUnreachable for an error whose gRPC status is Unavailable, and err otherwise.
+func reached(err error) error {
+	if status.Code(err) == codes.Unavailable {
+		return engine.ErrUnreachable
+	}
+	return err
 }
 
 // Close does nothing: the runtime is stopped by the process that serves it.
