@@ -2,58 +2,118 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
-	"os/signal"
 	"reflect"
 	"regexp"
 	"strings"
-	"syscall"
 
 	"github.com/caarlos0/env/v11"
-	"github.com/nats-io/nats.go"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
-	"github.com/duq-ecosystem/duq/internal/bus"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 )
 
-var nodeName = regexp.MustCompile(bus.NodeNamePattern)
+// namePattern is the pattern of a node name.
+const namePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
+
+var nodeName = regexp.MustCompile(namePattern)
 
 type config struct {
-	Name    string `env:"DUQ_NODE_NAME,required,notEmpty"`
-	NATSURL string `env:"DUQ_NODE_NATS_URL,required,notEmpty"`
+	Name     string `env:"DUQ_NODE_NAME,required,notEmpty"`
+	CoreAddr string `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
+	Key      string `env:"DUQ_NODE_KEY,required,notEmpty"`
 }
 
-// node reads the configuration from the environment and runs the node until SIGTERM or SIGINT, logging to the
-// standard output.
-func (p program) node() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-
+// node reads the configuration from the environment and runs the node on its stream to the core until ctx ends,
+// logging to the standard output.
+func (p program) node(ctx context.Context) (err error) {
 	var cfg config
 	if err := env.ParseWithOptions(&cfg, env.Options{Environment: environment[config](p.env)}); err != nil {
 		return err
 	}
 	if !nodeName.MatchString(cfg.Name) {
-		return fmt.Errorf("DUQ_NODE_NAME: must match %s", bus.NodeNamePattern)
+		return fmt.Errorf("DUQ_NODE_NAME: must match %s", namePattern)
+	}
+	if _, err := hex.DecodeString(cfg.Key); len(cfg.Key) != 64 || err != nil {
+		return errors.New("DUQ_NODE_KEY: must be 64 hexadecimal digits")
 	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))
-	connected := make(chan struct{}, 1)
-	nc, err := p.connect(cfg.NATSURL, "duq-node", log, func() {
-		select {
-		case connected <- struct{}{}:
-		default:
-		}
-	})
+	conn, err := grpc.NewClient(cfg.CoreAddr,
+		append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, p.dial...)...)
 	if err != nil {
-		return fmt.Errorf("DUQ_NODE_NATS_URL: %w", err)
+		return fmt.Errorf("DUQ_NODE_CORE_ADDR: %w", err)
 	}
-	defer nc.Close()
-	if _, err := nc.Subscribe(bus.NodeInfoSubject(cfg.Name), func(msg *nats.Msg) { answerInfo(log, cfg.Name, p.revision, msg) }); err != nil {
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	client := nodev1.NewLinkServiceClient(conn)
+	notifySocket, notify := p.env("NOTIFY_SOCKET")
+	for {
+		err := p.link(ctx, log, client, cfg, notifySocket, &notify)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if status.Code(err) == codes.Unauthenticated {
+			return errRefused
+		}
+		if errors.Is(err, errNotify) {
+			return err
+		}
+		log.Info("disconnected", "error", err)
+	}
+}
+
+// errRefused is the end of a stream whose name or key the core does not accept.
+var errRefused = errors.New("the core refused the node's key")
+
+// errNotify marks a failure to send the readiness datagram, which ends the node.
+var errNotify = errors.New("readiness notification")
+
+// link opens one stream to the core and serves it until it ends, and returns the reason of its end. On the first
+// welcome while *notify it sends the readiness datagram to notifySocket, as the service manager asks.
+func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkServiceClient, cfg config,
+	notifySocket string, notify *bool,
+) error {
+	stream, err := client.Connect(
+		metadata.AppendToOutgoingContext(ctx, "duq-node-name", cfg.Name, "authorization", "Bearer "+cfg.Key),
+		grpc.WaitForReady(true))
+	if err != nil {
 		return err
 	}
-	notifySocket, notify := p.env("NOTIFY_SOCKET")
-	return announce(ctx, log, nc, connected, cfg.Name, notifySocket, notify)
+	for {
+		frame, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		switch {
+		case frame.GetWelcome() != nil:
+			if *notify {
+				if err := notifyReady(notifySocket); err != nil {
+					return fmt.Errorf("%w: %w", errNotify, err)
+				}
+				*notify = false
+			}
+			log.Info("ready", "name", cfg.Name)
+		case frame.GetInfo() != nil:
+			if err := answerInfo(log, stream, frame.GetInfo().GetRequestId(), cfg.Name, p.revision); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// answerInfo answers the information request requestID with the node's name and build revision.
+func answerInfo(log *slog.Logger, stream nodev1.LinkService_ConnectClient, requestID, name, revision string) error {
+	log.Info("info request", "request_id", requestID)
+	return stream.Send(&nodev1.ConnectRequest{Frame: &nodev1.ConnectRequest_InfoResult{InfoResult: &nodev1.InfoResult{
+		RequestId: requestID,
+		Result:    &nodev1.InfoResult_Response{Response: &nodev1.InfoResponse{Name: name, Version: revision}},
+	}}})
 }
 
 // environment returns the variables of the struct T that lookup holds, by the names of their env tags.
@@ -66,43 +126,4 @@ func environment[T any](lookup func(string) (string, bool)) map[string]string {
 		}
 	}
 	return out
-}
-
-// announce writes the ready line each time the node is connected to the bus, until ctx ends. On the first connection
-// it sends the readiness datagram to notifySocket when notify, as the service manager asks.
-func announce(ctx context.Context, log *slog.Logger, nc *nats.Conn, connected <-chan struct{}, name, notifySocket string, notify bool) error {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-connected:
-			if err := nc.Flush(); err != nil {
-				log.Error("bus error", "error", err)
-				continue
-			}
-			if notify {
-				if err := notifyReady(notifySocket); err != nil {
-					return err
-				}
-				notify = false
-			}
-			log.Info("ready", "name", name)
-		}
-	}
-}
-
-// answerInfo answers one information request with the node's name and build revision.
-func answerInfo(log *slog.Logger, name, revision string, msg *nats.Msg) {
-	var req nodev1.InfoRequest
-	requestID, err := bus.Decode(msg, &req)
-	if err != nil {
-		if err := bus.RespondError(msg, err.Error()); err != nil {
-			log.Error("bus error", "error", err)
-		}
-		return
-	}
-	log.Info("info request", "request_id", requestID)
-	if err := bus.Respond(msg, &nodev1.InfoResponse{Name: name, Version: revision}); err != nil {
-		log.Error("bus error", "request_id", requestID, "error", err)
-	}
 }

@@ -37,8 +37,8 @@ credential of its own).
   a node on another device (the capability `nodes`) connects by the same service `LinkService.Connect`, with the same
   messages and the same key; that capability adds only TLS and an address reachable from outside.
 - No pairing dialogue, no registration token and no list of nodes: the installer sets up the one node of the server.
-- No time limit, heartbeat or retry of its own: the node reconnects by gRPC's own reconnection, and a request to a
-  node has no timeout of its own, as today.
+- No time limit and no heartbeat of its own: the node reconnects by gRPC's own reconnection and, after a stream the
+  core ended, with gRPC's default backoff; a request to a node has no timeout of its own, as today.
 - No new request to a node: the stream carries the information request that exists.
 - No queue of requests for a node that is not connected: the lookup of an absent node is 404 as before.
 

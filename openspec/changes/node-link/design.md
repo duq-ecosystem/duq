@@ -71,7 +71,11 @@ The node reads `DUQ_NODE_NAME`, `DUQ_NODE_CORE_ADDR` and `DUQ_NODE_KEY` (64 hexa
 its own backoff; no timer is added. On `welcome` it writes the `ready` line and, the first time, notifies systemd as
 today. On `info` it writes the `info request` line with the `request_id` and replies. When the stream ends with
 `Unauthenticated` it ends with `duq-node: the core refused the node's key` and the exit code 1; on any other end
-it writes a JSON line with `"msg":"disconnected"` and calls `Connect` again. The node imports `internal/bus` no more.
+it writes a JSON line with `"msg":"disconnected"` and the field `error`, and calls `Connect` again after a pause. The
+pause is gRPC's connection backoff applied to the stream: it starts at `BaseDelay`, grows by `Multiplier` with
+`Jitter` up to `MaxDelay` of `google.golang.org/grpc/backoff.DefaultConfig`, the one source of these numbers, and
+starts over after a `welcome`. Without it a core that ends every accepted stream at once (a failing store) would
+make the node spin; gRPC's own backoff covers only a lost transport. The node imports `internal/bus` no more.
 
 ### D-5. The key
 
@@ -84,7 +88,8 @@ not 64 hexadecimal digits, and puts the SHA-256 of the key, as hexadecimal digit
 
 ### D-6. Import rules
 
-`.golangci.yaml`: `cmd/duq-node` imports neither `internal/bus`, `nats.go`, `internal/secrets` nor `internal/nodes`;
+`.golangci.yaml`: `cmd/duq-node` imports neither `internal/bus`, `nats.go` nor `internal/secrets`; of `internal/nodes`
+it uses `NamePattern`, the one source of the node name pattern;
 `internal/nodes/link` is imported by `cmd/duq` only; `internal/nodes/nodestest` by test files only.
 
 ## Risks / Trade-offs

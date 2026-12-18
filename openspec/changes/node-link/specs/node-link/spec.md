@@ -88,14 +88,20 @@ body `{"error":"<text>"}`. The request has no timeout of its own. The core store
 
 ### Requirement: The node comes back by itself
 The node SHALL NOT exit because the core is unreachable or its stream ended for a reason other than a refused key.
-It SHALL connect again for as long as it runs, by gRPC's own reconnection, and SHALL write the `ready` line each time
-its stream is accepted.
+It SHALL connect again for as long as it runs, by gRPC's own reconnection and, after a stream the core ended, after
+the pause of gRPC's default backoff, and SHALL write the `ready` line each time its stream is accepted.
 
 #### Scenario: The node comes back after the core restarts
 - **GIVEN** the production installation
 - **WHEN** `docker compose restart duq` is run
 - **THEN** `systemctl is-active duq-node` prints `active` throughout, and `GET /nodes/<DUQ_NODE_NAME>` returns 200
   again once the core is healthy
+
+#### Scenario: Pipeline: The node pauses before it connects again
+- **GIVEN** a core that ends every accepted stream at once with an error other than a refused key
+- **WHEN** the node has connected three times, on a fake clock
+- **THEN** the second and the third connection each came after a pause, the later pause not shorter than the base
+  delay of gRPC's default backoff, and no connection came without one
 
 #### Scenario: Pipeline: The node connects when the core appears
 - **GIVEN** the node's client on a connection whose server is not serving yet

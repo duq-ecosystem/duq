@@ -3,50 +3,51 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
-	"github.com/nats-io/nats.go"
+	"google.golang.org/grpc"
 
-	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
 func main() {
-	os.Exit(run(program{
-		revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, connect: bus.Connect,
-	}, os.Args[1:]))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr}, os.Args[1:])
+	stop()
+	os.Exit(code)
 }
 
-// program is one run of the node: its build revision, its environment, its standard streams, and the connection of
-// the bus.
+// program is one run of the node: its build revision, its environment, its standard streams, and the options of its
+// connection to the core beside the node's own.
 type program struct {
 	revision string
 	env      func(key string) (string, bool)
 	out, err io.Writer
-	// connect connects to the bus at url as the program name; connected is called at every connection.
-	connect func(url, name string, log *slog.Logger, connected func()) (*nats.Conn, error)
+	dial     []grpc.DialOption
 }
 
-// run runs the command of args and returns the exit status; an error is printed to the standard error.
-func run(p program, args []string) int {
-	if err := p.run(args); err != nil {
+// run runs the command of args until ctx ends and returns the exit status; an error is printed to the standard error.
+func run(ctx context.Context, p program, args []string) int {
+	if err := p.run(ctx, args); err != nil {
 		fmt.Fprintf(p.err, "duq-node: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
 		return 1
 	}
 	return 0
 }
 
-func (p program) run(args []string) error {
+func (p program) run(ctx context.Context, args []string) error {
 	if p.revision == "" {
 		return errors.New("built without a revision")
 	}
 	if len(args) == 0 {
-		return p.node()
+		return p.node(ctx)
 	}
 	if args[0] != "install" {
 		return fmt.Errorf("unknown command: %s", args[0])
