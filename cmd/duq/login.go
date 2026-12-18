@@ -82,7 +82,7 @@ type databaseConfig struct {
 
 // runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime. For an adapter
 // that keeps what its sign-in obtains, it opens the core's database and applies its migrations, as the core does at
-// its start; the returned function closes the database.
+// its start, and keeps what the sign-in obtains in the store of secrets; the returned function closes the database.
 func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
 	var cfg RuntimeConfig
 	if err := parse(p.env, &cfg); err != nil {
@@ -96,11 +96,15 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 	if err := parse(p.env, &db); err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
+	sealer, err := p.sealer()
+	if err != nil {
+		return engine.Adapter{}, engine.Config{}, nil, err
+	}
 	opened, err := p.openDatabase(ctx, db)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	engineCfg.Credentials = opened.credentials(cfg.Engine)
+	engineCfg.Credentials = engineCredentials(opened.secrets(sealer), cfg.Engine)
 	return adapter, engineCfg, opened.close, nil
 }
 

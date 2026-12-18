@@ -13,21 +13,23 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/bus"
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 // coreEnvironment is a valid configuration of the core whose database, bus, platform and runtime no test reaches:
 // every test that uses it ends before the core contacts any of them.
 func coreEnvironment(t *testing.T) map[string]string {
 	t.Helper()
-	return map[string]string{ //nolint:gosec // G101: every value is a placeholder no test reaches
+	return map[string]string{
 		"DUQ_HTTP_ADDR":                     "127.0.0.1:0",
 		"DUQ_POSTGRES_DSN":                  "postgres://duq@database.invalid:5432/duq",
 		"DUQ_NATS_URL":                      "nats://bus.invalid:4222",
-		"DUQ_TELEGRAM_BOT_TOKEN":            "1:test-token-test-token-test-token-te",
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
@@ -41,6 +43,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONTEXT_LIMIT":                 "150000",
 		"DUQ_CONTEXT_KEEP_TURNS":            "10",
 		"DUQ_DEFAULT_CHANNEL":               "telegram",
+		"DUQ_STORE_KEY":                     strings.Repeat("0123456789abcdef", 4),
 	}
 }
 
@@ -79,6 +82,7 @@ func closedOutside(t *testing.T) outside {
 			return database{}, errors.New("no database")
 		},
 		transport: unreachableTransport{},
+		channels:  registry.Get,
 	}
 }
 
@@ -89,29 +93,57 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("no route to the server")
 }
 
-// inMemory is what the core opens outside its process when its database is the identity ids in memory; it keeps no
-// credentials, which the engine of coreEnvironment does not use.
-func inMemory(ids identity.Identity) outside {
+// inMemory is what the core opens outside its process when its database is the identity ids and the store of
+// secrets store, in memory.
+func inMemory(ids identity.Identity, store secrets.Store) outside {
 	return outside{
 		database: func(context.Context, *pgxpool.Config) (database, error) {
 			return database{
-				identity:    ids,
-				journal:     journaltest.New(),
-				credentials: func(string) engine.Credentials { return nil },
-				prepare:     func(context.Context) error { return nil },
-				ping:        func(context.Context) error { return nil },
-				close:       func() {},
+				identity: ids,
+				journal:  journaltest.New(),
+				secrets:  func(*secretspg.Sealer) secrets.Store { return store },
+				prepare:  func(context.Context) error { return nil },
+				ping:     func(context.Context) error { return nil },
+				close:    func() {},
 			}, nil
 		},
 		transport: unreachableTransport{},
+		channels:  registry.Get,
 	}
+}
+
+// keptCredential returns a store of secrets in memory that holds a credential of the channel telegram.
+func keptCredential(t *testing.T) *secretstest.Memory {
+	t.Helper()
+	store := secretstest.NewMemory()
+	if err := store.Put(t.Context(), "channel/telegram", "1:test-token-test-token-test-token-te"); err != nil {
+		t.Fatal(err)
+	}
+	return store
 }
 
 // runCoreWith is runCore with what the run opens outside its process.
 func runCoreWith(t *testing.T, open outside, revision string, env map[string]string, args ...string) ran {
 	t.Helper()
+	return runCoreOn(t, open, "", revision, env, args...)
+}
+
+// runCoreOn is runCoreWith with input on the standard input.
+func runCoreOn(t *testing.T, open outside, input, revision string, env map[string]string, args ...string) ran {
+	t.Helper()
 	dir := t.TempDir()
-	stdin := create(t, filepath.Join(dir, "stdin"))
+	if err := os.WriteFile(filepath.Join(dir, "stdin"), []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := os.Open(filepath.Join(dir, "stdin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := stdin.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	stdout := create(t, filepath.Join(dir, "stdout"))
 	stderr := create(t, filepath.Join(dir, "stderr"))
 	lookup := func(key string) (string, bool) {
@@ -167,6 +199,16 @@ func TestCoreVariableAbsent(t *testing.T) {
 	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NATS_URL")), "DUQ_NATS_URL")
 }
 
+func TestCoreNamesAMissingStoreKey(t *testing.T) {
+	t.Parallel()
+	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_STORE_KEY")), "DUQ_STORE_KEY")
+}
+
+func TestCoreRefusesAStoreKeyOfAWrongForm(t *testing.T) {
+	t.Parallel()
+	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_STORE_KEY", "abc")), "DUQ_STORE_KEY")
+}
+
 func TestCoreRefusesToStartWithoutTheContextLimit(t *testing.T) {
 	t.Parallel()
 	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_CONTEXT_LIMIT")), "DUQ_CONTEXT_LIMIT")
@@ -200,7 +242,8 @@ func TestUnparseableDatabaseAddress(t *testing.T) {
 
 func TestAMissingVariableOfTheDefaultChannelStopsTheCore(t *testing.T) {
 	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_TELEGRAM_BOT_TOKEN")), "DUQ_TELEGRAM_BOT_TOKEN")
+	open := inMemory(identitytest.New(), keptCredential(t))
+	assertOneLineError(t, runCoreWith(t, open, "rev", without(coreEnvironment(t), "DUQ_TELEGRAM_API_URL")), "DUQ_TELEGRAM_API_URL")
 }
 
 func TestUnknownEngineName(t *testing.T) {
@@ -295,7 +338,7 @@ func TestDeploymentRefusesAnArgumentThatIsNotAHash(t *testing.T) {
 
 func TestPairingStatusWithoutAnOwner(t *testing.T) {
 	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New()), "rev", coreEnvironment(t), "pair", "--status")
+	r := runCoreWith(t, inMemory(identitytest.New(), keptCredential(t)), "rev", coreEnvironment(t), "pair", "--status")
 	if r.code != 1 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("pair --status exited with %d, stdout %q, stderr %q; want 1 and nothing printed", r.code, r.stdout, r.stderr)
 	}
@@ -306,12 +349,12 @@ func TestPairingByAnIdentifier(t *testing.T) {
 	ids := identitytest.New()
 	env := coreEnvironment(t)
 
-	r := runCoreWith(t, inMemory(ids), "rev", env, "pair", "--external-id", "42")
+	r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--external-id", "42")
 
 	if r.code != 0 || r.stdout != "Owner: 42\n" {
 		t.Fatalf("pair --external-id 42 exited with %d, stdout %q, stderr %q; want 0 and Owner: 42", r.code, r.stdout, r.stderr)
 	}
-	if r := runCoreWith(t, inMemory(ids), "rev", env, "pair", "--status"); r.code != 0 {
+	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r.code != 0 {
 		t.Fatalf("pair --status after the pairing exited with %d, stderr %q; want 0", r.code, r.stderr)
 	}
 }
@@ -320,7 +363,19 @@ func TestPairingByAnIdentifier(t *testing.T) {
 // fails before any connection is tried.
 func TestUnparseableBusAddress(t *testing.T) {
 	t.Parallel()
-	open := inMemory(identitytest.New())
+	open := inMemory(identitytest.New(), keptCredential(t))
 	open.bus = bus.Connect
 	assertOneLineError(t, runCoreWith(t, open, "rev", with(coreEnvironment(t), "DUQ_NATS_URL", "://")), "DUQ_NATS_URL")
+}
+
+func TestCoreWithoutTheChannelsCredentialDoesNotStart(t *testing.T) {
+	t.Parallel()
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", coreEnvironment(t))
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
+}
+
+func TestPairingWithoutTheChannelsCredentialIsRefused(t *testing.T) {
+	t.Parallel()
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }

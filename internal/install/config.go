@@ -17,6 +17,7 @@ import (
 const (
 	keyImage    = "DUQ_IMAGE"
 	keyPassword = "DUQ_POSTGRES_PASSWORD" //nolint:gosec // G101: the name of a variable, not a credential.
+	keyStoreKey = "DUQ_STORE_KEY"
 	keyEngine   = "DUQ_ENGINE"
 	keyURL      = "DUQ_ENGINE_URL"
 	keyRuntime  = "DUQ_ENGINE_RUNTIME"
@@ -82,11 +83,7 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 	if value, ok := c.o.Env(key); ok {
 		return value, nil
 	}
-	finders, err := c.finders()
-	if err != nil {
-		return "", err
-	}
-	if find, ok := finders[key]; ok {
+	if find, ok := c.finders()[key]; ok {
 		return find(ctx)
 	}
 	return c.example[key], nil
@@ -103,27 +100,26 @@ func (c *config) kept(key string) (string, bool) {
 	return value, ok
 }
 
-// finders returns what finds out the value of a variable, by variable: among them the credential of every channel
-// that leads the setup dialogue.
-func (c *config) finders() (map[string]func(context.Context) (string, error), error) {
-	finders, err := c.credentials()
-	if err != nil {
-		return nil, err
+// finders returns what finds out the value of a variable, by variable.
+func (c *config) finders() map[string]func(context.Context) (string, error) {
+	return map[string]func(context.Context) (string, error){
+		keyPassword:       random(16),
+		keyStoreKey:       random(32),
+		keyDefaultChannel: c.channel,
+		keyEngine:         c.engine,
+		keyURL:            c.url,
 	}
-	finders[keyPassword] = password
-	finders[keyDefaultChannel] = c.channel
-	finders[keyEngine] = c.engine
-	finders[keyURL] = c.url
-	return finders, nil
 }
 
-// password returns 16 random bytes in hexadecimal.
-func password(context.Context) (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
+// random returns what generates n random bytes in hexadecimal: the database password and the key of the store.
+func random(n int) func(context.Context) (string, error) {
+	return func(context.Context) (string, error) {
+		b := make([]byte, n)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+		return hex.EncodeToString(b), nil
 	}
-	return hex.EncodeToString(b), nil
 }
 
 // readEnv returns the variables of the .env file at path, or none when there is no such file.

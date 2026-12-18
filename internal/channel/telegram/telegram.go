@@ -45,7 +45,6 @@ type Limit struct {
 
 // variables are the channel's variables of the environment.
 type variables struct {
-	Token              string  `env:"DUQ_TELEGRAM_BOT_TOKEN,required,notEmpty"`
 	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
 	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
@@ -82,7 +81,7 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	return Config{
-		Token: v.Token, APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout,
+		APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout,
 		DraftLimits: []Limit{
 			{Calls: v.DraftsShort, Within: time.Duration(v.DraftsShortSeconds) * time.Second},
 			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
@@ -105,6 +104,9 @@ func environment[T any](lookup func(string) (string, bool)) map[string]string {
 // Name is the name of the channel: in origins, accounts and the configuration.
 const Name = "telegram"
 
+// credentialName names the channel's kept credential in an error.
+const credentialName = "the credential of the channel " + Name
+
 // tokenRefused is the installer's line under a token Telegram does not know.
 const tokenRefused = "Telegram refused this token."
 
@@ -114,12 +116,12 @@ const keyAPIURL = "DUQ_TELEGRAM_API_URL"
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
 func Adapter() channel.Adapter {
 	return channel.Adapter{
-		New: func(lookup func(string) (string, bool), transport http.RoundTripper, log *slog.Logger) (channel.Channel, error) {
+		New: func(lookup func(string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (channel.Channel, error) {
 			cfg, err := readVariables(lookup)
 			if err != nil {
 				return nil, err
 			}
-			cfg.Transport = transport
+			cfg.Token, cfg.Transport = credential, transport
 			return New(cfg, log)
 		},
 		Pairing: &channel.Install{
@@ -166,7 +168,7 @@ type Channel struct {
 func New(cfg Config, log *slog.Logger) (*Channel, error) {
 	bot, err := newBot(cfg.Token, cfg.APIURL, cfg.Transport)
 	if err != nil {
-		return nil, fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
+		return nil, fmt.Errorf("%s: %w", credentialName, err)
 	}
 	return &Channel{cfg: cfg, bot: bot, log: log, pace: newPace(cfg.DraftLimits)}, nil
 }
@@ -293,15 +295,15 @@ func rejectsToken(err error) bool {
 	return errors.As(err, &apiErr) && (apiErr.ErrorCode == http.StatusUnauthorized || apiErr.ErrorCode == http.StatusNotFound)
 }
 
-// Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names
-// DUQ_TELEGRAM_BOT_TOKEN, any other failure names the call.
+// Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names the channel's
+// credential, any other failure names the call.
 func (c *Channel) Check(ctx context.Context) error {
 	_, err := c.bot.GetMe(ctx)
 	switch {
 	case err == nil:
 		return nil
 	case rejectsToken(err):
-		return fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
+		return fmt.Errorf("%s: %w", credentialName, err)
 	default:
 		return fmt.Errorf("telegram getMe: %w", err)
 	}
@@ -338,7 +340,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
+			return fmt.Errorf("%s: %w", credentialName, err)
 		}
 		for _, u := range updates {
 			if err := c.take(ctx, u, accept); err != nil {

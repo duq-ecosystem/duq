@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
@@ -26,39 +28,6 @@ func (c *config) channel(ctx context.Context) (string, error) {
 	return c.o.Screen.Choose(ctx, "Channel", options)
 }
 
-// credentials returns the finders of the credential variables of the channels that implement the pairing.
-func (c *config) credentials() (map[string]func(context.Context) (string, error), error) {
-	finders := map[string]func(context.Context) (string, error){}
-	for _, name := range registry.Names() {
-		adapter, err := registry.Get(name)
-		if err != nil {
-			return nil, err
-		}
-		if adapter.Pairing == nil {
-			continue
-		}
-		credential := adapter.Pairing.Credential
-		finders[credential.Variable] = func(ctx context.Context) (string, error) { return c.credential(ctx, name, credential) }
-	}
-	return finders, nil
-}
-
-// credential asks for the credential of the channel name with its adapter's question until its adapter's check
-// accepts the answer, when name is the default channel; otherwise the credential takes its value of .env.example.
-func (c *config) credential(ctx context.Context, name string, credential channel.Credential) (string, error) {
-	chosen, err := c.value(ctx, keyDefaultChannel)
-	if err != nil {
-		return "", err
-	}
-	if chosen != name {
-		return c.example[credential.Variable], nil
-	}
-	question := screen.Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt}
-	return c.o.Screen.Ask(ctx, question, func(ctx context.Context, answer string) (string, error) {
-		return credential.Check(ctx, answer, c.value)
-	})
-}
-
 // errNoPairing is the error of a default channel whose adapter does not implement the pairing.
 var errNoPairing = errors.New("the channel does not implement the pairing")
 
@@ -73,4 +42,34 @@ func pairingOf(name string) (*channel.Install, error) {
 		return nil, fmt.Errorf("%s: %s: %w", keyDefaultChannel, name, errNoPairing)
 	}
 	return adapter.Pairing, nil
+}
+
+// keepCredential hands the credential of the default channel to keep, unless kept says that the store of secrets
+// holds one the platform accepts: the adapter's variable of the installer's environment, or else the answer to the
+// adapter's question that its check accepts; value returns another variable of the configuration.
+func keepCredential(ctx context.Context, o Options, credential channel.Credential, value func(context.Context, string) (string, error),
+	kept bool, keep func(context.Context, string) error,
+) error {
+	if kept {
+		return nil
+	}
+	answer, ok := o.Env(credential.Variable)
+	if !ok || answer == "" {
+		question := screen.Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt}
+		var err error
+		answer, err = o.Screen.Ask(ctx, question, func(ctx context.Context, answer string) (string, error) {
+			return credential.Check(ctx, answer, value)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return keep(ctx, answer)
+}
+
+// handOver returns the command that hands credential to duq credential in the core's container, on its standard input.
+func handOver(ctx context.Context, o Options, credential string) *exec.Cmd {
+	cmd := command(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "credential"))
+	cmd.Stdin = strings.NewReader(credential)
+	return cmd
 }

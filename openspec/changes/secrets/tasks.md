@@ -18,31 +18,31 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 2. The keys in the store
 
-- [ ] 2.1 `channel.Adapter.New` takes the credential, and the Telegram adapter reads no token variable (D-4): the
+- [x] 2.1 `channel.Adapter.New` takes the credential, and the Telegram adapter reads no token variable (D-4): the
       adapter's tests of its variables without the token; a channel built with a credential uses it. Verified by
       `go test ./internal/channel/...`
-- [ ] 2.2 The engine's credentials on the store (D-6), on `secretstest`: `Save` then `Load`; `Load` of nothing
+- [x] 2.2 The engine's credentials on the store (D-6), on `secretstest`: `Save` then `Load`; `Load` of nothing
       reports that nothing is kept; `Remove`; another row is untouched; removal of `internal/credentials/postgres`.
       Verified by `go test ./cmd/duq/ ./internal/secrets/...`
 
 ## 3. The program
 
-- [ ] 3.1 `cmd/duq` (D-2, D-4): a missing `DUQ_STORE_KEY` is named; a key of a wrong form is refused; a store
+- [x] 3.1 `cmd/duq` (D-2, D-4): a missing `DUQ_STORE_KEY` is named; a key of a wrong form is refused; a store
       without the channel's credential stops the core with its line. Verified by `go test ./cmd/duq/`
-- [ ] 3.2 `duq credential` (D-5), on `secretstest` and a channel of the test: the value of standard input is kept;
+- [x] 3.2 `duq credential` (D-5), on `secretstest` and a channel of the test: the value of standard input is kept;
       an empty input is refused; `--status` exits with 0, with 1 for no credential, with 1 for a refused one, and
       with 2; an extra argument is refused. Verified by `go test ./cmd/duq/`
 
 ## 4. The stack and the installer
 
-- [ ] 4.1 `deploy/compose.yaml`, `deploy/.env.example` (D-2): a test of the embedded files: `.env.example` has
+- [x] 4.1 `deploy/compose.yaml`, `deploy/.env.example` (D-2): a test of the embedded files: `.env.example` has
       `DUQ_STORE_KEY` and no `DUQ_TELEGRAM_BOT_TOKEN`; the service `duq` is given the key and no token. Verified by
       `go test ./deploy/`
 - [ ] 4.2 `internal/install` (D-2, D-7): the store key is generated once and kept; the credential is taken from the
       environment, then asked, and handed to `duq credential`; it is not asked when the status is 0; the written
       `.env` holds no credential. Verified by `go test ./internal/install/...`
-- [ ] 4.3 `.golangci.yaml` (D-8). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
-- [ ] 4.4 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
+- [x] 4.3 `.golangci.yaml` (D-8). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
+- [x] 4.4 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
       `openspec validate --all --strict` and by reading the table of `AGENTS.md` against the tree
 
 ## 5. Checks

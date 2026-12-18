@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/channel/registry"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // channelConfig names the default channel: the one the core runs, and the one the owner is paired and greeted in.
@@ -14,20 +16,35 @@ type channelConfig struct {
 	DefaultChannel string `env:"DUQ_DEFAULT_CHANNEL,required,notEmpty"`
 }
 
-// defaultChannel builds the channel DUQ_DEFAULT_CHANNEL names through its adapter, from the adapter's own variables of
-// the environment lookup returns, with its calls through transport, and returns it with its adapter.
-func defaultChannel(lookup func(string) (string, bool), transport http.RoundTripper, log *slog.Logger) (channel.Channel, channel.Adapter, error) {
+// channelAdapter returns the name of the channel DUQ_DEFAULT_CHANNEL names and its adapter.
+func (p program) channelAdapter() (string, channel.Adapter, error) {
 	var cfg channelConfig
-	if err := parse(lookup, &cfg); err != nil {
-		return nil, channel.Adapter{}, err
+	if err := parse(p.env, &cfg); err != nil {
+		return "", channel.Adapter{}, err
 	}
-	adapter, err := registry.Get(cfg.DefaultChannel)
+	adapter, err := p.open.channels(cfg.DefaultChannel)
 	if err != nil {
-		return nil, channel.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: no channel named %q is run by the core", cfg.DefaultChannel)
+		return "", channel.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: no channel named %q is run by the core", cfg.DefaultChannel)
 	}
-	ch, err := adapter.New(lookup, transport, log)
+	return cfg.DefaultChannel, adapter, nil
+}
+
+// credentialName is the name in the store of secrets of the credential of the channel named name.
+func credentialName(name string) string {
+	return "channel/" + name
+}
+
+// defaultChannel builds the channel named name through its adapter, from the adapter's own variables of the
+// environment lookup returns and the credential kept in store, with its calls through transport.
+func defaultChannel(ctx context.Context, name string, adapter channel.Adapter, lookup func(string) (string, bool),
+	store secrets.Store, transport http.RoundTripper, log *slog.Logger,
+) (channel.Channel, error) {
+	credential, err := store.Get(ctx, credentialName(name))
+	if errors.Is(err, secrets.ErrNotFound) {
+		return nil, fmt.Errorf("the channel %s has no credential; run the install command on the server", name)
+	}
 	if err != nil {
-		return nil, channel.Adapter{}, err
+		return nil, err
 	}
-	return ch, adapter, nil
+	return adapter.New(lookup, credential, transport, log)
 }

@@ -2,6 +2,8 @@ package install
 
 import (
 	"context"
+	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -95,21 +97,18 @@ func TestTheCredentialOfTheChosenChannelIsAskedWithItsOwnQuestion(t *testing.T) 
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			var out strings.Builder
-			c := newConfig(screen.Plain(strings.NewReader(""), &out, &out), map[string]string{keyDefaultChannel: name})
-			_, err := c.value(t.Context(), setups[name].Credential.Variable)
+			o := Options{
+				Screen: screen.Plain(strings.NewReader(""), &out, &out),
+				Env:    func(string) (string, bool) { return "", false },
+			}
+			var h handed
+			err := keepCredential(t.Context(), o, setups[name].Credential, noValue, false, h.keep)
 			want := strings.TrimSpace(setups[name].Credential.Prompt)
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("the credential ended with %v, want the question %q without an answer", err, want)
 			}
-			for _, other := range names {
-				if other == name {
-					continue
-				}
-				variable := setups[other].Credential.Variable
-				got, err := c.value(t.Context(), variable)
-				if err != nil || got != c.example[variable] {
-					t.Errorf("%s is %q, %v, want its value of .env.example", variable, got, err)
-				}
+			if len(h) != 0 {
+				t.Errorf("handed %q without an answer", h)
 			}
 		})
 	}
@@ -125,5 +124,99 @@ func TestTheClosingLineIsTheChosenChannels(t *testing.T) {
 		if got.Texts.Written != setups[name].Texts.Written {
 			t.Errorf("the closing line of %s is %q, want %q", name, got.Texts.Written, setups[name].Texts.Written)
 		}
+	}
+}
+
+// testCredential is a credential of a channel of the test, in the variable DUQ_TEST_CREDENTIAL, whose check accepts
+// abc and refuses any other answer.
+var testCredential = channel.Credential{
+	Variable: "DUQ_TEST_CREDENTIAL",
+	Title:    "Test credential",
+	Prompt:   "Test credential: ",
+	Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error)) (string, error) {
+		if answer != "abc" {
+			return "refused", nil
+		}
+		return "", nil
+	},
+}
+
+// handed records the credentials handed to duq credential.
+type handed []string
+
+func (h *handed) keep(_ context.Context, credential string) error {
+	*h = append(*h, credential)
+	return nil
+}
+
+// noValue is the configuration of tests whose check reads no other variable.
+func noValue(_ context.Context, key string) (string, error) {
+	return "", errors.New("no variable " + key)
+}
+
+func TestTheCredentialOfTheEnvironmentIsHandedToTheStoreWithoutAQuestion(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	o := Options{
+		Screen: screen.Plain(strings.NewReader(""), &out, &out),
+		Env: func(key string) (string, bool) {
+			return "xyz", key == "DUQ_TEST_CREDENTIAL"
+		},
+	}
+	var h handed
+	if err := keepCredential(t.Context(), o, testCredential, noValue, false, h.keep); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(h, handed{"xyz"}) || out.String() != "" {
+		t.Errorf("handed %q and printed %q; want the credential of the environment and nothing printed", h, out.String())
+	}
+}
+
+func TestTheCredentialIsAskedAndTheAcceptedAnswerHandedToTheStore(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	o := Options{
+		Screen: screen.Plain(strings.NewReader("xyz\nabc\n"), &out, &out),
+		Env:    func(string) (string, bool) { return "", false },
+	}
+	var h handed
+	if err := keepCredential(t.Context(), o, testCredential, noValue, false, h.keep); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(h, handed{"abc"}) {
+		t.Errorf("handed %q, want the accepted answer", h)
+	}
+	if strings.Count(out.String(), "Test credential: ") != 2 || strings.Count(out.String(), "refused") != 1 {
+		t.Errorf("printed %q, want the question twice and the refusal once", out.String())
+	}
+}
+
+func TestAKeptCredentialIsNotAsked(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	o := Options{
+		Screen: screen.Plain(strings.NewReader("abc\n"), &out, &out),
+		Env:    func(string) (string, bool) { return "", false },
+	}
+	var h handed
+	if err := keepCredential(t.Context(), o, testCredential, noValue, true, h.keep); err != nil {
+		t.Fatal(err)
+	}
+	if len(h) != 0 || out.String() != "" {
+		t.Errorf("handed %q and printed %q; want nothing handed and nothing asked", h, out.String())
+	}
+}
+
+func TestTheCredentialIsHandedToDuqCredentialOnItsStandardInput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cmd := handOver(t.Context(), Options{Dir: dir}, "abc")
+	want := []string{"docker", "compose", "--project-directory", dir, "--progress", "quiet", "run", "--rm", "-T", "duq", "credential"}
+	if !slices.Equal(cmd.Args, want) {
+		t.Errorf("the command is %q, want %q", cmd.Args, want)
+	}
+	input, err := io.ReadAll(cmd.Stdin)
+	if err != nil || string(input) != "abc" {
+		t.Errorf("its standard input is %q, %v; want %q", input, err, "abc")
 	}
 }
