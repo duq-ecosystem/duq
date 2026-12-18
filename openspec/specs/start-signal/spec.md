@@ -2,45 +2,10 @@
 
 ## Purpose
 
-A messenger's client sends its own signals to Duq as commands. Each channel declares the commands it knows and what
-each means to Duq; the start signal of the client gets no answer, and every other command reaches the model.
+A messenger's client sends its own signals to Duq as commands. Every command of the owner, a bare `/start` included,
+reaches the model marked as a command, and the model chooses whether to answer it.
 
 ## Requirements
-
-### Requirement: A bare start command of the owner gets nothing
-When the owner sends, in the private chat, a message that is the command `start` alone, as Telegram marks it (a
-`bot_command` entity at offset 0 that spans the whole text: `/start` or `/start@<bot username>`), the core SHALL
-confirm the update to Telegram and SHALL do nothing else: no model call, no draft, no message, and no row in the
-journal.
-
-#### Scenario: A bare start of the owner is not answered
-- **GIVEN** a running core and the journal's latest row
-- **WHEN** the owner presses Start in the bot's chat, or sends `/start`, and then sends `hello`
-- **THEN** the owner sees no draft and receives no message for `/start`, and then receives the answer to `hello`
-- **AND** the table `events` holds no row whose message text is `/start`, and the first new row is the
-  `input.received` of `hello`
-
-#### Scenario: A bare start with the bot's username is not answered
-- **GIVEN** a running core
-- **WHEN** the owner sends `/start@<bot username>`
-- **THEN** the owner sees no draft and receives no message, and the table `events` holds no new row
-
-### Requirement: A command the channel does not declare reaches the model
-A message whose command is not declared by its channel, a message that is a declared command followed by other text,
-and a message that starts with `/` without Telegram's `bot_command` entity at offset 0 SHALL reach the model as an
-ordinary message, as any other text of the owner does.
-
-#### Scenario: An undeclared command reaches the model
-- **GIVEN** a running core
-- **WHEN** the owner sends `/help`
-- **THEN** the journal holds an `input.received` whose message text is `/help`, followed by the `turn.started` and the
-  `model.replied` of its turn
-
-#### Scenario: A start command with text reaches the model
-- **GIVEN** a running core
-- **WHEN** the owner sends `/start hello`
-- **THEN** the journal holds an `input.received` whose message text is `/start hello`, followed by the `turn.started`
-  of its turn
 
 ### Requirement: A stranger's start command gets the stranger's reply
 The owner check SHALL come before the command: anybody but the owner who sends `/start` SHALL receive
@@ -60,3 +25,36 @@ states.
 - **GIVEN** an installation waiting for the owner in Telegram
 - **WHEN** the owner opens the pairing link and presses Start
 - **THEN** the installer prints the owner, and Duq greets the owner in Telegram
+
+### Requirement: Every command of the owner reaches the model marked as a command
+A message of the owner that begins with a command of the messenger, as its platform marks it (for Telegram, a
+`bot_command` entity at offset 0), SHALL reach the model as any other input, a bare `/start` included. Its
+`input.received` SHALL hold the text as sent and the field `command`: the command's name without the slash and without
+`@<bot username>`. The core SHALL NOT behave differently by a command's name.
+
+#### Scenario: A bare start of the owner reaches the model
+- **GIVEN** a running core
+- **WHEN** the owner presses Start in the bot's chat, or sends `/start`
+- **THEN** the journal holds an `input.received` whose message text is `/start` and whose `command` is `start`,
+  followed by the `turn.started` and the `model.replied` of its turn
+- **AND** the owner receives the model's answer, or nothing when the model answers `NO_REPLY`
+
+#### Scenario: A start with the bot's username carries the bare name
+- **WHEN** the owner sends `/start@<bot username>`
+- **THEN** the journal holds an `input.received` whose `command` is `start`
+
+#### Scenario: A command with text carries its name and keeps the text
+- **WHEN** the owner sends `/start hello`
+- **THEN** the journal holds an `input.received` whose message text is `/start hello` and whose `command` is `start`
+
+#### Scenario: A slash without the platform's mark is no command
+- **WHEN** the owner sends a text that begins with `/` and Telegram marks no `bot_command` at offset 0
+- **THEN** the journal's `input.received` has no `command`, and the model sees the text as written
+
+### Requirement: The model sees the command's mark
+The model SHALL see the message of an input with a command preceded by the line `[command /<name>]`, and a message
+without one as written; a text that begins with `/` without the platform's mark carries no command.
+
+#### Scenario: The model sees the mark
+- **WHEN** the core makes the model call of the turn of the owner's `/help`
+- **THEN** the message of that input in the call is `[command /help]`, a line break, and `/help`
