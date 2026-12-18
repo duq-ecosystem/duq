@@ -37,6 +37,9 @@ var (
 	errNoToken    = errors.New("the Claude CLI printed no token")
 )
 
+// tokenStart is the beginning of every subscription token.
+const tokenStart = "sk-ant-"
+
 var (
 	// tokenText matches a subscription token.
 	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+`)
@@ -45,7 +48,7 @@ var (
 )
 
 // Login runs "<CLI> setup-token" on a pseudo-terminal of the size of the owner's terminal that passes it through, reads
-// the token off the screen the CLI leaves, and, within the dialogue's check, checks it by one step of the CLI with it
+// the token off the CLI's screen while it runs, and, within the dialogue's check, checks it by one step of the CLI with it
 // and keeps it. The CLI's sign-in is a dialogue of its own, so Login needs a terminal.
 func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.Terminal) error {
 	if !term.IsTerminal(int(t.In.Fd())) {
@@ -55,12 +58,11 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 	if err != nil {
 		return err
 	}
-	rows, err := onTerminal(cmd, t.In, t.Out)
+	token, err := onTerminal(cmd, t.In, t.Out)
 	if err != nil {
 		return err
 	}
-	token, ok := printedToken(rows)
-	if !ok {
+	if token == "" {
 		return errNoToken
 	}
 	return d.Check(ctx, func(ctx context.Context) error {
@@ -72,26 +74,27 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 }
 
 // onTerminal runs cmd on a pseudo-terminal of the size of the terminal in, passes what the owner types there to it
-// and what it prints to out until its screen shows a token, and returns the rows of the screen it leaves. A terminal program draws by moving the
-// cursor, so its text is read off a screen, not out of its output.
-func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err error) {
+// and what it prints to out until its screen shows the beginning of a token, and returns the last whole token its
+// screen showed, or "" when it showed none. A terminal program draws by moving the cursor, so its text is read off a
+// screen, not out of its output.
+func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err error) {
 	size, err := pty.GetsizeFull(in)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	state, err := term.MakeRaw(int(in.Fd()))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, term.Restore(int(in.Fd()), state)) }()
 	terminal, err := pty.StartWithSize(cmd, size)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, terminal.Close()) }()
 	input, err := cancelreader.NewReader(in)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, input.Close()) }()
 	typed := make(chan error, 1)
@@ -101,42 +104,50 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (rows []string, err e
 	}()
 	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
 	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
-	if _, err := io.Copy(&untilToken{out: out, screen: screen}, terminal); !errors.Is(err, syscall.EIO) {
-		return nil, errors.Join(err, stopTyping(input, typed), cmd.Process.Kill(), cmd.Wait())
+	shown := &untilToken{out: out, screen: screen}
+	if _, err := io.Copy(shown, terminal); !errors.Is(err, syscall.EIO) {
+		return "", errors.Join(err, stopTyping(input, typed), cmd.Process.Kill(), cmd.Wait())
 	}
 	// What the owner's terminal sends from now on is its next reader's, such as a terminal's late reply to a query of
 	// the CLI: the copy stops reading it.
 	if err := stopTyping(input, typed); err != nil {
-		return nil, err
+		return "", err
 	}
 	if err := cmd.Wait(); err != nil {
-		return nil, err
+		return "", err
 	}
-	for _, row := range screen.Content {
-		rows = append(rows, string(row))
-	}
-	return rows, nil
+	return shown.token, nil
 }
 
-// untilToken passes the CLI's output to the owner's terminal out and draws it on screen. Once a row of the screen
-// holds a token, it passes only the control sequences of the output, which keep the terminal's modes as the CLI sets
-// them, and none of its text.
+// untilToken passes the CLI's output to the owner's terminal out and draws it on screen. Once the screen holds the
+// beginning of a token, it passes only the control sequences of the output, which keep the terminal's modes as the CLI
+// sets them, and none of its text. It keeps the last whole token the screen shows.
 type untilToken struct {
 	out    io.Writer
 	screen *midterm.Terminal
-	// shown is whether a row of the screen has held a token.
+	// shown is whether the screen has held the beginning of a token.
 	shown bool
 	// held is the start of a control sequence cut at the end of the last write.
 	held []byte
+	// token is the last whole token the screen has shown.
+	token string
 }
 
-// Write draws p on the screen and passes it, or once the screen has shown a token its control sequences, to out.
+// Write draws p on the screen and passes it, or once the screen has shown the beginning of a token its control
+// sequences, to out.
 func (w *untilToken) Write(p []byte) (int, error) {
 	if _, err := w.screen.Write(p); err != nil {
 		return 0, err
 	}
+	rows := make([]string, 0, len(w.screen.Content))
+	for _, row := range w.screen.Content {
+		rows = append(rows, string(row))
+	}
 	if !w.shown {
-		w.shown = w.showsToken()
+		w.shown = strings.Contains(strings.Join(rows, ""), tokenStart)
+	}
+	if token, ok := printedToken(rows); ok {
+		w.token = token
 	}
 	if !w.shown {
 		return w.out.Write(p)
@@ -147,16 +158,6 @@ func (w *untilToken) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
-}
-
-// showsToken returns whether a row of the screen holds a token.
-func (w *untilToken) showsToken() bool {
-	for _, row := range w.screen.Content {
-		if tokenText.MatchString(string(row)) {
-			return true
-		}
-	}
-	return false
 }
 
 // controlSequences returns the control sequences of output (ECMA-48), without its other bytes, and the start of a
@@ -215,22 +216,60 @@ func stopTyping(input cancelreader.CancelReader, typed <-chan error) error {
 	return nil
 }
 
-// printedToken returns the last subscription token on the rows of a screen: its text and the rows right below that
-// hold nothing but more of it, which is how the CLI shows a token on a terminal narrower than the token.
+// printedToken returns the last subscription token on the rows of a screen. The CLI wraps its text, the token
+// included, at the screen's width, even inside the token's beginning: the token starts at the last tokenStart of the
+// rows joined end to end, runs over each row it fills to the end, and goes on into the row below while its beginning
+// is not whole yet or that row holds nothing but more of it.
 func printedToken(rows []string) (string, bool) {
-	for i := len(rows) - 1; i >= 0; i-- {
-		token := tokenText.FindString(rows[i])
-		if token == "" {
+	screen := make([][]rune, 0, len(rows))
+	for _, row := range rows {
+		screen = append(screen, []rune(row))
+	}
+	row, col, ok := lastStart(screen)
+	if !ok {
+		return "", false
+	}
+	var token []rune
+	for row < len(screen) {
+		for col < len(screen[row]) && isTokenRune(screen[row][col]) {
+			token = append(token, screen[row][col])
+			col++
+		}
+		if col < len(screen[row]) {
+			break
+		}
+		row, col = row+1, 0
+		if row < len(screen) && tokenText.FindString(string(token)) == string(token) &&
+			!tokenRest.MatchString(strings.TrimSpace(string(screen[row]))) {
+			break
+		}
+	}
+	if tokenText.FindString(string(token)) != string(token) {
+		return "", false
+	}
+	return string(token), true
+}
+
+// lastStart returns the row and column of the last tokenStart on the screen, read row after row as one text.
+func lastStart(screen [][]rune) (row, col int, ok bool) {
+	var text []rune
+	for _, r := range screen {
+		text = append(text, r...)
+	}
+	start := []rune(tokenStart)
+	for at := len(text) - len(start); at >= 0; at-- {
+		if string(text[at:at+len(start)]) != tokenStart {
 			continue
 		}
-		for _, row := range rows[i+1:] {
-			rest := strings.TrimSpace(row)
-			if !tokenRest.MatchString(rest) {
-				break
-			}
-			token += rest
+		for row = 0; at >= len(screen[row]); row++ {
+			at -= len(screen[row])
 		}
-		return token, true
+		return row, at, true
 	}
-	return "", false
+	return 0, 0, false
+}
+
+// isTokenRune returns whether r is a character of a token.
+func isTokenRune(r rune) bool {
+	return r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'
 }
