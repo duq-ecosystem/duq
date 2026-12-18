@@ -5,6 +5,7 @@ package journaltest
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -53,7 +54,7 @@ func appendedInOrder(t *testing.T, j journal.Journal) {
 		t.Fatalf("Read returned the types %v, want them in the order appended", got)
 	}
 	assertRising(t, events)
-	if events[0].Origin != "a" || events[1].Turn != turn || string(events[2].Data) != `{"n":3}` {
+	if events[0].Origin != "a" || events[1].Turn != turn || !sameJSON(t, events[2].Data, third.Data) {
 		t.Fatalf("Read returned %+v, want the events as appended", events)
 	}
 	after, err := j.Read(t.Context(), events[0].Seq)
@@ -95,6 +96,20 @@ func assertRising(t *testing.T, events []journal.Event) {
 			t.Fatalf("the seq %d follows %d, want it above", events[i].Seq, events[i-1].Seq)
 		}
 	}
+}
+
+// sameJSON reports whether a and b hold the same JSON value: a journal keeps the value of an event's data, not the
+// spacing of its text.
+func sameJSON(t *testing.T, a, b json.RawMessage) bool {
+	t.Helper()
+	var va, vb any
+	if err := json.Unmarshal(a, &va); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &vb); err != nil {
+		t.Fatal(err)
+	}
+	return reflect.DeepEqual(va, vb)
 }
 
 // types returns the types of the events, in order.

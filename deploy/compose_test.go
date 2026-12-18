@@ -1,7 +1,9 @@
 package deploy
 
 import (
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -10,6 +12,7 @@ import (
 // composeFile is the part of compose.yaml the tests read.
 type composeFile struct {
 	Services map[string]composeService `yaml:"services"`
+	Volumes  map[string]any            `yaml:"volumes"`
 }
 
 type composeService struct {
@@ -105,20 +108,11 @@ func TestTheRuntimesServiceIsGivenFiveVariablesAndOneNetwork(t *testing.T) {
 	if !slices.Equal(engine.Networks, []string{"runtime"}) {
 		t.Errorf("the service engine is on the networks %q, want runtime only", engine.Networks)
 	}
-	for _, name := range []string{"postgres", "nats"} {
-		if slices.Contains(f.Services[name].Networks, "runtime") {
-			t.Errorf("the service %s is on the network runtime", name)
-		}
+	if slices.Contains(f.Services["postgres"].Networks, "runtime") {
+		t.Error("the service postgres is on the network runtime")
 	}
 	if !slices.Equal(f.Services["duq"].Networks, []string{"default", "runtime"}) {
 		t.Errorf("the service duq is on the networks %q, want default and runtime", f.Services["duq"].Networks)
-	}
-}
-
-func TestTheBusPublishesNoPort(t *testing.T) {
-	t.Parallel()
-	if ports := parsedCompose(t).Services["nats"].Ports; len(ports) != 0 {
-		t.Errorf("the service nats publishes %q, want no port", ports)
 	}
 }
 
@@ -138,5 +132,35 @@ func TestTheCoreIsGivenNoNodeKey(t *testing.T) {
 	t.Parallel()
 	if _, ok := parsedCompose(t).Services["duq"].Environment["DUQ_NODE_KEY"]; ok {
 		t.Error("compose.yaml gives the service duq DUQ_NODE_KEY")
+	}
+}
+
+func TestTheEmbeddedStackNamesNoBroker(t *testing.T) {
+	t.Parallel()
+	f := parsedCompose(t)
+	if _, ok := f.Services["nats"]; ok {
+		t.Error("compose.yaml has the service nats")
+	}
+	if _, ok := f.Volumes["nats-data"]; ok {
+		t.Error("compose.yaml has the volume nats-data")
+	}
+	var names []string
+	for _, s := range f.Services {
+		for name := range s.Environment {
+			names = append(names, name)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\$\{([A-Za-z0-9_]+)`).FindAllStringSubmatch(Compose, -1) {
+		names = append(names, m[1])
+	}
+	for line := range strings.Lines(EnvExample) {
+		if name, _, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+			names = append(names, name)
+		}
+	}
+	for _, name := range names {
+		if strings.Contains(name, "NATS") {
+			t.Errorf("the variable %s names NATS", name)
+		}
 	}
 }

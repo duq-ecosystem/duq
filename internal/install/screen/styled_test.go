@@ -225,7 +225,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	release := make(chan struct{})
 	stepped := make(chan error, 1)
 	go func() {
-		stepped <- s.Step(t.Context(), "Database and bus", func(_ context.Context, stdout, _ io.Writer) error {
+		stepped <- s.Step(t.Context(), "Database", func(_ context.Context, stdout, _ io.Writer) error {
 			if _, err := fmt.Fprint(stdout, "noise\n"); err != nil {
 				return err
 			}
@@ -233,7 +233,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 			return nil
 		})
 	}()
-	t.Logf("the running step:\n%s", d.waitFor(t, "🦆", "Database and bus"))
+	t.Logf("the running step:\n%s", d.waitFor(t, "🦆", "Database"))
 	close(release)
 	if err := <-stepped; err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	if err := s.Done("Duq is installed.", "It has written to you in Telegram."); err != nil {
 		t.Fatal(err)
 	}
-	screen := d.waitFor(t, "✓ Database and bus", "✓ Duq is installed.", "It has written to you in Telegram.")
+	screen := d.waitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in Telegram.")
 	t.Logf("the finished step and the closing:\n%s", screen)
 	if strings.Contains(screen, "noise") || strings.Contains(screen, "🦆") {
 		t.Errorf("the screen shows the output or the duck of a finished step:\n%s", screen)
@@ -315,7 +315,7 @@ var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
 func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
 	for name, run := range map[string]func(t *testing.T, d *display) error{
 		"step": func(t *testing.T, d *display) error {
-			return d.styled().Step(t.Context(), "Database and bus", func(context.Context, io.Writer, io.Writer) error {
+			return d.styled().Step(t.Context(), "Database", func(context.Context, io.Writer, io.Writer) error {
 				return nil
 			})
 		},

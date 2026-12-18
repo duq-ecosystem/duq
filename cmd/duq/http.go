@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-
-	"github.com/nats-io/nats.go"
 )
 
 type requestIDKey struct{}
@@ -80,7 +78,6 @@ type healthHandler struct {
 	log *slog.Logger
 	// ping checks that the database answers.
 	ping func(ctx context.Context) error
-	nc   *nats.Conn
 	// revision is the build revision the core reports.
 	revision string
 }
@@ -88,17 +85,15 @@ type healthHandler struct {
 type health struct {
 	Version  string `json:"version"`
 	Postgres bool   `json:"postgres"`
-	NATS     bool   `json:"nats"`
 }
 
 func (h *healthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body := health{
 		Version:  h.revision,
 		Postgres: h.ping(r.Context()) == nil,
-		NATS:     h.nc.IsConnected(),
 	}
 	status := http.StatusOK
-	if !body.Postgres || !body.NATS {
+	if !body.Postgres {
 		status = http.StatusServiceUnavailable
 	}
 	writeJSON(h.log, w, r, status, body)

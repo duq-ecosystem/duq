@@ -16,7 +16,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
-	"github.com/duq-ecosystem/duq/internal/inbox"
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
 
@@ -66,7 +65,6 @@ type Agent struct {
 	log      *slog.Logger
 	engine   engine.Engine
 	journal  journal.Journal
-	inbox    inbox.Inbox
 	identity identity.Identity
 	limits   Limits
 	version  Version
@@ -100,15 +98,15 @@ type Note struct {
 	Text    string
 }
 
-// New returns the agent of the version that serves the owner of the identity through the channels with the engine,
-// the journal and the inbox, within the limits, and greets the owner in the channel named defaultChannel.
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox, ids identity.Identity, limits Limits, ver Version, defaultChannel string, channels ...channel.Channel) *Agent {
+// New returns the agent of the version that serves the owner of the identity through the channels with the engine
+// and the journal, within the limits, and greets the owner in the channel named defaultChannel.
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Identity, limits Limits, ver Version, defaultChannel string, channels ...channel.Channel) *Agent {
 	byName := map[string]channel.Channel{}
 	for _, ch := range channels {
 		byName[ch.Name()] = ch
 	}
 	return &Agent{
-		log: log, engine: eng, journal: j, inbox: in, identity: ids, limits: limits, version: ver, channels: byName,
+		log: log, engine: eng, journal: j, identity: ids, limits: limits, version: ver, channels: byName,
 		defaultChannel: defaultChannel, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}
 }
@@ -118,7 +116,7 @@ func New(log *slog.Logger, eng engine.Engine, j journal.Journal, in inbox.Inbox,
 func (a *Agent) Run(ctx context.Context) error {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
-	parts := []func(context.Context) error{a.run, a.consume}
+	parts := []func(context.Context) error{a.run}
 	for _, ch := range a.channels {
 		parts = append(parts, func(ctx context.Context) error { return a.receive(ctx, ch) })
 	}
@@ -137,7 +135,7 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 // Start finds the owner, reads the journal, fails every turn that was running when the core stopped, and has the
-// runner greet the owner on the version once Run has opened the inbox. Without an owner it fails with errNoOwner, and without an account of the owner in the default channel with an error
+// runner greet the owner on the version once Run runs. Without an owner it fails with errNoOwner, and without an account of the owner in the default channel with an error
 // that names it. A finished turn whose answer was not delivered stays open: Run delivers it before it runs the next
 // turn.
 func (a *Agent) Start(ctx context.Context) error {
@@ -171,7 +169,7 @@ func (a *Agent) Start(ctx context.Context) error {
 	return nil
 }
 
-// greet puts into the inbox the input of the owner of the version, addressed to the owner's account in the default
+// greet appends to the journal the input of the owner of the version, addressed to the owner's account in the default
 // channel, whose text gives the model the notes of every version after the last one greeted. The journal keeps one
 // input of an origin, so the owner is greeted once on a version.
 func (a *Agent) greet(ctx context.Context) error {
@@ -186,12 +184,13 @@ func (a *Agent) greet(ctx context.Context) error {
 		}
 		fmt.Fprintf(&told, "Version %s:\n%s\n", n.Version, n.Text)
 	}
-	return a.inbox.Put(ctx, inbox.Input{
-		Origin:  versionOrigin + a.version.Name,
+	text := fmt.Sprintf(versionNote, a.version.Name, a.version.Name, told.String())
+	return a.put(ctx, versionOrigin+a.version.Name, inputData{
+		Kind:    kindVersion,
 		Channel: a.defaultChannel,
 		Address: a.address,
 		User:    a.owner,
-		Text:    fmt.Sprintf(versionNote, a.version.Name, a.version.Name, told.String()),
+		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}},
 	})
 }
 
@@ -200,7 +199,7 @@ func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
 	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error { return a.accept(ctx, ch, m) })
 }
 
-// accept resolves the sender of the message of the channel. A message of the owner goes into the inbox with the owner
+// accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
 // as its user, except the start signal, which is confirmed and changes nothing; anybody else is sent the stranger's
 // reply, and nothing of the message is kept. A reply that cannot be sent is an error, so that the message is not
 // confirmed.
@@ -218,39 +217,36 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 	if m.Command == channel.Start {
 		return nil
 	}
-	return a.inbox.Put(ctx, inbox.Input{Origin: ch.Name() + ":" + m.ID, Channel: ch.Name(), Address: m.Address, User: user.ID, Text: m.Text})
+	return a.put(ctx, ch.Name()+":"+m.ID, inputData{
+		Kind:    kindMessage,
+		Channel: ch.Name(),
+		Address: m.Address,
+		User:    user.ID,
+		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: m.Text}}},
+	})
 }
 
-// consume appends every input of the inbox to the journal and wakes the runner.
-func (a *Agent) consume(ctx context.Context) error {
-	return a.inbox.Consume(ctx, func(ctx context.Context, in inbox.Input) error {
-		if _, ok := a.channels[in.Channel]; !ok {
-			return inbox.ErrInvalid
-		}
-		e, err := event(0, inputReceived, inputData{
-			Channel: in.Channel,
-			Address: in.Address,
-			User:    in.User,
-			Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: in.Text}}},
-		})
-		if err != nil {
-			return err
-		}
-		e.Origin = in.Origin
-		err = a.journal.Append(ctx, e)
-		if errors.Is(err, journal.ErrDuplicate) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		a.log.Info("input received", "request_id", in.Origin)
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
+// put appends the input.received of the origin with the data to the journal and wakes the runner. An origin the
+// journal holds is a repeat: it changes nothing and wakes nobody.
+func (a *Agent) put(ctx context.Context, origin string, data inputData) error {
+	e, err := event(0, inputReceived, data)
+	if err != nil {
+		return err
+	}
+	e.Origin = origin
+	err = a.journal.Append(ctx, e)
+	if errors.Is(err, journal.ErrDuplicate) {
 		return nil
-	})
+	}
+	if err != nil {
+		return err
+	}
+	a.log.Info("input received", "request_id", origin)
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // run is the runner: it advances the open turns, and waits for a wake-up when it cannot advance.

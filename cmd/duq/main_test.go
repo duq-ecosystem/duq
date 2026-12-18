@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
@@ -22,14 +21,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
-// coreEnvironment is a valid configuration of the core whose database, bus, platform and runtime no test reaches:
+// coreEnvironment is a valid configuration of the core whose database, platform and runtime no test reaches:
 // every test that uses it ends before the core contacts any of them.
 func coreEnvironment(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
 		"DUQ_HTTP_ADDR":                     "127.0.0.1:0",
 		"DUQ_POSTGRES_DSN":                  "postgres://duq@database.invalid:5432/duq",
-		"DUQ_NATS_URL":                      "nats://bus.invalid:4222",
 		"DUQ_NODES_ADDR":                    "127.0.0.1:0",
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
@@ -202,7 +200,13 @@ func assertOneLineError(t *testing.T, r ran, want string) {
 
 func TestCoreVariableAbsent(t *testing.T) {
 	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NATS_URL")), "DUQ_NATS_URL")
+	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_POSTGRES_DSN")), "DUQ_POSTGRES_DSN")
+}
+
+func TestTheCoreReadsNoAddressOfABus(t *testing.T) {
+	t.Parallel()
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", without(coreEnvironment(t), "DUQ_NATS_URL"))
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestCoreNamesAMissingNodesAddress(t *testing.T) {
@@ -364,15 +368,6 @@ func TestPairingByAnIdentifier(t *testing.T) {
 	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r.code != 0 {
 		t.Fatalf("pair --status after the pairing exited with %d, stderr %q; want 0", r.code, r.stderr)
 	}
-}
-
-// TestUnparseableBusAddress gives the core the connection of the bus it runs with: an address that cannot be parsed
-// fails before any connection is tried.
-func TestUnparseableBusAddress(t *testing.T) {
-	t.Parallel()
-	open := inMemory(identitytest.New(), keptCredential(t))
-	open.bus = bus.Connect
-	assertOneLineError(t, runCoreWith(t, open, "rev", with(coreEnvironment(t), "DUQ_NATS_URL", "://")), "DUQ_NATS_URL")
 }
 
 func TestCoreWithoutTheChannelsCredentialDoesNotStart(t *testing.T) {

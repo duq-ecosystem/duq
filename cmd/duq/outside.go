@@ -2,15 +2,12 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nats-io/nats.go"
 
-	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/identity"
@@ -25,8 +22,6 @@ import (
 type outside struct {
 	// database opens the core's database of cfg without a call to it.
 	database func(ctx context.Context, cfg *pgxpool.Config) (database, error)
-	// bus connects to the bus at url as the program name; connected is called at every connection.
-	bus func(url, name string, log *slog.Logger, connected func()) (*nats.Conn, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
 	// channels returns the channel adapter registered under a name.
@@ -52,10 +47,10 @@ type database struct {
 	close func()
 }
 
-// realOutside is what the core opens outside its process when it runs: Postgres, NATS and the network.
+// realOutside is what the core opens outside its process when it runs: Postgres and the network.
 func realOutside() outside {
 	return outside{
-		database: openPostgres, bus: bus.Connect, transport: http.DefaultTransport, channels: registry.Get,
+		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
 		executable:   os.Executable,
 		engineListen: func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) },
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {

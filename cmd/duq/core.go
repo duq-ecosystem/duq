@@ -18,17 +18,13 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/grpc"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
-	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
@@ -49,7 +45,6 @@ type RuntimeConfig struct {
 type config struct {
 	HTTPAddr         string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
 	PostgresDSN      string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
-	NATSURL          string `env:"DUQ_NATS_URL,required,notEmpty"`
 	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
@@ -186,12 +181,7 @@ func (p program) core() error {
 	if err != nil {
 		return err
 	}
-	nc, connected, err := p.connectBus(cfg.NATSURL, log)
-	if err != nil {
-		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
-	}
-	defer nc.Close()
-	s := &server{log: log, db: db, nc: nc, connected: connected, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
+	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
 		revision: p.revision}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr, cfg.NodesAddr), eng.Close())
 }
@@ -209,19 +199,6 @@ func (p program) parts(ctx context.Context, store secrets.Store, name string, ch
 	return ch, eng, err
 }
 
-// connectBus connects the core to the bus at url and returns the connection and the channel that receives a value
-// at every connection.
-func (p program) connectBus(url string, log *slog.Logger) (*nats.Conn, chan struct{}, error) {
-	connected := make(chan struct{}, 1)
-	nc, err := p.open.bus(url, "duq", log, func() {
-		select {
-		case connected <- struct{}{}:
-		default:
-		}
-	})
-	return nc, connected, err
-}
-
 // prepare checks that the database of pool answers and applies the migrations it does not have yet.
 func prepare(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := pool.Ping(ctx); err != nil {
@@ -233,11 +210,9 @@ func prepare(ctx context.Context, pool *pgxpool.Pool) error {
 
 // server is the running core.
 type server struct {
-	log       *slog.Logger
-	db        database
-	nc        *nats.Conn
-	connected chan struct{}
-	eng       engine.Engine
+	log *slog.Logger
+	db  database
+	eng engine.Engine
 	// ch is the default channel, the one channel the core runs.
 	ch channel.Channel
 	// nodes serves the streams of the nodes and asks the nodes through them.
@@ -253,13 +228,8 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
-	js, err := jetstream.New(s.nc)
-	if err != nil {
-		return err
-	}
-	in := inbox.New(js, bus.InboxStream, bus.InboxSubject, s.log)
 	ver := agent.Version{Name: version.Version, Notes: notesSince}
-	duq := agent.New(s.log, s.eng, s.db.journal, in, s.db.identity, s.limits, ver, s.ch.Name(), s.ch)
+	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), s.ch)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
@@ -270,7 +240,7 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	linkServer := grpc.NewServer()
 	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
 	mux := http.NewServeMux()
-	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, nc: s.nc, revision: s.revision})
+	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, revision: s.revision})
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nodes: s.nodes})
 	httpServer := &http.Server{ //nolint:gosec // G112: the port is published on loopback only; the timeout arrives with the first public endpoint.
 		Handler:     withRequestID(s.log, mux),
@@ -285,7 +255,7 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	linked := make(chan error, 1)
 	go func() { linked <- linkServer.Serve(nodesListener) }()
 	agentStopped := make(chan error, 1)
-	go func() { agentStopped <- s.runAgent(work, in, duq) }()
+	go func() { agentStopped <- duq.Run(work) }()
 	var failure error
 	select {
 	case failure = <-served:
@@ -327,20 +297,4 @@ func notesSince(last string) ([]agent.Note, error) {
 		out = append(out, agent.Note{Version: n.Version, Text: n.Text})
 	}
 	return out, nil
-}
-
-// runAgent opens the inbox once the bus is connected and then runs the agent until ctx ends.
-func (s *server) runAgent(ctx context.Context, in *inbox.Inbox, duq *agent.Agent) error {
-	select {
-	case <-s.connected:
-	case <-ctx.Done():
-		return nil
-	}
-	if err := in.Open(ctx); err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return err
-	}
-	return duq.Run(ctx)
 }
