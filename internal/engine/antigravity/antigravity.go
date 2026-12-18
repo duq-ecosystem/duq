@@ -90,15 +90,16 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 	}
 }
 
-// command returns the runtime's command with args, in the engine's directory, with the engine's environment.
+// command returns the runtime's command with args, in the engine's directory, with the engine's environment and
+// none of this process's.
 func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, cfg.Command, args...)
 	cmd.Dir = cfg.Dir
-	cmd.Env = append(os.Environ(),
-		"HOME="+cfg.Dir,
+	cmd.Env = []string{
+		"HOME=" + cfg.Dir,
 		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
 		"AGY_CLI_AUTO_COMPACT_OVERRIDE=100%",
-	)
+	}
 	return cmd
 }
 

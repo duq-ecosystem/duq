@@ -9,16 +9,16 @@ green. The unit tests follow the rule of `test-pyramid`.
 - [ ] 1.1 `engine.Adapter.Runtime` (D-1): each registered adapter states whether it has a runtime; the installer
       installs a runtime only for an adapter that has one. Verified by
       `go test ./internal/engine/... ./internal/install/...`
-- [ ] 1.2 `internal/engine/remote`, the client and the server joined by `bufconn` (D-2): a `Step` returns the reply
+- [x] 1.2 `internal/engine/remote`, the client and the server joined by `bufconn` (D-2): a `Step` returns the reply
       of the served engine; `Watch` is called in order; each named error keeps its name for `errors.Is` and its
       text; another error keeps its text; a cancelled caller cancels the served call; a connection without a server
       fails the call at once. Verified by `go test ./internal/engine/remote/`
-- [ ] 1.3 `internal/engine/antigravity` (D-7): the runtime's command has exactly the three variables. Verified by
+- [x] 1.3 `internal/engine/antigravity` (D-7): the runtime's command has exactly the three variables. Verified by
       `go test ./internal/engine/antigravity/`
 
 ## 2. The runtime's sign-in
 
-- [ ] 2.1 `internal/credentials/file` (D-4), in `t.TempDir()`: `Save` then `Load`; the file's mode is 0600; `Load`
+- [x] 2.1 `internal/credentials/file` (D-4), in `t.TempDir()`: `Save` then `Load`; the file's mode is 0600; `Load`
       of nothing reports that nothing is kept; `Remove`, also of nothing. Verified by
       `go test ./internal/credentials/file/`
 - [ ] 2.2 `duq login` (D-4): for an adapter with a runtime the credentials are the file and neither
