@@ -8,8 +8,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -232,24 +235,27 @@ func TestNodeExitsWhenTheCoreRefusesItsKey(t *testing.T) {
 	}
 }
 
+// TestNodeConnectsWhenTheCoreAppears runs on the fake clock of the bubble: the node pauses before it connects again.
 func TestNodeConnectsWhenTheCoreAppears(t *testing.T) {
 	t.Parallel()
-	core := newIdleCore()
-	node := startNode(t, core, "R", nodeEnvironment("alpha"))
-	core.serve(t)
-	stream := core.stream(t)
-	stream.send(t, welcome)
-	if line := node.line(t); line["msg"] != "ready" {
-		t.Fatalf("line %v, want msg ready", line)
-	}
-	stream.end <- nil
-	if line := node.line(t); line["msg"] != "disconnected" {
-		t.Fatalf("line %v, want msg disconnected", line)
-	}
-	core.stream(t).send(t, welcome)
-	if line := node.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
-		t.Errorf("line %v, want msg ready and name alpha", line)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		core := newIdleCore()
+		node := startNode(t, core, "R", nodeEnvironment("alpha"))
+		core.serve(t)
+		stream := core.stream(t)
+		stream.send(t, welcome)
+		if line := node.line(t); line["msg"] != "ready" {
+			t.Fatalf("line %v, want msg ready", line)
+		}
+		stream.end <- nil
+		if line := node.line(t); line["msg"] != "disconnected" {
+			t.Fatalf("line %v, want msg disconnected", line)
+		}
+		core.stream(t).send(t, welcome)
+		if line := node.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
+			t.Errorf("line %v, want msg ready and name alpha", line)
+		}
+	})
 }
 
 func TestNodeFailsWhenTheReadinessSocketIsMissing(t *testing.T) {
@@ -280,4 +286,25 @@ func TestNodeReadsNoVariableOfTheBus(t *testing.T) {
 			t.Errorf("the node looked up %s", name)
 		}
 	}
+}
+
+// TestNodePausesBeforeItConnectsAgain runs the node on the fake clock of the bubble against a core that ends every
+// stream at once with an error that is not a refused key.
+func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		core := newTestCore(t)
+		startNode(t, core, "R", nodeEnvironment("alpha"))
+		var opened []time.Time
+		for range 3 {
+			stream := core.stream(t)
+			opened = append(opened, time.Now())
+			stream.end <- status.Error(codes.Internal, "the store failed")
+		}
+		if first, second := opened[1].Sub(opened[0]), opened[2].Sub(opened[1]); first <= 0 ||
+			second < backoff.DefaultConfig.BaseDelay {
+			t.Errorf("the node connected again after %v and %v, want a pause each time and the later one not "+
+				"shorter than %v", first, second, backoff.DefaultConfig.BaseDelay)
+		}
+	})
 }

@@ -188,18 +188,28 @@ func (l *Link) authenticate(ctx context.Context) (string, error) {
 	if !bearer || !namePattern.MatchString(name) {
 		return "", errRefused
 	}
-	kept, err := l.store.Get(ctx, "node/"+name)
+	kept, err := l.store.Get(ctx, SecretName(name))
 	if errors.Is(err, secrets.ErrNotFound) {
 		return "", errRefused
 	}
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(key))
-	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(kept)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(Hash(key)), []byte(kept)) != 1 {
 		return "", errRefused
 	}
 	return name, nil
+}
+
+// SecretName is the name under which the store of secrets keeps the hash of the key of the node name.
+func SecretName(name string) string {
+	return "node/" + name
+}
+
+// Hash is what the store of secrets keeps of a node's key: the SHA-256 of its text, as lowercase hexadecimal digits.
+func Hash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
 }
 
 // first returns the first of values, or the empty string.

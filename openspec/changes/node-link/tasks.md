@@ -26,7 +26,7 @@ green. The unit tests follow the rule of `test-pyramid`.
 - [x] 2.2 `cmd/duq-node`, by the function its `main` calls (D-4): a missing variable is named; a key of a wrong form
       is refused; the node reads no variable of the bus. Verified by `go test ./cmd/duq-node/`
 
-- [ ] 2.3 `cmd/duq-node` (D-4, D-6): the pause before a new `Connect`, on the fake clock of `testing/synctest`; the node
+- [x] 2.3 `cmd/duq-node` (D-4, D-6): the pause before a new `Connect`, on the fake clock of `testing/synctest`; the node
       name pattern is `nodes.NamePattern`, with the constant of `cmd/duq-node` removed. Verified by
       `go test ./cmd/duq-node/`
 

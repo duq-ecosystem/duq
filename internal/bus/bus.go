@@ -13,21 +13,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// NodeNamePattern is the pattern of a node name; a name is one subject element.
-const NodeNamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
-
-// Header names of the message envelope.
-const (
-	// HeaderRequestID carries the identifier of the user-visible action a request belongs to.
-	HeaderRequestID = "Duq-Request-Id"
-	// HeaderError is present only on a failed reply and holds its cause.
-	HeaderError = "Duq-Error"
-)
-
-// NodeInfoSubject is the subject a node named name answers information requests on.
-func NodeInfoSubject(name string) string {
-	return "duq.node." + name + ".info"
-}
+// HeaderRequestID is the header of the message envelope that carries the identifier of the user-visible action a
+// message belongs to.
+const HeaderRequestID = "Duq-Request-Id"
 
 // InboxSubject is the subject of the inbox: every input that starts a turn is published to it.
 const InboxSubject = "duq.inbox"
@@ -52,11 +40,6 @@ func Connect(url, program string, log *slog.Logger, connected func()) (*nats.Con
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) { log.Warn("bus disconnected", "error", err) }),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) { log.Error("bus error", "error", err) }),
 	)
-}
-
-// Decode returns the request identifier of msg and unmarshals its payload into in.
-func Decode(msg *nats.Msg, in proto.Message) (requestID string, err error) {
-	return decode(msg.Header, msg.Data, in)
 }
 
 // DecodeEvent returns the request identifier of a stream message and unmarshals its payload into in.
@@ -95,57 +78,4 @@ func PublishEvent(ctx context.Context, js jetstream.JetStream, subject, requestI
 	}
 	_, err = js.PublishMsg(ctx, msg)
 	return err
-}
-
-// Respond replies to msg with out.
-func Respond(msg *nats.Msg, out proto.Message) error {
-	data, err := proto.Marshal(out)
-	if err != nil {
-		return err
-	}
-	return msg.Respond(data)
-}
-
-// RespondError replies to msg with an empty payload and the cause in the error header.
-func RespondError(msg *nats.Msg, cause string) error {
-	reply := nats.NewMsg(msg.Reply)
-	reply.Header.Set(HeaderError, cause)
-	return msg.RespondMsg(reply)
-}
-
-// RemoteError is a reply that carries the error header.
-type RemoteError struct {
-	Cause string
-}
-
-func (e *RemoteError) Error() string { return e.Cause }
-
-// DecodeError is a reply whose payload does not unmarshal into the expected message.
-type DecodeError struct {
-	Err error
-}
-
-func (e *DecodeError) Error() string { return e.Err.Error() }
-
-func (e *DecodeError) Unwrap() error { return e.Err }
-
-// Request sends in to subject with the request identifier and unmarshals the reply into out. It returns
-// nats.ErrNoResponders unchanged when nobody is subscribed, *RemoteError for a reply with the error header, and
-// *DecodeError for a reply that does not unmarshal into out.
-func Request(ctx context.Context, nc *nats.Conn, subject, requestID string, in, out proto.Message) error {
-	msg, err := message(subject, requestID, in)
-	if err != nil {
-		return err
-	}
-	reply, err := nc.RequestMsgWithContext(ctx, msg)
-	if err != nil {
-		return err
-	}
-	if cause := reply.Header.Get(HeaderError); cause != "" {
-		return &RemoteError{Cause: cause}
-	}
-	if err := proto.Unmarshal(reply.Data, out); err != nil {
-		return &DecodeError{Err: err}
-	}
-	return nil
 }

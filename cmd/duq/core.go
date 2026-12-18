@@ -21,15 +21,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/grpc"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -48,6 +51,7 @@ type config struct {
 	HTTPAddr         string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
 	PostgresDSN      string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
 	NATSURL          string `env:"DUQ_NATS_URL,required,notEmpty"`
+	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	StoreConfig
@@ -181,7 +185,8 @@ func (p program) core() error {
 		return err
 	}
 	defer db.close()
-	ch, eng, err := p.parts(ctx, db.secrets(sealer), channelName, channelAdapter, cfg.Engine, adapter, engineCfg, log)
+	store := db.secrets(sealer)
+	ch, eng, err := p.parts(ctx, store, channelName, channelAdapter, cfg.Engine, adapter, engineCfg, log)
 	if err != nil {
 		return err
 	}
@@ -190,8 +195,9 @@ func (p program) core() error {
 		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
 	}
 	defer nc.Close()
-	s := &server{log: log, db: db, nc: nc, connected: connected, eng: eng, ch: ch, limits: limits, revision: p.revision}
-	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
+	s := &server{log: log, db: db, nc: nc, connected: connected, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
+		revision: p.revision}
+	return errors.Join(s.run(ctx, cfg.HTTPAddr, cfg.NodesAddr), eng.Close())
 }
 
 // parts builds the default channel named name through its adapter and the engine named engineName through its
@@ -238,14 +244,17 @@ type server struct {
 	connected chan struct{}
 	eng       engine.Engine
 	// ch is the default channel, the one channel the core runs.
-	ch     channel.Channel
+	ch channel.Channel
+	// nodes serves the streams of the nodes and asks the nodes through them.
+	nodes  *link.Link
 	limits agent.Limits
 	// revision is the build revision the core reports.
 	revision string
 }
 
-// run checks the channel, listens on addr, and serves until ctx ends or a part fails.
-func (s *server) run(ctx context.Context, addr string) error {
+// run checks the channel, listens for HTTP on addr and for nodes on nodesAddr, and serves until ctx ends or a part
+// fails.
+func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
@@ -259,13 +268,15 @@ func (s *server) run(ctx context.Context, addr string) error {
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", addr)
+	listener, nodesListener, err := listen(addr, nodesAddr)
 	if err != nil {
-		return fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
+		return err
 	}
+	linkServer := grpc.NewServer()
+	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, nc: s.nc, revision: s.revision})
-	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nc: s.nc})
+	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nodes: s.nodes})
 	httpServer := &http.Server{ //nolint:gosec // G112: the port is published on loopback only; the timeout arrives with the first public endpoint.
 		Handler:     withRequestID(s.log, mux),
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -276,6 +287,8 @@ func (s *server) run(ctx context.Context, addr string) error {
 	defer stopWork()
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()
+	linked := make(chan error, 1)
+	go func() { linked <- linkServer.Serve(nodesListener) }()
 	agentStopped := make(chan error, 1)
 	go func() { agentStopped <- s.runAgent(work, in, duq) }()
 	var failure error
@@ -283,12 +296,29 @@ func (s *server) run(ctx context.Context, addr string) error {
 	case failure = <-served:
 		stopWork()
 		failure = errors.Join(failure, <-agentStopped)
+	case failure = <-linked:
+		stopWork()
+		failure = errors.Join(failure, <-agentStopped)
 	case failure = <-agentStopped:
 	case <-ctx.Done():
 		failure = <-agentStopped
 	}
 	stopWork()
+	linkServer.Stop()
 	return errors.Join(failure, httpServer.Shutdown(context.Background()))
+}
+
+// listen listens for HTTP on addr and for nodes on nodesAddr.
+func listen(addr, nodesAddr string) (net.Listener, net.Listener, error) {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
+	}
+	nodesListener, err := net.Listen("tcp", nodesAddr)
+	if err != nil {
+		return nil, nil, errors.Join(fmt.Errorf("DUQ_NODES_ADDR: %w", err), listener.Close())
+	}
+	return listener, nodesListener, nil
 }
 
 // notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.
