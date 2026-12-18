@@ -46,12 +46,12 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 4. Checks
 
-- [ ] 4.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 4.2 Pull request, `ci` green on its head commit, merged by rebase
+- [x] 4.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [x] 4.2 Pull request, `ci` green on its head commit, merged by rebase
 
 ## 5. Production
 
-- [ ] 5.1 `Deployment connects the node to the core`, observed on the production installation
-- [ ] 5.2 `The bus has no port on the host`, `Nothing on the host puts an input into the inbox`, observed on the host
-- [ ] 5.3 `The node comes back after the core restarts`, observed on the production installation
-- [ ] 5.4 `A node with another key is refused`, observed on the production installation
+- [x] 5.1 `Deployment connects the node to the core`, observed on the production installation
+- [x] 5.2 `The bus has no port on the host`, `Nothing on the host puts an input into the inbox`, observed on the host
+- [x] 5.3 `The node comes back after the core restarts`, observed on the production installation
+- [x] 5.4 `A node with another key is refused`, observed on the production installation
