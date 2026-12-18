@@ -18,7 +18,8 @@ import (
 
 func main() {
 	os.Exit(run(program{
-		revision: version.Revision, env: os.LookupEnv, in: os.Stdin, out: os.Stdout, err: os.Stderr, open: realOutside(),
+		revision: version.Revision, env: os.LookupEnv, environ: os.Environ(), in: os.Stdin, out: os.Stdout, err: os.Stderr,
+		open: realOutside(),
 	}, os.Args[1:]))
 }
 
@@ -27,6 +28,8 @@ func main() {
 type program struct {
 	revision string
 	env      func(key string) (string, bool)
+	// environ is the same environment as KEY=value lines: what a program the command starts runs with.
+	environ  []string
 	in       *os.File
 	out, err *os.File
 	open     outside
