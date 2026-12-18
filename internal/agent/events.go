@@ -50,11 +50,25 @@ func (k unknownKind) Error() string { return fmt.Sprintf("unknown input kind %q"
 
 // inputData is the data of an input.received.
 type inputData struct {
-	Kind    kind           `json:"kind"`
-	Channel string         `json:"channel"`
-	Address string         `json:"address"`
-	User    string         `json:"user"`
+	Kind    kind   `json:"kind"`
+	Channel string `json:"channel"`
+	Address string `json:"address"`
+	User    string `json:"user"`
+	// Command is the name of the command of the messenger the message begins with; empty for none, and for an input
+	// of a journal written before inputs kept it.
+	Command string         `json:"command,omitempty"`
 	Message dialog.Message `json:"message"`
+}
+
+// seen returns the message of the input as the model sees it: preceded by the line "[command /<name>]" when it begins
+// with a command, as written otherwise.
+func (d inputData) seen() dialog.Message {
+	if d.Command == "" {
+		return d.Message
+	}
+	return dialog.Message{Role: d.Message.Role, Parts: []dialog.Part{
+		{Type: dialog.Text, Content: "[command /" + d.Command + "]\n" + d.Message.Text()},
+	}}
 }
 
 // repliedData is the data of a model.replied.
@@ -113,8 +127,9 @@ type state struct {
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, in seq order.
 	open []*turn
-	// context holds the user message of every started turn, the model message of every model.replied and, for a
-	// failed turn, what the owner was told as a message of the assistant, of the turns the summary does not reach.
+	// context holds the user message of every started turn as the model sees it, the model message of every
+	// model.replied and, for a failed turn, what the owner was told as a message of the assistant, of the turns the
+	// summary does not reach.
 	context []entry
 	// summary is the summary of the latest context.compacted.
 	summary string
@@ -209,7 +224,7 @@ func (s *state) apply(e journal.Event) error {
 	switch e.Type {
 	case turnStarted:
 		t.started = true
-		s.context = append(s.context, entry{turn: t.seq, message: t.input.Message})
+		s.context = append(s.context, entry{turn: t.seq, message: t.input.seen()})
 	case contextCompacted:
 		return s.compact(e)
 	case modelReplied:

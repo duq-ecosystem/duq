@@ -355,29 +355,19 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	})
 }
 
-// registry is the registry of the bot's commands: what the command of name, without its slash, means to Duq;
-// NoCommand for a name Duq does not know.
-func registry(name string) channel.Command {
-	switch name {
-	case "start":
-		return channel.Start
-	default:
-		return channel.NoCommand
-	}
-}
-
-// command returns what m means as a command of the registry. m is a command when Telegram marks its whole text as one,
-// by a bot_command entity at offset 0 whose length is the text's (https://core.telegram.org/bots/api#messageentity); its
-// name is the text after the slash, without the bot's username after an "@". Any other message is NoCommand.
-func command(m *telego.Message) channel.Command {
-	whole := len(utf16.Encode([]rune(m.Text)))
+// command returns the name of the command m begins with: Telegram marks a command by a bot_command entity, and m begins
+// with one when that entity is at offset 0 (https://core.telegram.org/bots/api#messageentity). The name is the
+// entity's text, measured in UTF-16 code units, after the slash and without the bot's username after an "@". A
+// message without that entity begins with no command, and its name is empty.
+func command(m *telego.Message) string {
 	for _, e := range m.Entities {
-		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && e.Length == whole {
-			name, _, _ := strings.Cut(m.Text[1:], "@")
-			return registry(name)
+		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 {
+			marked := string(utf16.Decode(utf16.Encode([]rune(m.Text))[:e.Length]))
+			name, _, _ := strings.Cut(marked[1:], "@")
+			return name
 		}
 	}
-	return channel.NoCommand
+	return ""
 }
 
 // richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message

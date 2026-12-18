@@ -191,9 +191,8 @@ func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
 }
 
 // accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
-// as its user, except the start signal, which is confirmed and changes nothing; anybody else is sent the stranger's
-// reply, and nothing of the message is kept. A reply that cannot be sent is an error, so that the message is not
-// confirmed.
+// as its user and the name of its command; anybody else is sent the stranger's reply, and nothing of the message is
+// kept. A reply that cannot be sent is an error, so that the message is not confirmed.
 func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	user, known, err := a.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
@@ -205,14 +204,12 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 		}
 		return nil
 	}
-	if m.Command == channel.Start {
-		return nil
-	}
 	return a.put(ctx, ch.Name()+":"+m.ID, inputData{
 		Kind:    kindMessage,
 		Channel: ch.Name(),
 		Address: m.Address,
 		User:    user.ID,
+		Command: m.Command,
 		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: m.Text}}},
 	})
 }

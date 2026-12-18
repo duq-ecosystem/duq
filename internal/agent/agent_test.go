@@ -201,19 +201,29 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	}
 }
 
-func TestABareStartOfTheOwnerStartsNoTurn(t *testing.T) {
+func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
-	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: channel.Start})
-
-	if err != nil {
-		t.Fatalf("accept returned %v, want the start signal confirmed with nothing sent", err)
+	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}); err != nil {
+		t.Fatal(err)
 	}
-	if got := types(t, j); len(got) != 0 {
-		t.Fatalf("the journal holds %v, want nothing", got)
+
+	events, err := j.Read(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Type != inputReceived {
+		t.Fatalf("the journal holds %+v, want the input.received of the start", events)
+	}
+	var data inputData
+	if err := json.Unmarshal(events[0].Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.Command != "start" || data.Message.Text() != "/start" {
+		t.Fatalf("the input.received holds the command %q and the text %q, want %q and %q", data.Command, data.Message.Text(), "start", "/start")
 	}
 }
 
@@ -223,7 +233,7 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	ch := refusingChannel(t)
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
-	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: channel.Start})
+	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"})
 
 	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
@@ -233,13 +243,13 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	}
 }
 
-func TestAnUndeclaredCommandOfTheOwnerEntersTheJournal(t *testing.T) {
+func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
-	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help"}); err != nil {
+	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := types(t, j); len(got) != 1 || got[0] != inputReceived {

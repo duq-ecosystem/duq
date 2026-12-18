@@ -37,3 +37,9 @@ func TestTheSystemTextNamesTheMarker(t *testing.T) {
 		t.Fatalf("the system text does not tell the model to reply with exactly %s:\n%s", silence, system())
 	}
 }
+
+func TestTheSystemTextNamesTheMarkOfACommand(t *testing.T) {
+	if !strings.Contains(system(), "[command /") || !strings.Contains(system(), "sent as a command of the messenger") {
+		t.Fatalf("the system text does not tell the model what a message preceded by [command /<name>] is:\n%s", system())
+	}
+}
