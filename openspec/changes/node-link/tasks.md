@@ -48,6 +48,6 @@ green. The unit tests follow the rule of `test-pyramid`.
 ## 5. Production
 
 - [ ] 5.1 `Deployment connects the node to the core`, observed on the production installation
-- [ ] 5.2 `The bus has no port on the host`, observed on the host
+- [ ] 5.2 `The bus has no port on the host`, `Nothing on the host puts an input into the inbox`, observed on the host
 - [ ] 5.3 `The node comes back after the core restarts`, observed on the production installation
 - [ ] 5.4 `A node with another key is refused`, observed on the production installation

@@ -46,6 +46,7 @@ How to use this file:
 | 27 | `secrets` | Nothing changes in the chat; Duq keeps its own keys sealed in its database: the bot token and the provider's key leave `.env` and the plain table | in-progress |
 | 28 | `engine-isolation` | Nothing changes in the chat; a subscription runtime runs in a container of its own, apart from Duq's database, bus and keys, with its own sign-in | in-progress |
 | 29 | `node-link` | Nothing changes in the chat; the node connects to the core with its own key, and the bus has no port on the server | in-progress |
+| 30 | `input-types` | Duq behaves by the kind of what reached it: a person's message, a reminder, a webhook, the outcome of a delegated task or a signal of the system are told apart in the one inbox | planned |
 
 ## Unordered
 
