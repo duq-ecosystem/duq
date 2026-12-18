@@ -206,7 +206,8 @@ sign-in of an engine with a runtime obtains is the runtime's own and SHALL be ke
 Every scenario of a change SHALL be verified on the production installation against the real Telegram, engine
 runtimes and model provider before the change is archived, a `Pipeline:` scenario by the pipeline run that deploys
 it. A defect found there SHALL be fixed before the capability is done. Nothing in the repository SHALL imitate an
-outside system, and the pipeline SHALL call no model and no platform.
+outside system; an in-memory implementation of the repository's own port is not one. The pipeline SHALL
+call no model and no platform.
 
 #### Scenario: Change is verified on production before it is archived
 - **GIVEN** a change whose code is deployed to the production installation
