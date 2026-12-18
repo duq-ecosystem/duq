@@ -42,30 +42,29 @@ given in the environment SHALL NOT be asked.
 
 ### Requirement: The channel adapter declares its credential question
 The installer SHALL ask for the chosen channel's credential with its adapter's question, check the answer with its
-adapter's check, show the check's line for a refused answer and ask again, and write the accepted answer into the
-adapter's variable. Another channel's credential variable SHALL take its value as any variable the installer does not
-find out.
+adapter's check, show the check's line for a refused answer and ask again, and hand the accepted answer to
+`duq credential`. It SHALL ask only when the store of secrets holds no credential the platform accepts and the
+installer's environment does not hold the adapter's variable. `.env` SHALL hold no credential.
 
 #### Scenario: Pipeline: The credential of the chosen channel is asked with its own question
-- **GIVEN** each offered channel in turn
+- **GIVEN** each offered channel in turn, and a store without its credential
 - **WHEN** the installer without a terminal has chosen it and needs its credential
-- **THEN** it asks with the adapter's prompt, and the credential variable of every other offered channel takes its
-  value of `.env.example` without a question
+- **THEN** it asks with the adapter's prompt, and hands the answer to `duq credential` on standard input
 
 #### Scenario: The Telegram token is asked after the channel
 - **GIVEN** a clean installation where `telegram` was chosen
 - **WHEN** a token Telegram refuses is entered, and then the bot's token
-- **THEN** the field `Telegram bot token` shows `Telegram refused this token.`, and `.env` holds the bot's token in
-  `DUQ_TELEGRAM_BOT_TOKEN`
+- **THEN** the field `Telegram bot token` shows `Telegram refused this token.`, `.env` holds no
+  `DUQ_TELEGRAM_BOT_TOKEN`, and the owner's first message is answered
 
 ### Requirement: The pairing and the closing line speak the channel's texts
 `duq pair` SHALL show the link with the prompt the default channel's adapter declares and wait with its waiting line;
-the installer SHALL close with the adapter's closing line. The pairing of an old configuration SHALL use the variable
+the installer SHALL close with the adapter's closing line when the run has paired the owner, and without it otherwise. The pairing of an old configuration SHALL use the variable
 the adapter declares for its owner.
 
 #### Scenario: Pipeline: The closing line is the chosen channel's
 - **GIVEN** each offered channel in turn as the default channel
-- **WHEN** the installer closes
+- **WHEN** the installer closes after it has paired the owner
 - **THEN** the line under `Duq is installed.` is the adapter's closing line
 
 #### Scenario: Pipeline: The old owner variable is the chosen channel's
@@ -79,9 +78,19 @@ the adapter declares for its owner.
 - **THEN** it has shown `Open this link in Telegram`, `Waiting for you in Telegram` and
   `It has written to you in Telegram.`
 
+#### Scenario: Pipeline: A run that pairs no one closes without the channel's line
+- **GIVEN** each offered channel in turn as the default channel, and an owner already paired
+- **WHEN** the installer closes
+- **THEN** nothing follows `Duq is installed.`
+
+#### Scenario: A repeated install command says nothing of Telegram
+- **GIVEN** the production installation with an owner
+- **WHEN** the install command of `README.md` is run again
+- **THEN** it ends with `Duq is installed.` and does not print `It has written to you in Telegram.`
+
 ### Requirement: The core runs the default channel by its adapter
 The core and `duq pair` SHALL build the channel that `DUQ_DEFAULT_CHANNEL` names through the registry of channel
-adapters, from that adapter's own variables, and SHALL refuse to start when one of them is missing, with an error that
+adapters, from that adapter's variables and its kept credential, and SHALL refuse to start when one of them is missing, with an error that
 names it. At its start the core SHALL check that the platform accepts the channel's credential. `duq pair` SHALL refuse
 a channel that cannot pair the owner with `DUQ_DEFAULT_CHANNEL: the channel <name> cannot pair the owner`.
 

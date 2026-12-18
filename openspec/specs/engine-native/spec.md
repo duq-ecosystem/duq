@@ -46,7 +46,7 @@ the provider accepts the kept key.
 - **GIVEN** the engine `native` without a key, and a key K the provider accepts
 - **WHEN** `duq login` runs and K is entered
 - **THEN** it exits with 0, and `duq login --status` exits with 0
-- **AND** the table `credentials` holds K for the engine `native`, and the engine's directory holds no file
+- **AND** the table `secrets` holds the row `engine/native`, and the engine's directory holds no file
 
 #### Scenario: Refused key is asked again
 - **GIVEN** the engine `native` without a key, and a key K the provider accepts

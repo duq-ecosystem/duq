@@ -36,8 +36,8 @@ owner's private chat it SHALL run one turn on its engine and send the model's an
 - **THEN** the owner's chat receives one message with the model's answer, sent without `parse_mode`
 
 ### Requirement: Accepted updates are stored before they are confirmed
-The core SHALL put each accepted message into the inbox, with the origin `telegram:<update id>`, and SHALL confirm
-the update to Telegram, by asking for the next offset, only after the bus has stored it. An update that Telegram
+The core SHALL append each accepted message to the journal, with the origin `telegram:<update id>`, and SHALL confirm
+the update to Telegram, by asking for the next offset, only after the journal has stored it. An update that Telegram
 delivers again SHALL NOT create a second turn.
 
 #### Scenario: Redelivered update is answered once
@@ -47,10 +47,11 @@ delivers again SHALL NOT create a second turn.
   update
 
 #### Scenario: Update received before a stop is answered after the start
-- **GIVEN** a running core whose engine is working on a turn of the owner, and the owner's later text `hello` already
-  in the journal
+- **GIVEN** a running core whose engine is working on a turn of the owner's text `first`, and the owner's later text
+  `hello` already in the journal
 - **WHEN** the core is stopped and started again
-- **THEN** the owner receives `Turn failed: the core restarted.` and then the answer to `hello`
+- **THEN** the owner receives the answer to `first` and then the answer to `hello`, each once, and no
+  `Turn failed` message
 
 ### Requirement: Polling continues after a Telegram error
 When `getUpdates` fails with a network error or a status other than 401, the core SHALL stay up and call it again
@@ -124,15 +125,6 @@ with the cause `the model tried to use a tool; tools are not available yet.`
 - **THEN** the owner receives `Turn failed: the model tried to use a tool; tools are not available yet.` and then the
   answer to `second`
 
-### Requirement: A core restart fails the running turn
-A turn that was running when the core stopped SHALL fail with the message `Turn failed: the core restarted.` after
-the core starts again. Later turns SHALL run normally.
-
-#### Scenario: Core restart fails the running turn
-- **GIVEN** the owner has sent a message and the engine is working on its turn
-- **WHEN** the core is stopped and started again, and then the owner sends `second`
-- **THEN** the owner receives `Turn failed: the core restarted.` and then the answer to `second`
-
 ### Requirement: The conversation of the owner continues
 The model SHALL see the earlier messages of the owner's conversation in every turn. The conversation SHALL continue
 after a restart of the core, and SHALL continue when the runtime no longer has the session the core names.
@@ -189,19 +181,20 @@ in place of the bot's token.
 ### Requirement: Core reads three Telegram variables and its engine configuration
 The core SHALL read the three `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`,
 `DUQ_ENGINE_DIR` at start. If one is absent, empty, or invalid, `DUQ_ENGINE` names no adapter, an engine path is not
-absolute, `DUQ_ENGINE_DIR` cannot be created, or Telegram rejects the token, the core SHALL write one line
-`duq: <error>` to standard error and exit with code 1; the error names the variable.
+absolute, `DUQ_ENGINE_DIR` cannot be created, or Telegram rejects the kept token, the core SHALL write one line
+`duq: <error>` to standard error and exit with code 1; the error names the variable or the channel's credential.
 
 #### Scenario: Telegram variable absent
-- **GIVEN** an environment without `DUQ_TELEGRAM_BOT_TOKEN`
+- **GIVEN** an environment without `DUQ_TELEGRAM_API_URL`
 - **WHEN** the core is started
 - **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and contains
-  `DUQ_TELEGRAM_BOT_TOKEN`
+  `DUQ_TELEGRAM_API_URL`
 
 #### Scenario: Telegram rejects the token
-- **GIVEN** `DUQ_TELEGRAM_BOT_TOKEN` holding a token of the bot's format that Telegram rejects
+- **GIVEN** a store of secrets holding, for the channel `telegram`, a token of the bot's format that Telegram rejects
 - **WHEN** the core is started
-- **THEN** it exits with code 1 and standard error contains `DUQ_TELEGRAM_BOT_TOKEN`
+- **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and names the credential of
+  the channel `telegram`
 
 #### Scenario: Unknown engine name
 - **GIVEN** `DUQ_ENGINE=nothing`
@@ -228,8 +221,7 @@ SHALL get `Only text messages are supported.`. An unsent reply SHALL leave the u
 #### Scenario: Pipeline: Message of a stranger is not kept
 - **GIVEN** a core whose owner is known in `telegram` as `4242`, and a Telegram channel whose sends fail
 - **WHEN** the channel hands over the text `hello` of the sender `41`
-- **THEN** handing it over fails with the error of sending the stranger's reply, and neither the inbox nor the journal
-  holds anything
+- **THEN** handing it over fails with the error of sending the stranger's reply, and the journal holds nothing
 
 #### Scenario: Owner message in a group is ignored
 - **WHEN** the owner sends the text `hello` in a group chat, and then sends `second` in the private chat
@@ -243,3 +235,35 @@ SHALL get `Only text messages are supported.`. An unsent reply SHALL leave the u
 - **GIVEN** a Telegram channel whose sends fail
 - **WHEN** it takes a message without text in a private chat
 - **THEN** taking the update fails with the error of the send, so that its offset is not confirmed
+
+### Requirement: A core restart runs the interrupted turn again
+A turn that was running when the core stopped SHALL be run again after the core starts: the owner SHALL receive the
+answer to its message, once, and no message that the turn failed. The turn run again SHALL start a new engine session
+from the context of the journal. Later turns SHALL run normally.
+
+#### Scenario: Core restart runs the interrupted turn again
+- **GIVEN** the owner has sent `first` and the engine is working on its turn
+- **WHEN** the core is stopped and started again, and then the owner sends `second`
+- **THEN** the owner receives the answer to `first` and then the answer to `second`, each once
+- **AND** the journal holds one `turn.started` and one `turn.finished` without an error for the turn of `first`
+
+#### Scenario: Pipeline: an interrupted turn is open and not finished after the start
+- **GIVEN** a journal that holds an `input.received` and its `turn.started`, without `turn.finished`
+- **WHEN** the core starts
+- **THEN** the start appends nothing for that turn, the turn is the first open turn, started and not finished, and the
+  engine session is empty
+
+### Requirement: An engine that cannot be reached is named
+When the core cannot reach the engine, the turn SHALL fail with the engine port's error `the engine is not reachable.`,
+and the owner SHALL receive `Turn failed: the engine is not reachable.` and no text of the transport.
+
+#### Scenario: A stopped runtime's service is named
+- **GIVEN** the production installation with the engine `claude`
+- **WHEN** `docker compose stop engine` is run and the owner sends `hello`
+- **THEN** the owner receives `Turn failed: the engine is not reachable.`
+- **AND** after `docker compose start engine` the owner's next message is answered
+
+#### Scenario: Pipeline: Unavailable is the unreachable engine
+- **GIVEN** the client of the engine over gRPC joined to a server that is not serving
+- **WHEN** a step is made
+- **THEN** it fails with the error `the engine is not reachable.`, which is the engine port's named error

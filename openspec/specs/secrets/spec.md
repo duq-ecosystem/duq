@@ -1,9 +1,11 @@
+# secrets Specification
+
 ## Purpose
 
 Duq keeps its own keys, those it presents to the outside itself, in one place: a table of its database in which
 every value is sealed, so that a dump or a backup of the database reveals none of them.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Secrets are sealed in the database
 Every key Duq presents to the outside itself SHALL be kept in the table `secrets`, its value sealed with an

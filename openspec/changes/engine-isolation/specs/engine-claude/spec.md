@@ -2,8 +2,8 @@
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal of the owner's terminal's
-size, passing input and output through unchanged, SHALL take the token off the screen the CLI leaves when it exits,
-and SHALL keep in the file `credential` of the engine's directory a token its check accepted. The engine SHALL be
+size, SHALL take the token off the CLI's screen while the CLI runs, the last whole token it shows, and SHALL keep in
+the file `credential` of the engine's directory a token its check accepted. The engine SHALL be
 signed in while a token is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL
 remove the token.
 
@@ -29,6 +29,16 @@ remove the token.
 - **GIVEN** a screen 40 columns wide on which the CLI drew an earlier frame and then the token broken into rows
 - **WHEN** the adapter reads the token off it
 - **THEN** it takes the whole token, and from a screen without a token it takes none
+
+#### Scenario: Pipeline: A token broken inside its prefix is read whole
+- **GIVEN** a screen 40 columns wide on which the CLI's text wraps the token inside `sk-ant-oat01-`
+- **WHEN** the adapter reads the token off it
+- **THEN** it takes the whole token
+
+#### Scenario: Pipeline: A token the CLI clears before it exits is kept
+- **GIVEN** the CLI's output in chunks: a frame with the token, then a chunk that clears the screen
+- **WHEN** the sign-in passes them through
+- **THEN** the token taken is the one the first frame showed
 
 ### Requirement: The Claude sign-in checks the token before it keeps it
 `duq login` with the engine `claude` SHALL check the token it took by one step of the adapter, inside the

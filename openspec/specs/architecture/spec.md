@@ -50,33 +50,17 @@ and parts, each a `text` or a `reasoning` with its content.
   the owner received, the input and output token counts the engine reported, and the engine session
 
 ### Requirement: Everything that starts a turn enters through the inbox
-An input SHALL become a turn only by being published to the bus subject `duq.inbox` as a `duq.inbox.v1.Input`, which
-names the origin, the channel, the address and the text. The core SHALL append one `input.received` per origin: an
-input whose origin the journal already holds SHALL be acknowledged and change nothing.
+An input SHALL become a turn only by being appended to the journal as one `input.received`, which names the origin,
+the kind, the channel, the address and the text. The journal is the queue of inputs: no broker and no second store
+holds one. The core SHALL append one `input.received` per origin: an input whose origin the journal already holds
+SHALL be confirmed and change nothing.
 
 #### Scenario: Input published twice is recorded once
 - **GIVEN** a running core
-- **WHEN** a bus client publishes to `duq.inbox` twice the same `Input` with an origin O that the journal does not
-  hold, the channel `telegram`, the owner's chat identifier as the address and the text `hello`
+- **WHEN** the channel hands the core twice the same message of the owner, with an origin O that the journal does not
+  hold and the text `hello`
 - **THEN** the owner receives exactly one answer
 - **AND** the table `events` holds exactly one row with the origin O
-
-### Requirement: An invalid input is dropped
-A message on `duq.inbox` that cannot be decoded, lacks an origin, or names a channel the core does not run SHALL be
-dropped with one error line in the log. The core SHALL keep running.
-
-#### Scenario: Undecodable input is dropped
-- **GIVEN** a running core
-- **WHEN** a bus client publishes the bytes `0xFF 0xFF` to `duq.inbox`, and then the owner sends `hello`
-- **THEN** the core's log holds one line with the level `ERROR` and the message `input dropped`
-- **AND** the owner receives one answer, to `hello`
-
-#### Scenario: Input for an unknown channel is dropped
-- **GIVEN** a running core
-- **WHEN** a bus client publishes to `duq.inbox` an `Input` with an origin O that the journal does not hold and the
-  channel `nothing`, and then the owner sends `hello`
-- **THEN** the table `events` holds no row with the origin O
-- **AND** the owner receives one answer, to `hello`
 
 ### Requirement: The model gets the context from the journal
 For every model call the core SHALL give the engine the system text of Duq, the latest summary when there is one,
@@ -203,8 +187,8 @@ The file `models.json` SHALL be the only place that names a model: for each of t
 - **THEN** the engine's call names the model of the table
 
 ### Requirement: What a sign-in obtains is kept in the database
-A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the table `credentials` of the core's
-database and nowhere else: not in a file and not in `.env`. A runtime that signs in by itself and keeps its own
+A key or a token that the sign-in of an engine hands to Duq SHALL be kept sealed in the table `secrets` of the core's
+database, under `engine/<adapter name>`, and nowhere else: not in a file and not in `.env`. A runtime that signs in by itself and keeps its own
 sign-in files keeps them in the engine's directory.
 
 #### Scenario: Sign-in survives a new engine directory
