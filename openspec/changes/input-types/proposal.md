@@ -17,7 +17,8 @@ kind, so that it behaves by the kind of the signal and not by guessing from the 
   by the prefix of its origin.
 - `GET /health` reports `version` and `postgres` only.
 - The installer's step `Database and bus` is named `Database`.
-- The version stays `0.0.0.0`, by the owner's decision.
+- The version is raised to `0.0.0.1`, as a fix of defects of `0.0.0.0`, once for the four changes `secrets`,
+  `engine-isolation`, `node-link` and `input-types`: this change raises it and writes its notes.
 
 ## What is stored
 
@@ -60,4 +61,5 @@ kind, so that it behaves by the kind of the signal and not by guessing from the 
 - Changed: `internal/agent` (the input is appended directly; the kind), `cmd/duq` (no bus, health), `internal/install`
   (the step's name), `deploy/compose.yaml`, `deploy/.env.example`, `.golangci.yaml`, `proto/buf.yaml`
   (`FILE_NO_DELETE` of the retired message), `docs/architecture.md` (`A-5`, `A-7`, `A-16`, the processes, the stack),
-  `docs/capabilities.md`, `AGENTS.md`, `README.md` if it names NATS.
+  `docs/capabilities.md`, `AGENTS.md`, `README.md` if it names NATS, `internal/version/VERSION` and
+  `internal/version/notes/0.0.0.1.md`.

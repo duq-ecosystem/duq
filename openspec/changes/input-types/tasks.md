@@ -31,6 +31,9 @@ green. The unit tests follow the rule of `test-pyramid`.
 - [ ] 2.7 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`, `README.md`. Verified by
       `openspec validate --all --strict` and by reading the table of `AGENTS.md` against the tree
 
+- [ ] 2.8 `internal/version/VERSION` holds `0.0.0.1`, and `internal/version/notes/0.0.0.1.md` tells the owner what the
+      four changes brought. Verified by `go test ./internal/version/... ./internal/agent/`
+
 ## 3. Checks
 
 - [ ] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
