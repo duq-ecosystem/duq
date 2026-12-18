@@ -5,18 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os/signal"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 
@@ -24,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
@@ -66,34 +64,7 @@ func (c config) limits() (agent.Limits, error) {
 // parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. An error
 // names the variable.
 func parse[T any](lookup func(string) (string, bool), cfg *T) error {
-	err := env.ParseWithOptions(cfg, env.Options{Environment: environment(reflect.TypeFor[T](), lookup)})
-	var parseErr env.ParseError
-	if !errors.As(err, &parseErr) {
-		return err
-	}
-	field, ok := reflect.TypeFor[T]().FieldByName(parseErr.Name)
-	if !ok {
-		return err
-	}
-	name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-	return fmt.Errorf("%s: %w", name, parseErr.Err)
-}
-
-// environment returns the variables of the struct t and of the structs it embeds that lookup holds, by the names of
-// their env tags.
-func environment(t reflect.Type, lookup func(string) (string, bool)) map[string]string {
-	out := map[string]string{}
-	for field := range t.Fields() {
-		if field.Anonymous {
-			maps.Copy(out, environment(field.Type, lookup))
-			continue
-		}
-		name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-		if value, ok := lookup(name); ok {
-			out[name] = value
-		}
-	}
-	return out
+	return environment.Parse(lookup, cfg)
 }
 
 // adapter returns the engine adapter the configuration names and the configuration it gets, with the model of the

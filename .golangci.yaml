@@ -167,7 +167,7 @@ linters:
             - github.com/mymmrac/telego
             - github.com/yuin/goldmark
             - github.com/cenkalti/backoff/v5
-            - github.com/caarlos0/env/v11
+            - github.com/duq-ecosystem/duq/internal/environment$
         channel-registry:
           list-mode: strict
           files:
@@ -231,11 +231,12 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/gen, internal/version and internal/nodes for its name pattern only (A-3, D-6)
+              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment and internal/nodes for its name pattern only (A-3, D-6)
           allow:
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/environment$
         cmd:
           files:
             - $all

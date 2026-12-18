@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -18,7 +19,7 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 		}
 		return address, nil
 	}
-	problem, err := credential.Check(t.Context(), "1:"+strings.Repeat("a", 35), value)
+	problem, err := credential.Check(t.Context(), "1:"+strings.Repeat("a", 35), value, http.DefaultTransport)
 	if err == nil || problem != "" {
 		t.Fatalf("Check returned %q and %v, want no line and an error", problem, err)
 	}

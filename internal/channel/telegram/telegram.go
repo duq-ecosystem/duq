@@ -9,18 +9,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/cenkalti/backoff/v5"
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
 // Config is what the channel needs to talk to Telegram as the bot.
@@ -56,15 +55,7 @@ type variables struct {
 // readVariables reads the channel's variables from the environment lookup returns. An error names the variable.
 func readVariables(lookup func(string) (string, bool)) (Config, error) {
 	var v variables
-	err := env.ParseWithOptions(&v, env.Options{Environment: environment[variables](lookup)})
-	var parseErr env.ParseError
-	if errors.As(err, &parseErr) {
-		if field, ok := reflect.TypeFor[variables]().FieldByName(parseErr.Name); ok {
-			name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-			return Config{}, fmt.Errorf("%s: %w", name, parseErr.Err)
-		}
-	}
-	if err != nil {
+	if err := environment.Parse(lookup, &v); err != nil {
 		return Config{}, err
 	}
 	for _, n := range []struct {
@@ -87,18 +78,6 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
 		},
 	}, nil
-}
-
-// environment returns the variables of the struct T that lookup holds, by the names of their env tags.
-func environment[T any](lookup func(string) (string, bool)) map[string]string {
-	out := map[string]string{}
-	for field := range reflect.TypeFor[T]().Fields() {
-		name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-		if value, ok := lookup(name); ok {
-			out[name] = value
-		}
-	}
-	return out
 }
 
 // Name is the name of the channel: in origins, accounts and the configuration.
@@ -143,13 +122,14 @@ func Adapter() channel.Adapter {
 	}
 }
 
-// checkToken asks Telegram, at the Bot API address of the configuration, whether it knows the bot of token.
-func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error)) (string, error) {
+// checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
+// bot of token.
+func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
 	apiURL, err := value(ctx, keyAPIURL)
 	if err != nil {
 		return "", err
 	}
-	_, err = Username(ctx, token, apiURL, http.DefaultTransport)
+	_, err = Username(ctx, token, apiURL, transport)
 	if errors.Is(err, ErrTokenRefused) {
 		return tokenRefused, nil
 	}
