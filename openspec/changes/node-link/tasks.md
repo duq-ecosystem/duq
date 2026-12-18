@@ -6,7 +6,7 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 1. The core's side of the link
 
-- [ ] 1.1 `internal/nodes`, `internal/nodes/nodestest` (D-1) and `internal/nodes/link` (D-3), the service and a
+- [x] 1.1 `internal/nodes`, `internal/nodes/nodestest` (D-1) and `internal/nodes/link` (D-3), the service and a
       client joined by `bufconn`, the store on `secretstest`: every `Pipeline:` scenario of `A node connects to the
       core with its key` and of `The core reaches a node through one port`, one at a time. Verified by
       `go test ./internal/nodes/...`
@@ -21,10 +21,14 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 2. The node
 
-- [ ] 2.1 `cmd/duq-node`, its client on `bufconn` (D-4): `ready` on `welcome`; the `info request` line and the
+- [x] 2.1 `cmd/duq-node`, its client on `bufconn` (D-4): `ready` on `welcome`; the `info request` line and the
       reply; the exit on `Unauthenticated`; a new `Connect` after another end. Verified by `go test ./cmd/duq-node/`
-- [ ] 2.2 `cmd/duq-node`, by the function its `main` calls (D-4): a missing variable is named; a key of a wrong form
+- [x] 2.2 `cmd/duq-node`, by the function its `main` calls (D-4): a missing variable is named; a key of a wrong form
       is refused; the node reads no variable of the bus. Verified by `go test ./cmd/duq-node/`
+
+- [ ] 2.3 `cmd/duq-node` (D-4, D-6): the pause before a new `Connect`, on the fake clock of `testing/synctest`; the node
+      name pattern is `nodes.NamePattern`, with the constant of `cmd/duq-node` removed. Verified by
+      `go test ./cmd/duq-node/`
 
 ## 3. The stack and the installer
 
