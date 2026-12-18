@@ -1,0 +1,11 @@
+# The default rules, and one exception: a made-up node key that two test files, both removed since, held as a
+# constant. It stays in the history of the repository.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The made-up node key of two removed test files"
+condition = "AND"
+paths = ['''^internal/gateway/nodes/server_test\.go$''', '''^cmd/duq-node/node_test\.go$''']
+regexTarget = "line"
+regexes = ['''(alphaKey|testKey)\s*=''']
