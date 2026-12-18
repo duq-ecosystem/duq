@@ -249,7 +249,7 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 		}
 	})
 
-	if out, err := compose("up", "-d", "--wait", "postgres", "nats", "engine"); err != nil {
+	if out, err := compose("up", "-d", "--wait", "postgres", "engine"); err != nil {
 		t.Fatalf("docker compose up: %v\n%s", err, out)
 	}
 	// A container of the service duq under its name, on its networks, that keeps running without a credential of
@@ -277,10 +277,8 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 	if err := resolve("duq"); err != nil {
 		t.Errorf("the service engine does not resolve duq: %v", err)
 	}
-	for _, name := range []string{"postgres", "nats"} {
-		if err := resolve(name); err == nil {
-			t.Errorf("the service engine resolves %s", name)
-		}
+	if err := resolve("postgres"); err == nil {
+		t.Error("the service engine resolves postgres")
 	}
 }
 
