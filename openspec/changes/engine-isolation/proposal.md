@@ -19,7 +19,8 @@ container of its own, apart from the database, the bus and every key of Duq, and
   runs in the container of the service `engine`, and the subscription token of `claude` is kept in a file of the
   volume `engine-data`, not in the database. `duq login` for `native` runs in the core's container as today.
 - The Antigravity runtime is started with a clean environment, as the Claude runtime is.
-- The version stays `0.0.0.0`: this change repairs a defect of that version, by the owner's decision.
+- The version is raised to `0.0.0.1`, as a fix of defects of `0.0.0.0`, once for the four changes `secrets`,
+  `engine-isolation`, `node-link` and `input-types`, by `input-types`.
 
 ## What is stored
 

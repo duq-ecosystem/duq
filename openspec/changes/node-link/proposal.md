@@ -20,7 +20,8 @@ credential of its own).
   `.env.example`; `DUQ_NODES_PORT`, `DUQ_NODE_CORE_ADDR` and `DUQ_NODE_KEY` enter it.
 - The node no longer links the bus. The request and reply helpers of `internal/bus`, which only the lookup used,
   are removed; the bus carries the inbox only.
-- The version stays `0.0.0.0`: this change repairs a defect of that version, by the owner's decision.
+- The version is raised to `0.0.0.1`, as a fix of defects of `0.0.0.0`, once for the four changes `secrets`,
+  `engine-isolation`, `node-link` and `input-types`, by `input-types`.
 
 ## What is stored
 
