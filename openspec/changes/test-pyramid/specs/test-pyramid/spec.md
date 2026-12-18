@@ -1,0 +1,81 @@
+## Purpose
+
+The tests of this repository form a pyramid: fast unit tests of the logic are the mass and run anywhere the Go
+toolchain runs; a few integration tests check, against the real Postgres, NATS and Docker Compose, what only they can
+show.
+
+## ADDED Requirements
+
+### Requirement: Tests are unit tests outside two packages
+A test outside `test/integration` and `test/compose` SHALL be a unit test: it SHALL run in the test's process and
+SHALL NOT start a program, a container or Docker, talk to a database or a message broker, open a network connection
+or a listener, sleep, write a file outside `t.TempDir()`, or read the machine's environment. Every unit test SHALL
+pass in any order and in parallel with the others.
+
+#### Scenario: Pipeline: The unit tests need only the Go toolchain
+- **GIVEN** a machine with the Go toolchain and the module's dependencies, without Docker
+- **WHEN** `go test -short -race -count=1 ./...` is run
+- **THEN** every package passes, and no container is started
+
+#### Scenario: Pipeline: A unit test that starts a program, a container or sleeps fails the linter
+- **WHEN** the linter checks a test file outside `test/integration` and `test/compose` that calls `exec.Command` or
+  `time.Sleep`, or imports `testcontainers`
+- **THEN** it fails
+
+#### Scenario: Pipeline: The tests step is shorter
+- **WHEN** the pipeline runs on the commit of `master` that merges this change
+- **THEN** its step `Tests` takes less time than on the commit before it
+
+### Requirement: The real systems are started once, for the tests whose subject they are
+The integration tests SHALL be in `test/integration` and `test/compose` only. `test/integration` SHALL start one
+Postgres and one NATS for its whole run and SHALL check the migrations, each adapter of Postgres and of JetStream,
+and the bus. Under `-short` neither package SHALL start anything.
+
+#### Scenario: Pipeline: The migrations apply once
+- **GIVEN** the empty database of `test/integration`
+- **WHEN** the migrations are applied, and applied again
+- **THEN** the first run creates the tables and the second changes nothing
+
+#### Scenario: Pipeline: The integration packages are quiet under the short flag
+- **WHEN** `go test -short ./test/...` is run on a machine without Docker
+- **THEN** both packages report success without running a test
+
+### Requirement: A port has one contract for its double and its adapter
+A test that needs a port of the repository SHALL use the in-memory implementation of that port from the package
+`<port>test` beside it. That package SHALL hold the port's contract as one suite, run against the in-memory
+implementation as a unit test and against the real adapter in `test/integration`. It SHALL be imported by tests only,
+and the repository SHALL hold no other double of a port and no mocking framework.
+
+#### Scenario: Pipeline: The identity's contract holds for the double and for Postgres
+- **WHEN** the contract suite of the identity port runs against the in-memory identity and against the adapter of
+  Postgres
+- **THEN** both pass: one owner exists, pairing again in a channel replaces that channel's account, an unknown
+  account resolves to nobody, and a second owner is refused
+
+#### Scenario: Pipeline: The inbox's contract holds for the double and for JetStream
+- **WHEN** the contract suite of the inbox port runs against the in-memory inbox and against the adapter of JetStream
+- **THEN** both pass: an input is consumed, and two inputs with one origin are delivered once
+
+#### Scenario: Pipeline: A package of doubles is not imported by a program
+- **WHEN** the linter checks a file that is not a test and imports a `<port>test` package
+- **THEN** it fails
+
+### Requirement: A program is tested by calling its function
+The function `main` of each program SHALL call one function that takes the arguments, the environment and the
+standard streams and returns the exit code, and the tests of the program's arguments, configuration and exit statuses
+SHALL call that function.
+
+#### Scenario: Pipeline: A missing variable is reported without starting a process
+- **GIVEN** an environment value without `DUQ_NATS_URL`
+- **WHEN** the core's function is called with it
+- **THEN** it returns 1 and its standard error is one line that starts with `duq: ` and contains `DUQ_NATS_URL`
+
+### Requirement: Code is written by the cycle of TDD
+`AGENTS.md` SHALL state the cycle: list the scenarios; turn exactly one into a test; see it fail for the expected
+reason; write only the code that makes it and every earlier test pass; refactor apart from that step; repeat until
+the list is empty.
+
+#### Scenario: Pipeline: The rule is where an agent reads it
+- **WHEN** `AGENTS.md` is read
+- **THEN** its section `Workflow` holds the six steps of the cycle, and its section `Boundaries` holds the rule of a
+  unit test and the two packages of the integration tests

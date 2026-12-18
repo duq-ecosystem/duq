@@ -111,13 +111,15 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - For new behaviour, write the failing test first and see it fail for the right reason. A regression test of behaviour
   that already works may pass on its first run; never break working code to make a test red.
 - Cover every scenario of the spec delta whose subject is logic of this repository with a unit test beside the code.
-  A scenario whose subject is an outside system (Docker, Compose, systemd, the database, the bus, a runtime, a
-  platform) is verified on the production installation, not by a test.
-- Write unit tests only. A test runs in the test's process and passes in any order and in parallel. In a test, a
-  port of this repository is replaced by its in-memory implementation from the package `<port>test` beside it; a
-  program is tested by calling the function its `main` calls; an HTTP handler is called with
-  `httptest.NewRecorder`; an HTTP client is given a `http.RoundTripper` of the test; a gRPC pair is joined by
+- Write unit tests by default (the test pyramid). A unit test runs in the test's process and passes in any order and
+  in parallel. In it, a port of this repository is replaced by its in-memory implementation from the package
+  `<port>test` beside it; a program is tested by calling the function its `main` calls; an HTTP handler is called
+  with `httptest.NewRecorder`; an HTTP client is given a `http.RoundTripper` of the test; a gRPC pair is joined by
   `bufconn`; time passes by the fake clock of `testing/synctest`.
+- Write an integration test only for what a unit test cannot show, and only in two packages: `test/integration` (the
+  migrations, an adapter of Postgres or JetStream by its port's contract suite, the bus; one Postgres and one NATS
+  for the whole run) and `test/compose` (the image, `compose.yaml`, the installer on the real Docker Compose). Both
+  start nothing under `go test -short`.
 - Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
   files. A branch reaches `master` only by a pull request
   with its checks green, merged by rebase; GitHub deletes the merged branch.
@@ -155,10 +157,11 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific adapter or is skipped for one.
-- Write a test that is not a unit test: one that starts a container, Docker or any other program (`os/exec`), talks
-  to a database or a message broker, opens a network connection or a listener (the loopback address included),
-  sleeps, writes a file outside `t.TempDir()`, reads the machine's environment, or depends on the order of tests.
-  No integration test, no end-to-end test, no embedded database or broker, no mocking framework.
+- Write, outside `test/integration` and `test/compose`, a test that is not a unit test: one that starts a container,
+  Docker or any other program (`os/exec`), talks to a database or a message broker, opens a network connection or a
+  listener (the loopback address included), sleeps, writes a file outside `t.TempDir()`, reads the machine's
+  environment, or depends on the order of tests. No container per test or per package, no embedded database or
+  broker, no mocking framework.
 - Write a program, server or file that imitates a system outside this repository (`A-14`): no double, fake, stub or
   mock of Telegram, an engine runtime, a model provider, systemd, Docker or any other. Verify that behaviour on the
   production installation.

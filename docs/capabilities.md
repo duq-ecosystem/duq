@@ -42,7 +42,7 @@ How to use this file:
 | 23 | `live-answer` | The answer appears in Telegram as it is written, the model's latest thought in Telegram's thinking block above it | in-progress |
 | 24 | `prompt-cache` | Nothing new in the chat: the calls of a conversation begin the same way, so a provider's prompt cache serves them, and the journal records how many input tokens each call read from the cache | in-progress |
 | 25 | `start-signal` | Pressing Start in the bot's chat, or sending a bare `/start`, gets no answer and starts no turn; a stranger's `/start` still gets the stranger's reply, and any other command reaches the model as before | in-progress |
-| 26 | `unit-tests` | Nothing changes in the chat; every test of the repository is a unit test that needs only the Go toolchain, and the pipeline's tests take seconds | in-progress |
+| 26 | `test-pyramid` | Nothing changes in the chat; the logic is covered by unit tests that need only the Go toolchain and take seconds, and the real Postgres, NATS and Compose are started once, only for the tests of the adapters, the migrations and the stack | in-progress |
 | 27 | `gateway` | Nothing changes in the chat; on the server the channel and every key live in a process of its own, the gateway, the keys sealed in the database, and `.env` holds no bot token | in-progress |
 | 28 | `engine-isolation` | Nothing changes in the chat; the model is called through the gateway, a subscription runtime runs in a container of its own, and the core's container holds no key and no vendor's program | in-progress |
 | 29 | `node-link` | Nothing changes in the chat; the node connects to the gateway with its own key, and the bus has no port on the server | in-progress |

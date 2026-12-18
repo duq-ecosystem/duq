@@ -81,8 +81,9 @@ Software outside this repository connects to Duq by MCP or by A2A, never over P-
 - **A-14** No program, server or file imitates a system outside this repository: no double, fake, stub or mock of
   Telegram, an engine runtime, a model provider, systemd, Docker or any other. An in-memory implementation of a port
   of this repository, kept in the package `<port>test` beside the port, is not such an imitation. CI never calls a
-  real model or a real platform; it runs unit tests only: a test runs in one process and uses no database, broker,
-  container, other program, network or sleep.
+  real model or a real platform. Its tests are unit tests (one process; no database, broker, container, other
+  program, network or sleep), except the integration tests of `test/integration` and `test/compose`, which start
+  the Postgres, NATS and Docker Compose they need, once.
 - **A-15** All code in this repository is Go.
 - **A-16** Every message on the bus is a Protobuf message declared under `proto/` in a versioned package and
   carries the header `Duq-Request-Id`. A failed reply carries the header `Duq-Error`. A change that breaks a published
