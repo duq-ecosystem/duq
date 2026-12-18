@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"regexp"
 
@@ -21,7 +20,7 @@ func (p program) deploy(args []string) error {
 	if len(args) != 1 || !commitHash.MatchString(args[0]) {
 		return errNotACommitHash
 	}
-	program, err := os.Executable()
+	program, err := p.open.executable()
 	if err != nil {
 		return err
 	}
@@ -33,7 +32,7 @@ func (p program) deploy(args []string) error {
 		return install.Deploy(ctx, install.DeployOptions{
 			Dir:     filepath.Dir(program),
 			Hash:    args[0],
-			Environ: os.Environ(),
+			Environ: p.environ,
 			Out:     p.out,
 			Err:     p.err,
 		})

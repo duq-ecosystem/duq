@@ -150,7 +150,11 @@ func runCoreOn(t *testing.T, open outside, input, revision string, env map[strin
 		value, ok := env[key]
 		return value, ok
 	}
-	code := run(program{revision: revision, env: lookup, in: stdin, out: stdout, err: stderr, open: open}, args)
+	environ := make([]string, 0, len(env))
+	for key, value := range env {
+		environ = append(environ, key+"="+value)
+	}
+	code := run(program{revision: revision, env: lookup, environ: environ, in: stdin, out: stdout, err: stderr, open: open}, args)
 	return ran{code: code, stdout: read(t, stdout.Name()), stderr: read(t, stderr.Name())}
 }
 
@@ -378,4 +382,12 @@ func TestPairingWithoutTheChannelsCredentialIsRefused(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
 	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
+}
+
+func TestDeploymentTakesTheInstallDirectoryFromTheProgramItWasGiven(t *testing.T) {
+	t.Parallel()
+	open := closedOutside(t)
+	open.executable = func() (string, error) { return "", errors.New("no path of the program") }
+	r := runCoreWith(t, open, "rev", coreEnvironment(t), "deploy", strings.Repeat("0123456789", 4))
+	assertExit(t, r, 1, "duq: no path of the program")
 }

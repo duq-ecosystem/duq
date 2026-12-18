@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
@@ -29,6 +30,8 @@ type outside struct {
 	transport http.RoundTripper
 	// channels returns the channel adapter registered under a name.
 	channels func(name string) (channel.Adapter, error)
+	// executable returns the path of the running program.
+	executable func() (string, error)
 }
 
 // database is the core's database as the core uses it.
@@ -46,7 +49,10 @@ type database struct {
 
 // realOutside is what the core opens outside its process when it runs: Postgres, NATS and the network.
 func realOutside() outside {
-	return outside{database: openPostgres, bus: bus.Connect, transport: http.DefaultTransport, channels: registry.Get}
+	return outside{
+		database: openPostgres, bus: bus.Connect, transport: http.DefaultTransport, channels: registry.Get,
+		executable: os.Executable,
+	}
 }
 
 // openPostgres returns the core's database in Postgres of cfg.
