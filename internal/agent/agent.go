@@ -49,9 +49,6 @@ var errNoOwner = errors.New("no owner is paired; run the install command on the 
 // noAccountText is the error of a start whose owner has no account in the default channel, with the channel's name.
 const noAccountText = "the owner has no account in the default channel %s"
 
-// restarted is the cause of a turn that was running when the core stopped.
-const restarted = "the core restarted."
-
 // Limits bound the context of a model call.
 type Limits struct {
 	// Tokens is the size of the context at which it is compacted.
@@ -134,10 +131,11 @@ func (a *Agent) Run(ctx context.Context) error {
 	return first
 }
 
-// Start finds the owner, reads the journal, fails every turn that was running when the core stopped, and has the
-// runner greet the owner on the version once Run runs. Without an owner it fails with errNoOwner, and without an account of the owner in the default channel with an error
-// that names it. A finished turn whose answer was not delivered stays open: Run delivers it before it runs the next
-// turn.
+// Start finds the owner, reads the journal, and has the runner greet the owner on the version once Run runs. A turn
+// that was running when the core stopped stays open, and Run runs it again in a new engine session: the runtime's
+// session may hold its message unanswered. Without an owner it fails with errNoOwner, and without an account of the
+// owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
+// open: Run delivers it before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
 	user, accounts, ok, err := a.identity.Owner(ctx)
 	if err != nil {
@@ -150,15 +148,8 @@ func (a *Agent) Start(ctx context.Context) error {
 	if err := a.refresh(ctx); err != nil {
 		return err
 	}
-	for _, t := range a.state.open {
-		if t.started && !t.finished {
-			if err := a.append(ctx, t.seq, turnFinished, finishedData{Error: restarted}); err != nil {
-				return err
-			}
-		}
-	}
-	if err := a.refresh(ctx); err != nil {
-		return err
+	if slices.ContainsFunc(a.state.open, func(t *turn) bool { return t.started && !t.finished }) {
+		a.state.session = ""
 	}
 	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.defaultChannel })
 	if i < 0 {
@@ -296,7 +287,7 @@ func (a *Agent) advance(ctx context.Context) error {
 
 // step starts the turn, compacts the context when it has reached the limit, and gives the model the context. While it
 // runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails fails the turn. A
-// call cut short by the end of ctx leaves nothing in the journal: the next start of the core fails the turn.
+// call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the turn again.
 func (a *Agent) step(ctx context.Context, t *turn) error {
 	if !t.started {
 		if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {

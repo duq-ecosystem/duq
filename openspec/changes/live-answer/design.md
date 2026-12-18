@@ -238,8 +238,8 @@ marker line are removed exactly as from the final message. A whole answer `NO_RE
   journal keeps nothing of a partial answer). The draft of the first message is sent again on every report, which keeps
   it alive while the rest is written.
 - A failed turn: `deliver` sends `Turn failed: <cause>`, a rich message (D-12), which removes the draft; a core that
-  restarts sends `Turn failed: the core restarted.` the same way, and a draft left by the stopped core has expired or is
-  removed by it.
+  restarts runs the interrupted turn again (change `restart-resumes-turn`), and a draft left by the stopped core has
+  expired or is replaced by the draft of the turn run again, which has the same identifier.
 
 ### D-8. A failed draft
 
