@@ -3,7 +3,6 @@ package integration
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -130,29 +129,6 @@ func (p *proc) exit() ([]string, int) {
 		p.t.Fatalf("wait: %v", err)
 		return nil, 0
 	}
-}
-
-// waitFor reads output lines until a JSON line whose msg equals msg arrives, and returns it decoded. It fails the
-// test when the output ends first.
-func (p *proc) waitFor(msg string) map[string]any {
-	p.t.Helper()
-	for p.out.Scan() {
-		if line := decodeLine(p.t, p.out.Text()); line["msg"] == msg {
-			return line
-		}
-	}
-	_, code := p.exit()
-	p.t.Fatalf("output ended before a %q line; exit code %d; stderr: %s", msg, code, p.stderr)
-	return nil
-}
-
-func decodeLine(t *testing.T, text string) map[string]any {
-	t.Helper()
-	var line map[string]any
-	if err := json.Unmarshal([]byte(text), &line); err != nil {
-		t.Fatalf("output line is not JSON: %q: %v", text, err)
-	}
-	return line
 }
 
 // closedPort returns a local port that nothing listens on.
