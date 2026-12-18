@@ -31,8 +31,6 @@ services:
     command: ["-js", "-sd", "/data", "-m", "8222"]
     volumes:
       - nats-data:/data
-    ports:
-      - 127.0.0.1:${DUQ_NATS_PORT:?}:4222
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
       <<: *healthcheck
@@ -43,6 +41,7 @@ services:
     image: ${DUQ_IMAGE:?}
     environment:
       DUQ_HTTP_ADDR: ":8080"
+      DUQ_NODES_ADDR: ":9090"
       DUQ_POSTGRES_DSN: postgres://duq:${DUQ_POSTGRES_PASSWORD:?}@postgres:5432/duq
       DUQ_NATS_URL: nats://nats:4222
       DUQ_STORE_KEY: ${DUQ_STORE_KEY:?}
@@ -66,6 +65,7 @@ services:
       - runtime
     ports:
       - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
+      - 127.0.0.1:${DUQ_NODES_PORT:?}:9090
     depends_on:
       postgres:
         condition: service_healthy

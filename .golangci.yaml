@@ -249,11 +249,13 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/bus, internal/gen and internal/version only (A-3)
+              desc: cmd/duq-node imports internal/gen, internal/version and internal/nodes for its name pattern only (A-3, D-6)
+            - pkg: github.com/nats-io/nats.go
+              desc: the node does not link the bus (D-6)
           allow:
-            - github.com/duq-ecosystem/duq/internal/bus$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/duq-ecosystem/duq/internal/version$
+            - github.com/duq-ecosystem/duq/internal/nodes$
         cmd:
           files:
             - $all
@@ -290,10 +292,17 @@ linters:
             - "!**/internal/bus/**"
             - "!**/internal/inbox/jetstream/**"
             - "!**/cmd/duq/**"
-            - "!**/cmd/duq-node/**"
           deny:
             - pkg: github.com/nats-io/nats.go
-              desc: nats.go is used only in internal/bus, internal/inbox/jetstream, cmd/duq and cmd/duq-node (A-3)
+              desc: nats.go is used only in internal/bus, internal/inbox/jetstream and cmd/duq (A-3)
+        nodes-link:
+          files:
+            - $all
+            - "!**/internal/nodes/link/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/nodes/link
+              desc: the link of the nodes is imported only by cmd/duq, the composition root (D-6)
         channel-adapters:
           files:
             - $all
@@ -359,6 +368,8 @@ linters:
             - pkg: github.com/duq-ecosystem/duq/internal/inbox/inboxtest
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest
+              desc: a <port>test package is imported by test files only (D-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest
               desc: a <port>test package is imported by test files only (D-3)
     interfacebloat:
       max: 5
