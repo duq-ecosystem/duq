@@ -43,7 +43,7 @@ green. The unit tests follow the rule of `test-pyramid`.
       a runtime and in `duq` otherwise; `COMPOSE_PROFILES` is `runtime` or empty. Verified by
       `go test ./internal/install/...`
 - [x] 4.3 `.golangci.yaml` (D-8). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
-- [ ] 4.4 `test/compose`: with the profile the service `engine` is healthy and resolves `duq` but neither `postgres`
+- [x] 4.4 `test/compose`: with the profile the service `engine` is healthy and resolves `duq` but neither `postgres`
       nor `nats`; without it no container of `engine` exists. Verified by the pipeline's `go test ./test/compose/`
 - [x] 4.5 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
       `openspec validate --all --strict` and by reading the table of `AGENTS.md` against the tree

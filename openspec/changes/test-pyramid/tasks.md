@@ -30,16 +30,16 @@ regression test and is not made to fail. A task is done when its command is gree
 
 ## 3. The integration tests
 
-- [ ] 3.1 `test/integration` (D-2): `TestMain` that starts one Postgres and one NATS and nothing under `-short`; the
+- [x] 3.1 `test/integration` (D-2): `TestMain` that starts one Postgres and one NATS and nothing under `-short`; the
       migrations apply and a second time change nothing; the contract suites of group 1 against the adapters of
       Postgres and JetStream; the database refuses a second owner; the bus's request, reply and error header.
       Verified by the pipeline's `go test ./test/integration/` and by `go test -short ./test/integration/`
-- [ ] 3.2 `test/integration` (D-2): the two contract tests of the vendors' CLIs, the pass-through of a
+- [x] 3.2 `test/integration` (D-2): the two contract tests of the vendors' CLIs, the pass-through of a
       pseudo-terminal to a started program, and the connections to an address nothing listens at, moved from their
       packages. Verified by the pipeline's `go test ./test/integration/`
-- [ ] 3.3 `test/compose` (D-2): `TestMain` starts nothing under `-short`; the test of `SIGINT` at the installer's
+- [x] 3.3 `test/compose` (D-2): `TestMain` starts nothing under `-short`; the test of `SIGINT` at the installer's
       first question. Verified by the pipeline's `go test ./test/compose/` and by `go test -short ./test/compose/`
-- [ ] 3.4 Removal of `test/e2e` and of `internal/identity/postgres/postgres_test.go`. Verified by
+- [x] 3.4 Removal of `test/e2e` and of `internal/identity/postgres/postgres_test.go`. Verified by
       `go test -short -race -count=1 ./...` green on a machine without Docker
 
 ## 4. The rule
@@ -53,8 +53,8 @@ regression test and is not made to fail. A task is done when its command is gree
 
 ## 5. Checks
 
-- [ ] 5.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 5.2 Pull request, `ci` green on its head commit (all tests, with Docker), merged by rebase
+- [x] 5.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [x] 5.2 Pull request, `ci` green on its head commit (all tests, with Docker), merged by rebase
 
 ## 6. Production
 
