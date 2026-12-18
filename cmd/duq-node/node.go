@@ -6,24 +6,25 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-// namePattern is the pattern of a node name.
-const namePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
-
-var nodeName = regexp.MustCompile(namePattern)
+var nodeName = regexp.MustCompile(nodes.NamePattern)
 
 type config struct {
 	Name     string `env:"DUQ_NODE_NAME,required,notEmpty"`
@@ -39,7 +40,7 @@ func (p program) node(ctx context.Context) (err error) {
 		return err
 	}
 	if !nodeName.MatchString(cfg.Name) {
-		return fmt.Errorf("DUQ_NODE_NAME: must match %s", namePattern)
+		return fmt.Errorf("DUQ_NODE_NAME: must match %s", nodes.NamePattern)
 	}
 	if _, err := hex.DecodeString(cfg.Key); len(cfg.Key) != 64 || err != nil {
 		return errors.New("DUQ_NODE_KEY: must be 64 hexadecimal digits")
@@ -53,8 +54,9 @@ func (p program) node(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	client := nodev1.NewLinkServiceClient(conn)
 	notifySocket, notify := p.env("NOTIFY_SOCKET")
+	retries := 0
 	for {
-		err := p.link(ctx, log, client, cfg, notifySocket, &notify)
+		accepted, err := p.link(ctx, log, client, cfg, notifySocket, &notify)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -65,6 +67,33 @@ func (p program) node(ctx context.Context) (err error) {
 			return err
 		}
 		log.Info("disconnected", "error", err)
+		if accepted {
+			retries = 0
+		}
+		if !pause(ctx, retries) {
+			return nil
+		}
+		retries++
+	}
+}
+
+// pause waits before the next stream as gRPC's connection backoff of backoff.DefaultConfig waits after retries
+// failed attempts: BaseDelay grown by Multiplier for each retry up to MaxDelay, spread by Jitter. It reports false
+// when ctx ended first.
+func pause(ctx context.Context, retries int) bool {
+	cfg := backoff.DefaultConfig
+	delay := float64(cfg.BaseDelay)
+	for range retries {
+		delay = min(delay*cfg.Multiplier, float64(cfg.MaxDelay))
+	}
+	delay *= 1 + cfg.Jitter*(rand.Float64()*2-1) //nolint:gosec // G404: the spread of a pause needs no secret randomness.
+	timer := time.NewTimer(time.Duration(delay)) //nolint:forbidigo // the pause of node-link D-4: gRPC's backoff between streams.
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -74,34 +103,37 @@ var errRefused = errors.New("the core refused the node's key")
 // errNotify marks a failure to send the readiness datagram, which ends the node.
 var errNotify = errors.New("readiness notification")
 
-// link opens one stream to the core and serves it until it ends, and returns the reason of its end. On the first
-// welcome while *notify it sends the readiness datagram to notifySocket, as the service manager asks.
+// link opens one stream to the core and serves it until it ends, and returns whether the core accepted it and the
+// reason of its end. On the first welcome while *notify it sends the readiness datagram to notifySocket, as the
+// service manager asks.
 func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkServiceClient, cfg config,
 	notifySocket string, notify *bool,
-) error {
+) (bool, error) {
 	stream, err := client.Connect(
 		metadata.AppendToOutgoingContext(ctx, "duq-node-name", cfg.Name, "authorization", "Bearer "+cfg.Key),
 		grpc.WaitForReady(true))
 	if err != nil {
-		return err
+		return false, err
 	}
+	accepted := false
 	for {
 		frame, err := stream.Recv()
 		if err != nil {
-			return err
+			return accepted, err
 		}
 		switch {
 		case frame.GetWelcome() != nil:
 			if *notify {
 				if err := notifyReady(notifySocket); err != nil {
-					return fmt.Errorf("%w: %w", errNotify, err)
+					return accepted, fmt.Errorf("%w: %w", errNotify, err)
 				}
 				*notify = false
 			}
+			accepted = true
 			log.Info("ready", "name", cfg.Name)
 		case frame.GetInfo() != nil:
 			if err := answerInfo(log, stream, frame.GetInfo().GetRequestId(), cfg.Name, p.revision); err != nil {
-				return err
+				return accepted, err
 			}
 		}
 	}

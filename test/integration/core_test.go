@@ -12,6 +12,7 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_HTTP_ADDR=127.0.0.1:0",
 		"DUQ_POSTGRES_DSN=postgres://duq:duq@127.0.0.1:" + closedPort(t) + "/duq",
 		"DUQ_NATS_URL=" + natsURL,
+		"DUQ_NODES_ADDR=127.0.0.1:0",
 		"DUQ_TELEGRAM_API_URL=http://127.0.0.1:" + closedPort(t),
 		"DUQ_TELEGRAM_POLL_TIMEOUT=50",
 		"DUQ_TELEGRAM_DRAFTS_SHORT=20",

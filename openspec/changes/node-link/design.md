@@ -60,7 +60,8 @@ for a result with neither a response nor an error.
 The core reads `DUQ_NODES_ADDR` (compose: `:9090`) and serves `LinkService` there with `grpc.NewServer`. Compose
 publishes it as `127.0.0.1:${DUQ_NODES_PORT}:9090` and no longer publishes NATS. `GET /nodes/{name}` calls `Info`
 with the HTTP request's identifier: 200 with the node's name and version, 400 for an invalid name, 404
-`node not found` for `ErrNotConnected`, 502 `node error: <cause>` for a `RemoteError`. The bus connection is not
+`node not found` for `ErrNotConnected`, 502 `node error: <cause>` for a `RemoteError`. Any other error of `Info` is the end
+of the HTTP request itself, whose caller is gone: 500 with the error's text. The bus connection is not
 checked. `bus.Request`, `bus.Respond`, `bus.RespondError`, `bus.Decode`, `bus.NodeInfoSubject`, `bus.RemoteError` and
 `bus.DecodeError` have no caller left and are removed.
 

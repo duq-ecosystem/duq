@@ -6,17 +6,17 @@ import (
 	"net/http"
 	"regexp"
 
-	"github.com/nats-io/nats.go"
-
-	"github.com/duq-ecosystem/duq/internal/bus"
-	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-var nodeName = regexp.MustCompile(bus.NodeNamePattern)
+var nodeName = regexp.MustCompile(nodes.NamePattern)
+
+// errInvalidNodeName is the error of a name outside the node name pattern.
+var errInvalidNodeName = errors.New("invalid node name")
 
 type lookupHandler struct {
-	log *slog.Logger
-	nc  *nats.Conn
+	log   *slog.Logger
+	nodes nodes.Nodes
 }
 
 type nodeInfo struct {
@@ -28,31 +28,26 @@ type errorBody struct {
 	Error string `json:"error"`
 }
 
-// ServeHTTP asks the node named in the path for its information over the bus.
+// ServeHTTP asks the node named in the path for its information.
 func (h *lookupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !nodeName.MatchString(name) {
-		writeJSON(h.log, w, r, http.StatusBadRequest, errorBody{"invalid node name"})
+		writeJSON(h.log, w, r, http.StatusBadRequest, errorBody{errInvalidNodeName.Error()})
 		return
 	}
-	if !h.nc.IsConnected() {
-		writeJSON(h.log, w, r, http.StatusServiceUnavailable, errorBody{"bus not connected"})
-		return
-	}
-	var info nodev1.InfoResponse
-	err := bus.Request(r.Context(), h.nc, bus.NodeInfoSubject(name), requestID(r.Context()), &nodev1.InfoRequest{}, &info)
-	var remote *bus.RemoteError
-	var decode *bus.DecodeError
+	info, err := h.nodes.Info(r.Context(), name, requestID(r.Context()))
+	var remote *nodes.RemoteError
 	switch {
-	case err == nil:
-		writeJSON(h.log, w, r, http.StatusOK, nodeInfo{Name: info.GetName(), Version: info.GetVersion()})
-	case errors.Is(err, nats.ErrNoResponders):
+	case errors.Is(err, nodes.ErrNotConnected):
 		writeJSON(h.log, w, r, http.StatusNotFound, errorBody{"node not found"})
+		return
 	case errors.As(err, &remote):
 		writeJSON(h.log, w, r, http.StatusBadGateway, errorBody{"node error: " + remote.Cause})
-	case errors.As(err, &decode):
-		writeJSON(h.log, w, r, http.StatusBadGateway, errorBody{"invalid node reply: " + decode.Err.Error()})
-	default:
-		writeJSON(h.log, w, r, http.StatusServiceUnavailable, errorBody{"bus request failed: " + err.Error()})
+		return
+	case err != nil:
+		// Only the end of the HTTP request's context is left: nobody waits for the answer.
+		writeJSON(h.log, w, r, http.StatusInternalServerError, errorBody{err.Error()})
+		return
 	}
+	writeJSON(h.log, w, r, http.StatusOK, nodeInfo{Name: info.Name, Version: info.Version})
 }
