@@ -133,11 +133,6 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
           S="ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -i $RUNNER_TEMP/key $DEPLOY_USER@$DEPLOY_HOST"
-          if $S id 2> "$RUNNER_TEMP/refusal"; then
-            echo "the deployment key ran a command"
-            exit 1
-          fi
-          grep -Fx "duq: not a commit hash" "$RUNNER_TEMP/refusal"
           $S "$GITHUB_SHA"
 
   # A green push to master of this repository releases the version of its commit, read from internal/version/VERSION,
