@@ -1,10 +1,12 @@
+# test-pyramid Specification
+
 ## Purpose
 
 The tests of this repository form a pyramid: fast unit tests of the logic are the mass and run anywhere the Go
 toolchain runs; a few integration tests check, against the real Postgres, NATS and Docker Compose, what only they can
 show.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Tests are unit tests outside two packages
 A test outside `test/integration` and `test/compose` SHALL be a unit test: it SHALL run in the test's process and
@@ -21,10 +23,6 @@ pass in any order and in parallel with the others.
 - **WHEN** the linter checks a test file outside `test/integration` and `test/compose` that calls `exec.Command` or
   `time.Sleep`, or imports `testcontainers`
 - **THEN** it fails
-
-#### Scenario: Pipeline: The tests step is shorter
-- **WHEN** the pipeline runs on the commit of `master` that merges this change
-- **THEN** its step `Tests` takes less time than on the commit before it
 
 ### Requirement: The real systems are started once, for the tests whose subject they are
 The integration tests SHALL be in `test/integration` and `test/compose` only. `test/integration` SHALL start one
