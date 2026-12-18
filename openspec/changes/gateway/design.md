@@ -9,7 +9,7 @@ outside the agent, and IronClaw seals them with an AEAD under a master key. The 
 ## Goals / Non-Goals
 
 **Goals:** a gateway process that owns the channel and every secret; a core without a channel's key; the same
-behaviour in Telegram; an upgrade of the production installation by the pipeline without a question.
+behaviour in Telegram.
 
 **Non-Goals:** the model call through the gateway (`engine-isolation`), the node's connection (`node-link`), a second
 channel, access from the internet.
@@ -66,7 +66,7 @@ database would hold every key).
 `channel/<DUQ_DEFAULT_CHANNEL>` from the store and passes it. When the row is absent the gateway ends with
 `duq-gateway: the channel <name> has no credential; run the install command on the server`. The Telegram adapter's
 configuration loses `Token`; `Install.Credential.Variable` stays as the name under which the installer finds an answer
-in its environment or in an older `.env`.
+in its environment.
 
 ### D-5. The owner check and the inbox move to the gateway
 
@@ -85,8 +85,8 @@ failed send or draft is answered with `Duq-Error` (`A-16`); `channel.ErrDraftLat
 with `later` true. `internal/channel/bus` implements for the core what the agent needs of a channel, `Send` and
 `channel.Drafts`, by `bus.Request`; it returns `channel.ErrDraftLater` for `later`. The agent takes that narrower
 interface instead of `channel.Channel`. The requests have no timeout of their own, as every bus request of the core;
-a gateway that is down fails the request with the bus's "no responders" error, and the turn fails as an unsent answer
-fails it today.
+a gateway that is down fails the request with the bus's "no responders" error, and the core stops with that error,
+as an unsent answer stops it today (fail fast); the input stays in the inbox and is handled when the core runs again.
 
 Rejected: gRPC for these two calls. They are plain request and reply, which the bus already carries.
 
@@ -106,8 +106,10 @@ platform to accept it (`Channel.Check`).
 ### D-9. The commands `pair` and `credential`
 
 `duq-gateway pair`, `pair --status` and `pair --external-id` are `cmd/duq/pair.go` moved, reading the credential from
-the store. `duq-gateway credential --status` exits with 0 when the row of the default channel exists, 1 with no output
-when it does not, 2 with one line `duq-gateway: <error>` when it cannot tell. `duq-gateway credential` reads standard
+the store. `duq-gateway credential --status` exits with 0 when the row of the default channel exists and the adapter's
+check of a credential accepts its value, 1 with no output when there is no row or the check refuses the value, 2 with
+one line `duq-gateway: <error>` when it cannot tell. A credential the platform revoked is therefore asked again by
+the install command. `duq-gateway credential` reads standard
 input to its end, cuts one trailing line break, refuses an empty value, and puts it into the store; it prints nothing.
 
 ### D-10. The installer
@@ -115,8 +117,8 @@ input to its end, cuts one trailing line break, refuses an empty value, and puts
 After it has written `.env` (generating `DUQ_GATEWAY_STORE_KEY` when the existing `.env` has none, by the function
 that generates the database password, 32 random bytes), the installer runs, in the step `Database and bus`,
 `docker compose run --rm -T gateway credential --status`. On 1 it finds the credential, in this order: the value of
-the adapter's variable in the existing `.env`; its value in the installer's environment; the adapter's question,
-checked by the adapter's check as today. It hands the value to `docker compose run --rm -T gateway credential` on
+the adapter's variable in the installer's environment; the adapter's question, checked by the adapter's check as
+today. It hands the value to `docker compose run --rm -T gateway credential` on
 standard input. Then it pairs the owner with `gateway pair` as it did with `duq pair`. The credential's question
 therefore comes after the engine's questions and before the pairing. `.env` is written from `.env.example`, which no
 longer has the variable, so an upgraded `.env` loses the line (`The installer writes the configuration`).
@@ -133,5 +135,7 @@ imported by `cmd/duq-gateway` and `internal/install` only; `internal/secrets/pos
   the database without the file; a reader of the host's root files has both. Accepted by the owner.
 - [A lost `DUQ_GATEWAY_STORE_KEY`] → the rows do not open and the gateway does not start; the owner runs the install
   command, which asks for the credential again after `secrets` is emptied by hand. No recovery mechanism is added.
-- [The core and the gateway restart apart] → a turn whose answer cannot be sent fails as today; the inbox keeps what
-  the gateway accepted while the core was down.
+- [The core and the gateway restart apart] → a core whose answer cannot be sent stops as today and is started again
+  by Compose; the inbox keeps the input it did not finish and what the gateway accepted meanwhile.
+- [The first deployment has no credential in the store] → the gateway does not start until the owner has run the
+  install command on the server; the pipeline's deployment of this change is green only after that.

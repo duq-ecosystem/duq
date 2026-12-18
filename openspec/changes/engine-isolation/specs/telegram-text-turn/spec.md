@@ -1,11 +1,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: Core reads three Telegram variables and its engine configuration
-The gateway SHALL read the `DUQ_TELEGRAM_*` variables of `.env.example` and `DUQ_ENGINE` at start, and `duq-engine`
-SHALL read `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`, `DUQ_ENGINE_DIR`. If one is absent or invalid, names no adapter, is
-not an absolute path or cannot be created, or Telegram rejects the kept token, the program SHALL write one line
-`<program>: <error>` to standard error and exit with code 1, naming the variable or the channel's credential. The
-core SHALL read none of them.
+The gateway SHALL read the `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE` at start, the core `DUQ_ENGINE`, and
+`duq-engine` `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR`. If one is absent or invalid, or Telegram
+rejects the kept token, the program SHALL write one line `<program>: <error>` to standard error and exit with code 1,
+naming the variable or the channel's credential. The core SHALL read no variable of a channel or of a runtime.
 
 #### Scenario: Telegram variable absent
 - **GIVEN** an environment without `DUQ_TELEGRAM_API_URL`
@@ -21,7 +20,7 @@ core SHALL read none of them.
 
 #### Scenario: Unknown engine name
 - **GIVEN** `DUQ_ENGINE=nothing`
-- **WHEN** the gateway is started, and `duq-engine` is started
+- **WHEN** the core is started, the gateway is started, and `duq-engine` is started
 - **THEN** each exits with code 1 and its standard error is one line that starts with the program's name and `: ` and
   contains `DUQ_ENGINE`
 

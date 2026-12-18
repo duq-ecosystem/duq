@@ -41,8 +41,8 @@ SHALL build no channel adapter.
 ### Requirement: The channel adapter declares its credential question
 The installer SHALL ask for the chosen channel's credential with its adapter's question, check the answer with its
 adapter's check, show the check's line for a refused answer and ask again, and hand the accepted answer to
-`duq-gateway credential`. It SHALL ask only when the store of secrets holds no credential of the channel and neither
-the existing `.env` nor the installer's environment holds the adapter's variable. `.env` SHALL hold no credential.
+`duq-gateway credential`. It SHALL ask only when the store of secrets holds no credential of the channel and the
+installer's environment does not hold the adapter's variable. `.env` SHALL hold no credential.
 
 #### Scenario: Pipeline: The credential of the chosen channel is asked with its own question
 - **GIVEN** each offered channel in turn, and a store without its credential

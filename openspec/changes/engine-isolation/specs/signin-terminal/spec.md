@@ -1,9 +1,8 @@
 ## MODIFIED Requirements
 
 ### Requirement: The engine is signed in on the installer's terminal
-The engine's sign-in command SHALL run the sign-in on its terminal: `duq-engine login` for `claude` and
-`antigravity`, the runtime's own sign-in on its own screen (`signin-native-screens`); `duq-gateway login` for
-`native`, its key question on Duq's sign-in screen. A refused key SHALL be asked again (`signin-retry`); any other
+`duq-engine login` SHALL run the sign-in on its terminal: for `claude` and `antigravity` the runtime's own sign-in
+on its own screen (`signin-native-screens`); for `native` its key question on Duq's sign-in screen. A refused key SHALL be asked again (`signin-retry`); any other
 failure SHALL end it with the status 1 and `<program>: <error>`; Ctrl-C at Duq's question SHALL end it with the
 status 130 and `<program>: interrupted`.
 

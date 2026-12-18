@@ -2,15 +2,14 @@
 
 ### Requirement: The installer signs the engine in
 Before it starts the stack the installer SHALL ask the engine whether it is signed in and, when it is not, SHALL run
-its sign-in on its own terminal: `duq-gateway login` in the gateway's container for an engine without a runtime,
-`duq-engine login` in the container of the service `engine` for one with it. With `--status` either SHALL exit with 0
-when signed in and with 1 when not. `COMPOSE_PROFILES` SHALL be `runtime` for an engine with a runtime, else empty.
+its sign-in on its own terminal: `duq-engine login` in the container of the service `engine`, for every engine,
+after the owner is paired. With `--status` it SHALL exit with 0 when signed in and with 1 when not. `COMPOSE_PROFILES` SHALL be `runtime` for an engine with a runtime, else empty.
 
 #### Scenario: Install signs a signed-out engine in
 - **GIVEN** a signed-out runtime
 - **WHEN** `duq install` runs
-- **THEN** it has run the sign-in in the container of the engine's kind, with the database started, before it started
-  the stack
+- **THEN** it has run the sign-in in the container of the service `engine`, after it paired the owner and before it
+  started the stack
 
 #### Scenario: Signed-in engine is not signed in again
 - **GIVEN** a signed-in runtime
@@ -32,10 +31,10 @@ when signed in and with 1 when not. `COMPOSE_PROFILES` SHALL be `runtime` for an
 - **WHEN** the engine's sign-in command runs with `--status`
 - **THEN** it exits with 1 and prints nothing to standard error
 
-#### Scenario: Pipeline: The installer chooses the container and the profile by the engine
+#### Scenario: Pipeline: The installer chooses the profile by the engine
 - **WHEN** the installer runs for each registered engine adapter in turn
-- **THEN** for an adapter with a runtime it has run `engine login --status` and written `COMPOSE_PROFILES=runtime`,
-  and for an adapter without one it has run `gateway login --status` and written an empty `COMPOSE_PROFILES`
+- **THEN** for each it has run `engine login --status`, and it has written `COMPOSE_PROFILES=runtime` for an adapter
+  with a runtime and an empty `COMPOSE_PROFILES` for an adapter without one
 
 ### Requirement: Login status tells an error from a signed-out runtime
 
@@ -45,8 +44,8 @@ any other non-zero status SHALL end the installer with a non-zero status, after 
 
 #### Scenario: Login status reports an error
 - **GIVEN** `DUQ_ENGINE=nothing`
-- **WHEN** `duq-gateway login --status` runs
-- **THEN** it exits with 2 and standard error is `duq-gateway: DUQ_ENGINE: no engine adapter named "nothing"`
+- **WHEN** `duq-engine login --status` runs
+- **THEN** it exits with 2 and standard error is `duq-engine: DUQ_ENGINE: no engine adapter named "nothing"`
 
 #### Scenario: Failed login status fails the install
 - **GIVEN** a status command of the sign-in that exits with 2
@@ -55,7 +54,7 @@ any other non-zero status SHALL end the installer with a non-zero status, after 
   sign-in nor started the stack
 
 ### Requirement: An interrupt ends the installer at a question
-`duq install`, `duq-gateway login` and `duq-engine login` SHALL end with the exit status 130 and the single line `<program>: interrupted` on standard
+`duq install` and `duq-engine login` SHALL end with the exit status 130 and the single line `<program>: interrupted` on standard
 error when they fail after `SIGINT` or `SIGTERM` arrived, whatever the step they were at returned, and `duq install`
 SHALL end so when Ctrl-C is pressed in a question or a step of its styled dialogue; the installer SHALL end so while it
 waits for an answer.
