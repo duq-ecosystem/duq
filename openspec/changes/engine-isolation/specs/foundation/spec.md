@@ -2,7 +2,7 @@
 
 ### Requirement: Stack starts with one command
 With Docker installed and a `.env` file that sets every variable listed in `.env.example`, the command
-`docker compose up -d --wait` SHALL start Postgres, NATS, the gateway and the core, and the service `engine` when
+`docker compose up -d --wait` SHALL start Postgres, NATS and the core, and the service `engine` when
 `COMPOSE_PROFILES` is `runtime`, and SHALL return exit code 0 only after all of them report healthy. The core's HTTP
 port SHALL be published on `127.0.0.1:${DUQ_HTTP_PORT}` and the NATS client port on `127.0.0.1:${DUQ_NATS_PORT}`
 only. No other port SHALL be published on the host.

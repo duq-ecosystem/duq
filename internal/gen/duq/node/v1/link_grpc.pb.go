@@ -26,7 +26,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// Link is the connection a node opens to the gateway and keeps. The call carries the metadata duq-node-name and
+// Link is the connection a node opens to the core and keeps. The call carries the metadata duq-node-name and
 // authorization.
 type LinkServiceClient interface {
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error)
@@ -57,7 +57,7 @@ type LinkService_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, Connec
 // All implementations must embed UnimplementedLinkServiceServer
 // for forward compatibility.
 //
-// Link is the connection a node opens to the gateway and keeps. The call carries the metadata duq-node-name and
+// Link is the connection a node opens to the core and keeps. The call carries the metadata duq-node-name and
 // authorization.
 type LinkServiceServer interface {
 	Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error

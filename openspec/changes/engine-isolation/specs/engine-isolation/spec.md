@@ -1,76 +1,60 @@
 ## Purpose
 
-The core makes the model call and holds no key. A provider is called through the gateway, which adds the kept key. A
-vendor's runtime, the program of somebody else that a subscription engine starts, runs in a container of its own. The
-engine's secret is kept in the store of secrets.
+A vendor's runtime, the program of somebody else that a subscription engine starts, runs in a container of its own:
+apart from Duq's database, bus and keys, with its own sign-in. The core reaches it through the engine port.
 
 ## ADDED Requirements
 
-### Requirement: The core calls the provider through the gateway without a key
-For an engine without a runtime the core SHALL make each call to the model provider itself, at the gateway's
-address and without a key. The gateway SHALL pass the request to the provider's address with the kept key added and
-SHALL pass the answer back as it arrives. What the owner observes of a turn, its draft included, SHALL be unchanged.
-
-#### Scenario: The owner is answered by the model through the gateway
-- **GIVEN** the production installation with the engine `native`, signed in
-- **WHEN** the owner sends `Reply with the single word: pong`
-- **THEN** the owner sees the draft of the answer and receives a message whose text contains `pong`
-- **AND** the journal holds that turn's `model.replied` with its usage
-
-#### Scenario: Pipeline: A call without a key gets the kept key on its way
-- **GIVEN** the gateway's pass-through on a store that holds `K` for the engine `native`, and a provider that records
-  what it receives
-- **WHEN** the adapter built without credentials makes a step at the pass-through's address
-- **THEN** the adapter's request held no `Authorization`, the provider received `Authorization: Bearer K` at the
-  path the adapter called, and the step returns the provider's reply with its usage
-
-#### Scenario: Pipeline: The answer passes back as it arrives
-- **GIVEN** a provider that writes two events of a streamed answer and then waits
-- **WHEN** a request is made through the pass-through
-- **THEN** both events are read from the pass-through before the provider ends the answer
-
-#### Scenario: Pipeline: A call without a kept key is a signed-out engine
-- **GIVEN** the pass-through on a store without a secret of the engine
-- **WHEN** the adapter makes a step
-- **THEN** the step fails with the engine port's error of a signed-out engine, and the provider received nothing
-
-### Requirement: The core's container holds no engine key and no runtime
-The core SHALL read no key of an engine, SHALL start no program, and its container SHALL have no mount of a runtime
-and no volume `engine-data`. The service of the gateway that returns an engine's secret SHALL NOT be reachable from
-the core's container.
-
-#### Scenario: The core's container holds no runtime and no engine key
-- **GIVEN** the production installation
-- **WHEN** `docker compose exec duq env` and `docker inspect` of the core's container are read
-- **THEN** the environment holds no key of the provider, and the container has no mount of the runtime and no volume
-  `engine-data`
-
-#### Scenario: Pipeline: The core cannot reach the secrets of the gateway
-- **WHEN** the embedded `compose.yaml` is parsed
-- **THEN** the volume `engine-socket` is mounted into the services `gateway` and `engine` only, and the gateway
-  publishes and names no TCP address of its credentials service
-
 ### Requirement: A vendor's runtime runs in its own container
-For an engine whose adapter starts a vendor's program, the stack SHALL run the program `duq-engine` as the service
-`engine`, with the runtime's executable and the volume `engine-data` mounted there, and the core SHALL call the
-engine through it. That service SHALL share a network with the core only and SHALL NOT reach Postgres, NATS or the
-gateway's ports. For an
-engine without a runtime the stack SHALL run no service `engine`.
+For an engine whose adapter starts a vendor's program, the stack SHALL run `duq engine` as the service `engine`,
+with the runtime's executable and the volume `engine-data` mounted there, and the core SHALL call the engine through
+it. The core SHALL start no program, and its container SHALL have no mount of a runtime and no volume `engine-data`.
+For an engine without a runtime the stack SHALL run no service `engine`.
 
-#### Scenario: The runtime's container does not reach the database or the bus
+#### Scenario: The core's container holds no runtime
 - **GIVEN** the production installation with the engine `claude`
-- **WHEN** the names `duq`, `gateway`, `postgres` and `nats` are resolved inside the service `engine`
-- **THEN** the first resolves and the other three do not
+- **WHEN** `docker inspect` of the core's container is read and `docker compose top duq` is run during a turn
+- **THEN** the container has no mount of the runtime and no volume `engine-data`, and it runs the one process `duq`
+
+#### Scenario: The engine is switched to a subscription runtime and back
+- **GIVEN** the production installation with the engine `native`
+- **WHEN** the install command switches the engine to a subscription runtime and its sign-in is completed, the owner
+  sends `hello`, the install command switches the engine back to `native`, and the owner sends `hello` again
+- **THEN** both messages are answered, the first while the service `engine` runs and the second while no container of
+  it exists
 
 #### Scenario: Pipeline: Without a runtime the stack has no service engine
 - **WHEN** the embedded `compose.yaml` is parsed
-- **THEN** the service `engine` has the profile `runtime`, the one network `runtime`, the runtime's mount and the
-  volume `engine-data`; the service `duq` has neither mount; and `duq` depends on `engine` with `required: false`
+- **THEN** the service `engine` has the command `engine`, the profile `runtime`, the runtime's mount and the volume
+  `engine-data`; the service `duq` has neither mount; and `duq` depends on `engine` with `required: false`
 
-#### Scenario: Pipeline: The runtime's program refuses an engine without a runtime
+#### Scenario: Pipeline: The runtime's command refuses an engine without a runtime
 - **GIVEN** `DUQ_ENGINE=native`
-- **WHEN** `duq-engine` is started
-- **THEN** it exits with 1 and standard error is `duq-engine: DUQ_ENGINE: the engine native has no runtime`
+- **WHEN** `duq engine` is started
+- **THEN** it exits with 1 and standard error is `duq: DUQ_ENGINE: the engine native has no runtime`
+
+### Requirement: The runtime's container holds nothing of Duq
+The service `engine` SHALL be given no address or password of the database, no address of the bus, no
+`DUQ_STORE_KEY` and no key of a channel, a provider or a node, and SHALL be on a network of its own with the core,
+with no route to Postgres or NATS.
+
+#### Scenario: The runtime's container holds nothing of Duq
+- **GIVEN** the production installation with the engine `claude`
+- **WHEN** `docker compose exec engine env` is read, and the names `duq`, `postgres` and `nats` are resolved inside
+  the service `engine`
+- **THEN** the environment holds only the variables `DUQ_ENGINE*` of Duq, and the first name resolves and the other
+  two do not
+
+#### Scenario: Pipeline: The runtime's service is given five variables and one network
+- **WHEN** the embedded `compose.yaml` is parsed
+- **THEN** the environment of the service `engine` is exactly `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`, `DUQ_ENGINE_DIR`,
+  `DUQ_ENGINE_TIMEOUT` and `DUQ_ENGINE_GRPC_ADDR`, its one network is `runtime`, and `postgres` and `nats` are not
+  on that network
+
+### Requirement: The core calls the runtime through the engine port
+A model call of an engine with a runtime SHALL be served by the service `engine` with the engine port's contract
+unchanged: what the model writes while it answers is reported in order, the reply carries its usage, a named error
+of the port keeps its name and its text, and a cancelled call is cancelled in the runtime.
 
 #### Scenario: Pipeline: A step through the service keeps the engine's contract
 - **GIVEN** an engine served over gRPC that reports two messages while it answers and then replies
@@ -82,9 +66,14 @@ engine without a runtime the stack SHALL run no service `engine`.
 - **WHEN** a step is called through the client
 - **THEN** each error is the same named error to `errors.Is` and has the same text
 
+#### Scenario: Pipeline: A cancelled step is cancelled in the served engine
+- **GIVEN** an engine served over gRPC whose step waits for its context
+- **WHEN** the caller cancels the step
+- **THEN** the served engine's context is cancelled and the caller's step returns the cancellation
+
 ### Requirement: A stopped service fails the turn at once
-A model call while the service `engine`, or for an engine without a runtime the gateway, is not running SHALL fail
-at once, and the turn SHALL fail as a turn whose engine fails. No call SHALL wait for a service to appear.
+A model call while the service `engine` is not running SHALL fail at once, and the turn SHALL fail as a turn whose
+engine fails. No call SHALL wait for the service to appear.
 
 #### Scenario: A stopped runtime's service fails the turn
 - **GIVEN** the production installation with the engine `claude`
@@ -97,49 +86,21 @@ at once, and the turn SHALL fail as a turn whose engine fails. No call SHALL wai
 - **WHEN** a step is called without a deadline
 - **THEN** it returns an error
 
-### Requirement: The engine's secret is kept in the store
-A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the store of secrets under
-`engine/<adapter name>` and nowhere else. The program `duq-engine` SHALL read, replace and remove that one secret
-through the gateway's credentials service, which SHALL serve no other secret. The table `credentials` SHALL NOT
-exist.
+### Requirement: The runtime's sign-in is kept with the runtime
+What the sign-in of an engine with a runtime hands to Duq SHALL be kept in the file `credential` of the engine's
+directory, readable by its owner only, and not in the database. `duq login` for such an engine SHALL read neither
+`DUQ_POSTGRES_DSN` nor `DUQ_STORE_KEY`.
 
-#### Scenario: A clean installation keeps the engine's key in the store
-- **GIVEN** the production server without an installation
-- **WHEN** the owner runs the install command with the engine `native` and enters the provider's key
-- **THEN** the table `secrets` holds the row `engine/native`, the database has no table `credentials`, and the
-  owner's first message is answered
+#### Scenario: Pipeline: The kept token is a file only its owner reads
+- **GIVEN** an empty engine directory
+- **WHEN** a token `T` is saved, loaded, removed and loaded again
+- **THEN** after the save the file `credential` has the mode 0600, the first load returns `T`, and the second reports
+  that nothing is kept
 
-#### Scenario: Pipeline: The migrations leave no table of credentials
-- **GIVEN** the empty database of the integration tests
-- **WHEN** the migrations are applied
-- **THEN** the database has the table `secrets` and no table `credentials`
-
-#### Scenario: Pipeline: The credentials service serves one secret
-- **GIVEN** a credentials service of the engine `claude` on a store that also holds `channel/telegram`
-- **WHEN** a client saves `T`, loads, removes and loads again
-- **THEN** the first load returns `T`, the second reports that nothing is kept, and `channel/telegram` is unchanged
-
-### Requirement: Every engine is signed in by one command
-`duq-engine login` SHALL sign in the engine named by `DUQ_ENGINE`, with or without a runtime, and SHALL take the
-flag `--status`, with the exit statuses 0, 1 and 2 that `install` states. No other program SHALL have a sign-in
-command of an engine.
-
-#### Scenario: The engine is switched to a subscription runtime and back
-- **GIVEN** the production installation with the engine `native`
-- **WHEN** the install command switches the engine to a subscription runtime and its sign-in is completed, the owner
-  sends `hello`, the install command switches the engine back to `native`, and the owner sends `hello` again
-- **THEN** both messages are answered, the first while the service `engine` runs and the second while no container of
-  it exists
-
-#### Scenario: Pipeline: The sign-in serves an engine without a runtime
-- **GIVEN** `DUQ_ENGINE=native` and no `DUQ_ENGINE_URL`
-- **WHEN** `duq-engine login --status` runs
-- **THEN** it exits with 2 and standard error is one line that starts with `duq-engine: ` and contains
-  `DUQ_ENGINE_URL`
-
-#### Scenario: Pipeline: The core has no sign-in command
-- **WHEN** `duq login` is run
-- **THEN** it exits with 1 and standard error is `duq: unknown command: login`
+#### Scenario: Pipeline: The sign-in of a runtime needs no database
+- **GIVEN** `DUQ_ENGINE=claude` with its runtime's variables, and neither `DUQ_POSTGRES_DSN` nor `DUQ_STORE_KEY`
+- **WHEN** `duq login --status` runs with an empty engine directory
+- **THEN** it exits with 1 and prints nothing to standard error
 
 ### Requirement: The Antigravity runtime is given a clean environment
 The Antigravity adapter SHALL start its runtime with exactly the variables `HOME`,

@@ -535,252 +535,6 @@ func (*StepResponse_Reply) isStepResponse_Event() {}
 
 func (*StepResponse_Failure) isStepResponse_Event() {}
 
-// LoadRequest asks for the engine's secret.
-type LoadRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LoadRequest) Reset() {
-	*x = LoadRequest{}
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LoadRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LoadRequest) ProtoMessage() {}
-
-func (x *LoadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LoadRequest.ProtoReflect.Descriptor instead.
-func (*LoadRequest) Descriptor() ([]byte, []int) {
-	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{7}
-}
-
-// LoadResponse holds the engine's secret; found is false when none is kept.
-type LoadResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Found         bool                   `protobuf:"varint,1,opt,name=found,proto3" json:"found,omitempty"`
-	Secret        string                 `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LoadResponse) Reset() {
-	*x = LoadResponse{}
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LoadResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LoadResponse) ProtoMessage() {}
-
-func (x *LoadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LoadResponse.ProtoReflect.Descriptor instead.
-func (*LoadResponse) Descriptor() ([]byte, []int) {
-	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *LoadResponse) GetFound() bool {
-	if x != nil {
-		return x.Found
-	}
-	return false
-}
-
-func (x *LoadResponse) GetSecret() string {
-	if x != nil {
-		return x.Secret
-	}
-	return ""
-}
-
-// SaveRequest replaces the engine's secret.
-type SaveRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Secret        string                 `protobuf:"bytes,1,opt,name=secret,proto3" json:"secret,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SaveRequest) Reset() {
-	*x = SaveRequest{}
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SaveRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SaveRequest) ProtoMessage() {}
-
-func (x *SaveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SaveRequest.ProtoReflect.Descriptor instead.
-func (*SaveRequest) Descriptor() ([]byte, []int) {
-	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *SaveRequest) GetSecret() string {
-	if x != nil {
-		return x.Secret
-	}
-	return ""
-}
-
-// SaveResponse is the answer to a saved secret.
-type SaveResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SaveResponse) Reset() {
-	*x = SaveResponse{}
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SaveResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SaveResponse) ProtoMessage() {}
-
-func (x *SaveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SaveResponse.ProtoReflect.Descriptor instead.
-func (*SaveResponse) Descriptor() ([]byte, []int) {
-	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{10}
-}
-
-// RemoveRequest removes the engine's secret.
-type RemoveRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RemoveRequest) Reset() {
-	*x = RemoveRequest{}
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RemoveRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RemoveRequest) ProtoMessage() {}
-
-func (x *RemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RemoveRequest.ProtoReflect.Descriptor instead.
-func (*RemoveRequest) Descriptor() ([]byte, []int) {
-	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{11}
-}
-
-// RemoveResponse is the answer to a removed secret.
-type RemoveResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RemoveResponse) Reset() {
-	*x = RemoveResponse{}
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RemoveResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RemoveResponse) ProtoMessage() {}
-
-func (x *RemoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_engine_v1_engine_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RemoveResponse.ProtoReflect.Descriptor instead.
-func (*RemoveResponse) Descriptor() ([]byte, []int) {
-	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{12}
-}
-
 var File_duq_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_duq_engine_v1_engine_proto_rawDesc = "" +
@@ -812,16 +566,7 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\awatched\x18\x01 \x01(\v2\x16.duq.engine.v1.MessageH\x00R\awatched\x12,\n" +
 	"\x05reply\x18\x02 \x01(\v2\x14.duq.engine.v1.ReplyH\x00R\x05reply\x122\n" +
 	"\afailure\x18\x03 \x01(\v2\x16.duq.engine.v1.FailureH\x00R\afailureB\a\n" +
-	"\x05event\"\r\n" +
-	"\vLoadRequest\"<\n" +
-	"\fLoadResponse\x12\x14\n" +
-	"\x05found\x18\x01 \x01(\bR\x05found\x12\x16\n" +
-	"\x06secret\x18\x02 \x01(\tR\x06secret\"%\n" +
-	"\vSaveRequest\x12\x16\n" +
-	"\x06secret\x18\x01 \x01(\tR\x06secret\"\x0e\n" +
-	"\fSaveResponse\"\x0f\n" +
-	"\rRemoveRequest\"\x10\n" +
-	"\x0eRemoveResponse*\xe3\x01\n" +
+	"\x05event*\xe3\x01\n" +
 	"\vFailureKind\x12\x1c\n" +
 	"\x18FAILURE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12FAILURE_KIND_OTHER\x10\x01\x12\x1b\n" +
@@ -832,11 +577,7 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\x14FAILURE_KIND_TIMEOUT\x10\x06\x12\x19\n" +
 	"\x15FAILURE_KIND_NO_USAGE\x10\a2R\n" +
 	"\rEngineService\x12A\n" +
-	"\x04Step\x12\x1a.duq.engine.v1.StepRequest\x1a\x1b.duq.engine.v1.StepResponse0\x012\xdd\x01\n" +
-	"\x12CredentialsService\x12?\n" +
-	"\x04Load\x12\x1a.duq.engine.v1.LoadRequest\x1a\x1b.duq.engine.v1.LoadResponse\x12?\n" +
-	"\x04Save\x12\x1a.duq.engine.v1.SaveRequest\x1a\x1b.duq.engine.v1.SaveResponse\x12E\n" +
-	"\x06Remove\x12\x1c.duq.engine.v1.RemoveRequest\x1a\x1d.duq.engine.v1.RemoveResponseBBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1b\x06proto3"
+	"\x04Step\x12\x1a.duq.engine.v1.StepRequest\x1a\x1b.duq.engine.v1.StepResponse0\x01BBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1b\x06proto3"
 
 var (
 	file_duq_engine_v1_engine_proto_rawDescOnce sync.Once
@@ -851,45 +592,33 @@ func file_duq_engine_v1_engine_proto_rawDescGZIP() []byte {
 }
 
 var file_duq_engine_v1_engine_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_duq_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_duq_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_duq_engine_v1_engine_proto_goTypes = []any{
-	(FailureKind)(0),       // 0: duq.engine.v1.FailureKind
-	(*Part)(nil),           // 1: duq.engine.v1.Part
-	(*Message)(nil),        // 2: duq.engine.v1.Message
-	(*Usage)(nil),          // 3: duq.engine.v1.Usage
-	(*StepRequest)(nil),    // 4: duq.engine.v1.StepRequest
-	(*Reply)(nil),          // 5: duq.engine.v1.Reply
-	(*Failure)(nil),        // 6: duq.engine.v1.Failure
-	(*StepResponse)(nil),   // 7: duq.engine.v1.StepResponse
-	(*LoadRequest)(nil),    // 8: duq.engine.v1.LoadRequest
-	(*LoadResponse)(nil),   // 9: duq.engine.v1.LoadResponse
-	(*SaveRequest)(nil),    // 10: duq.engine.v1.SaveRequest
-	(*SaveResponse)(nil),   // 11: duq.engine.v1.SaveResponse
-	(*RemoveRequest)(nil),  // 12: duq.engine.v1.RemoveRequest
-	(*RemoveResponse)(nil), // 13: duq.engine.v1.RemoveResponse
+	(FailureKind)(0),     // 0: duq.engine.v1.FailureKind
+	(*Part)(nil),         // 1: duq.engine.v1.Part
+	(*Message)(nil),      // 2: duq.engine.v1.Message
+	(*Usage)(nil),        // 3: duq.engine.v1.Usage
+	(*StepRequest)(nil),  // 4: duq.engine.v1.StepRequest
+	(*Reply)(nil),        // 5: duq.engine.v1.Reply
+	(*Failure)(nil),      // 6: duq.engine.v1.Failure
+	(*StepResponse)(nil), // 7: duq.engine.v1.StepResponse
 }
 var file_duq_engine_v1_engine_proto_depIdxs = []int32{
-	1,  // 0: duq.engine.v1.Message.parts:type_name -> duq.engine.v1.Part
-	2,  // 1: duq.engine.v1.StepRequest.messages:type_name -> duq.engine.v1.Message
-	2,  // 2: duq.engine.v1.Reply.message:type_name -> duq.engine.v1.Message
-	3,  // 3: duq.engine.v1.Reply.usage:type_name -> duq.engine.v1.Usage
-	0,  // 4: duq.engine.v1.Failure.kind:type_name -> duq.engine.v1.FailureKind
-	2,  // 5: duq.engine.v1.StepResponse.watched:type_name -> duq.engine.v1.Message
-	5,  // 6: duq.engine.v1.StepResponse.reply:type_name -> duq.engine.v1.Reply
-	6,  // 7: duq.engine.v1.StepResponse.failure:type_name -> duq.engine.v1.Failure
-	4,  // 8: duq.engine.v1.EngineService.Step:input_type -> duq.engine.v1.StepRequest
-	8,  // 9: duq.engine.v1.CredentialsService.Load:input_type -> duq.engine.v1.LoadRequest
-	10, // 10: duq.engine.v1.CredentialsService.Save:input_type -> duq.engine.v1.SaveRequest
-	12, // 11: duq.engine.v1.CredentialsService.Remove:input_type -> duq.engine.v1.RemoveRequest
-	7,  // 12: duq.engine.v1.EngineService.Step:output_type -> duq.engine.v1.StepResponse
-	9,  // 13: duq.engine.v1.CredentialsService.Load:output_type -> duq.engine.v1.LoadResponse
-	11, // 14: duq.engine.v1.CredentialsService.Save:output_type -> duq.engine.v1.SaveResponse
-	13, // 15: duq.engine.v1.CredentialsService.Remove:output_type -> duq.engine.v1.RemoveResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	1, // 0: duq.engine.v1.Message.parts:type_name -> duq.engine.v1.Part
+	2, // 1: duq.engine.v1.StepRequest.messages:type_name -> duq.engine.v1.Message
+	2, // 2: duq.engine.v1.Reply.message:type_name -> duq.engine.v1.Message
+	3, // 3: duq.engine.v1.Reply.usage:type_name -> duq.engine.v1.Usage
+	0, // 4: duq.engine.v1.Failure.kind:type_name -> duq.engine.v1.FailureKind
+	2, // 5: duq.engine.v1.StepResponse.watched:type_name -> duq.engine.v1.Message
+	5, // 6: duq.engine.v1.StepResponse.reply:type_name -> duq.engine.v1.Reply
+	6, // 7: duq.engine.v1.StepResponse.failure:type_name -> duq.engine.v1.Failure
+	4, // 8: duq.engine.v1.EngineService.Step:input_type -> duq.engine.v1.StepRequest
+	7, // 9: duq.engine.v1.EngineService.Step:output_type -> duq.engine.v1.StepResponse
+	9, // [9:10] is the sub-list for method output_type
+	8, // [8:9] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_duq_engine_v1_engine_proto_init() }
@@ -908,9 +637,9 @@ func file_duq_engine_v1_engine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_engine_v1_engine_proto_rawDesc), len(file_duq_engine_v1_engine_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   7,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   1,
 		},
 		GoTypes:           file_duq_engine_v1_engine_proto_goTypes,
 		DependencyIndexes: file_duq_engine_v1_engine_proto_depIdxs,

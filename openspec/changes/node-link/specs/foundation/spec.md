@@ -2,9 +2,9 @@
 
 ### Requirement: Stack starts with one command
 With Docker installed and a `.env` file that sets every variable listed in `.env.example`, the command
-`docker compose up -d --wait` SHALL start Postgres, NATS, the gateway and the core, and the service `engine` when
+`docker compose up -d --wait` SHALL start Postgres, NATS and the core, and the service `engine` when
 `COMPOSE_PROFILES` is `runtime`, and SHALL return exit code 0 only after all of them report healthy. Only the core's
-HTTP port, on `127.0.0.1:${DUQ_HTTP_PORT}`, and the gateway's node port, on `127.0.0.1:${DUQ_GATEWAY_NODE_PORT}`,
+HTTP port, on `127.0.0.1:${DUQ_HTTP_PORT}`, and the core's node port, on `127.0.0.1:${DUQ_NODES_PORT}`,
 SHALL be published on the host.
 
 #### Scenario: Stack starts from the example configuration
@@ -14,7 +14,7 @@ SHALL be published on the host.
 - **THEN** the command exits with code 0
 - **AND** `GET /health` returns 200 with `version` equal to `H`
 - **AND** `GET /nodes/<DUQ_NODE_NAME>` returns 200 with `version` equal to `H`
-- **AND** `docker compose ps --format json` shows the core's HTTP port and the gateway's node port bound to
+- **AND** `docker compose ps --format json` shows the core's HTTP port and the core's node port bound to
   `127.0.0.1` only, and no other published port
 - **AND** a text message of the owner in Telegram is answered, also after `docker compose down` followed by
   `docker compose up -d --wait`
@@ -25,18 +25,8 @@ SHALL be published on the host.
 - **THEN** the command exits with a non-zero code and its output names `DUQ_POSTGRES_PASSWORD`
 - **AND** no container of the project exists
 
-### Requirement: Processes stay up while the bus is unreachable
-The core and the gateway SHALL NOT exit because the bus is unreachable, at start or later. Each keeps trying to
-connect for as long as it runs, with no limit on the number of attempts. The node does not connect to the bus;
-`node-link` states how it stays up while the gateway is unreachable.
-
-#### Scenario: Node connects when the bus appears
-- **GIVEN** a gateway started with `DUQ_NATS_URL` pointing to a closed port, and a node connected to it
-- **WHEN** a NATS server starts listening on that port
-- **THEN** a bus request to the node's information subject is answered
-
 ### Requirement: Node reads its configuration from the environment
-The node SHALL read `DUQ_NODE_NAME`, `DUQ_NODE_GATEWAY_ADDR` and `DUQ_NODE_KEY` from its environment at start. If one
+The node SHALL read `DUQ_NODE_NAME`, `DUQ_NODE_CORE_ADDR` and `DUQ_NODE_KEY` from its environment at start. If one
 of them is absent, empty, or cannot be parsed, `DUQ_NODE_NAME` does not match `^[a-z0-9]+(-[a-z0-9]+)*$`, or
 `DUQ_NODE_KEY` is not 64 hexadecimal digits, the node SHALL write one line `duq-node: <error>` to standard error,
 where the error names the variable, and exit with code 1.
@@ -48,10 +38,10 @@ where the error names the variable, and exit with code 1.
 - **AND** standard error is one line that starts with `duq-node: ` and contains `DUQ_NODE_NAME`
 
 #### Scenario: Node variable absent
-- **GIVEN** an environment without `DUQ_NODE_GATEWAY_ADDR`
+- **GIVEN** an environment without `DUQ_NODE_CORE_ADDR`
 - **WHEN** the node is started
 - **THEN** it exits with code 1
-- **AND** standard error contains `DUQ_NODE_GATEWAY_ADDR`
+- **AND** standard error contains `DUQ_NODE_CORE_ADDR`
 
 #### Scenario: Pipeline: Node key of a wrong form
 - **GIVEN** `DUQ_NODE_KEY=abc`
@@ -59,16 +49,15 @@ where the error names the variable, and exit with code 1.
 - **THEN** it exits with code 1 and standard error contains `DUQ_NODE_KEY` and does not contain `abc`
 
 ### Requirement: Node answers information requests
-The node SHALL answer every `duq.node.v1.InfoRequest` the gateway sends on its stream with a
+The node SHALL answer every `duq.node.v1.InfoRequest` the core sends on its stream with a
 `duq.node.v1.InfoResponse` holding its name and build revision, after writing one JSON line with
-`"msg":"info request"` and the field `request_id`. Each time the gateway has accepted its stream, the node SHALL
+`"msg":"info request"` and the field `request_id`. Each time the core has accepted its stream, the node SHALL
 write to standard output one JSON line with `"msg":"ready"` and a field `name`.
 
 #### Scenario: Node answers an information request
 - **GIVEN** a node built with revision `R`, started with `DUQ_NODE_NAME=alpha`, that has written the `ready` line
-- **WHEN** a bus client sends to `duq.node.alpha.info` an `InfoRequest` with the header `Duq-Request-Id: 0123`
-- **THEN** the reply decodes as `InfoResponse` with `name` equal to `alpha` and `version` equal to `R`, and has no
-  `Duq-Error` header
+- **WHEN** the core sends on its stream an `InfoRequest` with the request identifier `0123`
+- **THEN** the node replies with an `InfoResponse` with `name` equal to `alpha` and `version` equal to `R`
 - **AND** the node's standard output contains a JSON line with `msg` equal to `info request` and `request_id` equal
   to `0123`
 
@@ -78,38 +67,60 @@ it names, once, immediately before it writes its first `ready` line; if sending 
 `duq-node: <error>` to standard error and exit with code 1. When the variable is not set, the node SHALL send nothing.
 
 #### Scenario: Node sends the readiness datagram
-- **GIVEN** the node installed as the service `duq-node` by `duq-node install` and a reachable gateway
+- **GIVEN** the node installed as the service `duq-node` by `duq-node install` and a reachable core
 - **WHEN** `systemctl restart duq-node` is run
 - **THEN** the command returns once the node has written its `ready` line, and `systemctl is-active duq-node` prints
   `active`
 
 #### Scenario: Node fails when the readiness socket is missing
-- **GIVEN** a node started with `NOTIFY_SOCKET` set to a path where no socket exists and a reachable gateway
-- **WHEN** the gateway accepts its stream
+- **GIVEN** a node started with `NOTIFY_SOCKET` set to a path where no socket exists and a reachable core
+- **WHEN** the core accepts its stream
 - **THEN** it exits with code 1 without writing a `ready` line, and standard error starts with `duq-node: `
 
+### Requirement: Processes stay up while the bus is unreachable
+The core SHALL NOT exit because the bus is unreachable, at start or later. It keeps trying to connect for as long as
+it runs, with no limit on the number of attempts. The node does not connect to the bus; `node-link` states how it
+stays up while the core is unreachable.
+
+#### Scenario: Node connects when the bus appears
+- **GIVEN** the core started with `DUQ_NATS_URL` pointing to a closed port, and a node connected to it
+- **WHEN** a NATS server starts listening on that port
+- **THEN** `GET /health` returns 200, and the node has stayed connected throughout
+
+### Requirement: Bus messages follow one contract
+Every message on the bus SHALL be the binary encoding of a Protobuf message declared under `proto/` in a package whose
+last element is a version (`duq.inbox.v1`), and SHALL carry a non-empty header `Duq-Request-Id`. Subjects SHALL have
+the form `duq.<domain>.<...>`, with every element matching `[a-z0-9-]+`. The bus carries no request and no reply.
+
+#### Scenario: Request without an identifier is refused
+- **WHEN** a message of the inbox subject without the header `Duq-Request-Id` is decoded
+- **THEN** decoding fails with the error `missing Duq-Request-Id`
+
+#### Scenario: Undecodable request is refused
+- **WHEN** a message of the inbox subject with the bytes `0xFF 0xFF` and `Duq-Request-Id: 0123` is decoded
+- **THEN** decoding fails with an error that starts with `cannot decode duq.inbox.v1.`
+
+### Requirement: Processes stop on a termination signal
+On `SIGTERM` or `SIGINT` the core SHALL stop accepting HTTP connections and node streams, cancel the requests in
+progress, close its bus and database connections, and exit with code 0. On the same signals the node SHALL close its
+connection to the core and exit with code 0.
+
+#### Scenario: Core stops on SIGTERM
+- **GIVEN** a running core that has written the `listening` line
+- **WHEN** it receives `SIGTERM`
+- **THEN** it exits with code 0
+
+#### Scenario: Node stops on SIGTERM
+- **GIVEN** a running node that has written the `ready` line
+- **WHEN** it receives `SIGTERM`
+- **THEN** it exits with code 0
+
+## REMOVED Requirements
+
 ### Requirement: Core looks up a node over the bus
-`GET /nodes/{name}` SHALL check, in this order: `name` against the node name pattern (400 on mismatch); the bus
-connection (503 when not established); then send one `InfoRequest` to `duq.node.<name>.info` with `Duq-Request-Id`
-equal to the HTTP request's identifier. On an `InfoResponse` it SHALL return 200 with the body
-`{"name":"<name>","version":"<version>"}`, both taken from the reply. The request has no timeout of its own. The
-core stores nothing about nodes.
+**Reason**: The core reaches a node on the stream the node opened, not over the bus.
+**Migration**: `GET /nodes/{name}` is specified by `The core looks up a connected node` of `node-link`.
 
-#### Scenario: Lookup of a connected node
-- **GIVEN** the core and a node named `alpha` built with revision `R`, the node connected to the gateway, the gateway and the core connected to the same bus
-- **WHEN** a client requests `GET /nodes/alpha`
-- **THEN** the status is 200 and the body is the JSON object `{"name":"alpha","version":"R"}`
-- **AND** the node's standard output contains a JSON line with `msg` equal to `info request` and `request_id` equal
-  to the response header `X-Request-Id`
-
-#### Scenario: Lookup with an invalid name
-- **GIVEN** the core started with `DUQ_NATS_URL` pointing to a closed port
-- **WHEN** a client requests `GET /nodes/Alpha.1`
-- **THEN** the status is 400, the content type is `application/json`, and the body is the JSON object
-  `{"error":"invalid node name"}`
-
-#### Scenario: Lookup while the bus is not connected
-- **GIVEN** the core started with `DUQ_NATS_URL` pointing to a closed port
-- **WHEN** a client requests `GET /nodes/alpha`
-- **THEN** the status is 503 and the body is the JSON object `{"error":"bus not connected"}`
-
+### Requirement: Node lookup reports failures
+**Reason**: The statuses of the lookup no longer come from the bus.
+**Migration**: `GET /nodes/{name}` is specified by `The core looks up a connected node` of `node-link`.

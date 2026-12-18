@@ -6,7 +6,7 @@ import "duq/node/v1/info.proto";
 
 option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1";
 
-// Link is the connection a node opens to the gateway and keeps. The call carries the metadata duq-node-name and
+// Link is the connection a node opens to the core and keeps. The call carries the metadata duq-node-name and
 // authorization.
 service LinkService {
   rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
@@ -30,7 +30,7 @@ message InfoResult {
   }
 }
 
-// ConnectResponse is a frame the gateway sends to a node.
+// ConnectResponse is a frame the core sends to a node.
 message ConnectResponse {
   oneof frame {
     Welcome welcome = 1;
@@ -38,7 +38,7 @@ message ConnectResponse {
   }
 }
 
-// ConnectRequest is a frame a node sends to the gateway.
+// ConnectRequest is a frame a node sends to the core.
 message ConnectRequest {
   oneof frame {
     InfoResult info_result = 1;

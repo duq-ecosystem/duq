@@ -1,15 +1,17 @@
 ## MODIFIED Requirements
 
 ### Requirement: The installer signs the engine in
-Before it starts the stack the installer SHALL ask the engine whether it is signed in and, when it is not, SHALL run
-its sign-in on its own terminal: `duq-engine login` in the container of the service `engine`, for every engine,
-after the owner is paired. With `--status` it SHALL exit with 0 when signed in and with 1 when not. `COMPOSE_PROFILES` SHALL be `runtime` for an engine with a runtime, else empty.
+
+Before it starts the core the installer SHALL start the database and ask the engine whether it is signed in and, when
+it is not, SHALL run the engine's sign-in on its own terminal: `duq login` in the container of the service `engine`
+for an engine with a runtime, and in the core's container otherwise. `duq login --status` SHALL exit with 0 when the
+runtime is signed in and with 1 when it is not. `COMPOSE_PROFILES` SHALL be `runtime` for an engine with a runtime,
+else empty.
 
 #### Scenario: Install signs a signed-out engine in
 - **GIVEN** a signed-out runtime
 - **WHEN** `duq install` runs
-- **THEN** it has run the sign-in in the container of the service `engine`, after it paired the owner and before it
-  started the stack
+- **THEN** it has run the sign-in in the container that runs the engine, with the database started, before it started the core
 
 #### Scenario: Signed-in engine is not signed in again
 - **GIVEN** a signed-in runtime
@@ -23,49 +25,16 @@ after the owner is paired. With `--status` it SHALL exit with 0 when signed in a
 
 #### Scenario: Login status of a signed-in runtime
 - **GIVEN** a signed-in runtime
-- **WHEN** the engine's sign-in command runs with `--status`
+- **WHEN** `duq login --status` runs
 - **THEN** it exits with 0
 
 #### Scenario: Login status of a signed-out runtime
 - **GIVEN** a signed-out runtime
-- **WHEN** the engine's sign-in command runs with `--status`
+- **WHEN** `duq login --status` runs
 - **THEN** it exits with 1 and prints nothing to standard error
 
-#### Scenario: Pipeline: The installer chooses the profile by the engine
+#### Scenario: Pipeline: The installer chooses the service and the profile by the engine
 - **WHEN** the installer runs for each registered engine adapter in turn
-- **THEN** for each it has run `engine login --status`, and it has written `COMPOSE_PROFILES=runtime` for an adapter
-  with a runtime and an empty `COMPOSE_PROFILES` for an adapter without one
-
-### Requirement: Login status tells an error from a signed-out runtime
-
-The engine's sign-in command with `--status` SHALL exit with 2 and one line `<program>: <error>` on standard error
-when it cannot tell whether the engine is signed in. The installer SHALL run the sign-in only when the status is 1;
-any other non-zero status SHALL end the installer with a non-zero status, after the output of the status command.
-
-#### Scenario: Login status reports an error
-- **GIVEN** `DUQ_ENGINE=nothing`
-- **WHEN** `duq-engine login --status` runs
-- **THEN** it exits with 2 and standard error is `duq-engine: DUQ_ENGINE: no engine adapter named "nothing"`
-
-#### Scenario: Failed login status fails the install
-- **GIVEN** a status command of the sign-in that exits with 2
-- **WHEN** `duq install` runs
-- **THEN** it exits with a non-zero status after the line `<program>: <error>` of the status, and has neither run the
-  sign-in nor started the stack
-
-### Requirement: An interrupt ends the installer at a question
-`duq install` and `duq-engine login` SHALL end with the exit status 130 and the single line `<program>: interrupted` on standard
-error when they fail after `SIGINT` or `SIGTERM` arrived, whatever the step they were at returned, and `duq install`
-SHALL end so when Ctrl-C is pressed in a question or a step of its styled dialogue; the installer SHALL end so while it
-waits for an answer.
-
-#### Scenario: Ctrl-C at a question ends the installer
-- **GIVEN** the install command waiting at the engine menu
-- **WHEN** the owner presses Ctrl-C
-- **THEN** the command prints `duq: interrupted`, ends with the exit status 130, and the shell prompt returns
-
-#### Scenario: Pipeline: SIGINT at the first question ends the installer
-- **GIVEN** `duq install` waiting at its first question, `Channel [1-<n>]: `, for an input nobody writes to
-- **WHEN** it receives `SIGINT`
-- **THEN** it exits with 130 and standard error is `duq: interrupted`
-
+- **THEN** for an adapter with a runtime it has run `login --status` in the service `engine` and written
+  `COMPOSE_PROFILES=runtime`, and for an adapter without one it has run it in the service `duq` and written an empty
+  `COMPOSE_PROFILES`

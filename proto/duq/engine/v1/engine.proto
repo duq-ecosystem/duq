@@ -9,13 +9,6 @@ service EngineService {
   rpc Step(StepRequest) returns (stream StepResponse);
 }
 
-// Credentials is the store of the one secret of the engine the gateway is configured with.
-service CredentialsService {
-  rpc Load(LoadRequest) returns (LoadResponse);
-  rpc Save(SaveRequest) returns (SaveResponse);
-  rpc Remove(RemoveRequest) returns (RemoveResponse);
-}
-
 // Part is one part of a message.
 message Part {
   string type = 1;
@@ -76,26 +69,3 @@ message StepResponse {
     Failure failure = 3;
   }
 }
-
-// LoadRequest asks for the engine's secret.
-message LoadRequest {}
-
-// LoadResponse holds the engine's secret; found is false when none is kept.
-message LoadResponse {
-  bool found = 1;
-  string secret = 2;
-}
-
-// SaveRequest replaces the engine's secret.
-message SaveRequest {
-  string secret = 1;
-}
-
-// SaveResponse is the answer to a saved secret.
-message SaveResponse {}
-
-// RemoveRequest removes the engine's secret.
-message RemoveRequest {}
-
-// RemoveResponse is the answer to a removed secret.
-message RemoveResponse {}

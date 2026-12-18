@@ -202,7 +202,7 @@ func (*InfoResult_Response) isInfoResult_Result() {}
 
 func (*InfoResult_Error) isInfoResult_Result() {}
 
-// ConnectResponse is a frame the gateway sends to a node.
+// ConnectResponse is a frame the core sends to a node.
 type ConnectResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Frame:
@@ -285,7 +285,7 @@ func (*ConnectResponse_Welcome) isConnectResponse_Frame() {}
 
 func (*ConnectResponse_Info) isConnectResponse_Frame() {}
 
-// ConnectRequest is a frame a node sends to the gateway.
+// ConnectRequest is a frame a node sends to the core.
 type ConnectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Frame:
