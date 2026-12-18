@@ -36,23 +36,24 @@ The adapter SHALL give the CLI the subscription token of the sign-in and SHALL N
   `ANTHROPIC_AUTH_TOKEN`
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
-`duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal of the owner's terminal's size,
-SHALL take the token off the CLI's screen while the CLI runs, the last whole token it shows, and SHALL keep in the database a token its check
-accepted. The engine SHALL be signed in while a token is kept. A step the CLI refuses for its token SHALL fail with the
-signed-out error and SHALL remove the token.
+`duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal of the owner's terminal's
+size, SHALL take the token off the CLI's screen while the CLI runs, the last whole token it shows, and SHALL keep in
+the file `credential` of the engine's directory a token its check accepted. The engine SHALL be
+signed in while a token is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL
+remove the token.
 
 #### Scenario: Login keeps the subscription token
 - **GIVEN** the engine `claude` without a token
 - **WHEN** the install command runs on a terminal, the owner opens the link the CLI shows on its own screen and enters
   the code of the page into the CLI's own field
 - **THEN** the command ends with `Duq is installed.` without another question, and `duq login --status` exits with 0
-- **AND** the table `credentials` holds the token for the engine `claude`, and the owner's next message is answered
+- **AND** the file `credential` of the volume `engine-data` holds the token, the table `secrets` holds no row `engine/claude`, and the owner's next message is answered
 
 #### Scenario: Refused token signs the engine out
 - **GIVEN** a running core with the engine `claude` and a kept token that the CLI refuses
 - **WHEN** the owner sends `hello`
 - **THEN** the answer is `Turn failed: the engine is signed out; run the install command on the server again.`
-- **AND** `duq login --status` exits with 1, and the table `credentials` holds nothing for the engine `claude`
+- **AND** `duq login --status` exits with 1, and the volume `engine-data` holds no file `credential`
 
 #### Scenario: Login on a narrow terminal keeps the whole token
 - **GIVEN** the engine `claude` without a token and a terminal narrower than the token
@@ -150,7 +151,7 @@ and to ask again on its screen.
 #### Scenario: Refused token fails the sign-in
 - **GIVEN** the engine `claude` without a token
 - **WHEN** `duq login` runs and the token the CLI showed is one the CLI refuses
-- **THEN** it exits with a non-zero status, and the table `secrets` holds no row `engine/claude`
+- **THEN** it exits with a non-zero status, and the volume `engine-data` holds no file `credential`
 
 #### Scenario: Pipeline: The Claude sign-in without a terminal fails at once
 - **GIVEN** the engine `claude` without a token
@@ -160,8 +161,8 @@ and to ask again on its screen.
 #### Scenario: A refused Claude code stays on the CLI's screen
 - **GIVEN** the install command on a terminal with the engine `claude` signed out
 - **WHEN** the owner enters a code the CLI does not accept into the CLI's field
-- **THEN** the terminal shows the CLI's own refusal, Duq shows nothing of its own until the CLI exits, and the table
-  `secrets` holds no row `engine/claude`
+- **THEN** the terminal shows the CLI's own refusal, Duq shows nothing of its own until the CLI exits, and the volume
+  `engine-data` holds no file `credential`
 
 ### Requirement: The Claude sign-in shows no token
 The owner's input SHALL reach the CLI unchanged. The CLI's output SHALL reach the owner's terminal until the beginning

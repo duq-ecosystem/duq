@@ -1,9 +1,11 @@
+# engine-isolation Specification
+
 ## Purpose
 
 A vendor's runtime, the program of somebody else that a subscription engine starts, runs in a container of its own:
 apart from Duq's database, bus and keys, with its own sign-in. The core reaches it through the engine port.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A vendor's runtime runs in its own container
 For an engine whose adapter starts a vendor's program, the stack SHALL run `duq engine` as the service `engine`,

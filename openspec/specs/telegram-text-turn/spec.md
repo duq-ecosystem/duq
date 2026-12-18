@@ -179,10 +179,10 @@ in place of the bot's token.
 - **THEN** it exits with code 1, and its standard error names the address with `<token>` and does not hold the token
 
 ### Requirement: Core reads three Telegram variables and its engine configuration
-The core SHALL read the three `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`,
-`DUQ_ENGINE_DIR` at start. If one is absent, empty, or invalid, `DUQ_ENGINE` names no adapter, an engine path is not
-absolute, `DUQ_ENGINE_DIR` cannot be created, or Telegram rejects the kept token, the core SHALL write one line
-`duq: <error>` to standard error and exit with code 1; the error names the variable or the channel's credential.
+The core SHALL read the three `DUQ_TELEGRAM_*` variables and `DUQ_ENGINE` at start, and `DUQ_ENGINE_ADDR` for an
+engine with a runtime; `duq engine` SHALL read `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR`. If one is
+absent or invalid, or Telegram rejects the kept token, the program SHALL write one line `duq: <error>` to standard
+error and exit with code 1; the error names the variable or the channel's credential.
 
 #### Scenario: Telegram variable absent
 - **GIVEN** an environment without `DUQ_TELEGRAM_API_URL`
@@ -198,13 +198,18 @@ absolute, `DUQ_ENGINE_DIR` cannot be created, or Telegram rejects the kept token
 
 #### Scenario: Unknown engine name
 - **GIVEN** `DUQ_ENGINE=nothing`
-- **WHEN** the core is started
-- **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and contains `DUQ_ENGINE`
+- **WHEN** the core is started, and `duq engine` is started
+- **THEN** each exits with code 1 and standard error is one line that starts with `duq: ` and contains `DUQ_ENGINE`
 
 #### Scenario: Engine directory is relative
-- **GIVEN** `DUQ_ENGINE_DIR=work`
-- **WHEN** the core is started
+- **GIVEN** `DUQ_ENGINE=claude` and `DUQ_ENGINE_DIR=work`
+- **WHEN** `duq engine` is started
 - **THEN** it exits with code 1 and standard error contains `DUQ_ENGINE_DIR`
+
+#### Scenario: Pipeline: Engine address absent
+- **GIVEN** `DUQ_ENGINE=claude` and an environment without `DUQ_ENGINE_ADDR`
+- **WHEN** the core is started
+- **THEN** it exits with code 1 and standard error contains `DUQ_ENGINE_ADDR`
 
 ### Requirement: A private text is served when it is the owner's
 The core SHALL ignore an update that is not a message in a private chat. It SHALL resolve the sender of a private

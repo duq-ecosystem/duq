@@ -14,10 +14,10 @@ it.
 
 ### Requirement: Stack starts with one command
 With Docker installed and a `.env` file that sets every variable listed in `.env.example`, the command
-`docker compose up -d --wait` SHALL start Postgres and the core, and the service `engine` when
-`COMPOSE_PROFILES` is `runtime`, and SHALL return exit code 0 only after all of them report healthy. Only the core's
-HTTP port, on `127.0.0.1:${DUQ_HTTP_PORT}`, and the core's node port, on `127.0.0.1:${DUQ_NODES_PORT}`,
-SHALL be published on the host.
+`docker compose up -d --wait` SHALL start Postgres, NATS and the core, and the service `engine` when
+`COMPOSE_PROFILES` is `runtime`, and SHALL return exit code 0 only after all of them report healthy. The core's HTTP
+port SHALL be published on `127.0.0.1:${DUQ_HTTP_PORT}` and the NATS client port on `127.0.0.1:${DUQ_NATS_PORT}`
+only. No other port SHALL be published on the host.
 
 #### Scenario: Stack starts from the example configuration
 - **GIVEN** the install directory of the production server, whose `.env` the install command made from
@@ -26,8 +26,8 @@ SHALL be published on the host.
 - **THEN** the command exits with code 0
 - **AND** `GET /health` returns 200 with `version` equal to `H`
 - **AND** `GET /nodes/<DUQ_NODE_NAME>` returns 200 with `version` equal to `H`
-- **AND** `docker compose ps --format json` shows the core's HTTP port and the core's node port bound to
-  `127.0.0.1` only, and no other published port
+- **AND** `docker compose ps --format json` shows the core's and the NATS published ports bound to `127.0.0.1` only,
+  and no other published port
 - **AND** a text message of the owner in Telegram is answered, also after `docker compose down` followed by
   `docker compose up -d --wait`
 
@@ -371,15 +371,16 @@ and every 30 seconds after that, and SHALL count as unhealthy after 3 consecutiv
 
 ### Requirement: The engine runtime is mounted into the core
 The file named by `DUQ_ENGINE_RUNTIME`, the executable of the engine runtime on the host, SHALL be mounted read-only
-into the core's container, and the runtime's own files SHALL be kept in the volume `engine-data`. When that file does
-not exist, `docker compose up -d --wait` SHALL fail.
+into the container of the service `engine`, and the runtime's own files SHALL be kept in the volume `engine-data`
+mounted there. Neither SHALL be mounted into the core's container. When that file does not exist and
+`COMPOSE_PROFILES` is `runtime`, `docker compose up -d --wait` SHALL fail.
 
 #### Scenario: Stack refuses a missing runtime
-- **GIVEN** an environment file that equals `.env.example` except that `DUQ_ENGINE_RUNTIME` names a file that does
-  not exist
+- **GIVEN** an environment file that equals `.env.example` except that `COMPOSE_PROFILES` is `runtime` and
+  `DUQ_ENGINE_RUNTIME` names a file that does not exist
 - **WHEN** `docker compose up -d --wait` is run with that file
 - **THEN** the command exits with a non-zero code
-- **AND** no container of the core is running
+- **AND** no container of the service `engine` is running
 
 ### Requirement: Linter bounds the size of code
 Outside test files the linter configuration SHALL report: an interface with more than 5 methods; a function with a

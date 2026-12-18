@@ -100,11 +100,12 @@ stores SHALL be what the core's engine later runs with. When a variable is absen
 - **THEN** the exit code is 1 and standard error is `duq: unexpected argument: extra`
 
 ### Requirement: Production runs the target architecture
-After the deployment of this change the production server SHALL answer the owner through the runtime that runs in the
-core's container, signed in there with `duq login`.
+After the deployment of this change the production server SHALL answer the owner by the engine the core calls: the
+model provider for an engine without a runtime, and the runtime in the container of the service `engine` for an
+engine with one, signed in with `duq login`.
 
 #### Scenario: Pipeline: production answers through the core's engine
-- **GIVEN** the deployment job of the change's last commit is green and `duq login` has been run once on the server
+- **GIVEN** the deployment job of the change's last commit is green and the engine is signed in
 - **WHEN** the owner writes `Reply with the single word: pong` to the bot in Telegram
 - **THEN** the owner's chat receives a message whose text contains `pong`
 - **AND** the production journal holds that turn's five events, the last one `answer.delivered`
@@ -187,17 +188,17 @@ The file `models.json` SHALL be the only place that names a model: for each of t
 - **THEN** the engine's call names the model of the table
 
 ### Requirement: What a sign-in obtains is kept in the database
-A key or a token that the sign-in of an engine hands to Duq SHALL be kept sealed in the table `secrets` of the core's
-database, under `engine/<adapter name>`, and nowhere else: not in a file and not in `.env`. A runtime that signs in by itself and keeps its own
-sign-in files keeps them in the engine's directory.
+A key that the sign-in of an engine without a runtime hands to Duq SHALL be kept sealed in the table `secrets` of
+the core's database, under `engine/<adapter name>`, and nowhere else: not in a file and not in `.env`. What the
+sign-in of an engine with a runtime obtains is the runtime's own and SHALL be kept in the engine's directory.
 
 #### Scenario: Sign-in survives a new engine directory
-- **GIVEN** an engine whose sign-in hands Duq a key or a token, signed in
+- **GIVEN** the engine `native`, signed in
 - **WHEN** the engine's directory is emptied and `duq login --status` runs
 - **THEN** it exits with 0
 
 #### Scenario: Login without a database fails
-- **GIVEN** an engine whose sign-in hands Duq a key or a token, and a database address nothing listens at
+- **GIVEN** the engine `native`, and a database address nothing listens at
 - **WHEN** `duq login` runs
 - **THEN** it exits with a non-zero status and its error names `DUQ_POSTGRES_DSN`
 
