@@ -172,8 +172,6 @@ type Adapter struct {
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
 	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials.
 	Credentials bool
-	// Runtime says whether the adapter starts a vendor's program, which runs in the service engine.
-	Runtime bool
 	// Setup is what the installer needs.
 	Setup Setup
 }
