@@ -9,7 +9,7 @@ authenticates with a credential of its own) and how OpenClaw and ZeroClaw connec
 
 ## What Changes
 
-- The node opens one gRPC stream to the gateway (`duq.node.v1.Link.Connect`) and keeps it. It sends its name and its
+- The node opens one gRPC stream to the gateway (`duq.node.v1.LinkService.Connect`) and keeps it. It sends its name and its
   key with the call. The gateway sends it the requests of the core and takes its replies on that stream.
 - The gateway listens for nodes on a port of its own, published on `127.0.0.1` only.
 - For each connected node the gateway answers `duq.node.<name>.info` on the bus by asking the node. `GET

@@ -18,18 +18,18 @@ gateway; adapters unchanged in what they send.
 
 `proto/duq/engine/v1/engine.proto` declares two services.
 
-`Engine.Step(StepRequest) returns (stream StepEvent)`: `StepRequest` carries every field of `engine.Request` except
-`Watch`; each `StepEvent` is one of `watched` (a `dialog.Message` handed to `Watch`), `reply` (every field of
+`EngineService.Step(StepRequest) returns (stream StepResponse)`: `StepRequest` carries every field of `engine.Request` except
+`Watch`; each `StepResponse` is one of `watched` (a `dialog.Message` handed to `Watch`), `reply` (every field of
 `engine.Reply`; the last event of a successful call) or `failure` (the last event of a failed call: `kind`, one of
 `SIGNED_OUT`, `NO_TEXT`, `CUT_OFF`, `REFUSED`, `TIMEOUT`, `NO_USAGE`, `OTHER`, and `text`, the error's text).
 
-`Credentials.Load`, `Save`, `Remove`: the three methods of `engine.Credentials`, for the one secret of the engine the
+`CredentialsService.Load`, `Save`, `Remove`: the three methods of `engine.Credentials`, for the one secret of the engine the
 gateway is configured with; a request names no engine.
 
 `internal/engine/remote` holds both sides. `remote.Client` implements `engine.Engine` on a `grpc.ClientConn`: it
 calls `Watch` for each `watched`, returns the `reply`, and for a `failure` returns an error whose text is `text` and
 which `errors.Is` reports as the port's error of that kind (`OTHER` matches none). A cancelled context cancels the
-call. `remote.Server` serves `Engine` from any `engine.Engine` by the reverse mapping. `remote.Credentials` and
+call. `remote.Server` serves `EngineService` from any `engine.Engine` by the reverse mapping. `remote.Credentials` and
 `remote.CredentialsServer` do the same for `engine.Credentials`. Connections use
 `grpc.WithTransportCredentials(insecure.NewCredentials())`.
 
@@ -45,7 +45,7 @@ false for `native`. The installer's `noRuntime` rule reads this field instead of
 ### D-3. The gateway serves the model
 
 The gateway reads `DUQ_GATEWAY_GRPC_ADDR` (compose: `:9090`), `DUQ_ENGINE`, `DUQ_ENGINE_URL`, `DUQ_ENGINE_TIMEOUT`
-and `DUQ_ENGINE_RUNTIME_ADDR` (compose: `engine:9091`) and serves `Engine` and `Credentials` on that address. For
+and `DUQ_ENGINE_RUNTIME_ADDR` (compose: `engine:9091`) and serves `EngineService` and `CredentialsService` on that address. For
 `Runtime` false it builds the adapter with `engine.Config.Credentials` on the store (the row `engine/<name>`) and
 serves it. For `Runtime` true it serves a `remote.Client` connected to `DUQ_ENGINE_RUNTIME_ADDR`: the events pass
 through. The connection is made on the first call; a service that is down fails the call with gRPC's `Unavailable`,
@@ -55,7 +55,7 @@ which becomes a failed turn.
 
 `cmd/duq-engine` reads `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND`, `DUQ_ENGINE_DIR`, `DUQ_ENGINE_TIMEOUT`,
 `DUQ_ENGINE_GRPC_ADDR` (compose: `:9091`) and `DUQ_GATEWAY_ADDR` (compose: `gateway:9090`), builds the adapter with
-`engine.Config.Credentials` on `remote.Credentials`, and serves `Engine` and gRPC's health service
+`engine.Config.Credentials` on `remote.Credentials`, and serves `EngineService` and gRPC's health service
 (`google.golang.org/grpc/health`). It refuses an adapter whose `Runtime` is false with
 `duq-engine: DUQ_ENGINE: the engine <name> has no runtime`. `duq-engine healthcheck` asks the health service at
 `DUQ_ENGINE_GRPC_ADDR`.

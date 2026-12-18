@@ -1,19 +1,19 @@
 ## 1. Tests
 
-- [ ] 1.1 `internal/gateway/nodes` over a real NATS and a real gRPC connection: a stream with the right key gets
-      `welcome` and answers a bus request with the request's identifier; a wrong key, an unknown name and an invalid
-      name end with `Unauthenticated`; with no stream the bus has no responder; a second stream of a name ends the
-      first; a request waiting when the stream ends is answered with `Duq-Error: node disconnected`; a node's error
-      result is answered with `Duq-Error` (D-2)
-- [ ] 1.2 `test/e2e`, the real `duq-gateway` and `duq-node`: the node writes `ready` once the gateway listens, also
-      when the gateway starts after it and when the gateway is restarted; a refused key ends the node with its line;
-      the node rejects a missing variable and a key of a wrong form; `duq-gateway node` keeps the hash, refuses a
-      value of a wrong form, and never prints the key (D-3, D-4)
-- [ ] 1.3 The tests of `GET /nodes/{name}` pass unchanged, with the node connected through the gateway
+Unit tests only, by the rule of `unit-tests`; each is written before its code and seen to fail.
+
+- [ ] 1.1 `internal/gateway/nodes`, the service and a client joined by `bufconn`, the bus behind an interface of the
+      test and the store on `secretstest`: every `Pipeline:` scenario of `The core reaches a node through the
+      gateway` and of the refused streams (D-2)
+- [ ] 1.2 `cmd/duq-node`, its client on `bufconn`: `ready` on `welcome`, the `info request` line and the reply, the
+      exit on `Unauthenticated`, a new `Connect` after another end; by its function: a missing variable and a key of
+      a wrong form (D-3)
+- [ ] 1.3 `cmd/duq-gateway node`, by its function on `secretstest`: the hash is kept and the key is not; a key of a
+      wrong form and an invalid name are refused; nothing is printed (D-4)
 - [ ] 1.4 `internal/install`: the key is generated once and kept; `gateway node --name` runs with the key on standard
       input before the stack starts (D-4)
-- [ ] 1.5 `test/compose`: the only published ports are the core's HTTP port and the gateway's node port, both on
-      `127.0.0.1`; the service `gateway` has no `DUQ_NODE_KEY`
+- [ ] 1.5 `deploy`: the embedded `compose.yaml` parsed: NATS publishes no port; the gateway's node port is published
+      on `127.0.0.1` only; the service `gateway` names no `DUQ_NODE_KEY`
 
 ## 2. Code
 

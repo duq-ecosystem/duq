@@ -75,7 +75,7 @@ moves behind the gateway in `engine-isolation`, the node's connection in `node-l
 - New: `cmd/duq-gateway` (composition root; the commands run, `healthcheck`, `pair`, `credential`),
   `internal/gateway` (the application: the owner check and the bus responders of the channel),
   `internal/channel/bus` (the core's adapter of the channel over the bus), `internal/secrets` (the port),
-  `internal/secrets/postgres` (the adapter and the sealing), `proto/duq/channel/v1/channel.proto`,
+  `internal/secrets/postgres` (the adapter and the sealing), `internal/secrets/secretstest`, `proto/duq/channel/v1/channel.proto`,
   `internal/migrations/0007_secrets.sql`.
 - Changed: `internal/agent` (loses `accept` and `receive`; takes a narrower channel), `internal/channel`
   (`Adapter.New` takes the credential), `internal/channel/telegram` (no token variable), `internal/bus` (the two
@@ -83,4 +83,5 @@ moves behind the gateway in `engine-isolation`, the node's connection in `node-l
   `deploy/.env.example`, `Dockerfile` (builds `duq-gateway`), `.golangci.yaml` (import rules of the new packages),
   `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`, `README.md` where it names a process,
   `internal/version/VERSION` and its notes.
-- Dependency: `golang.org/x/crypto/chacha20poly1305` (already in the module graph, becomes direct).
+- Dependencies: `golang.org/x/crypto/chacha20poly1305` and, in tests, `go.yaml.in/yaml/v3` (both already in the
+  module graph, become direct).

@@ -1,19 +1,22 @@
 ## 1. Tests
 
-- [ ] 1.1 `internal/secrets/postgres`: a value put is read back; the column `sealed` does not contain the value; a row
-      copied under another name does not open; a store with another key fails with an error naming
-      `DUQ_GATEWAY_STORE_KEY`; `Get` of an absent name is `ErrNotFound`; `Delete` of an absent name is no error (D-3)
-- [ ] 1.2 `internal/gateway`: the tests of `accept` move from `internal/agent` and pass unchanged in meaning (D-5)
-- [ ] 1.3 `internal/gateway` and `internal/channel/bus` over a real NATS: a send reaches the channel; a failed send
-      returns its error; a draft answered later returns `channel.ErrDraftLater`; no gateway returns an error (D-6)
-- [ ] 1.4 `test/e2e`: `duq-gateway` rejects an unknown argument, a missing variable, a store key that is not 64
-      hexadecimal digits; `credential --status` exits 1 on an empty table, 0 after `credential`, 2 without a database;
-      `credential` refuses an empty input; the gateway without a credential ends with the line of D-4
-- [ ] 1.5 `internal/install`: the credential is taken from the existing `.env`, then from the environment, then asked;
-      the written `.env` holds a store key of 64 hexadecimal digits and no credential variable; an existing store key
-      is kept (D-10)
-- [ ] 1.6 `test/compose`: the stack starts with four healthy services; the core's container has no `DUQ_TELEGRAM_*`
-      and no `DUQ_GATEWAY_STORE_KEY` in its environment
+Unit tests only, by the rule of `unit-tests`; each is written before its code and seen to fail.
+
+- [ ] 1.1 The sealing: the three sealing scenarios; a key that is not 64 hexadecimal digits is refused (D-3)
+- [ ] 1.2 `secretstest`, the in-memory store, with tests of `Get`, `Put`, `Delete` and `ErrNotFound`
+- [ ] 1.3 `internal/gateway`: the tests of `accept` move from `internal/agent`, on `identitytest` and `inboxtest`
+      (D-5); the responders of send and draft on a channel of the test, called with a request and returning the
+      reply (D-6)
+- [ ] 1.4 `internal/channel/bus`: on an injected request function: a reply, a reply with `Duq-Error`, `later`, and
+      the bus's error of no responders (D-6)
+- [ ] 1.5 `cmd/duq-gateway`, by its function: an unknown argument, a missing variable, a store key of a wrong form;
+      `credential --status` 1, 0 and 2 on the in-memory store; `credential` refusing an empty input; opening the
+      channel without a credential; the health handler (D-2, D-4, D-8, D-9)
+- [ ] 1.6 `internal/install`: the credential is taken from the existing `.env`, then from the environment, then
+      asked; the written `.env` holds a store key of 64 hexadecimal digits and no credential variable; an existing
+      store key is kept (D-10)
+- [ ] 1.7 `deploy`: the embedded `compose.yaml`, parsed with `go.yaml.in/yaml/v3`: the services, `depends_on` of
+      `duq`, and which service names which variable
 
 ## 2. Code
 

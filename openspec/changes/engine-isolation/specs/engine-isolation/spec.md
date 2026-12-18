@@ -7,7 +7,7 @@ nothing else of Duq. The core holds no key and starts no program.
 ## ADDED Requirements
 
 ### Requirement: The core calls the model through the gateway
-The core SHALL call the model only by the gRPC service `duq.engine.v1.Engine` of the gateway at `DUQ_GATEWAY_ADDR`;
+The core SHALL call the model only by the gRPC service `duq.engine.v1.EngineService` of the gateway at `DUQ_GATEWAY_ADDR`;
 if that variable is absent or empty it SHALL write one line `duq: <error>` naming it and exit with code 1. The core
 SHALL read no `DUQ_ENGINE*` variable and SHALL start no program. What the owner observes of a turn, its draft
 included, SHALL be what the owner observed when the core ran the engine.
@@ -52,9 +52,9 @@ service SHALL be on a network with the gateway only. For an engine without a run
 - **THEN** `gateway` resolves and the other three do not
 
 #### Scenario: Pipeline: Without a runtime the stack has no service engine
-- **GIVEN** the example configuration with `DUQ_ENGINE=native` and an empty `COMPOSE_PROFILES`
-- **WHEN** `docker compose up -d --wait` is run
-- **THEN** it exits with 0 and no container of the service `engine` exists
+- **WHEN** the embedded `compose.yaml` is parsed
+- **THEN** the service `engine` has the profile `runtime`, the one network `engine`, the runtime's mount and the
+  volume `engine-data`; the service `duq` has neither mount; and `duq` depends on `engine` with `required: false`
 
 #### Scenario: Pipeline: The runtime's program refuses an engine without a runtime
 - **GIVEN** `DUQ_ENGINE=native`
@@ -71,15 +71,15 @@ a turn whose engine fails. No call SHALL wait for a service to appear.
 - **THEN** the owner receives an answer that starts with `Turn failed: `
 - **AND** after `docker compose start engine` the owner's next message is answered
 
-#### Scenario: Pipeline: A step to an address nothing listens at fails at once
-- **GIVEN** a client of the engine service on an address nothing listens at
+#### Scenario: Pipeline: A step to a service that is down fails at once
+- **GIVEN** a client of the engine service whose connection has no server
 - **WHEN** a step is called without a deadline
 - **THEN** it returns an error
 
 ### Requirement: The engine's secret is kept in the store
 A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the store of secrets under
 `engine/<adapter name>` and nowhere else. The program `duq-engine` SHALL read, replace and remove that one secret
-through the gateway's service `duq.engine.v1.Credentials`, which SHALL serve no other secret. The table `credentials`
+through the gateway's service `duq.engine.v1.CredentialsService`, which SHALL serve no other secret. The table `credentials`
 SHALL NOT exist.
 
 #### Scenario: Deployment seals the kept sign-in
@@ -89,9 +89,9 @@ SHALL NOT exist.
   owner's next message is answered without a new sign-in
 
 #### Scenario: Pipeline: The kept sign-in is sealed by the migration
-- **GIVEN** a database at the schema before this change whose table `credentials` holds `K` for the engine `native`
-- **WHEN** the gateway's migrations are applied
-- **THEN** the store returns `K` for `engine/native`, and the table `credentials` does not exist
+- **GIVEN** the rows of `credentials` holding `K` for the engine `native`
+- **WHEN** the migration's function turns them into rows of `secrets`
+- **THEN** it gives one row named `engine/native` whose sealed value opens to `K`
 
 #### Scenario: Pipeline: The credentials service serves one secret
 - **GIVEN** a credentials service of the engine `claude` on a store that also holds `channel/telegram`

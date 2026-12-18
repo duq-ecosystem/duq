@@ -19,29 +19,29 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Engine_Step_FullMethodName = "/duq.engine.v1.Engine/Step"
+	EngineService_Step_FullMethodName = "/duq.engine.v1.EngineService/Step"
 )
 
-// EngineClient is the client API for Engine service.
+// EngineServiceClient is the client API for EngineService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // Engine is the engine port: one model call that reports what the model writes while it answers.
-type EngineClient interface {
+type EngineServiceClient interface {
 	Step(ctx context.Context, in *StepRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StepResponse], error)
 }
 
-type engineClient struct {
+type engineServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewEngineClient(cc grpc.ClientConnInterface) EngineClient {
-	return &engineClient{cc}
+func NewEngineServiceClient(cc grpc.ClientConnInterface) EngineServiceClient {
+	return &engineServiceClient{cc}
 }
 
-func (c *engineClient) Step(ctx context.Context, in *StepRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StepResponse], error) {
+func (c *engineServiceClient) Step(ctx context.Context, in *StepRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StepResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Engine_ServiceDesc.Streams[0], Engine_Step_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &EngineService_ServiceDesc.Streams[0], EngineService_Step_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -56,71 +56,71 @@ func (c *engineClient) Step(ctx context.Context, in *StepRequest, opts ...grpc.C
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Engine_StepClient = grpc.ServerStreamingClient[StepResponse]
+type EngineService_StepClient = grpc.ServerStreamingClient[StepResponse]
 
-// EngineServer is the server API for Engine service.
-// All implementations must embed UnimplementedEngineServer
+// EngineServiceServer is the server API for EngineService service.
+// All implementations must embed UnimplementedEngineServiceServer
 // for forward compatibility.
 //
 // Engine is the engine port: one model call that reports what the model writes while it answers.
-type EngineServer interface {
+type EngineServiceServer interface {
 	Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error
-	mustEmbedUnimplementedEngineServer()
+	mustEmbedUnimplementedEngineServiceServer()
 }
 
-// UnimplementedEngineServer must be embedded to have
+// UnimplementedEngineServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedEngineServer struct{}
+type UnimplementedEngineServiceServer struct{}
 
-func (UnimplementedEngineServer) Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error {
+func (UnimplementedEngineServiceServer) Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error {
 	return status.Error(codes.Unimplemented, "method Step not implemented")
 }
-func (UnimplementedEngineServer) mustEmbedUnimplementedEngineServer() {}
-func (UnimplementedEngineServer) testEmbeddedByValue()                {}
+func (UnimplementedEngineServiceServer) mustEmbedUnimplementedEngineServiceServer() {}
+func (UnimplementedEngineServiceServer) testEmbeddedByValue()                       {}
 
-// UnsafeEngineServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to EngineServer will
+// UnsafeEngineServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to EngineServiceServer will
 // result in compilation errors.
-type UnsafeEngineServer interface {
-	mustEmbedUnimplementedEngineServer()
+type UnsafeEngineServiceServer interface {
+	mustEmbedUnimplementedEngineServiceServer()
 }
 
-func RegisterEngineServer(s grpc.ServiceRegistrar, srv EngineServer) {
-	// If the following call panics, it indicates UnimplementedEngineServer was
+func RegisterEngineServiceServer(s grpc.ServiceRegistrar, srv EngineServiceServer) {
+	// If the following call panics, it indicates UnimplementedEngineServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&Engine_ServiceDesc, srv)
+	s.RegisterService(&EngineService_ServiceDesc, srv)
 }
 
-func _Engine_Step_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _EngineService_Step_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(StepRequest)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(EngineServer).Step(m, &grpc.GenericServerStream[StepRequest, StepResponse]{ServerStream: stream})
+	return srv.(EngineServiceServer).Step(m, &grpc.GenericServerStream[StepRequest, StepResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Engine_StepServer = grpc.ServerStreamingServer[StepResponse]
+type EngineService_StepServer = grpc.ServerStreamingServer[StepResponse]
 
-// Engine_ServiceDesc is the grpc.ServiceDesc for Engine service.
+// EngineService_ServiceDesc is the grpc.ServiceDesc for EngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var Engine_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "duq.engine.v1.Engine",
-	HandlerType: (*EngineServer)(nil),
+var EngineService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "duq.engine.v1.EngineService",
+	HandlerType: (*EngineServiceServer)(nil),
 	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Step",
-			Handler:       _Engine_Step_Handler,
+			Handler:       _EngineService_Step_Handler,
 			ServerStreams: true,
 		},
 	},
@@ -128,181 +128,181 @@ var Engine_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Credentials_Load_FullMethodName   = "/duq.engine.v1.Credentials/Load"
-	Credentials_Save_FullMethodName   = "/duq.engine.v1.Credentials/Save"
-	Credentials_Remove_FullMethodName = "/duq.engine.v1.Credentials/Remove"
+	CredentialsService_Load_FullMethodName   = "/duq.engine.v1.CredentialsService/Load"
+	CredentialsService_Save_FullMethodName   = "/duq.engine.v1.CredentialsService/Save"
+	CredentialsService_Remove_FullMethodName = "/duq.engine.v1.CredentialsService/Remove"
 )
 
-// CredentialsClient is the client API for Credentials service.
+// CredentialsServiceClient is the client API for CredentialsService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // Credentials is the store of the one secret of the engine the gateway is configured with.
-type CredentialsClient interface {
+type CredentialsServiceClient interface {
 	Load(ctx context.Context, in *LoadRequest, opts ...grpc.CallOption) (*LoadResponse, error)
 	Save(ctx context.Context, in *SaveRequest, opts ...grpc.CallOption) (*SaveResponse, error)
 	Remove(ctx context.Context, in *RemoveRequest, opts ...grpc.CallOption) (*RemoveResponse, error)
 }
 
-type credentialsClient struct {
+type credentialsServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewCredentialsClient(cc grpc.ClientConnInterface) CredentialsClient {
-	return &credentialsClient{cc}
+func NewCredentialsServiceClient(cc grpc.ClientConnInterface) CredentialsServiceClient {
+	return &credentialsServiceClient{cc}
 }
 
-func (c *credentialsClient) Load(ctx context.Context, in *LoadRequest, opts ...grpc.CallOption) (*LoadResponse, error) {
+func (c *credentialsServiceClient) Load(ctx context.Context, in *LoadRequest, opts ...grpc.CallOption) (*LoadResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(LoadResponse)
-	err := c.cc.Invoke(ctx, Credentials_Load_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, CredentialsService_Load_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *credentialsClient) Save(ctx context.Context, in *SaveRequest, opts ...grpc.CallOption) (*SaveResponse, error) {
+func (c *credentialsServiceClient) Save(ctx context.Context, in *SaveRequest, opts ...grpc.CallOption) (*SaveResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SaveResponse)
-	err := c.cc.Invoke(ctx, Credentials_Save_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, CredentialsService_Save_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *credentialsClient) Remove(ctx context.Context, in *RemoveRequest, opts ...grpc.CallOption) (*RemoveResponse, error) {
+func (c *credentialsServiceClient) Remove(ctx context.Context, in *RemoveRequest, opts ...grpc.CallOption) (*RemoveResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RemoveResponse)
-	err := c.cc.Invoke(ctx, Credentials_Remove_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, CredentialsService_Remove_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// CredentialsServer is the server API for Credentials service.
-// All implementations must embed UnimplementedCredentialsServer
+// CredentialsServiceServer is the server API for CredentialsService service.
+// All implementations must embed UnimplementedCredentialsServiceServer
 // for forward compatibility.
 //
 // Credentials is the store of the one secret of the engine the gateway is configured with.
-type CredentialsServer interface {
+type CredentialsServiceServer interface {
 	Load(context.Context, *LoadRequest) (*LoadResponse, error)
 	Save(context.Context, *SaveRequest) (*SaveResponse, error)
 	Remove(context.Context, *RemoveRequest) (*RemoveResponse, error)
-	mustEmbedUnimplementedCredentialsServer()
+	mustEmbedUnimplementedCredentialsServiceServer()
 }
 
-// UnimplementedCredentialsServer must be embedded to have
+// UnimplementedCredentialsServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedCredentialsServer struct{}
+type UnimplementedCredentialsServiceServer struct{}
 
-func (UnimplementedCredentialsServer) Load(context.Context, *LoadRequest) (*LoadResponse, error) {
+func (UnimplementedCredentialsServiceServer) Load(context.Context, *LoadRequest) (*LoadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Load not implemented")
 }
-func (UnimplementedCredentialsServer) Save(context.Context, *SaveRequest) (*SaveResponse, error) {
+func (UnimplementedCredentialsServiceServer) Save(context.Context, *SaveRequest) (*SaveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Save not implemented")
 }
-func (UnimplementedCredentialsServer) Remove(context.Context, *RemoveRequest) (*RemoveResponse, error) {
+func (UnimplementedCredentialsServiceServer) Remove(context.Context, *RemoveRequest) (*RemoveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Remove not implemented")
 }
-func (UnimplementedCredentialsServer) mustEmbedUnimplementedCredentialsServer() {}
-func (UnimplementedCredentialsServer) testEmbeddedByValue()                     {}
+func (UnimplementedCredentialsServiceServer) mustEmbedUnimplementedCredentialsServiceServer() {}
+func (UnimplementedCredentialsServiceServer) testEmbeddedByValue()                            {}
 
-// UnsafeCredentialsServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to CredentialsServer will
+// UnsafeCredentialsServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to CredentialsServiceServer will
 // result in compilation errors.
-type UnsafeCredentialsServer interface {
-	mustEmbedUnimplementedCredentialsServer()
+type UnsafeCredentialsServiceServer interface {
+	mustEmbedUnimplementedCredentialsServiceServer()
 }
 
-func RegisterCredentialsServer(s grpc.ServiceRegistrar, srv CredentialsServer) {
-	// If the following call panics, it indicates UnimplementedCredentialsServer was
+func RegisterCredentialsServiceServer(s grpc.ServiceRegistrar, srv CredentialsServiceServer) {
+	// If the following call panics, it indicates UnimplementedCredentialsServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&Credentials_ServiceDesc, srv)
+	s.RegisterService(&CredentialsService_ServiceDesc, srv)
 }
 
-func _Credentials_Load_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _CredentialsService_Load_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(LoadRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(CredentialsServer).Load(ctx, in)
+		return srv.(CredentialsServiceServer).Load(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Credentials_Load_FullMethodName,
+		FullMethod: CredentialsService_Load_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CredentialsServer).Load(ctx, req.(*LoadRequest))
+		return srv.(CredentialsServiceServer).Load(ctx, req.(*LoadRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Credentials_Save_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _CredentialsService_Save_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SaveRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(CredentialsServer).Save(ctx, in)
+		return srv.(CredentialsServiceServer).Save(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Credentials_Save_FullMethodName,
+		FullMethod: CredentialsService_Save_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CredentialsServer).Save(ctx, req.(*SaveRequest))
+		return srv.(CredentialsServiceServer).Save(ctx, req.(*SaveRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Credentials_Remove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _CredentialsService_Remove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RemoveRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(CredentialsServer).Remove(ctx, in)
+		return srv.(CredentialsServiceServer).Remove(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Credentials_Remove_FullMethodName,
+		FullMethod: CredentialsService_Remove_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CredentialsServer).Remove(ctx, req.(*RemoveRequest))
+		return srv.(CredentialsServiceServer).Remove(ctx, req.(*RemoveRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// Credentials_ServiceDesc is the grpc.ServiceDesc for Credentials service.
+// CredentialsService_ServiceDesc is the grpc.ServiceDesc for CredentialsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var Credentials_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "duq.engine.v1.Credentials",
-	HandlerType: (*CredentialsServer)(nil),
+var CredentialsService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "duq.engine.v1.CredentialsService",
+	HandlerType: (*CredentialsServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Load",
-			Handler:    _Credentials_Load_Handler,
+			Handler:    _CredentialsService_Load_Handler,
 		},
 		{
 			MethodName: "Save",
-			Handler:    _Credentials_Save_Handler,
+			Handler:    _CredentialsService_Save_Handler,
 		},
 		{
 			MethodName: "Remove",
-			Handler:    _Credentials_Remove_Handler,
+			Handler:    _CredentialsService_Remove_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

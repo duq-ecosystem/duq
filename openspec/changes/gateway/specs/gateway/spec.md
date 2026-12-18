@@ -34,10 +34,10 @@ the platform has accepted the channel's credential. `duq-gateway healthcheck` SH
 returns 200 and with 1 otherwise. The gateway's port SHALL NOT be published on the host.
 
 #### Scenario: Pipeline: Gateway health with both dependencies reachable
-- **GIVEN** the gateway built with revision `R`, started with a reachable Postgres, a reachable NATS and a credential
-  of its channel
-- **WHEN** `duq-gateway healthcheck` runs in its container
-- **THEN** it exits with 0, and `GET /health` there returns `{"version":"R","postgres":true,"nats":true}`
+- **GIVEN** the gateway's health handler built with revision `R`, a database that answers its ping and a connected
+  bus
+- **WHEN** it serves `GET /health`
+- **THEN** the status is 200 and the body is `{"version":"R","postgres":true,"nats":true}`
 
 ### Requirement: The owner is answered through the gateway
 The gateway SHALL receive what arrives in the default channel, and the core SHALL send every answer, draft and
@@ -59,14 +59,15 @@ core ran the channel.
   row, and the inbox holds no new message
 
 #### Scenario: Pipeline: A failed send returns its error to the core
-- **GIVEN** a gateway whose channel fails every send with the error `boom`, and the core's channel over the same bus
-- **WHEN** the core sends a text
-- **THEN** the send fails with an error that contains `boom`
+- **GIVEN** the gateway's responder on a channel that fails every send with the error `boom`
+- **WHEN** it answers a send request, and the core's channel is given that reply
+- **THEN** the reply carries the header `Duq-Error` with `boom`, and the core's send fails with an error that
+  contains `boom`
 
 #### Scenario: Pipeline: A draft the channel puts off is not an error of the turn
-- **GIVEN** a gateway whose channel answers a draft with `channel.ErrDraftLater`
-- **WHEN** the core sends a draft
-- **THEN** the core's channel returns `channel.ErrDraftLater`
+- **GIVEN** the gateway's responder on a channel that answers a draft with `channel.ErrDraftLater`
+- **WHEN** it answers a draft request, and the core's channel is given that reply
+- **THEN** the reply has `later` true and no `Duq-Error`, and the core's channel returns `channel.ErrDraftLater`
 
 ### Requirement: A stopped gateway fails the turn and loses no message
 While the gateway is not running, a turn whose answer cannot be sent SHALL fail as a turn with an unsent answer
@@ -79,9 +80,9 @@ fails. A message the owner sends while the gateway is not running SHALL be answe
 - **THEN** the owner receives one answer to `are you there` after the gateway started
 
 #### Scenario: Pipeline: A send without a gateway fails
-- **GIVEN** the core's channel on a bus where no gateway answers
+- **GIVEN** the core's channel on a bus request that fails with the bus's error of no responders
 - **WHEN** the core sends a text
-- **THEN** the send fails with an error, without waiting for a time limit of its own
+- **THEN** the send fails with that error
 
 ### Requirement: Secrets are sealed in the database
 The gateway SHALL keep every secret in the table `secrets`, one row per secret, the value sealed with
@@ -95,19 +96,19 @@ additional data. A row that the key does not open SHALL fail its reader with an 
 - **THEN** it holds the row `channel/telegram`, and its column `sealed` does not contain the bot's token
 
 #### Scenario: Pipeline: A value is read back and is not stored readable
-- **GIVEN** an empty store
-- **WHEN** the value `s3cret-value` is put under `channel/x` and read back
-- **THEN** the read returns `s3cret-value`, and the bytes of the row do not contain it
+- **WHEN** the value `s3cret-value` is sealed for the name `channel/x` and opened for that name
+- **THEN** the opened value is `s3cret-value`, the sealed bytes do not contain it, and sealing it twice gives
+  different bytes
 
 #### Scenario: Pipeline: A sealed value does not open under another name
-- **GIVEN** a store holding a value under `channel/x`
-- **WHEN** its row's `sealed` is copied into a row `channel/y` and `channel/y` is read
-- **THEN** the read fails with an error that names `DUQ_GATEWAY_STORE_KEY`
+- **GIVEN** a value sealed for the name `channel/x`
+- **WHEN** it is opened for the name `channel/y`
+- **THEN** opening fails with an error that names `DUQ_GATEWAY_STORE_KEY`
 
 #### Scenario: Pipeline: Another key does not open the store
-- **GIVEN** a store holding a value written under one key
-- **WHEN** a store with another key reads it
-- **THEN** the read fails with an error that names `DUQ_GATEWAY_STORE_KEY`
+- **GIVEN** a value sealed under one key
+- **WHEN** it is opened under another key
+- **THEN** opening fails with an error that names `DUQ_GATEWAY_STORE_KEY`
 
 ### Requirement: The channel's credential is kept in the store
 The credential of the default channel SHALL be kept in the store of secrets under `channel/<adapter name>` and
@@ -122,10 +123,9 @@ code 1.
   holds no `DUQ_TELEGRAM_BOT_TOKEN`
 
 #### Scenario: Pipeline: Gateway without a credential does not start
-- **GIVEN** a database without a credential of the default channel
-- **WHEN** the gateway starts
-- **THEN** it exits with 1 and standard error is
-  `duq-gateway: the channel telegram has no credential; run the install command on the server`
+- **GIVEN** a store without a credential of the default channel
+- **WHEN** the gateway opens its channel
+- **THEN** it fails with `the channel telegram has no credential; run the install command on the server`
 
 ### Requirement: The credential is kept by a command of the gateway
 `duq-gateway credential` SHALL read the credential from standard input to its end, cut one trailing line break, and
@@ -134,7 +134,7 @@ keep it; an empty value SHALL be refused with `duq-gateway: the credential is em
 and with 2 and one line `duq-gateway: <error>` when it cannot tell.
 
 #### Scenario: Pipeline: Credential status and keeping
-- **GIVEN** a database without a credential
+- **GIVEN** a store without a credential
 - **WHEN** `duq-gateway credential --status` runs, then `duq-gateway credential` with `abc` and a line break on
   standard input, then the status again
 - **THEN** the statuses are 1 with no output, then 0, and the store holds `abc` under the default channel's name
@@ -143,11 +143,10 @@ and with 2 and one line `duq-gateway: <error>` when it cannot tell.
 - **WHEN** `duq-gateway credential` runs with an empty standard input
 - **THEN** it exits with 1 and standard error is `duq-gateway: the credential is empty`, and the store holds nothing
 
-#### Scenario: Pipeline: Credential status without a database
-- **GIVEN** `DUQ_POSTGRES_DSN` pointing to a closed port
+#### Scenario: Pipeline: Credential status of a store that fails
+- **GIVEN** a store whose reads fail
 - **WHEN** `duq-gateway credential --status` runs
-- **THEN** it exits with 2 and standard error is one line that starts with `duq-gateway: ` and contains
-  `DUQ_POSTGRES_DSN`
+- **THEN** it exits with 2 and standard error is one line that starts with `duq-gateway: `
 
 ### Requirement: An installation with the token in its configuration is upgraded without a question
 When the store holds no credential of the default channel and the existing `.env` holds the adapter's credential
@@ -173,9 +172,9 @@ variable.
 The core's program SHALL NOT link a channel adapter or the adapter of the store.
 
 #### Scenario: Pipeline: The core's container is given no key
-- **GIVEN** the stack started from the example configuration
-- **WHEN** the environment of the service `duq` is read
-- **THEN** it holds no variable that starts with `DUQ_TELEGRAM_` and no `DUQ_GATEWAY_STORE_KEY`
+- **WHEN** the embedded `compose.yaml` is parsed
+- **THEN** the environment of the service `duq` names no variable that starts with `DUQ_TELEGRAM_` and no
+  `DUQ_GATEWAY_STORE_KEY`, and the service `gateway` names both
 
 #### Scenario: Pipeline: The core imports neither a channel adapter nor the store's adapter
 - **WHEN** the linter checks a file of `cmd/duq` that imports `internal/channel/registry` or
