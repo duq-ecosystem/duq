@@ -49,6 +49,9 @@ How to use this file:
 | 30 | `input-types` | Nothing changes in the chat; every input is a fact of the journal that names its kind, so Duq behaves by what the signal is, and the stack has no message broker | done |
 | 31 | `restart-resumes-turn` | A message Duq was answering when it restarted is answered after it starts, once, instead of being reported as a failed turn | done |
 | 32 | `test-findings` | The Claude sign-in shows no token, an engine that cannot be reached is named in plain words, and a repeated install no longer says it has written | done |
+| 33 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |
+| 34 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | planned |
+| 35 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
 
 ## Unordered
 
@@ -61,13 +64,7 @@ How to use this file:
 | `images-and-files` | Sends a photo or a file and asks about it; receives files and images | planned |
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
 | `rich-replies` | Buttons, polls, reactions, edits, pinned messages | planned |
-| `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention | planned |
-
-### Memory
-
-| ID | The user observes | Status |
-|---|---|---|
-| `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
+| `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention; the greeting of a new version comes from the signal that Duq came up on it, not from a request in the owner's voice | planned |
 
 ### Approvals
 
@@ -91,7 +88,6 @@ How to use this file:
 | `tool-search` | Duq finds the right tool among any number of connected ones | planned |
 | `skills` | Duq follows a skill in the Agent Skills format | planned |
 | `delegated-tasks` | Duq hands a task to a system with its own agents and reports its outcome | planned |
-| `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | planned |
 
 ### Devices
 
