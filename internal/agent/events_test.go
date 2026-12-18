@@ -196,3 +196,20 @@ func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
 		t.Fatalf("the summarising call summarises %v, want the first two turns as the third turn's call sent them, %v", got, want)
 	}
 }
+
+func TestTheModelSeesTheMarkOfACommand(t *testing.T) {
+	c := &conversation{t: t}
+	help := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Command: "help", Message: textOf(dialog.User, "/help")})
+	c.add(help, turnStarted, struct{}{})
+	c.answer(help, "Ask me anything.")
+	plain := c.start("/notacommand")
+	want := []dialog.Message{
+		textOf(dialog.User, "[command /help]\n/help"), textOf(dialog.Assistant, "Ask me anything."), textOf(dialog.User, "/notacommand"),
+	}
+	if got := c.state.messages(plain); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the context of the turn is %v, want %v", got, want)
+	}
+	if got := c.state.messages(c.state.cut(plain, 0)); !reflect.DeepEqual(got, want[:2]) {
+		t.Fatalf("the summarising call summarises %v, want the turn of the command as its call sent it, %v", got, want[:2])
+	}
+}

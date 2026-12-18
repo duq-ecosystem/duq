@@ -66,21 +66,23 @@ func commandEntity(offset, length int) []telego.MessageEntity {
 	return []telego.MessageEntity{{Type: telego.EntityTypeBotCommand, Offset: offset, Length: length}}
 }
 
-func TestAMessageCarriesTheMeaningOfItsCommand(t *testing.T) {
+func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		text     string
 		entities []telego.MessageEntity
-		want     channel.Command
+		want     string
 	}{
-		{"bare start", "/start", commandEntity(0, 6), channel.Start},
-		{"start with the bot's username", "/start@duq_bot", commandEntity(0, 14), channel.Start},
-		{"start with text", "/start hello", commandEntity(0, 6), channel.NoCommand},
-		{"start with a deep link parameter", "/start K7PQ2MXA", commandEntity(0, 6), channel.NoCommand},
-		{"undeclared command", "/help", commandEntity(0, 5), channel.NoCommand},
-		{"start without an entity", "/start", nil, channel.NoCommand},
-		{"command not at offset 0", "hi /start", commandEntity(3, 6), channel.NoCommand},
-		{"plain text", "hello", nil, channel.NoCommand},
+		{"bare start", "/start", commandEntity(0, 6), "start"},
+		{"start with the bot's username", "/start@duq_bot", commandEntity(0, 14), "start"},
+		{"start with the bot's username and text", "/start@duq_bot hello", commandEntity(0, 14), "start"},
+		{"start with text", "/start hello", commandEntity(0, 6), "start"},
+		{"start with a deep link parameter", "/start K7PQ2MXA", commandEntity(0, 6), "start"},
+		{"another command", "/help", commandEntity(0, 5), "help"},
+		{"start without an entity", "/start", nil, ""},
+		{"slash without an entity", "/notacommand", nil, ""},
+		{"command not at offset 0", "hi /start", commandEntity(3, 6), ""},
+		{"plain text", "hello", nil, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			update := telego.Update{UpdateID: 7, Message: &telego.Message{
@@ -98,7 +100,7 @@ func TestAMessageCarriesTheMeaningOfItsCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got.Text != c.text || got.Command != c.want {
-				t.Fatalf("accept got the text %q with the command %v, want %q with %v", got.Text, got.Command, c.text, c.want)
+				t.Fatalf("accept got the text %q with the command %q, want %q with %q", got.Text, got.Command, c.text, c.want)
 			}
 		})
 	}
