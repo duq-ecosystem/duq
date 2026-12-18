@@ -8,9 +8,10 @@ sends the owner nothing, and the journal records the silent turn.
 ## Requirements
 
 ### Requirement: Every input reaches the model, which may choose silence
-Every input of the owner SHALL reach the model as an ordinary message, a messenger's command that its channel does not
-declare included; the start signal of `start-signal` is not an input. The system text of Duq SHALL tell the model that when an input needs no answer it may reply with exactly
-`NO_REPLY` and nothing else, that its owner then gets no message, and that the choice is its own for every input.
+Every input of the owner SHALL reach the model, every command of the messenger included, marked as `start-signal`
+states. The system text of Duq SHALL tell the model that a message preceded by `[command /<name>]` was sent as a
+command of the messenger, that when an input needs no answer it may reply with exactly `NO_REPLY` and nothing else,
+that its owner then gets no message, and that the choice is its own for every input.
 
 #### Scenario: A bare command reaches the model
 - **GIVEN** a running core
@@ -22,6 +23,11 @@ declare included; the start signal of `start-signal` is not an input. The system
 - **WHEN** the core makes a model call of a turn
 - **THEN** the system text of the call contains `NO_REPLY` and says that a reply of exactly it sends the owner no
   message
+
+#### Scenario: The system text names the command's mark
+- **WHEN** the core makes a model call of a turn
+- **THEN** the system text of the call contains `[command /` and says that such a message was sent as a command of the
+  messenger
 
 ### Requirement: An answer that is the marker sends nothing
 When the model's whole answer, with its surrounding white space removed, is `NO_REPLY` in any letter case, the core
