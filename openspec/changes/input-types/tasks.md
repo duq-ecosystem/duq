@@ -36,11 +36,11 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 3. Checks
 
-- [ ] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 3.2 Pull request, `ci` green on its head commit, merged by rebase
+- [x] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [x] 3.2 Pull request, `ci` green on its head commit, merged by rebase
 
 ## 4. Production
 
-- [ ] 4.1 `The stack runs without a message broker`, observed on the production installation
-- [ ] 4.2 `An input is a fact of the journal with its kind`, `A message accepted before a restart is answered`,
+- [x] 4.1 `The stack runs without a message broker`, observed on the production installation
+- [x] 4.2 `An input is a fact of the journal with its kind`, `A message accepted before a restart is answered`,
       observed in Telegram and in the table `events`

@@ -50,14 +50,14 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 5. Checks
 
-- [ ] 5.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 5.2 Pull request, `ci` green on its head commit, merged by rebase
+- [x] 5.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [x] 5.2 Pull request, `ci` green on its head commit, merged by rebase
 
 ## 6. Production
 
-- [ ] 6.1 `The core's container holds no runtime`, `The runtime's container holds nothing of Duq`, observed in the
+- [x] 6.1 `The core's container holds no runtime`, `The runtime's container holds nothing of Duq`, observed in the
       containers
 - [ ] 6.2 `The engine is switched to a subscription runtime and back` with `claude` and with `antigravity`,
       `The Antigravity runtime is given a clean environment`, `Login keeps the subscription token`, observed on the
       production installation
-- [ ] 6.3 `A stopped runtime's service fails the turn`, observed in Telegram
+- [x] 6.3 `A stopped runtime's service fails the turn`, observed in Telegram

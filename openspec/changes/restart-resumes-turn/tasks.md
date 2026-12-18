@@ -17,14 +17,14 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 3.2 Pull request, `ci` green on its head commit, merged by rebase; the release `0.0.0.2` published
+- [x] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [x] 3.2 Pull request, `ci` green on its head commit, merged by rebase; the release `0.0.0.2` published
 
 ## 4. Production (by a person in the real Telegram)
 
-- [ ] 4.1 `Core restart runs the interrupted turn again`, with the journal read after it
-- [ ] 4.2 `Update received before a stop is answered after the start`
-- [ ] 4.3 `Restart in the middle of an answer` of `live-answer`
+- [x] 4.1 `Core restart runs the interrupted turn again`, with the journal read after it
+- [x] 4.2 `Update received before a stop is answered after the start`
+- [x] 4.3 `Restart in the middle of an answer` of `live-answer`
 
 ## Workflow follow-up
 

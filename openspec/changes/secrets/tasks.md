@@ -47,11 +47,11 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 5. Checks
 
-- [ ] 5.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 5.2 Pull request, `ci` green on its head commit, merged by rebase
+- [x] 5.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [x] 5.2 Pull request, `ci` green on its head commit, merged by rebase
 
 ## 6. Production
 
-- [ ] 6.1 `A clean installation keeps the bot token in the store`, `A clean installation keeps the engine's key in
+- [x] 6.1 `A clean installation keeps the bot token in the store`, `A clean installation keeps the engine's key in
       the store`, observed on the production installation and in Telegram
-- [ ] 6.2 `The store holds no readable token`, observed in the table with `psql`
+- [x] 6.2 `The store holds no readable token`, observed in the table with `psql`
