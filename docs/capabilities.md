@@ -36,12 +36,12 @@ How to use this file:
 | 17 | `notes-without-chat-signin` | The notes of `0.0.0.0`, which the greeting retells and the release shows, do not say the engine is signed in in the chat | done |
 | 18 | `signin-terminal-handback` | After the Claude sign-in the owner's terminal is handed back whole: nothing of Duq's reads it after the CLI has exited, so a terminal's late reply reaches its next reader | done |
 | 19 | `claude-default-opus` | Duq on the engine `claude` answers on Claude Opus by default | done |
-| 20 | `stray-terminal-reply` | A second install over a slow link shows the engine CLI's sign-in screen without a terminal's reply in front of it; Ctrl-C at a step of the installer still ends it | in-progress |
-| 21 | `formatted-answers` | Formatting in Duq's answer is shown in Telegram as formatting (bold, italic, code, links, lists, headings, quotations, tables), never as raw markup characters, in a long answer's every part | in-progress |
+| 20 | `stray-terminal-reply` | A second install over a slow link shows the engine CLI's sign-in screen without a terminal's reply in front of it; Ctrl-C at a step of the installer still ends it | done |
+| 21 | `formatted-answers` | Formatting in Duq's answer is shown in Telegram as formatting (bold, italic, code, links, lists, headings, quotations, tables), never as raw markup characters, in a long answer's every part | done |
 | 22 | `chosen-silence` | Duq answers what needs an answer and may stay silent on what does not, such as a bare `/start`; a normal message gets a normal answer and a failure is still reported | done |
-| 23 | `live-answer` | The answer appears in Telegram as it is written, the model's latest thought in Telegram's thinking block above it | in-progress |
-| 24 | `prompt-cache` | Nothing new in the chat: the calls of a conversation begin the same way, so a provider's prompt cache serves them, and the journal records how many input tokens each call read from the cache | in-progress |
-| 25 | `start-signal` | Pressing Start in the bot's chat, or sending a bare `/start`, gets no answer and starts no turn; a stranger's `/start` still gets the stranger's reply, and any other command reaches the model as before | in-progress |
+| 23 | `live-answer` | The answer appears in Telegram as it is written, the model's latest thought in Telegram's thinking block above it | done |
+| 24 | `prompt-cache` | Nothing new in the chat: the calls of a conversation begin the same way, so a provider's prompt cache serves them, and the journal records how many input tokens each call read from the cache | done |
+| 25 | `start-signal` | Pressing Start in the bot's chat, or sending a bare `/start`, gets no answer and starts no turn; a stranger's `/start` still gets the stranger's reply, and any other command reaches the model as before | done |
 | 26 | `test-pyramid` | Nothing changes in the chat; the logic is covered by unit tests that need only the Go toolchain and take seconds, and the real Postgres, NATS and Compose are started once, only for the tests of the adapters, the migrations and the stack | done |
 | 27 | `secrets` | Nothing changes in the chat; Duq keeps its own keys sealed in its database: the bot token and the provider's key leave `.env` and the plain table | done |
 | 28 | `engine-isolation` | Nothing changes in the chat; a subscription runtime runs in a container of its own, apart from Duq's database, bus and keys, with its own sign-in | done |

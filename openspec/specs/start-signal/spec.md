@@ -1,9 +1,11 @@
+# start-signal Specification
+
 ## Purpose
 
 A messenger's client sends its own signals to Duq as commands. Each channel declares the commands it knows and what
 each means to Duq; the start signal of the client gets no answer, and every other command reaches the model.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A bare start command of the owner gets nothing
 When the owner sends, in the private chat, a message that is the command `start` alone, as Telegram marks it (a
