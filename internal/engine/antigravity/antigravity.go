@@ -55,7 +55,6 @@ func Adapter() engine.Adapter {
 		New:      New,
 		Login:    Login,
 		SignedIn: SignedIn,
-		Runtime:  true,
 		Setup: engine.Setup{
 			Description: "Google Antigravity CLI, your Google account",
 			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",
@@ -91,16 +90,15 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 	}
 }
 
-// command returns the runtime's command with args, in the engine's directory, with the engine's environment and none of
-// this process's.
+// command returns the runtime's command with args, in the engine's directory, with the engine's environment.
 func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, cfg.Command, args...)
 	cmd.Dir = cfg.Dir
-	cmd.Env = []string{
-		"HOME=" + cfg.Dir,
+	cmd.Env = append(os.Environ(),
+		"HOME="+cfg.Dir,
 		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
 		"AGY_CLI_AUTO_COMPACT_OVERRIDE=100%",
-	}
+	)
 	return cmd
 }
 

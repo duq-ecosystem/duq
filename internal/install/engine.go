@@ -59,7 +59,7 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !adapter.Runtime {
+	if adapter.Setup.Install == "" {
 		return noRuntime, nil
 	}
 	current, ok := c.kept(keyRuntime)
