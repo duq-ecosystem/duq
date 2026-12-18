@@ -159,8 +159,9 @@ func (w *untilToken) showsToken() bool {
 	return false
 }
 
-// controlSequences returns the control sequences of output, without its other bytes, and the start of a sequence
-// cut at its end: ESC [ up to its final byte, ESC ] up to BEL or ESC \, and ESC with the one byte after it.
+// controlSequences returns the control sequences of output (ECMA-48), without its other bytes, and the start of a
+// sequence cut at its end: ESC [ up to its final byte; ESC ], ESC P, ESC X, ESC ^ and ESC _ with their string up to
+// BEL or ESC \; any other ESC with its intermediate bytes and its final byte.
 func controlSequences(output []byte) (sequences, cut []byte) {
 	const esc = 0x1b
 	for i := 0; i < len(output); {
@@ -175,10 +176,12 @@ func controlSequences(output []byte) (sequences, cut []byte) {
 			if j := bytes.IndexFunc(output[i+2:], func(r rune) bool { return r >= 0x40 && r <= 0x7e }); j >= 0 {
 				end = i + 2 + j + 1
 			}
-		case output[i+1] == ']':
+		case bytes.IndexByte([]byte("]PX^_"), output[i+1]) >= 0:
 			end = oscEnd(output, i+2)
 		default:
-			end = i + 2
+			if j := bytes.IndexFunc(output[i+1:], func(r rune) bool { return r < 0x20 || r > 0x2f }); j >= 0 {
+				end = i + 1 + j + 1
+			}
 		}
 		if end < 0 {
 			return sequences, output[i:]
@@ -189,8 +192,8 @@ func controlSequences(output []byte) (sequences, cut []byte) {
 	return sequences, nil
 }
 
-// oscEnd returns the index after the BEL or ESC \ that ends the operating system command whose text starts at start,
-// or -1 when output does not hold it.
+// oscEnd returns the index after the BEL or ESC \ that ends the control string whose text starts at start, or -1 when
+// output does not hold it.
 func oscEnd(output []byte, start int) int {
 	end := -1
 	if j := bytes.IndexByte(output[start:], '\a'); j >= 0 {

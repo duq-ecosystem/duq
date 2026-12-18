@@ -96,3 +96,13 @@ func TestTheAdapterHasARuntime(t *testing.T) {
 		t.Error("the adapter does not state that it starts a runtime")
 	}
 }
+
+func TestControlSequencesKeepTheirIntermediateBytesAndStrings(t *testing.T) {
+	t.Parallel()
+	output := "text\033(Bmore\033_Gi=31,a=q;AAAA\033\\tail\033Pq#0\033\\end\033#8"
+	sequences, cut := controlSequences([]byte(output))
+	want := "\033(B\033_Gi=31,a=q;AAAA\033\\\033Pq#0\033\\\033#8"
+	if string(sequences) != want || cut != nil {
+		t.Errorf("controlSequences(%q) = %q, %q; want %q, nil", output, sequences, cut, want)
+	}
+}
