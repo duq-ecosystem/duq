@@ -37,9 +37,9 @@ The adapter SHALL give the CLI the subscription token of the sign-in and SHALL N
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal of the owner's terminal's size,
-passing the owner's input and the CLI's output through unchanged, SHALL take the token off the screen the CLI leaves
-when it exits, and SHALL keep in the database a token its check accepted. The engine SHALL be signed in while a token
-is kept. A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove the token.
+SHALL take the token off the CLI's screen while the CLI runs, the last whole token it shows, and SHALL keep in the database a token its check
+accepted. The engine SHALL be signed in while a token is kept. A step the CLI refuses for its token SHALL fail with the
+signed-out error and SHALL remove the token.
 
 #### Scenario: Login keeps the subscription token
 - **GIVEN** the engine `claude` without a token
@@ -63,6 +63,16 @@ is kept. A step the CLI refuses for its token SHALL fail with the signed-out err
 - **GIVEN** a screen 40 columns wide on which the CLI drew an earlier frame and then the token broken into rows
 - **WHEN** the adapter reads the token off it
 - **THEN** it takes the whole token, and from a screen without a token it takes none
+
+#### Scenario: Pipeline: A token broken inside its prefix is read whole
+- **GIVEN** a screen 40 columns wide on which the CLI's text wraps the token inside `sk-ant-oat01-`
+- **WHEN** the adapter reads the token off it
+- **THEN** it takes the whole token
+
+#### Scenario: Pipeline: A token the CLI clears before it exits is kept
+- **GIVEN** the CLI's output in chunks: a frame with the token, then a chunk that clears the screen
+- **WHEN** the sign-in passes them through
+- **THEN** the token taken is the one the first frame showed
 
 ### Requirement: The Claude engine names the failures of the CLI
 A usage limit of the subscription SHALL fail the step with `the Claude subscription's usage limit is reached.`, and
@@ -140,7 +150,7 @@ and to ask again on its screen.
 #### Scenario: Refused token fails the sign-in
 - **GIVEN** the engine `claude` without a token
 - **WHEN** `duq login` runs and the token the CLI showed is one the CLI refuses
-- **THEN** it exits with a non-zero status, and the table `credentials` holds no token for the engine `claude`
+- **THEN** it exits with a non-zero status, and the table `secrets` holds no row `engine/claude`
 
 #### Scenario: Pipeline: The Claude sign-in without a terminal fails at once
 - **GIVEN** the engine `claude` without a token
@@ -151,4 +161,21 @@ and to ask again on its screen.
 - **GIVEN** the install command on a terminal with the engine `claude` signed out
 - **WHEN** the owner enters a code the CLI does not accept into the CLI's field
 - **THEN** the terminal shows the CLI's own refusal, Duq shows nothing of its own until the CLI exits, and the table
-  `credentials` holds no token for the engine `claude`
+  `secrets` holds no row `engine/claude`
+
+### Requirement: The Claude sign-in shows no token
+The owner's input SHALL reach the CLI unchanged. The CLI's output SHALL reach the owner's terminal until the beginning
+of a token, `sk-ant-`, appears on the CLI's screen, even broken across rows, and from then on only its control
+sequences, none of its text.
+
+#### Scenario: The sign-in shows no token
+- **GIVEN** the engine `claude` without a token
+- **WHEN** the install command runs on a terminal and the owner completes the CLI's sign-in
+- **THEN** the command ends with `Duq is installed.`, and the terminal's screen and scrollback hold no `sk-ant-`
+
+#### Scenario: Pipeline: The output stops reaching the terminal at the token
+- **GIVEN** the CLI's output in chunks: a frame with a link, then a chunk that draws the token, then a chunk of text
+  and control sequences
+- **WHEN** the sign-in passes them to the owner's terminal
+- **THEN** the terminal receives the first chunk whole and of the rest only the control sequences, and the token is
+  taken off the screen

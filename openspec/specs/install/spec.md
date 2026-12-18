@@ -13,6 +13,8 @@ spec states what that command does and what the owner sees.
 `duq install` SHALL write `compose.yaml` and `.env` into the install directory. `.env` holds exactly the variables of
 `.env.example`, in its order. The value of a variable is, in this order of preference: its value in an existing
 `.env`; its value in the environment of the installer; what the installer finds out; its value in `.env.example`.
+The installer SHALL generate `DUQ_STORE_KEY` when no existing `.env` holds it, and SHALL keep an existing one. `.env`
+SHALL hold no credential of a channel.
 
 #### Scenario: Existing configuration is kept
 - **GIVEN** an install directory whose `.env` holds every variable, and one variable that `.env.example` does not have
@@ -24,12 +26,18 @@ spec states what that command does and what the owner sees.
 - **GIVEN** an empty install directory and the default channel, its credential, the engine and the runtime path in the
   environment
 - **WHEN** `duq install` runs with an empty standard input
-- **THEN** it asks nothing, and `.env` holds those values
+- **THEN** it asks nothing, `.env` holds those values except the credential, and the store of secrets holds the
+  credential
 
 #### Scenario: Database password is generated
 - **GIVEN** an empty install directory
 - **WHEN** `duq install` has run twice, each in its own directory
 - **THEN** each `.env` holds a `DUQ_POSTGRES_PASSWORD` of 32 hexadecimal digits, and the two differ
+
+#### Scenario: Pipeline: The store key is generated once
+- **GIVEN** an empty install directory
+- **WHEN** `duq install` has written `.env`, and then runs again there
+- **THEN** `.env` holds a `DUQ_STORE_KEY` of 64 hexadecimal digits, the same after the second run
 
 #### Scenario: Configuration is readable by root only
 - **WHEN** `duq install` has written `.env`
@@ -127,14 +135,22 @@ is signed in and with 1 when it is not.
 
 ### Requirement: The installer starts Duq
 
-The installer SHALL start the stack and wait until it is healthy, then SHALL put the node program into the install
-directory and install the node, and SHALL print `Duq is installed.` A step that fails SHALL end the installer with a
-non-zero status and the output of the failed step.
+The installer SHALL give the core the node's key, start the stack and wait until it is healthy, then SHALL put the
+node program into the install directory and install the node, and SHALL print `Duq is installed.` It SHALL generate
+`DUQ_NODE_KEY` when no existing `.env` holds it, and SHALL keep an existing one. A step that fails SHALL end the
+installer with a non-zero status and the output of the failed step.
 
 #### Scenario: Install starts the stack and the node
 - **WHEN** `duq install` runs
-- **THEN** it has run, in this order: the stack start that waits for health, the copy of the node program out of the core's container, the node's installation with the `.env` of the install directory
+- **THEN** it has run, in this order: `duq node --name <DUQ_NODE_NAME>` in the core's container with the
+  key of `.env` on standard input, the stack start that waits for health, the copy of the node program out of the
+  core's container, the node's installation with the `.env` of the install directory
 - **AND** it exits with 0 after printing the closing line `Duq is installed.`
+
+#### Scenario: Pipeline: The node's key is generated once
+- **GIVEN** an empty install directory
+- **WHEN** `duq install` has written `.env`, and then runs again there
+- **THEN** `.env` holds a `DUQ_NODE_KEY` of 64 hexadecimal digits, the same after the second run
 
 #### Scenario: Failed stack start fails the install
 - **GIVEN** a stack that does not start
@@ -293,7 +309,7 @@ wordmark `Duq` in the accent colour and the dim line `Personal AI assistant. Set
 #### Scenario: Install on a terminal shows the styled dialogue
 - **GIVEN** the production installation
 - **WHEN** the install command of `README.md` is run as root on a terminal of the production server
-- **THEN** the terminal shows the wordmark `Duq`, `✓ Database and bus`, `✓ Starting Duq`, `✓ Node` and
+- **THEN** the terminal shows the wordmark `Duq`, `✓ Database`, `✓ Starting Duq`, `✓ Node` and
   `✓ Duq is installed.`, and no line of Docker Compose or of `docker pull`
 
 #### Scenario: Pipeline: Arrow-down and Enter choose the second engine
@@ -320,7 +336,7 @@ On a terminal the question `Telegram bot token` SHALL be an input field with the
 ### Requirement: A styled step shows a duck, then its outcome
 On a terminal each step SHALL show an animated duck with the step's title while it runs, then `✓ <title>` when it
 succeeds, or `✗ <title>` followed by the step's output when it fails; its output SHALL be shown only then. The steps
-SHALL be `Engine runtime` (the runtime's installer, only when it runs), `Database and bus`, `Starting Duq` and `Node`.
+SHALL be `Engine runtime` (the runtime's installer, only when it runs), `Database`, `Starting Duq` and `Node`.
 
 #### Scenario: Pipeline: A failing step shows its output
 - **GIVEN** a step on a terminal whose command prints `boom` and fails
@@ -399,4 +415,19 @@ Without an owner in the database the core SHALL NOT start, and its first start S
 #### Scenario: Pipeline: The first start greets with the version
 - **GIVEN** a database with an owner, an empty journal, and an engine signed in
 - **WHEN** the core starts
-- **THEN** the inbox holds the input of its version, and the journal holds no `owner.greeted`
+- **THEN** the journal holds the input of its version, and the journal holds no `owner.greeted`
+
+### Requirement: An engine without a runtime leaves no runtime's service
+When the chosen engine has no runtime, the installer SHALL remove the container of the runtime's service before it
+starts the stack, so that no container of it exists after the run.
+
+#### Scenario: Switching back to an engine without a runtime removes the runtime's service
+- **GIVEN** the production installation with the engine `claude`, whose runtime's service runs
+- **WHEN** the install command of `README.md` is run with `DUQ_ENGINE=native`
+- **THEN** no container of the service `engine` exists, and the owner's next message is answered
+
+#### Scenario: Pipeline: The start of an engine without a runtime removes the runtime's service first
+- **WHEN** the installer starts the stack for each engine adapter in turn
+- **THEN** for an adapter without a runtime its first command is
+  `docker compose --project-directory <dir> --profile runtime rm --stop --force engine`, and for an adapter with a
+  runtime there is no such command

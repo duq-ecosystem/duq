@@ -1,9 +1,11 @@
+# input-types Specification
+
 ## Purpose
 
 Everything that reaches Duq and starts a turn is one fact of the journal that names its kind, so that Duq behaves by
 what the signal is. The journal is the only queue of inputs; the stack has no message broker.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: An input names its kind
 The data of every `input.received` SHALL hold the input's kind as `"kind"`: `message` for a person's message through

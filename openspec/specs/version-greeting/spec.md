@@ -8,7 +8,7 @@ naming the version and telling what came with it since the last greeted version.
 ## Requirements
 
 ### Requirement: Duq greets its owner on a new version
-Once the core has started, the core SHALL put into the inbox an input of the owner with the origin
+Once the core has started, the core SHALL append to the journal an input of the kind `version` with the origin
 `version:<version>` of `internal/version/VERSION`, whose text asks the model to greet the owner, name that version and
 tell what the owner can do now. The owner SHALL receive the model's answer, and no fixed greeting text. A start whose version the journal already holds SHALL send nothing.
 
@@ -36,13 +36,13 @@ tell what the owner can do now. The owner SHALL receive the model's answer, and 
 - **GIVEN** an agent of the version `1.2.3.4` with the notes `Reads voice messages.` of `1.2.3.4`, whose owner is known
   in the default channel `telegram` at the address `77` and whose engine is signed in
 - **WHEN** it starts
-- **THEN** the inbox holds one input with the origin `version:1.2.3.4`, the channel `telegram`, the address `77`, the
+- **THEN** the journal holds one `input.received` of the kind `version` with the origin `version:1.2.3.4`, the channel `telegram`, the address `77`, the
   owner's identifier as the user, and a text that holds `1.2.3.4` and `Reads voice messages.`
 
 #### Scenario: Pipeline: A second start on the same version appends nothing
 - **GIVEN** an agent of the version `1.2.3.4` whose journal holds the `input.received` with the origin
   `version:1.2.3.4`
-- **WHEN** it starts again and consumes its inbox
+- **WHEN** it starts again
 - **THEN** the journal holds one `input.received` with that origin
 
 ### Requirement: The greeting tells what came since the last greeted version
@@ -94,7 +94,7 @@ in the default channel <name>` and SHALL put no input.
 #### Scenario: Pipeline: A default channel without an account stops the start
 - **GIVEN** an agent with the default channel `other`, whose owner has an account in `telegram` only
 - **WHEN** it starts
-- **THEN** the start fails with `the owner has no account in the default channel other`, and the inbox holds nothing
+- **THEN** the start fails with `the owner has no account in the default channel other`, and the journal holds nothing
 
 ### Requirement: A failed greeting is a failed turn
 A model call of the greeting that fails SHALL finish its turn with the error, and the owner SHALL receive

@@ -117,9 +117,8 @@ its own, when it fails after `SIGINT` or `SIGTERM` arrived or when Ctrl-C is pre
 - **THEN** the wait returns the interruption, and that line is a row of its own on the screen
 
 ### Requirement: An input of the owner names the owner
-The core SHALL resolve the sender of every inbound message of a channel before the message enters the inbox. The
-`duq.inbox.v1.Input` of a message of the owner SHALL carry the owner's identifier as `user`, and the data of its
-`input.received` SHALL hold it as `"user": "<uuid>"`.
+The core SHALL resolve the sender of every inbound message of a channel before the message is appended to the journal. The
+data of the `input.received` of a message of the owner SHALL hold the owner's identifier as `"user": "<uuid>"`.
 
 #### Scenario: Pipeline: The input of the owner names the owner
 - **GIVEN** a core whose owner is known in `telegram` as `4242`

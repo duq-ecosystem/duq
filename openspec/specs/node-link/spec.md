@@ -1,9 +1,11 @@
+# node-link Specification
+
 ## Purpose
 
 A node is Duq's hands on a machine. It connects to the core by itself and proves who it is with its own key; the
 core reaches every node through one port, and the bus has no door outside the stack.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A node connects to the core with its key
 The node SHALL open one gRPC stream `duq.node.v1.LinkService.Connect` to the core at `DUQ_NODE_CORE_ADDR`, naming
