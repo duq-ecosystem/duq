@@ -12,7 +12,7 @@ green. The unit tests follow the rule of `test-pyramid`.
       `go test ./internal/secrets/...`
 - [x] 1.2 `internal/secrets/secretstest` (D-1): the contract suite of `Get`, `Put`, `Delete` and `ErrNotFound`, one
       scenario at a time, against the in-memory store. Verified by `go test ./internal/secrets/...`
-- [ ] 1.3 `0001_schema.sql` in place of the six migrations, and the adapter (D-1, D-3): in `test/integration` the contract suite runs against the
+- [x] 1.3 `0001_schema.sql` in place of the six migrations, and the adapter (D-1, D-3): in `test/integration` the contract suite runs against the
       adapter, the column `sealed` does not contain the value, and the migrated database has no table
       `credentials`. Verified by the pipeline's `go test ./test/integration/`
 
