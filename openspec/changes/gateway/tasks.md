@@ -1,9 +1,10 @@
 ## 1. Tests
 
-Unit tests only, by the rule of `unit-tests`; each is written before its code and seen to fail.
+Unit tests by the rule of `test-pyramid`, each written before its code and seen to fail; the last item is the
+integration test of this change.
 
 - [ ] 1.1 The sealing: the three sealing scenarios; a key that is not 64 hexadecimal digits is refused (D-3)
-- [ ] 1.2 `secretstest`, the in-memory store, with tests of `Get`, `Put`, `Delete` and `ErrNotFound`
+- [ ] 1.2 `secretstest`: the in-memory store and the contract suite of `Get`, `Put`, `Delete` and `ErrNotFound`
 - [ ] 1.3 `internal/gateway`: the tests of `accept` move from `internal/agent`, on `identitytest` and `inboxtest`
       (D-5); the responders of send and draft on a channel of the test, called with a request and returning the
       reply (D-6)
@@ -17,6 +18,9 @@ Unit tests only, by the rule of `unit-tests`; each is written before its code an
       store key is kept (D-10)
 - [ ] 1.7 `deploy`: the embedded `compose.yaml`, parsed with `go.yaml.in/yaml/v3`: the services, `depends_on` of
       `duq`, and which service names which variable
+- [ ] 1.8 Integration: `test/integration` runs the contract suite of `secretstest` against `internal/secrets/postgres`
+      and checks that the column `sealed` does not contain the value; `test/compose`: the stack starts with four
+      healthy services and the core starts after the gateway
 
 ## 2. Code
 

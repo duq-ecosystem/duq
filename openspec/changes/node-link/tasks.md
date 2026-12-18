@@ -1,6 +1,7 @@
 ## 1. Tests
 
-Unit tests only, by the rule of `unit-tests`; each is written before its code and seen to fail.
+Unit tests by the rule of `test-pyramid`, each written before its code and seen to fail; the last item is the
+integration test of this change.
 
 - [ ] 1.1 `internal/gateway/nodes`, the service and a client joined by `bufconn`, the bus behind an interface of the
       test and the store on `secretstest`: every `Pipeline:` scenario of `The core reaches a node through the
@@ -14,6 +15,8 @@ Unit tests only, by the rule of `unit-tests`; each is written before its code an
       input before the stack starts (D-4)
 - [ ] 1.5 `deploy`: the embedded `compose.yaml` parsed: NATS publishes no port; the gateway's node port is published
       on `127.0.0.1` only; the service `gateway` names no `DUQ_NODE_KEY`
+- [ ] 1.6 Integration: `test/compose`: the node program connects to the gateway of the started stack with the key the
+      gateway was given, and `GET /nodes/<name>` returns 200; NATS has no published port
 
 ## 2. Code
 

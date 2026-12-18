@@ -1,6 +1,7 @@
 ## 1. Tests
 
-Unit tests only, by the rule of `unit-tests`; each is written before its code and seen to fail.
+Unit tests by the rule of `test-pyramid`, each written before its code and seen to fail; the last item is the
+integration test of this change.
 
 - [ ] 1.1 `internal/engine/remote`, client and server joined by `bufconn`: a `Step` returns the reply of the served
       engine, calls `Watch` in order, maps each named error so that `errors.Is` holds and the text is kept, maps
@@ -16,6 +17,10 @@ Unit tests only, by the rule of `unit-tests`; each is written before its code an
 - [ ] 1.6 `internal/install`: the status and the sign-in run in `gateway` or `engine` by the adapter;
       `COMPOSE_PROFILES` is `runtime` or empty (D-4, D-6)
 - [ ] 1.7 `deploy`: the embedded `compose.yaml` parsed: the service `engine` and what `duq` lost (D-4)
+- [ ] 1.8 Integration: `test/integration`: a database at the schema before this change with a row of `credentials`
+      has, after the migrations, the sealed row and no table `credentials`; `test/compose`: with the profile the
+      service `engine` is healthy and resolves `gateway` but not `postgres`, `nats` or `duq`; without it no container
+      of `engine` exists
 
 ## 2. Code
 
