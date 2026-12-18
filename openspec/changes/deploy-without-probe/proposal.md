@@ -7,7 +7,7 @@ checked the same setting on every push. The project owner decided to remove it.
 ## What Changes
 
 - The step Deploy of the pipeline no longer runs `id` with the deployment key; it runs `duq deploy <hash>` only.
-- The scenario `Pipeline: deployment key runs nothing but a deployment` of `foundation` is removed.
+- The scenario `Pipeline: deployment key runs nothing but a deployment` of `foundation` is removed; OpenSpec drops a scenario only with its requirement, so the requirement `Master is deployed and verified` is removed and its text returns unchanged as `A green master is deployed and verified`.
 - Unchanged: the key's restriction on the server, `duq deploy` refusing anything but a commit hash, the check that the
   commit is still the head of `master`, and the verification of the deployed version.
 
