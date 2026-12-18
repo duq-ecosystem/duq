@@ -1,0 +1,36 @@
+## Context
+
+Three defects of `0.0.0.2`, found on the production server; their causes are in the proposal.
+
+## Decisions
+
+### D-1: The CLI's output reaches the terminal through a writer that stops at the token
+
+`onTerminal` in `internal/engine/claude/signin.go` copies the pseudo-terminal's output into `io.MultiWriter(out,
+screen)`. That is replaced by one writer, `untilToken`, that holds `out` and the `midterm` screen. Its `Write(p)`
+writes `p` to the screen first; then, while no row of the screen matches `tokenText`, it writes `p` to `out`. From the
+first `Write` after which a row matches, it writes to `out` only the control sequences of `p`: `ESC [` with its
+parameter and intermediate bytes up to its final byte (`0x40`–`0x7E`), `ESC ]` up to `BEL` or `ESC \`, and `ESC`
+with the one byte after it; every other byte is dropped. A sequence cut at the end of `p` is completed from the next
+`Write` before it is written. The control sequences keep the terminal's modes (cursor, alternate screen) as the CLI
+leaves them. `printedToken` reads the token off the screen as before.
+
+### D-2: `ErrUnreachable` in the engine port, `Unavailable` maps to it
+
+`internal/engine/engine.go` gains `ErrUnreachable = errors.New("the engine is not reachable.")` beside the other
+named errors. In `internal/engine/remote/remote.go`, `Client.Step` returns `engine.ErrUnreachable` when the error of
+`Step` or of `Recv` has the gRPC status code `codes.Unavailable` (`status.Code(err)`), and the error as before
+otherwise. The pipeline scenario is a unit test of the client against a `bufconn` listener whose server was stopped.
+
+### D-3: `pairOwner` tells whether it paired
+
+`pairOwner` returns whether it ran the pairing; `credentialAndOwner` passes that on to `Run`, which calls
+`o.Screen.Done(closing, setup.Texts.Written)` when it paired and `o.Screen.Done(closing, "")` otherwise. The styled
+screen prints no line for an empty note; the plain screen prints no note at all, as today. The unit test calls the
+function that chooses the note.
+
+### D-4: Version `0.0.0.3`
+
+`internal/version/VERSION` is `0.0.0.3`; `internal/version/notes/0.0.0.3.md` says, to the owner, that the Claude
+sign-in no longer shows its token, that a stopped engine is named in plain words, and that a repeated install no
+longer claims to have written.

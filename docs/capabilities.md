@@ -48,6 +48,7 @@ How to use this file:
 | 29 | `node-link` | Nothing changes in the chat; the node connects to the core with its own key, and the bus has no port on the server | in-progress |
 | 30 | `input-types` | Nothing changes in the chat; every input is a fact of the journal that names its kind, so Duq behaves by what the signal is, and the stack has no message broker | in-progress |
 | 31 | `restart-resumes-turn` | A message Duq was answering when it restarted is answered after it starts, once, instead of being reported as a failed turn | in-progress |
+| 32 | `test-findings` | The Claude sign-in shows no token, an engine that cannot be reached is named in plain words, and a repeated install no longer says it has written | in-progress |
 
 ## Unordered
 
