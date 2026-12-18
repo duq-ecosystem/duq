@@ -78,7 +78,9 @@ After it has written `.env`, in the step `Database and bus`, the installer runs
 `docker compose run --rm -T duq credential --status`. On 1 it takes the credential from the adapter's variable in its
 own environment, or else asks the adapter's question and checks the answer with the adapter's check as today, and
 hands the value to `docker compose run --rm -T duq credential` on standard input. Then it pairs the owner as before.
-The credential's question therefore comes after the engine's questions and before the pairing. `.env` is written
+The credential's question therefore comes after the engine's questions and before the pairing. The styled
+dialogue's requirement of `install` is modified to this order: the installer can tell whether a credential is kept
+only once the database runs, and the token is asked next to the pairing that needs it. `.env` is written
 from `.env.example`, which no longer has the token's variable.
 
 ### D-8. Import rules
