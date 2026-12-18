@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/deploy"
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -39,7 +40,8 @@ type Options struct {
 const closing = "Duq is installed."
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
-// pairs the owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
+// hands the default channel's credential to the store of secrets when it keeps none the platform accepts, pairs the
+// owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
 // node. A command that fails ends it.
 func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
@@ -64,7 +66,7 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	if err := pairOwner(ctx, o, existing, setup.OldOwner); err != nil {
+	if err := credentialAndOwner(ctx, o, existing, values, setup); err != nil {
 		return err
 	}
 	if err := signIn(ctx, o); err != nil {
@@ -84,9 +86,45 @@ func Run(ctx context.Context, o Options) error {
 	return o.Screen.Done(closing, setup.Texts.Written)
 }
 
+// credentialAndOwner brings the database and the bus up, hands the credential of the default channel, whose
+// installation is setup, to the store of secrets unless it keeps one the platform accepts, and pairs the owner unless
+// one is paired; existing and values are the variables of the existing .env and of the written one.
+func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channel.Install) error {
+	kept, paired, err := databaseAndBus(ctx, o)
+	if err != nil {
+		return err
+	}
+	err = keepCredential(ctx, o, setup.Credential, configured(values), kept, func(ctx context.Context, credential string) error {
+		return runCommand(handOver(ctx, o, credential))
+	})
+	if err != nil {
+		return err
+	}
+	return pairOwner(ctx, o, existing, setup.OldOwner, paired)
+}
+
+// configured returns the variables of the written .env by name; an absent or empty one is an error that names it.
+func configured(values map[string]string) func(context.Context, string) (string, error) {
+	return func(_ context.Context, key string) (string, error) {
+		value := values[key]
+		if value == "" {
+			return "", fmt.Errorf("%s: not set", key)
+		}
+		return value, nil
+	}
+}
+
+// runCommand runs cmd; a failure names its command line.
+func runCommand(cmd *exec.Cmd) error {
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
+	}
+	return nil
+}
+
 // signIn asks the engine in the core's container whether it is signed in and, when it answers that it is not, runs
 // its sign-in there on the installer's terminal: the runtime's own sign-in on its own screen, or Duq's question. The
-// database is up: the pairing's step started it.
+// database is up: the step Database and bus started it.
 func signIn(ctx context.Context, o Options) error {
 	signedIn, err := done(ctx, o, quiet(o, "run", "--rm", "-T", "duq", "login", "--status"), o.Out, o.Err)
 	if err != nil || signedIn {

@@ -17,7 +17,9 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
+	"golang.org/x/sys/unix"
 
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 )
 
@@ -116,7 +118,9 @@ func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
+	// The credential of the environment is kept without a question, so the installer reaches the key question.
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native",
+		defaultCredential(t).Variable+"=123456:"+strings.Repeat("A", 35))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -156,14 +160,67 @@ func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
 }
 
+func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
+	image := builtImage(t)
+	dir := installation(t, image)
+	keyboard, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	screen := watch(t, keyboard)
+	credential := defaultCredential(t)
+	t.Logf("the database step:\n%s", screen.waitFor(t, "✓ Database and bus"))
+	t.Logf("the credential field:\n%s", screen.waitFor(t, credential.Title))
+	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
+		t.Fatal(err)
+	}
+	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
+}
+
+// defaultCredential returns the credential of the default channel of .env.example.
+func defaultCredential(t *testing.T) channel.Credential {
+	t.Helper()
+	for _, line := range exampleEnv() {
+		if name, ok := strings.CutPrefix(line, "DUQ_DEFAULT_CHANNEL="); ok {
+			adapter, err := registry.Get(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if adapter.Pairing == nil {
+				t.Fatalf("the default channel %s does not implement the pairing", name)
+			}
+			return adapter.Pairing.Credential
+		}
+	}
+	t.Fatal(".env.example has no DUQ_DEFAULT_CHANNEL")
+	return channel.Credential{}
+}
+
 // assertInterruptedOnce waits for the installer cmd on the terminal tty, whose controlling side is keyboard, and
-// requires that it ended with 130 and the terminal shows `duq: interrupted` once, on a line of its own.
+// requires that it ended with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`
+// once, on a line of its own.
 func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, screen *terminalScreen) {
 	t.Helper()
 	err := cmd.Wait()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
 		t.Errorf("the installer ended with %v, want the exit status 130", err)
+	}
+	termios, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
+		t.Errorf("the terminal is left without echo or line editing: lflag %#o", termios.Lflag)
 	}
 	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
 	if err := tty.Close(); err != nil {
@@ -182,8 +239,8 @@ func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, 
 	}
 }
 
-// installation returns an install directory whose .env names an owner identifier and the engine native, of image:
-// the installer pairs the owner without Telegram and asks for the key in the core's container.
+// installation returns an install directory whose .env names an owner identifier, the engine native and a key of the
+// store, of image: the installer pairs the owner without Telegram and asks for the key in the core's container.
 func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -203,6 +260,8 @@ func installation(t *testing.T, image string) string {
 			line = key + "=http://127.0.0.1:1"
 		case "DUQ_ENGINE_RUNTIME":
 			line = key + "=/dev/null"
+		case "DUQ_STORE_KEY":
+			line = key + "=" + strings.Repeat("ab", 32)
 		}
 		lines = append(lines, line)
 	}
