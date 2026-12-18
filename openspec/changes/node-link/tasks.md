@@ -38,9 +38,9 @@ green. The unit tests follow the rule of `test-pyramid`.
 - [x] 3.2 `internal/install` (D-5): the key is generated once and kept; `duq node --name` runs with the key on
       standard input before the stack starts. Verified by `go test ./internal/install/...`
 - [x] 3.3 `.golangci.yaml` (D-6). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
-- [ ] 3.4 `test/compose`: the node program connects to the core of the started stack with the key the core was
-      given, and `GET /nodes/<name>` returns 200; NATS has no published port. Verified by the pipeline's
-      `go test ./test/compose/`
+- [x] 3.4 `test/compose`: the started stack publishes no port of a message broker. The core does not listen before
+      Telegram accepts its token, which the pipeline does not have (`A-14`), so the node's connection to the core of
+      a started stack is verified by 5.1. Verified by the pipeline's `go test ./test/compose/`
 - [x] 3.5 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
       `openspec validate --all --strict` and by reading the table of `AGENTS.md` against the tree
 
