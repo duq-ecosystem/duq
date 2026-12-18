@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package duq.engine.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1";
+
+// Engine is the engine port: one model call that reports what the model writes while it answers.
+service Engine {
+  rpc Step(StepRequest) returns (stream StepResponse);
+}
+
+// Credentials is the store of the one secret of the engine the gateway is configured with.
+service Credentials {
+  rpc Load(LoadRequest) returns (LoadResponse);
+  rpc Save(SaveRequest) returns (SaveResponse);
+  rpc Remove(RemoveRequest) returns (RemoveResponse);
+}
+
+// Part is one part of a message.
+message Part {
+  string type = 1;
+  string content = 2;
+}
+
+// Message is one message of a conversation.
+message Message {
+  string role = 1;
+  repeated Part parts = 2;
+}
+
+// Usage is the usage a runtime reports for a call.
+message Usage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cache_read_input_tokens = 3;
+}
+
+// StepRequest is what a model call takes.
+message StepRequest {
+  string system = 1;
+  string summary = 2;
+  repeated Message messages = 3;
+  string session = 4;
+}
+
+// Reply is what a successful model call returns.
+message Reply {
+  Message message = 1;
+  Usage usage = 2;
+  string session = 3;
+}
+
+// FailureKind names the error of the engine port a failed call ended with.
+enum FailureKind {
+  FAILURE_KIND_UNSPECIFIED = 0;
+  FAILURE_KIND_OTHER = 1;
+  FAILURE_KIND_SIGNED_OUT = 2;
+  FAILURE_KIND_NO_TEXT = 3;
+  FAILURE_KIND_CUT_OFF = 4;
+  FAILURE_KIND_REFUSED = 5;
+  FAILURE_KIND_TIMEOUT = 6;
+  FAILURE_KIND_NO_USAGE = 7;
+}
+
+// Failure is the error a failed model call ended with.
+message Failure {
+  FailureKind kind = 1;
+  string text = 2;
+}
+
+// StepResponse is one event of a model call: the message as it stands, or the call's last event.
+message StepResponse {
+  oneof event {
+    Message watched = 1;
+    Reply reply = 2;
+    Failure failure = 3;
+  }
+}
+
+// LoadRequest asks for the engine's secret.
+message LoadRequest {}
+
+// LoadResponse holds the engine's secret; found is false when none is kept.
+message LoadResponse {
+  bool found = 1;
+  string secret = 2;
+}
+
+// SaveRequest replaces the engine's secret.
+message SaveRequest {
+  string secret = 1;
+}
+
+// SaveResponse is the answer to a saved secret.
+message SaveResponse {}
+
+// RemoveRequest removes the engine's secret.
+message RemoveRequest {}
+
+// RemoveResponse is the answer to a removed secret.
+message RemoveResponse {}
