@@ -1,9 +1,11 @@
+# live-answer Specification
+
 ## Purpose
 
 The owner sees Duq's answer in the private chat while the model writes it, the model's latest thought in Telegram's
 thinking block above it, and then the final message, a rich message that takes the draft's place; every engine adapter reports a call's message as it is written.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The answer appears as it is written
 In a private chat, from the start of a turn until its outcome is sent, the core SHALL show the owner a Telegram draft

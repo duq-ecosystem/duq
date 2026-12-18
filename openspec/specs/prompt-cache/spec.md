@@ -1,9 +1,11 @@
+# prompt-cache Specification
+
 ## Purpose
 
 The calls of a conversation begin the same way, so that a model provider's prompt cache serves them at its lower
 price, and the journal records how many input tokens each call read from that cache.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A call begins with the whole request of the call before it
 Between two compactions, the request of every model call of the conversation SHALL begin with the system text, the
