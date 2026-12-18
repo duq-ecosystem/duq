@@ -47,6 +47,7 @@ How to use this file:
 | 28 | `engine-isolation` | Nothing changes in the chat; a subscription runtime runs in a container of its own, apart from Duq's database, bus and keys, with its own sign-in | in-progress |
 | 29 | `node-link` | Nothing changes in the chat; the node connects to the core with its own key, and the bus has no port on the server | in-progress |
 | 30 | `input-types` | Nothing changes in the chat; every input is a fact of the journal that names its kind, so Duq behaves by what the signal is, and the stack has no message broker | in-progress |
+| 31 | `restart-resumes-turn` | A message Duq was answering when it restarted is answered after it starts, once, instead of being reported as a failed turn | in-progress |
 
 ## Unordered
 

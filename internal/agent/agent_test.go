@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -349,6 +350,63 @@ func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
 
 	if len(a.state.open) != 1 || a.state.open[0].seq != seq || a.state.open[0].started {
 		t.Fatalf("the open turns are %+v, want the turn of the input %d, not started, alone", a.state.open, seq)
+	}
+}
+
+// interrupted appends to the journal an answered turn whose model.replied carries the session "kept", then the
+// input.received and the turn.started of a turn the core stopped in, and returns the seq of that turn.
+func interrupted(t *testing.T, j journal.Journal, channelName string) int64 {
+	t.Helper()
+	input := func(origin, text string) int64 {
+		e := mustEvent(t, 0, inputReceived, inputData{
+			Kind: kindMessage, Channel: channelName, Address: owner, Message: textOf(dialog.User, text),
+		})
+		e.Origin = origin
+		return appendEvent(t, j, e)
+	}
+	answered := input("telegram:1", "first")
+	appendEvent(t, j, mustEvent(t, answered, turnStarted, struct{}{}))
+	appendEvent(t, j, mustEvent(t, answered, modelReplied, repliedData{Message: textOf(dialog.Assistant, "one"), Session: "kept"}))
+	appendEvent(t, j, mustEvent(t, answered, turnFinished, finishedData{}))
+	appendEvent(t, j, mustEvent(t, answered, answerDelivered, struct{}{}))
+	running := input("telegram:2", "second")
+	appendEvent(t, j, mustEvent(t, running, turnStarted, struct{}{}))
+	return running
+}
+
+func TestATurnTheCoreStoppedInStaysOpenAfterTheStart(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := refusingChannel(t)
+	seq := interrupted(t, j, ch.Name())
+	before := types(t, j)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if after := types(t, j); !slices.Equal(after, before) {
+		t.Fatalf("the journal holds %v after the start, want %v: the start appends nothing for the turn", after, before)
+	}
+	if len(a.state.open) != 1 || a.state.open[0].seq != seq || !a.state.open[0].started || a.state.open[0].finished {
+		t.Fatalf("the open turns are %+v, want the turn %d, started and not finished, alone", a.state.open, seq)
+	}
+}
+
+func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := refusingChannel(t)
+	interrupted(t, j, ch.Name())
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if a.state.session != "" {
+		t.Fatalf("the engine session after the start is %q, want none", a.state.session)
 	}
 }
 

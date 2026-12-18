@@ -208,7 +208,7 @@ nothing of the half-written answer SHALL stay in the chat.
 #### Scenario: Restart in the middle of an answer
 - **GIVEN** a running core whose draft shows part of an answer
 - **WHEN** the core is stopped and started again
-- **THEN** the chat shows `Turn failed: the core restarted.` and no part of the half-written answer
+- **THEN** the chat shows the whole answer, once, and no part of the half-written answer beside it
 
 ### Requirement: A possible silence marker is held back
 While the answer written so far, without the white space before it and in any letter case, is empty, a beginning of
