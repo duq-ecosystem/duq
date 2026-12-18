@@ -5,20 +5,28 @@ import (
 	"io"
 )
 
-// pairOwner asks the core's container whether an owner is paired and, when none is, pairs one there: by the owner
-// identifier of the existing .env in the old owner variable of the default channel, oldOwner, when it names one,
-// otherwise by the dialogue of duq pair on the installer's
-// terminal. The question is the step that brings the database and the bus up: Docker Compose starts them for the
-// container.
-func pairOwner(ctx context.Context, o Options, existing map[string]string, oldOwner string) error {
-	var paired bool
-	err := o.Screen.Step(ctx, "Database and bus", func(ctx context.Context, stdout, stderr io.Writer) error {
+// databaseAndBus is the step that brings the database and the bus up: Docker Compose starts them for the container
+// of the core, which is asked whether the store of secrets keeps a credential of the default channel the platform
+// accepts, and whether an owner is paired.
+func databaseAndBus(ctx context.Context, o Options) (kept, paired bool, err error) {
+	err = o.Screen.Step(ctx, "Database and bus", func(ctx context.Context, stdout, stderr io.Writer) error {
 		var err error
+		kept, err = done(ctx, o, compose(o, "run", "--rm", "-T", "duq", "credential", "--status"), stdout, stderr)
+		if err != nil {
+			return err
+		}
 		paired, err = done(ctx, o, compose(o, "run", "--rm", "-T", "duq", "pair", "--status"), stdout, stderr)
 		return err
 	})
-	if err != nil || paired {
-		return err
+	return kept, paired, err
+}
+
+// pairOwner pairs an owner unless one is paired: by the owner identifier of the existing .env in the old owner
+// variable of the default channel, oldOwner, when it names one, otherwise by the dialogue of duq pair on the
+// installer's terminal.
+func pairOwner(ctx context.Context, o Options, existing map[string]string, oldOwner string, paired bool) error {
+	if paired {
+		return nil
 	}
 	return dialogue(ctx, o, pairing(existing, oldOwner))
 }
