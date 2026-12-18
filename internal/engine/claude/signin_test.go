@@ -106,3 +106,30 @@ func TestControlSequencesKeepTheirIntermediateBytesAndStrings(t *testing.T) {
 		t.Errorf("controlSequences(%q) = %q, %q; want %q, nil", output, sequences, cut, want)
 	}
 }
+
+func TestATokenBrokenInsideItsPrefixIsReadWhole(t *testing.T) {
+	t.Parallel()
+	// On a terminal 40 columns wide the CLI's line wraps the token after "sk-ant-oa".
+	frame := "\033[2GPaste code here if prompted >\r\n" +
+		"Your OAuth token (valid for 1 yr): sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC\r\n\r\n" +
+		"\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n"
+	token, ok := printedToken(drawn(t, frame, 24, 40))
+	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC"; !ok || token != want {
+		t.Fatalf("the token read off the screen is %q, %v; want %q", token, ok, want)
+	}
+}
+
+func TestATokenTheCLIClearsBeforeItExitsIsKept(t *testing.T) {
+	t.Parallel()
+	const shown = "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAA_BB-CC"
+	var out strings.Builder
+	w := &untilToken{out: &out, screen: midterm.NewTerminal(24, 80)}
+	for _, chunk := range []string{"\033[2J\033[H" + shown + "\r\nStore this token securely.\r\n", "\033[2J\033[Hdone\r\n"} {
+		if _, err := w.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.token != shown {
+		t.Errorf("the token kept is %q, want %q", w.token, shown)
+	}
+}

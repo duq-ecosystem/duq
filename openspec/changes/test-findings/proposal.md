@@ -15,9 +15,9 @@ The test of `0.0.0.2` from clean installations on the production server found th
 
 ## What Changes
 
-- The sign-in of `claude` passes the CLI's output to the owner's terminal until the token appears on the CLI's screen;
-  from then on only the control sequences of the output reach the terminal, its text does not. The token is still
-  read off the screen the CLI leaves.
+- The sign-in of `claude` passes the CLI's output to the owner's terminal until the beginning of the token appears on the CLI's screen;
+  from then on only the control sequences of the output reach the terminal, its text does not. The token is read off
+  the CLI's screen while the CLI runs: the CLI 2.1.352 clears it before it exits.
 - The engine port names the error of an engine that cannot be reached: `the engine is not reachable.`. The client of
   the engine over gRPC returns it for gRPC's `Unavailable`; the owner receives
   `Turn failed: the engine is not reachable.`

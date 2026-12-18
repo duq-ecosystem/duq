@@ -1,6 +1,7 @@
 ## 1. Sign-in without the token
 
 - [x] 1.1 Unit test "Pipeline: The output stops reaching the terminal at the token" against `untilToken`, seen failing; the writer (D-1); `onTerminal` uses it
+- [x] 1.2 Unit tests "Pipeline: A token broken inside its prefix is read whole" and "Pipeline: A token the CLI clears before it exits is kept", seen failing; the token kept while the CLI runs, the prefix found across rows (D-1)
 
 ## 2. Unreachable engine
 

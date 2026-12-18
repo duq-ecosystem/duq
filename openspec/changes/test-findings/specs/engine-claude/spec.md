@@ -2,7 +2,7 @@
 
 ### Requirement: The subscription token is the sign-in of the Claude engine
 `duq login` with the engine `claude` SHALL run `claude setup-token` on a pseudo-terminal of the owner's terminal's size,
-SHALL take the token off the screen the CLI leaves when it exits, and SHALL keep in the database a token its check
+SHALL take the token off the CLI's screen while the CLI runs, the last whole token it shows, and SHALL keep in the database a token its check
 accepted. The engine SHALL be signed in while a token is kept. A step the CLI refuses for its token SHALL fail with the
 signed-out error and SHALL remove the token.
 
@@ -29,11 +29,22 @@ signed-out error and SHALL remove the token.
 - **WHEN** the adapter reads the token off it
 - **THEN** it takes the whole token, and from a screen without a token it takes none
 
+#### Scenario: Pipeline: A token broken inside its prefix is read whole
+- **GIVEN** a screen 40 columns wide on which the CLI's text wraps the token inside `sk-ant-oat01-`
+- **WHEN** the adapter reads the token off it
+- **THEN** it takes the whole token
+
+#### Scenario: Pipeline: A token the CLI clears before it exits is kept
+- **GIVEN** the CLI's output in chunks: a frame with the token, then a chunk that clears the screen
+- **WHEN** the sign-in passes them through
+- **THEN** the token taken is the one the first frame showed
+
 ## ADDED Requirements
 
 ### Requirement: The Claude sign-in shows no token
-The owner's input SHALL reach the CLI unchanged. The CLI's output SHALL reach the owner's terminal until the token
-appears on the CLI's screen, and from then on only its control sequences, none of its text.
+The owner's input SHALL reach the CLI unchanged. The CLI's output SHALL reach the owner's terminal until the beginning
+of a token, `sk-ant-`, appears on the CLI's screen, even broken across rows, and from then on only its control
+sequences, none of its text.
 
 #### Scenario: The sign-in shows no token
 - **GIVEN** the engine `claude` without a token
