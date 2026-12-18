@@ -105,13 +105,15 @@ SHALL write `DUQ_ENGINE_RUNTIME=/dev/null`.
 ### Requirement: The installer signs the engine in
 
 Before it starts the core the installer SHALL start the database and ask the engine whether it is signed in and, when
-it is not, SHALL run the engine's sign-in on its own terminal. `duq login --status` SHALL exit with 0 when the runtime
-is signed in and with 1 when it is not.
+it is not, SHALL run the engine's sign-in on its own terminal: `duq login` in the container of the service `engine`
+for an engine with a runtime, and in the core's container otherwise. `duq login --status` SHALL exit with 0 when the
+runtime is signed in and with 1 when it is not. `COMPOSE_PROFILES` SHALL be `runtime` for an engine with a runtime,
+else empty.
 
 #### Scenario: Install signs a signed-out engine in
 - **GIVEN** a signed-out runtime
 - **WHEN** `duq install` runs
-- **THEN** it has run the sign-in in the core's container, with the database started, before it started the core
+- **THEN** it has run the sign-in in the container that runs the engine, with the database started, before it started the core
 
 #### Scenario: Signed-in engine is not signed in again
 - **GIVEN** a signed-in runtime
@@ -132,6 +134,12 @@ is signed in and with 1 when it is not.
 - **GIVEN** a signed-out runtime
 - **WHEN** `duq login --status` runs
 - **THEN** it exits with 1 and prints nothing to standard error
+
+#### Scenario: Pipeline: The installer chooses the service and the profile by the engine
+- **WHEN** the installer runs for each registered engine adapter in turn
+- **THEN** for an adapter with a runtime it has run `login --status` in the service `engine` and written
+  `COMPOSE_PROFILES=runtime`, and for an adapter without one it has run it in the service `duq` and written an empty
+  `COMPOSE_PROFILES`
 
 ### Requirement: The installer starts Duq
 
