@@ -26,9 +26,8 @@ type process struct {
 	// system is the system text and session the session the process runs with.
 	system  string
 	session string
-	cmd     *exec.Cmd
-	stdin   io.WriteCloser
-	stdout  *os.File
+	run     started
+	stdout  io.ReadCloser
 	out     *bufio.Reader
 	// ended is set once the adapter has asked the process to end: an exit after it is not reported.
 	ended atomic.Bool
@@ -43,12 +42,50 @@ func start(cfg engine.Config, token, system, session string, fresh bool) (*proce
 	if err != nil {
 		return nil, err
 	}
-	p, err := launch(cfg, cmd)
+	p, err := launch(cfg, func() (started, error) { return startCommand(cmd) })
 	if err != nil {
 		return nil, err
 	}
 	p.system, p.session = system, session
 	return p, nil
+}
+
+// started is a started process: its standard streams, how it is killed, and its wait, which returns once it has
+// exited and its outputs are closed.
+type started struct {
+	stdin          io.WriteCloser
+	stdout, stderr io.ReadCloser
+	kill           func() error
+	wait           func() error
+}
+
+// startCommand starts cmd with pipes as its standard streams.
+func startCommand(cmd *exec.Cmd) (started, error) {
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		return started{}, err
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		return started{}, errors.Join(err, stdoutR.Close(), stdoutW.Close())
+	}
+	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
+	stdin, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	// The child holds its own copies of the write ends; the reads end when it exits.
+	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
+	if err != nil {
+		return started{}, errors.Join(err, stdoutR.Close(), stderrR.Close())
+	}
+	kill := func() error {
+		if err := cmd.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
+			return err
+		}
+		return nil
+	}
+	return started{stdin: stdin, stdout: stdoutR, stderr: stderrR, kill: kill, wait: cmd.Wait}, nil
 }
 
 // arguments returns the arguments of the CLI for the model and the system text in the session: a new one when fresh,
@@ -68,33 +105,16 @@ func arguments(model, system, session string, fresh bool) []string {
 	}
 }
 
-// launch starts cmd as a process of the CLI.
-func launch(cfg engine.Config, cmd *exec.Cmd) (*process, error) {
-	stdoutR, stdoutW, err := os.Pipe()
+// launch starts a process of the CLI with run.
+func launch(cfg engine.Config, run func() (started, error)) (*process, error) {
+	r, err := run()
 	if err != nil {
 		return nil, err
 	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
-	}
-	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
-	stdin, err := cmd.StdinPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	// The child holds its own copies of the write ends; the reads end when it exits.
-	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
-	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
-	}
-	p := &process{
-		cfg: cfg, cmd: cmd, stdin: stdin,
-		stdout: stdoutR, out: bufio.NewReader(stdoutR), exited: make(chan struct{}),
-	}
-	go p.logStderr(stderrR)
+	p := &process{cfg: cfg, run: r, stdout: r.stdout, out: bufio.NewReader(r.stdout), exited: make(chan struct{})}
+	go p.logStderr(r.stderr)
 	go func() {
-		status := cmd.Wait()
+		status := r.wait()
 		if !p.ended.Load() {
 			p.cfg.Log.Info("engine exited", "status", status)
 		}
@@ -115,7 +135,7 @@ func newSession() (string, error) {
 }
 
 // logStderr writes every line the process writes to its standard error to the log.
-func (p *process) logStderr(stderr *os.File) {
+func (p *process) logStderr(stderr io.ReadCloser) {
 	lines := bufio.NewScanner(stderr)
 	for lines.Scan() {
 		p.cfg.Log.Info("engine stderr", "line", lines.Text())
@@ -143,7 +163,7 @@ func (p *process) serves(system, session string) bool {
 // kill kills the process, unless it has exited.
 func (p *process) kill() {
 	p.ended.Store(true)
-	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := p.run.kill(); err != nil {
 		p.cfg.Log.Error("engine kill", "error", err)
 	}
 }
@@ -158,7 +178,7 @@ func (p *process) stop() error {
 // close closes the input of the process and waits until it has exited.
 func (p *process) close() error {
 	p.ended.Store(true)
-	err := p.stdin.Close()
+	err := p.run.stdin.Close()
 	<-p.exited
 	return errors.Join(err, p.stdout.Close())
 }
@@ -190,7 +210,7 @@ func (p *process) send(texts []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.stdin.Write(append(data, '\n'))
+	_, err = p.run.stdin.Write(append(data, '\n'))
 	return err
 }
 

@@ -1,16 +1,11 @@
 package claude
 
 import (
-	"bufio"
 	"errors"
-	"io"
 	"os"
-	"os/exec"
-	"strings"
 	"testing"
 
 	"github.com/vito/midterm"
-	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -61,55 +56,5 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 	}
 	if !errors.Is(err, errNoTerminal) {
 		t.Fatalf("Login returned %v, want %v without starting the CLI", err, errNoTerminal)
-	}
-}
-
-func TestTheTerminalsLateReplyReachesTheNextReader(t *testing.T) {
-	// A terminal answers a query by typing its reply. When the program that sent the query has exited before the reply
-	// arrives, the reply is the next reader's to read: the sign-in no longer reads the owner's terminal.
-	const query, reply = "\033[c", "\033[?61;1;21;22c"
-	owner, terminal := ownersTerminal(t)
-	shown := bufio.NewReader(owner)
-	queried := make(chan error, 1)
-	go func() {
-		var seen strings.Builder
-		for !strings.Contains(seen.String(), query) {
-			b, err := shown.ReadByte()
-			if err != nil {
-				queried <- err
-				return
-			}
-			seen.WriteByte(b)
-		}
-		queried <- nil
-		// What follows the query is read off, so that writes to the owner's terminal do not block.
-		io.Copy(io.Discard, shown) //nolint:errcheck,gosec // it ends when the owner's side is closed
-	}()
-	program := exec.CommandContext(t.Context(), "sh", "-c", `printf '\033[c'`)
-	if _, err := onTerminal(program, terminal, terminal); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-queried; err != nil {
-		t.Fatalf("the owner's terminal ended without the query: %v", err)
-	}
-
-	if _, err := owner.WriteString(reply); err != nil {
-		t.Fatal(err)
-	}
-	state, err := term.MakeRaw(int(terminal.Fd()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := term.Restore(int(terminal.Fd()), state); err != nil {
-			t.Error(err)
-		}
-	}()
-	read := make([]byte, len(reply))
-	if _, err := io.ReadFull(terminal, read); err != nil {
-		t.Fatal(err)
-	}
-	if string(read) != reply {
-		t.Fatalf("the next reader of the terminal read %q, want the terminal's reply %q", read, reply)
 	}
 }

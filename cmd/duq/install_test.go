@@ -1,11 +1,8 @@
-package e2e
+package main
 
 import (
-	"bytes"
-	"errors"
 	"io"
-	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +10,9 @@ import (
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
 	"golang.org/x/sys/unix"
+
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/registry"
 )
 
 // terminalScreen is what a program draws on a pseudo-terminal, read with a terminal emulator.
@@ -53,7 +53,30 @@ func (s *terminalScreen) waitFor(t *testing.T, texts ...string) string {
 	}
 }
 
+// offeredChannels returns the registered channel adapters that implement the pairing, in the order of their names:
+// the options of the installer's question Channel.
+func offeredChannels(t *testing.T) ([]string, []*channel.Install) {
+	t.Helper()
+	var names []string
+	var pairings []*channel.Install
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if adapter.Pairing != nil {
+			names = append(names, name)
+			pairings = append(pairings, adapter.Pairing)
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("no channel adapter implements the pairing")
+	}
+	return names, pairings
+}
+
 func TestCtrlCAtTheStyledCredentialFieldAfterTheChannelMenuEndsTheInstaller(t *testing.T) {
+	t.Parallel()
 	keyboard, tty, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -61,18 +84,22 @@ func TestCtrlCAtTheStyledCredentialFieldAfterTheChannelMenuEndsTheInstaller(t *t
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 30, Cols: 100}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(binary(t, "duq"), "install", "--dir", t.TempDir())
-	cmd.Env = append(raceOptions(), "HOME="+t.TempDir(), "TERM=xterm-256color")
-	var stderr bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	stderr := create(t, filepath.Join(t.TempDir(), "stderr"))
+	env := map[string]string{"HOME": t.TempDir(), "TERM": "xterm-256color"}
+	lookup := func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
 	}
+	code := make(chan int, 1)
+	go func() {
+		code <- run(program{revision: "rev", env: lookup, in: tty, out: tty, err: stderr, open: closedOutside(t)},
+			[]string{"install", "--dir", t.TempDir()})
+	}()
 	screen := &terminalScreen{vt: midterm.NewTerminal(30, 100)}
 	screen.changed = sync.NewCond(&screen.mu)
-	read := make(chan struct{})
+	drawn := make(chan struct{})
 	go func() {
-		defer close(read)
+		defer close(drawn)
 		buf := make([]byte, 4096)
 		for {
 			n, err := keyboard.Read(buf)
@@ -99,13 +126,12 @@ func TestCtrlCAtTheStyledCredentialFieldAfterTheChannelMenuEndsTheInstaller(t *t
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}
-	err = cmd.Wait()
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
-		t.Errorf("the installer ended with %v, want the exit status 130", err)
+
+	if got := <-code; got != 130 {
+		t.Errorf("the installer ended with %d, want the exit status 130", got)
 	}
-	if !strings.HasSuffix(stderr.String(), "duq: interrupted\n") {
-		t.Errorf("standard error is %q, want it to end with %q", stderr.String(), "duq: interrupted\n")
+	if got := read(t, stderr.Name()); !strings.HasSuffix(got, "duq: interrupted\n") {
+		t.Errorf("standard error is %q, want it to end with %q", got, "duq: interrupted\n")
 	}
 	termios, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
 	if err != nil {
@@ -114,13 +140,11 @@ func TestCtrlCAtTheStyledCredentialFieldAfterTheChannelMenuEndsTheInstaller(t *t
 	if termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
 		t.Errorf("the terminal is left without echo or line editing: lflag %#o", termios.Lflag)
 	}
-	if err := errors.Join(tty.Close(), closeAfterRead(keyboard, read)); err != nil {
+	if err := tty.Close(); err != nil {
 		t.Error(err)
 	}
-}
-
-// closeAfterRead waits until the read of the controlling side of a pseudo-terminal has ended and closes it.
-func closeAfterRead(keyboard *os.File, read <-chan struct{}) error {
-	<-read
-	return keyboard.Close()
+	<-drawn
+	if err := keyboard.Close(); err != nil {
+		t.Error(err)
+	}
 }

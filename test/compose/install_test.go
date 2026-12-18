@@ -1,7 +1,10 @@
 package compose
 
 import (
+	"bufio"
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -14,6 +17,8 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
+
+	"github.com/duq-ecosystem/duq/internal/channel/registry"
 )
 
 // terminalScreen is what programs draw on a pseudo-terminal, read with a terminal emulator.
@@ -211,4 +216,79 @@ func installation(t *testing.T, image string) string {
 		}
 	})
 	return dir
+}
+
+func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
+	image := builtImage(t)
+	// The answers come from a pipe that nobody writes to, so the installer waits at its first question.
+	answers, unanswered, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(answers.Close(), unanswered.Close()); err != nil {
+			t.Error(err)
+		}
+	})
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", t.TempDir())
+	cmd.Env = []string{"HOME=" + t.TempDir()}
+	cmd.Stdin = answers
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// The question ends without a newline: the output is read rune by rune until it is printed.
+	shownOut := bufio.NewScanner(stdout)
+	shownOut.Split(bufio.ScanRunes)
+	names := offeredChannels(t)
+	question := fmt.Sprintf("Channel [1-%d]: ", len(names))
+	var shown strings.Builder
+	for !strings.HasSuffix(shown.String(), question) && shownOut.Scan() {
+		shown.WriteString(shownOut.Text())
+	}
+	var options strings.Builder
+	for i, name := range names {
+		fmt.Fprintf(&options, "%d) %s\n", i+1, name)
+	}
+	if shown.String() != options.String()+question {
+		t.Errorf("the installer printed %q before its first question, want %q", shown.String(), options.String()+question)
+	}
+	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, stdout); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
+		t.Errorf("the installer ended with %v, want the exit status 130", err)
+	}
+	if stderr.String() != "duq: interrupted\n" {
+		t.Errorf("stderr %q, want %q", stderr.String(), "duq: interrupted\n")
+	}
+}
+
+// offeredChannels returns the names of the channel adapters the installer offers, in the order of its menu.
+func offeredChannels(t *testing.T) []string {
+	t.Helper()
+	var names []string
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if adapter.Pairing != nil {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("no channel adapter implements the pairing")
+	}
+	return names
 }

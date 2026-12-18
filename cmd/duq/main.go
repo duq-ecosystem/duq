@@ -17,17 +17,35 @@ import (
 )
 
 func main() {
-	err := run(os.Args[1:])
+	os.Exit(run(program{
+		revision: version.Revision, env: os.LookupEnv, in: os.Stdin, out: os.Stdout, err: os.Stderr, open: realOutside(),
+	}, os.Args[1:]))
+}
+
+// program is one run of the core: its build revision, its environment, its standard streams, and what it opens
+// outside its process.
+type program struct {
+	revision string
+	env      func(key string) (string, bool)
+	in       *os.File
+	out, err *os.File
+	open     outside
+}
+
+// run runs the command of args and returns the exit status; an error is printed to the standard error.
+func run(p program, args []string) int {
+	err := p.run(args)
 	if err != nil && !errors.Is(err, errStatus) && !errors.Is(err, errInterruptedShown) {
-		fmt.Fprintf(os.Stderr, "duq: %v\n", err)
+		fmt.Fprintf(p.err, "duq: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
 	}
 	var coded *codedError
 	switch {
 	case errors.As(err, &coded):
-		os.Exit(coded.code)
+		return coded.code
 	case err != nil:
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // errStatus is an answer that the exit status 1 gives alone: nothing is printed.
@@ -65,26 +83,26 @@ func untilInterrupted(command func(context.Context) error) error {
 
 // commands returns the commands by name. Each declares its flags on the given set and returns the function that runs
 // it once the flags are parsed.
-func commands() map[string]func(*flag.FlagSet) func() error {
+func (p program) commands() map[string]func(*flag.FlagSet) func() error {
 	return map[string]func(*flag.FlagSet) func() error{
-		"healthcheck": func(*flag.FlagSet) func() error { return Healthcheck },
-		"login":       loginCommand,
-		"install":     installCommand,
-		"pair":        pairCommand,
+		"healthcheck": func(*flag.FlagSet) func() error { return p.healthcheck },
+		"login":       p.loginCommand,
+		"install":     p.installCommand,
+		"pair":        p.pairCommand,
 	}
 }
 
-func run(args []string) error {
-	if version.Revision == "" {
+func (p program) run(args []string) error {
+	if p.revision == "" {
 		return errors.New("built without a revision")
 	}
 	if len(args) == 0 {
-		return Run(os.Stdout)
+		return p.core()
 	}
 	if args[0] == "deploy" {
-		return Deploy(args[1:])
+		return p.deploy(args[1:])
 	}
-	command, ok := commands()[args[0]]
+	command, ok := p.commands()[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command: %s", args[0])
 	}

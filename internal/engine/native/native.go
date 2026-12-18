@@ -46,7 +46,7 @@ type Engine struct {
 
 // New returns the engine.
 func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, client: &http.Client{}}, nil
+	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Transport}}, nil
 }
 
 // Close closes the idle connections to the provider.
@@ -312,7 +312,7 @@ func call(ctx context.Context, client *http.Client, method, url, key string, bod
 func models(ctx context.Context, cfg engine.Config, key string) error {
 	check, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
-	err := call(check, http.DefaultClient, http.MethodGet, cfg.URL+"/models", key, http.NoBody, func(body io.Reader) error {
+	err := call(check, &http.Client{Transport: cfg.Transport}, http.MethodGet, cfg.URL+"/models", key, http.NoBody, func(body io.Reader) error {
 		var list struct{}
 		return json.NewDecoder(body).Decode(&list)
 	})

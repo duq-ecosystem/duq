@@ -33,6 +33,8 @@ type Config struct {
 	PollTimeout int
 	// DraftLimits are Telegram's limits of draft calls to one chat.
 	DraftLimits []Limit
+	// Transport carries the calls of the bot.
+	Transport http.RoundTripper
 }
 
 // Limit is at most Calls draft calls to one chat within any Within.
@@ -52,10 +54,10 @@ type variables struct {
 	DraftsLongSeconds  int     `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
 }
 
-// readVariables reads the channel's variables from the environment. An error names the variable.
-func readVariables() (Config, error) {
+// readVariables reads the channel's variables from the environment lookup returns. An error names the variable.
+func readVariables(lookup func(string) (string, bool)) (Config, error) {
 	var v variables
-	err := env.Parse(&v)
+	err := env.ParseWithOptions(&v, env.Options{Environment: environment[variables](lookup)})
 	var parseErr env.ParseError
 	if errors.As(err, &parseErr) {
 		if field, ok := reflect.TypeFor[variables]().FieldByName(parseErr.Name); ok {
@@ -88,6 +90,18 @@ func readVariables() (Config, error) {
 	}, nil
 }
 
+// environment returns the variables of the struct T that lookup holds, by the names of their env tags.
+func environment[T any](lookup func(string) (string, bool)) map[string]string {
+	out := map[string]string{}
+	for field := range reflect.TypeFor[T]().Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+		if value, ok := lookup(name); ok {
+			out[name] = value
+		}
+	}
+	return out
+}
+
 // Name is the name of the channel: in origins, accounts and the configuration.
 const Name = "telegram"
 
@@ -100,11 +114,12 @@ const keyAPIURL = "DUQ_TELEGRAM_API_URL"
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
 func Adapter() channel.Adapter {
 	return channel.Adapter{
-		New: func(log *slog.Logger) (channel.Channel, error) {
-			cfg, err := readVariables()
+		New: func(lookup func(string) (string, bool), transport http.RoundTripper, log *slog.Logger) (channel.Channel, error) {
+			cfg, err := readVariables(lookup)
 			if err != nil {
 				return nil, err
 			}
+			cfg.Transport = transport
 			return New(cfg, log)
 		},
 		Pairing: &channel.Install{
@@ -132,7 +147,7 @@ func checkToken(ctx context.Context, token string, value func(context.Context, s
 	if err != nil {
 		return "", err
 	}
-	_, err = Username(ctx, token, apiURL)
+	_, err = Username(ctx, token, apiURL, http.DefaultTransport)
 	if errors.Is(err, ErrTokenRefused) {
 		return tokenRefused, nil
 	}
@@ -149,19 +164,20 @@ type Channel struct {
 
 // New returns the channel of the bot.
 func New(cfg Config, log *slog.Logger) (*Channel, error) {
-	bot, err := newBot(cfg.Token, cfg.APIURL)
+	bot, err := newBot(cfg.Token, cfg.APIURL, cfg.Transport)
 	if err != nil {
 		return nil, fmt.Errorf("DUQ_TELEGRAM_BOT_TOKEN: %w", err)
 	}
 	return &Channel{cfg: cfg, bot: bot, log: log, pace: newPace(cfg.DraftLimits)}, nil
 }
 
-// newBot returns the client of the bot of token at the Bot API server apiURL. It uses the standard HTTP client, so
-// that a cancelled context ends a call at once, and no error of a call holds the token.
-func newBot(token, apiURL string) (*telego.Bot, error) {
+// newBot returns the client of the bot of token at the Bot API server apiURL, whose calls go through transport. It
+// uses the standard HTTP client, so that a cancelled context ends a call at once, and no error of a call holds the
+// token.
+func newBot(token, apiURL string, transport http.RoundTripper) (*telego.Bot, error) {
 	return telego.NewBot(token,
 		telego.WithAPIServer(apiURL),
-		telego.WithAPICaller(caller{inner: ta.HTTPCaller{Client: &http.Client{}}, token: token}),
+		telego.WithAPICaller(caller{inner: ta.HTTPCaller{Client: &http.Client{Transport: transport}}, token: token}),
 		telego.WithDiscardLogger(),
 	)
 }
@@ -194,10 +210,10 @@ func (e *callError) Unwrap() error { return e.cause }
 // ErrTokenRefused is the error of Username for a token that Telegram does not accept.
 var ErrTokenRefused = errors.New("telegram refused the token")
 
-// Username asks Telegram who the bot of token is and returns its username. A token that Telegram rejects, or that
-// does not have the form of a token, is ErrTokenRefused.
-func Username(ctx context.Context, token, apiURL string) (string, error) {
-	bot, err := newBot(token, apiURL)
+// Username asks Telegram, through transport, who the bot of token is and returns its username. A token that Telegram
+// rejects, or that does not have the form of a token, is ErrTokenRefused.
+func Username(ctx context.Context, token, apiURL string, transport http.RoundTripper) (string, error) {
+	bot, err := newBot(token, apiURL, transport)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrTokenRefused, err)
 	}

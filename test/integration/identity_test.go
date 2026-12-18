@@ -1,0 +1,33 @@
+package integration
+
+import (
+	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/identity"
+	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
+)
+
+func TestTheIdentityInPostgresKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	identitytest.Contract(t, func(t *testing.T) identity.Identity { return identitypg.New(migratedPool(t)) })
+}
+
+func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	if _, err := identitypg.New(pool).PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pool.Exec(t.Context(), `INSERT INTO users (owner) VALUES (true)`); err == nil {
+		t.Fatal("the database accepted a second owner")
+	}
+	var owners int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM users WHERE owner`).Scan(&owners); err != nil {
+		t.Fatal(err)
+	}
+	if owners != 1 {
+		t.Fatalf("the database holds %d owners, want 1", owners)
+	}
+}

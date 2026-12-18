@@ -31,8 +31,8 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `.github/workflows/environment.yaml` | The workflow of a branch: copies a new upstream image into the project's registry, and builds and pushes the CI environment image when its inputs changed | Changing how the pipeline's environment is built, or the version of an upstream image |
 | `.golangci.yaml` | The linter configuration: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
 | `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a bus message or changing code generation |
-| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair`, `duq install` and `duq deploy`; configuration, HTTP server, handlers | Working on the core |
-| `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer | Working on the node |
+| `cmd/duq` | The core and its composition root: `duq` (run), `duq healthcheck`, `duq login`, `duq pair`, `duq install` and `duq deploy`; configuration, HTTP server, handlers; `main` calls one function that takes the revision, the arguments, the environment, the streams and what the core opens outside its process (`outside.go`), and returns the exit status | Working on the core |
+| `cmd/duq-node` | The node and its composition root: `duq-node` (run) and `duq-node install`; configuration, information responder, readiness notification, installer; `main` calls one function that takes the revision, the arguments, the environment, the streams and the connection of the bus, and returns the exit status | Working on the node |
 | `internal/version` | The build revision of the programs, set by the linker; the file `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user; both embedded into the programs | Releasing a version: only `VERSION` and its notes are edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call with its count of input tokens read from a prompt cache | Changing the form of a message |
 | `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured, set up and signed in (on the runtime's own screen on the owner's terminal, or through Duq's question), where its sign-in is kept, the errors every adapter names | Changing what every engine adapter offers |
@@ -45,23 +45,26 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/channel/registry` | The channel adapters by name; the only importer of a channel adapter | Adding a channel adapter |
 | `internal/channel/telegram` | The Telegram adapter: its variables, polling, sending, the Markdown of an answer turned by goldmark into Telegram's text and entities, splitting of long answers with their entities, the drafts of an answer and Telegram's limit of them, the registry of the bot's commands read from Telegram's `bot_command` entity, the start link of a pairing code; its token question and texts for the installer | Changing how the core talks to Telegram |
 | `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner, pairing | Changing who Duq knows |
+| `internal/identity/identitytest` | The contract of the identity port as one suite of tests, and the identity in memory that passes it; imported by tests only | Testing code that uses the identity, or changing the port |
 | `internal/identity/postgres` | The identity in the tables `users` and `channel_accounts` | Changing those tables |
 | `internal/credentials/postgres` | The store of the engine port's credentials: what a sign-in hands to Duq, in the table `credentials` | Changing the table `credentials` |
 | `internal/journal` | The journal port (`A-6`): appending and reading the events of the conversation | Changing how facts of the conversation are kept |
+| `internal/journal/journaltest` | The contract of the journal port as one suite of tests, and the journal in memory that passes it; imported by tests only | Testing code that uses the journal, or changing the port |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
 | `internal/inbox` | The inbox port (`A-7`): putting in and consuming what starts a turn | Changing what starts a turn |
-| `internal/inbox/jetstream` | The inbox in the stream `DUQ_INBOX` | Changing the stream or its consumer |
+| `internal/inbox/inboxtest` | The contract of the inbox port as one suite of tests, and the inbox in memory that passes it; imported by tests only | Testing code that uses the inbox, or changing the port |
+| `internal/inbox/jetstream` | The inbox in the JetStream stream and subject it is given; the core gives it `DUQ_INBOX` | Changing the stream or its consumer |
 | `internal/memory`, `internal/tools`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
 | `internal/agent` | The application: the owner check of every inbound message and the confirmation of the owner's start signal, the turn loop, the event types, the context assembly and its compaction, the system text and the summarising instruction, the greeting of a version, the silence marker `NO_REPLY` and its rule (`silence.go`), the draft of a turn (`live.go`) | Changing how an input becomes an answer |
 | `internal/install` | `duq install`: the configuration, the questions, the runtime's installation, the pairing of the owner, the sign-in, the start of the stack and the node; `duq deploy`: the deployment of a commit's image | Changing what the installer or the deployment does |
 | `internal/install/screen` | The installer's terminal: the styled dialogue of the Charm stack on a terminal, plain lines without one | Changing what the installer shows |
-| `internal/bus` | How the processes talk over NATS: connection, subjects, headers, requests, replies and events | Sending or receiving a bus message |
+| `internal/bus` | How the processes talk over NATS: connection, subjects, the name of the inbox's stream, headers, requests, replies and events | Sending or receiving a bus message |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | Embedded goose SQL migrations of the core's database, applied at start | Adding or changing a table |
 | `proto/` | Protobuf message declarations | Adding or changing a bus message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
-| `test/e2e` | Black-box tests of the built programs, and of `scripts/install.sh` that need no system outside the repository but NATS; the tests of one program are in files prefixed `core_` or `node_` | Writing a test of a program's arguments or configuration, or of a script |
-| `test/compose` | Tests of the image and of `deploy/compose.yaml` that need no system outside the repository but Docker | Changing `deploy/compose.yaml` or `Dockerfile` |
+| `test/integration` | Integration tests that start one Postgres and one NATS for the whole run: the migrations, the contract suites against the adapters of Postgres and JetStream, the bus, the built programs at an address nothing listens at, the vendors' CLIs, the pass-through of a pseudo-terminal; nothing under `-short` | Changing a migration, an adapter of Postgres or JetStream, the bus, or what a program does with a system outside it |
+| `test/compose` | Tests of the image, of `deploy/compose.yaml` and of the installer and the deployment on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
 
 ## Commands
 
@@ -74,6 +77,7 @@ go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.y
 go tool -modfile=tools/deps/go.mod govulncheck ./...
 go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem/duq:$(git rev-parse HEAD) .  # the image the stack tests use
+go test -short -race -count=1 ./...                                # the unit tests; need only the Go toolchain and gcc
 go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc, curl, the image above and the network to the Claude CLI's download
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose --file deploy/compose.yaml --env-file .env up -d --wait  # run the stack from .env at the root

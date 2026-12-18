@@ -1,0 +1,55 @@
+package journaltest
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/duq-ecosystem/duq/internal/journal"
+)
+
+// Journal is the journal in memory.
+type Journal struct {
+	mu     sync.Mutex
+	events []journal.Event
+}
+
+var _ journal.Journal = (*Journal)(nil)
+
+// New returns an empty journal in memory.
+func New() *Journal {
+	return &Journal{}
+}
+
+// Append adds the events in order, each with the next seq and the time of the append, or none of them when one has an
+// origin the journal holds.
+func (j *Journal) Append(_ context.Context, events ...journal.Event) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, e := range events {
+		if e.Origin != "" && slices.ContainsFunc(j.events, func(held journal.Event) bool { return held.Origin == e.Origin }) {
+			return journal.ErrDuplicate
+		}
+	}
+	now := time.Now()
+	for _, e := range events {
+		e.Seq = int64(len(j.events)) + 1
+		e.Time = now
+		j.events = append(j.events, e)
+	}
+	return nil
+}
+
+// Read returns the events with Seq above after, in order.
+func (j *Journal) Read(_ context.Context, after int64) ([]journal.Event, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []journal.Event
+	for _, e := range j.events {
+		if e.Seq > after {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}

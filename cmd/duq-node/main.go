@@ -7,24 +7,46 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 
+	"github.com/nats-io/nats.go"
+
+	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "duq-node: %v\n", err)
-		os.Exit(1)
-	}
+	os.Exit(run(program{
+		revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, connect: bus.Connect,
+	}, os.Args[1:]))
 }
 
-func run(args []string) error {
-	if version.Revision == "" {
+// program is one run of the node: its build revision, its environment, its standard streams, and the connection of
+// the bus.
+type program struct {
+	revision string
+	env      func(key string) (string, bool)
+	out, err io.Writer
+	// connect connects to the bus at url as the program name; connected is called at every connection.
+	connect func(url, name string, log *slog.Logger, connected func()) (*nats.Conn, error)
+}
+
+// run runs the command of args and returns the exit status; an error is printed to the standard error.
+func run(p program, args []string) int {
+	if err := p.run(args); err != nil {
+		fmt.Fprintf(p.err, "duq-node: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
+		return 1
+	}
+	return 0
+}
+
+func (p program) run(args []string) error {
+	if p.revision == "" {
 		return errors.New("built without a revision")
 	}
 	if len(args) == 0 {
-		return Run(os.Stdout)
+		return p.node()
 	}
 	if args[0] != "install" {
 		return fmt.Errorf("unknown command: %s", args[0])
@@ -39,5 +61,5 @@ func run(args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return Install(*envFile, *unitDir, os.Stderr)
+	return Install(*envFile, *unitDir, p.err)
 }
