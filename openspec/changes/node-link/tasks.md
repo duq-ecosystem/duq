@@ -10,13 +10,13 @@ green. The unit tests follow the rule of `test-pyramid`.
       client joined by `bufconn`, the store on `secretstest`: every `Pipeline:` scenario of `A node connects to the
       core with its key` and of `The core reaches a node through one port`, one at a time. Verified by
       `go test ./internal/nodes/...`
-- [ ] 1.2 `GET /nodes/{name}` on the port (D-3), by `httptest.NewRecorder` on `nodestest`: every scenario of
+- [x] 1.2 `GET /nodes/{name}` on the port (D-3), by `httptest.NewRecorder` on `nodestest`: every scenario of
       `The core looks up a connected node`; removal of the request and reply helpers of `internal/bus`. Verified by
       `go test ./cmd/duq/ ./internal/bus/`
-- [ ] 1.3 `duq node --name` (D-5), by the program's function on `secretstest`: the hash is kept and the key is not;
+- [x] 1.3 `duq node --name` (D-5), by the program's function on `secretstest`: the hash is kept and the key is not;
       a key of a wrong form is refused; an invalid name is refused; nothing is printed. Verified by
       `go test ./cmd/duq/`
-- [ ] 1.4 `cmd/duq`: the node listener serves the link (D-3): a missing `DUQ_NODES_ADDR` is named. Verified by
+- [x] 1.4 `cmd/duq`: the node listener serves the link (D-3): a missing `DUQ_NODES_ADDR` is named. Verified by
       `go test ./cmd/duq/`
 
 ## 2. The node
@@ -32,16 +32,16 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 3. The stack and the installer
 
-- [ ] 3.1 `deploy/compose.yaml`, `deploy/.env.example` (D-3, D-5): a test of the embedded `compose.yaml`: NATS
+- [x] 3.1 `deploy/compose.yaml`, `deploy/.env.example` (D-3, D-5): a test of the embedded `compose.yaml`: NATS
       publishes no port; the node port is published on `127.0.0.1` only; the service `duq` names no
       `DUQ_NODE_KEY`. Verified by `go test ./deploy/`
-- [ ] 3.2 `internal/install` (D-5): the key is generated once and kept; `duq node --name` runs with the key on
+- [x] 3.2 `internal/install` (D-5): the key is generated once and kept; `duq node --name` runs with the key on
       standard input before the stack starts. Verified by `go test ./internal/install/...`
-- [ ] 3.3 `.golangci.yaml` (D-6). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
+- [x] 3.3 `.golangci.yaml` (D-6). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
 - [ ] 3.4 `test/compose`: the node program connects to the core of the started stack with the key the core was
       given, and `GET /nodes/<name>` returns 200; NATS has no published port. Verified by the pipeline's
       `go test ./test/compose/`
-- [ ] 3.5 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
+- [x] 3.5 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
       `openspec validate --all --strict` and by reading the table of `AGENTS.md` against the tree
 
 ## 4. Checks

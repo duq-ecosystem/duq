@@ -41,8 +41,8 @@ type Options struct {
 const closing = "Duq is installed."
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
-// hands the default channel's credential to the store of secrets when it keeps none the platform accepts, pairs the
-// owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
+// hands the default channel's credential to the store of secrets when it keeps none the platform accepts, gives the
+// core the node's key, pairs the owner when there is none, signs the engine in when it is signed out, starts the stack and installs the
 // node. A command that fails ends it.
 func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
@@ -88,8 +88,8 @@ func Run(ctx context.Context, o Options) error {
 }
 
 // credentialAndOwner brings the database and the bus up, hands the credential of the default channel, whose
-// installation is setup, to the store of secrets unless it keeps one the platform accepts, and pairs the owner unless
-// one is paired; existing and values are the variables of the existing .env and of the written one.
+// installation is setup, to the store of secrets unless it keeps one the platform accepts, gives the core the node's
+// key, and pairs the owner unless one is paired; existing and values are the variables of the existing .env and of the written one.
 func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channel.Install) error {
 	kept, paired, err := databaseAndBus(ctx, o)
 	if err != nil {
@@ -99,6 +99,9 @@ func credentialAndOwner(ctx context.Context, o Options, existing, values map[str
 		return runCommand(handOver(ctx, o, credential))
 	})
 	if err != nil {
+		return err
+	}
+	if err := runCommand(giveNodeKey(ctx, o, values[keyNodeName], values[keyNodeKey])); err != nil {
 		return err
 	}
 	return pairOwner(ctx, o, existing, setup.OldOwner, paired)

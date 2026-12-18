@@ -35,7 +35,8 @@ Software outside this repository connects to Duq by MCP or by A2A, never over P-
   and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
   adapter imports its port, `internal/dialog`, `internal/bus`, `internal/gen` and its library; it imports no other
   adapter and not `internal/agent`. `internal/models` imports the standard library only. `cmd/duq-node` imports
-  `internal/gen`, `internal/version` and gRPC; nothing imports a `cmd` package. Third-party libraries: `pgx`
+  `internal/gen`, `internal/version`, `internal/nodes` for its node name pattern and gRPC; `internal/nodes/link` is
+  imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
   `internal/migrations`, `cmd/duq`; `nats.go`
   only in `internal/bus`, `internal/inbox/jetstream`, `cmd/duq`; `telego` and `goldmark` only

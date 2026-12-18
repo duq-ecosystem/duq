@@ -220,3 +220,17 @@ func TestTheCredentialIsHandedToDuqCredentialOnItsStandardInput(t *testing.T) {
 		t.Errorf("its standard input is %q, %v; want %q", input, err, "abc")
 	}
 }
+
+func TestTheNodesKeyIsGivenToDuqNodeOnItsStandardInput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cmd := giveNodeKey(t.Context(), Options{Dir: dir}, "alpha", "0123")
+	want := []string{"docker", "compose", "--project-directory", dir, "--progress", "quiet", "run", "--rm", "-T", "duq", "node", "--name", "alpha"}
+	if !slices.Equal(cmd.Args, want) {
+		t.Errorf("the command is %q, want %q", cmd.Args, want)
+	}
+	input, err := io.ReadAll(cmd.Stdin)
+	if err != nil || string(input) != "0123" {
+		t.Errorf("its standard input is %q, %v; want %q", input, err, "0123")
+	}
+}

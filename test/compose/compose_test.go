@@ -138,7 +138,7 @@ func TestStackRefusesAMissingRuntime(t *testing.T) {
 		switch key {
 		case "DUQ_IMAGE":
 			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NATS_PORT":
+		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT":
 			line = key + "=" + freePort(t)
 		case "DUQ_ENGINE_RUNTIME":
 			line = key + "=" + filepath.Join(t.TempDir(), "missing")
@@ -183,7 +183,7 @@ func stackEnv(t *testing.T, image, profiles string) string {
 		switch key {
 		case "DUQ_IMAGE":
 			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NATS_PORT":
+		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT":
 			line = key + "=" + freePort(t)
 		case "DUQ_ENGINE_RUNTIME":
 			line = key + "=" + runtime
@@ -280,5 +280,33 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 		if err := resolve(name); err == nil {
 			t.Errorf("the service engine resolves %s", name)
 		}
+	}
+}
+
+func TestTheBusHasNoPortOnTheHost(t *testing.T) {
+	envFile := stackEnv(t, builtImage(t), "")
+	project := uniqueProject(t)
+	compose := func(args ...string) (string, error) {
+		return run(t, "docker", append([]string{"compose", "--project-name", project, "--env-file", envFile}, args...)...)
+	}
+	t.Cleanup(func() {
+		if out, err := compose("down", "-v"); err != nil {
+			t.Errorf("docker compose down: %v\n%s", err, out)
+		}
+	})
+
+	if out, err := compose("up", "-d", "--wait", "nats"); err != nil {
+		t.Fatalf("docker compose up: %v\n%s", err, out)
+	}
+	id, err := compose("ps", "-q", "nats")
+	if err != nil || strings.TrimSpace(id) == "" {
+		t.Fatalf("docker compose ps nats: %v\n%s", err, id)
+	}
+	ports, err := run(t, "docker", "port", strings.TrimSpace(id))
+	if err != nil {
+		t.Fatalf("docker port: %v\n%s", err, ports)
+	}
+	if strings.TrimSpace(ports) != "" {
+		t.Errorf("NATS publishes ports on the host:\n%s", ports)
 	}
 }

@@ -18,6 +18,8 @@ const (
 	keyImage    = "DUQ_IMAGE"
 	keyPassword = "DUQ_POSTGRES_PASSWORD" //nolint:gosec // G101: the name of a variable, not a credential.
 	keyStoreKey = "DUQ_STORE_KEY"
+	keyNodeKey  = "DUQ_NODE_KEY"
+	keyNodeName = "DUQ_NODE_NAME"
 	keyEngine   = "DUQ_ENGINE"
 	keyURL      = "DUQ_ENGINE_URL"
 	keyRuntime  = "DUQ_ENGINE_RUNTIME"
@@ -110,13 +112,15 @@ func (c *config) finders() map[string]func(context.Context) (string, error) {
 	return map[string]func(context.Context) (string, error){
 		keyPassword:       random(16),
 		keyStoreKey:       random(32),
+		keyNodeKey:        random(32),
 		keyDefaultChannel: c.channel,
 		keyEngine:         c.engine,
 		keyURL:            c.url,
 	}
 }
 
-// random returns what generates n random bytes in hexadecimal: the database password and the key of the store.
+// random returns what generates n random bytes in hexadecimal: the database password, the key of the store and the
+// node's key.
 func random(n int) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		b := make([]byte, n)

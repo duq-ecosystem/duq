@@ -19,6 +19,7 @@ type composeService struct {
 	Volumes     []yaml.Node                  `yaml:"volumes"`
 	Networks    []string                     `yaml:"networks"`
 	DependsOn   map[string]composeDependency `yaml:"depends_on"`
+	Ports       []string                     `yaml:"ports"`
 }
 
 type composeDependency struct {
@@ -111,5 +112,31 @@ func TestTheRuntimesServiceIsGivenFiveVariablesAndOneNetwork(t *testing.T) {
 	}
 	if !slices.Equal(f.Services["duq"].Networks, []string{"default", "runtime"}) {
 		t.Errorf("the service duq is on the networks %q, want default and runtime", f.Services["duq"].Networks)
+	}
+}
+
+func TestTheBusPublishesNoPort(t *testing.T) {
+	t.Parallel()
+	if ports := parsedCompose(t).Services["nats"].Ports; len(ports) != 0 {
+		t.Errorf("the service nats publishes %q, want no port", ports)
+	}
+}
+
+func TestTheCoresNodePortIsPublishedOnTheLoopbackOnly(t *testing.T) {
+	t.Parallel()
+	duq := parsedCompose(t).Services["duq"]
+	want := []string{"127.0.0.1:${DUQ_HTTP_PORT:?}:8080", "127.0.0.1:${DUQ_NODES_PORT:?}:9090"}
+	if !slices.Equal(duq.Ports, want) {
+		t.Errorf("the service duq publishes %q, want %q", duq.Ports, want)
+	}
+	if addr := duq.Environment["DUQ_NODES_ADDR"]; addr != ":9090" {
+		t.Errorf("the service duq is given DUQ_NODES_ADDR %q, want :9090", addr)
+	}
+}
+
+func TestTheCoreIsGivenNoNodeKey(t *testing.T) {
+	t.Parallel()
+	if _, ok := parsedCompose(t).Services["duq"].Environment["DUQ_NODE_KEY"]; ok {
+		t.Error("compose.yaml gives the service duq DUQ_NODE_KEY")
 	}
 }

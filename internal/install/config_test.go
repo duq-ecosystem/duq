@@ -42,3 +42,25 @@ func TestTheWrittenConfigurationHoldsNoCredential(t *testing.T) {
 		t.Errorf(".env holds the credential:\n%s", text)
 	}
 }
+
+func TestTheNodesKeyIsGeneratedOnce(t *testing.T) {
+	t.Parallel()
+	o := Options{Screen: &menu{}, Env: func(key string) (string, bool) { return "native", key == "DUQ_ENGINE" }}
+	existing := parseEnv(deploy.EnvExample)
+	delete(existing, "DUQ_NODE_KEY")
+	first, err := configure(t.Context(), o, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := parseEnv(first)["DUQ_NODE_KEY"]
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(key) {
+		t.Fatalf("DUQ_NODE_KEY is %q, want 64 hexadecimal digits", key)
+	}
+	second, err := configure(t.Context(), o, parseEnv(first))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := parseEnv(second)["DUQ_NODE_KEY"]; again != key {
+		t.Errorf("DUQ_NODE_KEY is %q after the second run, want the first %q", again, key)
+	}
+}
