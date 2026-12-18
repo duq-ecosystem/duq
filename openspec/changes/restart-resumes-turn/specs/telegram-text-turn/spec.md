@@ -27,10 +27,6 @@ delivers again SHALL NOT create a second turn.
 
 ## ADDED Requirements
 
-### Requirement: A core restart runs the interrupted turn again`
-
-## MODIFIED Requirements
-
 ### Requirement: A core restart runs the interrupted turn again
 A turn that was running when the core stopped SHALL be run again after the core starts: the owner SHALL receive the
 answer to its message, once, and no message that the turn failed. The turn run again SHALL start a new engine session
