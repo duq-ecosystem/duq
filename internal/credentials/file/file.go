@@ -39,19 +39,24 @@ func (c *Credentials) Load(context.Context) (string, bool, error) {
 }
 
 // Save keeps the secret in place of the one kept: it writes a temporary file of the directory, readable by its owner
-// only, and renames it over the file.
+// only, and renames it over the file. A Save that fails leaves no temporary file.
 func (c *Credentials) Save(_ context.Context, secret string) error {
 	tmp, err := os.CreateTemp(c.dir, "credential-")
 	if err != nil {
 		return err
 	}
-	if _, err := tmp.WriteString(secret); err != nil {
-		return err
+	if err := errors.Join(write(tmp, secret), tmp.Close()); err != nil {
+		return errors.Join(err, os.Remove(tmp.Name()))
 	}
-	if err := tmp.Close(); err != nil {
-		return err
+	if err := os.Rename(tmp.Name(), c.path()); err != nil {
+		return errors.Join(err, os.Remove(tmp.Name()))
 	}
-	return os.Rename(tmp.Name(), c.path())
+	return nil
+}
+
+func write(f *os.File, text string) error {
+	_, err := f.WriteString(text)
+	return err
 }
 
 // Remove removes the kept secret; with none kept it does nothing.

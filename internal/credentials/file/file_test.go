@@ -69,3 +69,22 @@ func TestRemoveOfNothingIsNoError(t *testing.T) {
 		t.Errorf("Remove: %v", err)
 	}
 }
+
+func TestAFailedSaveLeavesNoTemporaryFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "credential", "occupied"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := file.New(dir).Save(t.Context(), "T"); err == nil {
+		t.Fatal("Save over a directory that is not empty returned no error")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("the directory holds %d entries after the failed Save, want the 1 that was there", len(entries))
+	}
+}
