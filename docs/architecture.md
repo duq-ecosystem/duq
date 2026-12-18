@@ -6,16 +6,21 @@ Rules are numbered; cite the ID.
 
 | ID | Process | Runs where | Responsibility |
 |---|---|---|---|
-| P-1 | `duq` (core) | server, compose | The agent: all logic, one Go process; starts the model runtime as its child |
+| P-1 | `duq` (core) | server, compose | The agent: all logic, one Go process; holds no key and starts no program |
 | P-2 | Postgres | server, compose | The only store of state |
-| P-3 | NATS JetStream | server, compose | The inbox; messages between the core and the nodes |
+| P-3 | NATS JetStream | server, compose | The inbox; messages between the core and the gateway |
 | P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
+| P-5 | `duq-gateway` (gateway) | server, compose | The one door to the outside: the channels, the model provider, the nodes; holds every key, sealed in P-2 |
+| P-6 | `duq-engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child, apart from every other process |
 
 ## Connections
 
-P-1 to the Telegram Bot API (HTTPS, long polling), to P-2 (SQL), to P-3 (NATS), to the model runtime (child
-process, the runtime's protocol); P-4 to P-3 (NATS). There is no direct connection between P-1 and P-4 and none
-between P-4 and P-2. Software outside this repository connects to Duq by MCP or by A2A, never over P-3.
+P-1 to P-2 (SQL), to P-3 (NATS) and to P-5 (gRPC, the model call). P-5 to the Telegram Bot API (HTTPS, long
+polling), to the model provider (HTTPS), to P-2 (SQL), to P-3 (NATS) and to P-6 (gRPC). P-6 to P-5 (gRPC, its own
+secret), to its runtime (child process, the runtime's protocol), and the runtime to its vendor (HTTPS). P-4 to P-5
+(gRPC, one stream that P-4 opens, with its key). P-1 reaches the outside, P-4 and P-6 only through P-5. P-4 and P-6
+have no connection to P-2 or P-3: P-3 is published on no host address, and P-6 shares a network with P-5 only.
+Software outside this repository connects to Duq by MCP or by A2A, never over P-3.
 
 ## Rules
 
@@ -26,7 +31,8 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   `memory`, `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); an adapter of a store
   that a port declares lies below the name of what it stores (`internal/credentials/postgres` implements
-  `engine.Credentials`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
+  `engine.Credentials`). The application of P-5 is `internal/gateway`. The programs `cmd/duq`, `cmd/duq-gateway`, `cmd/duq-engine` and
+  `cmd/duq-node` are composition roots: they read configuration,
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
@@ -44,19 +50,23 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   `internal/install/screen`, the installer's terminal. Tests may import anything. The linter enforces this rule.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
-- **A-5** NATS is used only across process boundaries and for the inbox. Parts of P-1 call each other through ports.
+- **A-5** NATS is used only between P-1 and P-5 and for the inbox. gRPC carries a call that streams its answer (the
+  model call) and the connections of P-4 and P-6 to P-5. Parts of one process call each other through ports.
 - **A-6** All state is in Postgres. The journal, the table `events`, is the single source of truth of the
   conversation: rows are appended, never changed, never deleted. Every other view of the conversation is derived
   from it. After a restart a process reads its state from Postgres; there is no reconciliation step.
 - **A-7** Everything that starts a turn (a message of a channel, a notification of a delegated task, a webhook, a
   reminder) is published to the inbox, the stream `DUQ_INBOX`. One consumer appends it to the journal. Turns run one
   at a time, in journal order.
-- **A-8** The model runtime runs next to the core, as its child process. A node runs no model.
+- **A-8** The model is called through P-5. An engine without a vendor's runtime runs in P-5; a vendor's runtime
+  runs as the child of P-6, in a container that reaches P-5 and the internet only. A node runs no model.
 - **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
   `duq install`; production is deployed by `duq deploy <commit>`, a command of the program the installation already
   holds; the deployment key can run nothing else.
-- **A-10** All configuration comes from one `.env` file; `deploy/.env.example` lists every variable. A key or a token that a
-  sign-in hands to Duq is kept in the database, and so is who the owner is: no variable names a person.
+- **A-10** All configuration comes from one `.env` file; `deploy/.env.example` lists every variable. Every key and
+  token of Duq (a channel's credential, what a sign-in hands to Duq, the hash of a node's key) is kept sealed in the
+  table `secrets`, which only P-5 opens; `.env` holds the key that seals it, the database password and the key of
+  the server's node. Who the owner is is kept in the database: no variable names a person.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
   cache the adapter manages. No code outside an adapter depends on a specific runtime; switching the runtime is a
@@ -90,7 +100,7 @@ between P-4 and P-2. Software outside this repository connects to Duq by MCP or 
   the model of every engine adapter. The core calls the model of the level `default`; no model is configured.
 - **A-23** A platform's identifier is never the key of a person: a person is a user of the `identity` port, and a
   platform's identifier is the key of that person's account in a channel. A channel adapter does not know who the owner
-  is; the core resolves the sender of every inbound message through the `identity` port before the message enters the
+  is; P-5 resolves the sender of every inbound message through the `identity` port before the message enters the
   inbox.
 
 ## Stack
