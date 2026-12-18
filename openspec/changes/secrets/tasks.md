@@ -38,7 +38,7 @@ green. The unit tests follow the rule of `test-pyramid`.
 - [x] 4.1 `deploy/compose.yaml`, `deploy/.env.example` (D-2): a test of the embedded files: `.env.example` has
       `DUQ_STORE_KEY` and no `DUQ_TELEGRAM_BOT_TOKEN`; the service `duq` is given the key and no token. Verified by
       `go test ./deploy/`
-- [ ] 4.2 `internal/install` (D-2, D-7): the store key is generated once and kept; the credential is taken from the
+- [x] 4.2 `internal/install` (D-2, D-7): the store key is generated once and kept; the credential is taken from the
       environment, then asked, and handed to `duq credential`; it is not asked when the status is 0; the written
       `.env` holds no credential. Verified by `go test ./internal/install/...`
 - [x] 4.3 `.golangci.yaml` (D-8). Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run`
