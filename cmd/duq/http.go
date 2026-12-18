@@ -8,10 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
-
-	"github.com/duq-ecosystem/duq/internal/version"
 )
 
 type requestIDKey struct{}
@@ -80,9 +77,12 @@ func writeJSON(log *slog.Logger, w http.ResponseWriter, r *http.Request, status 
 }
 
 type healthHandler struct {
-	log  *slog.Logger
-	pool *pgxpool.Pool
+	log *slog.Logger
+	// ping checks that the database answers.
+	ping func(ctx context.Context) error
 	nc   *nats.Conn
+	// revision is the build revision the core reports.
+	revision string
 }
 
 type health struct {
@@ -93,8 +93,8 @@ type health struct {
 
 func (h *healthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body := health{
-		Version:  version.Revision,
-		Postgres: h.pool.Ping(r.Context()) == nil,
+		Version:  h.revision,
+		Postgres: h.ping(r.Context()) == nil,
 		NATS:     h.nc.IsConnected(),
 	}
 	status := http.StatusOK

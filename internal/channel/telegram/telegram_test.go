@@ -2,9 +2,10 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
-	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -16,22 +17,22 @@ import (
 // sender is a Telegram user who writes to the bot in these tests.
 const sender = 4242
 
-// unreachable returns a channel whose Bot API address is a port nothing listens on, so that every call fails.
+// unreachableTransport is an HTTP transport through which no request reaches a server.
+type unreachableTransport struct{}
+
+func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("no route to the Bot API")
+}
+
+// unreachable returns a channel whose every call fails before it reaches Telegram.
 func unreachable(t *testing.T) *Channel {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
 	c, err := New(Config{
 		Token:       "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
-		APIURL:      "http://" + addr,
+		APIURL:      "http://bot-api.invalid",
 		PollTimeout: 50,
 		DraftLimits: limits,
+		Transport:   unreachableTransport{},
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -134,27 +135,31 @@ func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	}
 }
 
-// setVariables sets the adapter's variables to values of the form it accepts, and returns them.
-func setVariables(t *testing.T) map[string]string {
-	t.Helper()
-	vars := map[string]string{
+// validVariables returns the adapter's variables with values of the form it accepts.
+func validVariables() map[string]string {
+	return map[string]string{
 		"DUQ_TELEGRAM_BOT_TOKEN":            "1:" + strings.Repeat("a", 35),
-		"DUQ_TELEGRAM_API_URL":              "http://127.0.0.1:1",
+		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
 		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
 		"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS":  "30",
 	}
-	for key, value := range vars {
-		t.Setenv(key, value)
+}
+
+// newFrom builds the channel through the adapter from the variables vars.
+func newFrom(vars map[string]string) (channel.Channel, error) {
+	lookup := func(key string) (string, bool) {
+		value, ok := vars[key]
+		return value, ok
 	}
-	return vars
+	return Adapter().New(lookup, unreachableTransport{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func TestTheAdapterBuildsTheChannelFromItsVariables(t *testing.T) {
-	setVariables(t)
-	ch, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Parallel()
+	ch, err := newFrom(validVariables())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,14 +169,19 @@ func TestTheAdapterBuildsTheChannelFromItsVariables(t *testing.T) {
 	if _, ok := ch.(channel.Drafts); !ok {
 		t.Error("the channel cannot show drafts")
 	}
+	if err := ch.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "no route to the Bot API") {
+		t.Errorf("Check returned %v, want the error of the transport the adapter was given", err)
+	}
 }
 
 func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
-	for key := range setVariables(t) {
+	t.Parallel()
+	for key := range validVariables() {
 		t.Run(key, func(t *testing.T) {
-			setVariables(t)
-			t.Setenv(key, "")
-			_, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			t.Parallel()
+			vars := validVariables()
+			vars[key] = ""
+			_, err := newFrom(vars)
 			if err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("New returned %v, want an error that names %s", err, key)
 			}
@@ -180,14 +190,16 @@ func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
 }
 
 func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{
 		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_DRAFTS_SHORT",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
-			setVariables(t)
-			t.Setenv(key, "soon")
-			_, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			t.Parallel()
+			vars := validVariables()
+			vars[key] = "soon"
+			_, err := newFrom(vars)
 			if err == nil || !strings.HasPrefix(err.Error(), key+": ") {
 				t.Fatalf("New returned %v, want an error that starts with the variable", err)
 			}
@@ -196,31 +208,19 @@ func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 }
 
 func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{
 		"DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
 		"DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
-			setVariables(t)
-			t.Setenv(key, "0")
-			_, err := Adapter().New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			t.Parallel()
+			vars := validVariables()
+			vars[key] = "0"
+			_, err := newFrom(vars)
 			if err == nil || err.Error() != key+": not above zero: 0" {
 				t.Fatalf("New returned %v, want the variable not above zero", err)
 			}
 		})
-	}
-}
-
-func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
-	credential := Adapter().Pairing.Credential
-	value := func(_ context.Context, key string) (string, error) {
-		if key != "DUQ_TELEGRAM_API_URL" {
-			t.Errorf("the check asked for %s", key)
-		}
-		return "http://127.0.0.1:1", nil
-	}
-	problem, err := credential.Check(context.Background(), "1:"+strings.Repeat("a", 35), value)
-	if err == nil || problem != "" {
-		t.Fatalf("Check returned %q and %v, want no line and an error", problem, err)
 	}
 }

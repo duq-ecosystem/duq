@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -114,6 +115,8 @@ type Config struct {
 	Dir string
 	// URL is the address of the model provider, for an adapter that calls one.
 	URL string
+	// Transport carries the calls to the model provider, for an adapter that calls one.
+	Transport http.RoundTripper
 	// Timeout is the longest a call may take.
 	Timeout time.Duration
 	// Log receives what the runtime reports outside its protocol.

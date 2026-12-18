@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,12 +25,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/bus"
 	"github.com/duq-ecosystem/duq/internal/channel"
-	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
-	identity "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
-	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -65,10 +62,10 @@ func (c config) limits() (agent.Limits, error) {
 	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns}, nil
 }
 
-// parse reads the variables of cfg, a pointer to a configuration struct, from the environment. An error names the
-// variable.
-func parse[T any](cfg *T) error {
-	err := env.Parse(cfg)
+// parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. An error
+// names the variable.
+func parse[T any](lookup func(string) (string, bool), cfg *T) error {
+	err := env.ParseWithOptions(cfg, env.Options{Environment: environment(reflect.TypeFor[T](), lookup)})
 	var parseErr env.ParseError
 	if !errors.As(err, &parseErr) {
 		return err
@@ -81,9 +78,26 @@ func parse[T any](cfg *T) error {
 	return fmt.Errorf("%s: %w", name, parseErr.Err)
 }
 
+// environment returns the variables of the struct t and of the structs it embeds that lookup holds, by the names of
+// their env tags.
+func environment(t reflect.Type, lookup func(string) (string, bool)) map[string]string {
+	out := map[string]string{}
+	for field := range t.Fields() {
+		if field.Anonymous {
+			maps.Copy(out, environment(field.Type, lookup))
+			continue
+		}
+		name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+		if value, ok := lookup(name); ok {
+			out[name] = value
+		}
+	}
+	return out
+}
+
 // adapter returns the engine adapter the configuration names and the configuration it gets, with the model of the
 // level default.
-func (c RuntimeConfig) adapter(log *slog.Logger) (engine.Adapter, engine.Config, error) {
+func (c RuntimeConfig) adapter(log *slog.Logger, transport http.RoundTripper) (engine.Adapter, engine.Config, error) {
 	adapter, err := registry.Get(c.Engine)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE: %w", err)
@@ -109,12 +123,13 @@ func (c RuntimeConfig) adapter(log *slog.Logger) (engine.Adapter, engine.Config,
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
 	}
 	return adapter, engine.Config{
-		Model:   model,
-		Command: c.EngineCommand,
-		Dir:     c.EngineDir,
-		URL:     c.EngineURL,
-		Timeout: time.Duration(c.EngineTimeout) * time.Second,
-		Log:     log,
+		Model:     model,
+		Command:   c.EngineCommand,
+		Dir:       c.EngineDir,
+		URL:       c.EngineURL,
+		Transport: transport,
+		Timeout:   time.Duration(c.EngineTimeout) * time.Second,
+		Log:       log,
 	}, nil
 }
 
@@ -124,13 +139,14 @@ func webAddress(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
-// Run reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to w.
-func Run(w io.Writer) error {
+// core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
+// standard output.
+func (p program) core() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
 	var cfg config
-	if err := parse(&cfg); err != nil {
+	if err := parse(p.env, &cfg); err != nil {
 		return err
 	}
 	limits, err := cfg.limits()
@@ -141,30 +157,30 @@ func Run(w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
 	}
-	log := slog.New(slog.NewJSONHandler(w, nil))
-	adapter, engineCfg, err := cfg.adapter(log)
+	log := slog.New(slog.NewJSONHandler(p.out, nil))
+	adapter, engineCfg, err := cfg.adapter(log, p.open.transport)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
 		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
-	ch, _, err := defaultChannel(log)
+	ch, _, err := defaultChannel(p.env, p.open.transport, log)
 	if err != nil {
 		return err
 	}
-	pool, err := pgxpool.NewWithConfig(context.Background(), pgConfig)
+	db, err := p.open.database(context.Background(), pgConfig)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
-	engineCfg.Credentials = credentials.New(pool, cfg.Engine)
+	defer db.close()
+	engineCfg.Credentials = db.credentials(cfg.Engine)
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
 	}
 	connected := make(chan struct{}, 1)
-	nc, err := bus.Connect(cfg.NATSURL, "duq", log, func() {
+	nc, err := p.open.bus(cfg.NATSURL, "duq", log, func() {
 		select {
 		case connected <- struct{}{}:
 		default:
@@ -174,7 +190,7 @@ func Run(w io.Writer) error {
 		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
 	}
 	defer nc.Close()
-	s := &server{log: log, pool: pool, nc: nc, connected: connected, eng: eng, ch: ch, limits: limits}
+	s := &server{log: log, db: db, nc: nc, connected: connected, eng: eng, ch: ch, limits: limits, revision: p.revision}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
 }
 
@@ -190,18 +206,20 @@ func prepare(ctx context.Context, pool *pgxpool.Pool) error {
 // server is the running core.
 type server struct {
 	log       *slog.Logger
-	pool      *pgxpool.Pool
+	db        database
 	nc        *nats.Conn
 	connected chan struct{}
 	eng       engine.Engine
 	// ch is the default channel, the one channel the core runs.
 	ch     channel.Channel
 	limits agent.Limits
+	// revision is the build revision the core reports.
+	revision string
 }
 
 // run prepares the database and the channel, listens on addr, and serves until ctx ends or a part fails.
 func (s *server) run(ctx context.Context, addr string) error {
-	if err := prepare(ctx, s.pool); err != nil {
+	if err := s.db.prepare(ctx); err != nil {
 		return err
 	}
 	if err := s.ch.Check(ctx); err != nil {
@@ -211,9 +229,9 @@ func (s *server) run(ctx context.Context, addr string) error {
 	if err != nil {
 		return err
 	}
-	in := inbox.New(js, s.log)
+	in := inbox.New(js, bus.InboxStream, bus.InboxSubject, s.log)
 	ver := agent.Version{Name: version.Version, Notes: notesSince}
-	duq := agent.New(s.log, s.eng, postgres.New(s.pool), in, identity.New(s.pool), s.limits, ver, s.ch.Name(), s.ch)
+	duq := agent.New(s.log, s.eng, s.db.journal, in, s.db.identity, s.limits, ver, s.ch.Name(), s.ch)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
@@ -222,7 +240,7 @@ func (s *server) run(ctx context.Context, addr string) error {
 		return fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /health", &healthHandler{log: s.log, pool: s.pool, nc: s.nc})
+	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, nc: s.nc, revision: s.revision})
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nc: s.nc})
 	httpServer := &http.Server{ //nolint:gosec // G112: the port is published on loopback only; the timeout arrives with the first public endpoint.
 		Handler:     withRequestID(s.log, mux),

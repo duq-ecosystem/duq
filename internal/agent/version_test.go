@@ -10,10 +10,11 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
-	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
+	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/inbox"
+	"github.com/duq-ecosystem/duq/internal/inbox/inboxtest"
 	"github.com/duq-ecosystem/duq/internal/journal"
-	"github.com/duq-ecosystem/duq/internal/journal/postgres"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 )
 
 // versionOf returns the version name whose notes are the note alone, and records in asked the version each request
@@ -105,11 +106,11 @@ func greeted(t *testing.T, j journal.Journal, name string) {
 }
 
 func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, _ := newInbox(t)
-	ch := unreachable(t)
-	ids := withOwner(t, pool)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
+	ids := paired(t)
 	user, _, _, err := ids.Owner(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -141,13 +142,13 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 }
 
 func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, _ := newInbox(t)
-	ch := unreachable(t)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
 	greeted(t, j, "1.2.3.4")
 	var asked []string
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -160,14 +161,14 @@ func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
 }
 
 func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, _ := newInbox(t)
-	ch := unreachable(t)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
 	greeted(t, j, "1.1.0.0")
 	greeted(t, j, "1.0.0.0")
 	var asked []string
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.0.0", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, versionOf("1.2.0.0", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -179,14 +180,14 @@ func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
 }
 
 func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, _ := newInbox(t)
-	ch := unreachable(t)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
 	ver := Version{Name: "1.2.0.0", Notes: func(string) ([]Note, error) {
 		return []Note{{Version: "1.1.0.0", Text: "b"}, {Version: "1.2.0.0", Text: "c"}}, nil
 	}}
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ver, ch.Name(), ch)
+	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, ver, ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -203,11 +204,11 @@ func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 }
 
 func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, _ := newInbox(t)
-	ch := unreachable(t)
-	ids := identitypg.New(pool)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
+	ids := identitytest.New()
 	ctx := context.Background()
 	for _, account := range []identity.Account{
 		{Channel: "other", ExternalID: "9", Address: "9"},
@@ -235,11 +236,11 @@ func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 }
 
 func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, stream := newInbox(t)
-	ch := unreachable(t)
-	ids := identitypg.New(pool)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
+	ids := identitytest.New()
 	if _, err := ids.PairOwner(context.Background(), identity.Account{Channel: "other", ExternalID: "9", Address: "9"}); err != nil {
 		t.Fatal(err)
 	}
@@ -251,43 +252,43 @@ func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
 	if err == nil || err.Error() != "the owner has no account in the default channel telegram" {
 		t.Fatalf("Start returned %v, want the error that the owner has no account in the default channel telegram", err)
 	}
-	if n := stored(t, stream); n != 0 {
+	if n := len(in.Stored()); n != 0 {
 		t.Fatalf("the inbox holds %d inputs, want none", n)
 	}
 }
 
 func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, stream := newInbox(t)
-	ch := unreachable(t)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
 	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	var asked []string
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
 	}
 
-	if n := stored(t, stream); n != 1 {
+	if n := len(in.Stored()); n != 1 {
 		t.Fatalf("the inbox holds %d inputs, want the input of the version", n)
 	}
 }
 
 func TestNotesThatCannotBeReadStopTheStart(t *testing.T) {
-	pool := newDatabase(t)
-	j := postgres.New(pool)
-	in, stream := newInbox(t)
-	ch := unreachable(t)
+	t.Parallel()
+	j := journaltest.New()
+	in := inboxtest.New()
+	ch := refusingChannel(t)
 	ver := Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) { return nil, errors.New("version 1.2.3.4 has no notes") }}
-	a := New(discard, nil, j, in, withOwner(t, pool), Limits{Tokens: 100}, ver, ch.Name(), ch)
+	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, ver, ch.Name(), ch)
 
 	err := start(t, a)
 
 	if err == nil || !strings.Contains(err.Error(), "version 1.2.3.4 has no notes") {
 		t.Fatalf("Start returned %v, want the error of the notes", err)
 	}
-	if n := stored(t, stream); n != 0 {
+	if n := len(in.Stored()); n != 0 {
 		t.Fatalf("the inbox holds %d inputs, want none", n)
 	}
 }

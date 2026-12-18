@@ -32,6 +32,9 @@ func NodeInfoSubject(name string) string {
 // InboxSubject is the subject of the inbox: every input that starts a turn is published to it.
 const InboxSubject = "duq.inbox"
 
+// InboxStream is the stream that keeps every input of the inbox until the core has handled it.
+const InboxStream = "DUQ_INBOX"
+
 // Connect connects to the bus at url under the client name program. The client library tries the server once
 // synchronously and then keeps reconnecting with no limit; an error is returned only for an unparseable URL.
 // connected is called from the library's goroutine each time a connection is established.

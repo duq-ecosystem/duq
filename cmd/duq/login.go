@@ -7,39 +7,37 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"os/exec"
 	"os/signal"
 	"syscall"
 
-	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // loginCommand declares the flag --status of the command login.
-func loginCommand(flags *flag.FlagSet) func() error {
+func (p program) loginCommand(flags *flag.FlagSet) func() error {
 	status := flags.Bool("status", false, "exit with 0 when the runtime is signed in, with 1 when it is not, and with 2 on an error")
 	return func() error {
 		if *status {
-			return LoginStatus()
+			return p.loginStatus()
 		}
-		return Login()
+		return p.login()
 	}
 }
 
-// Login runs attempts of the sign-in of the configured engine's runtime, with what the core's engine later runs with,
+// login runs attempts of the sign-in of the configured engine's runtime, with what the core's engine later runs with,
 // on the terminal of the process, until one is not refused: a runtime's own sign-in on its own screen there, and Duq's
 // questions and checks on Duq's screen of a sign-in. Ctrl-C in a question of the sign-in ends it as an interrupt does.
-func Login() error {
+func (p program) login() error {
 	err := untilInterrupted(func(ctx context.Context) error {
-		adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
+		adapter, engineCfg, closeDatabase, err := p.runtimeAdapter(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeDatabase()
-		owner := engine.Terminal{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
-		err = signInUntilAccepted(ctx, screen.ForSignIn(os.Stdin, os.Stdout), func(ctx context.Context, d engine.Dialogue) error {
+		owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
+		err = signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out), func(ctx context.Context, d engine.Dialogue) error {
 			return adapter.Login(ctx, engineCfg, d, owner)
 		})
 		return runtimeError(err)
@@ -50,10 +48,10 @@ func Login() error {
 	return err
 }
 
-// LoginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and
+// loginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and
 // an error that ends the program with the exit status 2 when it cannot tell, so that the two are told apart.
-func LoginStatus() error {
-	signedIn, err := loginStatus()
+func (p program) loginStatus() error {
+	signedIn, err := p.signedIn()
 	switch {
 	case err != nil:
 		return &codedError{code: 2, err: err}
@@ -64,11 +62,11 @@ func LoginStatus() error {
 	}
 }
 
-// loginStatus reports whether the configured engine's runtime is signed in.
-func loginStatus() (bool, error) {
+// signedIn reports whether the configured engine's runtime is signed in.
+func (p program) signedIn() (bool, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	adapter, engineCfg, closeDatabase, err := runtimeAdapter(ctx)
+	adapter, engineCfg, closeDatabase, err := p.runtimeAdapter(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -85,25 +83,25 @@ type databaseConfig struct {
 // runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime. For an adapter
 // that keeps what its sign-in obtains, it opens the core's database and applies its migrations, as the core does at
 // its start; the returned function closes the database.
-func runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
+func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
 	var cfg RuntimeConfig
-	if err := parse(&cfg); err != nil {
+	if err := parse(p.env, &cfg); err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	adapter, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	adapter, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)
 	if err != nil || !adapter.Credentials {
 		return adapter, engineCfg, func() {}, err
 	}
 	var db databaseConfig
-	if err := parse(&db); err != nil {
+	if err := parse(p.env, &db); err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	pool, err := openDatabase(ctx, db)
+	opened, err := p.openDatabase(ctx, db)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	engineCfg.Credentials = credentials.New(pool, cfg.Engine)
-	return adapter, engineCfg, pool.Close, nil
+	engineCfg.Credentials = opened.credentials(cfg.Engine)
+	return adapter, engineCfg, opened.close, nil
 }
 
 // runtimeError names the variable of the runtime's executable in the error of a runtime that could not be started.

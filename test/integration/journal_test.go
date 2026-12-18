@@ -1,0 +1,14 @@
+package integration
+
+import (
+	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/journal/postgres"
+)
+
+func TestTheJournalInPostgresKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	journaltest.Contract(t, func(t *testing.T) journal.Journal { return postgres.New(migratedPool(t)) })
+}

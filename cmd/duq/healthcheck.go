@@ -7,21 +7,19 @@ import (
 	"net/http"
 	"os/signal"
 	"syscall"
-
-	"github.com/caarlos0/env/v11"
 )
 
 type healthcheckConfig struct {
 	HTTPAddr string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
 }
 
-// Healthcheck requests GET /health from the core at DUQ_HTTP_ADDR and returns an error unless the status is 200.
-func Healthcheck() error {
+// healthcheck requests GET /health from the core at DUQ_HTTP_ADDR and returns an error unless the status is 200.
+func (p program) healthcheck() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
 	var cfg healthcheckConfig
-	if err := env.Parse(&cfg); err != nil {
+	if err := parse(p.env, &cfg); err != nil {
 		return err
 	}
 	host, port, err := net.SplitHostPort(cfg.HTTPAddr)
@@ -35,7 +33,7 @@ func Healthcheck() error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: p.open.transport}).Do(req)
 	if err != nil {
 		return err
 	}

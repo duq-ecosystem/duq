@@ -16,8 +16,8 @@ var commitHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // errNotACommitHash ends duq deploy whose arguments are not one commit hash.
 var errNotACommitHash = &codedError{code: 2, err: errors.New("not a commit hash")}
 
-// Deploy deploys the commit of the one argument to the install directory, the directory of the running program.
-func Deploy(args []string) error {
+// deploy deploys the commit of the one argument to the install directory, the directory of the running program.
+func (p program) deploy(args []string) error {
 	if len(args) != 1 || !commitHash.MatchString(args[0]) {
 		return errNotACommitHash
 	}
@@ -34,8 +34,8 @@ func Deploy(args []string) error {
 			Dir:     filepath.Dir(program),
 			Hash:    args[0],
 			Environ: os.Environ(),
-			Out:     os.Stdout,
-			Err:     os.Stderr,
+			Out:     p.out,
+			Err:     p.err,
 		})
 	})
 }

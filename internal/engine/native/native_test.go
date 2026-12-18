@@ -3,7 +3,7 @@ package native
 import (
 	"context"
 	"errors"
-	"net"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -68,19 +68,19 @@ func TestAProvidersStreamThatEndsEarlyFailsTheCall(t *testing.T) {
 	}
 }
 
-// unreachable returns the configuration of a provider whose address is a port nothing listens on, so that a check of
-// a key fails at once.
-func unreachable(t *testing.T) engine.Config {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return engine.Config{URL: "http://" + addr, Timeout: time.Minute}
+// errNoRoute is the error of every request through unreachableTransport.
+var errNoRoute = errors.New("no route to the model provider")
+
+// unreachableTransport is an HTTP transport through which no request reaches a server.
+type unreachableTransport struct{}
+
+func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errNoRoute
+}
+
+// unreachable returns the configuration of a provider no request reaches, so that a check of a key fails at once.
+func unreachable() engine.Config {
+	return engine.Config{URL: "http://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
 }
 
 // answers is a sign-in dialogue in which the owner types the given answers in order. It records the errors of the
@@ -105,16 +105,16 @@ func (a *answers) Ask(_ context.Context, question string) (string, error) {
 }
 
 func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
+	t.Parallel()
 	d := &answers{given: []string{"sk-sent"}}
-	err := Login(t.Context(), unreachable(t), d, engine.Terminal{})
+	err := Login(t.Context(), unreachable(), d, engine.Terminal{})
 	if want := []string{"API key of the model provider"}; !slices.Equal(d.asked, want) {
 		t.Fatalf("the sign-in asked %q, want %q", d.asked, want)
 	}
-	var dial *net.OpError
-	if !errors.As(err, &dial) {
+	if !errors.Is(err, errNoRoute) {
 		t.Fatalf("Login returned %v, want the failure of asking the unreachable provider about the key", err)
 	}
-	if len(d.checked) != 1 || !errors.As(d.checked[0], &dial) {
+	if len(d.checked) != 1 || !errors.Is(d.checked[0], errNoRoute) {
 		t.Errorf("the dialogue's checks ended with %v, want the one check of the key", d.checked)
 	}
 }

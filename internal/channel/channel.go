@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 )
 
 // Inbound is one message to Duq.
@@ -84,9 +85,9 @@ type Pairing interface {
 
 // Adapter is one channel adapter.
 type Adapter struct {
-	// New returns the channel, configured from the adapter's own variables of the environment, without a call to the
-	// platform. An error names the variable.
-	New func(log *slog.Logger) (Channel, error)
+	// New returns the channel, configured from the adapter's own variables of the environment that lookup returns,
+	// without a call to the platform; its calls to the platform go through transport. An error names the variable.
+	New func(lookup func(key string) (string, bool), transport http.RoundTripper, log *slog.Logger) (Channel, error)
 	// Pairing is what the installer needs to pair the owner in the channel and make it the default one; nil for an
 	// adapter whose channel does not implement the pairing. With it, New returns a channel that is also a Pairing.
 	Pairing *Install

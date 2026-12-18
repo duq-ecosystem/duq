@@ -1,4 +1,4 @@
-// Package jetstream is the inbox in the JetStream stream DUQ_INBOX.
+// Package jetstream is the inbox in a JetStream stream.
 package jetstream
 
 import (
@@ -13,22 +13,21 @@ import (
 	"github.com/duq-ecosystem/duq/internal/inbox"
 )
 
-// streamName is the stream that keeps every input until the core has handled it.
-const streamName = "DUQ_INBOX"
-
 // consumerName is the durable consumer of the stream that the core reads.
 const consumerName = "core"
 
-// Inbox keeps inputs in the stream DUQ_INBOX.
+// Inbox keeps inputs in a stream.
 type Inbox struct {
 	js       jetstream.JetStream
+	stream   string
+	subject  string
 	consumer jetstream.Consumer
 	log      *slog.Logger
 }
 
-// New returns the inbox; it is usable once Open has returned.
-func New(js jetstream.JetStream, log *slog.Logger) *Inbox {
-	return &Inbox{js: js, log: log}
+// New returns the inbox in the stream of the subject; it is usable once Open has returned.
+func New(js jetstream.JetStream, stream, subject string, log *slog.Logger) *Inbox {
+	return &Inbox{js: js, stream: stream, subject: subject, log: log}
 }
 
 // Open creates the stream and its consumer, or brings existing ones to this configuration; it needs the bus. A
@@ -36,14 +35,14 @@ func New(js jetstream.JetStream, log *slog.Logger) *Inbox {
 // consumer is handed one message at a time.
 func (b *Inbox) Open(ctx context.Context) error {
 	if _, err := b.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:      streamName,
-		Subjects:  []string{bus.InboxSubject},
+		Name:      b.stream,
+		Subjects:  []string{b.subject},
 		Storage:   jetstream.FileStorage,
 		Retention: jetstream.WorkQueuePolicy,
 	}); err != nil {
 		return err
 	}
-	consumer, err := b.js.CreateOrUpdateConsumer(ctx, streamName, jetstream.ConsumerConfig{
+	consumer, err := b.js.CreateOrUpdateConsumer(ctx, b.stream, jetstream.ConsumerConfig{
 		Durable:       consumerName,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		MaxAckPending: 1,
@@ -54,7 +53,7 @@ func (b *Inbox) Open(ctx context.Context) error {
 
 // Put stores the input and returns once the stream has acknowledged it.
 func (b *Inbox) Put(ctx context.Context, in inbox.Input) error {
-	return bus.PublishEvent(ctx, b.js, bus.InboxSubject, in.Origin, &inboxv1.Input{
+	return bus.PublishEvent(ctx, b.js, b.subject, in.Origin, &inboxv1.Input{
 		Origin:  in.Origin,
 		Channel: in.Channel,
 		Address: in.Address,

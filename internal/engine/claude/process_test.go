@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -31,16 +32,58 @@ func exitLog() (engine.Config, *bytes.Buffer) {
 	return engine.Config{Log: slog.New(slog.NewJSONHandler(&log, nil))}, &log
 }
 
+// awaiting starts a process that runs until its input is closed or it is killed, and then closes its outputs.
+func awaiting() (started, error) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	errR, errW := io.Pipe()
+	killed := make(chan struct{})
+	var kill sync.Once
+	return started{
+		stdin: inW, stdout: outR, stderr: errR,
+		kill: func() error {
+			kill.Do(func() { close(killed) })
+			return nil
+		},
+		wait: func() error {
+			read := make(chan error, 1)
+			go func() {
+				_, err := io.Copy(io.Discard, inR)
+				read <- err
+			}()
+			select {
+			case err := <-read:
+				return errors.Join(err, outW.Close(), errW.Close())
+			case <-killed:
+				return errors.Join(inR.Close(), <-read, outW.Close(), errW.Close(), errors.New("signal: killed"))
+			}
+		},
+	}, nil
+}
+
+// exiting starts a process that exits at once.
+func exiting() (started, error) {
+	_, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	errR, errW := io.Pipe()
+	return started{
+		stdin: inW, stdout: outR, stderr: errR,
+		kill: func() error { return nil },
+		wait: func() error { return errors.Join(outW.Close(), errW.Close()) },
+	}, nil
+}
+
 func TestEngineDoesNotReportAnExitItAskedFor(t *testing.T) {
+	t.Parallel()
 	cfg, log := exitLog()
-	closed, err := launch(cfg, exec.CommandContext(t.Context(), "cat"))
+	closed, err := launch(cfg, awaiting)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := closed.close(); err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := launch(cfg, exec.CommandContext(t.Context(), "cat"))
+	stopped, err := launch(cfg, awaiting)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +96,9 @@ func TestEngineDoesNotReportAnExitItAskedFor(t *testing.T) {
 }
 
 func TestEngineReportsAnExitItDidNotAskFor(t *testing.T) {
+	t.Parallel()
 	cfg, log := exitLog()
-	p, err := launch(cfg, exec.CommandContext(t.Context(), "true"))
+	p, err := launch(cfg, exiting)
 	if err != nil {
 		t.Fatal(err)
 	}
