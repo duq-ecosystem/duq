@@ -1,40 +1,50 @@
-## 1. Tests
+# Tasks
 
-Unit tests by the rule of `test-pyramid`, each written before its code and seen to fail; the last item is the
-integration test of this change.
+Every task that writes code goes by the cycle of `AGENTS.md`, one scenario at a time: one test, seen to fail for the
+reason expected, then only the code that makes it pass. A task names its scenarios; it is done when its command is
+green. The unit tests follow the rule of `test-pyramid`.
 
-- [ ] 1.1 `internal/gateway/nodes`, the service and a client joined by `bufconn`, the bus behind an interface of the
-      test and the store on `secretstest`: every `Pipeline:` scenario of `The core reaches a node through the
-      gateway` and of the refused streams (D-2)
-- [ ] 1.2 `cmd/duq-node`, its client on `bufconn`: `ready` on `welcome`, the `info request` line and the reply, the
-      exit on `Unauthenticated`, a new `Connect` after another end; by its function: a missing variable and a key of
-      a wrong form (D-3)
-- [ ] 1.3 `cmd/duq-gateway node`, by its function on `secretstest`: the hash is kept and the key is not; a key of a
-      wrong form and an invalid name are refused; nothing is printed (D-4)
-- [ ] 1.4 `internal/install`: the key is generated once and kept; `gateway node --name` runs with the key on standard
-      input before the stack starts (D-4)
-- [ ] 1.5 `deploy`: the embedded `compose.yaml` parsed: NATS publishes no port; the gateway's node port is published
-      on `127.0.0.1` only; the service `gateway` names no `DUQ_NODE_KEY`
-- [ ] 1.6 Integration: `test/compose`: the node program connects to the gateway of the started stack with the key the
-      gateway was given, and `GET /nodes/<name>` returns 200; NATS has no published port
+## 1. The gateway's side of the link
 
-## 2. Code
+- [ ] 1.1 `internal/gateway/nodes` (D-2), the service and a client joined by `bufconn`, the bus behind an interface
+      of the test and the store on `secretstest`: every `Pipeline:` scenario of `The core reaches a node through the
+      gateway` and of the refused streams, one at a time. Verified by `go test ./internal/gateway/nodes/`
+- [ ] 1.2 `duq-gateway node --name` (D-4), by the program's function on `secretstest`: the hash is kept and the key
+      is not; a key of a wrong form is refused; an invalid name is refused; nothing is printed. Verified by
+      `go test ./cmd/duq-gateway/ ./internal/gateway/nodes/`
+- [ ] 1.3 `cmd/duq-gateway`: the node listener serves the link (D-2): a missing `DUQ_GATEWAY_NODE_ADDR` is named.
+      Verified by `go test ./cmd/duq-gateway/`
 
-- [ ] 2.1 `proto/duq/node/v1/link.proto`, generated code (D-1)
-- [ ] 2.2 `internal/gateway/nodes` (D-2)
-- [ ] 2.3 `cmd/duq-gateway`: the node listener and the command `node` (D-2, D-4)
-- [ ] 2.4 `cmd/duq-node`: the stream in place of the bus (D-3)
-- [ ] 2.5 `deploy/compose.yaml`, `deploy/.env.example`, `internal/install`, `.golangci.yaml` (D-2, D-4, D-5)
-- [ ] 2.6 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`
+## 2. The node
 
-## 3. Checks
+- [ ] 2.1 `cmd/duq-node`, its client on `bufconn` (D-3): `ready` on `welcome`; the `info request` line and the
+      reply; the exit on `Unauthenticated`; a new `Connect` after another end. Verified by `go test ./cmd/duq-node/`
+- [ ] 2.2 `cmd/duq-node`, by the function its `main` calls (D-3): a missing variable is named; a key of a wrong form
+      is refused; the node reads no variable of the bus. Verified by `go test ./cmd/duq-node/`
 
-- [ ] 3.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
-- [ ] 3.2 Pull request, `ci` green on its head commit, merged by rebase
+## 3. The stack and the installer
 
-## 4. Production
+- [ ] 3.1 `deploy/compose.yaml`, `deploy/.env.example` (D-2, D-5): a test of the embedded `compose.yaml`: NATS
+      publishes no port; the gateway's node port is published on `127.0.0.1` only; the service `gateway` names no
+      `DUQ_NODE_KEY`. Verified by `go test ./deploy/`
+- [ ] 3.2 `internal/install` (D-4): the key is generated once and kept; `gateway node --name` runs with the key on
+      standard input before the stack starts. Verified by `go test ./internal/install/...`
+- [ ] 3.3 `.golangci.yaml`: `cmd/duq-node` imports neither `internal/bus` nor NATS. Verified by
+      `go tool -modfile=tools/deps/go.mod golangci-lint run`
+- [ ] 3.4 `test/compose`: the node program connects to the gateway of the started stack with the key the gateway was
+      given, and `GET /nodes/<name>` returns 200; NATS has no published port. Verified by the pipeline's
+      `go test ./test/compose/`
+- [ ] 3.5 `docs/architecture.md`, `docs/capabilities.md`, `AGENTS.md`. Verified by
+      `openspec validate --all --strict` and by reading the table of `AGENTS.md` against the tree
 
-- [ ] 4.1 `Deployment connects the node through the gateway`
-- [ ] 4.2 `The bus has no port on the host`
-- [ ] 4.3 `The node comes back after the gateway restarts`
-- [ ] 4.4 `A node with another key is refused`
+## 4. Checks
+
+- [ ] 4.1 Build, lint, image, all tests, govulncheck, gitleaks, `openspec validate --all --strict` green
+- [ ] 4.2 Pull request, `ci` green on its head commit, merged by rebase
+
+## 5. Production
+
+- [ ] 5.1 `Deployment connects the node through the gateway`, observed on the production installation
+- [ ] 5.2 `The bus has no port on the host`, observed on the host
+- [ ] 5.3 `The node comes back after the gateway restarts`, observed on the production installation
+- [ ] 5.4 `A node with another key is refused`, observed on the production installation
