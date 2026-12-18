@@ -55,6 +55,7 @@ func Adapter() engine.Adapter {
 		New:      New,
 		Login:    Login,
 		SignedIn: SignedIn,
+		Runtime:  true,
 		Setup: engine.Setup{
 			Description: "Google Antigravity CLI, your Google account",
 			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",
