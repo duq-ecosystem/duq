@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -283,30 +284,25 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 	}
 }
 
-func TestTheBusHasNoPortOnTheHost(t *testing.T) {
+func TestTheStackHasNoContainerOfNATS(t *testing.T) {
 	envFile := stackEnv(t, builtImage(t), "")
 	project := uniqueProject(t)
-	compose := func(args ...string) (string, error) {
-		return run(t, "docker", append([]string{"compose", "--project-name", project, "--env-file", envFile}, args...)...)
-	}
 	t.Cleanup(func() {
-		if out, err := compose("down", "-v"); err != nil {
+		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
 			t.Errorf("docker compose down: %v\n%s", err, out)
 		}
 	})
 
-	if out, err := compose("up", "-d", "--wait", "nats"); err != nil {
-		t.Fatalf("docker compose up: %v\n%s", err, out)
+	if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "create"); err != nil {
+		t.Fatalf("docker compose create: %v\n%s", err, out)
 	}
-	id, err := compose("ps", "-q", "nats")
-	if err != nil || strings.TrimSpace(id) == "" {
-		t.Fatalf("docker compose ps nats: %v\n%s", err, id)
-	}
-	ports, err := run(t, "docker", "port", strings.TrimSpace(id))
+
+	services, err := run(t, "docker", "ps", "-a", "--filter", "label=com.docker.compose.project="+project,
+		"--format", `{{.Label "com.docker.compose.service"}}`)
 	if err != nil {
-		t.Fatalf("docker port: %v\n%s", err, ports)
+		t.Fatalf("docker ps: %v\n%s", err, services)
 	}
-	if strings.TrimSpace(ports) != "" {
-		t.Errorf("NATS publishes ports on the host:\n%s", ports)
+	if got := strings.Fields(services); len(got) == 0 || slices.Contains(got, "nats") {
+		t.Errorf("the stack has the containers of %q, want some and none of nats", got)
 	}
 }

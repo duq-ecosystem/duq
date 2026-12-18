@@ -12,7 +12,7 @@ import (
 )
 
 func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
-	input, err := json.Marshal(inputData{Channel: "telegram", Address: "1", Message: dialog.Message{
+	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "first"}},
 	}})
 	if err != nil {
@@ -43,7 +43,7 @@ func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
 }
 
 func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
-	input, err := json.Marshal(inputData{Channel: "telegram", Address: "1", Message: dialog.Message{
+	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "ok"}},
 	}})
 	if err != nil {
@@ -80,7 +80,7 @@ func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
 }
 
 func TestTheJournalKeepsTheCacheCountOfACall(t *testing.T) {
-	input, err := json.Marshal(inputData{Channel: "telegram", Address: "1", Message: dialog.Message{
+	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}},
 	}})
 	if err != nil {
@@ -137,7 +137,7 @@ func (c *conversation) add(turn int64, eventType string, data any) int64 {
 // start folds the input.received and turn.started of a turn whose input is the text, and returns the turn's seq.
 func (c *conversation) start(text string) int64 {
 	c.t.Helper()
-	turn := c.add(0, inputReceived, inputData{Channel: "telegram", Address: "1", Message: textOf(dialog.User, text)})
+	turn := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: textOf(dialog.User, text)})
 	c.add(turn, turnStarted, struct{}{})
 	return turn
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
-	"github.com/duq-ecosystem/duq/internal/inbox/inboxtest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 )
@@ -105,7 +104,7 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, nil, identitytest.New(), Limits{Tokens: 1}, current, ch.Name(), ch)
+	a := New(discard, nil, j, identitytest.New(), Limits{Tokens: 1}, current, ch.Name(), ch)
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "no owner is paired; run the install command on the server" {
@@ -121,6 +120,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 	j := journaltest.New()
 	ch := refusingChannel(t)
 	input := mustEvent(t, 0, inputReceived, inputData{
+		Kind:    kindMessage,
 		Channel: ch.Name(),
 		Address: owner,
 		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "one"}}},
@@ -133,7 +133,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, nil, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -152,6 +152,7 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 	j := journaltest.New()
 	ch := refusingChannel(t)
 	input := mustEvent(t, 0, inputReceived, inputData{
+		Kind:    kindMessage,
 		Channel: ch.Name(),
 		Address: owner,
 		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "one"}}},
@@ -164,7 +165,7 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, nil, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -186,17 +187,13 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	in := inboxtest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
 	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") || !strings.Contains(err.Error(), "sendRichMessage") {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
-	}
-	if n := len(in.Stored()); n != 0 {
-		t.Fatalf("the inbox holds %d inputs, want none", n)
 	}
 	if got := types(t, j); len(got) != 0 {
 		t.Fatalf("the journal holds %v, want nothing", got)
@@ -206,17 +203,13 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 func TestABareStartOfTheOwnerStartsNoTurn(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	in := inboxtest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: channel.Start})
 
 	if err != nil {
 		t.Fatalf("accept returned %v, want the start signal confirmed with nothing sent", err)
-	}
-	if n := len(in.Stored()); n != 0 {
-		t.Fatalf("the inbox holds %d inputs, want none", n)
 	}
 	if got := types(t, j); len(got) != 0 {
 		t.Fatalf("the journal holds %v, want nothing", got)
@@ -226,65 +219,51 @@ func TestABareStartOfTheOwnerStartsNoTurn(t *testing.T) {
 func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	in := inboxtest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: channel.Start})
 
 	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
 	}
-	if n := len(in.Stored()); n != 0 {
-		t.Fatalf("the inbox holds %d inputs, want none", n)
-	}
 	if got := types(t, j); len(got) != 0 {
 		t.Fatalf("the journal holds %v, want nothing", got)
 	}
 }
 
-func TestAnUndeclaredCommandOfTheOwnerEntersTheInbox(t *testing.T) {
+func TestAnUndeclaredCommandOfTheOwnerEntersTheJournal(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	in := inboxtest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, in, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(in.Stored()); n != 1 {
-		t.Fatalf("the inbox holds %d inputs, want the command", n)
+	if got := types(t, j); len(got) != 1 || got[0] != inputReceived {
+		t.Fatalf("the journal holds %v, want the input.received of the command", got)
 	}
 }
 
 func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	in := inboxtest.New()
 	ch := refusingChannel(t)
 	ids := paired(t)
 	user, _, _, err := ids.Owner(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(discard, nil, j, in, ids, Limits{Tokens: 100}, current, ch.Name(), ch)
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	consumed := make(chan error, 1)
-	go func() { consumed <- a.consume(ctx) }()
+	a := New(discard, nil, j, ids, Limits{Tokens: 100}, current, ch.Name(), ch)
 
-	if err := a.accept(ctx, ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
+	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-a.wake:
-	case err := <-consumed:
-		t.Fatalf("consume ended with %v before the input reached the journal", err)
-	}
-	stop()
-	if err := <-consumed; err != nil {
-		t.Fatal(err)
+	default:
+		t.Fatal("accept did not wake the runner")
 	}
 
 	events, err := j.Read(context.Background(), 0)
@@ -302,5 +281,98 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	}
 	if data.User != user.ID {
 		t.Fatalf("the input.received names the user %q, want the owner %q", data.User, user.ID)
+	}
+}
+
+func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := refusingChannel(t)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	m := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}
+
+	if err := a.accept(context.Background(), ch, m); err != nil {
+		t.Fatal(err)
+	}
+	<-a.wake
+	if err := a.accept(context.Background(), ch, m); err != nil {
+		t.Fatalf("accept of the message again returned %v, want it confirmed", err)
+	}
+
+	if got := types(t, j); len(got) != 1 {
+		t.Fatalf("the journal holds %v, want one input.received", got)
+	}
+	select {
+	case <-a.wake:
+		t.Fatal("the repeat woke the runner")
+	default:
+	}
+}
+
+// failingJournal is a journal in memory whose every append fails.
+type failingJournal struct{ *journaltest.Journal }
+
+// errJournal is the error of every append of a failingJournal.
+var errJournal = errors.New("the journal is unreachable")
+
+func (failingJournal) Append(context.Context, ...journal.Event) error { return errJournal }
+
+func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
+	t.Parallel()
+	ch := refusingChannel(t)
+	a := New(discard, nil, failingJournal{journaltest.New()}, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
+
+	if !errors.Is(err, errJournal) {
+		t.Fatalf("accept returned %v, want the journal's error", err)
+	}
+}
+
+func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := refusingChannel(t)
+	input := mustEvent(t, 0, inputReceived, inputData{
+		Kind:    kindMessage,
+		Channel: ch.Name(),
+		Address: owner,
+		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
+	})
+	input.Origin = "telegram:1"
+	seq := appendEvent(t, j, input)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(a.state.open) != 1 || a.state.open[0].seq != seq || a.state.open[0].started {
+		t.Fatalf("the open turns are %+v, want the turn of the input %d, not started, alone", a.state.open, seq)
+	}
+}
+
+func TestAMessagesInputHasTheKindMessage(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := refusingChannel(t)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+
+	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := j.Read(context.Background(), 0)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("the journal holds %+v (%v), want one input.received", events, err)
+	}
+	var data struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(events[0].Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.Kind != "message" {
+		t.Fatalf("the input.received of telegram:7 has the kind %q, want message", data.Kind)
 	}
 }

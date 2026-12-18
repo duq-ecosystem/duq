@@ -153,7 +153,7 @@ func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	screen := watch(t, keyboard)
-	t.Logf("the database step:\n%s", screen.waitFor(t, "Database and bus"))
+	t.Logf("the database step:\n%s", screen.waitFor(t, "Database"))
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
 	}
 	screen := watch(t, keyboard)
 	credential := defaultCredential(t)
-	t.Logf("the database step:\n%s", screen.waitFor(t, "✓ Database and bus"))
+	t.Logf("the database step:\n%s", screen.waitFor(t, "✓ Database"))
 	t.Logf("the credential field:\n%s", screen.waitFor(t, credential.Title))
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)

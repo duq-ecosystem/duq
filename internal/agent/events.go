@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,8 +34,23 @@ const ownerGreeted = "owner.greeted"
 // versionOrigin begins the origin of the input of a version, followed by the version.
 const versionOrigin = "version:"
 
+// kind is what an input is.
+type kind string
+
+// The kinds of input: a person's message through a channel, and the core's own notice that it came up on a version.
+const (
+	kindMessage kind = "message"
+	kindVersion kind = "version"
+)
+
+// unknownKind is the error of an input.received of a kind that is neither message nor version, an empty one included.
+type unknownKind kind
+
+func (k unknownKind) Error() string { return fmt.Sprintf("unknown input kind %q", string(k)) }
+
 // inputData is the data of an input.received.
 type inputData struct {
+	Kind    kind           `json:"kind"`
 	Channel string         `json:"channel"`
 	Address string         `json:"address"`
 	User    string         `json:"user"`
@@ -108,7 +124,7 @@ type state struct {
 	// size is the size of the context: the token counts of the latest model.replied after the latest
 	// context.compacted.
 	size int64
-	// lastVersion is the version of the latest input.received whose origin is of a version: the last one greeted.
+	// lastVersion is the version of the latest input.received of the kind version: the last one greeted.
 	lastVersion string
 }
 
@@ -148,7 +164,12 @@ func (s *state) cut(current int64, keep int) int64 {
 // fold applies the events, read in order, to the state.
 func (s *state) fold(events []journal.Event) error {
 	for _, e := range events {
-		if err := s.apply(e); err != nil {
+		err := s.apply(e)
+		var unknown unknownKind
+		if errors.As(err, &unknown) {
+			return fmt.Errorf("event %d: %w", e.Seq, err)
+		}
+		if err != nil {
 			return fmt.Errorf("event %d (%s): %w", e.Seq, e.Type, err)
 		}
 		s.last = e.Seq
@@ -156,15 +177,28 @@ func (s *state) fold(events []journal.Event) error {
 	return nil
 }
 
+// received opens the turn of the input.received e, and takes the last greeted version from an input of the kind
+// version.
+func (s *state) received(e journal.Event) error {
+	t := &turn{seq: e.Seq, origin: e.Origin}
+	s.open = append(s.open, t)
+	if err := json.Unmarshal(e.Data, &t.input); err != nil {
+		return err
+	}
+	switch t.input.Kind {
+	case kindMessage:
+	case kindVersion:
+		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
+	default:
+		return unknownKind(t.input.Kind)
+	}
+	return nil
+}
+
 func (s *state) apply(e journal.Event) error {
 	switch e.Type {
 	case inputReceived:
-		t := &turn{seq: e.Seq, origin: e.Origin}
-		s.open = append(s.open, t)
-		if v, ok := strings.CutPrefix(e.Origin, versionOrigin); ok {
-			s.lastVersion = v
-		}
-		return json.Unmarshal(e.Data, &t.input)
+		return s.received(e)
 	case ownerGreeted:
 		return nil
 	}

@@ -26,24 +26,12 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  nats:
-    image: ghcr.io/duq-ecosystem/mirror/nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
-    command: ["-js", "-sd", "/data", "-m", "8222"]
-    volumes:
-      - nats-data:/data
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
-      <<: *healthcheck
-    restart: unless-stopped
-    logging: *logging
-
   duq:
     image: ${DUQ_IMAGE:?}
     environment:
       DUQ_HTTP_ADDR: ":8080"
       DUQ_NODES_ADDR: ":9090"
       DUQ_POSTGRES_DSN: postgres://duq:${DUQ_POSTGRES_PASSWORD:?}@postgres:5432/duq
-      DUQ_NATS_URL: nats://nats:4222
       DUQ_STORE_KEY: ${DUQ_STORE_KEY:?}
       DUQ_TELEGRAM_API_URL: ${DUQ_TELEGRAM_API_URL:?}
       DUQ_TELEGRAM_POLL_TIMEOUT: ${DUQ_TELEGRAM_POLL_TIMEOUT:?}
@@ -69,8 +57,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      nats:
-        condition: service_healthy
       engine:
         condition: service_healthy
         required: false
@@ -80,7 +66,7 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # The vendor's runtime of an engine that has one, apart from the database, the bus and Duq's keys.
+  # The vendor's runtime of an engine that has one, apart from the database and Duq's keys.
   engine:
     image: ${DUQ_IMAGE:?}
     command: ["engine"]
@@ -108,10 +94,9 @@ services:
     logging: *logging
 
 networks:
-  # The core and the runtime's service only: no route from the runtime to Postgres or NATS.
+  # The core and the runtime's service only: no route from the runtime to Postgres.
   runtime:
 
 volumes:
   postgres-data:
-  nats-data:
   engine-data:

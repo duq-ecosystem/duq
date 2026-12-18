@@ -54,7 +54,6 @@ linters:
             - "**/internal/channel/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
-            - "**/internal/inbox/*.go"
             - "**/internal/memory/*.go"
             - "**/internal/tools/*.go"
             - "**/internal/tasks/*.go"
@@ -74,7 +73,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
-            - github.com/duq-ecosystem/duq/internal/inbox$
             - github.com/duq-ecosystem/duq/internal/memory$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/tasks$
@@ -87,7 +85,6 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/bus$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/coder/acp-go-sdk
         engine-claude:
@@ -166,7 +163,6 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/bus$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/mymmrac/telego
             - github.com/yuin/goldmark
@@ -190,22 +186,8 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/bus$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/jackc/pgx/v5
-        inbox-jetstream:
-          list-mode: strict
-          files:
-            - "**/internal/inbox/jetstream/**"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/duq-ecosystem/duq/internal/inbox$
-            - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/bus$
-            - github.com/duq-ecosystem/duq/internal/gen/
-            - github.com/nats-io/nats.go
-            - google.golang.org/protobuf
         deploy:
           list-mode: strict
           files:
@@ -250,8 +232,6 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
               desc: cmd/duq-node imports internal/gen, internal/version and internal/nodes for its name pattern only (A-3, D-6)
-            - pkg: github.com/nats-io/nats.go
-              desc: the node does not link the bus (D-6)
           allow:
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/duq-ecosystem/duq/internal/version$
@@ -284,17 +264,12 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres
               desc: the store of secrets in Postgres is imported only by cmd/duq, the composition root (D-8)
-        nats:
+        broker:
           files:
             - $all
-            - "!$test"
-            - "!**/test/**"
-            - "!**/internal/bus/**"
-            - "!**/internal/inbox/jetstream/**"
-            - "!**/cmd/duq/**"
           deny:
-            - pkg: github.com/nats-io/nats.go
-              desc: nats.go is used only in internal/bus, internal/inbox/jetstream and cmd/duq (A-3)
+            - pkg: github.com/nats-io
+              desc: the stack has no message broker; the journal is the queue of inputs (input-types)
         nodes-link:
           files:
             - $all
@@ -364,8 +339,6 @@ linters:
             - pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest
-              desc: a <port>test package is imported by test files only (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/inbox/inboxtest
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest
               desc: a <port>test package is imported by test files only (D-3)

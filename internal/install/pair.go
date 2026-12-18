@@ -5,11 +5,11 @@ import (
 	"io"
 )
 
-// databaseAndBus is the step that brings the database and the bus up: Docker Compose starts them for the container
+// databaseStep is the step that brings the database up: Docker Compose starts it for the container
 // of the core, which is asked whether the store of secrets keeps a credential of the default channel the platform
 // accepts, and whether an owner is paired.
-func databaseAndBus(ctx context.Context, o Options) (kept, paired bool, err error) {
-	err = o.Screen.Step(ctx, "Database and bus", func(ctx context.Context, stdout, stderr io.Writer) error {
+func databaseStep(ctx context.Context, o Options) (kept, paired bool, err error) {
+	err = o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
 		var err error
 		kept, err = done(ctx, o, compose(o, "run", "--rm", "-T", "duq", "credential", "--status"), stdout, stderr)
 		if err != nil {

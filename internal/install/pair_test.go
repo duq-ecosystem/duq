@@ -1,9 +1,35 @@
 package install
 
 import (
+	"context"
+	"io"
 	"slices"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
+
+// titles is a screen that records the titles of its steps and runs none of them.
+type titles struct {
+	screen.Screen
+	steps []string
+}
+
+func (s *titles) Step(_ context.Context, title string, _ func(context.Context, io.Writer, io.Writer) error) error {
+	s.steps = append(s.steps, title)
+	return nil
+}
+
+func TestTheStepOfTheDatabaseIsNamedDatabase(t *testing.T) {
+	t.Parallel()
+	s := &titles{}
+	if _, _, err := databaseStep(t.Context(), Options{Screen: s}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.steps, []string{"Database"}) {
+		t.Errorf("the steps are %q, want Database", s.steps)
+	}
+}
 
 func TestAnOwnerIdentifierOfTheOldConfigurationChoosesThePairingWithoutADialogue(t *testing.T) {
 	names, setups := offered(t)

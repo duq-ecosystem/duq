@@ -87,11 +87,11 @@ func Run(ctx context.Context, o Options) error {
 	return o.Screen.Done(closing, setup.Texts.Written)
 }
 
-// credentialAndOwner brings the database and the bus up, hands the credential of the default channel, whose
+// credentialAndOwner brings the database up, hands the credential of the default channel, whose
 // installation is setup, to the store of secrets unless it keeps one the platform accepts, gives the core the node's
 // key, and pairs the owner unless one is paired; existing and values are the variables of the existing .env and of the written one.
 func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channel.Install) error {
-	kept, paired, err := databaseAndBus(ctx, o)
+	kept, paired, err := databaseStep(ctx, o)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func runCommand(cmd *exec.Cmd) error {
 
 // signIn asks the engine named name, in the service of the stack that runs it, whether it is signed in and, when it
 // answers that it is not, runs its sign-in there on the installer's terminal: the runtime's own sign-in on its own
-// screen, or Duq's question. The database is up: the step Database and bus started it.
+// screen, or Duq's question. The database is up: the step Database started it.
 func signIn(ctx context.Context, o Options, name string) error {
 	service, err := engineService(name)
 	if err != nil {

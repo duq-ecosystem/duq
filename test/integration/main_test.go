@@ -1,5 +1,5 @@
-// Package integration holds the tests that need a system outside the test's process: one Postgres and one NATS,
-// started once for the whole run, and the programs and the operating system a unit test cannot show. Under -short it
+// Package integration holds the tests that need a system outside the test's process: one Postgres, started once
+// for the whole run, and the programs and the operating system a unit test cannot show. Under -short it
 // starts nothing and runs no test.
 package integration
 
@@ -11,8 +11,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,10 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nats-io/nats.go"
-	natsjs "github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
-	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/duq-ecosystem/duq/internal/migrations"
@@ -34,12 +29,7 @@ var (
 	repoRoot string
 	// postgresEndpoint is the host and port of the Postgres of the run.
 	postgresEndpoint string
-	// natsImage is the image of NATS the stack uses, and natsURL the address of the NATS of the run.
-	natsImage, natsURL string
 )
-
-// discard is the log of the adapters of these tests.
-var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func TestMain(m *testing.M) {
 	flag.Parse()
@@ -54,7 +44,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// setUp starts the Postgres and the NATS of the run, runs the tests and removes them.
+// setUp starts the Postgres of the run, runs the tests and removes it.
 func setUp(m *testing.M) (int, error) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -63,10 +53,6 @@ func setUp(m *testing.M) (int, error) {
 	repoRoot = root
 	defer removeBuilds()
 	postgresImage, err := composeImage("postgres")
-	if err != nil {
-		return 0, err
-	}
-	natsImage, err = composeImage("nats")
 	if err != nil {
 		return 0, err
 	}
@@ -84,15 +70,6 @@ func setUp(m *testing.M) (int, error) {
 		return 0, err
 	}
 	postgresEndpoint, err = database.PortEndpoint(ctx, "5432/tcp", "")
-	if err != nil {
-		return 0, err
-	}
-	bus, err := tcnats.Run(ctx, natsImage)
-	defer terminate(bus)
-	if err != nil {
-		return 0, err
-	}
-	natsURL, err = bus.ConnectionString(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -171,35 +148,4 @@ func migratedPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	return pool
-}
-
-// connectBus connects a client of the test to the NATS of the run.
-func connectBus(t *testing.T) *nats.Conn {
-	t.Helper()
-	nc, err := nats.Connect(natsURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(nc.Close)
-	return nc
-}
-
-// newJetStream returns the JetStream of the NATS of the run.
-func newJetStream(t *testing.T) natsjs.JetStream {
-	t.Helper()
-	js, err := natsjs.New(connectBus(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return js
-}
-
-// uniqueName returns a name no other test of the run has: prefix and hexadecimal digits.
-func uniqueName(t *testing.T, prefix string) string {
-	t.Helper()
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatal(err)
-	}
-	return prefix + hex.EncodeToString(b)
 }
