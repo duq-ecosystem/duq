@@ -19,30 +19,30 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Link_Connect_FullMethodName = "/duq.node.v1.Link/Connect"
+	LinkService_Connect_FullMethodName = "/duq.node.v1.LinkService/Connect"
 )
 
-// LinkClient is the client API for Link service.
+// LinkServiceClient is the client API for LinkService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // Link is the connection a node opens to the gateway and keeps. The call carries the metadata duq-node-name and
 // authorization.
-type LinkClient interface {
+type LinkServiceClient interface {
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error)
 }
 
-type linkClient struct {
+type linkServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewLinkClient(cc grpc.ClientConnInterface) LinkClient {
-	return &linkClient{cc}
+func NewLinkServiceClient(cc grpc.ClientConnInterface) LinkServiceClient {
+	return &linkServiceClient{cc}
 }
 
-func (c *linkClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error) {
+func (c *linkServiceClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Link_ServiceDesc.Streams[0], Link_Connect_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &LinkService_ServiceDesc.Streams[0], LinkService_Connect_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -51,68 +51,68 @@ func (c *linkClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Link_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, ConnectResponse]
+type LinkService_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, ConnectResponse]
 
-// LinkServer is the server API for Link service.
-// All implementations must embed UnimplementedLinkServer
+// LinkServiceServer is the server API for LinkService service.
+// All implementations must embed UnimplementedLinkServiceServer
 // for forward compatibility.
 //
 // Link is the connection a node opens to the gateway and keeps. The call carries the metadata duq-node-name and
 // authorization.
-type LinkServer interface {
+type LinkServiceServer interface {
 	Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error
-	mustEmbedUnimplementedLinkServer()
+	mustEmbedUnimplementedLinkServiceServer()
 }
 
-// UnimplementedLinkServer must be embedded to have
+// UnimplementedLinkServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedLinkServer struct{}
+type UnimplementedLinkServiceServer struct{}
 
-func (UnimplementedLinkServer) Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error {
+func (UnimplementedLinkServiceServer) Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error {
 	return status.Error(codes.Unimplemented, "method Connect not implemented")
 }
-func (UnimplementedLinkServer) mustEmbedUnimplementedLinkServer() {}
-func (UnimplementedLinkServer) testEmbeddedByValue()              {}
+func (UnimplementedLinkServiceServer) mustEmbedUnimplementedLinkServiceServer() {}
+func (UnimplementedLinkServiceServer) testEmbeddedByValue()                     {}
 
-// UnsafeLinkServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to LinkServer will
+// UnsafeLinkServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to LinkServiceServer will
 // result in compilation errors.
-type UnsafeLinkServer interface {
-	mustEmbedUnimplementedLinkServer()
+type UnsafeLinkServiceServer interface {
+	mustEmbedUnimplementedLinkServiceServer()
 }
 
-func RegisterLinkServer(s grpc.ServiceRegistrar, srv LinkServer) {
-	// If the following call panics, it indicates UnimplementedLinkServer was
+func RegisterLinkServiceServer(s grpc.ServiceRegistrar, srv LinkServiceServer) {
+	// If the following call panics, it indicates UnimplementedLinkServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&Link_ServiceDesc, srv)
+	s.RegisterService(&LinkService_ServiceDesc, srv)
 }
 
-func _Link_Connect_Handler(srv interface{}, stream grpc.ServerStream) error {
-	return srv.(LinkServer).Connect(&grpc.GenericServerStream[ConnectRequest, ConnectResponse]{ServerStream: stream})
+func _LinkService_Connect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(LinkServiceServer).Connect(&grpc.GenericServerStream[ConnectRequest, ConnectResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Link_ConnectServer = grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]
+type LinkService_ConnectServer = grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]
 
-// Link_ServiceDesc is the grpc.ServiceDesc for Link service.
+// LinkService_ServiceDesc is the grpc.ServiceDesc for LinkService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var Link_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "duq.node.v1.Link",
-	HandlerType: (*LinkServer)(nil),
+var LinkService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "duq.node.v1.LinkService",
+	HandlerType: (*LinkServiceServer)(nil),
 	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Connect",
-			Handler:       _Link_Connect_Handler,
+			Handler:       _LinkService_Connect_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},

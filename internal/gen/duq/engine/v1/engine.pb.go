@@ -830,10 +830,10 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\x14FAILURE_KIND_CUT_OFF\x10\x04\x12\x18\n" +
 	"\x14FAILURE_KIND_REFUSED\x10\x05\x12\x18\n" +
 	"\x14FAILURE_KIND_TIMEOUT\x10\x06\x12\x19\n" +
-	"\x15FAILURE_KIND_NO_USAGE\x10\a2K\n" +
-	"\x06Engine\x12A\n" +
-	"\x04Step\x12\x1a.duq.engine.v1.StepRequest\x1a\x1b.duq.engine.v1.StepResponse0\x012\xd6\x01\n" +
-	"\vCredentials\x12?\n" +
+	"\x15FAILURE_KIND_NO_USAGE\x10\a2R\n" +
+	"\rEngineService\x12A\n" +
+	"\x04Step\x12\x1a.duq.engine.v1.StepRequest\x1a\x1b.duq.engine.v1.StepResponse0\x012\xdd\x01\n" +
+	"\x12CredentialsService\x12?\n" +
 	"\x04Load\x12\x1a.duq.engine.v1.LoadRequest\x1a\x1b.duq.engine.v1.LoadResponse\x12?\n" +
 	"\x04Save\x12\x1a.duq.engine.v1.SaveRequest\x1a\x1b.duq.engine.v1.SaveResponse\x12E\n" +
 	"\x06Remove\x12\x1c.duq.engine.v1.RemoveRequest\x1a\x1d.duq.engine.v1.RemoveResponseBBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1b\x06proto3"
@@ -877,14 +877,14 @@ var file_duq_engine_v1_engine_proto_depIdxs = []int32{
 	2,  // 5: duq.engine.v1.StepResponse.watched:type_name -> duq.engine.v1.Message
 	5,  // 6: duq.engine.v1.StepResponse.reply:type_name -> duq.engine.v1.Reply
 	6,  // 7: duq.engine.v1.StepResponse.failure:type_name -> duq.engine.v1.Failure
-	4,  // 8: duq.engine.v1.Engine.Step:input_type -> duq.engine.v1.StepRequest
-	8,  // 9: duq.engine.v1.Credentials.Load:input_type -> duq.engine.v1.LoadRequest
-	10, // 10: duq.engine.v1.Credentials.Save:input_type -> duq.engine.v1.SaveRequest
-	12, // 11: duq.engine.v1.Credentials.Remove:input_type -> duq.engine.v1.RemoveRequest
-	7,  // 12: duq.engine.v1.Engine.Step:output_type -> duq.engine.v1.StepResponse
-	9,  // 13: duq.engine.v1.Credentials.Load:output_type -> duq.engine.v1.LoadResponse
-	11, // 14: duq.engine.v1.Credentials.Save:output_type -> duq.engine.v1.SaveResponse
-	13, // 15: duq.engine.v1.Credentials.Remove:output_type -> duq.engine.v1.RemoveResponse
+	4,  // 8: duq.engine.v1.EngineService.Step:input_type -> duq.engine.v1.StepRequest
+	8,  // 9: duq.engine.v1.CredentialsService.Load:input_type -> duq.engine.v1.LoadRequest
+	10, // 10: duq.engine.v1.CredentialsService.Save:input_type -> duq.engine.v1.SaveRequest
+	12, // 11: duq.engine.v1.CredentialsService.Remove:input_type -> duq.engine.v1.RemoveRequest
+	7,  // 12: duq.engine.v1.EngineService.Step:output_type -> duq.engine.v1.StepResponse
+	9,  // 13: duq.engine.v1.CredentialsService.Load:output_type -> duq.engine.v1.LoadResponse
+	11, // 14: duq.engine.v1.CredentialsService.Save:output_type -> duq.engine.v1.SaveResponse
+	13, // 15: duq.engine.v1.CredentialsService.Remove:output_type -> duq.engine.v1.RemoveResponse
 	12, // [12:16] is the sub-list for method output_type
 	8,  // [8:12] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name

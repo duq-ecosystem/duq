@@ -8,7 +8,7 @@ option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev
 
 // Link is the connection a node opens to the gateway and keeps. The call carries the metadata duq-node-name and
 // authorization.
-service Link {
+service LinkService {
   rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
 }
 

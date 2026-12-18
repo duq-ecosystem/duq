@@ -84,8 +84,13 @@ docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDE
 
 1. One change delivers one capability from `docs/capabilities.md`. The change name is the capability ID.
 2. `openspec-propose` writes the change. It is approved before any code is written.
-3. `openspec-apply-change` implements it by TDD where a test needs no system outside the repository: a failing test,
-   then the minimum code that makes it pass, then refactoring.
+3. `openspec-apply-change` implements it by TDD (Kent Beck, Canon TDD), in this cycle:
+   1. list the scenarios to cover;
+   2. turn exactly one of them into a test;
+   3. run it and see it fail for the reason expected;
+   4. write only the code that makes it and every earlier test pass;
+   5. refactor, apart from step 4, with the tests green;
+   6. repeat from 2 until the list is empty.
 4. `openspec-verify-change` checks that the code does exactly what the spec says and nothing more.
 5. The change is deployed, and every scenario of its spec delta is verified on the production installation against the
    real Telegram, the real engine runtimes and the real model provider (`A-13`). A defect found there is fixed before
@@ -105,8 +110,14 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Implement only what the approved spec delta and `tasks.md` state.
 - For new behaviour, write the failing test first and see it fail for the right reason. A regression test of behaviour
   that already works may pass on its first run; never break working code to make a test red.
-- Cover every scenario of the spec delta with a test: branching logic with unit tests beside the code, the user's path
-  with an end-to-end test.
+- Cover every scenario of the spec delta whose subject is logic of this repository with a unit test beside the code.
+  A scenario whose subject is an outside system (Docker, Compose, systemd, the database, the bus, a runtime, a
+  platform) is verified on the production installation, not by a test.
+- Write unit tests only. A test runs in the test's process and passes in any order and in parallel. In a test, a
+  port of this repository is replaced by its in-memory implementation from the package `<port>test` beside it; a
+  program is tested by calling the function its `main` calls; an HTTP handler is called with
+  `httptest.NewRecorder`; an HTTP client is given a `http.RoundTripper` of the test; a gRPC pair is joined by
+  `bufconn`; time passes by the fake clock of `testing/synctest`.
 - Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
   files. A branch reaches `master` only by a pull request
   with its checks green, merged by rebase; GitHub deletes the merged branch.
@@ -144,6 +155,10 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific adapter or is skipped for one.
+- Write a test that is not a unit test: one that starts a container, Docker or any other program (`os/exec`), talks
+  to a database or a message broker, opens a network connection or a listener (the loopback address included),
+  sleeps, writes a file outside `t.TempDir()`, reads the machine's environment, or depends on the order of tests.
+  No integration test, no end-to-end test, no embedded database or broker, no mocking framework.
 - Write a program, server or file that imitates a system outside this repository (`A-14`): no double, fake, stub or
   mock of Telegram, an engine runtime, a model provider, systemd, Docker or any other. Verify that behaviour on the
   production installation.

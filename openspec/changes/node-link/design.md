@@ -16,9 +16,9 @@ messages are those a node on another device will use.
 
 ### D-1. One stream, opened by the node
 
-`proto/duq/node/v1/link.proto` declares `service Link { rpc Connect(stream NodeFrame) returns (stream GatewayFrame); }`.
-The call carries the metadata `duq-node-name` and `authorization: Bearer <key>`. `GatewayFrame` is one of `welcome`
-(empty; the first frame of an accepted stream) or `info` (`request_id`, `duq.node.v1.InfoRequest`). `NodeFrame` is
+`proto/duq/node/v1/link.proto` declares `service LinkService { rpc Connect(stream ConnectRequest) returns (stream ConnectResponse); }`.
+The call carries the metadata `duq-node-name` and `authorization: Bearer <key>`. `ConnectResponse` is one of `welcome`
+(empty; the first frame of an accepted stream) or `info` (`request_id`, `duq.node.v1.InfoRequest`). `ConnectRequest` is
 `info_result` (`request_id`, and one of `duq.node.v1.InfoResponse` or `error`, a text). The connection uses
 `grpc.WithTransportCredentials(insecure.NewCredentials())`: the listener is on the loopback address.
 
@@ -27,7 +27,7 @@ port given to devices, which no surveyed control plane does). Rejected: a WebSoc
 
 ### D-2. The gateway's side
 
-The gateway reads `DUQ_GATEWAY_NODE_ADDR` (compose: `:9092`) and serves `Link` there, on a listener apart from the
+The gateway reads `DUQ_GATEWAY_NODE_ADDR` (compose: `:9092`) and serves `LinkService` there, on a listener apart from the
 one of `engine-isolation`. Compose publishes it as `127.0.0.1:${DUQ_GATEWAY_NODE_PORT}:9092` and no longer publishes
 NATS.
 

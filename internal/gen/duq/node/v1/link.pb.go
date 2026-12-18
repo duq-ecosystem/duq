@@ -376,8 +376,8 @@ const file_duq_node_v1_link_proto_rawDesc = "" +
 	"\x0eConnectRequest\x12:\n" +
 	"\vinfo_result\x18\x01 \x01(\v2\x17.duq.node.v1.InfoResultH\x00R\n" +
 	"infoResultB\a\n" +
-	"\x05frame2P\n" +
-	"\x04Link\x12H\n" +
+	"\x05frame2W\n" +
+	"\vLinkService\x12H\n" +
 	"\aConnect\x12\x1b.duq.node.v1.ConnectRequest\x1a\x1c.duq.node.v1.ConnectResponse(\x010\x01B>Z<github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1b\x06proto3"
 
 var (
@@ -408,8 +408,8 @@ var file_duq_node_v1_link_proto_depIdxs = []int32{
 	0, // 2: duq.node.v1.ConnectResponse.welcome:type_name -> duq.node.v1.Welcome
 	1, // 3: duq.node.v1.ConnectResponse.info:type_name -> duq.node.v1.InfoCall
 	2, // 4: duq.node.v1.ConnectRequest.info_result:type_name -> duq.node.v1.InfoResult
-	4, // 5: duq.node.v1.Link.Connect:input_type -> duq.node.v1.ConnectRequest
-	3, // 6: duq.node.v1.Link.Connect:output_type -> duq.node.v1.ConnectResponse
+	4, // 5: duq.node.v1.LinkService.Connect:input_type -> duq.node.v1.ConnectRequest
+	3, // 6: duq.node.v1.LinkService.Connect:output_type -> duq.node.v1.ConnectResponse
 	6, // [6:7] is the sub-list for method output_type
 	5, // [5:6] is the sub-list for method input_type
 	5, // [5:5] is the sub-list for extension type_name

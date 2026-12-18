@@ -1,22 +1,21 @@
 ## 1. Tests
 
-- [ ] 1.1 `internal/engine/remote`: a `Step` through client and server returns the reply of the served engine, calls
-      `Watch` in order, maps each named error so that `errors.Is` holds and the text is kept, maps another error to
-      its text, and cancels the served call when the caller's context is cancelled; a call to an address nothing
-      listens at fails at once (D-1)
-- [ ] 1.2 `internal/engine/remote`: `Load`, `Save`, `Remove` through client and server act on the served
-      credentials; `Load` of nothing reports that nothing is kept (D-1)
-- [ ] 1.3 `internal/migrations`: a database at version 7 with a row of `credentials` has, after `Up`, the row
-      `engine/<engine>` that opens to the same value, and no table `credentials` (D-7)
+Unit tests only, by the rule of `unit-tests`; each is written before its code and seen to fail.
+
+- [ ] 1.1 `internal/engine/remote`, client and server joined by `bufconn`: a `Step` returns the reply of the served
+      engine, calls `Watch` in order, maps each named error so that `errors.Is` holds and the text is kept, maps
+      another error to its text, and cancels the served call when the caller's context is cancelled; a connection
+      without a server fails the call at once (D-1)
+- [ ] 1.2 `internal/engine/remote`: `Load`, `Save`, `Remove` through client and server act on `secretstest`; `Load`
+      of nothing reports that nothing is kept; another row of the store is untouched (D-1)
+- [ ] 1.3 `internal/migrations`: the function that turns rows of `credentials` into sealed rows of `secrets` (D-7)
 - [ ] 1.4 `internal/engine/antigravity`: the runtime's command has exactly the three variables (D-8)
-- [ ] 1.5 `test/e2e`: `duq-engine` rejects an unknown argument, a missing variable, an adapter without a runtime;
-      `duq-gateway login` refuses an adapter with a runtime; the core rejects a missing `DUQ_GATEWAY_ADDR` and starts
-      without any `DUQ_ENGINE*`
-- [ ] 1.6 `internal/install`: the status and the sign-in run in `gateway` for an adapter without a runtime and in
-      `engine` for one with it; `COMPOSE_PROFILES` is `runtime` or empty by the adapter (D-4, D-6)
-- [ ] 1.7 `test/compose`: with the profile the service `engine` is healthy, resolves `gateway`, and does not resolve
-      `postgres`, `nats` or `duq`; without the profile no container of `engine` exists and the stack is healthy; the
-      service `duq` has no runtime mount and no volume `engine-data`
+- [ ] 1.5 `cmd/duq-engine`, `cmd/duq-gateway`, `cmd/duq`, by their functions: an unknown argument, a missing
+      variable, an adapter without a runtime, `duq-gateway login` refusing an adapter with one, the core without
+      `DUQ_GATEWAY_ADDR` (D-4, D-5, D-6)
+- [ ] 1.6 `internal/install`: the status and the sign-in run in `gateway` or `engine` by the adapter;
+      `COMPOSE_PROFILES` is `runtime` or empty (D-4, D-6)
+- [ ] 1.7 `deploy`: the embedded `compose.yaml` parsed: the service `engine` and what `duq` lost (D-4)
 
 ## 2. Code
 
