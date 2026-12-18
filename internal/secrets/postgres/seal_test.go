@@ -96,3 +96,14 @@ func TestAKeyThatIsNot64HexadecimalDigitsIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestASealedValueShorterThanItsNonceDoesNotOpenAndTheErrorNamesTheStoreKey(t *testing.T) {
+	t.Parallel()
+	value, err := newSealer(t, testKey).Open("channel/telegram", []byte("short"))
+	if err == nil {
+		t.Fatalf("a value shorter than its nonce opened to %q", value)
+	}
+	if !strings.Contains(err.Error(), "DUQ_STORE_KEY") {
+		t.Errorf("the error %q does not name DUQ_STORE_KEY", err)
+	}
+}

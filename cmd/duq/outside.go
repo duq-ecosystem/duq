@@ -9,12 +9,14 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/duq-ecosystem/duq/internal/bus"
-	credentials "github.com/duq-ecosystem/duq/internal/credentials/postgres"
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
 // outside opens what the core uses outside its process.
@@ -25,14 +27,16 @@ type outside struct {
 	bus func(url, name string, log *slog.Logger, connected func()) (*nats.Conn, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
+	// channels returns the channel adapter registered under a name.
+	channels func(name string) (channel.Adapter, error)
 }
 
 // database is the core's database as the core uses it.
 type database struct {
 	identity identity.Identity
 	journal  journal.Journal
-	// credentials returns the store of what the sign-in of the engine adapter named engine hands to Duq.
-	credentials func(engine string) engine.Credentials
+	// secrets returns the store of secrets, sealed by sealer.
+	secrets func(sealer *secretspg.Sealer) secrets.Store
 	// prepare checks that the database answers and applies the migrations it does not have yet.
 	prepare func(ctx context.Context) error
 	// ping checks that the database answers.
@@ -42,7 +46,7 @@ type database struct {
 
 // realOutside is what the core opens outside its process when it runs: Postgres, NATS and the network.
 func realOutside() outside {
-	return outside{database: openPostgres, bus: bus.Connect, transport: http.DefaultTransport}
+	return outside{database: openPostgres, bus: bus.Connect, transport: http.DefaultTransport, channels: registry.Get}
 }
 
 // openPostgres returns the core's database in Postgres of cfg.
@@ -52,11 +56,11 @@ func openPostgres(ctx context.Context, cfg *pgxpool.Config) (database, error) {
 		return database{}, err
 	}
 	return database{
-		identity:    identitypg.New(pool),
-		journal:     postgres.New(pool),
-		credentials: func(engine string) engine.Credentials { return credentials.New(pool, engine) },
-		prepare:     func(ctx context.Context) error { return prepare(ctx, pool) },
-		ping:        pool.Ping,
-		close:       pool.Close,
+		identity: identitypg.New(pool),
+		journal:  postgres.New(pool),
+		secrets:  func(sealer *secretspg.Sealer) secrets.Store { return secretspg.New(pool, sealer) },
+		prepare:  func(ctx context.Context) error { return prepare(ctx, pool) },
+		ping:     pool.Ping,
+		close:    pool.Close,
 	}, nil
 }

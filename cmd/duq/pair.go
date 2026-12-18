@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
 // pairCommand declares the flags --status and --external-id of the command pair.
@@ -129,19 +130,43 @@ func (p program) pairing(ctx context.Context) (identity.Identity, pairer, func()
 	if err := parse(p.env, &cfg); err != nil {
 		return nil, pairer{}, nil, err
 	}
-	ch, adapter, err := defaultChannel(p.env, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
+	sealer, err := p.sealer()
 	if err != nil {
 		return nil, pairer{}, nil, err
 	}
-	pairing, ok := ch.(channel.Pairing)
-	if !ok || adapter.Pairing == nil {
-		return nil, pairer{}, nil, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", ch.Name())
+	name, adapter, err := p.channelAdapter()
+	if err != nil {
+		return nil, pairer{}, nil, err
 	}
 	db, err := p.openDatabase(ctx, cfg)
 	if err != nil {
 		return nil, pairer{}, nil, err
 	}
+	ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets(sealer), p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
+	if err != nil {
+		db.close()
+		return nil, pairer{}, nil, err
+	}
+	pairing, ok := ch.(channel.Pairing)
+	if !ok || adapter.Pairing == nil {
+		db.close()
+		return nil, pairer{}, nil, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", ch.Name())
+	}
 	return db.identity, pairer{Pairing: pairing, name: ch.Name(), texts: adapter.Pairing.Texts}, db.close, nil
+}
+
+// StoreConfig is the key of the store of secrets: what the core and every command that opens the store need.
+type StoreConfig struct {
+	StoreKey string `env:"DUQ_STORE_KEY,required,notEmpty"`
+}
+
+// sealer returns the sealer of the store of secrets under DUQ_STORE_KEY.
+func (p program) sealer() (*secretspg.Sealer, error) {
+	var cfg StoreConfig
+	if err := parse(p.env, &cfg); err != nil {
+		return nil, err
+	}
+	return secretspg.NewSealer(cfg.StoreKey)
 }
 
 // openDatabase opens the core's database and applies its migrations, as the core does at its start.
@@ -150,6 +175,11 @@ func (p program) openDatabase(ctx context.Context, cfg databaseConfig) (database
 	if err != nil {
 		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
 	}
+	return p.prepared(ctx, pgConfig)
+}
+
+// prepared opens the core's database of pgConfig and applies its migrations.
+func (p program) prepared(ctx context.Context, pgConfig *pgxpool.Config) (database, error) {
 	db, err := p.open.database(ctx, pgConfig)
 	if err != nil {
 		return database{}, err

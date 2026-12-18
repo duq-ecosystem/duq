@@ -42,7 +42,7 @@ type Channel interface {
 	// Send delivers text to the address. text is Markdown (CommonMark with GitHub's tables, strikethrough, task lists
 	// and bare links); the adapter shows its formatting as the platform can, never as the characters of its marks.
 	Send(ctx context.Context, address, text string) error
-	// Check makes sure the platform accepts the channel's credential; an error names the variable that holds it.
+	// Check makes sure the platform accepts the channel's credential; an error names the credential.
 	Check(ctx context.Context) error
 }
 
@@ -85,9 +85,10 @@ type Pairing interface {
 
 // Adapter is one channel adapter.
 type Adapter struct {
-	// New returns the channel, configured from the adapter's own variables of the environment that lookup returns,
-	// without a call to the platform; its calls to the platform go through transport. An error names the variable.
-	New func(lookup func(key string) (string, bool), transport http.RoundTripper, log *slog.Logger) (Channel, error)
+	// New returns the channel, configured from the adapter's own variables of the environment that lookup returns and
+	// from its kept credential, without a call to the platform; its calls to the platform go through transport. An
+	// error names the variable or the credential.
+	New func(lookup func(key string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (Channel, error)
 	// Pairing is what the installer needs to pair the owner in the channel and make it the default one; nil for an
 	// adapter whose channel does not implement the pairing. With it, New returns a channel that is also a Pairing.
 	Pairing *Install
@@ -104,9 +105,9 @@ type Install struct {
 	OldOwner string
 }
 
-// Credential is the secret the channel needs from the owner, kept in one variable of the configuration.
+// Credential is the secret the channel needs from the owner, kept in the store of secrets.
 type Credential struct {
-	// Variable is the variable of the configuration that holds the credential.
+	// Variable is the variable under which the installer finds the credential in its own environment.
 	Variable string
 	// Title and Description are the question on a terminal; Prompt is the question as a line.
 	Title       string

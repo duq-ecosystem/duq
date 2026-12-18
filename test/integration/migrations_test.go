@@ -49,14 +49,14 @@ func tables(t *testing.T, pool *pgxpool.Pool) []string {
 	return names
 }
 
-func TestTheMigrationsApplyOnceAndAgainChangeNothing(t *testing.T) {
+func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)
 
 	if err := migrations.Up(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"channel_accounts", "credentials", "events", "goose_db_version", "users"}
+	want := []string{"channel_accounts", "events", "goose_db_version", "secrets", "users"}
 	if got := tables(t, pool); !slices.Equal(got, want) {
 		t.Fatalf("the first run left the tables %v, want %v", got, want)
 	}
@@ -72,14 +72,18 @@ func TestTheMigrationsApplyOnceAndAgainChangeNothing(t *testing.T) {
 	}
 }
 
-func TestTheMigrationsLeaveNoSignInQuestions(t *testing.T) {
+func TestTheSchemaHasNoTableOfCredentials(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
-	var table *string
-	if err := pool.QueryRow(t.Context(), "SELECT to_regclass('sign_in_questions')::text").Scan(&table); err != nil {
+	var secrets, credentials *string
+	if err := pool.QueryRow(t.Context(), "SELECT to_regclass('secrets')::text, to_regclass('credentials')::text").
+		Scan(&secrets, &credentials); err != nil {
 		t.Fatal(err)
 	}
-	if table != nil {
-		t.Fatalf("the database holds the table %s, want none", *table)
+	if secrets == nil {
+		t.Error("the database has no table secrets")
+	}
+	if credentials != nil {
+		t.Errorf("the database has the table %s, want none", *credentials)
 	}
 }

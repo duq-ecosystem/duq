@@ -20,6 +20,8 @@ type Sealer struct {
 // ErrKeyForm is the error of a key that is not 64 hexadecimal digits.
 var ErrKeyForm = errors.New("DUQ_STORE_KEY is not 64 hexadecimal digits")
 
+var errTooShort = errors.New("the sealed value is shorter than its nonce")
+
 // NewSealer returns the sealer of the key given as 64 hexadecimal digits.
 func NewSealer(key string) (*Sealer, error) {
 	raw, err := hex.DecodeString(key)
@@ -44,6 +46,9 @@ func (s *Sealer) Seal(name, value string) ([]byte, error) {
 
 // Open returns the value that sealed holds under name.
 func (s *Sealer) Open(name string, sealed []byte) (string, error) {
+	if len(sealed) < s.aead.NonceSize() {
+		return "", fmt.Errorf("the secret %s does not open with DUQ_STORE_KEY: %w", name, errTooShort)
+	}
 	nonce, ciphertext := sealed[:s.aead.NonceSize()], sealed[s.aead.NonceSize():]
 	value, err := s.aead.Open(nil, nonce, ciphertext, []byte(name))
 	if err != nil {

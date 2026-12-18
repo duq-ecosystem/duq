@@ -36,3 +36,23 @@ func TestInstallScriptAndExampleConfigurationNameOneImage(t *testing.T) {
 		t.Errorf("scripts/install.sh names the image %s, deploy/.env.example %s", got, example)
 	}
 }
+
+func TestTheExampleConfigurationHasTheStoreKeyAndNoToken(t *testing.T) {
+	t.Parallel()
+	if _, ok := exampleValue("DUQ_STORE_KEY"); !ok {
+		t.Error("deploy/.env.example has no DUQ_STORE_KEY")
+	}
+	if _, ok := exampleValue("DUQ_TELEGRAM_BOT_TOKEN"); ok {
+		t.Error("deploy/.env.example has DUQ_TELEGRAM_BOT_TOKEN")
+	}
+}
+
+func TestTheCoreIsGivenTheStoreKeyAndNoToken(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(Compose, "\n      DUQ_STORE_KEY: ${DUQ_STORE_KEY:?}\n") {
+		t.Error("compose.yaml does not give the service duq DUQ_STORE_KEY")
+	}
+	if strings.Contains(Compose, "DUQ_TELEGRAM_BOT_TOKEN") {
+		t.Error("compose.yaml names DUQ_TELEGRAM_BOT_TOKEN")
+	}
+}

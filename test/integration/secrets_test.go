@@ -1,0 +1,51 @@
+package integration
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+)
+
+// storeKey is the DUQ_STORE_KEY of these tests.
+var storeKey = strings.Repeat("0123456789abcdef", 4)
+
+// newSecrets returns the store of secrets on the database of pool.
+func newSecrets(t *testing.T, pool *pgxpool.Pool) *secretspg.Store {
+	t.Helper()
+	sealer, err := secretspg.NewSealer(storeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secretspg.New(pool, sealer)
+}
+
+func TestTheSecretsInPostgresKeepTheContract(t *testing.T) {
+	t.Parallel()
+	secretstest.Run(t, func(t *testing.T) secrets.Store { return newSecrets(t, migratedPool(t)) })
+}
+
+func TestAValueIsReadBackAndIsNotStoredReadable(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	store := newSecrets(t, pool)
+	if err := store.Put(t.Context(), "channel/telegram", "abc-secret"); err != nil {
+		t.Fatal(err)
+	}
+	value, err := store.Get(t.Context(), "channel/telegram")
+	if err != nil || value != "abc-secret" {
+		t.Fatalf("the value read is %q, %v; want %q", value, err, "abc-secret")
+	}
+	var sealed []byte
+	if err := pool.QueryRow(t.Context(), `SELECT sealed FROM secrets WHERE name = 'channel/telegram'`).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte("abc-secret")) {
+		t.Error("the column sealed contains the value")
+	}
+}

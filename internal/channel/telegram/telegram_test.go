@@ -138,7 +138,6 @@ func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 // validVariables returns the adapter's variables with values of the form it accepts.
 func validVariables() map[string]string {
 	return map[string]string{
-		"DUQ_TELEGRAM_BOT_TOKEN":            "1:" + strings.Repeat("a", 35),
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
@@ -148,13 +147,48 @@ func validVariables() map[string]string {
 	}
 }
 
-// newFrom builds the channel through the adapter from the variables vars.
+// credential is the credential of the channels these tests build through the adapter: the form of a bot token, of
+// no bot.
+var credential = "2:" + strings.Repeat("b", 35)
+
+// newFrom builds the channel through the adapter from the variables vars and the credential.
 func newFrom(vars map[string]string) (channel.Channel, error) {
+	return newThrough(vars, unreachableTransport{})
+}
+
+// newThrough builds the channel through the adapter from the variables vars and the credential, its calls going
+// through transport.
+func newThrough(vars map[string]string, transport http.RoundTripper) (channel.Channel, error) {
 	lookup := func(key string) (string, bool) {
 		value, ok := vars[key]
 		return value, ok
 	}
-	return Adapter().New(lookup, unreachableTransport{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return Adapter().New(lookup, credential, transport, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+// recordingTransport records the path of every request and lets none reach a server.
+type recordingTransport struct {
+	paths chan string
+}
+
+func (r recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.paths <- req.URL.Path
+	return nil, errors.New("no route to the Bot API")
+}
+
+func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
+	t.Parallel()
+	transport := recordingTransport{paths: make(chan string, 1)}
+	ch, err := newThrough(validVariables(), transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.Check(t.Context()); err == nil {
+		t.Fatal("Check through a transport that reaches no server returned no error")
+	}
+	if path := <-transport.paths; !strings.Contains(path, "/bot"+credential+"/") {
+		t.Errorf("the call went to %q, want the bot of the credential", path)
+	}
 }
 
 func TestTheAdapterBuildsTheChannelFromItsVariables(t *testing.T) {
@@ -222,5 +256,40 @@ func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
 				t.Fatalf("New returned %v, want the variable not above zero", err)
 			}
 		})
+	}
+}
+
+func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredential(t *testing.T) {
+	t.Parallel()
+	lookup := func(key string) (string, bool) {
+		value, ok := validVariables()[key]
+		return value, ok
+	}
+	_, err := Adapter().New(lookup, "abc", unreachableTransport{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
+		t.Fatalf("New returned %v, want an error that names the credential of the channel telegram", err)
+	}
+}
+
+// unauthorizedTransport answers every request as the Bot API answers the call of a bot whose token it rejects.
+type unauthorizedTransport struct{}
+
+func (unauthorizedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusUnauthorized,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"ok":false,"error_code":401,"description":"Unauthorized"}`)),
+		Request:    req,
+	}, nil
+}
+
+func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
+	t.Parallel()
+	ch, err := newThrough(validVariables(), unauthorizedTransport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.Check(t.Context()); err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
+		t.Fatalf("Check returned %v, want an error that names the credential of the channel telegram", err)
 	}
 }

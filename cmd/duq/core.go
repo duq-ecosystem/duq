@@ -30,6 +30,8 @@ import (
 	inbox "github.com/duq-ecosystem/duq/internal/inbox/jetstream"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -48,6 +50,7 @@ type config struct {
 	NATSURL          string `env:"DUQ_NATS_URL,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	StoreConfig
 	RuntimeConfig
 }
 
@@ -153,6 +156,10 @@ func (p program) core() error {
 	if err != nil {
 		return err
 	}
+	sealer, err := secretspg.NewSealer(cfg.StoreKey)
+	if err != nil {
+		return err
+	}
 	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
 	if err != nil {
 		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
@@ -165,33 +172,53 @@ func (p program) core() error {
 	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
 		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
-	ch, _, err := defaultChannel(p.env, p.open.transport, log)
+	channelName, channelAdapter, err := p.channelAdapter()
 	if err != nil {
 		return err
 	}
-	db, err := p.open.database(context.Background(), pgConfig)
+	db, err := p.prepared(ctx, pgConfig)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	engineCfg.Credentials = db.credentials(cfg.Engine)
-	eng, err := adapter.New(engineCfg)
+	ch, eng, err := p.parts(ctx, db.secrets(sealer), channelName, channelAdapter, cfg.Engine, adapter, engineCfg, log)
 	if err != nil {
 		return err
 	}
-	connected := make(chan struct{}, 1)
-	nc, err := p.open.bus(cfg.NATSURL, "duq", log, func() {
-		select {
-		case connected <- struct{}{}:
-		default:
-		}
-	})
+	nc, connected, err := p.connectBus(cfg.NATSURL, log)
 	if err != nil {
 		return errors.Join(fmt.Errorf("DUQ_NATS_URL: %w", err), eng.Close())
 	}
 	defer nc.Close()
 	s := &server{log: log, db: db, nc: nc, connected: connected, eng: eng, ch: ch, limits: limits, revision: p.revision}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr), eng.Close())
+}
+
+// parts builds the default channel named name through its adapter and the engine named engineName through its
+// adapter, both with what they keep in store.
+func (p program) parts(ctx context.Context, store secrets.Store, name string, chAdapter channel.Adapter,
+	engineName string, engAdapter engine.Adapter, engineCfg engine.Config, log *slog.Logger,
+) (channel.Channel, engine.Engine, error) {
+	ch, err := defaultChannel(ctx, name, chAdapter, p.env, store, p.open.transport, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	engineCfg.Credentials = engineCredentials(store, engineName)
+	eng, err := engAdapter.New(engineCfg)
+	return ch, eng, err
+}
+
+// connectBus connects the core to the bus at url and returns the connection and the channel that receives a value
+// at every connection.
+func (p program) connectBus(url string, log *slog.Logger) (*nats.Conn, chan struct{}, error) {
+	connected := make(chan struct{}, 1)
+	nc, err := p.open.bus(url, "duq", log, func() {
+		select {
+		case connected <- struct{}{}:
+		default:
+		}
+	})
+	return nc, connected, err
 }
 
 // prepare checks that the database of pool answers and applies the migrations it does not have yet.
@@ -217,11 +244,8 @@ type server struct {
 	revision string
 }
 
-// run prepares the database and the channel, listens on addr, and serves until ctx ends or a part fails.
+// run checks the channel, listens on addr, and serves until ctx ends or a part fails.
 func (s *server) run(ctx context.Context, addr string) error {
-	if err := s.db.prepare(ctx); err != nil {
-		return err
-	}
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
