@@ -10,8 +10,9 @@ Three defects of `0.0.0.2`, found on the production server; their causes are in 
 screen)`. That is replaced by one writer, `untilToken`, that holds `out` and the `midterm` screen. Its `Write(p)`
 writes `p` to the screen first; then, while no row of the screen matches `tokenText`, it writes `p` to `out`. From the
 first `Write` after which a row matches, it writes to `out` only the control sequences of `p`: `ESC [` with its
-parameter and intermediate bytes up to its final byte (`0x40`–`0x7E`), `ESC ]` up to `BEL` or `ESC \`, and `ESC`
-with the one byte after it; every other byte is dropped. A sequence cut at the end of `p` is completed from the next
+parameter and intermediate bytes up to its final byte (`0x40`–`0x7E`), `ESC ]`, `ESC P`, `ESC X`, `ESC ^` and
+`ESC _` up to `BEL` or `ESC \`, and any other `ESC` with its intermediate bytes (`0x20`–`0x2F`) and its final byte
+(ECMA-48); every other byte is dropped. A sequence cut at the end of `p` is completed from the next
 `Write` before it is written. The control sequences keep the terminal's modes (cursor, alternate screen) as the CLI
 leaves them. `printedToken` reads the token off the screen as before.
 
