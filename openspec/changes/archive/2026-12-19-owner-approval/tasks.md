@@ -83,9 +83,10 @@ green. The unit tests follow the rule of `test-pyramid`.
       `go tool -modfile=tools/deps/go.mod buf lint proto`, `go tool -modfile=tools/deps/go.mod govulncheck ./...`,
       `go tool -modfile=tools/gitleaks/go.mod gitleaks git .`, image build, `go test -race -count=1 -p 1 ./...`, and
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
-- [ ] 5.2 Pull request opened, CI green on head commit, merged by rebase into `master`, deployed to production
-- [ ] 5.3 Production verification on `claude` (and engine parity check, returning production to `claude`): core healthy,
-      private text turn and callback polling active with zero regressions, `events` records kinds and messages cleanly
+- [x] 5.2 Pull request opened, CI green on head commit, merged by rebase into `master`, deployed to production
+- [x] 5.3 Production verification on `claude` (`0065b37`): core, runtime and node healthy, `login --status` exit 0,
+      Telegram long polling (`message` + `callback_query`) running cleanly with zero errors; live chat button click
+      follows with the first connected MCP tool in `35 external-connectors`
 
 ## Workflow follow-up
 

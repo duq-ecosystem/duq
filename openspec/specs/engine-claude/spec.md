@@ -8,9 +8,10 @@ child process, with the subscription token as its sign-in.
 ## Requirements
 
 ### Requirement: The Claude engine runs the Claude Code CLI
-The engine adapter `claude` SHALL run the Claude Code CLI as one child process that it keeps between steps, with the
-system text of the request in place of the CLI's own and with no tools. It SHALL keep the contract of every engine
-adapter.
+The `claude` adapter SHALL keep one Claude Code CLI child process between steps with the request's system text, built-in
+tools disabled (`--tools ""`), and, when `Request.Tools` offers tools, its loopback MCP server (`mcp__duq__*`) as the
+sole allowed tool source. Calls to `mcp__duq__*` SHALL run through `Request.Tools.Call`, while any built-in `tool_use`
+SHALL fail the call and stop the process. It SHALL keep the engine adapter contract.
 
 #### Scenario: Core answers through the Claude engine
 - **GIVEN** a running core with the engine `claude` and a signed-in runtime
@@ -24,6 +25,12 @@ adapter.
 - **GIVEN** a running core with the engine `claude`
 - **WHEN** the owner sends two messages, one after the other's answer
 - **THEN** both steps are made by the same CLI process
+
+#### Scenario: Pipeline: Claude CLI arguments allow only Duq's loopback MCP server when tools are present
+- **WHEN** the `claude` adapter builds CLI arguments with a loopback MCP configuration file
+- **THEN** the arguments keep `--tools ""` and `--strict-mcp-config` and pass `--mcp-config` and
+  `--allowedTools mcp__duq__*`, and a `tool_use` block for `mcp__duq__read_note` does not trigger the built-in tool
+  rejection
 
 ### Requirement: The Claude engine is paid by the subscription
 The adapter SHALL give the CLI the subscription token of the sign-in and SHALL NOT let `ANTHROPIC_API_KEY` or
@@ -98,10 +105,9 @@ The deployment of this change SHALL leave the production server on the engine it
 - **AND** the owner sends a message and gets an answer
 
 ### Requirement: Only an exit of the Claude CLI that the adapter did not ask for is logged
-The adapter SHALL write one log record with `"msg":"engine exited"` and the field `status` when a process of the CLI
-exits without the adapter having asked it to end. An exit the adapter asked for SHALL write no record: the end of the
-process when the engine is closed, after the check of `duq login`, and when the adapter kills the process for a call
-that outlasted its time limit or was cancelled, for a refused token, for a tool use, or to start another.
+The adapter SHALL write one log record with `"msg":"engine exited"` and `status` only when the CLI exits unexpectedly.
+An exit the adapter asked for — on `Close`, after the `duq login` check, on timeout or cancellation, on a refused token,
+on a rejected built-in tool use, or to start another process — SHALL write no log record.
 
 #### Scenario: The sign-in shows no log record
 - **GIVEN** the engine `claude` without a token

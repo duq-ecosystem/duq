@@ -117,13 +117,14 @@ formatted answer's text.
 - **THEN** the owner receives two messages: the first is the 32767 letters, and the second is `😀b`
 
 ### Requirement: The engine cannot act on the machine
-The engine runtime SHALL be started without its built-in tools and SHALL be configured to ask permission for every
-tool that remains; the core SHALL reject every such request. A turn that ends without text after a rejection fails
-with the cause `the model tried to use a tool; tools are not available yet.`
+The engine runtime SHALL be started without its built-in tools and configured to ask permission for any built-in tool
+that remains; the adapter SHALL reject every built-in tool request and allow only Duq's MCP bridge (`duq`), whose calls
+pass through the approval gate. A turn ending without text after a built-in tool rejection SHALL fail with
+`the model tried to use a tool; tools are not available yet.`
 
 #### Scenario: Tool permission is rejected
-- **WHEN** the runtime asks permission to use a tool during the turn of the owner's message, the turn ends without
-  text, and then the owner sends `second`
+- **WHEN** the runtime asks permission to use a built-in tool during the turn of the owner's message, the turn ends
+  without text, and then the owner sends `second`
 - **THEN** the owner receives `Turn failed: the model tried to use a tool; tools are not available yet.` and then the
   answer to `second`
 
@@ -214,10 +215,10 @@ error and exit with code 1; the error names the variable or the channel's creden
 - **THEN** it exits with code 1 and standard error contains `DUQ_ENGINE_ADDR`
 
 ### Requirement: A private text is served when it is the owner's
-The core SHALL ignore an update that is not a message in a private chat. It SHALL resolve the sender of a private
-text through the identity of Duq: the owner's text SHALL be served; anybody else's SHALL get
-`This is a private assistant. It does not talk to strangers.` and SHALL NOT be stored. A private message without text
-SHALL get `Only text messages are supported.`. An unsent reply SHALL leave the update unconfirmed and stop the core.
+The core SHALL ignore updates other than private messages and private approval `callback_query` presses. Through
+`identity`, the owner's texts and approval presses SHALL be served (`callback_query` acknowledged after acceptance); a
+stranger's text SHALL get `This is a private assistant. It does not talk to strangers.` unstored, a stranger's callback
+SHALL be ignored unstored, and a textless message SHALL get `Only text messages are supported.`.
 
 #### Scenario: Message of a stranger gets the stranger's reply
 - **WHEN** a user who is not the owner sends the text `hello` to the bot in a private chat, and then the owner sends
@@ -242,6 +243,14 @@ SHALL get `Only text messages are supported.`. An unsent reply SHALL leave the u
 - **GIVEN** a Telegram channel whose sends fail
 - **WHEN** it takes a message without text in a private chat
 - **THEN** taking the update fails with the error of the send, so that its offset is not confirmed
+
+#### Scenario: Pipeline: Telegram channel sends an approval card, receives the button callback and clears the buttons
+- **GIVEN** a Telegram channel talking to a round-tripper transport
+- **WHEN** `SendApproval` is called for approval `7-1`, `Receive` takes a private `callback_query` pressing `Approve` on
+  `7-1`, and `ResolveApproval` marks the message `approved`
+- **THEN** `SendApproval` posts a message with inline buttons `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`),
+  `Receive` hands an `Inbound` with `Approval: {ID: "7-1", Approved: true}` to `accept` and calls `answerCallbackQuery`
+  only after `accept` returns nil, and `ResolveApproval` edits the message removing the inline keyboard
 
 ### Requirement: A core restart runs the interrupted turn again
 A turn that was running when the core stopped SHALL be run again after the core starts: the owner SHALL receive the
