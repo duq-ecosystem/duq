@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"path/filepath"
 	"strings"
@@ -133,6 +134,14 @@ type runningNode struct {
 // ends; a node that stops then exits with 0.
 func startNode(t *testing.T, core *testCore, revision string, env map[string]string) *runningNode {
 	t.Helper()
+	return startSwitchingNode(t, core, revision, env, nil)
+}
+
+// startSwitchingNode runs the node as startNode does, with switchEngine as its switch of the engine.
+func startSwitchingNode(t *testing.T, core *testCore, revision string, env map[string]string,
+	switchEngine func(context.Context, string) error,
+) *runningNode {
+	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	n := &runningNode{out: make(lines, 1024), stderr: &strings.Builder{}, stop: stop, code: make(chan int, 1)}
 	lookup := func(key string) (string, bool) {
@@ -142,7 +151,8 @@ func startNode(t *testing.T, core *testCore, revision string, env map[string]str
 		value, ok := env[key]
 		return value, ok
 	}
-	p := program{revision: revision, env: lookup, out: n.out, err: n.stderr, dial: []grpc.DialOption{core.dial()}}
+	p := program{revision: revision, env: lookup, out: n.out, err: n.stderr, dial: []grpc.DialOption{core.dial()},
+		switchEngine: switchEngine}
 	go func() { n.code <- run(ctx, p, nil) }()
 	t.Cleanup(func() {
 		stop()
@@ -307,4 +317,62 @@ func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
 				"shorter than %v", first, second, backoff.DefaultConfig.BaseDelay)
 		}
 	})
+}
+
+// switchCall is the frame of the core's request 0123 to switch the engine to claude.
+var switchCall = &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_EngineSwitch{EngineSwitch: &nodev1.EngineSwitchCall{
+	RequestId: "0123", Engine: "claude",
+}}}
+
+// switchResult receives the next frame the node sends on stream, which must be a result of a switch.
+func switchResult(t *testing.T, stream *testStream) *nodev1.EngineSwitchResult {
+	t.Helper()
+	frame, err := stream.server.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.GetEngineSwitchResult() == nil {
+		t.Fatalf("the frame is %v, want the result of a switch", frame)
+	}
+	return frame.GetEngineSwitchResult()
+}
+
+func TestNodeAnswersASwitchRequest(t *testing.T) {
+	t.Parallel()
+	core := newTestCore(t)
+	switched := make(chan string, 1)
+	node := startSwitchingNode(t, core, "R", nodeEnvironment("alpha"), func(_ context.Context, engine string) error {
+		switched <- engine
+		return nil
+	})
+	stream := core.stream(t)
+	stream.send(t, welcome)
+	node.line(t)
+	stream.send(t, switchCall)
+	if line := node.line(t); line["msg"] != "engine switch request" || line["request_id"] != "0123" ||
+		line["engine"] != "claude" {
+		t.Errorf("line %v, want msg engine switch request, request_id 0123 and engine claude", line)
+	}
+	if result := switchResult(t, stream); result.GetRequestId() != "0123" || result.GetError() != "" {
+		t.Errorf("result %v, want request_id 0123 and no error", result)
+	}
+	if engine := <-switched; engine != "claude" {
+		t.Errorf("the node switched to %q, want claude", engine)
+	}
+}
+
+func TestNodeAnswersAFailedSwitchWithItsText(t *testing.T) {
+	t.Parallel()
+	core := newTestCore(t)
+	node := startSwitchingNode(t, core, "R", nodeEnvironment("alpha"), func(context.Context, string) error {
+		return errors.New("boom")
+	})
+	stream := core.stream(t)
+	stream.send(t, welcome)
+	node.line(t)
+	stream.send(t, switchCall)
+	node.line(t)
+	if result := switchResult(t, stream); result.GetRequestId() != "0123" || result.GetError() != "boom" {
+		t.Errorf("result %v, want request_id 0123 and the error boom", result)
+	}
 }

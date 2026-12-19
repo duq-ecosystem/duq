@@ -133,6 +133,10 @@ func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkS
 			if err := answerInfo(log, stream, frame.GetInfo().GetRequestId(), cfg.Name, p.revision); err != nil {
 				return accepted, err
 			}
+		case frame.GetEngineSwitch() != nil:
+			if err := p.answerSwitch(ctx, log, stream, frame.GetEngineSwitch()); err != nil {
+				return accepted, err
+			}
 		}
 	}
 }
@@ -144,4 +148,17 @@ func answerInfo(log *slog.Logger, stream nodev1.LinkService_ConnectClient, reque
 		RequestId: requestID,
 		Result:    &nodev1.InfoResult_Response{Response: &nodev1.InfoResponse{Name: name, Version: revision}},
 	}}})
+}
+
+// answerSwitch switches the engine of the node's installation as call asks and answers with the text of the switch's
+// error, empty when the engine is switched.
+func (p program) answerSwitch(ctx context.Context, log *slog.Logger, stream nodev1.LinkService_ConnectClient,
+	call *nodev1.EngineSwitchCall,
+) error {
+	log.Info("engine switch request", "request_id", call.GetRequestId(), "engine", call.GetEngine())
+	result := &nodev1.EngineSwitchResult{RequestId: call.GetRequestId()}
+	if err := p.switchEngine(ctx, call.GetEngine()); err != nil {
+		result.Error = err.Error()
+	}
+	return stream.Send(&nodev1.ConnectRequest{Frame: &nodev1.ConnectRequest_EngineSwitchResult{EngineSwitchResult: result}})
 }

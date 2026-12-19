@@ -9,7 +9,7 @@ code that makes it pass. One commit per task.
       (D-1): `SwitchEngine` in the port, `Memory` and the contract suite, covering
       `Pipeline: A switch asked of a name without a node is not connected`. Verified by `buf lint proto` and
       `go test -short -race -count=1 ./internal/nodes/...`
-- [ ] 1.2 `internal/nodes/link`, `cmd/duq-node` (D-1, D-2): `Link.SwitchEngine`, the node's answer with
+- [x] 1.2 `internal/nodes/link`, `cmd/duq-node` (D-1, D-2): `Link.SwitchEngine`, the node's answer with
       `program.switchEngine`, `runSwitch`, covering `Pipeline: A switch request is answered by the connected node`,
       `Pipeline: A switch that fails on the node returns its text` and
       `Pipeline: A switch that waits when the stream ends fails as disconnected`, in the tests that join the link and

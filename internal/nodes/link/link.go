@@ -53,8 +53,9 @@ type stream struct {
 	send   sync.Mutex
 	server nodev1.LinkService_ConnectServer
 
-	mu      sync.Mutex
-	pending map[string]chan *nodev1.InfoResult
+	mu sync.Mutex
+	// pending holds the channel of every waiting request by its identifier, to which its result frame goes.
+	pending map[string]chan *nodev1.ConnectRequest
 
 	// replaced is closed when a newer stream of the same name is accepted.
 	replaced chan struct{}
@@ -68,7 +69,7 @@ func (l *Link) Connect(server nodev1.LinkService_ConnectServer) error {
 	if err != nil {
 		return err
 	}
-	s := &stream{server: server, pending: map[string]chan *nodev1.InfoResult{}, replaced: make(chan struct{}),
+	s := &stream{server: server, pending: map[string]chan *nodev1.ConnectRequest{}, replaced: make(chan struct{}),
 		ended: make(chan struct{})}
 	s.send.Lock()
 	l.mu.Lock()
@@ -104,7 +105,7 @@ func (s *stream) receive() error {
 		if err != nil {
 			return err
 		}
-		s.deliver(frame.GetInfoResult())
+		s.deliver(frame)
 	}
 }
 
@@ -119,45 +120,58 @@ func (l *Link) remove(name string, s *stream) {
 
 // Info asks the node name on its stream and waits for its result, or for the end of the stream.
 func (l *Link) Info(ctx context.Context, name, requestID string) (nodes.Info, error) {
+	result, err := l.ask(ctx, name, requestID, &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_Info{
+		Info: &nodev1.InfoCall{RequestId: requestID, Request: &nodev1.InfoRequest{}},
+	}})
+	if err != nil {
+		return nodes.Info{}, err
+	}
+	return info(result.GetInfoResult())
+}
+
+// SwitchEngine asks the node name on its stream to switch the engine of its installation and waits for its result,
+// or for the end of the stream.
+func (l *Link) SwitchEngine(ctx context.Context, name, requestID, engine string) error {
+	result, err := l.ask(ctx, name, requestID, &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_EngineSwitch{
+		EngineSwitch: &nodev1.EngineSwitchCall{RequestId: requestID, Engine: engine},
+	}})
+	if err != nil {
+		return err
+	}
+	if cause := result.GetEngineSwitchResult().GetError(); cause != "" {
+		return &nodes.RemoteError{Cause: cause}
+	}
+	return nil
+}
+
+// ask sends call, the request requestID, on the stream of the node name and waits for the frame of its result, the
+// end of the stream, or the end of ctx.
+func (l *Link) ask(ctx context.Context, name, requestID string, call *nodev1.ConnectResponse) (*nodev1.ConnectRequest, error) {
 	l.mu.Lock()
 	s, ok := l.streams[name]
 	l.mu.Unlock()
 	if !ok {
-		return nodes.Info{}, nodes.ErrNotConnected
+		return nil, nodes.ErrNotConnected
 	}
-	result := make(chan *nodev1.InfoResult, 1)
+	result := make(chan *nodev1.ConnectRequest, 1)
 	s.mu.Lock()
 	s.pending[requestID] = result
 	s.mu.Unlock()
 	defer s.forget(requestID)
 	s.send.Lock()
-	err := s.server.Send(&nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_Info{Info: &nodev1.InfoCall{
-		RequestId: requestID,
-		Request:   &nodev1.InfoRequest{},
-	}}})
+	err := s.server.Send(call)
 	s.send.Unlock()
 	if err != nil {
-		return nodes.Info{}, errDisconnected
+		return nil, errDisconnected
 	}
 	select {
 	case r := <-result:
-		return info(r)
+		return r, nil
 	case <-s.ended:
-		return nodes.Info{}, errDisconnected
+		return nil, errDisconnected
 	case <-ctx.Done():
-		return nodes.Info{}, ctx.Err()
+		return nil, ctx.Err()
 	}
-}
-
-// SwitchEngine asks the node name to switch the engine of its installation.
-func (l *Link) SwitchEngine(_ context.Context, name, _, _ string) error {
-	l.mu.Lock()
-	_, ok := l.streams[name]
-	l.mu.Unlock()
-	if !ok {
-		return nodes.ErrNotConnected
-	}
-	return nil
 }
 
 // info returns the information of a node's result, or its error.
@@ -179,13 +193,20 @@ func (s *stream) forget(requestID string) {
 	delete(s.pending, requestID)
 }
 
-// deliver hands result to the request that waits for it.
-func (s *stream) deliver(result *nodev1.InfoResult) {
+// deliver hands frame to the request that waits for it, by the request identifier of the result it carries.
+func (s *stream) deliver(frame *nodev1.ConnectRequest) {
+	var requestID string
+	switch f := frame.GetFrame().(type) {
+	case *nodev1.ConnectRequest_InfoResult:
+		requestID = f.InfoResult.GetRequestId()
+	case *nodev1.ConnectRequest_EngineSwitchResult:
+		requestID = f.EngineSwitchResult.GetRequestId()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if waiter, ok := s.pending[result.GetRequestId()]; ok {
-		delete(s.pending, result.GetRequestId())
-		waiter <- result
+	if waiter, ok := s.pending[requestID]; ok {
+		delete(s.pending, requestID)
+		waiter <- frame
 	}
 }
 
