@@ -19,7 +19,7 @@ code that makes it pass.
 - [x] 1.3 `cmd/duq/switch.go`, `cmd/duq/main.go`, `cmd/duq/main_test.go` (D-1): the command `switch`, covering
       `Pipeline: A switch without its one argument prints the usage`. Verified by
       `go test -short -race -count=1 ./cmd/duq/`
-- [ ] 1.4 `AGENTS.md`: the rows of `cmd/duq` and `internal/install` name `duq switch`
+- [x] 1.4 `AGENTS.md`: the rows of `cmd/duq` and `internal/install` name `duq switch`
 
 ## 2. Checks and production
 
