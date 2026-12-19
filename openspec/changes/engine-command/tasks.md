@@ -17,7 +17,7 @@ code that makes it pass. One commit per task.
 
 ## 2. Choices in the channel
 
-- [ ] 2.1 `internal/channel`, `internal/channel/telegram/choice.go` (D-3), covering
+- [x] 2.1 `internal/channel`, `internal/channel/telegram/choice.go` (D-3), covering
       `Pipeline: Telegram sends the choices as one row of inline buttons` and
       `Pipeline: Telegram hands a press on a choice to the core`. Verified by
       `go test -short -race -count=1 ./internal/channel/...`

@@ -23,6 +23,8 @@ type Inbound struct {
 	Command string
 	// Approval is the button press on an approval card; nil for a text message.
 	Approval *ApprovalPress
+	// Choice is the button press on a choice; nil for anything else.
+	Choice *ChoicePress
 }
 
 // Channel is one platform people talk to Duq on.
@@ -86,6 +88,18 @@ type Approvals interface {
 	SendApproval(ctx context.Context, address string, card ApprovalCard) (messageID string, err error)
 	// ResolveApproval removes the decision buttons from messageID at address for status.
 	ResolveApproval(ctx context.Context, address, messageID string, status ApprovalStatus) error
+}
+
+// Choice is one button under a message.
+type Choice struct{ ID, Label string }
+
+// ChoicePress is a press on a choice button.
+type ChoicePress struct{ ID string }
+
+// Choices sends messages with choice buttons.
+type Choices interface {
+	// SendChoices delivers text to the address with one button per choice.
+	SendChoices(ctx context.Context, address, text string, choices []Choice) error
 }
 
 // Peer is the person who sent a message.
