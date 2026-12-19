@@ -55,8 +55,11 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 - [ ] 4.1 `internal/agent` and `cmd/duq` (D-5): wire `*approval.Gate` into `agent.New` and `cmd/duq` (storing no raw
       `tools.Provider` in `Agent`), fold and emit `approval.requested`, `approval.shown`, `approval.decided`,
-      `tool.executed`, and `input.received` of kind `approval`, update `system.md`, and cover all scenarios of
-      `owner-approval` and `input-types` (`Pipeline: A gated tool turn records the request and delivers the confirmation card`,
+      `tool.executed`, and `input.received` of kind `approval`, update `system.md`, enforce `defaultChannel`
+      `channel.Approvals` check at `Start` and route all cards strictly through `channel.Approvals` on `defaultChannel`,
+      and cover all scenarios of `owner-approval` and `input-types`
+      (`Pipeline: Start fails when the default channel does not implement approvals`,
+      `Pipeline: A gated tool turn records the request and delivers the card in the default channel`,
       `Pipeline: An unsent confirmation card is sent after a restart`,
       `Pipeline: A pending approval never expires over time` with `testing/synctest`,
       `Pipeline: Pressing Approve executes the frozen arguments and answers`,
