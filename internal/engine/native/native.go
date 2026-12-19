@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
@@ -75,34 +77,184 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	case !ok:
 		return engine.Reply{}, engine.ErrSignedOut
 	}
-	body, err := json.Marshal(completionRequest{
-		Model: e.cfg.Model, Messages: messages(req), Stream: true, StreamOptions: streamOptions{IncludeUsage: true},
-	})
+	offered, err := listTools(ctx, req.Tools)
 	if err != nil {
 		return engine.Reply{}, err
+	}
+	msgs := messages(req)
+	var total dialog.Usage
+	var toolParts []dialog.Part
+	for {
+		resp, err := e.complete(ctx, key, completionRequest{
+			Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true, StreamOptions: streamOptions{IncludeUsage: true},
+		}, req.Watch)
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		if len(resp.Choices) == 0 || resp.Choices[0].FinishReason != "tool_calls" {
+			return finishReply(resp, total, toolParts)
+		}
+		if len(offered) == 0 {
+			return engine.Reply{}, errToolRejected
+		}
+		if resp.Usage == nil {
+			return engine.Reply{}, engine.ErrNoUsage
+		}
+		total = addUsage(total, resp.Usage)
+		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, resp.Choices[0].Message)
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		msgs = append(msgs, nextMsgs...)
+		toolParts = append(toolParts, parts...)
+	}
+}
+
+func (e *Engine) complete(ctx context.Context, key string, req completionRequest, watch func(dialog.Message)) (completionResponse, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return completionResponse{}, err
 	}
 	var resp completionResponse
 	err = call(ctx, e.client, http.MethodPost, e.cfg.URL+"/chat/completions", key, bytes.NewReader(body), func(body io.Reader) error {
-		resp, err = readStream(body, req.Watch)
+		resp, err = readStream(body, watch)
 		return err
 	})
+	return resp, err
+}
+
+func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, error) {
+	if provider == nil {
+		return nil, nil
+	}
+	list, err := provider.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	defs := make([]toolDefinition, len(list))
+	for i, t := range list {
+		params := t.InputSchema
+		if len(bytes.TrimSpace(params)) == 0 {
+			params = json.RawMessage("{}")
+		}
+		defs[i] = toolDefinition{
+			Type: "function",
+			Function: functionDefinition{
+				Name:        t.Name,
+				Description: t.Description,
+				Parameters:  params,
+			},
+		}
+	}
+	return defs, nil
+}
+
+func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]message, []dialog.Part, error) {
+	if len(w.ToolCalls) == 0 {
+		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	}
+	out := make([]message, 0, 1+len(w.ToolCalls))
+	out = append(out, message{
+		Role:             string(dialog.Assistant),
+		Content:          w.Content,
+		ReasoningContent: w.ReasoningContent,
+		ToolCalls:        w.ToolCalls,
+	})
+	parts := make([]dialog.Part, 0, 2*len(w.ToolCalls))
+	for _, tc := range w.ToolCalls {
+		res, err := provider.Call(ctx, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
+		if err != nil {
+			return nil, nil, err
+		}
+		parts = append(parts,
+			dialog.Part{Type: dialog.ToolCall, ID: tc.ID, Name: tc.Function.Name, Arguments: toolCallArgs(tc.Function.Arguments)},
+			dialog.Part{Type: dialog.ToolResponse, ID: tc.ID, Name: tc.Function.Name, Content: res.Content, IsError: res.IsError},
+		)
+		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})
+	}
+	return out, parts, nil
+}
+
+func toolCallArgs(raw string) json.RawMessage {
+	if strings.TrimSpace(raw) == "" {
+		return json.RawMessage("{}")
+	}
+	return json.RawMessage(raw)
+}
+
+func addUsage(total dialog.Usage, u *usage) dialog.Usage {
+	if u == nil {
+		return total
+	}
+	return dialog.Usage{
+		InputTokens:          total.InputTokens + u.PromptTokens,
+		OutputTokens:         total.OutputTokens + u.CompletionTokens,
+		CacheReadInputTokens: total.CacheReadInputTokens + u.PromptTokensDetails.CachedTokens,
+	}
+}
+
+func finishReply(resp completionResponse, total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
+	reply, err := resp.reply()
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	return resp.reply()
+	reply.Usage = addUsage(total, resp.Usage)
+	if len(toolParts) > 0 {
+		parts := make([]dialog.Part, 0, len(toolParts)+len(reply.Message.Parts))
+		parts = append(parts, toolParts...)
+		parts = append(parts, reply.Message.Parts...)
+		reply.Message.Parts = parts
+	}
+	return reply, nil
 }
 
 // message is one message of the chat completion protocol.
 type message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role             string     `json:"role"`
+	Content          string     `json:"content"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	ToolCalls        []toolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+}
+
+type toolDefinition struct {
+	Type     string             `json:"type"`
+	Function functionDefinition `json:"function"`
+}
+
+type functionDefinition struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+type toolCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function functionCall `json:"function"`
+}
+
+type functionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type toolCallDelta struct {
+	Index    int          `json:"index"`
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function functionCall `json:"function"`
 }
 
 type completionRequest struct {
-	Model         string        `json:"model"`
-	Messages      []message     `json:"messages"`
-	Stream        bool          `json:"stream"`
-	StreamOptions streamOptions `json:"stream_options"`
+	Model         string           `json:"model"`
+	Messages      []message        `json:"messages"`
+	Tools         []toolDefinition `json:"tools,omitempty"`
+	Stream        bool             `json:"stream"`
+	StreamOptions streamOptions    `json:"stream_options"`
 }
 
 // streamOptions asks for the usage of the call in the last chunk of the stream.
@@ -114,8 +266,9 @@ type streamOptions struct {
 type chunk struct {
 	Choices []struct {
 		Delta struct {
-			Content          string `json:"content"`
-			ReasoningContent string `json:"reasoning_content"`
+			Content          string          `json:"content"`
+			ReasoningContent string          `json:"reasoning_content"`
+			ToolCalls        []toolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -155,6 +308,9 @@ func readStream(body io.Reader, watch func(dialog.Message)) (completionResponse,
 		got, delta := &resp.Choices[0], c.Choices[0].Delta
 		got.Message.Content += delta.Content
 		got.Message.ReasoningContent += delta.ReasoningContent
+		if err := mergeToolCalls(&got.Message.ToolCalls, delta.ToolCalls); err != nil {
+			return completionResponse{}, err
+		}
 		if c.Choices[0].FinishReason != "" {
 			got.FinishReason = c.Choices[0].FinishReason
 		}
@@ -162,6 +318,27 @@ func readStream(body io.Reader, watch func(dialog.Message)) (completionResponse,
 			watch(got.Message.message())
 		}
 	}
+}
+
+func mergeToolCalls(dst *[]toolCall, deltas []toolCallDelta) error {
+	for _, d := range deltas {
+		if d.Index < 0 {
+			return fmt.Errorf("the model provider sent negative tool call index %d", d.Index)
+		}
+		for len(*dst) <= d.Index {
+			*dst = append(*dst, toolCall{Type: "function"})
+		}
+		tc := &(*dst)[d.Index]
+		if d.ID != "" {
+			tc.ID = d.ID
+		}
+		if d.Type != "" {
+			tc.Type = d.Type
+		}
+		tc.Function.Name += d.Function.Name
+		tc.Function.Arguments += d.Function.Arguments
+	}
+	return nil
 }
 
 // nextData returns the data of the next data: line of the stream; a stream that ends first is errStreamEnded.
@@ -192,10 +369,11 @@ type choice struct {
 	FinishReason string
 }
 
-// written is the model's message: its reasoning, empty when it did not think, and its text.
+// written is the model's message: its reasoning, empty when it did not think, its text, and any tool calls it requested.
 type written struct {
 	Content          string
 	ReasoningContent string
+	ToolCalls        []toolCall
 }
 
 // message returns the model's message: a reasoning part when it thought, then a text part when it wrote any.
@@ -262,12 +440,65 @@ func messages(req engine.Request) []message {
 		out = append(out, message{Role: string(dialog.User), Content: "<conversation_summary>\n" + req.Summary + "\n</conversation_summary>"})
 	}
 	for _, m := range req.Messages {
+		if hasToolParts(m) {
+			out = append(out, replayToolMessage(m)...)
+			continue
+		}
 		last := &out[len(out)-1]
-		if last.Role == string(m.Role) {
+		if last.Role == string(m.Role) && len(last.ToolCalls) == 0 {
 			last.Content += "\n\n" + m.Text()
 			continue
 		}
 		out = append(out, message{Role: string(m.Role), Content: m.Text()})
+	}
+	return out
+}
+
+func hasToolParts(m dialog.Message) bool {
+	if m.Role != dialog.Assistant {
+		return false
+	}
+	return slices.ContainsFunc(m.Parts, func(p dialog.Part) bool {
+		return p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse
+	})
+}
+
+func replayToolMessage(m dialog.Message) []message {
+	var out []message
+	var content, reasoning string
+	var calls []toolCall
+	flush := func() {
+		out = append(out, message{
+			Role:             string(dialog.Assistant),
+			Content:          content,
+			ReasoningContent: reasoning,
+			ToolCalls:        calls,
+		})
+		content, reasoning, calls = "", "", nil
+	}
+	for _, p := range m.Parts {
+		switch p.Type {
+		case dialog.Reasoning:
+			reasoning += p.Content
+		case dialog.Text:
+			content += p.Content
+		case dialog.ToolCall:
+			calls = append(calls, toolCall{
+				ID:       p.ID,
+				Type:     "function",
+				Function: functionCall{Name: p.Name, Arguments: string(toolCallArgs(string(p.Arguments)))},
+			})
+		case dialog.ToolResponse:
+			if len(calls) > 0 {
+				flush()
+			}
+			out = append(out, message{Role: "tool", ToolCallID: p.ID, Content: p.Content})
+		}
+	}
+	if len(calls) > 0 {
+		flush()
+	} else if content != "" {
+		out = append(out, message{Role: string(dialog.Assistant), Content: content})
 	}
 	return out
 }
