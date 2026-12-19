@@ -1,5 +1,5 @@
-// Command duq-node is the Duq node and its composition root: its configuration, information responder, readiness
-// notification, and installer.
+// Command duq-node is the Duq node and its composition root: its configuration, information responder, switch of the
+// engine, readiness notification, and installer.
 package main
 
 import (
@@ -19,7 +19,9 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr}, os.Args[1:])
+	code := run(ctx, program{
+		revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, switchEngine: runSwitch,
+	}, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
@@ -31,6 +33,8 @@ type program struct {
 	env      func(key string) (string, bool)
 	out, err io.Writer
 	dial     []grpc.DialOption
+	// switchEngine switches the engine of the node's installation to engine.
+	switchEngine func(ctx context.Context, engine string) error
 }
 
 // run runs the command of args until ctx ends and returns the exit status; an error is printed to the standard error.

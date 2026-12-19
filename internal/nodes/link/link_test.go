@@ -256,3 +256,74 @@ func TestAnEmptyReplyIsARemoteError(t *testing.T) {
 		t.Errorf("the request returns %+v, %v; want the remote error empty reply", result.info, result.err)
 	}
 }
+
+// switchEngine asks the link to switch the engine of name in a goroutine of its own.
+func (c core) switchEngine(t *testing.T, name, requestID, engine string) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- c.link.SwitchEngine(t.Context(), name, requestID, engine) }()
+	return done
+}
+
+// switchRequest receives the next frame of stream, which must be a switch request.
+func switchRequest(t *testing.T, stream nodev1.LinkService_ConnectClient) *nodev1.EngineSwitchCall {
+	t.Helper()
+	frame, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.GetEngineSwitch() == nil {
+		t.Fatalf("the frame is %v, want a switch request", frame)
+	}
+	return frame.GetEngineSwitch()
+}
+
+// switchReply sends result on stream.
+func switchReply(t *testing.T, stream nodev1.LinkService_ConnectClient, result *nodev1.EngineSwitchResult) {
+	t.Helper()
+	frame := &nodev1.ConnectRequest{Frame: &nodev1.ConnectRequest_EngineSwitchResult{EngineSwitchResult: result}}
+	if err := stream.Send(frame); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestASwitchRequestIsAnsweredByTheConnectedNode(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	stream := c.welcomed(t, "alpha", alphaKey)
+	answer := c.switchEngine(t, "alpha", "0123", "claude")
+	got := switchRequest(t, stream)
+	if got.GetRequestId() != "0123" || got.GetEngine() != "claude" {
+		t.Errorf("the node is asked with the identifier %q and the engine %q, want 0123 and claude",
+			got.GetRequestId(), got.GetEngine())
+	}
+	switchReply(t, stream, &nodev1.EngineSwitchResult{RequestId: got.GetRequestId()})
+	if err := <-answer; err != nil {
+		t.Errorf("the switch returns %v, want nil", err)
+	}
+}
+
+func TestASwitchThatFailsOnTheNodeReturnsItsText(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	stream := c.welcomed(t, "alpha", alphaKey)
+	answer := c.switchEngine(t, "alpha", "0123", "claude")
+	switchReply(t, stream, &nodev1.EngineSwitchResult{RequestId: switchRequest(t, stream).GetRequestId(), Error: "boom"})
+	var remote *nodes.RemoteError
+	if err := <-answer; !errors.As(err, &remote) || remote.Cause != "boom" {
+		t.Errorf("the switch returns %v, want the remote error boom", err)
+	}
+}
+
+func TestASwitchThatWaitsWhenTheStreamEndsFailsAsDisconnected(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	stream := c.welcomed(t, "alpha", alphaKey)
+	answer := c.switchEngine(t, "alpha", "0123", "claude")
+	switchRequest(t, stream)
+	disconnect(t, stream)
+	var remote *nodes.RemoteError
+	if err := <-answer; !errors.As(err, &remote) || remote.Cause != "node disconnected" {
+		t.Errorf("the switch returns %v, want the remote error node disconnected", err)
+	}
+}
