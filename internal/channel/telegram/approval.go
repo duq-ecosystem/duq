@@ -23,27 +23,32 @@ const (
 	approvalReject  = "0"
 )
 
-// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address with Approve and
-// Reject inline buttons, and returns the sent message's identifier.
+// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, in as many messages
+// as its text needs, with Approve and Reject inline buttons under the last one, and returns that message's identifier.
 func (c *Channel) SendApproval(ctx context.Context, address string, card channel.ApprovalCard) (string, error) {
 	chatID, err := chat(address)
 	if err != nil {
 		return "", err
 	}
-	body := approvalCard(card)
-	sent, err := c.bot.SendMessage(ctx, &telego.SendMessageParams{
-		ChatID:   telego.ChatID{ID: chatID},
-		Text:     body.Text,
-		Entities: body.Entities,
-		ReplyMarkup: &telego.InlineKeyboardMarkup{
-			InlineKeyboard: [][]telego.InlineKeyboardButton{{
-				{Text: "Approve", CallbackData: approvalData(card.ID, true)},
-				{Text: "Reject", CallbackData: approvalData(card.ID, false)},
-			}},
-		},
-	})
-	if err != nil {
-		return "", err
+	parts := split(approvalCard(card), messageLimit)
+	var sent *telego.Message
+	for i, part := range parts {
+		params := &telego.SendMessageParams{
+			ChatID:   telego.ChatID{ID: chatID},
+			Text:     part.Text,
+			Entities: part.Entities,
+		}
+		if i == len(parts)-1 {
+			params.ReplyMarkup = &telego.InlineKeyboardMarkup{
+				InlineKeyboard: [][]telego.InlineKeyboardButton{{
+					{Text: "Approve", CallbackData: approvalData(card.ID, true)},
+					{Text: "Reject", CallbackData: approvalData(card.ID, false)},
+				}},
+			}
+		}
+		if sent, err = c.bot.SendMessage(ctx, params); err != nil {
+			return "", err
+		}
 	}
 	return strconv.Itoa(sent.MessageID), nil
 }
