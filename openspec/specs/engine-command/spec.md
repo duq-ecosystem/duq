@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change engine-command. Update Purpose after archive.
+The owner sees the engine Duq runs on and switches it from the chat: `/engine` is a command of the core, in every
+channel, and the switch itself is `duq switch`, run on the server by the node at the core's request.
 
 ## Requirements
 
