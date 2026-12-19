@@ -3,7 +3,7 @@
 ### Requirement: The node switches the engine at the core's request
 
 Asked through the port `internal/nodes` to switch the engine, a node SHALL run `duq switch <engine>` of the directory
-its own program lies in and SHALL answer with nothing when it exits with 0, otherwise with what it wrote to its
+its own program lies in, giving it of its environment only `HOME` and `PATH`, and SHALL answer with nothing when it exits with 0, otherwise with what it wrote to its
 standard error. The port SHALL report a name with no connected node as not connected and a stream that ends while
 the request waits as `node disconnected`.
 
@@ -27,3 +27,8 @@ the request waits as `node disconnected`.
 - **GIVEN** a node whose switch does not return
 - **WHEN** the node's stream ends while the request waits
 - **THEN** the request fails with `node disconnected`
+
+#### Scenario: Pipeline: The switch is given only the home directory and the path
+- **GIVEN** a node's environment with `HOME`, `PATH`, `DUQ_ENGINE` and `DUQ_NODE_KEY`
+- **WHEN** the environment of the switch is computed
+- **THEN** it holds `HOME` and `PATH` with their values and nothing else

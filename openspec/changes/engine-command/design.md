@@ -49,11 +49,15 @@ context, and sends the result with the error's text. It answers one request at a
 ends the stream as any failed send does, and the node connects again.
 
 `main` gives `runSwitch` (`cmd/duq-node/switch.go`): it runs `duq switch <engine>` with `os/exec`, where `duq` is the
-file of that name in the directory of the node's own executable (`os.Executable`, `filepath.EvalSymlinks`), with the
-node's environment, and returns nil on the exit status 0, otherwise an error whose text is the program's standard
+file of that name in the directory of the node's own executable (`os.Executable`, `filepath.EvalSymlinks`), with an
+environment of exactly `HOME` and `PATH` of the node's (`switchEnvironment`, a function of the lookup that the unit
+test calls), and returns nil on the exit status 0, otherwise an error whose text is the program's standard
 error with the surrounding white space cut, or the error of the start when that is empty. `runSwitch` starts a
 program, so no unit test runs it; it is verified on production.
 
+Rejected: the node's whole environment for the program — the node's service reads `.env` when it starts, so its
+environment holds `DUQ_ENGINE` and the other variables as they were, and Docker Compose takes a variable of the
+environment before the one of `.env`: the stack would be started on the engine before.
 Rejected: mounting the Docker socket into the core — it gives the core root on the host.
 Rejected: the node rewriting `.env` itself — `duq switch` is the one place that does.
 
