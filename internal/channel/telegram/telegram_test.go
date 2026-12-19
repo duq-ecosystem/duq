@@ -205,6 +205,9 @@ func TestTheAdapterBuildsTheChannelFromItsVariables(t *testing.T) {
 	if _, ok := ch.(channel.Drafts); !ok {
 		t.Error("the channel cannot show drafts")
 	}
+	if _, ok := ch.(channel.Approvals); !ok {
+		t.Error("the channel cannot handle approvals")
+	}
 	if err := ch.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "no route to the Bot API") {
 		t.Errorf("Check returned %v, want the error of the transport the adapter was given", err)
 	}

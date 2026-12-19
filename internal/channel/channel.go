@@ -21,6 +21,8 @@ type Inbound struct {
 	// Command is the name of the command of the messenger the message begins with, as its platform marks it, without
 	// the slash and without the bot's username; empty for a message that begins with none.
 	Command string
+	// Approval is the button press on an approval card; nil for a text message.
+	Approval *ApprovalPress
 }
 
 // Channel is one platform people talk to Duq on.
@@ -54,6 +56,37 @@ type Drafts interface {
 
 // ErrDraftLater is the outcome of a draft the platform's limits do not allow now; a later one may be shown.
 var ErrDraftLater = errors.New("the platform allows no draft now")
+
+// ApprovalStatus is the terminal state of an approval card.
+type ApprovalStatus string
+
+const (
+	ApprovalApproved   ApprovalStatus = "approved"
+	ApprovalRejected   ApprovalStatus = "rejected"
+	ApprovalUnanswered ApprovalStatus = "unanswered"
+)
+
+// ApprovalCard is a confirmation prompt for a tool call awaiting the owner's decision.
+type ApprovalCard struct {
+	ID          string
+	Tool        string
+	Description string
+	Arguments   string
+}
+
+// ApprovalPress is the owner's button press on an approval card.
+type ApprovalPress struct {
+	ID       string
+	Approved bool
+}
+
+// Approvals shows confirmation cards with decision buttons and clears them once decided.
+type Approvals interface {
+	// SendApproval delivers card to address and returns the platform's identifier of the sent message.
+	SendApproval(ctx context.Context, address string, card ApprovalCard) (messageID string, err error)
+	// ResolveApproval removes the decision buttons from messageID at address for status.
+	ResolveApproval(ctx context.Context, address, messageID string, status ApprovalStatus) error
+}
 
 // Peer is the person who sent a message.
 type Peer struct {
