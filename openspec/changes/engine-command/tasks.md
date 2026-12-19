@@ -24,7 +24,7 @@ code that makes it pass. One commit per task.
 
 ## 3. The command
 
-- [ ] 3.1 `internal/agent/engine.go`, `internal/agent/agent.go` (D-4): `Engines`, the menu and the switch, covering
+- [x] 3.1 `internal/agent/engine.go`, `internal/agent/agent.go` (D-4): `Engines`, the menu and the switch, covering
       every `Pipeline:` scenario of the requirements `The engine command shows the engine`,
       `A press or a name switches the engine`, `A switch that fails is told with its cause` and
       `The engine command is the owner's and leaves no input`. Verified by
