@@ -20,7 +20,8 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	code := run(ctx, program{
-		revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, switchEngine: runSwitch,
+		revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr,
+		switchEngine: func(ctx context.Context, engine string) error { return runSwitch(ctx, os.LookupEnv, engine) },
 	}, os.Args[1:])
 	stop()
 	os.Exit(code)
