@@ -355,6 +355,34 @@ linters:
           deny:
             - pkg: github.com/coder/acp-go-sdk
               desc: the ACP library is used only in internal/engine/antigravity (A-3)
+        mcp-sdk:
+          files:
+            - $all
+            - "!$test"
+            - "!**/test/**"
+            - "!**/internal/engine/mcpbridge/**"
+          deny:
+            - pkg: github.com/modelcontextprotocol/go-sdk
+              desc: the MCP Go SDK is used only in internal/engine/mcpbridge until external MCP connectors exist (A-3)
+        mcpbridge:
+          files:
+            - $all
+            - "!**/internal/engine/mcpbridge/**"
+            - "!**/internal/engine/claude/**"
+            - "!**/internal/engine/antigravity/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge
+              desc: the loopback MCP bridge is imported only by subscription runtime adapters (D-3)
+        approval-gate:
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/approval/**"
+            - "!**/internal/agent/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/approval
+              desc: the approval gate is wired only by cmd/duq and internal/agent (D-1)
         unit-tests:
           files:
             - $test
