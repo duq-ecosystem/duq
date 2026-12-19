@@ -412,3 +412,75 @@ func TestTakeIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
 		})
 	}
 }
+
+func TestReceiveTakesPressAcknowledgedTooLate(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	var nextOffset float64
+	polls := 0
+
+	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		method := req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:]
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Errorf("read request body: %v", err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Errorf("decode %s body %s: %v", method, raw, err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case "getUpdates":
+			polls++
+			if polls == 1 {
+				return apiResponse(req, http.StatusOK, `{
+					"ok": true,
+					"result": [{
+						"update_id": 55,
+						"callback_query": {
+							"id": "cq-55",
+							"from": {"id": 4242, "is_bot": false, "first_name": "Owner"},
+							"chat_instance": "ci",
+							"data": "ap:7-1:1",
+							"message": {
+								"message_id": 99,
+								"date": 1,
+								"chat": {"id": 4242, "type": "private"}
+							}
+						}
+					}]
+				}`), nil
+			}
+			if v, ok := body["offset"].(float64); ok {
+				nextOffset = v
+			}
+			cancel()
+			return nil, context.Canceled
+		case "answerCallbackQuery":
+			return apiResponse(req, http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}`), nil
+		default:
+			t.Errorf("unexpected method %q", method)
+			return apiResponse(req, http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"unexpected"}`), nil
+		}
+	}))
+
+	accepted := 0
+	err := c.Receive(ctx, func(context.Context, channel.Inbound) error {
+		accepted++
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Receive returned %v, want nil", err)
+	}
+	if accepted != 1 {
+		t.Errorf("accept called %d times, want 1", accepted)
+	}
+	if nextOffset != 56 {
+		t.Errorf("next offset = %v, want 56", nextOffset)
+	}
+}

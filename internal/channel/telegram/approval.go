@@ -113,8 +113,16 @@ func notModified(err error) bool {
 		strings.Contains(strings.ToLower(apiErr.Description), "message is not modified")
 }
 
+func tooOld(err error) bool {
+	var apiErr *ta.Error
+	return errors.As(err, &apiErr) &&
+		apiErr.ErrorCode == http.StatusBadRequest &&
+		strings.Contains(strings.ToLower(apiErr.Description), "query is too old")
+}
+
 // takeCallback handles one callback query update: valid approval button presses in private chats are handed to accept
-// and acknowledged only after accept returns nil; all other callback queries are ignored.
+// and acknowledged only after accept returns nil, a refusal of the acknowledgement as too old counting as success; all
+// other callback queries are ignored.
 func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
 	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
 		c.log.Info("update ignored", "update_id", updateID)
@@ -133,9 +141,13 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	}); err != nil {
 		return err
 	}
-	return c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 		CallbackQueryID: cq.ID,
 	})
+	if err == nil || tooOld(err) {
+		return nil
+	}
+	return err
 }
 
 func parseApprovalData(data string) (id string, approved, ok bool) {
