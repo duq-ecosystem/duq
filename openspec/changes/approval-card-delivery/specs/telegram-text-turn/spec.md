@@ -25,7 +25,7 @@ return the identifier of that last message.
 
 #### Scenario: Pipeline: A card longer than one message is sent in parts with the buttons under the last
 - **GIVEN** a Telegram channel talking to a round-tripper transport, and a card for approval `7-1` whose arguments are
-  5000 characters long
+  50 lines of 100 characters, 5000 in all
 - **WHEN** `SendApproval` is called with that card
 - **THEN** it posts two messages, each of at most 4096 UTF-16 code units, whose texts joined are the whole card; the
   first has no buttons, the second has `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`); and it returns the identifier
