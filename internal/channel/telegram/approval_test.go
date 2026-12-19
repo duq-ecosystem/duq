@@ -484,3 +484,27 @@ func TestReceiveTakesPressAcknowledgedTooLate(t *testing.T) {
 		t.Errorf("next offset = %v, want 56", nextOffset)
 	}
 }
+
+func TestTakeCallbackFailsOnOtherAcknowledgementError(t *testing.T) {
+	t.Parallel()
+	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return apiResponse(req, http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`), nil
+	}))
+	update := telego.Update{
+		UpdateID: 57,
+		CallbackQuery: &telego.CallbackQuery{
+			ID:   "cq-57",
+			From: telego.User{ID: sender},
+			Data: "ap:7-1:1",
+			Message: &telego.Message{
+				MessageID: 99,
+				Date:      1,
+				Chat:      telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
+			},
+		},
+	}
+	err := c.take(context.Background(), update, func(context.Context, channel.Inbound) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "answerCallbackQuery") {
+		t.Fatalf("take returned %v, want the error of answerCallbackQuery", err)
+	}
+}
