@@ -7,12 +7,17 @@ option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;eng
 // Engine is the engine port: one model call that reports what the model writes while it answers.
 service EngineService {
   rpc Step(StepRequest) returns (stream StepResponse);
+  rpc Run(stream RunRequest) returns (stream RunResponse);
 }
 
 // Part is one part of a message.
 message Part {
   string type = 1;
   string content = 2;
+  string id = 3;
+  string name = 4;
+  bytes arguments = 5;
+  bool is_error = 6;
 }
 
 // Message is one message of a conversation.
@@ -67,5 +72,53 @@ message StepResponse {
     Message watched = 1;
     Reply reply = 2;
     Failure failure = 3;
+  }
+}
+
+// Tool describes one tool offered to the served engine.
+message Tool {
+  string name = 1;
+  string description = 2;
+  bytes input_schema = 3;
+}
+
+// ToolCall requests one invocation of a tool on the client.
+message ToolCall {
+  string id = 1;
+  string name = 2;
+  bytes arguments = 3;
+}
+
+// ToolResult is the outcome of a ToolCall returned by the client.
+message ToolResult {
+  string id = 1;
+  string content = 2;
+  bool is_error = 3;
+}
+
+// RunStart carries the request that begins a Run stream.
+message RunStart {
+  string system = 1;
+  string summary = 2;
+  repeated Message messages = 3;
+  string session = 4;
+  repeated Tool tools = 5;
+}
+
+// RunRequest is one event sent by the client on a Run stream.
+message RunRequest {
+  oneof event {
+    RunStart start = 1;
+    ToolResult tool_result = 2;
+  }
+}
+
+// RunResponse is one event sent by the server on a Run stream.
+message RunResponse {
+  oneof event {
+    Message watched = 1;
+    ToolCall tool_call = 2;
+    Reply reply = 3;
+    Failure failure = 4;
   }
 }
