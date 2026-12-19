@@ -91,6 +91,10 @@ type Part struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
 	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Arguments     []byte                 `protobuf:"bytes,5,opt,name=arguments,proto3" json:"arguments,omitempty"`
+	IsError       bool                   `protobuf:"varint,6,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -137,6 +141,34 @@ func (x *Part) GetContent() string {
 		return x.Content
 	}
 	return ""
+}
+
+func (x *Part) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Part) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Part) GetArguments() []byte {
+	if x != nil {
+		return x.Arguments
+	}
+	return nil
+}
+
+func (x *Part) GetIsError() bool {
+	if x != nil {
+		return x.IsError
+	}
+	return false
 }
 
 // Message is one message of a conversation.
@@ -535,14 +567,476 @@ func (*StepResponse_Reply) isStepResponse_Event() {}
 
 func (*StepResponse_Failure) isStepResponse_Event() {}
 
+// Tool describes one tool offered to the served engine.
+type Tool struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	InputSchema   []byte                 `protobuf:"bytes,3,opt,name=input_schema,json=inputSchema,proto3" json:"input_schema,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Tool) Reset() {
+	*x = Tool{}
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Tool) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Tool) ProtoMessage() {}
+
+func (x *Tool) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Tool.ProtoReflect.Descriptor instead.
+func (*Tool) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *Tool) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Tool) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Tool) GetInputSchema() []byte {
+	if x != nil {
+		return x.InputSchema
+	}
+	return nil
+}
+
+// ToolCall requests one invocation of a tool on the client.
+type ToolCall struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Arguments     []byte                 `protobuf:"bytes,3,opt,name=arguments,proto3" json:"arguments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolCall) Reset() {
+	*x = ToolCall{}
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolCall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolCall) ProtoMessage() {}
+
+func (x *ToolCall) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
+func (*ToolCall) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ToolCall) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ToolCall) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ToolCall) GetArguments() []byte {
+	if x != nil {
+		return x.Arguments
+	}
+	return nil
+}
+
+// ToolResult is the outcome of a ToolCall returned by the client.
+type ToolResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	IsError       bool                   `protobuf:"varint,3,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolResult) Reset() {
+	*x = ToolResult{}
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolResult) ProtoMessage() {}
+
+func (x *ToolResult) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
+func (*ToolResult) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ToolResult) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ToolResult) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *ToolResult) GetIsError() bool {
+	if x != nil {
+		return x.IsError
+	}
+	return false
+}
+
+// RunStart carries the request that begins a Run stream.
+type RunStart struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	System        string                 `protobuf:"bytes,1,opt,name=system,proto3" json:"system,omitempty"`
+	Summary       string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Messages      []*Message             `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
+	Session       string                 `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
+	Tools         []*Tool                `protobuf:"bytes,5,rep,name=tools,proto3" json:"tools,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunStart) Reset() {
+	*x = RunStart{}
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunStart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunStart) ProtoMessage() {}
+
+func (x *RunStart) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunStart.ProtoReflect.Descriptor instead.
+func (*RunStart) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *RunStart) GetSystem() string {
+	if x != nil {
+		return x.System
+	}
+	return ""
+}
+
+func (x *RunStart) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *RunStart) GetMessages() []*Message {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+func (x *RunStart) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *RunStart) GetTools() []*Tool {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
+// RunRequest is one event sent by the client on a Run stream.
+type RunRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*RunRequest_Start
+	//	*RunRequest_ToolResult
+	Event         isRunRequest_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunRequest) Reset() {
+	*x = RunRequest{}
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunRequest) ProtoMessage() {}
+
+func (x *RunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunRequest.ProtoReflect.Descriptor instead.
+func (*RunRequest) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RunRequest) GetEvent() isRunRequest_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *RunRequest) GetStart() *RunStart {
+	if x != nil {
+		if x, ok := x.Event.(*RunRequest_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *RunRequest) GetToolResult() *ToolResult {
+	if x != nil {
+		if x, ok := x.Event.(*RunRequest_ToolResult); ok {
+			return x.ToolResult
+		}
+	}
+	return nil
+}
+
+type isRunRequest_Event interface {
+	isRunRequest_Event()
+}
+
+type RunRequest_Start struct {
+	Start *RunStart `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
+}
+
+type RunRequest_ToolResult struct {
+	ToolResult *ToolResult `protobuf:"bytes,2,opt,name=tool_result,json=toolResult,proto3,oneof"`
+}
+
+func (*RunRequest_Start) isRunRequest_Event() {}
+
+func (*RunRequest_ToolResult) isRunRequest_Event() {}
+
+// RunResponse is one event sent by the server on a Run stream.
+type RunResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*RunResponse_Watched
+	//	*RunResponse_ToolCall
+	//	*RunResponse_Reply
+	//	*RunResponse_Failure
+	Event         isRunResponse_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunResponse) Reset() {
+	*x = RunResponse{}
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunResponse) ProtoMessage() {}
+
+func (x *RunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v1_engine_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunResponse.ProtoReflect.Descriptor instead.
+func (*RunResponse) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v1_engine_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RunResponse) GetEvent() isRunResponse_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *RunResponse) GetWatched() *Message {
+	if x != nil {
+		if x, ok := x.Event.(*RunResponse_Watched); ok {
+			return x.Watched
+		}
+	}
+	return nil
+}
+
+func (x *RunResponse) GetToolCall() *ToolCall {
+	if x != nil {
+		if x, ok := x.Event.(*RunResponse_ToolCall); ok {
+			return x.ToolCall
+		}
+	}
+	return nil
+}
+
+func (x *RunResponse) GetReply() *Reply {
+	if x != nil {
+		if x, ok := x.Event.(*RunResponse_Reply); ok {
+			return x.Reply
+		}
+	}
+	return nil
+}
+
+func (x *RunResponse) GetFailure() *Failure {
+	if x != nil {
+		if x, ok := x.Event.(*RunResponse_Failure); ok {
+			return x.Failure
+		}
+	}
+	return nil
+}
+
+type isRunResponse_Event interface {
+	isRunResponse_Event()
+}
+
+type RunResponse_Watched struct {
+	Watched *Message `protobuf:"bytes,1,opt,name=watched,proto3,oneof"`
+}
+
+type RunResponse_ToolCall struct {
+	ToolCall *ToolCall `protobuf:"bytes,2,opt,name=tool_call,json=toolCall,proto3,oneof"`
+}
+
+type RunResponse_Reply struct {
+	Reply *Reply `protobuf:"bytes,3,opt,name=reply,proto3,oneof"`
+}
+
+type RunResponse_Failure struct {
+	Failure *Failure `protobuf:"bytes,4,opt,name=failure,proto3,oneof"`
+}
+
+func (*RunResponse_Watched) isRunResponse_Event() {}
+
+func (*RunResponse_ToolCall) isRunResponse_Event() {}
+
+func (*RunResponse_Reply) isRunResponse_Event() {}
+
+func (*RunResponse_Failure) isRunResponse_Event() {}
+
 var File_duq_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1aduq/engine/v1/engine.proto\x12\rduq.engine.v1\"4\n" +
+	"\x1aduq/engine/v1/engine.proto\x12\rduq.engine.v1\"\x91\x01\n" +
 	"\x04Part\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x18\n" +
-	"\acontent\x18\x02 \x01(\tR\acontent\"H\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x12\x0e\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1c\n" +
+	"\targuments\x18\x05 \x01(\fR\targuments\x12\x19\n" +
+	"\bis_error\x18\x06 \x01(\bR\aisError\"H\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12)\n" +
 	"\x05parts\x18\x02 \x03(\v2\x13.duq.engine.v1.PartR\x05parts\"\x86\x01\n" +
@@ -566,6 +1060,37 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\awatched\x18\x01 \x01(\v2\x16.duq.engine.v1.MessageH\x00R\awatched\x12,\n" +
 	"\x05reply\x18\x02 \x01(\v2\x14.duq.engine.v1.ReplyH\x00R\x05reply\x122\n" +
 	"\afailure\x18\x03 \x01(\v2\x16.duq.engine.v1.FailureH\x00R\afailureB\a\n" +
+	"\x05event\"_\n" +
+	"\x04Tool\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12!\n" +
+	"\finput_schema\x18\x03 \x01(\fR\vinputSchema\"L\n" +
+	"\bToolCall\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
+	"\targuments\x18\x03 \x01(\fR\targuments\"Q\n" +
+	"\n" +
+	"ToolResult\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x12\x19\n" +
+	"\bis_error\x18\x03 \x01(\bR\aisError\"\xb5\x01\n" +
+	"\bRunStart\x12\x16\n" +
+	"\x06system\x18\x01 \x01(\tR\x06system\x12\x18\n" +
+	"\asummary\x18\x02 \x01(\tR\asummary\x122\n" +
+	"\bmessages\x18\x03 \x03(\v2\x16.duq.engine.v1.MessageR\bmessages\x12\x18\n" +
+	"\asession\x18\x04 \x01(\tR\asession\x12)\n" +
+	"\x05tools\x18\x05 \x03(\v2\x13.duq.engine.v1.ToolR\x05tools\"\x84\x01\n" +
+	"\n" +
+	"RunRequest\x12/\n" +
+	"\x05start\x18\x01 \x01(\v2\x17.duq.engine.v1.RunStartH\x00R\x05start\x12<\n" +
+	"\vtool_result\x18\x02 \x01(\v2\x19.duq.engine.v1.ToolResultH\x00R\n" +
+	"toolResultB\a\n" +
+	"\x05event\"\xe4\x01\n" +
+	"\vRunResponse\x122\n" +
+	"\awatched\x18\x01 \x01(\v2\x16.duq.engine.v1.MessageH\x00R\awatched\x126\n" +
+	"\ttool_call\x18\x02 \x01(\v2\x17.duq.engine.v1.ToolCallH\x00R\btoolCall\x12,\n" +
+	"\x05reply\x18\x03 \x01(\v2\x14.duq.engine.v1.ReplyH\x00R\x05reply\x122\n" +
+	"\afailure\x18\x04 \x01(\v2\x16.duq.engine.v1.FailureH\x00R\afailureB\a\n" +
 	"\x05event*\xe3\x01\n" +
 	"\vFailureKind\x12\x1c\n" +
 	"\x18FAILURE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
@@ -575,9 +1100,10 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\x14FAILURE_KIND_CUT_OFF\x10\x04\x12\x18\n" +
 	"\x14FAILURE_KIND_REFUSED\x10\x05\x12\x18\n" +
 	"\x14FAILURE_KIND_TIMEOUT\x10\x06\x12\x19\n" +
-	"\x15FAILURE_KIND_NO_USAGE\x10\a2R\n" +
+	"\x15FAILURE_KIND_NO_USAGE\x10\a2\x94\x01\n" +
 	"\rEngineService\x12A\n" +
-	"\x04Step\x12\x1a.duq.engine.v1.StepRequest\x1a\x1b.duq.engine.v1.StepResponse0\x01BBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1b\x06proto3"
+	"\x04Step\x12\x1a.duq.engine.v1.StepRequest\x1a\x1b.duq.engine.v1.StepResponse0\x01\x12@\n" +
+	"\x03Run\x12\x19.duq.engine.v1.RunRequest\x1a\x1a.duq.engine.v1.RunResponse(\x010\x01BBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1b\x06proto3"
 
 var (
 	file_duq_engine_v1_engine_proto_rawDescOnce sync.Once
@@ -592,7 +1118,7 @@ func file_duq_engine_v1_engine_proto_rawDescGZIP() []byte {
 }
 
 var file_duq_engine_v1_engine_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_duq_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_duq_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_duq_engine_v1_engine_proto_goTypes = []any{
 	(FailureKind)(0),     // 0: duq.engine.v1.FailureKind
 	(*Part)(nil),         // 1: duq.engine.v1.Part
@@ -602,23 +1128,39 @@ var file_duq_engine_v1_engine_proto_goTypes = []any{
 	(*Reply)(nil),        // 5: duq.engine.v1.Reply
 	(*Failure)(nil),      // 6: duq.engine.v1.Failure
 	(*StepResponse)(nil), // 7: duq.engine.v1.StepResponse
+	(*Tool)(nil),         // 8: duq.engine.v1.Tool
+	(*ToolCall)(nil),     // 9: duq.engine.v1.ToolCall
+	(*ToolResult)(nil),   // 10: duq.engine.v1.ToolResult
+	(*RunStart)(nil),     // 11: duq.engine.v1.RunStart
+	(*RunRequest)(nil),   // 12: duq.engine.v1.RunRequest
+	(*RunResponse)(nil),  // 13: duq.engine.v1.RunResponse
 }
 var file_duq_engine_v1_engine_proto_depIdxs = []int32{
-	1, // 0: duq.engine.v1.Message.parts:type_name -> duq.engine.v1.Part
-	2, // 1: duq.engine.v1.StepRequest.messages:type_name -> duq.engine.v1.Message
-	2, // 2: duq.engine.v1.Reply.message:type_name -> duq.engine.v1.Message
-	3, // 3: duq.engine.v1.Reply.usage:type_name -> duq.engine.v1.Usage
-	0, // 4: duq.engine.v1.Failure.kind:type_name -> duq.engine.v1.FailureKind
-	2, // 5: duq.engine.v1.StepResponse.watched:type_name -> duq.engine.v1.Message
-	5, // 6: duq.engine.v1.StepResponse.reply:type_name -> duq.engine.v1.Reply
-	6, // 7: duq.engine.v1.StepResponse.failure:type_name -> duq.engine.v1.Failure
-	4, // 8: duq.engine.v1.EngineService.Step:input_type -> duq.engine.v1.StepRequest
-	7, // 9: duq.engine.v1.EngineService.Step:output_type -> duq.engine.v1.StepResponse
-	9, // [9:10] is the sub-list for method output_type
-	8, // [8:9] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	1,  // 0: duq.engine.v1.Message.parts:type_name -> duq.engine.v1.Part
+	2,  // 1: duq.engine.v1.StepRequest.messages:type_name -> duq.engine.v1.Message
+	2,  // 2: duq.engine.v1.Reply.message:type_name -> duq.engine.v1.Message
+	3,  // 3: duq.engine.v1.Reply.usage:type_name -> duq.engine.v1.Usage
+	0,  // 4: duq.engine.v1.Failure.kind:type_name -> duq.engine.v1.FailureKind
+	2,  // 5: duq.engine.v1.StepResponse.watched:type_name -> duq.engine.v1.Message
+	5,  // 6: duq.engine.v1.StepResponse.reply:type_name -> duq.engine.v1.Reply
+	6,  // 7: duq.engine.v1.StepResponse.failure:type_name -> duq.engine.v1.Failure
+	2,  // 8: duq.engine.v1.RunStart.messages:type_name -> duq.engine.v1.Message
+	8,  // 9: duq.engine.v1.RunStart.tools:type_name -> duq.engine.v1.Tool
+	11, // 10: duq.engine.v1.RunRequest.start:type_name -> duq.engine.v1.RunStart
+	10, // 11: duq.engine.v1.RunRequest.tool_result:type_name -> duq.engine.v1.ToolResult
+	2,  // 12: duq.engine.v1.RunResponse.watched:type_name -> duq.engine.v1.Message
+	9,  // 13: duq.engine.v1.RunResponse.tool_call:type_name -> duq.engine.v1.ToolCall
+	5,  // 14: duq.engine.v1.RunResponse.reply:type_name -> duq.engine.v1.Reply
+	6,  // 15: duq.engine.v1.RunResponse.failure:type_name -> duq.engine.v1.Failure
+	4,  // 16: duq.engine.v1.EngineService.Step:input_type -> duq.engine.v1.StepRequest
+	12, // 17: duq.engine.v1.EngineService.Run:input_type -> duq.engine.v1.RunRequest
+	7,  // 18: duq.engine.v1.EngineService.Step:output_type -> duq.engine.v1.StepResponse
+	13, // 19: duq.engine.v1.EngineService.Run:output_type -> duq.engine.v1.RunResponse
+	18, // [18:20] is the sub-list for method output_type
+	16, // [16:18] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_duq_engine_v1_engine_proto_init() }
@@ -631,13 +1173,23 @@ func file_duq_engine_v1_engine_proto_init() {
 		(*StepResponse_Reply)(nil),
 		(*StepResponse_Failure)(nil),
 	}
+	file_duq_engine_v1_engine_proto_msgTypes[11].OneofWrappers = []any{
+		(*RunRequest_Start)(nil),
+		(*RunRequest_ToolResult)(nil),
+	}
+	file_duq_engine_v1_engine_proto_msgTypes[12].OneofWrappers = []any{
+		(*RunResponse_Watched)(nil),
+		(*RunResponse_ToolCall)(nil),
+		(*RunResponse_Reply)(nil),
+		(*RunResponse_Failure)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_engine_v1_engine_proto_rawDesc), len(file_duq_engine_v1_engine_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
