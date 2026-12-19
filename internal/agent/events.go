@@ -37,13 +37,16 @@ const versionOrigin = "version:"
 // kind is what an input is.
 type kind string
 
-// The kinds of input: a person's message through a channel, and the core's own notice that it came up on a version.
+// The kinds of input: a person's message through a channel, the core's own notice that it came up on a version, and
+// the owner's press on an approval card.
 const (
-	kindMessage kind = "message"
-	kindVersion kind = "version"
+	kindMessage  kind = "message"
+	kindVersion  kind = "version"
+	kindApproval kind = "approval"
 )
 
-// unknownKind is the error of an input.received of a kind that is neither message nor version, an empty one included.
+// unknownKind is the error of an input.received of a kind that is not message, version or approval, an empty one
+// included.
 type unknownKind kind
 
 func (k unknownKind) Error() string { return fmt.Sprintf("unknown input kind %q", string(k)) }
@@ -56,19 +59,10 @@ type inputData struct {
 	User    string `json:"user"`
 	// Command is the name of the command of the messenger the message begins with; empty for none, and for an input
 	// of a journal written before inputs kept it.
-	Command string         `json:"command,omitempty"`
-	Message dialog.Message `json:"message"`
-}
-
-// seen returns the message of the input as the model sees it: preceded by the line "[command /<name>]" when it begins
-// with a command, as written otherwise.
-func (d inputData) seen() dialog.Message {
-	if d.Command == "" {
-		return d.Message
-	}
-	return dialog.Message{Role: d.Message.Role, Parts: []dialog.Part{
-		{Type: dialog.Text, Content: "[command /" + d.Command + "]\n" + d.Message.Text()},
-	}}
+	Command    string         `json:"command,omitempty"`
+	ApprovalID string         `json:"approval_id,omitempty"`
+	Approved   bool           `json:"approved,omitempty"`
+	Message    dialog.Message `json:"message"`
 }
 
 // repliedData is the data of a model.replied.
@@ -109,14 +103,23 @@ type turn struct {
 	// answer is the text of the model's message once it replied.
 	answer string
 	// failure is the cause of a failed turn.
-	failure  string
-	finished bool
+	failure      string
+	finished     bool
+	answered     bool
+	contextAdded bool
+	requested    []*openApproval
+	decided      *decidedApproval
+	executed     *toolExecutedData
+	unanswered   []openApproval
 }
 
 // text is what the owner is sent once the turn has finished, and whether anything is sent.
 func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
+	}
+	if t.input.Kind == kindApproval && t.decided == nil {
+		return "", false
 	}
 	return shown(t.answer)
 }
@@ -141,6 +144,8 @@ type state struct {
 	size int64
 	// lastVersion is the version of the latest input.received of the kind version: the last one greeted.
 	lastVersion string
+	// approvals holds the still-undecided approval requests in journal order.
+	approvals []*openApproval
 }
 
 // entry is a message of the context with the seq of the input.received of its turn.
@@ -201,7 +206,7 @@ func (s *state) received(e journal.Event) error {
 		return err
 	}
 	switch t.input.Kind {
-	case kindMessage:
+	case kindMessage, kindApproval:
 	case kindVersion:
 		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
 	default:
@@ -224,7 +229,11 @@ func (s *state) apply(e journal.Event) error {
 	switch e.Type {
 	case turnStarted:
 		t.started = true
-		s.context = append(s.context, entry{turn: t.seq, message: t.input.seen()})
+		if t.input.Kind == kindApproval {
+			s.addApprovalContext(t)
+			return nil
+		}
+		s.context = append(s.context, entry{turn: t.seq, message: t.seen()})
 	case contextCompacted:
 		return s.compact(e)
 	case modelReplied:
@@ -232,8 +241,12 @@ func (s *state) apply(e journal.Event) error {
 	case turnFinished:
 		return s.finish(t, e)
 	case answerDelivered, answerWithheld:
-		s.open = slices.DeleteFunc(s.open, func(o *turn) bool { return o == t })
+		t.answered = true
+		s.closeIfComplete(t)
 	default:
+		if handled, err := s.foldApprovalEvent(t, e); handled {
+			return err
+		}
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
 	return nil

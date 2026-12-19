@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -49,6 +50,9 @@ var errNoOwner = errors.New("no owner is paired; run the install command on the 
 // noAccountText is the error of a start whose owner has no account in the default channel, with the channel's name.
 const noAccountText = "the owner has no account in the default channel %s"
 
+// noApprovalsText is the error of a start whose default channel does not implement channel.Approvals.
+const noApprovalsText = "the default channel %s does not support approvals"
+
 // Limits bound the context of a model call.
 type Limits struct {
 	// Tokens is the size of the context at which it is compacted.
@@ -61,6 +65,7 @@ type Limits struct {
 type Agent struct {
 	log      *slog.Logger
 	engine   engine.Engine
+	gate     *approval.Gate
 	journal  journal.Journal
 	identity identity.Identity
 	limits   Limits
@@ -95,15 +100,19 @@ type Note struct {
 	Text    string
 }
 
-// New returns the agent of the version that serves the owner of the identity through the channels with the engine
-// and the journal, within the limits, and greets the owner in the channel named defaultChannel.
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Identity, limits Limits, ver Version, defaultChannel string, channels ...channel.Channel) *Agent {
+// New returns the agent of the version that serves the owner of the identity through the channels with the engine,
+// the approval gate and the journal, within the limits, and greets the owner in the channel named defaultChannel. A
+// nil gate defaults to approval.NewGate(nil).
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Identity, limits Limits, ver Version, defaultChannel string, gate *approval.Gate, channels ...channel.Channel) *Agent {
+	if gate == nil {
+		gate = approval.NewGate(nil)
+	}
 	byName := map[string]channel.Channel{}
 	for _, ch := range channels {
 		byName[ch.Name()] = ch
 	}
 	return &Agent{
-		log: log, engine: eng, journal: j, identity: ids, limits: limits, version: ver, channels: byName,
+		log: log, engine: eng, gate: gate, journal: j, identity: ids, limits: limits, version: ver, channels: byName,
 		defaultChannel: defaultChannel, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}
 }
@@ -136,7 +145,18 @@ func (a *Agent) Run(ctx context.Context) error {
 // session may hold its message unanswered. Without an owner it fails with errNoOwner, and without an account of the
 // owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
 // open: Run delivers it before it runs the next turn.
+func (a *Agent) defaultApprovals() (channel.Approvals, error) {
+	ap, ok := a.channels[a.defaultChannel].(channel.Approvals)
+	if !ok {
+		return nil, fmt.Errorf(noApprovalsText, a.defaultChannel)
+	}
+	return ap, nil
+}
+
 func (a *Agent) Start(ctx context.Context) error {
+	if _, err := a.defaultApprovals(); err != nil {
+		return err
+	}
 	user, accounts, ok, err := a.identity.Owner(ctx)
 	if err != nil {
 		return err
@@ -197,6 +217,19 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 	user, known, err := a.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
 		return err
+	}
+	if m.Approval != nil {
+		if !known || !user.Owner {
+			return nil
+		}
+		return a.put(ctx, ch.Name()+":"+m.ID, inputData{
+			Kind:       kindApproval,
+			Channel:    a.defaultChannel,
+			Address:    a.address,
+			User:       user.ID,
+			ApprovalID: m.Approval.ID,
+			Approved:   m.Approval.Approved,
+		})
 	}
 	if !known || !user.Owner {
 		if err := ch.Send(ctx, m.Address, stranger); err != nil {
@@ -286,11 +319,26 @@ func (a *Agent) advance(ctx context.Context) error {
 // runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails fails the turn. A
 // call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the turn again.
 func (a *Agent) step(ctx context.Context, t *turn) error {
+	if t.input.Kind == kindApproval {
+		proceed, err := a.prepareApprovalTurn(ctx, t)
+		if err != nil || !proceed || ctx.Err() != nil {
+			return err
+		}
+	}
+	if t.input.Kind == kindMessage {
+		if err := a.closeUnanswered(ctx, t); err != nil || ctx.Err() != nil {
+			return err
+		}
+	}
 	if !t.started {
 		if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
 			return err
 		}
 	}
+	return a.runEngineStep(ctx, t)
+}
+
+func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 	call, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var live *drafter
@@ -304,12 +352,19 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 			return err
 		}
 	}
+	var rec turnRecorder
+	var count int
+	nextID := func() string {
+		count++
+		return fmt.Sprintf("%d-%d", t.seq, count)
+	}
 	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),
 		Summary:  a.state.summary,
 		Messages: a.state.messages(t.seq),
 		Session:  a.state.session,
 		Watch:    live.watcher(),
+		Tools:    a.gate.ForTurn(&rec, nextID),
 	})
 	live.close()
 	err = failure(call, err)
@@ -323,11 +378,19 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 	if err != nil {
 		return err
 	}
+	reqs, err := a.approvalRequestEvents(t.seq, rec.pending)
+	if err != nil {
+		return err
+	}
 	finished, err := event(t.seq, turnFinished, finishedData{})
 	if err != nil {
 		return err
 	}
-	if err := a.journal.Append(ctx, replied, finished); err != nil {
+	batch := make([]journal.Event, 0, len(reqs)+2)
+	batch = append(batch, replied)
+	batch = append(batch, reqs...)
+	batch = append(batch, finished)
+	if err := a.journal.Append(ctx, batch...); err != nil {
 		return err
 	}
 	return a.refresh(ctx)
@@ -367,6 +430,15 @@ func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
 // not be sent is an error and leaves the turn without answer.delivered, so that the next start of the core sends it
 // again from the journal; a send cut short by the end of ctx leaves the turn the same way.
 func (a *Agent) deliver(ctx context.Context, t *turn) error {
+	if !t.answered {
+		if err := a.deliverAnswer(ctx, t); err != nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	return a.showApprovals(ctx, t)
+}
+
+func (a *Agent) deliverAnswer(ctx context.Context, t *turn) error {
 	ch, ok := a.channels[t.input.Channel]
 	if !ok {
 		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)

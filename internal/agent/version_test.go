@@ -88,7 +88,7 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked []string
-	a := New(discard, nil, j, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "Reads voice messages.", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "Reads voice messages.", &asked), ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
 	ch := refusingChannel(t)
 	greeted(t, j, "1.2.3.4")
 	var asked []string
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
 	greeted(t, j, "1.1.0.0")
 	greeted(t, j, "1.0.0.0")
 	var asked []string
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.0.0", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.0.0", "n", &asked), ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 	ver := Version{Name: "1.2.0.0", Notes: func(string) ([]Note, error) {
 		return []Note{{Version: "1.1.0.0", Text: "b"}, {Version: "1.2.0.0", Text: "c"}}, nil
 	}}
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, ver, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, ver, ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 		}
 	}
 	var asked []string
-	a := New(discard, nil, j, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked []string
-	a := New(discard, nil, j, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, ids, Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), nil, ch)
 
 	err := start(t, a)
 
@@ -229,7 +229,7 @@ func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
 	ch := refusingChannel(t)
 	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	var asked []string
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestNotesThatCannotBeReadStopTheStart(t *testing.T) {
 	j := journaltest.New()
 	ch := refusingChannel(t)
 	ver := Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) { return nil, errors.New("version 1.2.3.4 has no notes") }}
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, ver, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, ver, ch.Name(), nil, ch)
 
 	err := start(t, a)
 
@@ -263,7 +263,7 @@ func TestTheGreetedVersionIsReadByTheKind(t *testing.T) {
 	ch := refusingChannel(t)
 	answered(t, j, kindMessage, "version:9.9.9.9")
 	var asked []string
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), nil, ch)
 
 	if err := start(t, a); err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func TestAnInputOfAnUnknownKindStopsTheStart(t *testing.T) {
 	if seq := appendEvent(t, j, e); seq != 7 {
 		t.Fatalf("the input is event %d, want 7", seq)
 	}
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
 
 	err := a.Start(context.Background())
 
