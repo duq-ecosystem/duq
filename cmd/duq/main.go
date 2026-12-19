@@ -1,6 +1,7 @@
 // Command duq is the Duq core and its composition root: it reads the configuration, builds the adapters and hands
 // them to the agent; it also serves the HTTP endpoints, checks the core's health, signs the engine in, keeps the
-// channel's credential and the hash of a node's key, pairs the owner, installs Duq and deploys a commit.
+// channel's credential and the hash of a node's key, pairs the owner, installs Duq, switches its engine and deploys a
+// commit.
 package main
 
 import (
@@ -106,6 +107,9 @@ func (p program) run(args []string) error {
 	}
 	if args[0] == "deploy" {
 		return p.deploy(args[1:])
+	}
+	if args[0] == "switch" {
+		return p.switchEngine(args[1:])
 	}
 	if args[0] == "engine" {
 		return p.engine(args[1:])
