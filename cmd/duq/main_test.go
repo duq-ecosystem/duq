@@ -389,3 +389,17 @@ func TestDeploymentTakesTheInstallDirectoryFromTheProgramItWasGiven(t *testing.T
 	r := runCoreWith(t, open, "rev", coreEnvironment(t), "deploy", strings.Repeat("0123456789", 4))
 	assertExit(t, r, 1, "duq: no path of the program")
 }
+
+func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"no argument":   nil,
+		"two arguments": {"claude", "native"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := runCore(t, "rev", coreEnvironment(t), append([]string{"switch"}, args...)...)
+			assertExit(t, r, 2, "duq: usage: duq switch <engine>")
+		})
+	}
+}

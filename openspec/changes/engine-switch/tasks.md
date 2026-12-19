@@ -16,7 +16,7 @@ code that makes it pass.
 - [x] 1.2 `internal/install/switch.go` (D-2, steps 6 to 8): `SwitchOptions` and `Switch`, which writes `.env`, runs the
       commands of `starting` and prints `Engine: <name>`. It runs Docker Compose, so no unit test runs it; verified by
       `go build ./...` and by 2.2
-- [ ] 1.3 `cmd/duq/switch.go`, `cmd/duq/main.go`, `cmd/duq/main_test.go` (D-1): the command `switch`, covering
+- [x] 1.3 `cmd/duq/switch.go`, `cmd/duq/main.go`, `cmd/duq/main_test.go` (D-1): the command `switch`, covering
       `Pipeline: A switch without its one argument prints the usage`. Verified by
       `go test -short -race -count=1 ./cmd/duq/`
 - [ ] 1.4 `AGENTS.md`: the rows of `cmd/duq` and `internal/install` name `duq switch`
