@@ -29,6 +29,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_HTTP_ADDR":                     "127.0.0.1:0",
 		"DUQ_POSTGRES_DSN":                  "postgres://duq@database.invalid:5432/duq",
 		"DUQ_NODES_ADDR":                    "127.0.0.1:0",
+		"DUQ_NODE_NAME":                     "server",
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
@@ -212,6 +213,11 @@ func TestTheCoreReadsNoAddressOfABus(t *testing.T) {
 func TestCoreNamesAMissingNodesAddress(t *testing.T) {
 	t.Parallel()
 	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NODES_ADDR")), "DUQ_NODES_ADDR")
+}
+
+func TestCoreNamesAMissingNodeName(t *testing.T) {
+	t.Parallel()
+	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NODE_NAME")), "DUQ_NODE_NAME")
 }
 
 func TestCoreNamesAMissingStoreKey(t *testing.T) {

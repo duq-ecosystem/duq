@@ -29,7 +29,7 @@ code that makes it pass. One commit per task.
       `A press or a name switches the engine`, `A switch that fails is told with its cause` and
       `The engine command is the owner's and leaves no input`. Verified by
       `go test -short -race -count=1 ./internal/agent/`
-- [ ] 3.2 `cmd/duq`, `deploy/compose.yaml` (D-5), covering `Pipeline: The core does not start without the node's name`.
+- [x] 3.2 `cmd/duq`, `deploy/compose.yaml` (D-5), covering `Pipeline: The core does not start without the node's name`.
       Verified by `go test -short -race -count=1 ./cmd/duq/`
 - [ ] 3.3 `AGENTS.md`: the rows of `cmd/duq-node`, `internal/channel`, `internal/channel/telegram`, `internal/nodes`,
       `internal/nodes/link`, `internal/agent` and `deploy/compose.yaml` name what this change added
