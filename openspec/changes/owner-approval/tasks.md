@@ -31,14 +31,14 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 3. Engine tool loop, gRPC `Run` stream, and loopback MCP bridge
 
-- [ ] 3.1 `internal/engine`, `proto/duq/engine/v1/engine.proto`, `internal/gen`, and `internal/engine/remote` (D-2,
+- [x] 3.1 `internal/engine`, `proto/duq/engine/v1/engine.proto`, `internal/gen`, and `internal/engine/remote` (D-2,
       D-3): add `Tools tools.Provider` to `engine.Request`, update `engine.Prompt` history formatting for tool parts,
       add bidirectional `Run` RPC and tool messages without breaking `Step`, regenerate Protobuf code, and implement
       bidirectional tool forwarding in `remote.Client` and `remote.Server`, covering
       `Pipeline: Remote engine forwards tool listings and tool calls over gRPC`. Verified by
       `go tool -modfile=tools/deps/go.mod buf lint proto`, `go tool -modfile=tools/deps/go.mod buf breaking proto --against .git#branch=master`,
       and `go test -short -race -count=1 ./internal/engine ./internal/engine/remote`
-- [ ] 3.2 `internal/engine/native` (D-3): send function definitions when `Request.Tools` offers tools, replay tool parts
+- [x] 3.2 `internal/engine/native` (D-3): send function definitions when `Request.Tools` offers tools, replay tool parts
       in history without altering text-only prompt prefixes, parse streamed `delta.tool_calls`, loop `Request.Tools.Call`
       until `stop`, sum usage across rounds, and record tool parts in `Reply.Message`, covering
       `Pipeline: Native engine executes tool calls through the request's provider and sums usage`. Verified by
