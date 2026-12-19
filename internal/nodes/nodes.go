@@ -24,4 +24,7 @@ type Info struct{ Name, Version string }
 type Nodes interface {
 	// Info asks the node name for its information under the request identifier requestID.
 	Info(ctx context.Context, name, requestID string) (Info, error)
+	// SwitchEngine asks the node name to switch the engine of its installation to engine under the request identifier
+	// requestID; it returns nil when the node switched.
+	SwitchEngine(ctx context.Context, name, requestID, engine string) error
 }

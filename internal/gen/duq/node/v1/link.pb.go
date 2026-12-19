@@ -202,6 +202,112 @@ func (*InfoResult_Response) isInfoResult_Result() {}
 
 func (*InfoResult_Error) isInfoResult_Result() {}
 
+// EngineSwitchCall asks the node to switch the engine of its installation.
+type EngineSwitchCall struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Engine        string                 `protobuf:"bytes,2,opt,name=engine,proto3" json:"engine,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EngineSwitchCall) Reset() {
+	*x = EngineSwitchCall{}
+	mi := &file_duq_node_v1_link_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EngineSwitchCall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EngineSwitchCall) ProtoMessage() {}
+
+func (x *EngineSwitchCall) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_link_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EngineSwitchCall.ProtoReflect.Descriptor instead.
+func (*EngineSwitchCall) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_link_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *EngineSwitchCall) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *EngineSwitchCall) GetEngine() string {
+	if x != nil {
+		return x.Engine
+	}
+	return ""
+}
+
+// EngineSwitchResult is a node's result of an EngineSwitchCall; error is empty when the engine is switched.
+type EngineSwitchResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EngineSwitchResult) Reset() {
+	*x = EngineSwitchResult{}
+	mi := &file_duq_node_v1_link_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EngineSwitchResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EngineSwitchResult) ProtoMessage() {}
+
+func (x *EngineSwitchResult) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_link_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EngineSwitchResult.ProtoReflect.Descriptor instead.
+func (*EngineSwitchResult) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_link_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *EngineSwitchResult) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *EngineSwitchResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 // ConnectResponse is a frame the core sends to a node.
 type ConnectResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -209,6 +315,7 @@ type ConnectResponse struct {
 	//
 	//	*ConnectResponse_Welcome
 	//	*ConnectResponse_Info
+	//	*ConnectResponse_EngineSwitch
 	Frame         isConnectResponse_Frame `protobuf_oneof:"frame"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -216,7 +323,7 @@ type ConnectResponse struct {
 
 func (x *ConnectResponse) Reset() {
 	*x = ConnectResponse{}
-	mi := &file_duq_node_v1_link_proto_msgTypes[3]
+	mi := &file_duq_node_v1_link_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -228,7 +335,7 @@ func (x *ConnectResponse) String() string {
 func (*ConnectResponse) ProtoMessage() {}
 
 func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_link_proto_msgTypes[3]
+	mi := &file_duq_node_v1_link_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -241,7 +348,7 @@ func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectResponse.ProtoReflect.Descriptor instead.
 func (*ConnectResponse) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_link_proto_rawDescGZIP(), []int{3}
+	return file_duq_node_v1_link_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ConnectResponse) GetFrame() isConnectResponse_Frame {
@@ -269,6 +376,15 @@ func (x *ConnectResponse) GetInfo() *InfoCall {
 	return nil
 }
 
+func (x *ConnectResponse) GetEngineSwitch() *EngineSwitchCall {
+	if x != nil {
+		if x, ok := x.Frame.(*ConnectResponse_EngineSwitch); ok {
+			return x.EngineSwitch
+		}
+	}
+	return nil
+}
+
 type isConnectResponse_Frame interface {
 	isConnectResponse_Frame()
 }
@@ -281,9 +397,15 @@ type ConnectResponse_Info struct {
 	Info *InfoCall `protobuf:"bytes,2,opt,name=info,proto3,oneof"`
 }
 
+type ConnectResponse_EngineSwitch struct {
+	EngineSwitch *EngineSwitchCall `protobuf:"bytes,3,opt,name=engine_switch,json=engineSwitch,proto3,oneof"`
+}
+
 func (*ConnectResponse_Welcome) isConnectResponse_Frame() {}
 
 func (*ConnectResponse_Info) isConnectResponse_Frame() {}
+
+func (*ConnectResponse_EngineSwitch) isConnectResponse_Frame() {}
 
 // ConnectRequest is a frame a node sends to the core.
 type ConnectRequest struct {
@@ -291,6 +413,7 @@ type ConnectRequest struct {
 	// Types that are valid to be assigned to Frame:
 	//
 	//	*ConnectRequest_InfoResult
+	//	*ConnectRequest_EngineSwitchResult
 	Frame         isConnectRequest_Frame `protobuf_oneof:"frame"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -298,7 +421,7 @@ type ConnectRequest struct {
 
 func (x *ConnectRequest) Reset() {
 	*x = ConnectRequest{}
-	mi := &file_duq_node_v1_link_proto_msgTypes[4]
+	mi := &file_duq_node_v1_link_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -310,7 +433,7 @@ func (x *ConnectRequest) String() string {
 func (*ConnectRequest) ProtoMessage() {}
 
 func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_link_proto_msgTypes[4]
+	mi := &file_duq_node_v1_link_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -323,7 +446,7 @@ func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectRequest.ProtoReflect.Descriptor instead.
 func (*ConnectRequest) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_link_proto_rawDescGZIP(), []int{4}
+	return file_duq_node_v1_link_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ConnectRequest) GetFrame() isConnectRequest_Frame {
@@ -342,6 +465,15 @@ func (x *ConnectRequest) GetInfoResult() *InfoResult {
 	return nil
 }
 
+func (x *ConnectRequest) GetEngineSwitchResult() *EngineSwitchResult {
+	if x != nil {
+		if x, ok := x.Frame.(*ConnectRequest_EngineSwitchResult); ok {
+			return x.EngineSwitchResult
+		}
+	}
+	return nil
+}
+
 type isConnectRequest_Frame interface {
 	isConnectRequest_Frame()
 }
@@ -350,7 +482,13 @@ type ConnectRequest_InfoResult struct {
 	InfoResult *InfoResult `protobuf:"bytes,1,opt,name=info_result,json=infoResult,proto3,oneof"`
 }
 
+type ConnectRequest_EngineSwitchResult struct {
+	EngineSwitchResult *EngineSwitchResult `protobuf:"bytes,2,opt,name=engine_switch_result,json=engineSwitchResult,proto3,oneof"`
+}
+
 func (*ConnectRequest_InfoResult) isConnectRequest_Frame() {}
+
+func (*ConnectRequest_EngineSwitchResult) isConnectRequest_Frame() {}
 
 var File_duq_node_v1_link_proto protoreflect.FileDescriptor
 
@@ -368,14 +506,24 @@ const file_duq_node_v1_link_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x127\n" +
 	"\bresponse\x18\x02 \x01(\v2\x19.duq.node.v1.InfoResponseH\x00R\bresponse\x12\x16\n" +
 	"\x05error\x18\x03 \x01(\tH\x00R\x05errorB\b\n" +
-	"\x06result\"y\n" +
+	"\x06result\"I\n" +
+	"\x10EngineSwitchCall\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
+	"\x06engine\x18\x02 \x01(\tR\x06engine\"I\n" +
+	"\x12EngineSwitchResult\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xbf\x01\n" +
 	"\x0fConnectResponse\x120\n" +
 	"\awelcome\x18\x01 \x01(\v2\x14.duq.node.v1.WelcomeH\x00R\awelcome\x12+\n" +
-	"\x04info\x18\x02 \x01(\v2\x15.duq.node.v1.InfoCallH\x00R\x04infoB\a\n" +
-	"\x05frame\"U\n" +
+	"\x04info\x18\x02 \x01(\v2\x15.duq.node.v1.InfoCallH\x00R\x04info\x12D\n" +
+	"\rengine_switch\x18\x03 \x01(\v2\x1d.duq.node.v1.EngineSwitchCallH\x00R\fengineSwitchB\a\n" +
+	"\x05frame\"\xaa\x01\n" +
 	"\x0eConnectRequest\x12:\n" +
 	"\vinfo_result\x18\x01 \x01(\v2\x17.duq.node.v1.InfoResultH\x00R\n" +
-	"infoResultB\a\n" +
+	"infoResult\x12S\n" +
+	"\x14engine_switch_result\x18\x02 \x01(\v2\x1f.duq.node.v1.EngineSwitchResultH\x00R\x12engineSwitchResultB\a\n" +
 	"\x05frame2W\n" +
 	"\vLinkService\x12H\n" +
 	"\aConnect\x12\x1b.duq.node.v1.ConnectRequest\x1a\x1c.duq.node.v1.ConnectResponse(\x010\x01B>Z<github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1b\x06proto3"
@@ -392,29 +540,33 @@ func file_duq_node_v1_link_proto_rawDescGZIP() []byte {
 	return file_duq_node_v1_link_proto_rawDescData
 }
 
-var file_duq_node_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_duq_node_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_duq_node_v1_link_proto_goTypes = []any{
-	(*Welcome)(nil),         // 0: duq.node.v1.Welcome
-	(*InfoCall)(nil),        // 1: duq.node.v1.InfoCall
-	(*InfoResult)(nil),      // 2: duq.node.v1.InfoResult
-	(*ConnectResponse)(nil), // 3: duq.node.v1.ConnectResponse
-	(*ConnectRequest)(nil),  // 4: duq.node.v1.ConnectRequest
-	(*InfoRequest)(nil),     // 5: duq.node.v1.InfoRequest
-	(*InfoResponse)(nil),    // 6: duq.node.v1.InfoResponse
+	(*Welcome)(nil),            // 0: duq.node.v1.Welcome
+	(*InfoCall)(nil),           // 1: duq.node.v1.InfoCall
+	(*InfoResult)(nil),         // 2: duq.node.v1.InfoResult
+	(*EngineSwitchCall)(nil),   // 3: duq.node.v1.EngineSwitchCall
+	(*EngineSwitchResult)(nil), // 4: duq.node.v1.EngineSwitchResult
+	(*ConnectResponse)(nil),    // 5: duq.node.v1.ConnectResponse
+	(*ConnectRequest)(nil),     // 6: duq.node.v1.ConnectRequest
+	(*InfoRequest)(nil),        // 7: duq.node.v1.InfoRequest
+	(*InfoResponse)(nil),       // 8: duq.node.v1.InfoResponse
 }
 var file_duq_node_v1_link_proto_depIdxs = []int32{
-	5, // 0: duq.node.v1.InfoCall.request:type_name -> duq.node.v1.InfoRequest
-	6, // 1: duq.node.v1.InfoResult.response:type_name -> duq.node.v1.InfoResponse
+	7, // 0: duq.node.v1.InfoCall.request:type_name -> duq.node.v1.InfoRequest
+	8, // 1: duq.node.v1.InfoResult.response:type_name -> duq.node.v1.InfoResponse
 	0, // 2: duq.node.v1.ConnectResponse.welcome:type_name -> duq.node.v1.Welcome
 	1, // 3: duq.node.v1.ConnectResponse.info:type_name -> duq.node.v1.InfoCall
-	2, // 4: duq.node.v1.ConnectRequest.info_result:type_name -> duq.node.v1.InfoResult
-	4, // 5: duq.node.v1.LinkService.Connect:input_type -> duq.node.v1.ConnectRequest
-	3, // 6: duq.node.v1.LinkService.Connect:output_type -> duq.node.v1.ConnectResponse
-	6, // [6:7] is the sub-list for method output_type
-	5, // [5:6] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	3, // 4: duq.node.v1.ConnectResponse.engine_switch:type_name -> duq.node.v1.EngineSwitchCall
+	2, // 5: duq.node.v1.ConnectRequest.info_result:type_name -> duq.node.v1.InfoResult
+	4, // 6: duq.node.v1.ConnectRequest.engine_switch_result:type_name -> duq.node.v1.EngineSwitchResult
+	6, // 7: duq.node.v1.LinkService.Connect:input_type -> duq.node.v1.ConnectRequest
+	5, // 8: duq.node.v1.LinkService.Connect:output_type -> duq.node.v1.ConnectResponse
+	8, // [8:9] is the sub-list for method output_type
+	7, // [7:8] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_duq_node_v1_link_proto_init() }
@@ -427,12 +579,14 @@ func file_duq_node_v1_link_proto_init() {
 		(*InfoResult_Response)(nil),
 		(*InfoResult_Error)(nil),
 	}
-	file_duq_node_v1_link_proto_msgTypes[3].OneofWrappers = []any{
+	file_duq_node_v1_link_proto_msgTypes[5].OneofWrappers = []any{
 		(*ConnectResponse_Welcome)(nil),
 		(*ConnectResponse_Info)(nil),
+		(*ConnectResponse_EngineSwitch)(nil),
 	}
-	file_duq_node_v1_link_proto_msgTypes[4].OneofWrappers = []any{
+	file_duq_node_v1_link_proto_msgTypes[6].OneofWrappers = []any{
 		(*ConnectRequest_InfoResult)(nil),
+		(*ConnectRequest_EngineSwitchResult)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -440,7 +594,7 @@ func file_duq_node_v1_link_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_node_v1_link_proto_rawDesc), len(file_duq_node_v1_link_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

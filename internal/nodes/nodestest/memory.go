@@ -17,13 +17,18 @@ type Memory struct {
 	causes map[string]string
 	// asked holds the request identifiers every name was asked with, in order.
 	asked map[string][]string
+	// switched holds the engines every name was asked to switch to, in order.
+	switched map[string][]string
 }
 
 var _ nodes.Nodes = (*Memory)(nil)
 
 // NewMemory returns nodes with no node connected.
 func NewMemory() *Memory {
-	return &Memory{versions: map[string]string{}, causes: map[string]string{}, asked: map[string][]string{}}
+	return &Memory{
+		versions: map[string]string{}, causes: map[string]string{}, asked: map[string][]string{},
+		switched: map[string][]string{},
+	}
 }
 
 // Hold connects the node name, which answers with version.
@@ -64,4 +69,29 @@ func (m *Memory) Info(ctx context.Context, name, requestID string) (nodes.Info, 
 		return nodes.Info{}, nodes.ErrNotConnected
 	}
 	return nodes.Info{Name: name, Version: version}, nil
+}
+
+// Switched returns the engines name was asked to switch to, in order.
+func (m *Memory) Switched(name string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.switched[name]...)
+}
+
+// SwitchEngine returns nil for a held node, the error of a failing one, and nodes.ErrNotConnected for any other name;
+// with ctx ended it returns the error of ctx.
+func (m *Memory) SwitchEngine(ctx context.Context, name, _, engine string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.switched[name] = append(m.switched[name], engine)
+	if cause, ok := m.causes[name]; ok {
+		return &nodes.RemoteError{Cause: cause}
+	}
+	if _, ok := m.versions[name]; !ok {
+		return nodes.ErrNotConnected
+	}
+	return nil
 }

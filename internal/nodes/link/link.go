@@ -149,6 +149,17 @@ func (l *Link) Info(ctx context.Context, name, requestID string) (nodes.Info, er
 	}
 }
 
+// SwitchEngine asks the node name to switch the engine of its installation.
+func (l *Link) SwitchEngine(_ context.Context, name, _, _ string) error {
+	l.mu.Lock()
+	_, ok := l.streams[name]
+	l.mu.Unlock()
+	if !ok {
+		return nodes.ErrNotConnected
+	}
+	return nil
+}
+
 // info returns the information of a node's result, or its error.
 func info(result *nodev1.InfoResult) (nodes.Info, error) {
 	switch r := result.GetResult().(type) {

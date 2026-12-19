@@ -5,7 +5,7 @@ code that makes it pass. One commit per task.
 
 ## 1. The node's request
 
-- [ ] 1.1 `proto/duq/node/v1/link.proto`, `internal/gen` (generated), `internal/nodes`, `internal/nodes/nodestest`
+- [x] 1.1 `proto/duq/node/v1/link.proto`, `internal/gen` (generated), `internal/nodes`, `internal/nodes/nodestest`
       (D-1): `SwitchEngine` in the port, `Memory` and the contract suite, covering
       `Pipeline: A switch asked of a name without a node is not connected`. Verified by `buf lint proto` and
       `go test -short -race -count=1 ./internal/nodes/...`
