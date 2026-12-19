@@ -31,7 +31,7 @@ code that makes it pass. One commit per task.
       `go test -short -race -count=1 ./internal/agent/`
 - [x] 3.2 `cmd/duq`, `deploy/compose.yaml` (D-5), covering `Pipeline: The core does not start without the node's name`.
       Verified by `go test -short -race -count=1 ./cmd/duq/`
-- [ ] 3.3 `AGENTS.md`: the rows of `cmd/duq-node`, `internal/channel`, `internal/channel/telegram`, `internal/nodes`,
+- [x] 3.3 `AGENTS.md`: the rows of `cmd/duq-node`, `internal/channel`, `internal/channel/telegram`, `internal/nodes`,
       `internal/nodes/link`, `internal/agent` and `deploy/compose.yaml` name what this change added
 
 ## 4. Checks and production
