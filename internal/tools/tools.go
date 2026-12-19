@@ -1,4 +1,4 @@
-// Package tools is the port of the tools the model may use (A-17). It has no adapter yet.
+// Package tools is the port of the tools the model may use (A-17).
 package tools
 
 import (
@@ -12,6 +12,8 @@ type Tool struct {
 	Description string
 	// InputSchema is a JSON Schema, as in MCP.
 	InputSchema json.RawMessage
+	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
+	Consequences bool
 }
 
 // Result is the outcome of one call of a tool.
