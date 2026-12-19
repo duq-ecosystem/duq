@@ -31,19 +31,25 @@ repository connects to Duq by MCP or by A2A.
   `secrets.Store`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
-  and `internal/dialog`. `internal/agent` imports the standard library, `internal/dialog` and port packages. An
-  adapter imports its port, `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other
-  adapter and not `internal/agent`. `internal/models` imports the standard library only. `cmd/duq-node` imports
+  and `internal/dialog`; `internal/engine` also imports `internal/tools`. `internal/approval` imports the standard
+  library and `internal/tools` only and is imported only by `cmd/duq` and `internal/agent`. `internal/agent` imports the
+  standard library, `internal/dialog`, `internal/approval` and port packages. An adapter imports its port,
+  `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other adapter and not
+  `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
+  `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
+  `internal/engine/antigravity`. `internal/models` imports the standard library only. `cmd/duq-node` imports
   `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and gRPC; `internal/nodes/link` is
   imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
   `internal/migrations`, `cmd/duq`; no client of a message broker; `telego` and `goldmark` only
-  in `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`. The package `deploy` imports the
-  standard library only. `internal/install`, a composition helper of `cmd/duq`, imports `deploy`,
-  `internal/engine`, `internal/engine/registry`, `internal/channel`, `internal/channel/registry`,
+  in `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`;
+  `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` until external MCP connectors exist.
+  The package `deploy` imports the standard library only. `internal/install`, a composition helper of `cmd/duq`, imports
+  `deploy`, `internal/engine`, `internal/engine/registry`, `internal/channel`, `internal/channel/registry`,
   `internal/install/screen` and `golang.org/x/term`. A channel adapter is imported only by `internal/channel/registry`,
   as an engine adapter only by `internal/engine/registry`. The Charm stack (`charm.land/...`, `github.com/charmbracelet/...`) only in
-  `internal/install/screen`, the installer's terminal. Tests may import anything. The linter enforces this rule.
+  `internal/install/screen`, the installer's terminal. The `<port>test` packages (including `internal/tools/toolstest`)
+  are imported by test files only. Tests may import anything. The linter enforces this rule.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, and the stream a
@@ -72,8 +78,10 @@ repository connects to Duq by MCP or by A2A.
   configuration change. Engines: the Antigravity CLI and Claude, driven through the Claude Code CLI, by subscription;
   the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are
   switched off.
-- **A-12** P-4 runs as a host service with root rights, never inside a container. A tool with consequences is added
-  only after the `owner-approval` capability exists.
+- **A-12** P-4 runs as a host service with root rights, never inside a container. Every tool call from every engine
+  (including runtime adapters serving tools over the loopback MCP bridge `internal/engine/mcpbridge` built on
+  `github.com/modelcontextprotocol/go-sdk`) passes through `internal/approval`; a tool marked with consequences runs
+  only after the owner's explicit confirmation (`owner-approval`).
 - **A-13** A scenario is verified on the production installation against the real Telegram, the real engine runtimes
   and the real model provider before its change is archived. A defect found there is fixed before the capability is
   called done.

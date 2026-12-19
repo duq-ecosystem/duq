@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -200,7 +201,7 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 		return err
 	}
 	ver := agent.Version{Name: version.Version, Notes: notesSince}
-	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), s.ch)
+	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), approval.NewGate(nil), s.ch)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
