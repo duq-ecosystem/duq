@@ -105,7 +105,7 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, identitytest.New(), Limits{Tokens: 1}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, identitytest.New(), Limits{Tokens: 1}, current, ch.Name(), Engines{}, nil, ch)
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "no owner is paired; run the install command on the server" {
@@ -134,7 +134,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
@@ -205,7 +205,7 @@ func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"})
 
@@ -247,7 +247,7 @@ func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(discard, nil, j, ids, Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, ids, Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)
@@ -299,7 +299,7 @@ func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 	m := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}
 
 	if err := a.accept(context.Background(), ch, m); err != nil {
@@ -331,7 +331,7 @@ func (failingJournal) Append(context.Context, ...journal.Event) error { return e
 func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	t.Parallel()
 	ch := refusingChannel(t)
-	a := New(discard, nil, failingJournal{journaltest.New()}, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, failingJournal{journaltest.New()}, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
 
@@ -352,7 +352,7 @@ func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
 	})
 	input.Origin = "telegram:1"
 	seq := appendEvent(t, j, input)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -390,7 +390,7 @@ func TestATurnTheCoreStoppedInStaysOpenAfterTheStart(t *testing.T) {
 	ch := refusingChannel(t)
 	seq := interrupted(t, j, ch.Name())
 	before := types(t, j)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -409,7 +409,7 @@ func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 	j := journaltest.New()
 	ch := refusingChannel(t)
 	interrupted(t, j, ch.Name())
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -424,7 +424,7 @@ func TestAMessagesInputHasTheKindMessage(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := refusingChannel(t)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), nil, ch)
+	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)
