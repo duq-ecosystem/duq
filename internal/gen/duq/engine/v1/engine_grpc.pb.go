@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	EngineService_Step_FullMethodName = "/duq.engine.v1.EngineService/Step"
+	EngineService_Run_FullMethodName  = "/duq.engine.v1.EngineService/Run"
 )
 
 // EngineServiceClient is the client API for EngineService service.
@@ -29,6 +30,7 @@ const (
 // Engine is the engine port: one model call that reports what the model writes while it answers.
 type EngineServiceClient interface {
 	Step(ctx context.Context, in *StepRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StepResponse], error)
+	Run(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunRequest, RunResponse], error)
 }
 
 type engineServiceClient struct {
@@ -58,6 +60,19 @@ func (c *engineServiceClient) Step(ctx context.Context, in *StepRequest, opts ..
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type EngineService_StepClient = grpc.ServerStreamingClient[StepResponse]
 
+func (c *engineServiceClient) Run(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunRequest, RunResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &EngineService_ServiceDesc.Streams[1], EngineService_Run_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[RunRequest, RunResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type EngineService_RunClient = grpc.BidiStreamingClient[RunRequest, RunResponse]
+
 // EngineServiceServer is the server API for EngineService service.
 // All implementations must embed UnimplementedEngineServiceServer
 // for forward compatibility.
@@ -65,6 +80,7 @@ type EngineService_StepClient = grpc.ServerStreamingClient[StepResponse]
 // Engine is the engine port: one model call that reports what the model writes while it answers.
 type EngineServiceServer interface {
 	Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error
+	Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error
 	mustEmbedUnimplementedEngineServiceServer()
 }
 
@@ -77,6 +93,9 @@ type UnimplementedEngineServiceServer struct{}
 
 func (UnimplementedEngineServiceServer) Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error {
 	return status.Error(codes.Unimplemented, "method Step not implemented")
+}
+func (UnimplementedEngineServiceServer) Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error {
+	return status.Error(codes.Unimplemented, "method Run not implemented")
 }
 func (UnimplementedEngineServiceServer) mustEmbedUnimplementedEngineServiceServer() {}
 func (UnimplementedEngineServiceServer) testEmbeddedByValue()                       {}
@@ -110,6 +129,13 @@ func _EngineService_Step_Handler(srv interface{}, stream grpc.ServerStream) erro
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type EngineService_StepServer = grpc.ServerStreamingServer[StepResponse]
 
+func _EngineService_Run_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(EngineServiceServer).Run(&grpc.GenericServerStream[RunRequest, RunResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type EngineService_RunServer = grpc.BidiStreamingServer[RunRequest, RunResponse]
+
 // EngineService_ServiceDesc is the grpc.ServiceDesc for EngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -122,6 +148,12 @@ var EngineService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "Step",
 			Handler:       _EngineService_Step_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "Run",
+			Handler:       _EngineService_Run_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "duq/engine/v1/engine.proto",
