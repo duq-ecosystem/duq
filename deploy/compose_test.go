@@ -128,6 +128,13 @@ func TestTheCoresNodePortIsPublishedOnTheLoopbackOnly(t *testing.T) {
 	}
 }
 
+func TestTheCoreIsGivenTheNameOfTheServersNode(t *testing.T) {
+	t.Parallel()
+	if name := parsedCompose(t).Services["duq"].Environment["DUQ_NODE_NAME"]; name != "${DUQ_NODE_NAME:?}" {
+		t.Errorf("the service duq is given DUQ_NODE_NAME %q, want ${DUQ_NODE_NAME:?}", name)
+	}
+}
+
 func TestTheCoreIsGivenNoNodeKey(t *testing.T) {
 	t.Parallel()
 	if _, ok := parsedCompose(t).Services["duq"].Environment["DUQ_NODE_KEY"]; ok {

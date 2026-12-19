@@ -45,6 +45,7 @@ type config struct {
 	HTTPAddr         string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
 	PostgresDSN      string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
 	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
+	NodeName         string `env:"DUQ_NODE_NAME,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
@@ -154,7 +155,7 @@ func (p program) core() error {
 		return err
 	}
 	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
-		revision: p.revision}
+		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr, cfg.NodesAddr), eng.Close())
 }
 
@@ -192,6 +193,10 @@ type server struct {
 	limits agent.Limits
 	// revision is the build revision the core reports.
 	revision string
+	// engine is the name of the engine adapter the core runs on, and nodeName the name of the server's node, which
+	// switches it.
+	engine   string
+	nodeName string
 }
 
 // run checks the channel, listens for HTTP on addr and for nodes on nodesAddr, and serves until ctx ends or a part
@@ -201,7 +206,14 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 		return err
 	}
 	ver := agent.Version{Name: version.Version, Notes: notesSince}
-	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), agent.Engines{}, approval.NewGate(nil), s.ch)
+	engines := agent.Engines{
+		Current: s.engine,
+		Names:   registry.Names(),
+		Switch: func(ctx context.Context, requestID, engine string) error {
+			return s.nodes.SwitchEngine(ctx, s.nodeName, requestID, engine)
+		},
+	}
+	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines, approval.NewGate(nil), s.ch)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
