@@ -5,11 +5,11 @@ code that makes it pass.
 
 ## 1. Telegram adapter
 
-- [ ] 1.1 `internal/channel/telegram/approval.go` (D-1): `tooOld` and its use in `takeCallback`, covering
+- [x] 1.1 `internal/channel/telegram/approval.go` (D-1): `tooOld` and its use in `takeCallback`, covering
       `Pipeline: A press acknowledged too late is still taken` and
       `Pipeline: Another failure of the acknowledgement leaves the update unconfirmed`. Verified by
       `go test -short -race -count=1 ./internal/channel/telegram/`
-- [ ] 1.2 `internal/channel/telegram/approval.go` (D-2): `messageLimit` and the sending of a card in the parts of
+- [x] 1.2 `internal/channel/telegram/approval.go` (D-2): `messageLimit` and the sending of a card in the parts of
       `split`, covering `Pipeline: A card longer than one message is sent in parts with the buttons under the last`.
       Verified by `go test -short -race -count=1 ./internal/channel/telegram/`
 
