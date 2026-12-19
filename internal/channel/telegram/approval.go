@@ -125,25 +125,30 @@ func tooOld(err error) bool {
 		strings.Contains(strings.ToLower(apiErr.Description), "query is too old")
 }
 
-// takeCallback handles one callback query update: valid approval button presses in private chats are handed to accept
-// and acknowledged only after accept returns nil, a refusal of the acknowledgement as too old counting as success; all
-// other callback queries are ignored.
+// takeCallback handles one callback query update: valid approval button presses and choice button presses in private
+// chats are handed to accept and acknowledged only after accept returns nil, a refusal of the acknowledgement as too
+// old counting as success; all other callback queries are ignored.
 func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
 	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	id, approved, ok := parseApprovalData(cq.Data)
-	if !ok {
-		c.log.Info("update ignored", "update_id", updateID)
-		return nil
+	in := channel.Inbound{
+		ID:      strconv.Itoa(updateID),
+		Sender:  strconv.FormatInt(cq.From.ID, 10),
+		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
 	}
-	if err := accept(ctx, channel.Inbound{
-		ID:       strconv.Itoa(updateID),
-		Sender:   strconv.FormatInt(cq.From.ID, 10),
-		Address:  strconv.FormatInt(cq.Message.GetChat().ID, 10),
-		Approval: &channel.ApprovalPress{ID: id, Approved: approved},
-	}); err != nil {
+	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
+		in.Choice = &channel.ChoicePress{ID: choice}
+	} else {
+		id, approved, ok := parseApprovalData(cq.Data)
+		if !ok {
+			c.log.Info("update ignored", "update_id", updateID)
+			return nil
+		}
+		in.Approval = &channel.ApprovalPress{ID: id, Approved: approved}
+	}
+	if err := accept(ctx, in); err != nil {
 		return err
 	}
 	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
