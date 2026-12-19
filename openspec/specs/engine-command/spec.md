@@ -1,4 +1,10 @@
-## ADDED Requirements
+# engine-command Specification
+
+## Purpose
+
+TBD - created by archiving change engine-command. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: The engine command shows the engine
 
