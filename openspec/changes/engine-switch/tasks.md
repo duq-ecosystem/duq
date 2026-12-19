@@ -5,7 +5,7 @@ code that makes it pass.
 
 ## 1. The switch
 
-- [ ] 1.1 `internal/install/switch.go`, `internal/install/switch_test.go` (D-2, steps 1 to 5): `switched`, covering
+- [x] 1.1 `internal/install/switch.go`, `internal/install/switch_test.go` (D-2, steps 1 to 5): `switched`, covering
       `Pipeline: A switch to an engine with a runtime writes its variables`,
       `Pipeline: A switch to an engine without a runtime writes its variables`,
       `Pipeline: A switch to the engine of the installation changes nothing`,
