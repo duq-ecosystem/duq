@@ -6,13 +6,17 @@ package antigravity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"github.com/coder/acp-go-sdk"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // settingsDir is the name the runtime keeps this adapter's settings under.
@@ -68,7 +72,14 @@ func Adapter() engine.Adapter {
 type Engine struct {
 	cfg    engine.Config
 	rt     *runtime
+	bridge *mcpbridge.Bridge
 	closed bool
+}
+
+type mcpConfig struct {
+	url   string
+	token string
+	tools map[string]bool
 }
 
 // New returns the engine. The runtime starts with the first call.
@@ -118,7 +129,12 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 
 // step runs a call without its time limit.
 func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	rt, err := e.runtime(ctx, req.System)
+	mcp, err := e.prepareTools(ctx, req.Tools)
+	if err != nil {
+		return engine.Reply{}, err
+	}
+	defer e.takeParts()
+	rt, err := e.runtime(ctx, req.System, mcp)
 	if err != nil {
 		return engine.Reply{}, err
 	}
@@ -130,7 +146,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	reply, err := rt.prompt(ctx, session, blocks(req, fresh), req.Watch)
+	reply, err := rt.prompt(ctx, session, blocks(req, fresh), req.Watch, mcp.tools, e.takeParts)
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
@@ -138,10 +154,53 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, nil
 }
 
-// Close stops the runtime process.
+func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcpConfig, error) {
+	if provider == nil {
+		return mcpConfig{}, nil
+	}
+	if e.bridge == nil {
+		b, err := mcpbridge.New()
+		if err != nil {
+			return mcpConfig{}, err
+		}
+		e.bridge = b
+	}
+	listed, err := e.bridge.SetStep(ctx, provider)
+	if err != nil {
+		return mcpConfig{}, err
+	}
+	if len(listed) == 0 {
+		return mcpConfig{}, nil
+	}
+	url, err := e.bridge.Listen()
+	if err != nil {
+		return mcpConfig{}, err
+	}
+	names := make(map[string]bool, len(listed))
+	for _, tl := range listed {
+		names[tl.Name] = true
+	}
+	return mcpConfig{url: url, token: e.bridge.Token(), tools: names}, nil
+}
+
+func (e *Engine) takeParts() []dialog.Part {
+	if e.bridge == nil {
+		return nil
+	}
+	return e.bridge.TakeParts()
+}
+
+// Close stops the runtime process and the MCP bridge.
 func (e *Engine) Close() error {
 	e.closed = true
-	return e.stop()
+	rtErr := e.stop()
+	var bridgeErr error
+	if e.bridge != nil {
+		b := e.bridge
+		e.bridge = nil
+		bridgeErr = b.Close()
+	}
+	return errors.Join(rtErr, bridgeErr)
 }
 
 // stop stops the runtime process, if there is one.
@@ -155,21 +214,21 @@ func (e *Engine) stop() error {
 }
 
 // runtime returns the running runtime process, starting one when there is none, the last one has exited, or it was
-// started with another system text.
-func (e *Engine) runtime(ctx context.Context, system string) (*runtime, error) {
+// started with another system text or MCP bridge state.
+func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
 	if e.closed {
 		return nil, errClosed
 	}
-	if e.rt != nil && e.rt.running() && e.rt.system == system {
+	if e.rt != nil && e.rt.running() && e.rt.system == system && e.rt.mcpURL == mcp.url {
 		return e.rt, nil
 	}
 	if err := e.stop(); err != nil {
 		return nil, err
 	}
-	if err := writeFiles(e.cfg.Dir, system); err != nil {
+	if err := writeFiles(e.cfg.Dir, system, mcp.url, mcp.token); err != nil {
 		return nil, err
 	}
-	rt, err := start(ctx, e.cfg, system)
+	rt, err := start(ctx, e.cfg, system, mcp.url, mcp.token)
 	if err != nil {
 		return nil, err
 	}
@@ -177,11 +236,32 @@ func (e *Engine) runtime(ctx context.Context, system string) (*runtime, error) {
 	return rt, nil
 }
 
+func agentFile(system, mcpURL, mcpToken string) string {
+	if mcpURL == "" {
+		return agentHeader + system
+	}
+	return fmt.Sprintf(`---
+name: "duq"
+description: "Duq"
+mainAgent: true
+subagent: false
+inheritMcp: true
+tools: []
+mcpServers:
+  - name: %q
+    url: %q
+    headers:
+      Authorization: %q
+---
+# Instructions
+%s`, mcpbridge.ServerName, mcpURL, "Bearer "+mcpToken, system)
+}
+
 // writeFiles replaces the settings file and the agent file the runtime reads.
-func writeFiles(dir, system string) error {
+func writeFiles(dir, system, mcpURL, mcpToken string) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
 	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	for path, content := range map[string]string{settingsPath: settings, agentPath: agentHeader + system} {
+	for path, content := range map[string]string{settingsPath: settings, agentPath: agentFile(system, mcpURL, mcpToken)} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
 		}
