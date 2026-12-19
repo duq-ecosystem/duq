@@ -10,11 +10,18 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+)
+
+const (
+	mcpToolPrefix  = "mcp__" + mcpbridge.ServerName + "__"
+	mcpAllowedRule = mcpToolPrefix + "*"
 )
 
 // errSessionLost is the outcome of a call in a session the CLI does not have.
@@ -23,12 +30,13 @@ var errSessionLost = errors.New("the Claude CLI has no such session")
 // process is one process of the CLI.
 type process struct {
 	cfg engine.Config
-	// system is the system text and session the session the process runs with.
-	system  string
-	session string
-	run     started
-	stdout  io.ReadCloser
-	out     *bufio.Reader
+	// system is the system text, session the session, and mcpConfig the MCP config path the process runs with.
+	system    string
+	session   string
+	mcpConfig string
+	run       started
+	stdout    io.ReadCloser
+	out       *bufio.Reader
 	// ended is set once the adapter has asked the process to end: an exit after it is not reported.
 	ended atomic.Bool
 	// exited is closed once the process has exited.
@@ -36,9 +44,9 @@ type process struct {
 }
 
 // start starts the process with the token, in the session: a new one when fresh, else the one to resume.
-func start(cfg engine.Config, token, system, session string, fresh bool) (*process, error) {
+func start(cfg engine.Config, token, system, session string, fresh bool, mcpConfig string) (*process, error) {
 	// The process outlives the call that starts it: it stops with stop or close.
-	cmd, err := command(context.Background(), cfg, token, arguments(cfg.Model, system, session, fresh)...)
+	cmd, err := command(context.Background(), cfg, token, arguments(cfg.Model, system, session, fresh, mcpConfig)...)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +54,7 @@ func start(cfg engine.Config, token, system, session string, fresh bool) (*proce
 	if err != nil {
 		return nil, err
 	}
-	p.system, p.session = system, session
+	p.system, p.session, p.mcpConfig = system, session, mcpConfig
 	return p, nil
 }
 
@@ -90,19 +98,59 @@ func startCommand(cmd *exec.Cmd) (started, error) {
 
 // arguments returns the arguments of the CLI for the model and the system text in the session: a new one when fresh,
 // else the one to resume. The CLI writes the events of the call as they happen, with the words of the model's thinking,
-// which the CLI leaves out unless asked (--thinking-display is how the Agent SDK asks for it).
-func arguments(model, system, session string, fresh bool) []string {
+// which the CLI leaves out unless asked (--thinking-display is how the Agent SDK asks for it). When mcpConfig is set,
+// Duq's loopback MCP server is the sole allowed tool source.
+func arguments(model, system, session string, fresh bool, mcpConfig string) []string {
 	sessionFlag := "--resume"
 	if fresh {
 		sessionFlag = "--session-id"
 	}
-	return []string{
+	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--thinking-display", "summarized",
 		"--model", model, "--system-prompt", system,
 		"--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
 		sessionFlag, session,
 	}
+	if mcpConfig != "" {
+		args = append(args, "--mcp-config", mcpConfig, "--allowedTools", mcpAllowedRule)
+	}
+	return args
+}
+
+// writeMCPConfig writes the CLI's MCP configuration file pointing to Duq's loopback bridge.
+func writeMCPConfig(dir, url, token string) (string, error) {
+	type server struct {
+		Type    string            `json:"type"`
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"headers"`
+	}
+	cfg := struct {
+		MCPServers map[string]server `json:"mcpServers"`
+	}{
+		MCPServers: map[string]server{
+			mcpbridge.ServerName: {
+				Type:    "http",
+				URL:     url,
+				Headers: map[string]string{"Authorization": "Bearer " + token},
+			},
+		},
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "claude", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // launch starts a process of the CLI with run.
@@ -155,9 +203,9 @@ func (p *process) running() bool {
 	}
 }
 
-// serves reports whether the process runs with the system text in the named session.
-func (p *process) serves(system, session string) bool {
-	return p.running() && p.system == system && session != "" && p.session == session
+// serves reports whether the process runs with the system text, MCP config path, and named session.
+func (p *process) serves(system, session, mcpConfig string) bool {
+	return p.running() && p.system == system && session != "" && p.session == session && p.mcpConfig == mcpConfig
 }
 
 // kill kills the process, unless it has exited.
@@ -236,6 +284,7 @@ type outputLine struct {
 	Message struct {
 		Content []struct {
 			Type     string `json:"type"`
+			Name     string `json:"name"`
 			Thinking string `json:"thinking"`
 		} `json:"content"`
 	} `json:"message"`
@@ -329,7 +378,7 @@ func (p *progress) message() dialog.Message {
 }
 
 // outcome returns the answer of a result line, or the error it names.
-func (l outputLine) outcome(reasoning string) (engine.Reply, error) {
+func (l outputLine) outcome(reasoning string, toolParts []dialog.Part) (engine.Reply, error) {
 	switch {
 	case l.StopReason == "max_tokens":
 		return engine.Reply{}, engine.ErrCutOff
@@ -346,6 +395,7 @@ func (l outputLine) outcome(reasoning string) (engine.Reply, error) {
 	if reasoning != "" {
 		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Reasoning, Content: reasoning})
 	}
+	message.Parts = append(message.Parts, toolParts...)
 	message.Parts = append(message.Parts, dialog.Part{Type: dialog.Text, Content: l.Result})
 	u := l.Usage
 	return engine.Reply{

@@ -3,6 +3,7 @@ package antigravity
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,14 +15,17 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 )
 
 // runtime is one process of the runtime and the connection to it.
 type runtime struct {
-	cfg    engine.Config
-	system string
-	cmd    *exec.Cmd
-	conn   *acp.ClientSideConnection
+	cfg      engine.Config
+	system   string
+	mcpURL   string
+	mcpToken string
+	cmd      *exec.Cmd
+	conn     *acp.ClientSideConnection
 	// exited is closed once the process has exited; waitErr then holds its exit status.
 	exited  chan struct{}
 	waitErr error
@@ -40,6 +44,8 @@ type call struct {
 	thought  strings.Builder
 	text     strings.Builder
 	rejected bool
+	// tools holds the offered Duq MCP tool names for this step, nil when no tools are active.
+	tools map[string]bool
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime writes
 	// what failed as one message chunk and ends the prompt without usage.
 	lastChunk string
@@ -62,7 +68,7 @@ func (c *call) message() dialog.Message {
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with stop.
-func start(ctx context.Context, cfg engine.Config, system string) (*runtime, error) {
+func start(ctx context.Context, cfg engine.Config, system, mcpURL, mcpToken string) (*runtime, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -84,7 +90,10 @@ func start(ctx context.Context, cfg engine.Config, system string) (*runtime, err
 	if err != nil {
 		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
-	rt := &runtime{cfg: cfg, system: system, cmd: cmd, exited: make(chan struct{}), sessions: map[string]bool{}}
+	rt := &runtime{
+		cfg: cfg, system: system, mcpURL: mcpURL, mcpToken: mcpToken,
+		cmd: cmd, exited: make(chan struct{}), sessions: map[string]bool{},
+	}
 	rt.conn = acp.NewClientSideConnection(rt, stdin, stdoutR)
 	rt.conn.SetLogger(cfg.Log)
 	go rt.logStderr(stderrR)
@@ -156,17 +165,32 @@ func hasCode(err error, code int) bool {
 	return errors.As(err, &reqErr) && reqErr.Code == code
 }
 
+func mcpServers(mcpURL, mcpToken string) []acp.McpServer {
+	if mcpURL == "" {
+		return []acp.McpServer{}
+	}
+	return []acp.McpServer{{
+		Http: &acp.McpServerHttpInline{
+			Name:    mcpbridge.ServerName,
+			Type:    "http",
+			Url:     mcpURL,
+			Headers: []acp.HttpHeader{{Name: "Authorization", Value: "Bearer " + mcpToken}},
+		},
+	}}
+}
+
 // open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
 // named session when this process has it or can load it, otherwise a new one.
 func (rt *runtime) open(ctx context.Context, session string) (string, bool, error) {
 	if session != "" && rt.sessions[session] {
 		return session, false, nil
 	}
+	servers := mcpServers(rt.mcpURL, rt.mcpToken)
 	if session != "" {
 		_, err := rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
 			SessionId:  acp.SessionId(session),
 			Cwd:        rt.cfg.Dir,
-			McpServers: []acp.McpServer{},
+			McpServers: servers,
 		})
 		switch {
 		case err == nil:
@@ -175,7 +199,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			return "", false, err
 		}
 	}
-	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: []acp.McpServer{}})
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: servers})
 	if err != nil {
 		return "", false, err
 	}
@@ -197,8 +221,15 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 
 // prompt sends the blocks into the session and returns the model's message and the usage of the call; watch, when set,
 // gets the message as it is written.
-func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, watch func(dialog.Message)) (engine.Reply, error) {
-	c := &call{session: acp.SessionId(session), watch: watch}
+func (rt *runtime) prompt(
+	ctx context.Context,
+	session string,
+	blocks []acp.ContentBlock,
+	watch func(dialog.Message),
+	toolNames map[string]bool,
+	takeParts func() []dialog.Part,
+) (engine.Reply, error) {
+	c := &call{session: acp.SessionId(session), watch: watch, tools: toolNames}
 	rt.mu.Lock()
 	rt.call = c
 	rt.mu.Unlock()
@@ -213,11 +244,11 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return c.reply(resp)
+	return c.reply(resp, takeParts())
 }
 
-// reply returns the outcome of the call that the runtime ended with resp.
-func (c *call) reply(resp acp.PromptResponse) (engine.Reply, error) {
+// reply returns the outcome of the call that the runtime ended with resp, inserting toolParts between reasoning and text.
+func (c *call) reply(resp acp.PromptResponse, toolParts []dialog.Part) (engine.Reply, error) {
 	switch {
 	case resp.StopReason == acp.StopReasonMaxTokens:
 		return engine.Reply{}, engine.ErrCutOff
@@ -230,7 +261,15 @@ func (c *call) reply(resp acp.PromptResponse) (engine.Reply, error) {
 	case resp.Usage == nil:
 		return engine.Reply{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}
-	return engine.Reply{Message: c.message(), Usage: usage(resp.Usage)}, nil
+	m := dialog.Message{Role: dialog.Assistant}
+	if c.thought.Len() > 0 {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: c.thought.String()})
+	}
+	m.Parts = append(m.Parts, toolParts...)
+	if c.text.Len() > 0 {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: c.text.String()})
+	}
+	return engine.Reply{Message: m, Usage: usage(resp.Usage)}, nil
 }
 
 // usage returns the usage of a call as the runtime reported it: the cache count is its cache read tokens, zero when it
@@ -268,19 +307,61 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	return nil
 }
 
-// RequestPermission rejects every tool (A-12) and marks the running prompt.
+// RequestPermission allows only offered tools originating from Duq's MCP server and rejects every other tool (A-12).
 func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	allowed := false
 	rt.mu.Lock()
 	if c := rt.call; c != nil && c.session == params.SessionId {
-		c.rejected = true
+		allowed = allowsTool(c.tools, params.ToolCall)
+		if !allowed {
+			c.rejected = true
+		}
 	}
 	rt.mu.Unlock()
-	for _, option := range params.Options {
-		if option.Kind == acp.PermissionOptionKindRejectOnce {
+	if allowed {
+		return selectOption(params.Options, acp.PermissionOptionKindAllowOnce, "no option of kind allow_once")
+	}
+	return selectOption(params.Options, acp.PermissionOptionKindRejectOnce, "no option of kind reject_once")
+}
+
+func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
+	if len(offered) == 0 {
+		return false
+	}
+	name, ok := tc.Name.Value()
+	if !ok {
+		return false
+	}
+	if name == "call_mcp_tool" {
+		raw, ok := tc.RawInput.Value()
+		if !ok || len(raw) == 0 {
+			return false
+		}
+		var in struct {
+			ServerName string `json:"ServerName"`
+			ToolName   string `json:"ToolName"`
+		}
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return false
+		}
+		return in.ServerName == mcpbridge.ServerName && offered[in.ToolName]
+	}
+	if toolName, ok := strings.CutPrefix(name, "mcp__"+mcpbridge.ServerName+"__"); ok {
+		return offered[toolName]
+	}
+	if toolName, ok := strings.CutPrefix(name, mcpbridge.ServerName+"/"); ok {
+		return offered[toolName]
+	}
+	return false
+}
+
+func selectOption(options []acp.PermissionOption, kind acp.PermissionOptionKind, missing string) (acp.RequestPermissionResponse, error) {
+	for _, option := range options {
+		if option.Kind == kind {
 			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, nil
 		}
 	}
-	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no option of kind reject_once"})
+	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": missing})
 }
 
 // errNoCapability answers the client methods this adapter declares no capability for.
