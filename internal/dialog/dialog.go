@@ -2,7 +2,10 @@
 // semantic conventions for generative AI (A-19).
 package dialog
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Role tells who said a message.
 type Role string
@@ -18,14 +21,20 @@ type PartType string
 
 // The types of a part.
 const (
-	Text      PartType = "text"
-	Reasoning PartType = "reasoning"
+	Text         PartType = "text"
+	Reasoning    PartType = "reasoning"
+	ToolCall     PartType = "tool_call"
+	ToolResponse PartType = "tool_call_response"
 )
 
 // Part is one piece of a message.
 type Part struct {
-	Type    PartType `json:"type"`
-	Content string   `json:"content"`
+	Type      PartType        `json:"type"`
+	Content   string          `json:"content,omitempty"`
+	ID        string          `json:"id,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+	IsError   bool            `json:"is_error,omitempty"`
 }
 
 // Message is one message of the conversation.
