@@ -50,7 +50,6 @@ linters:
         ports:
           list-mode: strict
           files:
-            - "**/internal/engine/*.go"
             - "**/internal/channel/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
@@ -61,6 +60,23 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
+        engine:
+          list-mode: strict
+          files:
+            - "**/internal/engine/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/tools$
+        approval:
+          list-mode: strict
+          files:
+            - "**/internal/approval/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/tools$
         agent:
           list-mode: strict
           files:
@@ -68,6 +84,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/approval$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/channel$
@@ -344,6 +361,8 @@ linters:
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest
+              desc: a <port>test package is imported by test files only (D-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest
               desc: a <port>test package is imported by test files only (D-3)
     interfacebloat:
       max: 5
