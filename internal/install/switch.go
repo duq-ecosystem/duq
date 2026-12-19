@@ -3,11 +3,49 @@ package install
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 )
+
+// SwitchOptions is what a switch of the engine runs with.
+type SwitchOptions struct {
+	// Dir is the absolute path of the install directory.
+	Dir string
+	// Engine is the engine to switch to.
+	Engine string
+	// Home is the home directory of the user.
+	Home string
+	Out  io.Writer
+	Err  io.Writer
+}
+
+// Switch switches the installation in the install directory to the engine: it writes .env with the engine and the
+// variables that follow from it, starts the stack and prints the engine. An installation already on the engine is
+// left as it is. The first step that fails ends it.
+func Switch(ctx context.Context, o SwitchOptions) error {
+	text, changed, err := switched(o.Dir, o.Engine, o.Home)
+	if err != nil {
+		return err
+	}
+	if changed {
+		if err := replace(filepath.Join(o.Dir, ".env"), text); err != nil {
+			return err
+		}
+		options := Options{Dir: o.Dir}
+		start, err := starting(options, o.Engine)
+		if err != nil {
+			return err
+		}
+		if err := commands(options, start...)(ctx, o.Out, o.Err); err != nil {
+			return err
+		}
+	}
+	_, err = fmt.Fprintf(o.Out, "Engine: %s\n", o.Engine)
+	return err
+}
 
 // switched returns the text of the .env of the install directory dir switched to the engine named engine, the runtime
 // of which lies in the home directory home, and whether it differs from the engine of the installation. It runs no
