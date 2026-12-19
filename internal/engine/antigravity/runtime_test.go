@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
@@ -48,7 +49,7 @@ func TestTheRuntimesFailureReportFailsTheCall(t *testing.T) {
 	if err := rt.SessionUpdate(t.Context(), n); err != nil {
 		t.Fatal(err)
 	}
-	_, err := rt.call.reply(resp)
+	_, err := rt.call.reply(resp, nil)
 	want := `the Antigravity CLI failed: ⚠ agent executor error: generating and executing: request failed: Post "https://example.com/stream": Bad Gateway`
 	if err == nil || err.Error() != want {
 		t.Fatalf("the call failed with %v, want %q", err, want)
@@ -76,5 +77,158 @@ func TestAnAntigravityUsageWithoutCacheReadsReportsNone(t *testing.T) {
 	got := reported(t, `{"inputTokens":7,"outputTokens":3}`)
 	if want := (dialog.Usage{InputTokens: 7, OutputTokens: 3}); got != want {
 		t.Fatalf("the usage is %+v, want %+v", got, want)
+	}
+}
+
+func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
+	without := agentFile("System text.", "", "")
+	for _, want := range []string{"inheritMcp: false", "tools: []", "mcpServers: []", "System text."} {
+		if !strings.Contains(without, want) {
+			t.Errorf("agentFile without tools missing %q:\n%s", want, without)
+		}
+	}
+	if got := mcpServers("", ""); len(got) != 0 {
+		t.Fatalf("mcpServers without tools = %+v, want empty", got)
+	}
+
+	with := agentFile("System text.", "http://127.0.0.1:5000/mcp", "tok123")
+	for _, want := range []string{
+		"inheritMcp: true",
+		"tools: []",
+		`name: "duq"`,
+		`url: "http://127.0.0.1:5000/mcp"`,
+		`Authorization: "Bearer tok123"`,
+		"System text.",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("agentFile with tools missing %q:\n%s", want, with)
+		}
+	}
+	got := mcpServers("http://127.0.0.1:5000/mcp", "tok123")
+	want := []acp.McpServer{{
+		Http: &acp.McpServerHttpInline{
+			Name:    "duq",
+			Type:    "http",
+			Url:     "http://127.0.0.1:5000/mcp",
+			Headers: []acp.HttpHeader{{Name: "Authorization", Value: "Bearer tok123"}},
+		},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("mcpServers = %+v, want %+v", got, want)
+	}
+}
+
+func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
+	options := []acp.PermissionOption{
+		{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce},
+		{OptionId: "deny", Kind: acp.PermissionOptionKindRejectOnce},
+	}
+	cases := []struct {
+		name         string
+		offered      map[string]bool
+		toolName     string
+		rawInput     string
+		wantOption   acp.PermissionOptionId
+		wantRejected bool
+	}{
+		{
+			name:       "call_mcp_tool duq offered",
+			offered:    map[string]bool{"read_note": true},
+			toolName:   "call_mcp_tool",
+			rawInput:   `{"ServerName":"duq","ToolName":"read_note"}`,
+			wantOption: "allow",
+		},
+		{
+			name:       "mcp__duq__ prefix offered",
+			offered:    map[string]bool{"read_note": true},
+			toolName:   "mcp__duq__read_note",
+			wantOption: "allow",
+		},
+		{
+			name:       "duq/ prefix offered",
+			offered:    map[string]bool{"read_note": true},
+			toolName:   "duq/read_note",
+			wantOption: "allow",
+		},
+		{
+			name:         "call_mcp_tool other server rejected",
+			offered:      map[string]bool{"read_note": true},
+			toolName:     "call_mcp_tool",
+			rawInput:     `{"ServerName":"other","ToolName":"read_note"}`,
+			wantOption:   "deny",
+			wantRejected: true,
+		},
+		{
+			name:         "call_mcp_tool unoffered tool rejected",
+			offered:      map[string]bool{"read_note": true},
+			toolName:     "call_mcp_tool",
+			rawInput:     `{"ServerName":"duq","ToolName":"delete_note"}`,
+			wantOption:   "deny",
+			wantRejected: true,
+		},
+		{
+			name:         "builtin tool rejected when tools offered",
+			offered:      map[string]bool{"read_note": true},
+			toolName:     "read_file",
+			wantOption:   "deny",
+			wantRejected: true,
+		},
+		{
+			name:         "duq tool rejected when no tools active",
+			offered:      nil,
+			toolName:     "call_mcp_tool",
+			rawInput:     `{"ServerName":"duq","ToolName":"read_note"}`,
+			wantOption:   "deny",
+			wantRejected: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &runtime{call: &call{session: "s", tools: tc.offered}}
+			update := acp.ToolCallUpdate{Name: acp.PatchSet(tc.toolName)}
+			if tc.rawInput != "" {
+				update.RawInput = acp.PatchSet(json.RawMessage(tc.rawInput))
+			}
+			resp, err := rt.RequestPermission(t.Context(), acp.RequestPermissionRequest{
+				SessionId: "s",
+				ToolCall:  update,
+				Options:   options,
+			})
+			if err != nil {
+				t.Fatalf("RequestPermission: %v", err)
+			}
+			if resp.Outcome.Selected == nil || resp.Outcome.Selected.OptionId != tc.wantOption {
+				t.Fatalf("selected = %+v, want %q", resp.Outcome.Selected, tc.wantOption)
+			}
+			if rt.call.rejected != tc.wantRejected {
+				t.Fatalf("rejected = %v, want %v", rt.call.rejected, tc.wantRejected)
+			}
+		})
+	}
+}
+
+func TestReplyPlacesToolPartsBetweenReasoningAndText(t *testing.T) {
+	c := &call{session: "s"}
+	c.thought.WriteString("think")
+	c.text.WriteString("answer")
+	toolParts := []dialog.Part{
+		{Type: dialog.ToolCall, ID: "1", Name: "read_note", Arguments: json.RawMessage(`{"path":"a"}`)},
+		{Type: dialog.ToolResponse, ID: "1", Name: "read_note", Content: "hi"},
+	}
+	reply, err := c.reply(acp.PromptResponse{
+		StopReason: acp.StopReasonEndTurn,
+		Usage:      &acp.Usage{InputTokens: 4, OutputTokens: 2},
+	}, toolParts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []dialog.Part{
+		{Type: dialog.Reasoning, Content: "think"},
+		toolParts[0],
+		toolParts[1],
+		{Type: dialog.Text, Content: "answer"},
+	}
+	if !reflect.DeepEqual(reply.Message.Parts, want) {
+		t.Fatalf("parts = %+v, want %+v", reply.Message.Parts, want)
 	}
 }

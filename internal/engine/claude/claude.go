@@ -14,6 +14,8 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
@@ -88,6 +90,7 @@ func check(ctx context.Context, cfg engine.Config, token string) error {
 type Engine struct {
 	cfg    engine.Config
 	proc   *process
+	bridge *mcpbridge.Bridge
 	closed bool
 }
 
@@ -125,28 +128,69 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 // step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
 // given the whole context: the session is a cache of the context.
 func (e *Engine) step(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	p, fresh, err := e.process(req.System, req.Session, token)
+	mcpConfig, hasTools, err := e.prepareTools(ctx, req.Tools)
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	reply, err := e.call(ctx, p, engine.Prompt(req, fresh), req.Watch)
+	defer e.takeParts()
+	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig)
+	if err != nil {
+		return engine.Reply{}, err
+	}
+	reply, err := e.call(ctx, p, engine.Prompt(req, fresh), req.Watch, hasTools)
 	if !errors.Is(err, errSessionLost) {
 		return reply, err
 	}
-	if p, _, err = e.process(req.System, "", token); err != nil {
+	if p, _, err = e.process(req.System, "", token, mcpConfig); err != nil {
 		return engine.Reply{}, err
 	}
-	return e.call(ctx, p, engine.Prompt(req, true), req.Watch)
+	return e.call(ctx, p, engine.Prompt(req, true), req.Watch, hasTools)
 }
 
-// process returns the running process of the system text and the session, and whether its session is fresh, that is,
-// holds none of the earlier messages. Otherwise it stops the process there is and starts another with the token: in
-// the session when one is named, in a new session when none is.
-func (e *Engine) process(system, session, token string) (*process, bool, error) {
+func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (string, bool, error) {
+	if provider == nil {
+		return "", false, nil
+	}
+	if e.bridge == nil {
+		b, err := mcpbridge.New()
+		if err != nil {
+			return "", false, err
+		}
+		e.bridge = b
+	}
+	listed, err := e.bridge.SetStep(ctx, provider)
+	if err != nil {
+		return "", false, err
+	}
+	if len(listed) == 0 {
+		return "", false, nil
+	}
+	url, err := e.bridge.Listen()
+	if err != nil {
+		return "", false, err
+	}
+	path, err := writeMCPConfig(e.cfg.Dir, url, e.bridge.Token())
+	if err != nil {
+		return "", false, err
+	}
+	return path, true, nil
+}
+
+func (e *Engine) takeParts() []dialog.Part {
+	if e.bridge == nil {
+		return nil
+	}
+	return e.bridge.TakeParts()
+}
+
+// process returns the running process of the system text, MCP config path, and session, and whether its session is
+// fresh, that is, holds none of the earlier messages. Otherwise it stops the process there is and starts another with
+// the token: in the session when one is named, in a new session when none is.
+func (e *Engine) process(system, session, token, mcpConfig string) (*process, bool, error) {
 	if e.closed {
 		return nil, false, errClosed
 	}
-	if p := e.proc; p != nil && p.serves(system, session) {
+	if p := e.proc; p != nil && p.serves(system, session, mcpConfig) {
 		return p, false, nil
 	}
 	if err := e.stop(); err != nil {
@@ -159,7 +203,7 @@ func (e *Engine) process(system, session, token string) (*process, bool, error) 
 			return nil, false, err
 		}
 	}
-	p, err := start(e.cfg, token, system, session, fresh)
+	p, err := start(e.cfg, token, system, session, fresh, mcpConfig)
 	if err != nil {
 		return nil, false, err
 	}
@@ -178,7 +222,7 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 
 // call gives the texts to the process as one user message and returns the answer the result of the CLI names; watch,
 // when set, gets the model's message as it is written.
-func (e *Engine) call(ctx context.Context, p *process, texts []string, watch func(dialog.Message)) (engine.Reply, error) {
+func (e *Engine) call(ctx context.Context, p *process, texts []string, watch func(dialog.Message), hasTools bool) (engine.Reply, error) {
 	defer context.AfterFunc(ctx, p.kill)()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
@@ -206,6 +250,9 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string, watch fun
 			case "thinking":
 				reasoning.WriteString(block.Thinking)
 			case "tool_use":
+				if hasTools && strings.HasPrefix(block.Name, mcpToolPrefix) {
+					continue
+				}
 				return engine.Reply{}, errors.Join(errToolRejected, e.stop())
 			}
 		}
@@ -223,22 +270,28 @@ func (e *Engine) result(p *process, line outputLine, reasoning, failure string) 
 	case failure == "rate_limit":
 		return engine.Reply{}, errLimit
 	}
-	reply, err := line.outcome(reasoning)
+	reply, err := line.outcome(reasoning, e.takeParts())
 	if err == nil {
 		p.session = reply.Session
 	}
 	return reply, err
 }
 
-// Close closes the input of the process, if there is one, and waits for it to exit.
+// Close closes the input of the process, if there is one, waits for it to exit, and stops the MCP bridge.
 func (e *Engine) Close() error {
 	e.closed = true
-	if e.proc == nil {
-		return nil
+	var procErr, bridgeErr error
+	if e.proc != nil {
+		p := e.proc
+		e.proc = nil
+		procErr = p.close()
 	}
-	p := e.proc
-	e.proc = nil
-	return p.close()
+	if e.bridge != nil {
+		b := e.bridge
+		e.bridge = nil
+		bridgeErr = b.Close()
+	}
+	return errors.Join(procErr, bridgeErr)
 }
 
 // stop kills the process, if there is one, and waits for it to exit.
