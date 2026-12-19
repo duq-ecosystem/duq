@@ -53,7 +53,7 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 4. Agent approval lifecycle, wiring, linter rules, and documentation
 
-- [ ] 4.1 `internal/agent` and `cmd/duq` (D-5): wire `*approval.Gate` into `agent.New` and `cmd/duq` (storing no raw
+- [x] 4.1 `internal/agent` and `cmd/duq` (D-5): wire `*approval.Gate` into `agent.New` and `cmd/duq` (storing no raw
       `tools.Provider` in `Agent`), fold and emit `approval.requested`, `approval.shown`, `approval.decided`,
       `tool.executed`, and `input.received` of kind `approval`, update `system.md`, enforce `defaultChannel`
       `channel.Approvals` check at `Start` and route all cards strictly through `channel.Approvals` on `defaultChannel`,
@@ -71,7 +71,7 @@ green. The unit tests follow the rule of `test-pyramid`.
       `Pipeline: Pressing Approve on a card closed by a later message never runs the tool`, and
       `Pipeline: An approval press is recorded with its kind`). Verified by
       `go test -short -race -count=1 ./internal/agent/ ./cmd/duq/`
-- [ ] 4.2 `.golangci.yaml`, `docs/architecture.md`, `docs/capabilities.md`, and `AGENTS.md` (D-1): update `depguard`
+- [x] 4.2 `.golangci.yaml`, `docs/architecture.md`, `docs/capabilities.md`, and `AGENTS.md` (D-1): update `depguard`
       import boundaries (`A-3`) for `internal/approval`, `internal/tools/toolstest`, `internal/engine/mcpbridge`, and
       `github.com/modelcontextprotocol/go-sdk`; update capability orders `34 owner-approval` through `38 task-tracker`
       and repository documentation. Verified by `go tool -modfile=tools/deps/go.mod golangci-lint run` and
