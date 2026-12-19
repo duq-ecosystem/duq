@@ -15,7 +15,7 @@ code that makes it pass. One commit per task.
       `Pipeline: A switch that waits when the stream ends fails as disconnected`, in the tests that join the link and
       the node today. Verified by `go test -short -race -count=1 ./internal/nodes/... ./cmd/duq-node/ ./cmd/duq/`
 
-- [ ] 1.3 `cmd/duq-node/switch.go` (D-2): `switchEnvironment`, covering
+- [x] 1.3 `cmd/duq-node/switch.go` (D-2): `switchEnvironment`, covering
       `Pipeline: The switch is given only the home directory and the path`; `runSwitch` gives the program that
       environment. Verified by `go test -short -race -count=1 ./cmd/duq-node/`
 
