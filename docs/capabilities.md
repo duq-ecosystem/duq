@@ -51,10 +51,11 @@ How to use this file:
 | 32 | `test-findings` | The Claude sign-in shows no token, an engine that cannot be reached is named in plain words, and a repeated install no longer says it has written | done |
 | 33 | `messenger-commands` | Every command the owner sends in the messenger, a bare `/start` included, reaches Duq marked as a command, and Duq decides by itself whether to answer it | done |
 | 34 | `owner-approval` | An action with consequences waits for the owner's explicit confirmation in the chat | done |
-| 35 | `external-connectors` | The owner connects an MCP server by its address and Duq uses its tools | planned |
-| 36 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
-| 37 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |
-| 38 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | planned |
+| 35 | `engine-switch` | One command on the server switches Duq to another engine in seconds, with no new sign-in | planned |
+| 36 | `external-connectors` | The owner connects an MCP server by its address and Duq uses its tools | planned |
+| 37 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
+| 38 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |
+| 39 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | planned |
 
 ## Unordered
 
