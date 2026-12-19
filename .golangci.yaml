@@ -101,7 +101,9 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/coder/acp-go-sdk
         engine-claude:
@@ -112,11 +114,23 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/creack/pty
             - github.com/muesli/cancelreader
             - github.com/vito/midterm
             - golang.org/x/term
+        engine-mcpbridge:
+          list-mode: strict
+          files:
+            - "**/internal/engine/mcpbridge/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/modelcontextprotocol/go-sdk
         engine-native:
           list-mode: strict
           files:
@@ -126,6 +140,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/tools$
         engine-remote:
           list-mode: strict
           files:
@@ -135,6 +150,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/gen/
             - google.golang.org/grpc
         credentials-file:

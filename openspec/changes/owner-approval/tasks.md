@@ -6,23 +6,23 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 1. Tools port, message parts, and the `internal/approval` safety gate
 
-- [ ] 1.1 `internal/tools` and `internal/tools/toolstest` (D-1): add `Consequences bool` to `tools.Tool`; implement the
+- [x] 1.1 `internal/tools` and `internal/tools/toolstest` (D-1): add `Consequences bool` to `tools.Tool`; implement the
       contract test suite `toolstest.Run` and the recording in-memory provider `toolstest.Memory`. Verified by
       `go test -short -race -count=1 ./internal/tools/...`
-- [ ] 1.2 `internal/approval` (D-1): implement `Pending`, `Recorder`, `Gate`, `ForTurn`, and `ExecuteApproved` behind
+- [x] 1.2 `internal/approval` (D-1): implement `Pending`, `Recorder`, `Gate`, `ForTurn`, and `ExecuteApproved` behind
       `tools.Provider`, covering `Pipeline: A tool without consequences runs freely through the gate`,
       `Pipeline: A tool with consequences never bypasses the gate`, and
       `Pipeline: An unknown tool is refused without calling the provider` (asserting zero calls to the underlying
       provider whenever a call is gated, unknown, or malformed, and exact frozen-argument execution on
       `ExecuteApproved`). Verified by `go test -short -race -count=1 ./internal/approval/`
-- [ ] 1.3 `internal/dialog` (D-2): add `ToolCall` and `ToolResponse` part types and JSON fields (`id`, `name`,
+- [x] 1.3 `internal/dialog` (D-2): add `ToolCall` and `ToolResponse` part types and JSON fields (`id`, `name`,
       `arguments`, `is_error`), keeping `Message.Text()` text-only, covering
       `Pipeline: Message parts carry tool calls and tool responses`. Verified by
       `go test -short -race -count=1 ./internal/dialog/`
 
 ## 2. Channel `Approvals` interface and Telegram inline confirmation cards
 
-- [ ] 2.1 `internal/channel` and `internal/channel/telegram` (D-4): add `ApprovalCard`, `ApprovalStatus`,
+- [x] 2.1 `internal/channel` and `internal/channel/telegram` (D-4): add `ApprovalCard`, `ApprovalStatus`,
       `ApprovalPress`, `Approvals`, and `Inbound.Approval`; poll `"callback_query"` alongside `"message"`, format and
       send inline `Approve`/`Reject` cards, acknowledge callbacks after `accept`, and clear buttons idempotently on
       `ResolveApproval`, covering
