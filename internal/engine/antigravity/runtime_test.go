@@ -145,6 +145,12 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 			wantOption: "allow",
 		},
 		{
+			name:       "mcp_duq_ prefix offered",
+			offered:    map[string]bool{"read_note": true},
+			toolName:   "mcp_duq_read_note",
+			wantOption: "allow",
+		},
+		{
 			name:       "duq/ prefix offered",
 			offered:    map[string]bool{"read_note": true},
 			toolName:   "duq/read_note",

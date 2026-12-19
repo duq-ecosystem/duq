@@ -346,11 +346,14 @@ func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
 		}
 		return in.ServerName == mcpbridge.ServerName && offered[in.ToolName]
 	}
-	if toolName, ok := strings.CutPrefix(name, "mcp__"+mcpbridge.ServerName+"__"); ok {
-		return offered[toolName]
-	}
-	if toolName, ok := strings.CutPrefix(name, mcpbridge.ServerName+"/"); ok {
-		return offered[toolName]
+	for _, prefix := range []string{
+		"mcp__" + mcpbridge.ServerName + "__",
+		"mcp_" + mcpbridge.ServerName + "_",
+		mcpbridge.ServerName + "/",
+	} {
+		if toolName, ok := strings.CutPrefix(name, prefix); ok {
+			return offered[toolName]
+		}
 	}
 	return false
 }
