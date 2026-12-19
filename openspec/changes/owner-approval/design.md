@@ -160,8 +160,12 @@ type Part struct {
 
 ### D-4. Channel `Approvals` Interface and Telegram Inline Cards (`internal/channel`, `internal/channel/telegram`)
 
-To honour `A-4` (`≤ 5` methods per interface) and Interface Segregation, `channel.Channel` is untouched. `internal/channel`
-adds:
+To honour `A-4` (`≤ 5` methods per interface, enforced by `interfacebloat: max: 5` where `channel.Channel` already has 4
+methods) and Interface Segregation, `internal/channel` declares `Approvals` alongside `Channel`. Every approval
+interaction in `internal/agent` goes strictly through `channel.Approvals` on the owner's configured `defaultChannel`
+(`a.defaultChannel` and `a.address`, resolved at `Start` just like version greetings) — never mentioning Telegram and
+never falling back silently: `Agent.Start` checks `_, ok := a.channels[a.defaultChannel].(channel.Approvals)` and fails
+fast with `"the default channel %s does not support approvals"` if not implemented. `internal/channel` adds:
 ```go
 type ApprovalStatus string
 
@@ -230,14 +234,16 @@ All state is folded from `events` in `state.fold` (`A-6`):
    - If the sender is the owner: appends `input.received` with `origin: ch.Name() + ":" + m.ID`, `Kind: kindApproval`,
      `ApprovalID: m.Approval.ID`, `Approved: m.Approval.Approved`.
 
-3. **Recording and showing cards**:
+3. **Recording and showing cards (always in `defaultChannel`)**:
    - During `step`, `gate.ForTurn` records any gated calls in slice order with IDs `<t.seq>-1`, `<t.seq>-2`, ...
-   - When `engine.Step` succeeds, `step` appends `model.replied`, each `approval.requested`, and `turn.finished` in one
-     atomic `journal.Append` batch! Thus a turn that failed or was interrupted before `turn.finished` leaves zero
+   - When `engine.Step` succeeds, `step` appends `model.replied`, each `approval.requested` (with `Channel:
+     a.defaultChannel, Address: a.address`, regardless of which channel or signal started the turn), and `turn.finished`
+     in one atomic `journal.Append` batch! Thus a turn that failed or was interrupted before `turn.finished` leaves zero
      dangling approval requests.
    - A turn remains in `state.open` until both its answer is delivered/withheld AND every `approval.requested` of that
-     turn has either `approval.shown` or `approval.decided`. In `deliver`, after sending/withholding the text answer, the
-     agent sends cards for any unshown open approvals of the turn and appends `approval.shown` after each send.
+     turn has either `approval.shown` or `approval.decided`. In `deliver`, after sending/withholding the text answer on
+     `t.input.Channel`, the agent sends cards for any unshown open approvals of the turn through `channel.Approvals` on
+     `a.defaultChannel` (`a.address`) and appends `approval.shown` after each send.
 
 4. **Running an `approval` turn (`kindApproval`)**:
    - Looks up `t.input.ApprovalID` in `state.pendingApprovals`.

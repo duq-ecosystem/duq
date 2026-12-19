@@ -32,19 +32,26 @@ frozen pending request and return a result stating that confirmation was request
 - **THEN** the underlying provider's `Call` is invoked zero times, no approval request is recorded, and the gate returns
   a tool result with `IsError` true naming `drop_db`
 
-### Requirement: A pending approval is shown as a confirmation card in the channel
-For each gated call of a turn, the core SHALL append `approval.requested` with the channel, address, tool, description
-and frozen arguments. On delivery through a channel implementing `channel.Approvals`, the core SHALL send a card with
-`Approve` and `Reject` buttons and append `approval.shown` with the message identifier. An unshown card SHALL be sent
-after a restart without duplication. While no decision or new owner message arrives, a pending approval SHALL never
+### Requirement: A pending approval is shown in the default channel
+At start, the core SHALL fail if the default channel does not implement `channel.Approvals`. For each gated call, the
+core SHALL append `approval.requested` addressed to the owner's account in the default channel, send a card with
+`Approve` and `Reject` buttons there through `channel.Approvals`, and append `approval.shown`. An unshown card SHALL be
+sent after a restart without duplication. While no decision or new owner message arrives, a pending approval SHALL never
 expire.
 
-#### Scenario: Pipeline: A gated tool turn records the request and delivers the confirmation card
-- **GIVEN** an agent with a channel implementing `Approvals` and a tool `delete_note` (`Consequences` true)
-- **WHEN** the owner sends a message and the model calls `delete_note` with `{"path":"old.md"}` and replies `Waiting.`
-- **THEN** the underlying tool provider is called zero times, the owner receives `Waiting.` and one confirmation card
-  for `delete_note` with `{"path":"old.md"}` and `Approve` / `Reject` buttons, and the journal holds
-  `approval.requested` and `approval.shown`
+#### Scenario: Pipeline: Start fails when the default channel does not implement approvals
+- **GIVEN** an agent whose configured default channel does not implement `channel.Approvals`
+- **WHEN** `Start` runs
+- **THEN** `Start` fails with an error naming the default channel
+
+#### Scenario: Pipeline: A gated tool turn records the request and delivers the card in the default channel
+- **GIVEN** an agent with two channels (`secondary` without approvals, and default channel `primary` implementing
+  `channel.Approvals`) and a tool `delete_note` (`Consequences` true)
+- **WHEN** the owner sends a message in `secondary` and the model calls `delete_note` with `{"path":"old.md"}` and
+  replies `Waiting.`
+- **THEN** `delete_note` is called zero times, `Waiting.` is sent to `secondary`, the confirmation card is sent to the
+  owner's address in the default channel `primary` through `channel.Approvals`, and `approval.requested` and
+  `approval.shown` record `primary`
 
 #### Scenario: Pipeline: An unsent confirmation card is sent after a restart
 - **GIVEN** a journal with a finished turn holding `approval.requested` and `answer.delivered` but no `approval.shown`
