@@ -378,6 +378,10 @@ func command(m *telego.Message) string {
 // limits (https://core.telegram.org/bots/api#rich-message-limits).
 const richLimit = 32768
 
+// messageLimit is the most characters the Bot API accepts in the text of one message
+// (https://core.telegram.org/bots/api#sendmessage).
+const messageLimit = 4096
+
 // Send sends text, Markdown, to the chat whose decimal identifier is address, its formatting shown as Telegram shows it.
 func (c *Channel) Send(ctx context.Context, address, text string) error {
 	chatID, err := chat(address)
