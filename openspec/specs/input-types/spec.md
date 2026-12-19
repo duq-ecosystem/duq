@@ -8,10 +8,10 @@ what the signal is. The journal is the only queue of inputs; the stack has no me
 ## Requirements
 
 ### Requirement: An input names its kind
-The data of every `input.received` SHALL hold the input's kind as `"kind"`: `message` for a person's message through
-a channel, `version` for the core's own notice that it came up on a version. The core SHALL tell the input of a
-version by its kind. A journal that holds an `input.received` of another kind, or of none, SHALL stop the start of
-the core with one line `duq: event <seq>: unknown input kind "<kind>"` and the exit code 1.
+The data of every `input.received` SHALL hold `"kind"`: `message` for a channel message, `version` for a new-version
+notice, or `approval` for the owner's press on an approval card. The core SHALL identify version and approval inputs by
+their kind. An `input.received` of any other kind, or of none, SHALL stop core startup with
+`duq: event <seq>: unknown input kind "<kind>"` and exit code 1.
 
 #### Scenario: An input is a fact of the journal with its kind
 - **GIVEN** the production installation made by the install command of this change
@@ -24,6 +24,11 @@ the core with one line `duq: event <seq>: unknown input kind "<kind>"` and the e
 - **WHEN** it starts, and its channel hands it the text `hello` of the owner
 - **THEN** the journal holds an `input.received` of the kind `version` with the origin `version:1.2.3.4`, and one of
   the kind `message` with the origin of the channel's message
+
+#### Scenario: Pipeline: An approval press is recorded with its kind
+- **GIVEN** an agent with an open approval `1-1`
+- **WHEN** its channel hands it an approval press of the owner for `1-1`
+- **THEN** the journal holds an `input.received` of the kind `approval` with the origin of the channel's callback update
 
 #### Scenario: Pipeline: The greeted version is read by the kind
 - **GIVEN** a journal that holds an `input.received` of the kind `message` whose origin is `version:9.9.9.9`, and no

@@ -50,7 +50,7 @@ How to use this file:
 | 31 | `restart-resumes-turn` | A message Duq was answering when it restarted is answered after it starts, once, instead of being reported as a failed turn | done |
 | 32 | `test-findings` | The Claude sign-in shows no token, an engine that cannot be reached is named in plain words, and a repeated install no longer says it has written | done |
 | 33 | `messenger-commands` | Every command the owner sends in the messenger, a bare `/start` included, reaches Duq marked as a command, and Duq decides by itself whether to answer it | done |
-| 34 | `owner-approval` | An action with consequences waits for the owner's explicit confirmation in the chat | in-progress |
+| 34 | `owner-approval` | An action with consequences waits for the owner's explicit confirmation in the chat | done |
 | 35 | `external-connectors` | The owner connects an MCP server by its address and Duq uses its tools | planned |
 | 36 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
 | 37 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |

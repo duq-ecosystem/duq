@@ -1,3 +1,5 @@
+# owner-approval Specification
+
 ## Purpose
 
 Every tool call from every engine passes through one dedicated safety gate behind interfaces: tools without consequences
@@ -5,7 +7,7 @@ run freely, while tools marked as having consequences wait for the owner's expli
 with the exact approved arguments once, never expire while the chat is quiet, and clear cleanly as unanswered if the
 owner moves the conversation on without pressing a button.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Every tool call passes through the approval gate
 Every tool call from any engine SHALL pass through one dedicated approval gate behind `tools.Provider`, and import rules
