@@ -203,13 +203,10 @@ In **`internal/channel/telegram`**:
   - `Reject` → `callback_data: "ap:" + card.ID + ":0"`
   With `card.ID` shaped `<turnSeq>-<index>` (e.g. `42-1`), `callback_data` is under 24 bytes (well within Telegram's
   64-byte limit). Returns `strconv.Itoa(sent.MessageID)`.
-- `ResolveApproval` calls `bot.EditMessageReplyMarkup` with an empty inline keyboard (and appends/updates or clears
-  cleanly; specifically `editMessageText` or `editMessageReplyMarkup` — `editMessageText` replacing the card with the
-  original card text plus a final status line `Approved`, `Rejected`, or `Not answered` and no `ReplyMarkup`, ignoring
-  Telegram's `"message is not modified"` error for idempotency on restarts).
+- `ResolveApproval` calls `bot.EditMessageReplyMarkup` with an empty inline keyboard (`InlineKeyboard: [][]...{}`),
+  ignoring Telegram's `"message is not modified"` error for idempotency across restarts.
 - When `take` receives `u.CallbackQuery`:
-  - Ignores queries without a private `Message` or without `From` or whose `Data` does not match `ap:<id>:(1|0)`,
-    answering unknown callback queries so the client spinner does not hang.
+  - Ignores queries without a private `Message`, without `From`, or whose `Data` does not match `ap:<id>:(1|0)`.
   - Hands `channel.Inbound{ID: strconv.Itoa(u.UpdateID), Sender: fromID, Address: chatID, Approval: &ApprovalPress{ID:
     id, Approved: data == "1"}}` to `accept`.
   - Only after `accept` returns `nil`, calls `bot.AnswerCallbackQuery` and advances `offset = u.UpdateID + 1`.

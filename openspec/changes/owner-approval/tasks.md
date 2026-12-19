@@ -43,7 +43,7 @@ green. The unit tests follow the rule of `test-pyramid`.
       until `stop`, sum usage across rounds, and record tool parts in `Reply.Message`, covering
       `Pipeline: Native engine executes tool calls through the request's provider and sums usage`. Verified by
       `go test -short -race -count=1 ./internal/engine/native/`
-- [ ] 3.3 `internal/engine/mcpbridge`, `internal/engine/claude`, and `internal/engine/antigravity` (D-3): add
+- [x] 3.3 `internal/engine/mcpbridge`, `internal/engine/claude`, and `internal/engine/antigravity` (D-3): add
       `github.com/modelcontextprotocol/go-sdk`, implement the bearer-authenticated `mcpbridge.Bridge` (unit-tested via
       `httptest.NewRecorder` without opening a socket), wire the kept loopback bridge into `claude` (`--mcp-config`,
       `--allowedTools mcp__duq__*`, keeping `--tools ""`) and `antigravity` (`McpServers` and `RequestPermission`
@@ -79,7 +79,7 @@ green. The unit tests follow the rule of `test-pyramid`.
 
 ## 5. Checks and production verification
 
-- [ ] 5.1 Full verification suite green: `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,
+- [x] 5.1 Full verification suite green: `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,
       `go tool -modfile=tools/deps/go.mod buf lint proto`, `go tool -modfile=tools/deps/go.mod govulncheck ./...`,
       `go tool -modfile=tools/gitleaks/go.mod gitleaks git .`, image build, `go test -race -count=1 -p 1 ./...`, and
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
