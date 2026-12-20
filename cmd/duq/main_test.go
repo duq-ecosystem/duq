@@ -142,6 +142,15 @@ func runCoreWith(t *testing.T, open outside, revision string, env map[string]str
 // runCoreOn is runCoreWith with input on the standard input.
 func runCoreOn(t *testing.T, open outside, input, revision string, env map[string]string, args ...string) ran {
 	t.Helper()
+	p := coreProgram(t, open, input, revision, env)
+	code := run(p, args)
+	return ran{code: code, stdout: read(t, p.out.Name()), stderr: read(t, p.err.Name())}
+}
+
+// coreProgram returns the program of a run with what it opens outside its process, input on the standard input, the
+// revision and the environment env; its standard output and error are files of the test.
+func coreProgram(t *testing.T, open outside, input, revision string, env map[string]string) program {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "stdin"), []byte(input), 0o600); err != nil {
 		t.Fatal(err)
@@ -165,8 +174,7 @@ func runCoreOn(t *testing.T, open outside, input, revision string, env map[strin
 	for key, value := range env {
 		environ = append(environ, key+"="+value)
 	}
-	code := run(program{revision: revision, env: lookup, environ: environ, in: stdin, out: stdout, err: stderr, open: open}, args)
-	return ran{code: code, stdout: read(t, stdout.Name()), stderr: read(t, stderr.Name())}
+	return program{revision: revision, env: lookup, environ: environ, in: stdin, out: stdout, err: stderr, open: open}
 }
 
 // create creates the file at path, which is closed when the test ends.
