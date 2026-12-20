@@ -98,6 +98,9 @@ func pause(ctx context.Context, retries int) bool {
 // errRefused is the end of a stream whose name or key the core does not accept.
 var errRefused = errors.New("the core refused the node's key")
 
+// errUnknownFrame ends a stream on which the core sent a frame of no kind the node knows.
+var errUnknownFrame = errors.New("a frame of no known kind")
+
 // errNotify marks a failure to send the readiness datagram, which ends the node.
 var errNotify = errors.New("readiness notification")
 
@@ -137,6 +140,8 @@ func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkS
 			if err := p.answerSwitch(ctx, log, stream, frame.GetEngineSwitch()); err != nil {
 				return accepted, err
 			}
+		default:
+			return accepted, errUnknownFrame
 		}
 	}
 }
