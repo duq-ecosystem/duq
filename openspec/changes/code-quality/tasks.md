@@ -157,7 +157,7 @@
 
 - [x] 20.1 `test/compose/install_test.go:113,139,166`: the pty file descriptors are never closed on a `Fatal` path, and the goroutine at `:78` can call `t.Error` after the test has ended. Fix: `t.Cleanup` closes both sides.
 - [x] 20.2 `main_test.go:88`, `programs_test.go:77`, `test/compose/compose_test.go:61`: `exec.Command` without a context. Fix: `CommandContext(t.Context())`.
-- [ ] 20.3 `core_test.go:8-41`, `connectors_test.go:50-52`: the configuration values are copied by hand (one source). Fix: derive them from `deploy.EnvExample`.
+- [x] 20.3 `core_test.go:8-41`, `connectors_test.go:50-52`: the configuration values are copied by hand (one source). Fix: derive them from `deploy.EnvExample`.
 - [x] 20.4 `test/compose`: the `.env` rewrite loop is copied five times, and the three Ctrl-C tests repeat the same setup (DRY). Fix: shared helpers.
 - [ ] 20.5 `telegram_test.go:12`: a unit-level check placed in the integration tests. Fix: move it next to the adapter and use a failing `RoundTripper`.
 - [ ] 20.6 `deploy/compose_test.go:148`, `test/compose/compose_test.go:287`, `cmd/duq-node/link_test.go:286`: these guard removed history (NATS) and pass whatever the code does. Fix: delete them.
