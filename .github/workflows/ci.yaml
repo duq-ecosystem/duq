@@ -135,6 +135,30 @@ jobs:
           S="ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -i $RUNNER_TEMP/key $DEPLOY_USER@$DEPLOY_HOST"
           $S "$GITHUB_SHA"
 
+  # SonarQube Cloud reads every push to master and every pull request of a branch of this repository, with the
+  # coverage of the unit tests, and the job fails when the quality gate on the new code fails. A pull request of a
+  # fork has no secret of the repository, so the job does not run for it.
+  sonar:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Coverage
+        run: go test -short -count=1 -coverprofile=coverage.out ./...
+
+      - name: Scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
   # A green push to master of this repository releases the version of its commit, read from internal/version/VERSION,
   # when that version has no tag yet: the image the job check published gets the tags of the version and latest, and
   # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the

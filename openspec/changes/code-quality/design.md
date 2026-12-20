@@ -70,10 +70,14 @@ hold the rest, so that no check is a program of this repository:
 
 - **SonarQube Cloud**, started by the action `SonarSource/sonarqube-scan-action` pinned by commit hash, as the job
   `sonar` of `.github/workflows/ci.yaml`, with the token in the repository secret `SONAR_TOKEN` and the project in
-  `sonar-project.properties` at the root (sources: `cmd`, `internal`; excluded: `internal/gen`, tests counted as
-  tests). Its quality gate on new code is a required check of a pull request: no new duplicated block, no new
-  issue, no new function over the complexity SonarQube's Go profile allows. It is the bound on code growing by
-  repetition; a count of lines written by this repository is not added.
+  `sonar-project.properties` at the root (sources: the programs; `internal/gen` not read; tests counted as tests).
+  The job runs the unit tests for their coverage (`go test -short -coverprofile`), with the adapters of Postgres,
+  the migrations left out of the coverage, since the integration tests cover them. It waits for the
+  quality gate `Sonar way` on new code (`sonar.qualitygate.wait`) and fails with it: no new issue, new code
+  duplicated under 3 %, new code covered 80 %. The job is a required check of a pull request. It runs at a push to
+  `master` and at a pull request of a branch of this repository; a pull request of a fork has no secret, and the
+  job does not run for it. It is the bound on code growing by repetition; a count of lines written by this
+  repository is not added.
 - **CodeRabbit**, the GitHub application, with `.coderabbit.yaml` at the root: reviews in English, the profile
   `assertive`, its own run of `golangci-lint` with the repository's configuration, the instruction to report code
   that the change's spec delta does not ask for. Its review is read by the lead before a merge; it is advice, not a
