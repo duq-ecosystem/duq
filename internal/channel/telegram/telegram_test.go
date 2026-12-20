@@ -334,7 +334,7 @@ func TestTheInstallersCheckAsksTelegramThroughTheGivenTransport(t *testing.T) {
 	t.Parallel()
 	value := func(context.Context, string) (string, error) { return "https://api.telegram.invalid", nil }
 
-	refusal, err := Adapter().Pairing.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unauthorizedTransport{})
+	refusal, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unauthorizedTransport{})
 
 	if err != nil || refusal != tokenRefused {
 		t.Errorf("Check = %q, %v; want %q, nil", refusal, err, tokenRefused)

@@ -22,8 +22,8 @@ func (c *config) channel(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if adapter.Pairing != nil {
-			options = append(options, screen.Option{Name: name, Description: adapter.Pairing.Description})
+		if adapter.Install != nil {
+			options = append(options, screen.Option{Name: name, Description: adapter.Install.Description})
 		}
 	}
 	return c.o.Screen.Choose(ctx, "Channel", options)
@@ -39,10 +39,10 @@ func pairingOf(name string) (*channel.Install, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
-	if adapter.Pairing == nil {
+	if adapter.Install == nil {
 		return nil, fmt.Errorf("%s: %s: %w", keyDefaultChannel, name, errNoPairing)
 	}
-	return adapter.Pairing, nil
+	return adapter.Install, nil
 }
 
 // keepCredential hands the credential of the default channel to keep, unless kept says that the store of secrets

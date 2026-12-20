@@ -173,10 +173,10 @@ func defaultCredential(t *testing.T) channel.Credential {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if adapter.Pairing == nil {
+			if adapter.Install == nil {
 				t.Fatalf("the default channel %s does not implement the pairing", name)
 			}
-			return adapter.Pairing.Credential
+			return adapter.Install.Credential
 		}
 	}
 	t.Fatal(".env.example has no DUQ_DEFAULT_CHANNEL")
@@ -300,7 +300,7 @@ func offeredChannels(t *testing.T) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if adapter.Pairing != nil {
+		if adapter.Install != nil {
 			names = append(names, name)
 		}
 	}

@@ -12,7 +12,7 @@ import (
 func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	t.Parallel()
 	address := "http://127.0.0.1:" + closedPort(t)
-	credential := telegram.Adapter().Pairing.Credential
+	credential := telegram.Adapter().Install.Credential
 	value := func(_ context.Context, key string) (string, error) {
 		if key != "DUQ_TELEGRAM_API_URL" {
 			t.Errorf("the check asked for %s", key)
