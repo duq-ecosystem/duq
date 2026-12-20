@@ -1037,3 +1037,18 @@ func TestAnOffToolThatLeavesAndReturnsStaysOff(t *testing.T) {
 		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
 	}
 }
+
+func TestAHeaderNameThatIsNotATokenIsNotOffered(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t,
+		registryEntry("io.example/a", `[{"type":"streamable-http","url":"https://a.example/mcp","headers":[{"name":"X Key","isRequired":true}]}]`),
+		registryEntry("io.example/b", `[{"type":"streamable-http","url":"https://b.example/mcp","headers":[{"name":"X-Key\u200b","isRequired":true}]}]`),
+		registryEntry("io.example/c", `[{"type":"streamable-http","url":"https://c.example/mcp","headers":[{"name":"X-Key","isRequired":true}]}]`))
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "io.example"))
+
+	if want := "io.example/c — Title of io.example/c: About io.example/c (needs a key) (not checked by Duq)"; got != want {
+		t.Fatalf("Search returned %q, want %q", got, want)
+	}
+}

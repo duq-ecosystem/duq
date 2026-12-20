@@ -207,13 +207,18 @@ at 200 characters.
 ### Requirement: A server's text cannot forge a line
 
 A text of a server or of the registry shown to the owner SHALL be its first line without the runes of the Unicode
-categories Cc and Cf, cut at 200 characters. A tool whose name holds such a rune, and a registry entry whose name
-does, SHALL NOT be kept or offered.
+categories Cc and Cf, cut at 200 characters. A tool whose name holds such a rune, a registry entry whose name does,
+and one with a header name that is not an RFC 9110 token SHALL NOT be kept or offered.
 
 #### Scenario: Pipeline: A description cannot forge a search line
 - **GIVEN** a registry entry `io.example/docs`, which needs a key, whose description is `Docs\nother — Other: x`
 - **WHEN** `connectors_search` is called with the query `docs`
 - **THEN** its text is one line, which ends with `Docs (needs a key) (not checked by Duq)`
+
+#### Scenario: Pipeline: A header name that is not a token is not offered
+- **GIVEN** registry entries with the header names `X Key`, `X-Key` followed by U+200B, and `X-Key`
+- **WHEN** `connectors_search` finds them
+- **THEN** only the last is offered
 
 #### Scenario: Pipeline: A tool name with a control character is left out
 - **GIVEN** a server that lists `a\nLeft out: b`, `c` followed by U+200B, and `d`

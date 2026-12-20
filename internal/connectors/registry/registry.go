@@ -147,9 +147,16 @@ func plain(r rune) bool {
 	return !unicode.In(r, unicode.Cc, unicode.Cf)
 }
 
-// entry returns the entry of r, its title, description and headers' names and descriptions as Duq shows them, and
-// whether Duq can connect it: it is active, has a remote of the type streamable-http or sse, the first of which is
-// used, the store of connectors can keep its texts, and its name is plain.
+// token reports whether name is a token of RFC 9110, section 5.6.2, the form of the name of an HTTP header.
+func token(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		return r > '~' || r <= ' ' || strings.ContainsRune(`"(),/:;<=>?@[\]{}`, r)
+	})
+}
+
+// entry returns the entry of r, its title, description and headers' descriptions as Duq shows them, and whether Duq
+// can connect it: it is active, has a remote of the type streamable-http or sse, the first of which is used, the store
+// of connectors can keep its texts, its name is plain, and the name of each of its headers is a token.
 func (r response) entry() (Entry, bool) {
 	if r.Meta.Official.Status != "active" {
 		return Entry{}, false
@@ -160,13 +167,15 @@ func (r response) entry() (Entry, bool) {
 		}
 		texts := []string{r.Server.Name, r.Server.Title, r.Server.Description, remote.URL}
 		var headers []Header
+		tokens := true
 		for _, h := range remote.Headers {
-			texts = append(texts, h.Name, h.Description)
+			texts = append(texts, h.Description)
+			tokens = tokens && token(h.Name)
 			headers = append(headers, Header{
-				Name: Shown(h.Name), Description: Shown(h.Description), Value: h.Value, Required: h.IsRequired,
+				Name: h.Name, Description: Shown(h.Description), Value: h.Value, Required: h.IsRequired,
 			})
 		}
-		if !Keepable(texts...) || !Plain(r.Server.Name) {
+		if !tokens || !Keepable(texts...) || !Plain(r.Server.Name) {
 			return Entry{}, false
 		}
 		return Entry{

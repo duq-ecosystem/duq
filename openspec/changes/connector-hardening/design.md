@@ -183,8 +183,9 @@ connector stays for the renewal (review 2, item 9).
 
 `registry.Shown` is the one function of a text of a server or of the registry shown to the owner: its first line,
 without the runes of the Unicode categories Cc and Cf, cut at `registry.ShownLength`, 200, characters. It is applied
-where the text enters: `registry` keeps an entry's title, description and headers' names and descriptions shown, and
-offers no entry whose name is not plain (`registry.Plain`); `resolve` shows the host it titles an address by; `choose`
+where the text enters: `registry` keeps an entry's title, description and headers' descriptions shown, and offers no
+entry whose name is not plain (`registry.Plain`) or one of whose headers' names is not a token of RFC 9110 (the one
+check `token` of `registry.entry`; a header's name is never altered, review 3, item 7); `resolve` shows the host it titles an address by; `choose`
 leaves out a tool whose name is not plain, since a name cannot be altered. A tool's description is kept whole for the
 model, and every text of the owner that holds it — a card, the text of a connection — shows it by `Shown`; the names
 of `Left out:` too.
