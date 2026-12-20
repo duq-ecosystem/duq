@@ -1,0 +1,77 @@
+// Package connectors holds the MCP servers the owner connected to Duq: the port of their store, the actions that
+// manage them, and the provider of their tools.
+package connectors
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+// ErrExists is the error of a connector whose name is taken.
+var ErrExists = errors.New("the connector exists")
+
+// ErrNotFound is the error of a connector, or a tool of it, the store does not hold.
+var ErrNotFound = errors.New("no such connector")
+
+// Header is a header a server declares.
+type Header struct {
+	Name        string
+	Description string
+	// Value is the declared template, with one {variable} placeholder; empty when the owner's key is the whole value.
+	Value    string
+	Required bool
+	Secret   bool
+}
+
+// Connector is a connected MCP server.
+type Connector struct {
+	Name  string
+	Title string
+	URL   string
+	// Transport is "streamable-http" or "sse".
+	Transport string
+	Headers   []Header
+	// Connected reports whether the server's tools were read.
+	Connected bool
+}
+
+// State is how a tool of a server runs.
+type State string
+
+const (
+	// Asks is the state of a tool whose call waits for the owner's confirmation.
+	Asks State = "asks"
+	// Free is the state of a tool that runs at once.
+	Free State = "free"
+	// Off is the state of a tool that is not given to the model.
+	Off State = "off"
+)
+
+// Tool is the kept definition of a tool of a server and its state.
+type Tool struct {
+	// Position is the tool's place in the server's order.
+	Position    int
+	Name        string
+	Description string
+	InputSchema json.RawMessage
+	State       State
+}
+
+// Store keeps the connectors and their tools.
+type Store interface { //nolint:interfacebloat // D-1 names the seven actions of the store of connectors.
+	// Add keeps the connector, not connected; ErrExists when its name is taken.
+	Add(ctx context.Context, c Connector) error
+	// Get returns the connector name, or ErrNotFound.
+	Get(ctx context.Context, name string) (Connector, error)
+	// List returns every connector, by name.
+	List(ctx context.Context) ([]Connector, error)
+	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
+	Remove(ctx context.Context, name string) error
+	// SetTools replaces the tools of the connector name and marks it connected; ErrNotFound when there is none.
+	SetTools(ctx context.Context, name string, tools []Tool) error
+	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
+	Tools(ctx context.Context, name string) ([]Tool, error)
+	// SetState sets the state of the tool at position of the connector name; ErrNotFound when there is none.
+	SetState(ctx context.Context, name string, position int, s State) error
+}
