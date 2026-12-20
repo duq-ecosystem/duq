@@ -1,21 +1,25 @@
 ## 1. The discovery
 
 - [ ] 1.1 `tools.Tool`: `Deferred` and `Group` (D-1)
-- [ ] 1.2 `internal/discovery`: `List` (scenarios "The model is listed the tools of the core and the two tools of
-      the discovery", "Without a deferred tool nothing is added")
-- [ ] 1.3 `tools_search` (scenarios "A search returns the definitions of what matches", "A search returns no more
-      than the limit", "A search that finds nothing and a pattern that is not one say so")
-- [ ] 1.4 `tools_call` (scenarios "A call reaches the tool with its arguments", "A name that is not found calls
-      nothing")
+- [ ] 1.2 `internal/discovery`: `List` (scenarios "The model is listed the tools of the core and the three tools
+      of the discovery", "Without a deferred tool nothing is added"); its import rule in `.golangci.yaml`
+- [ ] 1.3 The listing (scenarios "The description lists the servers with their tools", "A long list becomes the
+      numbers of tools")
+- [ ] 1.4 `tool_search` (scenarios "A word in the name counts more than one in the description", "A word matches
+      the name of an argument", "A search returns no more than the limit", "A search that finds nothing and a
+      query without a word say so")
+- [ ] 1.5 `tool_describe` (scenario "A description is the kept definition")
+- [ ] 1.6 `tool_call` (scenarios "A call reaches the tool with its arguments", "Arguments that do not fit the
+      schema call nothing", "A name that is not found calls nothing")
 
 ## 2. The connectors and the agent
 
 - [ ] 2.1 `connectors.Provider.List`: the two marks on a server's tool (scenario "The list holds what is kept,
       without the tools that are off" of `external-connectors`)
 - [ ] 2.2 The text of a connection (D-4; scenario "The text of a connection names the tools on one line")
-- [ ] 2.3 `agent.Limits.ToolsSearch` and the wrapper around the gate's view (D-3; scenario "A call of a tool with
-      consequences becomes its pending approval")
-- [ ] 2.4 `cmd/duq`: `DUQ_TOOLS_SEARCH_LIMIT`; `deploy/.env.example`, `deploy/compose.yaml`; the variable in
+- [ ] 2.3 `agent.Limits.ToolsSearch`, `ToolsListing` and the wrapper around the gate's view (D-3; scenario "A call
+      of a tool with consequences becomes its pending approval")
+- [ ] 2.4 `cmd/duq`: the two variables; `deploy/.env.example`, `deploy/compose.yaml`; the variables in
       `test/integration` and `test/compose`
 
 ## 3. Documents

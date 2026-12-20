@@ -2,84 +2,120 @@
 
 ### Requirement: The model finds a server's tools by a search
 
-While a server is connected with a tool that is not `off`, the model SHALL be given `tools_search`. It SHALL match a
-case-insensitive regular expression against each such tool's name, description, and the names and descriptions of
-its arguments, and return the full definitions of at most `DUQ_TOOLS_SEARCH_LIMIT` matches and the number left out.
-Its description SHALL name the connected servers and the number of tools of each.
+While a server is connected with a tool that is not `off`, the model SHALL be given `tool_search`. It SHALL score
+each such tool by the words of the query found in its name, its description and the names of its arguments, a word
+in the name counting three times, and return a short record of at most `DUQ_TOOLS_SEARCH_LIMIT` best tools and the
+number left out.
 
 #### Scenario: Duq finds a tool of a connected server and uses it
 - **GIVEN** the production installation with a server of many tools connected
 - **WHEN** the owner asks Duq in Telegram for something only that server's tools can answer
-- **THEN** the model's replies in the journal hold a call of `tools_search`, then a call of `tools_call` that names
-  a tool of that server, and the owner receives the answer
+- **THEN** the model's replies in the journal hold a call of `tool_search`, then a call of `tool_call` that names a
+  tool of that server, and the owner receives the answer
 
 #### Scenario: A model call no longer carries the servers' definitions
 - **GIVEN** the production installation on the engine `native` with the server of 64 tools connected
 - **WHEN** the owner asks the question that took 55 288 input tokens before this change
 - **THEN** the usage of the turn's first model call in the journal has less than half as many input tokens
 
-#### Scenario: Pipeline: The model is listed the tools of the core and the two tools of the discovery
+#### Scenario: Pipeline: The model is listed the tools of the core and the three tools of the discovery
 - **GIVEN** a provider with the tool `core` and the deferred tools `a_x` and `b_y` of the groups `a` and `b`
 - **WHEN** the tools are listed
-- **THEN** the list is `core`, `tools_search`, `tools_call`, and the description of `tools_search` ends with
-  `Servers: a (1 tools), b (1 tools)`
+- **THEN** the list is `core`, `tool_search`, `tool_describe`, `tool_call`
 
 #### Scenario: Pipeline: Without a deferred tool nothing is added
 - **GIVEN** a provider with the tool `core` only
 - **WHEN** the tools are listed
 - **THEN** the list is `core`
 
-#### Scenario: Pipeline: A search returns the definitions of what matches
-- **GIVEN** the deferred tools `a_read` ("Reads a page"), `a_write` ("Writes a page", with the argument `title`) and
-  `b_time` ("Tells the time"), and the limit 5
-- **WHEN** `tools_search` is called with `PAGE`, and with `^title$`
-- **THEN** the first result holds `a_read` and `a_write` with their descriptions and schemas and `"more":0`, and the
-  second holds `a_write` only
+#### Scenario: Pipeline: A word in the name counts more than one in the description
+- **GIVEN** the deferred tools `a_note` ("Writes a page"), `a_page` ("Reads it") and `b_time` ("Tells the time"),
+  and the limit 5
+- **WHEN** `tool_search` is called with the query `Page`
+- **THEN** the result holds `a_page`, then `a_note`, each with its description and its required arguments, and
+  `"more":0`
+
+#### Scenario: Pipeline: A word matches the name of an argument
+- **GIVEN** the deferred tool `a_x` ("Does it") whose schema has the property `title`, and the tool `a_y`
+- **WHEN** `tool_search` is called with the query `title`
+- **THEN** the result holds `a_x` only
 
 #### Scenario: Pipeline: A search returns no more than the limit
-- **GIVEN** three deferred tools whose names begin with `a_`, and the limit 2
-- **WHEN** `tools_search` is called with `^a_`
+- **GIVEN** three deferred tools whose names hold `page`, and the limit 2
+- **WHEN** `tool_search` is called with the query `page`
 - **THEN** the result holds the first two in the order of the list and `"more":1`
 
-#### Scenario: Pipeline: A search that finds nothing and a pattern that is not one say so
-- **WHEN** `tools_search` is called with `zzz`, and with `(`
-- **THEN** the first result is `{"tools":[],"more":0}`, and the second is an error result that begins with
-  `( is not a regular expression:`
+#### Scenario: Pipeline: A search that finds nothing and a query without a word say so
+- **WHEN** `tool_search` is called with the query `zzz`, and with the query `?!`
+- **THEN** the first result is `{"tools":[],"more":0}`, and the second is the error result
+  `tool_search takes query: words of what the tool does.`
+
+### Requirement: The model is told what there is to search
+
+The description of `tool_search` SHALL list every connected server with the names of its tools that are not `off`.
+When that list is longer than `DUQ_TOOLS_LISTING_LIMIT` bytes it SHALL give the number of tools of each server
+instead.
+
+#### Scenario: Pipeline: The description lists the servers with their tools
+- **GIVEN** the deferred tools `a_x`, `a_y` and `b_z` of the groups `a` and `b`, and a listing limit of 4096
+- **WHEN** the tools are listed
+- **THEN** the description of `tool_search` ends with the lines `a: a_x, a_y` and `b: b_z`
+
+#### Scenario: Pipeline: A long list becomes the numbers of tools
+- **GIVEN** the same tools and a listing limit of 10
+- **WHEN** the tools are listed
+- **THEN** the description of `tool_search` ends with the lines `a: 2 tools` and `b: 1 tools`
+
+### Requirement: The model reads a found tool's definition
+
+The model SHALL be given `tool_describe`, which takes the name of a tool `tool_search` finds and returns its whole
+description and input schema.
+
+#### Scenario: Pipeline: A description is the kept definition
+- **GIVEN** the deferred tool `a_x` with a description of 600 characters and a schema
+- **WHEN** `tool_describe` is called with the name `a_x`
+- **THEN** the result holds the whole description and the schema as they are kept
 
 ### Requirement: The model calls a found tool by its name
 
-The model SHALL be given `tools_call`, which takes the name of a tool `tools_search` finds and its arguments. The
-call SHALL pass the approval gate as that tool: a tool in the state `asks` runs only after the owner's
-confirmation of a card that names it, and a `free` one runs at once. A name `tools_search` does not find SHALL be
-answered `No tool <name>. Find tools with tools_search.` and call nothing.
+The model SHALL be given `tool_call`, which takes the name of a tool `tool_search` finds and its arguments. The
+arguments SHALL be checked against the tool's schema before anything runs. The call SHALL pass the approval gate
+as that tool: a tool in the state `asks` runs only after the owner's confirmation of a card that names it, and a
+`free` one runs at once. A name `tool_search` does not find SHALL be answered
+`No tool <name>. Find tools with tool_search.` and call nothing.
 
 #### Scenario: A found tool that asks waits for the owner
 - **GIVEN** the production installation with a connected server whose tools are in the state `asks`
-- **WHEN** the model calls one of them through `tools_call`
+- **WHEN** the model calls one of them through `tool_call`
 - **THEN** the owner receives the approval card that names the server's tool and its arguments, and the tool runs
   only after `Approve`
 
 #### Scenario: A found tool that is free runs at once
 - **GIVEN** `context7` connected on production and its tools `free`
 - **WHEN** the owner asks Duq for the documentation of a library
-- **THEN** the journal holds a call of `tools_call` that names a tool `context7_…` and its result, and the owner is
+- **THEN** the journal holds a call of `tool_call` that names a tool `context7_…` and its result, and the owner is
   shown no card
 
 #### Scenario: Pipeline: A call reaches the tool with its arguments
 - **GIVEN** the deferred tool `a_x`
-- **WHEN** `tools_call` is called with `{"name":"a_x","arguments":{"q":1}}`, and with `{"name":"a_x"}`
+- **WHEN** `tool_call` is called with `{"name":"a_x","arguments":{"q":1}}`, and with `{"name":"a_x"}`
 - **THEN** `a_x` is called with `{"q":1}`, then with `{}`, and each result is the tool's own
+
+#### Scenario: Pipeline: Arguments that do not fit the schema call nothing
+- **GIVEN** the deferred tool `a_x` whose schema requires the string `q`
+- **WHEN** `tool_call` is called with `{"name":"a_x","arguments":{"q":1}}`
+- **THEN** the result is an error that begins with `a_x: `, and `a_x` has not run
 
 #### Scenario: Pipeline: A call of a tool with consequences becomes its pending approval
 - **GIVEN** the gate over a provider whose deferred tool `a_x` has consequences
-- **WHEN** `tools_call` is called with `{"name":"a_x","arguments":{"q":1}}` in a turn
+- **WHEN** `tool_call` is called with `{"name":"a_x","arguments":{"q":1}}` in a turn
 - **THEN** one pending approval is recorded, of the tool `a_x` with the arguments `{"q":1}`, and `a_x` has not run
 
 #### Scenario: Pipeline: A name that is not found calls nothing
 - **GIVEN** the tool `core` and the deferred tool `a_x`
-- **WHEN** `tools_call` is called with the name `core`, and with `zzz`
-- **THEN** the results are the errors `No tool core. Find tools with tools_search.` and
-  `No tool zzz. Find tools with tools_search.`, and no tool has run
+- **WHEN** `tool_call` is called with the name `core`, and `tool_describe` with the name `zzz`
+- **THEN** the results are the errors `No tool core. Find tools with tool_search.` and
+  `No tool zzz. Find tools with tool_search.`, and no tool has run
 
 ### Requirement: A connection is told without the tools' descriptions
 
