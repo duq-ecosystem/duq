@@ -6,6 +6,7 @@ import (
 )
 
 func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
+	t.Parallel()
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	first, err := pairingCode()
 	if err != nil {

@@ -17,6 +17,7 @@ func (d *display) signIn() SignIn {
 }
 
 func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.signIn()
 	asked := make(chan answer, 1)
@@ -35,6 +36,7 @@ func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
 }
 
 func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.signIn()
 	asked := make(chan answer, 1)
@@ -57,6 +59,7 @@ func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 }
 
 func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	s := PlainSignIn(strings.NewReader("\n  \ncode#state\n"), &out)
 	code, err := s.Ask(t.Context(), signInQuestion)
@@ -70,6 +73,7 @@ func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
 }
 
 func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.signIn()
 	const refusal = "the provider refused this key"
@@ -93,6 +97,7 @@ func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
 }
 
 func TestThePlainRefusalIsALine(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	if err := PlainSignIn(strings.NewReader(""), &out).Refused(t.Context(), "the provider refused this key"); err != nil {
 		t.Fatal(err)
@@ -103,6 +108,7 @@ func TestThePlainRefusalIsALine(t *testing.T) {
 }
 
 func TestTheCheckOfTheAnswerTurnsThenShowsSignedIn(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.signIn()
 	release := make(chan struct{})
@@ -122,6 +128,7 @@ func TestTheCheckOfTheAnswerTurnsThenShowsSignedIn(t *testing.T) {
 }
 
 func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.signIn()
 	failed := errors.New("the provider refused this key")
@@ -132,6 +139,7 @@ func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
 }
 
 func TestThePlainCheckPrintsSignedIn(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	if err := PlainSignIn(strings.NewReader(""), &out).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)

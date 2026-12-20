@@ -20,6 +20,7 @@ import (
 )
 
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
+	t.Parallel()
 	var line outputLine
 	if err := json.Unmarshal([]byte(`{"type":"result","result":"pong","stop_reason":"end_turn","session_id":"s"}`), &line); err != nil {
 		t.Fatal(err)
@@ -142,6 +143,7 @@ func said(thought bool, reasoning, text string) dialog.Message {
 }
 
 func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
+	t.Parallel()
 	got := reports(t,
 		`{"type":"stream_event","event":{"type":"message_start"}}`,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`,
@@ -167,6 +169,7 @@ func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
 }
 
 func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
+	t.Parallel()
 	got := reports(t,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me think."}}}`,
@@ -179,6 +182,7 @@ func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
 }
 
 func TestACallWithoutAWatcherReportsNothing(t *testing.T) {
+	t.Parallel()
 	var p progress
 	var line outputLine
 	if err := json.Unmarshal([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}`), &line); err != nil {
@@ -188,6 +192,7 @@ func TestACallWithoutAWatcherReportsNothing(t *testing.T) {
 }
 
 func TestTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
+	t.Parallel()
 	args := arguments("claude-opus-5-5", "system", "session", true, "")
 	for _, flag := range [][]string{{"--include-partial-messages"}, {"--thinking-display", "summarized"}} {
 		i := slices.Index(args, flag[0])
@@ -201,6 +206,7 @@ func TestTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
 }
 
 func TestTheClaudeCLIAllowsOnlyDuqMCPWhenToolsArePresent(t *testing.T) {
+	t.Parallel()
 	args := arguments("claude-opus-5-5", "system", "session", true, "/tmp/mcp.json")
 	for _, flag := range [][]string{
 		{"--tools", ""},
@@ -216,6 +222,7 @@ func TestTheClaudeCLIAllowsOnlyDuqMCPWhenToolsArePresent(t *testing.T) {
 }
 
 func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path, err := writeMCPConfig(dir, "http://127.0.0.1:4321/mcp", "secret-token")
 	if err != nil {
@@ -253,6 +260,7 @@ func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
 }
 
 func TestProcessServesChecksMCPConfig(t *testing.T) {
+	t.Parallel()
 	cfg, _ := exitLog()
 	p, err := launch(cfg, awaiting)
 	if err != nil {
@@ -301,6 +309,7 @@ func pipedProcess(t *testing.T, lines ...string) (*Engine, *process) {
 }
 
 func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		hasTools bool
@@ -313,6 +322,7 @@ func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			e, p := pipedProcess(t,
 				`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"`+tc.toolName+`"}]}}`,
 				`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`,
@@ -340,6 +350,7 @@ func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
 }
 
 func TestOutcomePlacesToolPartsBetweenReasoningAndText(t *testing.T) {
+	t.Parallel()
 	var line outputLine
 	data := `{"type":"result","result":"answer","stop_reason":"end_turn","session_id":"s","usage":{"input_tokens":3,"output_tokens":2}}`
 	if err := json.Unmarshal([]byte(data), &line); err != nil {
@@ -365,6 +376,7 @@ func TestOutcomePlacesToolPartsBetweenReasoningAndText(t *testing.T) {
 }
 
 func TestTheClaudeCLIsCacheReadsBecomeTheCacheCount(t *testing.T) {
+	t.Parallel()
 	var line outputLine
 	data := `{"type":"result","result":"pong","stop_reason":"end_turn","session_id":"s","usage":` +
 		`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`

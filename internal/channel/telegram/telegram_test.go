@@ -41,6 +41,7 @@ func unreachable(t *testing.T) *Channel {
 }
 
 func TestCoreStopsWhenTelegramCannotBeAskedAtStart(t *testing.T) {
+	t.Parallel()
 	err := unreachable(t).Check(context.Background())
 	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") {
 		t.Fatalf("Check returned %v, want an error that starts with %q", err, "telegram getMe: ")
@@ -48,6 +49,7 @@ func TestCoreStopsWhenTelegramCannotBeAskedAtStart(t *testing.T) {
 }
 
 func TestUnsentFixedReplyLeavesTheUpdateUnconfirmed(t *testing.T) {
+	t.Parallel()
 	update := telego.Update{UpdateID: 7, Message: &telego.Message{
 		From: &telego.User{ID: sender},
 		Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
@@ -67,6 +69,7 @@ func commandEntity(offset, length int) []telego.MessageEntity {
 }
 
 func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		text     string
@@ -85,6 +88,7 @@ func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
 		{"plain text", "hello", nil, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			update := telego.Update{UpdateID: 7, Message: &telego.Message{
 				From:     &telego.User{ID: sender},
 				Chat:     telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
@@ -107,6 +111,7 @@ func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
 }
 
 func TestErrorOfACallDoesNotHoldTheToken(t *testing.T) {
+	t.Parallel()
 	err := unreachable(t).Check(context.Background())
 	if err == nil {
 		t.Fatal("Check returned no error")
@@ -117,6 +122,7 @@ func TestErrorOfACallDoesNotHoldTheToken(t *testing.T) {
 }
 
 func TestATelegramMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
+	t.Parallel()
 	const code = "K7PQ2MXA"
 	for text, want := range map[string]bool{
 		"/start K7PQ2MXA": true,
@@ -132,6 +138,7 @@ func TestATelegramMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 }
 
 func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
+	t.Parallel()
 	if got, want := startLink("duq_bot", "K7PQ2MXA"), "https://t.me/duq_bot?start=K7PQ2MXA"; got != want {
 		t.Fatalf("startLink returned %q, want %q", got, want)
 	}

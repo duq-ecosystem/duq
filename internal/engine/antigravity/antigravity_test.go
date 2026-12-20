@@ -8,6 +8,7 @@ import (
 )
 
 func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
+	t.Parallel()
 	offered := func(description string) mcpConfig {
 		return mcpConfig{url: "http://127.0.0.1:5000/mcp", digest: toolsDigest([]tools.Tool{
 			{Name: "a", Description: description, InputSchema: json.RawMessage(`{"type":"object"}`)},

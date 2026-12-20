@@ -67,10 +67,12 @@ var flows = map[string]func(t *testing.T, d *display, link string) (title string
 }
 
 func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
+	t.Parallel()
 	for name, flow := range flows {
 		for _, width := range wrapWidths {
 			for _, link := range wrapLinks {
 				t.Run(fmt.Sprintf("%s/%d/%d", name, width, len(link)), func(t *testing.T) {
+					t.Parallel()
 					d := newDisplayOf(t, wrapRows, width)
 					title, end := flow(t, d, link)
 					d.waitFor(t, title)

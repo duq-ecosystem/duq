@@ -32,6 +32,7 @@ func TestTheStepOfTheDatabaseIsNamedDatabase(t *testing.T) {
 }
 
 func TestAnOwnerIdentifierOfTheOldConfigurationChoosesThePairingWithoutADialogue(t *testing.T) {
+	t.Parallel()
 	names, setups := offered(t)
 	for _, name := range names {
 		old := setups[name].OldOwner

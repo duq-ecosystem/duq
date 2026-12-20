@@ -13,6 +13,7 @@ import (
 var form = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
 
 func TestVersionFileHoldsFourPartsAndANewline(t *testing.T) {
+	t.Parallel()
 	content, err := os.ReadFile("VERSION")
 	if err != nil {
 		t.Fatalf("read internal/version/VERSION: %v", err)
@@ -25,6 +26,7 @@ func TestVersionFileHoldsFourPartsAndANewline(t *testing.T) {
 }
 
 func TestVersionIsTheFileWithoutItsNewline(t *testing.T) {
+	t.Parallel()
 	content, err := os.ReadFile("VERSION")
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +38,7 @@ func TestVersionIsTheFileWithoutItsNewline(t *testing.T) {
 }
 
 func TestTheVersionHasItsNotes(t *testing.T) {
+	t.Parallel()
 	content, err := os.ReadFile("VERSION")
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +55,7 @@ func TestTheVersionHasItsNotes(t *testing.T) {
 }
 
 func TestNoLineOfTheNotesSignsTheEngineInInTheChat(t *testing.T) {
+	t.Parallel()
 	notes, err := NotesSince("")
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +69,7 @@ func TestNoLineOfTheNotesSignsTheEngineInInTheChat(t *testing.T) {
 }
 
 func TestEveryNotesFileIsNamedByAVersion(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir("notes")
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +84,7 @@ func TestEveryNotesFileIsNamedByAVersion(t *testing.T) {
 }
 
 func TestNotesSinceGivesTheNotesOfTheCurrentVersion(t *testing.T) {
+	t.Parallel()
 	notes, err := NotesSince("")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +96,7 @@ func TestNotesSinceGivesTheNotesOfTheCurrentVersion(t *testing.T) {
 }
 
 func TestSince(t *testing.T) {
+	t.Parallel()
 	all := []Note{{"1.2.0.0", "c"}, {"1.0.0.0", "a"}, {"1.10.0.0", "e"}, {"1.1.0.0", "b"}, {"1.3.0.0", "d"}}
 	for _, c := range []struct {
 		name, current, last string
@@ -104,6 +111,7 @@ func TestSince(t *testing.T) {
 		{"a version without notes is absent", "1.3.0.0", "0.9.0.0", []Note{{"1.0.0.0", "a"}, {"1.1.0.0", "b"}, {"1.2.0.0", "c"}, {"1.3.0.0", "d"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := since(all, c.current, c.last)
 			if err != nil {
 				t.Fatal(err)
@@ -116,6 +124,7 @@ func TestSince(t *testing.T) {
 }
 
 func TestSinceWithoutTheNotesOfTheCurrentVersion(t *testing.T) {
+	t.Parallel()
 	if _, err := since([]Note{{"1.0.0.0", "a"}}, "1.1.0.0", ""); err == nil {
 		t.Fatal("since returned no error although the current version has no notes")
 	}

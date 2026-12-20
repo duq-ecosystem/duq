@@ -107,7 +107,7 @@ func installer(t *testing.T, image, dir string) string {
 	return path
 }
 
-func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
+func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
 	dir := installation(t, image)
 	keyboard, tty, err := pty.Open()
@@ -133,7 +133,7 @@ func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
 	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
 }
 
-func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
+func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
 	dir := installation(t, image)
 	keyboard, tty, err := pty.Open()
@@ -160,7 +160,7 @@ func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
 }
 
-func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
+func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
 	dir := installation(t, image)
 	keyboard, tty, err := pty.Open()
@@ -281,7 +281,7 @@ func installation(t *testing.T, image string) string {
 	return dir
 }
 
-func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
+func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
 	// The answers come from a pipe that nobody writes to, so the installer waits at its first question.
 	answers, unanswered, err := os.Pipe()

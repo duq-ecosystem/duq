@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestDeploymentRefusesACommitThatIsNotOnMaster(t *testing.T) {
+func TestDeploymentRefusesACommitThatIsNotOnMaster(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	dir := t.TempDir()
 	program := installer(t, builtImage(t), dir)
 	var env []byte

@@ -18,6 +18,7 @@ import (
 )
 
 func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
+	t.Parallel()
 	long := "Second, a much longer step " + strings.Repeat("of many words ", 20)
 	for _, c := range []struct{ name, reasoning, want string }{
 		{"the latest paragraph is whole", "First step.\n\n" + long, strings.TrimSpace(long)},
@@ -27,6 +28,7 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 		{"no words are no text", " \n\n ", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			if got := thinkingLine(c.reasoning); got != c.want {
 				t.Fatalf("thinkingLine(%q) = %q, want %q", c.reasoning, got, c.want)
 			}
@@ -53,6 +55,7 @@ func thinkingText(t *testing.T, d channel.Draft) string {
 }
 
 func TestTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
+	t.Parallel()
 	answer := strings.Repeat("a", 4096)
 	room := richLimit - 4096
 	fits := strings.Repeat("я", room)
@@ -67,6 +70,7 @@ func TestTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 }
 
 func TestTheThinkingBlockComesFirstThenTheAnswer(t *testing.T) {
+	t.Parallel()
 	params, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Hi"})
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +87,7 @@ func TestTheThinkingBlockComesFirstThenTheAnswer(t *testing.T) {
 }
 
 func TestNothingToShowIsThePlaceholder(t *testing.T) {
+	t.Parallel()
 	for _, d := range []channel.Draft{{}, {Thinking: " \n"}, {Text: "#"}} {
 		params, err := richDraft(42, 7, d)
 		if err != nil || params != nil {
@@ -92,6 +97,7 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 }
 
 func TestEveryMarkOfTheFinalMessageHasItsRichForm(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, markdown string
 		final          formatted
@@ -156,6 +162,7 @@ func TestEveryMarkOfTheFinalMessageHasItsRichForm(t *testing.T) {
 				`{"type":"blockquote","blocks":[{"type":"paragraph","text":" now"}]}]`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			final := format(c.markdown)
 			if !reflect.DeepEqual(final, c.final) {
 				t.Fatalf("the final message of %q is %+v, want %+v", c.markdown, final, c.final)
@@ -176,6 +183,7 @@ func TestEveryMarkOfTheFinalMessageHasItsRichForm(t *testing.T) {
 }
 
 func TestAnEntityWithoutARichFormIsAnError(t *testing.T) {
+	t.Parallel()
 	for _, f := range []formatted{
 		{"a", []telego.MessageEntity{entity("spoiler", 0, 1)}},
 		{"abc", []telego.MessageEntity{entity("bold", 0, 2), entity("italic", 1, 2)}},
@@ -202,6 +210,7 @@ func answerJSON(t *testing.T, markdown string) string {
 }
 
 func TestAnUnclosedMarkIsDrawnAsText(t *testing.T) {
+	t.Parallel()
 	if got, want := answerJSON(t, "Here is **bold"), `[{"type":"paragraph","text":"Here is **bold"}]`; got != want {
 		t.Errorf("the draft of an unclosed mark is %s, want %s", got, want)
 	}
@@ -212,6 +221,7 @@ func TestAnUnclosedMarkIsDrawnAsText(t *testing.T) {
 }
 
 func TestTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
+	t.Parallel()
 	answer := "**" + strings.Repeat("a", 30000) + "**\n" + strings.Repeat("b", 30000)
 	final, err := messages(42, answer)
 	if err != nil {
@@ -230,6 +240,7 @@ func TestTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
 }
 
 func TestTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
+	t.Parallel()
 	final, err := messages(42, "Here is **bold** text")
 	if err != nil {
 		t.Fatal(err)
@@ -253,6 +264,7 @@ func TestTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
 }
 
 func TestTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
+	t.Parallel()
 	params, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: strings.Repeat("a", richLimit)})
 	if err != nil {
 		t.Fatal(err)
@@ -267,6 +279,7 @@ func TestTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
 var limits = []Limit{{Calls: 20, Within: 5 * time.Second}, {Calls: 40, Within: 30 * time.Second}}
 
 func TestTheShortLimitSkipsADraft(t *testing.T) {
+	t.Parallel()
 	p := newPace(limits)
 	start := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	for i := range 20 {
@@ -287,6 +300,7 @@ func TestTheShortLimitSkipsADraft(t *testing.T) {
 }
 
 func TestTheLongLimitSkipsADraft(t *testing.T) {
+	t.Parallel()
 	p := newPace(limits)
 	start := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	for i := range 40 {
@@ -300,6 +314,7 @@ func TestTheLongLimitSkipsADraft(t *testing.T) {
 }
 
 func TestA429HoldsTheDraftsOfTheChat(t *testing.T) {
+	t.Parallel()
 	refused := fmt.Errorf("telego: sendMessageDraft: %w", &ta.Error{
 		ErrorCode: 429, Description: "Too Many Requests: retry after 3", Parameters: &ta.ResponseParameters{RetryAfter: 3},
 	})
@@ -325,6 +340,7 @@ func TestA429HoldsTheDraftsOfTheChat(t *testing.T) {
 }
 
 func TestASkippedDraftMakesNoCall(t *testing.T) {
+	t.Parallel()
 	c := unreachable(t)
 	c.pace.hold(42, time.Now().Add(time.Hour))
 	if err := c.Draft(context.Background(), "42", 7, channel.Draft{Text: "Hi"}); !errors.Is(err, channel.ErrDraftLater) {
@@ -333,6 +349,7 @@ func TestASkippedDraftMakesNoCall(t *testing.T) {
 }
 
 func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
+	t.Parallel()
 	for _, d := range []channel.Draft{{}, {Thinking: "Plan", Text: "Hi"}} {
 		err := unreachable(t).Draft(context.Background(), "42", 7, d)
 		if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), strings.Repeat("a", 35)) {

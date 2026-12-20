@@ -12,6 +12,7 @@ import (
 )
 
 func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
+	t.Parallel()
 	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "first"}},
 	}})
@@ -43,6 +44,7 @@ func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
 }
 
 func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
+	t.Parallel()
 	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "ok"}},
 	}})
@@ -80,6 +82,7 @@ func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
 }
 
 func TestTheJournalKeepsTheCacheCountOfACall(t *testing.T) {
+	t.Parallel()
 	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}},
 	}})
@@ -156,6 +159,7 @@ func textOf(role dialog.Role, text string) dialog.Message {
 }
 
 func TestTheNextTurnsContextContinuesThePreviousOne(t *testing.T) {
+	t.Parallel()
 	c := &conversation{t: t}
 	c.answer(c.start("first"), "one")
 	second := c.start("second")
@@ -169,6 +173,7 @@ func TestTheNextTurnsContextContinuesThePreviousOne(t *testing.T) {
 }
 
 func TestAFailedTurnKeepsTheBeginningOfTheContext(t *testing.T) {
+	t.Parallel()
 	c := &conversation{t: t}
 	c.answer(c.start("first"), "one")
 	second := c.start("second")
@@ -184,6 +189,7 @@ func TestAFailedTurnKeepsTheBeginningOfTheContext(t *testing.T) {
 }
 
 func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
+	t.Parallel()
 	c := &conversation{t: t}
 	c.answer(c.start("first"), "one")
 	c.answer(c.start("second"), "two")
@@ -198,6 +204,7 @@ func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
 }
 
 func TestTheModelSeesTheMarkOfACommand(t *testing.T) {
+	t.Parallel()
 	c := &conversation{t: t}
 	help := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Command: "help", Message: textOf(dialog.User, "/help")})
 	c.add(help, turnStarted, struct{}{})

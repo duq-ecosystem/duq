@@ -13,6 +13,7 @@ import (
 )
 
 func TestTheRuntimesChunksBecomeReports(t *testing.T) {
+	t.Parallel()
 	var got []dialog.Message
 	rt := &runtime{call: &call{session: "s", watch: func(m dialog.Message) { got = append(got, m) }}}
 	for _, u := range []acp.SessionUpdate{
@@ -38,6 +39,7 @@ func TestTheRuntimesChunksBecomeReports(t *testing.T) {
 // TestTheRuntimesFailureReportFailsTheCall feeds the adapter what the runtime sends when its model request fails: the
 // session/update and the session/prompt result of such a prompt, as the runtime wrote them but for the request's address.
 func TestTheRuntimesFailureReportFailsTheCall(t *testing.T) {
+	t.Parallel()
 	const update = `{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ agent executor error: generating and executing: request failed: Post \"https://example.com/stream\": Bad Gateway\n"},"messageId":"step-3"}}`
 	const result = `{"stopReason":"end_turn"}`
 	var n acp.SessionNotification
@@ -67,6 +69,7 @@ func reported(t *testing.T, data string) dialog.Usage {
 }
 
 func TestTheAntigravityRuntimesCacheReadsBecomeTheCacheCount(t *testing.T) {
+	t.Parallel()
 	got := reported(t, `{"inputTokens":1200,"outputTokens":50,"cachedReadTokens":1000}`)
 	if want := (dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}); got != want {
 		t.Fatalf("the usage is %+v, want %+v", got, want)
@@ -74,6 +77,7 @@ func TestTheAntigravityRuntimesCacheReadsBecomeTheCacheCount(t *testing.T) {
 }
 
 func TestAnAntigravityUsageWithoutCacheReadsReportsNone(t *testing.T) {
+	t.Parallel()
 	got := reported(t, `{"inputTokens":7,"outputTokens":3}`)
 	if want := (dialog.Usage{InputTokens: 7, OutputTokens: 3}); got != want {
 		t.Fatalf("the usage is %+v, want %+v", got, want)
@@ -81,6 +85,7 @@ func TestAnAntigravityUsageWithoutCacheReadsReportsNone(t *testing.T) {
 }
 
 func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
+	t.Parallel()
 	without := agentFile("System text.", "", "")
 	for _, want := range []string{"inheritMcp: false", "tools: []", "mcpServers: []", "System text."} {
 		if !strings.Contains(without, want) {
@@ -119,6 +124,7 @@ func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
 }
 
 func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
+	t.Parallel()
 	options := []acp.PermissionOption{
 		{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce},
 		{OptionId: "deny", Kind: acp.PermissionOptionKindRejectOnce},
@@ -190,6 +196,7 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			rt := &runtime{call: &call{session: "s", tools: tc.offered}}
 			update := acp.ToolCallUpdate{Name: acp.PatchSet(tc.toolName)}
 			if tc.rawInput != "" {
@@ -214,6 +221,7 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 }
 
 func TestReplyPlacesToolPartsBetweenReasoningAndText(t *testing.T) {
+	t.Parallel()
 	c := &call{session: "s"}
 	c.thought.WriteString("think")
 	c.text.WriteString("answer")
@@ -240,6 +248,7 @@ func TestReplyPlacesToolPartsBetweenReasoningAndText(t *testing.T) {
 }
 
 func TestTheAntigravityAdapterAsksTheRuntimeForDuqsToolsWhole(t *testing.T) {
+	t.Parallel()
 	meta, err := sessionMeta("http://127.0.0.1:5000/mcp")
 	if err != nil {
 		t.Fatal(err)

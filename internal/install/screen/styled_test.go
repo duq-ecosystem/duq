@@ -162,6 +162,7 @@ type answer struct {
 }
 
 func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
 	chosen := make(chan answer, 1)
@@ -182,6 +183,7 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 }
 
 func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
 	if err := s.Header(); err != nil {
@@ -204,6 +206,7 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 }
 
 func TestFailingStepShowsItsOutput(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
 	failed := errors.New("exit status 1")
@@ -220,6 +223,7 @@ func TestFailingStepShowsItsOutput(t *testing.T) {
 }
 
 func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
 	release := make(chan struct{})
@@ -249,6 +253,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 }
 
 func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := Styled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 	if err := s.Done("Duq is installed.", ""); err != nil {
@@ -260,6 +265,7 @@ func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
 }
 
 func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := Styled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	release := make(chan struct{})
@@ -281,6 +287,7 @@ func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 }
 
 func TestCtrlCInAQuestionInterrupts(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
 	chosen := make(chan answer, 1)
@@ -296,6 +303,7 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 }
 
 func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
 	// The installer's context, which the SIGINT of Ctrl-C cancels.
@@ -324,6 +332,7 @@ func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
 
 func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
+	t.Parallel()
 	for name, run := range map[string]func(t *testing.T, d *display) error{
 		"step": func(t *testing.T, d *display) error {
 			t.Helper()
@@ -343,6 +352,7 @@ func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			d := newDisplay(t)
 			if err := run(t, d); err != nil {
 				t.Fatal(err)
@@ -358,6 +368,7 @@ func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
 }
 
 func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
 	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
@@ -386,6 +397,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 }
 
 func TestInterruptOfAWaitStopsItAndReturnsTheInterrupt(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
 	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
@@ -405,6 +417,7 @@ func TestInterruptOfAWaitStopsItAndReturnsTheInterrupt(t *testing.T) {
 }
 
 func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
 	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
