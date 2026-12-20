@@ -167,18 +167,21 @@ func (s *state) messages(through int64) []dialog.Message {
 
 // cut returns the seq of the latest turn a compaction before the model call of the turn current summarises: of the
 // turns of the context that started before current, the latest before the keep latest of them, or the latest of them
-// when that leaves none.
-func (s *state) cut(current int64, keep int) int64 {
+// when that leaves none. A context without a turn before current has nothing to summarise, and cut fails.
+func (s *state) cut(current int64, keep int) (int64, error) {
 	var turns []int64
 	for _, e := range s.context {
 		if e.turn < current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
 			turns = append(turns, e.turn)
 		}
 	}
-	if len(turns) > keep {
-		return turns[len(turns)-keep-1]
+	switch {
+	case len(turns) == 0:
+		return 0, fmt.Errorf("the context holds no turn before turn %d to summarise", current)
+	case len(turns) > keep:
+		return turns[len(turns)-keep-1], nil
 	}
-	return turns[len(turns)-1]
+	return turns[len(turns)-1], nil
 }
 
 // fold applies the events, read in order, to the state.
