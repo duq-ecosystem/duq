@@ -42,7 +42,8 @@ it.
 
 An inbound message of the owner whose `ReplyTo` is the `asked` of a connector is the key: the agent appends nothing
 to the journal, calls `Manager.Key(name, text)`, and tells the owner the text
-`Key` returns. `Key` is unchanged in what it keeps; when the connector waits for another value it asks the next
+`Key` returns. `Key` is unchanged in what it keeps; the command `/key` and its usage are deleted from `Command` and from
+`isConnectorCommand`; when the connector waits for another value it asks the next
 question (D-2). A message that answers any other message is an ordinary input.
 
 `Manager.Answer(ctx, replyTo string) (name string, ok bool, err error)` finds the connector by `asked`.
@@ -57,7 +58,7 @@ installation (`A-14`).
 
 - The owner writes the key as a new message instead of an answer → it reaches the model as an ordinary input; the
   question says to answer it, and the messenger opens the answer by itself.
-- The key stays in the chat's history, as it does after `/key` → the owner's chat with their own bot.
+- The key stays in the chat's history → the owner's chat with their own bot.
 
 ## Migration Plan
 

@@ -10,7 +10,7 @@
 - [ ] 2.2 `Manager`: the question where a connection stops, the two texts, `Answer` (scenarios "A required header
       not marked secret is asked for too", "A server that needs two values asks twice")
 - [ ] 2.3 `internal/agent`: an answer of the owner to a question (scenarios "The key fills the declared value", "A
-      key nobody asked for is refused"); the agent requires `Questions` of the default channel
+      key nobody asked for is refused"); `/key` removed from the commands of the core; the agent requires `Questions` of the default channel
 - [ ] 2.4 `cmd/duq`: `ask` bound to the agent
 
 ## 3. Documents

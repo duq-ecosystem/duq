@@ -11,7 +11,7 @@ the model or the journal, so it cannot simply be written into the conversation.
 - The answer goes past the model and the journal into the store of secrets, and the connection goes on.
 - A server that needs several values asks for them one after another.
 - The text the model receives says that the owner was asked; it names no command.
-- `/key` stays what `/connect` and `/connectors` are: a command of the core for debugging.
+- **BREAKING** The command `/key` is removed: there is one way to give a key.
 
 ## What is stored
 
@@ -35,7 +35,9 @@ None.
 
 ### Modified Capabilities
 
-- `external-connectors`: the requirement "A server's key goes past the model into the store of secrets".
+- `external-connectors`: the requirements "A server's key goes past the model into the store of secrets" and "The
+  same actions are commands of the core for debugging".
+- `start-signal`: `key` is no longer a command of the core.
 - `telegram-text-turn`: a new requirement, the question that waits for a reply.
 
 ## Impact
