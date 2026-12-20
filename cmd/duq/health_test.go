@@ -16,7 +16,7 @@ import (
 func checkHealth(ping func(context.Context) error) *httptest.ResponseRecorder {
 	h := &healthHandler{log: slog.New(slog.NewJSONHandler(io.Discard, nil)), ping: ping, revision: "R"}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", nil))
 	return rec
 }
 
