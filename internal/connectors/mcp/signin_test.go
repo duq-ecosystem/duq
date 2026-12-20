@@ -159,30 +159,39 @@ func (d downTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // expired returns the OAuth of a server with a kept expired token that has a refresh token, renewed at tokenURL.
 func expired(tokenURL string) *OAuth {
-	return &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }, Grant: &Grant{
+	g := Grant{
 		ClientID: client.ClientID, TokenURL: tokenURL,
 		Token: &oauth2.Token{AccessToken: "t0", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)},
-	}}
+	}
+	return &OAuth{
+		Client: client, Keep: func(context.Context, Grant) error { return nil }, Grant: &g,
+		Load: func(context.Context) (Grant, error) { return g, nil }, Renewing: &sync.Mutex{},
+	}
 }
 
-func TestARefusedRenewalIsUnauthorized(t *testing.T) {
+func TestOnlyARenewalRefusedAsInvalidGrantIsUnauthorized(t *testing.T) {
 	t.Parallel()
-	mux := http.NewServeMux()
-	mux.Handle("server.test/", protected(t, "t1"))
-	mux.HandleFunc("refusing.test/token", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		if _, err := w.Write([]byte(`{"error":"invalid_client"}`)); err != nil {
-			t.Error(err)
-		}
-	})
-	c := New(handlerTransport{t: t, handler: mux}, timeout, limits)
+	for refusal, unauthorized := range map[string]bool{"invalid_grant": true, "invalid_client": false} {
+		t.Run(refusal, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			mux.Handle("server.test/", protected(t, "t1"))
+			mux.HandleFunc("refusing.test/token", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				if _, err := w.Write([]byte(`{"error":"` + refusal + `"}`)); err != nil {
+					t.Error(err)
+				}
+			})
+			c := New(handlerTransport{t: t, handler: mux}, timeout, limits)
 
-	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: expired("https://refusing.test/token")})
+			_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+				OAuth: expired("https://refusing.test/token")})
 
-	if !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("Tools returned %v, want ErrUnauthorized", err)
+			if err == nil || errors.Is(err, ErrUnauthorized) != unauthorized {
+				t.Fatalf("Tools returned %v, want ErrUnauthorized %v", err, unauthorized)
+			}
+		})
 	}
 }
 
@@ -268,7 +277,10 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 		t.Fatalf("SignIn returned %v", err)
 	}
 	kept.Token.Expiry = time.Now().Add(-time.Hour)
-	s.OAuth = &OAuth{Client: client, Keep: keep, Grant: &kept}
+	s.OAuth = &OAuth{
+		Client: client, Keep: keep, Grant: &kept, Renewing: &sync.Mutex{},
+		Load: func(context.Context) (Grant, error) { return kept, nil },
+	}
 
 	if _, err := c.Tools(t.Context(), s); err != nil {
 		t.Fatalf("Tools with an expired token returned %v", err)

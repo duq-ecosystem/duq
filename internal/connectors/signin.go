@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -50,7 +51,14 @@ type signIn struct {
 	// states are the states of its links, and failed the error its fetch ended with, guarded by the SignIns' mu.
 	states []string
 	failed error
+	// ctx is the context it runs in, which cancel ends; done is closed when it ended.
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	done   chan struct{}
 }
+
+// errRemoved is the cause of the end of a sign-in whose connector is removed.
+var errRemoved = errors.New("the connector is removed")
 
 // give sets the link or the answer of the sign-in once, and reports whether it did.
 func (p *signIn) give(link, answer string) bool {
@@ -107,16 +115,30 @@ func (s *SignIns) fetch(p *signIn) mcp.Fetch {
 	}
 }
 
-// join returns the sign-in under way of the connector name, or a new one, and reports whether it is new.
-func (s *SignIns) join(name string) (*signIn, bool) {
+// join returns the sign-in under way of the connector name, or a new one that runs in ctx, and reports whether it is
+// new.
+func (s *SignIns) join(ctx context.Context, name string) (*signIn, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p, ok := s.under[name]; ok {
 		return p, false
 	}
-	p := &signIn{ready: make(chan struct{})}
+	p := &signIn{ready: make(chan struct{}), done: make(chan struct{})}
+	p.ctx, p.cancel = context.WithCancelCause(ctx)
 	s.under[name] = p
 	return p, true
+}
+
+// stop ends the sign-in under way of the connector name, as of a removed connector, and waits until it ended.
+func (s *SignIns) stop(name string) {
+	s.mu.Lock()
+	p, ok := s.under[name]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	p.cancel(errRemoved)
+	<-p.done
 }
 
 // end forgets the sign-in p of the connector name and its states.
@@ -133,9 +155,13 @@ func (s *SignIns) end(name string, p *signIn) {
 // way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended before
 // one.
 func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, error) {
-	p, started := m.signIns.join(c.Name)
+	p, started := m.signIns.join(context.WithoutCancel(ctx), c.Name)
 	if started {
-		go m.signIn(context.WithoutCancel(ctx), c, again, p)
+		go func() {
+			defer close(p.done)
+			defer p.cancel(nil)
+			m.signIn(p.ctx, c, again, p)
+		}()
 	}
 	select {
 	case <-p.ready:
@@ -154,7 +180,8 @@ func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, e
 
 // signIn runs the sign-in p to the server of c within the sign-in's time, and ends it when it gave no link within
 // the Manager's timeout. It tells the owner its end when it gave a link, and otherwise gives its end to the request
-// that started it, dropping a connection that did not sign in.
+// that started it, dropping a connection that did not sign in. A sign-in ended by the removal of its connector tells
+// nothing and drops nothing.
 func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn) {
 	signing, cancel := context.WithTimeout(ctx, m.signIns.timeout)
 	defer cancel()
@@ -162,6 +189,10 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 	defer stop()
 	text, err := m.signedIn(starting, c, again, p)
 	m.signIns.end(c.Name, p)
+	if errors.Is(context.Cause(ctx), errRemoved) {
+		p.give("", c.Title+" did not sign in: "+errRemoved.Error())
+		return
+	}
 	linked := !p.ended() && p.link != ""
 	var refused refusal
 	switch {
@@ -207,7 +238,7 @@ func (m *Manager) signedIn(ctx context.Context, c Connector, again bool, p *sign
 	if err != nil {
 		return "", err
 	}
-	s.OAuth = &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Keep: m.keep(c.Name)}
+	s.OAuth = m.oauth(c.Name, nil)
 	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
 	switch {
 	case err != nil:
@@ -233,6 +264,9 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e := q.Get("error"); e != "" {
+		if !slices.Contains(refusals, e) {
+			e = "invalid_request"
+		}
 		err := refusal(e)
 		got <- callback{err: err}
 		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
@@ -240,6 +274,12 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	got <- callback{authorization: mcp.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
 	page(w, http.StatusOK, "Signed in. Return to the chat with Duq.")
+}
+
+// refusals are the error codes of an authorization server's answer to the redirect address, RFC 6749 §4.1.2.1.
+var refusals = []string{ //nolint:gochecknoglobals // The list of RFC 6749, read only.
+	"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
+	"server_error", "temporarily_unavailable",
 }
 
 // refusal is the error an authorization server sent to the redirect address.

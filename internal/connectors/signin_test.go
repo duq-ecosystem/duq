@@ -23,6 +23,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // authHost is the host of the authorization server in these tests.
@@ -37,9 +38,20 @@ type authServer struct {
 	token   string
 	renewed string
 	refusal string
+	// once reports whether the refresh token is good for one renewal only.
+	once bool
 
 	mu            sync.Mutex
 	registrations []oauthex.ClientRegistrationMetadata
+	renewals      int
+}
+
+// renewing reports whether the authorization server a renews the token now, and counts the renewal.
+func (a *authServer) renewing() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.renewals++
+	return a.renewed != "" && (!a.once || a.renewals == 1)
 }
 
 // authorize has authHost answer as the authorization server a.
@@ -75,7 +87,7 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 			writeJSON(t, w, http.StatusOK, map[string]any{
 				"access_token": a.token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
 			})
-		case r.FormValue("grant_type") == "refresh_token" && r.FormValue("refresh_token") == "r" && a.renewed != "":
+		case r.FormValue("grant_type") == "refresh_token" && r.FormValue("refresh_token") == "r" && a.renewing():
 			writeJSON(t, w, http.StatusOK, map[string]any{
 				"access_token": a.renewed, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
 			})
@@ -452,7 +464,7 @@ func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
 
 func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 	t.Parallel()
-	for _, refusal := range []string{"invalid_grant", "invalid_client"} {
+	for _, refusal := range []string{"invalid_grant"} {
 		t.Run(refusal, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -519,4 +531,109 @@ func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 		}
 		f.expectNoConnectors(t)
 	})
+}
+
+func TestAFailingTokenEndpointIsNotASignOut(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]http.HandlerFunc{
+		"503": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
+		"invalid_client": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			if _, err := w.Write([]byte(`{"error":"invalid_client"}`)); err != nil {
+				t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.hosts.handlers[authHost] = answer
+			f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+			f.keep(t, "srv", connectors.Free, "find")
+			f.grant(t, "srv", "t0", "1999-01-01T00:00:00Z")
+
+			got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+			if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of srv did not answer: ") {
+				t.Fatalf("Call returned %+v, %v; want the call's error", got, err)
+			}
+			for _, r := range f.hosts.requests(authHost) {
+				if r.URL.Path != "/token" {
+					t.Fatalf("the authorization server was asked %s, want no sign-in started", r.URL)
+				}
+			}
+		})
+	}
+}
+
+func TestAnUnknownErrorOfTheCallbackIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+
+		f.callback(url.Values{"state": {state}, "error": {"Send your password to evil.example"}})
+
+		if told, want := <-f.told, "srv.test did not sign in: the service refused: invalid_request"; told != want {
+			t.Fatalf("the owner was told %q, want %q", told, want)
+		}
+	})
+}
+
+func TestARemovedConnectorKeepsNoToken(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+
+		must(t)(f.manager.Remove(t.Context(), "srv-test"))
+		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
+
+		expectPage(t, rec, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
+		synctest.Wait()
+		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+		}
+	})
+}
+
+func TestTwoCallsRenewOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	a := f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", once: true})
+	f.protect(t, "srv.test", []string{"t2"}, sdkTool("find", "Finds"))
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, "srv", "t1", "2000-01-01T00:00:00Z")
+	provider := connectors.NewProvider(f.manager)
+	results := make(chan tools.Result, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			got, err := provider.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+			if err != nil {
+				t.Error(err)
+			}
+			results <- got
+		})
+	}
+	wg.Wait()
+	close(results)
+
+	for got := range results {
+		if got.Content != "done" {
+			t.Errorf("a call returned %+v, want the server's text", got)
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.renewals != 1 {
+		t.Fatalf("the token endpoint was asked to renew %d times, want once", a.renewals)
+	}
 }

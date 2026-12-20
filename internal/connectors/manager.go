@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -44,6 +45,10 @@ type Manager struct {
 	limits   Limits
 	// timeout bounds the start of a sign-in, until its link.
 	timeout time.Duration
+
+	mu sync.Mutex
+	// renewing holds, by the connector's name, the mutex held by one renewal of its token at a time.
+	renewing map[string]*sync.Mutex
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
@@ -58,7 +63,7 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 	}
 	return &Manager{
 		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, limits: limits,
-		timeout: timeout,
+		timeout: timeout, renewing: map[string]*sync.Mutex{},
 	}, nil
 }
 
@@ -356,19 +361,41 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 		return mcp.Server{}, err
 	}
 	s := mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
-	value, err := m.secrets.Get(ctx, grantName(c.Name))
+	g, err := m.load(c.Name)(ctx)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return s, nil
 	case err != nil:
 		return mcp.Server{}, err
 	}
-	var g mcp.Grant
-	if err := json.Unmarshal([]byte(value), &g); err != nil {
-		return mcp.Server{}, err
-	}
-	s.OAuth = &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Grant: &g, Keep: m.keep(c.Name)}
+	s.OAuth = m.oauth(c.Name, &g)
 	return s, nil
+}
+
+// oauth returns the sign-in of the sessions of the server of the connector name, from the kept grant g or nil.
+func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	renewing, ok := m.renewing[name]
+	if !ok {
+		renewing = &sync.Mutex{}
+		m.renewing[name] = renewing
+	}
+	return &mcp.OAuth{
+		Client: ClientDocument(m.signIns.publicURL), Grant: g, Keep: m.keep(name), Load: m.load(name), Renewing: renewing,
+	}
+}
+
+// load returns the function that reads the kept grant of the connector name.
+func (m *Manager) load(name string) func(context.Context) (mcp.Grant, error) {
+	return func(ctx context.Context) (mcp.Grant, error) {
+		var g mcp.Grant
+		value, err := m.secrets.Get(ctx, grantName(name))
+		if err != nil {
+			return g, err
+		}
+		return g, json.Unmarshal([]byte(value), &g)
+	}
 }
 
 // keep returns the function that keeps a grant of the connector name as its secret.
@@ -544,7 +571,8 @@ func names(list []string) string {
 	return strings.Join(list, ", ")
 }
 
-// Remove deletes the connector, its tools, its secret and its sign-in.
+// Remove ends the sign-in under way of the connector, then deletes the connector, its tools, its secret and its
+// sign-in.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if errors.Is(err, ErrNotFound) {
@@ -553,6 +581,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	m.signIns.stop(connector)
 	return c.Title + " is removed.", m.drop(ctx, connector)
 }
 

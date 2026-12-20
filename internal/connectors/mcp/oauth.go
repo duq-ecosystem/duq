@@ -30,12 +30,15 @@ type Grant struct {
 	Token        *oauth2.Token    `json:"token"`
 }
 
-// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, and Keep,
-// which keeps a grant the authorization server gave or renewed.
+// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, Keep, which
+// keeps a grant the authorization server gave or renewed, Load, which reads the kept grant, and Renewing, held by
+// one renewal of the server's token at a time.
 type OAuth struct {
-	Client ClientMetadata
-	Grant  *Grant
-	Keep   func(context.Context, Grant) error
+	Client   ClientMetadata
+	Grant    *Grant
+	Keep     func(context.Context, Grant) error
+	Load     func(context.Context) (Grant, error)
+	Renewing *sync.Mutex
 }
 
 // Authorization is what the authorization server sent to the redirect address.
@@ -111,29 +114,41 @@ func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
 	}
-	cfg := &oauth2.Config{
-		ClientID: g.ClientID, ClientSecret: g.ClientSecret,
-		Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle},
-	}
-	return &keeping{ctx: ctx, source: cfg.TokenSource(refresh, g.Token), grant: g, keep: o.Keep}
+	return &keeping{refresh: refresh, ctx: ctx, grant: g, oauth: o}
 }
 
-// keeping is a token source that keeps the grant with every token its source renewed.
+// keeping is a token source that renews the token of its grant one renewal of the server at a time, and keeps the
+// grant with every token it renewed. Under o.Renewing it reads the kept grant first, so that a token another session
+// renewed is taken, not renewed again.
 type keeping struct {
-	mu     sync.Mutex
-	ctx    context.Context
-	source oauth2.TokenSource
-	grant  Grant
-	keep   func(context.Context, Grant) error
+	refresh context.Context
+	ctx     context.Context
+	grant   Grant
+	oauth   *OAuth
 }
 
 func (k *keeping) Token() (*oauth2.Token, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	token, err := k.source.Token()
-	if err != nil || token.AccessToken == k.grant.Token.AccessToken {
-		return token, err
+	if k.grant.Token.Valid() {
+		return k.grant.Token, nil
+	}
+	k.oauth.Renewing.Lock()
+	defer k.oauth.Renewing.Unlock()
+	kept, err := k.oauth.Load(k.ctx)
+	if err != nil {
+		return nil, err
+	}
+	k.grant = kept
+	if k.grant.Token.Valid() {
+		return k.grant.Token, nil
+	}
+	cfg := &oauth2.Config{
+		ClientID: k.grant.ClientID, ClientSecret: k.grant.ClientSecret,
+		Endpoint: oauth2.Endpoint{TokenURL: k.grant.TokenURL, AuthStyle: k.grant.AuthStyle},
+	}
+	token, err := cfg.TokenSource(k.refresh, k.grant.Token).Token()
+	if err != nil {
+		return nil, err
 	}
 	k.grant.Token = token
-	return token, k.keep(k.ctx, k.grant)
+	return token, k.oauth.Keep(k.ctx, k.grant)
 }
