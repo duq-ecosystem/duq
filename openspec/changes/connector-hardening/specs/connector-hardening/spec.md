@@ -215,6 +215,13 @@ line, cut at 200 characters. A registry server SHALL NOT be kept under the name 
   the owner approves
 - **THEN** the card names `a` and `b`, and `c` stays `asks`
 
+#### Scenario: Pipeline: A call not prepared is asked again
+- **GIVEN** a call of `connectors_connect` without a resolved connector, or of `connectors_set_tools` without
+  tools, recorded by an earlier version of Duq
+- **WHEN** it runs after the owner approved it
+- **THEN** its result is the error `Ask again: this call was prepared by an earlier version of Duq.`, and nothing
+  is connected or set
+
 #### Scenario: Pipeline: A connector without tools has nothing to set
 - **GIVEN** a connector `srv` titled `Notes` with no kept tools
 - **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools

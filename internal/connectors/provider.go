@@ -162,6 +162,16 @@ func serverCard(title, host string, t Tool) func(context.Context, json.RawMessag
 	}
 }
 
+// notPrepared is the result of a call of connectors_connect or connectors_set_tools that its preparation did not
+// write: one the gate of an earlier version of Duq recorded.
+const notPrepared = "Ask again: this call was prepared by an earlier version of Duq."
+
+// unprepared reports whether a call of the tool name with the tools is one its preparation did not write: a call of
+// connectors_connect without its resolved connector, which runs before, or of connectors_set_tools without tools.
+func unprepared(name string, tools []string) bool {
+	return name == toolConnect || name == toolSetTools && len(tools) == 0
+}
+
 // connectArguments are the arguments of an approved call of connectors_connect: the server as the model gave it and
 // the connector its preparation resolved.
 type connectArguments struct {
@@ -292,13 +302,15 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	}
 	var args struct {
 		Query     string   `json:"query"`
-		Server    string   `json:"server"`
 		Connector string   `json:"connector"`
 		Tools     []string `json:"tools"`
 		State     string   `json:"state"`
 	}
 	if err := json.Unmarshal(arguments, &args); err != nil {
 		return tools.Result{Content: "invalid arguments: " + err.Error(), IsError: true}, nil
+	}
+	if unprepared(name, args.Tools) {
+		return tools.Result{Content: notPrepared, IsError: true}, nil
 	}
 	m := p.manager
 	var text string
@@ -308,8 +320,6 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		text, err = m.Search(ctx, args.Query)
 	case toolList:
 		text, err = m.List(ctx)
-	case toolConnect:
-		text, err = m.Connect(ctx, args.Server)
 	case toolSetTools:
 		text, err = m.SetTools(ctx, args.Connector, args.Tools, args.State)
 	case toolRefresh:

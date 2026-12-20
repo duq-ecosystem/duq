@@ -82,6 +82,10 @@ runs, and `Prepared.Card` as its description. An error of `Prepare` is an error 
   named; the card is `<title>: set <tools> to <state>`; the approved call sets exactly those. An unknown connector
   is a `Refusal` with the text `SetTools` gives for it. When the prepared list of names is empty, the call is the `Refusal`
   `<title> has no tools to set.`, so no approved call is left to set tools a later refresh adds.
+- No legacy path (review 2, item 10): a call of `connectors_connect` without `resolved`, or of
+  `connectors_set_tools` without tools, is one the gate of an earlier version recorded; `Provider.Call` answers it
+  `tools.Result{IsError: true}` with `Ask again: this call was prepared by an earlier version of Duq.` and runs
+  nothing. The owner's commands call the `Manager` directly.
 - A server's tool: `Prepare` returns the arguments unchanged and the card `<connector title> (<host>): <tool>`, then
   the first line of the server's description cut at 200 characters.
 

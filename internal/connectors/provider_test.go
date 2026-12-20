@@ -3,6 +3,7 @@ package connectors_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"slices"
@@ -170,9 +171,10 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	f.connectAllFeaturedBut(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	p := connectors.NewProvider(f.manager)
+	connect := prepare(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
 	for _, c := range []struct{ tool, arguments, want string }{
 		{"connectors_search", `{"query":""}`, `Nothing found for "".`},
-		{"connectors_connect", `{"server":"https://srv.test/mcp"}`, "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."},
+		{"connectors_connect", string(connect.Arguments), "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."},
 		{"connectors_set_tools", `{"connector":"srv-test","tools":["find"],"state":"free"}`, "srv.test: 1 tools set to free."},
 		{"connectors_refresh", `{"connector":"srv-test"}`, "srv.test: new none; changed none; gone none."},
 		{"connectors_remove", `{"connector":"srv-test"}`, "srv.test is removed."},
@@ -430,5 +432,30 @@ func TestAnAddressDoesNotTakeAShippedName(t *testing.T) {
 	}
 	if prepared := prepare(t, connectors.NewProvider(f.manager), "connectors_connect", `{"server":"gitmcp-address"}`); !strings.HasSuffix(prepared.Card, "\nNot checked by Duq.") {
 		t.Fatalf("the card of the kept connector is %q, want it marked as not checked", prepared.Card)
+	}
+}
+
+func TestACallNotPreparedIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a")
+	f.serve("other.test", sdkTool("find", "Finds"))
+	p := connectors.NewProvider(f.manager)
+	want := tools.Result{Content: "Ask again: this call was prepared by an earlier version of Duq.", IsError: true}
+
+	for name, arguments := range map[string]string{
+		"connectors_connect":   `{"server":"https://other.test/mcp"}`,
+		"connectors_set_tools": `{"connector":"srv","state":"free"}`,
+	} {
+		if got, err := p.Call(t.Context(), name, json.RawMessage(arguments)); err != nil || got != want {
+			t.Errorf("%s returned %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+
+	if _, err := f.store.Get(t.Context(), "other-test"); !errors.Is(err, connectors.ErrNotFound) {
+		t.Fatalf("other-test is kept (%v), want nothing connected", err)
+	}
+	if want := map[string]connectors.State{"a": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
 	}
 }
