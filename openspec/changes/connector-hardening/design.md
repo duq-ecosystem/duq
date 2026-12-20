@@ -116,7 +116,9 @@ error. Renewals of one connector are made one at a time, by a lock per connector
 accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `invalid_request`. Only
 `invalid_grant` asks for a sign-in again. A sign-in ended by the removal of its connector tells the owner nothing
 and drops nothing; a request that waits for its link is answered `<title> did not sign in: the connector is
-removed`. `Remove` and `drop` forget the connector's renewal lock (D-13).
+removed`. The connector's lock is never forgotten (D-13): a waiter on an old lock and a newcomer would hold
+different locks, and a name removed and connected again could get the old header (review 4, item 5). The map keeps
+one small lock for every name used in the process.
 
 ### D-7. States by name (defect 9)
 
@@ -178,13 +180,14 @@ may still be kept.
 
 The lock of a connector's renewals is a channel of one slot (`mcp.OAuth.Renewing`), so that a test's bubble of
 `testing/synctest` sees a waiter as blocked. A renewal holds it from the read of the kept grant to its keeping; a
-sign-in holds it while it keeps its grant; `drop` holds it for the whole removal and then forgets it. `Keep` reads the
+sign-in holds it while it keeps its grant; `drop` holds it for the whole removal and keeps it. `Keep` reads the
 connector first and refuses, with `ErrNotFound`, one that is removed, so no `oauth/<name>` is written after a
 removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed is no
 error, so two removals of one connector both end with `<title> is removed.`.
 
-`Manager.Key` writes `connector/<name>` under the same lock after it reads the connector again, so a removal leaves
-no key; a connector removed meanwhile answers `Nothing asks for a key.`. An action whose connector is removed while
+`Manager.Key` reads the connector and its kept keys, decides which header waits, and writes `connector/<name>`, all
+under the same lock (review 4, item 5), so a removal leaves no key, a connector removed meanwhile answers
+`Nothing asks for a key.`, and two keys sent at once keep both headers. An action whose connector is removed while
 it runs — a refresh, a setting of tools, the keeping of a connection's tools — answers that action's text of an
 unknown connector, `No MCP server is connected as <name>.`, not an error of the core (review 3, item 8).
 

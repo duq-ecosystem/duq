@@ -351,7 +351,7 @@ read one session's token at once without a race. The callback SHALL tell the own
 
 A renewal, a sign-in or a key of a connector SHALL NOT be kept once the connector is removed; two removals of one
 connector at once SHALL both end without an error; an action whose connector is removed while it runs SHALL answer
-`No MCP server is connected as <name>.`.
+`No MCP server is connected as <name>.`. Two keys of one connector sent at once SHALL both be kept.
 
 #### Scenario: Pipeline: A renewal in flight when the connector is removed keeps no secret
 - **GIVEN** a connector `srv` whose token is being renewed
@@ -360,8 +360,13 @@ connector at once SHALL both end without an error; an action whose connector is 
 
 #### Scenario: Pipeline: A removal leaves no key
 - **GIVEN** a connector `srv` that waits for the key `X-Key`
-- **WHEN** it is removed after `/key srv k` read it and before the key is written
+- **WHEN** `/key srv k` is sent while `srv` is being removed
 - **THEN** the answer is `Nothing asks for a key.`, and the store of secrets holds no `connector/srv`
+
+#### Scenario: Pipeline: Two keys at once keep both headers
+- **GIVEN** a connector `srv` that waits for `X-Key` and then for `Authorization` as `Bearer {token}`
+- **WHEN** `/key srv k` and `/key srv t` are sent at once, the second while the first reads the kept keys
+- **THEN** `connector/srv` holds `X-Key: k` and `Authorization: Bearer t`
 
 #### Scenario: Pipeline: A connector that vanishes is told
 - **GIVEN** a connector `srv`, or one being connected as `srv-test`

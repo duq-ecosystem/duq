@@ -51,7 +51,8 @@ type Manager struct {
 
 	mu sync.Mutex
 	// renewing holds, by the connector's name, the lock of one slot held by one renewal of its token, a keeping of
-	// its grant, or its removal at a time.
+	// its grant, a keeping of a key, or its removal at a time. A lock is never deleted, so that a waiter on it and a
+	// newcomer hold the same one: the map keeps one small lock for every name used in this process.
 	renewing map[string]chan struct{}
 }
 
@@ -560,34 +561,32 @@ func waiting(c Connector, keys map[string]string) (Header, bool) {
 }
 
 // Key keeps key as the value of the first header of the connector name that waits for one, and goes on connecting.
+// The kept keys are read, and what waits is decided, under the connector's lock, so that two keys at once keep both.
 func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
-	c, err := m.store.Get(ctx, name)
-	if errors.Is(err, ErrNotFound) {
-		return nothingAsks, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	keys, err := m.keys(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	h, ok := waiting(c, keys)
-	if !ok {
-		return nothingAsks, nil
-	}
-	keys[h.Name] = fill(h.Value, key)
-	value, err := json.Marshal(keys)
-	if err != nil {
-		return "", err
-	}
-	err = m.under(name, func() error {
-		if _, err := m.store.Get(ctx, name); err != nil {
+	var c Connector
+	asks := false
+	err := m.under(name, func() error {
+		var err error
+		if c, err = m.store.Get(ctx, name); err != nil {
+			return err
+		}
+		keys, err := m.keys(ctx, name)
+		if err != nil {
+			return err
+		}
+		h, ok := waiting(c, keys)
+		if !ok {
+			return nil
+		}
+		asks = true
+		keys[h.Name] = fill(h.Value, key)
+		value, err := json.Marshal(keys)
+		if err != nil {
 			return err
 		}
 		return m.secrets.Put(ctx, secretName(name), string(value))
 	})
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || err == nil && !asks {
 		return nothingAsks, nil
 	}
 	if err != nil {
@@ -606,24 +605,16 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
-// drop deletes the connector name, its tools, its secret and its sign-in under the lock of its renewals, and forgets
-// the lock. The secrets are deleted whatever the store answered; a connector already removed is no error.
+// drop deletes the connector name, its tools, its secret and its sign-in under the connector's lock, which it keeps.
+// The secrets are deleted whatever the store answered; a connector already removed is no error.
 func (m *Manager) drop(ctx context.Context, name string) error {
-	lock := m.renewal(name)
-	lock <- struct{}{}
-	defer func() {
-		m.mu.Lock()
-		if m.renewing[name] == lock {
-			delete(m.renewing, name)
+	return m.under(name, func() error {
+		err := m.store.Remove(ctx, name)
+		if errors.Is(err, ErrNotFound) {
+			err = nil
 		}
-		m.mu.Unlock()
-		<-lock
-	}()
-	err := m.store.Remove(ctx, name)
-	if errors.Is(err, ErrNotFound) {
-		err = nil
-	}
-	return errors.Join(err, m.secrets.Delete(ctx, secretName(name)), m.secrets.Delete(ctx, grantName(name)))
+		return errors.Join(err, m.secrets.Delete(ctx, secretName(name)), m.secrets.Delete(ctx, grantName(name)))
+	})
 }
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.

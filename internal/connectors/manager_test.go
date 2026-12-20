@@ -509,6 +509,65 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	}
 }
 
+// gated is a store of secrets whose first Get reads the secret and then waits until gate is closed.
+type gated struct {
+	*secretstest.Memory
+	gate   chan struct{}
+	passed atomic.Bool
+}
+
+func (g *gated) Get(ctx context.Context, name string) (string, error) {
+	value, err := g.Memory.Get(ctx, name)
+	if !g.passed.Swap(true) {
+		<-g.gate
+	}
+	return value, err
+}
+
+func TestTwoKeysAtOnceKeepBothHeaders(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.serve("srv.test", sdkTool("find", "Finds"))
+		if err := f.store.Add(t.Context(), connectors.Connector{
+			Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+			Headers: []connectors.Header{
+				{Name: "X-Key", Description: "The key", Required: true},
+				{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		keys := &gated{Memory: f.secrets, gate: make(chan struct{})}
+		m, err := connectors.NewManager(f.store, mcp.New(f.hosts, connectorsTimeout, callBounds),
+			registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), keys, f.signIns,
+			bounds, connectorsTimeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := make(chan struct{})
+		go func() {
+			defer close(first)
+			must(t)(m.Key(context.Background(), "srv", "k"))
+		}()
+		synctest.Wait()
+		second := make(chan struct{})
+		go func() {
+			defer close(second)
+			must(t)(m.Key(context.Background(), "srv", "t"))
+		}()
+		synctest.Wait()
+
+		close(keys.gate)
+		<-first
+		<-second
+
+		if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
+			t.Fatalf("the secret connector/srv is %q, %v; want both headers", secret, err)
+		}
+	})
+}
+
 func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyed)
@@ -1126,25 +1185,47 @@ func TestAConnectorThatVanishesIsTold(t *testing.T) {
 	}
 }
 
+// held is a store whose Remove waits until gate is closed.
+type held struct {
+	*connectorstest.Store
+	gate chan struct{}
+}
+
+func (h *held) Remove(ctx context.Context, name string) error {
+	<-h.gate
+	return h.Store.Remove(ctx, name)
+}
+
 func TestARemovalLeavesNoKey(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
-		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	store := &vanishing{Store: f.store, at: "Get"}
-	m := f.over(t, store)
-	store.vanish = func() { must(t)(m.Remove(t.Context(), "srv")) }
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		if err := f.store.Add(t.Context(), connectors.Connector{
+			Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+			Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		store := &held{Store: f.store, gate: make(chan struct{})}
+		m := f.over(t, store)
+		removed := make(chan struct{})
+		go func() {
+			defer close(removed)
+			must(t)(m.Remove(context.Background(), "srv"))
+		}()
+		synctest.Wait()
+		answer := make(chan string, 1)
+		go func() { answer <- must(t)(m.Key(context.Background(), "srv", "k")) }()
+		synctest.Wait()
 
-	got := must(t)(m.Key(t.Context(), "srv", "k"))
+		close(store.gate)
+		<-removed
 
-	if got != "Nothing asks for a key." {
-		t.Fatalf("Key returned %q, want Nothing asks for a key.", got)
-	}
-	if _, err := f.secrets.Get(t.Context(), "connector/srv"); !errors.Is(err, secrets.ErrNotFound) {
-		t.Fatalf("the secret connector/srv is kept (%v), want none", err)
-	}
+		if got := <-answer; got != "Nothing asks for a key." {
+			t.Fatalf("Key returned %q, want Nothing asks for a key.", got)
+		}
+		if _, err := f.secrets.Get(t.Context(), "connector/srv"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret connector/srv is kept (%v), want none", err)
+		}
+	})
 }
