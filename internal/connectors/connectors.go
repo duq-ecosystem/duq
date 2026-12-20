@@ -1,5 +1,5 @@
 // Package connectors holds the MCP servers the owner connected to Duq: the port of their store, the actions that
-// manage them, and the provider of their tools.
+// manage them, the sign-ins to them, and the provider of their tools.
 package connectors
 
 import (
