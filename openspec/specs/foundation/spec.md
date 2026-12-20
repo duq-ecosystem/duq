@@ -427,10 +427,10 @@ goes to a branch first.
 - **THEN** the step `Environment` fails with `the CI environment image of these inputs is not built: push the change to a branch first`
 
 ### Requirement: A branch builds the CI environment image
-A push to a branch other than `master` that changes an input of the CI environment image SHALL build the image of
-those inputs and push it, unless it exists. The build SHALL reuse every layer of the cache
-`ghcr.io/duq-ecosystem/duq-ci-cache` whose instruction and inputs are unchanged, and SHALL then write the layers of
-every stage of `build/ci/Dockerfile` to that cache.
+Every push to a branch other than `master` SHALL build the CI environment image from the files of that branch and
+push it under the tag of its inputs, in place of an earlier image of that tag. The build SHALL reuse every layer of
+the cache `ghcr.io/duq-ecosystem/duq-ci-cache` whose instruction and inputs are unchanged, and SHALL then write the
+layers of every stage of `build/ci/Dockerfile` to that cache.
 
 #### Scenario: Pipeline: a branch that changes a dependency builds the image
 - **WHEN** a commit that changes `go.sum` is pushed to a branch other than `master`
@@ -442,6 +442,17 @@ every stage of `build/ci/Dockerfile` to that cache.
   earlier build wrote the cache
 - **THEN** the log of the step `Build and push` shows the cache `ghcr.io/duq-ecosystem/duq-ci-cache` imported, every
   step of the stages `dist`, `go`, `tools`, `openspec` and `base` as `CACHED`, and the cache exported to the registry
+
+#### Scenario: Pipeline: a branch that changes a copied file builds the image anew
+- **WHEN** a commit that changes a file the stage `warm` copies and no input of the image is pushed to a branch other
+  than `master`
+- **THEN** the log of the step `Build and push` shows the steps of the stage `warm` run, not `CACHED`, and the image
+  pushed under the tag of the inputs
+
+#### Scenario: Pipeline: a branch that changes no copied file builds nothing anew
+- **WHEN** a commit that changes only files under `openspec/` is pushed to a branch other than `master`, after an
+  earlier build of the same code wrote the cache
+- **THEN** the log of the step `Build and push` shows every step of the stage `warm` as `CACHED`
 
 ### Requirement: Upstream images come from the project's registry
 Every image of Docker Hub that a build, the stack or the pipeline uses SHALL be named as its copy
