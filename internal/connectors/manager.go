@@ -152,6 +152,10 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 		case unknown != nil:
 			return server + " did not connect: " + m.told(unknown), nil
 		}
+		if h, ok := unfillable(resolved); ok {
+			return resolved.Title + " declares the header " + h.Name + " with more than one value to fill; " +
+				"Duq does not connect it.", nil
+		}
 		c, err = m.kept(ctx, resolved)
 	}
 	if err != nil {
@@ -161,6 +165,17 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 		return c.Title + " is already connected.", nil
 	}
 	return m.finish(ctx, c)
+}
+
+// unfillable returns the first required header of c whose declared value has more than one placeholder, which one
+// key cannot fill, and whether there is one.
+func unfillable(c Connector) (Header, bool) {
+	for _, h := range c.Headers {
+		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
+			return h, true
+		}
+	}
+	return Header{}, false
 }
 
 // kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.

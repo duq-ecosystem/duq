@@ -37,7 +37,7 @@
 - [x] 5.2 `Remove`, `session`, the renewal, the callback (scenarios of "A sign-in ends cleanly")
 - [x] 5.3 `Store.SetState` by name, the refresh in one transaction: the stores, the contract suite (scenario "A
       state set during a refresh lands on its tool")
-- [ ] 5.4 Two placeholders (scenario "Two placeholders are refused")
+- [x] 5.4 Two placeholders (scenario "Two placeholders are refused")
 
 ## 6. Documents and checks
 

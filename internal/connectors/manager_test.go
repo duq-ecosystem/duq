@@ -925,3 +925,16 @@ func TestAStateSetDuringARefreshLandsOnItsTool(t *testing.T) {
 		})
 	}
 }
+
+func TestTwoPlaceholdersAreRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
+		`"headers":[{"name":"Authorization","description":"The pair","isRequired":true,"value":"{user}:{token}"}]}]`))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+
+	if want := "Title of io.example/docs declares the header Authorization with more than one value to fill; Duq does not connect it."; got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+	f.expectNoConnectors(t)
+}
