@@ -19,13 +19,13 @@ var ErrNoAnswer = errors.New("no answer to the question")
 
 // Screen is the terminal of the installer: its dialogue and its steps.
 type Screen interface {
-	Dialogue
+	dialogue
 	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
 }
 
-// Dialogue is what the installer shows and asks.
-type Dialogue interface {
+// dialogue is what the installer shows and asks.
+type dialogue interface {
 	// Header shows what is being installed.
 	Header() error
 	// Choose asks the question until one of options is chosen, and returns its name.
@@ -91,7 +91,7 @@ func notEmpty(_ context.Context, answer string) (string, error) {
 // standard error of the plain screen's steps.
 func For(in, out, errOut *os.File) Screen {
 	if styledFor(in, out) {
-		return Styled(in, out, os.Environ())
+		return newStyled(in, out, os.Environ())
 	}
 	return Plain(in, out, errOut)
 }
@@ -99,7 +99,7 @@ func For(in, out, errOut *os.File) Screen {
 // ForPairing returns the styled pairing when in and out are both terminals, and the plain one otherwise.
 func ForPairing(in, out *os.File) Pairing {
 	if styledFor(in, out) {
-		return StyledPairing(in, out, os.Environ())
+		return newStyled(in, out, os.Environ())
 	}
 	return &plain{out: out}
 }
@@ -107,9 +107,9 @@ func ForPairing(in, out *os.File) Pairing {
 // ForSignIn returns the styled sign-in when in and out are both terminals, and the plain one otherwise.
 func ForSignIn(in, out *os.File) SignIn {
 	if styledFor(in, out) {
-		return StyledSignIn(in, out, os.Environ())
+		return styledSignIn{newStyled(in, out, os.Environ())}
 	}
-	return PlainSignIn(in, out)
+	return plainSignIn{newPlain(in, out, nil)}
 }
 
 // styledFor reports whether in and out are both terminals.

@@ -124,7 +124,7 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := StyledPairing(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
+	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := StyledPairing(d.tty, d.tty, []string{"TERM=dumb"})
+	s := newStyled(d.tty, d.tty, []string{"TERM=dumb"})
 	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
 	}

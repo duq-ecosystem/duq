@@ -59,19 +59,9 @@ type styled struct {
 	lines io.Writer
 }
 
-// Styled returns the styled screen on the terminals in and out, whose colours are found out from environ.
-func Styled(in, out *os.File, environ []string) Screen {
+// newStyled returns the styled screen on the terminals in and out, whose colours are found out from environ.
+func newStyled(in, out *os.File, environ []string) *styled {
 	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
-}
-
-// StyledPairing returns the styled pairing on the terminals in and out, whose colours are found out from environ.
-func StyledPairing(in, out *os.File, environ []string) Pairing {
-	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
-}
-
-// StyledSignIn returns the styled sign-in on the terminals in and out, whose colours are found out from environ.
-func StyledSignIn(in, out *os.File, environ []string) SignIn {
-	return styledSignIn{&styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}}
 }
 
 // styledSignIn is the styled screen of a sign-in: its own Ask, Refused and Check.

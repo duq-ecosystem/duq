@@ -13,7 +13,7 @@ import (
 const signInQuestion = "API key of the model provider"
 
 func (d *display) signIn() SignIn {
-	return StyledSignIn(d.tty, d.tty, []string{"TERM=xterm-256color"})
+	return styledSignIn{newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})}
 }
 
 func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
@@ -61,7 +61,7 @@ func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	s := PlainSignIn(strings.NewReader("\n  \ncode#state\n"), &out)
+	s := plainSignIn{newPlain(strings.NewReader("\n  \ncode#state\n"), &out, nil)}
 	code, err := s.Ask(t.Context(), signInQuestion)
 	if err != nil || code != "code#state" {
 		t.Errorf("Ask returned %q and %v, want %q", code, err, "code#state")
@@ -99,7 +99,7 @@ func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
 func TestThePlainRefusalIsALine(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	if err := PlainSignIn(strings.NewReader(""), &out).Refused(t.Context(), "the provider refused this key"); err != nil {
+	if err := (plainSignIn{newPlain(strings.NewReader(""), &out, nil)}).Refused(t.Context(), "the provider refused this key"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), "the provider refused this key\n"; got != want {
@@ -141,7 +141,7 @@ func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
 func TestThePlainCheckPrintsSignedIn(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	if err := PlainSignIn(strings.NewReader(""), &out).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
+	if err := (plainSignIn{newPlain(strings.NewReader(""), &out, nil)}).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), "Signed in\n"; got != want {

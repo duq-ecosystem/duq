@@ -141,11 +141,11 @@ func (d *display) typeKeys(t *testing.T, keys string) {
 
 // styled returns the styled screen on the display, in a colour terminal.
 func (d *display) styled() Screen {
-	return Styled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+	return newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 }
 
 func (d *display) pairing() Pairing {
-	return StyledPairing(d.tty, d.tty, []string{"TERM=xterm-256color"})
+	return newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 }
 
 // The keys of a terminal.
@@ -250,7 +250,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := Styled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 	if err := s.Done("Duq is installed.", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
 func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := Styled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
+	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	release := make(chan struct{})
 	stepped := make(chan error, 1)
 	go func() {
