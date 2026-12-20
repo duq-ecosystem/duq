@@ -100,8 +100,9 @@ func TestEngineHealthcheckOfAServingEngine(t *testing.T) {
 	lis := bufconn.Listen(1 << 20)
 	open := servedOn(t, lis)
 	env := engineEnvironment(t)
-	served := make(chan ran, 1)
-	go func() { served <- runCoreWith(t, open, "rev", env, "engine") }()
+	served := make(chan int, 1)
+	engine := coreProgram(t, open, "", "rev", env)
+	go func() { served <- run(engine, []string{"engine"}) }()
 
 	r := runCoreWith(t, open, "rev", map[string]string{"DUQ_ENGINE_GRPC_ADDR": env["DUQ_ENGINE_GRPC_ADDR"]}, "engine", "healthcheck")
 
