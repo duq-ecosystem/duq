@@ -366,8 +366,8 @@ func noToolsToSetText(title string) string {
 	return title + " has no tools to set."
 }
 
-// notPreparedText is the result of a call of connectors_connect or connectors_set_tools that its preparation did not
-// write: one the gate of an earlier version of Duq recorded.
+// notPreparedText is the result of an approved call that its preparation did not write: one the gate of an earlier
+// version of Duq recorded.
 const notPreparedText = "Ask again: this call was prepared by an earlier version of Duq."
 
 // goneToolText is the result of a call of the tool name that is no tool of Duq any more.
@@ -383,6 +383,16 @@ func tooLargeText(title string, limit int64) string {
 
 // notObjectReason is what is wrong with arguments that are not a JSON object.
 const notObjectReason = "the arguments are not a JSON object"
+
+// notTakenReason is what is wrong with arguments that hold the key a tool does not take.
+func notTakenReason(key string) string {
+	return "it does not take " + key
+}
+
+// notOfTypeReason is what is wrong with arguments whose key holds a value of another type than its schema declares.
+func notOfTypeReason(key string) string {
+	return key + " is not of the type its schema declares"
+}
 
 // missingReason is what is wrong with arguments that lack the key a tool requires, or give it empty.
 func missingReason(key string) string {

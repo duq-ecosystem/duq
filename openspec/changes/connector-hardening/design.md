@@ -82,25 +82,33 @@ renders it.
 before it records the pending approval: a `RefusalError` is `tools.Result{Content: Text, IsError: true}` and records
 nothing; otherwise it records the pending approval with `Prepared.Arguments`, the frozen arguments `ExecuteApproved`
 later runs, and `Prepared.Card` as its description. Any other error of `Prepare` is an error of the core. A provider
-that is not a `Preparer` is gated as before; a wrapper of a provider forwards `Prepare`.
+that is not a `Preparer` is gated as before; a wrapper of a provider forwards `Prepare` and `CallPrepared`.
 
 The six managing tools run from one table of their definition, their typed arguments, their call and their
-preparation (`managing.go`); nothing switches on a tool's name. The arguments are read once: decoded with
-`DisallowUnknownFields` into the tool's typed arguments, whose `validate` names a required one missing or empty; the
-schema is parsed once only for the names of the arguments a refusal lists. A call whose arguments are refused is
-`<tool> takes <its arguments>; <what is wrong>.` as an error result, `IsError: true`, as every refusal of a call is;
-what is wrong is `the arguments are not a JSON object` for a value that is not one or is followed by more, the
-decoder's error for a key the tool does not take (`json: unknown field "<key>"`) or a value of another type, or
-`<key> is missing or empty`.
+preparation (`managing.go`); nothing switches on a tool's name. The schema a tool declares is the one source of the
+rules of the model's arguments: they are decoded into `map[string]json.RawMessage` and refused when they are not a
+JSON object, hold a key outside the schema's `properties` (`it does not take <key>`), or lack a key of its
+`required` or give it `null` or `""` (`<key> is missing or empty`); then they are decoded into the tool's typed
+arguments, and a value of another type is `<key> is not of the type its schema declares`. A refusal is
+`<tool> takes <its properties, comma-separated, or no arguments>; <what is wrong>.` as an error result,
+`IsError: true`, as every refusal of a call is; no wording of `encoding/json` reaches it. An enumerated value is
+checked where it is parsed, a state by `parseState`, once.
+
+The model's arguments and the approved call are two paths of the port: `Call` runs a tool without consequences, and
+`Prepare` prepares one with consequences, both with the model's arguments; `tools.Preparer.CallPrepared` runs the
+call a preparation wrote, after the owner's confirmation, and `approval.Gate.ExecuteApproved` runs a `Preparer`'s
+pending call by it. A prepared call is a type of its own (`connectPrepared`, `setToolsPrepared`), not part of the
+model's schema: what the model sends under its keys is refused as any undeclared key, and only `CallPrepared` reads
+it. A prepared call that does not decode, as one the gate of an earlier version recorded, is answered
+`Ask again: this call was prepared by an earlier version of Duq.`.
 
 - `connectors_connect`: `Prepare` resolves the server as `Connect` does (a kept connector, the shipped list, an
   address, the registry, within `DUQ_CONNECTORS_TIMEOUT`). A server that does not resolve, whose address is refused
   or whose header cannot be filled is a `RefusalError` with the text `Connect` gives for it. Otherwise the arguments are
   `{"server": <as given>, "resolved": <the connector>}` and the card is `Connect <title> — <address> (<transport>)`,
   then `Asks for: <the names of the headers asked of the owner, comma-separated>` when there are some, then
-  `Not checked by Duq.` for a server not of the shipped list. A call whose arguments hold `resolved` connects
-  exactly that connector and asks the registry nothing; `resolved` is not in the tool's schema, and `Prepare`
-  overwrites whatever the model put there. `/connect` of the owner calls `Manager.Connect` directly.
+  `Not checked by Duq.` for a server not of the shipped list. The approved call connects exactly `resolved` and asks
+  the registry nothing; the model cannot give `resolved` (see above). `/connect` of the owner calls `Manager.Connect` directly.
 - `connectors_set_tools`: `Prepare` writes the names of the connector's kept tools into the arguments when none are
   named; the card is `<title>: set <tools> to <state>`; the approved call sets exactly those. An unknown connector
   is a `RefusalError` with the text `SetTools` gives for it. When the prepared list of names is empty, the call is the `RefusalError`

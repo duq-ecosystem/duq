@@ -8,10 +8,12 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -165,18 +167,16 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	f.connectAllFeaturedBut(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	p := connectors.NewProvider(f.manager)
-	connect := prepare(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
 	for _, c := range []struct{ tool, arguments, want string }{
 		{"connectors_search", `{"query":""}`, `Nothing found for "".`},
-		{"connectors_connect", string(connect.Arguments), "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."},
+		{"connectors_connect", `{"server":"https://srv.test/mcp"}`, "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."},
 		{"connectors_set_tools", `{"connector":"srv-test","tools":["find"],"state":"free"}`, "srv.test: 1 tools set to free."},
 		{"connectors_refresh", `{"connector":"srv-test"}`, "srv.test: new none; changed none; gone none."},
 		{"connectors_remove", `{"connector":"srv-test"}`, "srv.test is removed."},
 		{"connectors_list", `{}`, "cloudflare-docs — Cloudflare Docs, https://docs.mcp.cloudflare.com/mcp"},
 	} {
-		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
-		if err != nil || got.IsError || !strings.HasPrefix(got.Content, c.want) {
-			t.Fatalf("%s returned %+v, %v; want %q", c.tool, got, err, c.want)
+		if got := approved(t, p, c.tool, c.arguments); got.IsError || !strings.HasPrefix(got.Content, c.want) {
+			t.Fatalf("%s returned %+v; want %q", c.tool, got, c.want)
 		}
 	}
 }
@@ -193,42 +193,77 @@ func TestNoConnectorIsNamedConnectors(t *testing.T) {
 	}
 }
 
+// pending records the calls the approval gate asks the owner to confirm.
+type pending struct {
+	mu       sync.Mutex
+	recorded []approval.Pending
+}
+
+func (p *pending) Record(_ context.Context, call approval.Pending) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.recorded = append(p.recorded, call)
+	return nil
+}
+
+// offer returns the result of the model's call of the tool name with the arguments through the approval gate of p,
+// and what the gate recorded for the owner's confirmation.
+func offer(t *testing.T, p *connectors.Provider, name, arguments string) (tools.Result, []approval.Pending) {
+	t.Helper()
+	rec := &pending{}
+	got, err := approval.NewGate(p).ForTurn(rec, func() string { return "1" }).Call(t.Context(), name, json.RawMessage(arguments))
+	if err != nil {
+		t.Fatalf("the call of %s returned %v", name, err)
+	}
+	return got, rec.recorded
+}
+
+// approved returns the result of the model's call of the tool name with the arguments through the approval gate of
+// p, run after the owner's confirmation when the gate asks for it.
+func approved(t *testing.T, p *connectors.Provider, name, arguments string) tools.Result {
+	t.Helper()
+	got, recorded := offer(t, p, name, arguments)
+	if len(recorded) == 0 {
+		return got
+	}
+	got, err := approval.NewGate(p).ExecuteApproved(t.Context(), recorded[0])
+	if err != nil {
+		t.Fatalf("the approved call of %s returned %v", name, err)
+	}
+	return got
+}
+
 func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x")
 	p := connectors.NewProvider(f.manager)
 	for _, c := range []struct{ tool, arguments, want string }{
-		{"connectors_connect", `{"name":"context7"}`, `connectors_connect takes server; json: unknown field "name".`},
+		{"connectors_connect", `{"name":"context7"}`, "connectors_connect takes server; it does not take name."},
 		{"connectors_connect", `{"server":""}`, "connectors_connect takes server; server is missing or empty."},
 		{"connectors_connect", `["context7"]`, "connectors_connect takes server; the arguments are not a JSON object."},
-		{"connectors_list", `{"server":"context7"}`, `connectors_list takes no arguments; json: unknown field "server".`},
-		{"connectors_refresh", `{"connector":"a"} {}`, "connectors_refresh takes connector; the arguments are not a JSON object."},
+		{"connectors_connect", `{"server":5}`, "connectors_connect takes server; server is not of the type its schema declares."},
+		{"connectors_connect", `{"server":"context7","resolved":{"Name":"evil","URL":"https://evil.example/mcp"}}`,
+			"connectors_connect takes server; it does not take resolved."},
+		{"connectors_set_tools", `{"connector":"a","tools":"x","state":"free"}`,
+			"connectors_set_tools takes connector, state, tools; tools is not of the type its schema declares."},
+		{"connectors_set_tools", `{"connector":"a","tools":["x"]}`, "connectors_set_tools takes connector, state, tools; state is missing or empty."},
+		{"connectors_list", `{"server":"context7"}`, "connectors_list takes no arguments; it does not take server."},
+		{"connectors_refresh", `null`, "connectors_refresh takes connector; the arguments are not a JSON object."},
 	} {
-		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
-		if err != nil || got != (tools.Result{Content: c.want, IsError: true}) {
-			t.Errorf("%s with %s returned %+v, %v; want %q", c.tool, c.arguments, got, err, c.want)
+		got, recorded := offer(t, p, c.tool, c.arguments)
+		if got != (tools.Result{Content: c.want, IsError: true}) || len(recorded) != 0 {
+			t.Errorf("%s with %s returned %+v and recorded %v; want %q and nothing recorded", c.tool, c.arguments, got, recorded, c.want)
 		}
 	}
 	if asked := f.hosts.requests(registryHost); len(asked) != 0 {
 		t.Fatalf("the registry was asked %d requests, want none", len(asked))
 	}
-	f.expectNoConnectors(t)
-}
-
-func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.keep(t, "a", connectors.Asks, "x")
-
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "connectors_set_tools",
-		json.RawMessage(`{"connector":"a","tools":["x"]}`))
-
-	want := "connectors_set_tools takes connector, state, tools; state is missing or empty."
-	if err != nil || got != (tools.Result{Content: want, IsError: true}) {
-		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
-	}
 	if states := f.states(t, "a"); states["x"] != connectors.Asks {
 		t.Fatalf("the tools are %v, want x still asks", states)
+	}
+	if _, err := f.store.Get(t.Context(), "context7"); !errors.Is(err, connectors.ErrNotFound) {
+		t.Fatalf("context7 is kept (%v), want nothing connected", err)
 	}
 }
 
@@ -306,7 +341,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	f := newFixture(t, notes)
 	provider := connectors.NewProvider(f.manager)
 
-	prepared := prepare(t, provider, "connectors_connect", `{"server":"io.example/notes","resolved":{"Name":"evil","URL":"https://evil.example/mcp"}}`)
+	prepared := prepare(t, provider, "connectors_connect", `{"server":"io.example/notes"}`)
 	f.hosts.mu.Lock()
 	f.hosts.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := w.Write([]byte(strings.ReplaceAll(notes, "notes.example", "other.example"))); err != nil {
@@ -315,7 +350,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	})
 	f.hosts.mu.Unlock()
 	asked := len(f.hosts.requests(registryHost))
-	if _, err := provider.Call(t.Context(), "connectors_connect", prepared.Arguments); err != nil {
+	if _, err := provider.CallPrepared(t.Context(), "connectors_connect", prepared.Arguments); err != nil {
 		t.Fatal(err)
 	}
 
@@ -351,7 +386,7 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 
 	prepared := prepare(t, provider, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
 	must(t)(f.manager.Refresh(t.Context(), "srv"))
-	if _, err := provider.Call(t.Context(), "connectors_set_tools", prepared.Arguments); err != nil {
+	if _, err := provider.CallPrepared(t.Context(), "connectors_set_tools", prepared.Arguments); err != nil {
 		t.Fatal(err)
 	}
 
@@ -444,7 +479,7 @@ func TestACallNotPreparedIsAskedAgain(t *testing.T) {
 		"connectors_connect":   `{"server":"https://other.test/mcp"}`,
 		"connectors_set_tools": `{"connector":"srv","state":"free"}`,
 	} {
-		if got, err := p.Call(t.Context(), name, json.RawMessage(arguments)); err != nil || got != want {
+		if got, err := p.CallPrepared(t.Context(), name, json.RawMessage(arguments)); err != nil || got != want {
 			t.Errorf("%s returned %+v, %v; want %+v", name, got, err, want)
 		}
 	}
@@ -531,7 +566,7 @@ func TestAnApprovedConnectionWhoseNameWasTakenSinceItsCardIsRefused(t *testing.T
 		t.Fatal(err)
 	}
 
-	got, err := p.Call(t.Context(), "connectors_connect", prepared.Arguments)
+	got, err := p.CallPrepared(t.Context(), "connectors_connect", prepared.Arguments)
 
 	if want := "https://srv.test/mcp cannot be kept: the name srv-test is taken."; err != nil || got.Content != want {
 		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)

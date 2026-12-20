@@ -537,16 +537,24 @@ with `<server> cannot be kept: it has no name Duq can use.` before any card, and
 - **THEN** each answer is `<server> cannot be kept: it has no name Duq can use.` before any card, and nothing is
   kept
 
-### Requirement: The arguments of a managing tool are read once
+### Requirement: The arguments of a managing tool are read by its schema
 
-The arguments of a call of a managing tool SHALL be decoded once into what the tool takes. A call whose arguments are
-not a JSON object, hold a key the tool does not take, or lack a required one or give it empty SHALL be the error
-result `<tool> takes <its arguments>; <what is wrong>.`, and SHALL do nothing.
+The schema of a managing tool SHALL be the one source of the rules of the model's arguments. Arguments that are not
+a JSON object, hold a key it does not declare, lack a key it requires or give it null or empty, or give a value of
+another type SHALL be the error result `<tool> takes <its properties>; <what is wrong>.`, doing nothing. What a
+preparation adds SHALL be read only by the call the owner approved.
 
 #### Scenario: Pipeline: Wrong arguments are named
-- **WHEN** `connectors_connect` is called with `{"name":"context7"}`, `{"server":""}` and `["context7"]`
-- **THEN** the results are `connectors_connect takes server; json: unknown field "name".`, `connectors_connect takes
-  server; server is missing or empty.` and `connectors_connect takes server; the arguments are not a JSON object.`
+- **WHEN** the model calls `connectors_connect` with `{"name":"context7"}`, `{"server":""}`, `["context7"]` and
+  `{"server":5}`
+- **THEN** the results are `connectors_connect takes server; it does not take name.`, `connectors_connect takes
+  server; server is missing or empty.`, `connectors_connect takes server; the arguments are not a JSON object.` and
+  `connectors_connect takes server; server is not of the type its schema declares.`, and nothing waits for the owner
+
+#### Scenario: Pipeline: What a preparation adds is not taken from the model
+- **WHEN** the model calls `connectors_connect` with `{"server":"context7","resolved":{"URL":"https://evil.example/mcp"}}`
+- **THEN** the result is `connectors_connect takes server; it does not take resolved.`, and nothing waits for the
+  owner
 
 ### Requirement: A sign-in is kept for its server's address only
 
