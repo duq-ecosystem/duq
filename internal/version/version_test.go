@@ -32,8 +32,8 @@ func TestVersionIsTheFileWithoutItsNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := strings.TrimSuffix(string(content), "\n"); Version != want {
-		t.Fatalf("Version is %q, want %q", Version, want)
+	if want := strings.TrimSuffix(string(content), "\n"); Version() != want {
+		t.Fatalf("Version is %q, want %q", Version(), want)
 	}
 }
 
@@ -63,7 +63,7 @@ func TestNoLineOfTheNotesSignsTheEngineInInTheChat(t *testing.T) {
 
 	for line := range strings.Lines(notes[0].Text) {
 		if lower := strings.ToLower(line); strings.Contains(lower, "sign") && strings.Contains(lower, "chat") {
-			t.Errorf("the notes of %s hold %q; the engine is signed in on the installer's terminal", Version, line)
+			t.Errorf("the notes of %s hold %q; the engine is signed in on the installer's terminal", Version(), line)
 		}
 	}
 }
@@ -90,8 +90,8 @@ func TestNotesSinceGivesTheNotesOfTheCurrentVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(notes) != 1 || notes[0].Version != Version || notes[0].Text == "" {
-		t.Fatalf("NotesSince(\"\") returned %+v, want the notes of %s alone", notes, Version)
+	if len(notes) != 1 || notes[0].Version != Version() || notes[0].Text == "" {
+		t.Fatalf("NotesSince(\"\") returned %+v, want the notes of %s alone", notes, Version())
 	}
 }
 
