@@ -1,22 +1,12 @@
 name: environment
 
 # Prepares on a branch what the pipeline of master only uses, so that master neither builds an image nor asks Docker
-# Hub for one: it copies every upstream image the repository names into the project's registry, by its digest, and
-# builds the CI environment image when one of its inputs changed.
+# Hub for one: at every push to a branch it copies every upstream image the repository names into the project's
+# registry, by its digest, and builds the CI environment image from the branch's files, pushed under the tag of its
+# inputs in place of the earlier image of that tag.
 on:
   push:
     branches-ignore: [master]
-    paths:
-      - Dockerfile
-      - build/ci/Dockerfile
-      - build/ci/Dockerfile.dockerignore
-      - go.mod
-      - go.sum
-      - tools/*/go.mod
-      - tools/*/go.sum
-      - deploy/compose.yaml
-      - .github/ci/in-environment
-      - .github/workflows/*.yaml
 
 defaults:
   run:
@@ -58,21 +48,15 @@ jobs:
             docker buildx imagetools inspect "$copy" > /dev/null
           done
 
-      # The build reuses the layers of the previous build from the registry cache and writes the layers of every stage
-      # back to it, so a change of go.mod or go.sum rebuilds only the stages that copy them.
+      # The image is built from the branch's files at every push and replaces the earlier image of the same tag. The
+      # build reuses the layers of the previous build from the registry cache and writes the layers of every stage back
+      # to it: every stage whose inputs did not change stays cached, the last stage included when no file it copies
+      # changed.
       - name: Build and push
         env:
           INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
         run: |
           image="ghcr.io/duq-ecosystem/duq-ci:$INPUTS"
-          if found=$(docker buildx imagetools inspect "$image" 2>&1); then
-            echo "the image of these inputs exists"
-            exit 0
-          fi
-          if ! grep -q ': not found$' <<< "$found"; then
-            echo "$found"
-            exit 1
-          fi
           docker buildx create --use --driver docker-container \
             --driver-opt image=ghcr.io/duq-ecosystem/mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
           docker buildx build \
