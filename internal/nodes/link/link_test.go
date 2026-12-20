@@ -82,10 +82,10 @@ func (c core) connect(t *testing.T, name, key string) nodev1.LinkService_Connect
 	return stream
 }
 
-// welcomed opens a stream as the node name with key and waits for its welcome.
-func (c core) welcomed(t *testing.T, name, key string) nodev1.LinkService_ConnectClient {
+// welcomed opens a stream as the node alpha with key and waits for its welcome.
+func (c core) welcomed(t *testing.T, key string) nodev1.LinkService_ConnectClient {
 	t.Helper()
-	stream := c.connect(t, name, key)
+	stream := c.connect(t, "alpha", key)
 	frame, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
@@ -102,12 +102,12 @@ type call struct {
 	err  error
 }
 
-// ask asks the link for the information of name in a goroutine of its own.
-func (c core) ask(t *testing.T, name, requestID string) <-chan call {
+// ask asks the link for the information of alpha by the request 0123 in a goroutine of its own.
+func (c core) ask(t *testing.T) <-chan call {
 	t.Helper()
 	done := make(chan call, 1)
 	go func() {
-		info, err := c.link.Info(t.Context(), name, requestID)
+		info, err := c.link.Info(t.Context(), "alpha", "0123")
 		done <- call{info: info, err: err}
 	}()
 	return done
@@ -138,8 +138,8 @@ func reply(t *testing.T, stream nodev1.LinkService_ConnectClient, result *nodev1
 func TestARequestIsAnsweredByTheConnectedNode(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
-	answer := c.ask(t, "alpha", "0123")
+	stream := c.welcomed(t, alphaKey)
+	answer := c.ask(t)
 	got := request(t, stream)
 	if got.GetRequestId() != "0123" {
 		t.Errorf("the node is asked with the identifier %q, want %q", got.GetRequestId(), "0123")
@@ -193,7 +193,7 @@ func ended(t *testing.T, stream nodev1.LinkService_ConnectClient) {
 func TestANodeThatDisconnectedIsNotConnected(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	disconnect(t, c.welcomed(t, "alpha", alphaKey))
+	disconnect(t, c.welcomed(t, alphaKey))
 	if info, err := c.link.Info(t.Context(), "alpha", "0123"); !errors.Is(err, nodes.ErrNotConnected) {
 		t.Errorf("Info of a disconnected node returns %+v, %v; want ErrNotConnected", info, err)
 	}
@@ -202,10 +202,10 @@ func TestANodeThatDisconnectedIsNotConnected(t *testing.T) {
 func TestASecondStreamOfANameEndsTheFirst(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	first := c.welcomed(t, "alpha", alphaKey)
-	second := c.welcomed(t, "alpha", alphaKey)
+	first := c.welcomed(t, alphaKey)
+	second := c.welcomed(t, alphaKey)
 	ended(t, first)
-	answer := c.ask(t, "alpha", "0123")
+	answer := c.ask(t)
 	got := request(t, second)
 	reply(t, second, &nodev1.InfoResult{RequestId: got.GetRequestId(), Result: &nodev1.InfoResult_Response{
 		Response: &nodev1.InfoResponse{Name: "alpha", Version: "R"},
@@ -218,8 +218,8 @@ func TestASecondStreamOfANameEndsTheFirst(t *testing.T) {
 func TestARequestWaitingAtADisconnectGetsAnError(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
-	answer := c.ask(t, "alpha", "0123")
+	stream := c.welcomed(t, alphaKey)
+	answer := c.ask(t)
 	request(t, stream)
 	disconnect(t, stream)
 	result := <-answer
@@ -232,8 +232,8 @@ func TestARequestWaitingAtADisconnectGetsAnError(t *testing.T) {
 func TestANodesErrorIsARemoteError(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
-	answer := c.ask(t, "alpha", "0123")
+	stream := c.welcomed(t, alphaKey)
+	answer := c.ask(t)
 	reply(t, stream, &nodev1.InfoResult{RequestId: request(t, stream).GetRequestId(), Result: &nodev1.InfoResult_Error{
 		Error: "boom",
 	}})
@@ -247,8 +247,8 @@ func TestANodesErrorIsARemoteError(t *testing.T) {
 func TestAnEmptyReplyIsARemoteError(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
-	answer := c.ask(t, "alpha", "0123")
+	stream := c.welcomed(t, alphaKey)
+	answer := c.ask(t)
 	reply(t, stream, &nodev1.InfoResult{RequestId: request(t, stream).GetRequestId()})
 	result := <-answer
 	var remote *nodes.RemoteError
@@ -290,7 +290,7 @@ func switchReply(t *testing.T, stream nodev1.LinkService_ConnectClient, result *
 func TestASwitchRequestIsAnsweredByTheConnectedNode(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
+	stream := c.welcomed(t, alphaKey)
 	answer := c.switchEngine(t, "alpha", "0123", "claude")
 	got := switchRequest(t, stream)
 	if got.GetRequestId() != "0123" || got.GetEngine() != "claude" {
@@ -306,7 +306,7 @@ func TestASwitchRequestIsAnsweredByTheConnectedNode(t *testing.T) {
 func TestASwitchThatFailsOnTheNodeReturnsItsText(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
+	stream := c.welcomed(t, alphaKey)
 	answer := c.switchEngine(t, "alpha", "0123", "claude")
 	switchReply(t, stream, &nodev1.EngineSwitchResult{RequestId: switchRequest(t, stream).GetRequestId(), Error: "boom"})
 	var remote *nodes.RemoteError
@@ -318,7 +318,7 @@ func TestASwitchThatFailsOnTheNodeReturnsItsText(t *testing.T) {
 func TestASwitchThatWaitsWhenTheStreamEndsFailsAsDisconnected(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	stream := c.welcomed(t, "alpha", alphaKey)
+	stream := c.welcomed(t, alphaKey)
 	answer := c.switchEngine(t, "alpha", "0123", "claude")
 	switchRequest(t, stream)
 	disconnect(t, stream)

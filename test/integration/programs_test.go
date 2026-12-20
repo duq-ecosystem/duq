@@ -96,7 +96,7 @@ func start(t *testing.T, path string, env []string, args ...string) *proc {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Errorf("signal %s: %v", path, err)
 		}
-		if _, code := p.exit(); code != 0 {
+		if code := p.exit(); code != 0 {
 			t.Errorf("%s exited with code %d after SIGTERM; stderr: %s", path, code, p.stderr)
 		}
 	})
@@ -104,31 +104,29 @@ func start(t *testing.T, path string, env []string, args ...string) *proc {
 }
 
 // run starts a program and waits for it to exit.
-func run(t *testing.T, path string, env []string, args ...string) (stdout []string, stderr string, code int) {
+func run(t *testing.T, path string, env []string, args ...string) (stderr string, code int) {
 	t.Helper()
 	p := start(t, path, env, args...)
-	lines, code := p.exit()
-	return lines, p.stderr.String(), code
+	code = p.exit()
+	return p.stderr.String(), code
 }
 
-// exit reads the rest of the program's output, waits for it to exit, and returns the lines and the exit code.
-func (p *proc) exit() ([]string, int) {
+// exit reads the rest of the program's output, waits for it to exit, and returns the exit code.
+func (p *proc) exit() int {
 	p.t.Helper()
-	var lines []string
 	for p.out.Scan() {
-		lines = append(lines, p.out.Text())
 	}
 	err := p.cmd.Wait()
 	p.exited = true
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
-		return lines, 0
+		return 0
 	case errors.As(err, &exitErr):
-		return lines, exitErr.ExitCode()
+		return exitErr.ExitCode()
 	default:
 		p.t.Fatalf("wait: %v", err)
-		return nil, 0
+		return 0
 	}
 }
 

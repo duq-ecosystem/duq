@@ -451,15 +451,15 @@ func TestApprovalPressIsRecordedWithItsKind(t *testing.T) {
 	}
 }
 
-func seedOpenApproval(t *testing.T, j journal.Journal, chName, address, id, tool, desc, args, msgID string) int64 {
+func seedOpenApproval(t *testing.T, j journal.Journal, id, args, msgID string) {
 	t.Helper()
 	in := mustEvent(t, 0, inputReceived, inputData{
 		Kind:    kindMessage,
-		Channel: chName,
-		Address: address,
+		Channel: "primary",
+		Address: "42",
 		Message: textOf(dialog.User, "please act"),
 	})
-	in.Origin = fmt.Sprintf("%s:seed-%s", chName, id)
+	in.Origin = "primary:seed-" + id
 	seq := appendEvent(t, j, in)
 	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
 	appendEvent(t, j, mustEvent(t, seq, modelReplied, repliedData{
@@ -468,10 +468,10 @@ func seedOpenApproval(t *testing.T, j journal.Journal, chName, address, id, tool
 	}))
 	appendEvent(t, j, mustEvent(t, seq, approvalRequested, approvalRequestedData{
 		ID:          id,
-		Channel:     chName,
-		Address:     address,
-		Tool:        tool,
-		Description: desc,
+		Channel:     "primary",
+		Address:     "42",
+		Tool:        "delete_note",
+		Description: "Deletes a note.",
 		Arguments:   json.RawMessage(args),
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
@@ -479,7 +479,6 @@ func seedOpenApproval(t *testing.T, j journal.Journal, chName, address, id, tool
 	if msgID != "" {
 		appendEvent(t, j, mustEvent(t, seq, approvalShown, approvalShownData{ID: id, MessageID: msgID}))
 	}
-	return seq
 }
 
 func TestStrangersButtonPressIsRefusedBeforeJournal(t *testing.T) {
@@ -488,7 +487,7 @@ func TestStrangersButtonPressIsRefusedBeforeJournal(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 	before := types(t, j)
 
 	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
@@ -524,7 +523,7 @@ func TestPressingApproveExecutesFrozenArgumentsAndAnswers(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("removed old.md", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{run: func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
@@ -599,7 +598,7 @@ func TestPendingApprovalNeverExpiresOverTime(t *testing.T) {
 		primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 		ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 		toolsMem := deleteNoteProvider("deleted", false, nil)
-		seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+		seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 		a := New(discard, &stepEngine{run: func(_ context.Context, _ engine.Request) (engine.Reply, error) {
 			return engine.Reply{
@@ -659,7 +658,7 @@ func TestRestartAfterToolExecutionDoesNotRunToolTwice(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("should not run", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	in := mustEvent(t, 0, inputReceived, inputData{
 		Kind:       kindApproval,
@@ -712,7 +711,7 @@ func TestRestartAfterTurnStartedAndToolExecutedUsesStoredResult(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("should not run", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	in := mustEvent(t, 0, inputReceived, inputData{
 		Kind:       kindApproval,
@@ -768,7 +767,7 @@ func TestPressingRejectClearsCardAndNeverRunsTool(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("should not run", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{run: func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
@@ -830,7 +829,7 @@ func TestSecondButtonPressOnDecidedApprovalDoesNothing(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{}
 	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
@@ -910,7 +909,7 @@ func TestNewMessageClearsOldCardAndTellsModelOwnerDidNotAnswer(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{run: func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
@@ -967,7 +966,7 @@ func TestPressingApproveOnCardClosedByLaterMessageNeverRunsTool(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{}
 	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
@@ -1018,7 +1017,7 @@ func TestPressingApproveWhenToolReturnsGoErrorFailsTurn(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("", false, errors.New("disk offline"))
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{}
 	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
@@ -1054,7 +1053,7 @@ func TestPressingApproveWhenToolReturnsIsErrorFormatsErrorNotice(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("not found", true, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"old.md"}`, "msg-1")
+	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{run: func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
@@ -1097,8 +1096,8 @@ func TestMultipleOpenApprovalsClosedInOrderBeforeCommandAndText(t *testing.T) {
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
-	seedOpenApproval(t, j, "primary", "42", "1-1", "delete_note", "Deletes a note.", `{"path":"a.md"}`, "msg-1")
-	seedOpenApproval(t, j, "primary", "42", "2-1", "delete_note", "Deletes a note.", `{"path":"b.md"}`, "msg-2")
+	seedOpenApproval(t, j, "1-1", `{"path":"a.md"}`, "msg-1")
+	seedOpenApproval(t, j, "2-1", `{"path":"b.md"}`, "msg-2")
 
 	eng := &stepEngine{run: func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
