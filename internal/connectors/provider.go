@@ -287,12 +287,12 @@ func (p *Provider) setTools(ctx context.Context, args setToolsArguments) (string
 // prepareConnect resolves the server of a call of connectors_connect into the call's arguments, with the card of the
 // connection, in place of any connector the model gave; a server Duq does not connect is refused.
 func (p *Provider) prepareConnect(ctx context.Context, args connectArguments) (tools.Prepared, error) {
-	c, checked, err := p.manager.resolve(ctx, args.Server)
+	r, err := p.manager.resolve(ctx, args.Server)
 	if err != nil {
 		return tools.Prepared{}, err
 	}
-	args.Resolved = &c
-	return tools.Prepared{Arguments: mustJSON(args), Card: connectCardText(c, askedNames(c), checked)}, nil
+	args.Resolved = &r.connector
+	return tools.Prepared{Arguments: mustJSON(args), Card: connectCardText(r)}, nil
 }
 
 // prepareSetTools writes the names of the tools a call of connectors_set_tools sets into the call's arguments, with

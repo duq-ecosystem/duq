@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -19,41 +18,6 @@ func answer(text string, err error) (string, error) {
 		return refused.Text, nil
 	}
 	return text, err
-}
-
-// shownLength is the most characters of a text of a server or of the registry Duq shows in a line.
-const shownLength = 200
-
-// shown returns a text of a server or of the registry as Duq shows it to the owner: its first line, without the runes
-// of the Unicode categories Cc, Cf, Zl and Zp, cut at shownLength characters.
-func shown(text string) string {
-	first, _, _ := strings.Cut(text, "\n")
-	return cut(strings.Map(func(r rune) rune {
-		if !plainRune(r) {
-			return -1
-		}
-		return r
-	}, first), shownLength)
-}
-
-// cut returns s cut at n characters.
-func cut(s string, n int) string {
-	if runes := []rune(s); len(runes) > n {
-		return string(runes[:n])
-	}
-	return s
-}
-
-// plain reports whether the text holds no rune of the Unicode categories Cc, Cf, Zl and Zp, so that it is shown as it
-// is.
-func plain(text string) bool {
-	return !strings.ContainsFunc(text, func(r rune) bool { return !plainRune(r) })
-}
-
-// plainRune reports whether the rune r is of none of the Unicode categories Cc, Cf, Zl and Zp: a control, a format
-// character, a line separator or a paragraph separator.
-func plainRune(r rune) bool {
-	return !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
 // told returns the error of a server, of the registry or of an authorization server as the text told of it to the
@@ -80,13 +44,13 @@ const notCheckedCard = "Not checked by Duq."
 func searchText(query string, found catalogue) string {
 	var lines []string
 	for _, f := range found.shipped {
-		lines = append(lines, serverLine(f.Name, f.Title, f.Description, false, true))
+		lines = append(lines, serverLine(f.Name, f.Title, f.Description))
 	}
 	if found.failed != nil {
 		lines = append(lines, "The registry did not answer: "+told(found.failed))
 	}
 	for _, o := range found.offers {
-		lines = append(lines, serverLine(o.Name, o.Title, o.Description, needsKey(o.Headers), false))
+		lines = append(lines, offerLine(o))
 	}
 	if len(lines) == 0 {
 		return `Nothing found for "` + query + `".`
@@ -94,16 +58,19 @@ func searchText(query string, found catalogue) string {
 	return strings.Join(lines, "\n")
 }
 
-// serverLine returns the line of a server in a search, marked when it needs a key and when it is not checked.
-func serverLine(name, title, description string, key, checked bool) string {
-	line := name + " — " + title + ": " + description
-	if key {
+// serverLine returns the line of a server in a search.
+func serverLine(name, title, description string) string {
+	return name + " — " + title + ": " + description
+}
+
+// offerLine returns the line of the offer o of the registry in a search, marked when it needs a key, and as not
+// checked.
+func offerLine(o offer) string {
+	line := serverLine(o.Name, o.Title, o.Description)
+	if needsKey(o.Headers) {
 		line += " (needs a key)"
 	}
-	if !checked {
-		line += notCheckedLine
-	}
-	return line
+	return line + notCheckedLine
 }
 
 // didNotConnectText is the answer about the server that failed before it connected.
@@ -305,22 +272,21 @@ func notSignedInText(title, reason string) string {
 // link is told.
 const notOurLinkReason = "its sign-in link is not one Duq gives."
 
-// endedText is the end of the sign-in to the server titled title whose session ended with text and err for the
-// cause, after it gave its link or not: the refusal of the authorization server, a link whose time passed, the
-// error, or text.
-func endedText(title, text string, err, cause error, linked bool) string {
+// endedText is the end of the sign-in to the server titled title whose session ended as e: the refusal of the
+// authorization server, a link whose time passed, the error, or the text of its purpose.
+func endedText(title string, e ending) string {
 	var refused denied
 	switch {
-	case errors.As(cause, &refused):
+	case errors.As(e.cause, &refused):
 		return notSignedInText(title, refused.Error())
-	case errors.Is(cause, errNotOurLink):
+	case errors.Is(e.cause, errNotOurLink):
 		return notSignedInText(title, notOurLinkReason)
-	case err != nil && linked && errors.Is(cause, errExpired):
+	case e.err != nil && e.linked && errors.Is(e.cause, errExpired):
 		return linkExpiredText(title)
-	case err != nil:
-		return notSignedInText(title, told(err))
+	case e.err != nil:
+		return notSignedInText(title, told(e.err))
 	}
-	return text
+	return e.text
 }
 
 // linkExpiredText is the answer about the server titled title whose sign-in link passed its time.
@@ -350,14 +316,15 @@ func notSignedInPage(err error) string {
 	return "Not signed in: " + err.Error() + ". Return to the chat with Duq."
 }
 
-// connectCardText is the card of the connection of the connector c, which asks the owner for the headers asked, and
-// is checked or not.
-func connectCardText(c Connector, asked []string, checked bool) string {
+// connectCardText is the card of the connection of the resolved server r: its connector, the headers it asks the
+// owner for, and the mark of a server that is not checked.
+func connectCardText(r resolved) string {
+	c := r.connector
 	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
-	if len(asked) > 0 {
+	if asked := askedNames(c); len(asked) > 0 {
 		card += "\nAsks for: " + strings.Join(asked, ", ")
 	}
-	if !checked {
+	if !r.checked {
 		card += "\n" + notCheckedCard
 	}
 	return card

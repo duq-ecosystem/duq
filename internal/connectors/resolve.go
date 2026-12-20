@@ -60,57 +60,72 @@ func (r *resolver) shippedName(name string) bool {
 	return slices.ContainsFunc(r.featured, func(f Featured) bool { return f.Name == name })
 }
 
-// connector returns the connector of the server, kept or resolved, and whether it is checked: a kept connector of a
-// shipped name, or a server resolved from the shipped list. A server Duq does not connect is a refusal.
-func (r *resolver) connector(ctx context.Context, server string) (Connector, bool, error) {
-	c, err := r.store.Get(ctx, server)
-	if !errors.Is(err, ErrNotFound) {
-		return c, r.shippedName(c.Name), err
-	}
-	c, checked, err := r.resolve(ctx, server)
-	if err != nil {
-		return Connector{}, false, err
-	}
-	if h, ok := unfillable(c); ok {
-		return Connector{}, false, tools.RefusalError{Text: unfillableText(c.Title, h.Name)}
-	}
-	return c, checked, nil
+// resolved is the connector of a server, and whether it is checked: of the list shipped with Duq.
+type resolved struct {
+	connector Connector
+	checked   bool
 }
 
-// resolve returns the connector of the server, and whether it is checked: a name or an address of the shipped list,
-// which is checked, another https address, or a name of the registry.
-func (r *resolver) resolve(ctx context.Context, server string) (Connector, bool, error) {
+// connector returns the connector of the server, kept or resolved, checked when it is a kept connector of a shipped
+// name or a server resolved from the shipped list. A server Duq does not connect is a refusal.
+func (r *resolver) connector(ctx context.Context, server string) (resolved, error) {
+	c, err := r.store.Get(ctx, server)
+	if !errors.Is(err, ErrNotFound) {
+		return resolved{connector: c, checked: r.shippedName(c.Name)}, err
+	}
+	found, err := r.resolve(ctx, server)
+	if err != nil {
+		return resolved{}, err
+	}
+	if h, ok := unfillable(found.connector); ok {
+		return resolved{}, tools.RefusalError{Text: unfillableText(found.connector.Title, h.Name)}
+	}
+	return found, nil
+}
+
+// resolve returns the connector of the server: a name or an address of the shipped list, which is checked, another
+// https address, or a name of the registry.
+func (r *resolver) resolve(ctx context.Context, server string) (resolved, error) {
 	if i := slices.IndexFunc(r.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := r.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, true, nil
+		return resolved{connector: Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, checked: true}, nil
 	}
+	var c Connector
+	var err error
 	if strings.HasPrefix(server, "https://") {
-		return r.address(ctx, server)
+		c, err = r.address(ctx, server)
+	} else {
+		c, err = r.entry(ctx, server)
 	}
+	return resolved{connector: c}, err
+}
+
+// entry returns the connector of the server of the registry named server.
+func (r *resolver) entry(ctx context.Context, server string) (Connector, error) {
 	entry, err := r.registry.Get(ctx, server)
 	if err != nil {
-		return Connector{}, false, tools.RefusalError{Text: didNotConnectText(server, err)}
+		return Connector{}, tools.RefusalError{Text: didNotConnectText(server, err)}
 	}
 	e, ok := offered(entry)
 	if !ok {
-		return Connector{}, false, tools.RefusalError{Text: notOfferedText(server)}
+		return Connector{}, tools.RefusalError{Text: notOfferedText(server)}
 	}
 	if _, err := public.Address(e.URL); err != nil {
-		return Connector{}, false, tools.RefusalError{Text: notAddressText(server, err)}
+		return Connector{}, tools.RefusalError{Text: notAddressText(server, err)}
 	}
 	name, err := r.name(ctx, server, e.URL, entryName(e.Name), qualifiedName(e.Name))
 	if err != nil {
-		return Connector{}, false, err
+		return Connector{}, err
 	}
-	return Connector{Name: name, Title: e.Title, URL: e.URL, Transport: e.Transport, Headers: e.Headers}, false, nil
+	return Connector{Name: name, Title: e.Title, URL: e.URL, Transport: e.Transport, Headers: e.Headers}, nil
 }
 
 // address returns the connector of the https address server, named by its host, or <host>-address when that is a
 // shipped server's name.
-func (r *resolver) address(ctx context.Context, server string) (Connector, bool, error) {
+func (r *resolver) address(ctx context.Context, server string) (Connector, error) {
 	u, err := public.Address(server)
 	if err != nil {
-		return Connector{}, false, tools.RefusalError{Text: notAddressText(server, err)}
+		return Connector{}, tools.RefusalError{Text: notAddressText(server, err)}
 	}
 	candidate := hostName(u.Host)
 	if r.shippedName(candidate) {
@@ -118,9 +133,9 @@ func (r *resolver) address(ctx context.Context, server string) (Connector, bool,
 	}
 	name, err := r.name(ctx, server, server, candidate)
 	if err != nil {
-		return Connector{}, false, err
+		return Connector{}, err
 	}
-	return Connector{Name: name, Title: shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}, false, nil
+	return Connector{Name: name, Title: shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}, nil
 }
 
 // name returns the first of the candidate names of the server at url that is not taken: a name is taken when it is a

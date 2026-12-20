@@ -57,11 +57,11 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, _, err := m.resolver.connector(ctx, server)
+	r, err := m.resolver.connector(ctx, server)
 	if err != nil {
 		return "", err
 	}
-	return m.connectTo(ctx, server, c)
+	return m.connectTo(ctx, server, r.connector)
 }
 
 // connectTo keeps the connector c of the server, unless one of its name is kept, and connects the kept connector;

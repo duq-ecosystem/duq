@@ -54,6 +54,6 @@ func (m *Manager) call(ctx context.Context, c Connector, t Tool, arguments json.
 
 // resolve returns the connector of the server, kept or resolved, and whether it is checked; a server Duq does not
 // connect is a refusal.
-func (m *Manager) resolve(ctx context.Context, server string) (Connector, bool, error) {
+func (m *Manager) resolve(ctx context.Context, server string) (resolved, error) {
 	return m.resolver.connector(ctx, server)
 }

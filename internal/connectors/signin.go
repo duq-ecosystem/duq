@@ -88,6 +88,14 @@ type signIn struct {
 	done   chan struct{}
 }
 
+// ending is how the session of a sign-in ended: the text of its purpose or its error, the cause of its context, and
+// whether the sign-in gave its link before.
+type ending struct {
+	text       string
+	err, cause error
+	linked     bool
+}
+
 // The causes of the end of a sign-in, each set on its context.
 var (
 	// errRemoved ends a sign-in whose connector is removed.
@@ -253,7 +261,7 @@ func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, 
 		return
 	}
 	linked := p.linked()
-	text = endedText(c.Title, text, err, cause, linked)
+	text = endedText(c.Title, ending{text: text, err: err, cause: cause, linked: linked})
 	if linked {
 		s.tell(ctx, text)
 		return
