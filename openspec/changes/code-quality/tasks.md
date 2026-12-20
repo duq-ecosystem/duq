@@ -88,35 +88,35 @@
 
 ## 14. cmd/duq
 
-- [ ] 14.1 `engine_test.go:104`: `runCoreWith(t,…)` runs in a goroutine and can reach `t.Fatal` there (testing docs). Fix: build the values on the test goroutine and call `run` directly.
-- [ ] 14.2 `core.go:237` vs `:362`: `signIns` gets `s.tell`, which dereferences `s.agent`, and `s.agent` is set only later in `run` (hidden temporal coupling). Fix: build the agent first, or pass it in.
-- [ ] 14.3 `core.go:41,55`, `engine.go:28-31,69`: the `DUQ_ENGINE*` tags are declared three times and copied across by hand (one constant, one source). Fix: embed `RuntimeConfig`.
-- [ ] 14.4 `signal.NotifyContext` is repeated six times (`core.go:193`, `engine.go:56,100`, `login.go:68`, `pair.go:104`, `healthcheck.go:18`). Fix: create it once in `run`.
-- [ ] 14.5 `credential.go:83-98`, `login.go:101-112`, `pair.go:129-144`, `node.go:39-50`: the same DSN → sealer → open-database sequence appears four times (DRY). Fix: one helper.
+- [x] 14.1 `engine_test.go:104`: `runCoreWith(t,…)` runs in a goroutine and can reach `t.Fatal` there (testing docs). Fix: build the values on the test goroutine and call `run` directly.
+- [x] 14.2 `core.go:237` vs `:362`: `signIns` gets `s.tell`, which dereferences `s.agent`, and `s.agent` is set only later in `run` (hidden temporal coupling). Fix: build the agent first, or pass it in.
+- [x] 14.3 `core.go:41,55`, `engine.go:28-31,69`: the `DUQ_ENGINE*` tags are declared three times and copied across by hand (one constant, one source). Fix: embed `RuntimeConfig`.
+- [x] 14.4 `signal.NotifyContext` is repeated six times (`core.go:193`, `engine.go:56,100`, `login.go:68`, `pair.go:104`, `healthcheck.go:18`). Fix: create it once in `run`.
+- [x] 14.5 `credential.go:83-98`, `login.go:101-112`, `pair.go:129-144`, `node.go:39-50`: the same DSN → sealer → open-database sequence appears four times (DRY). Fix: one helper.
 - [ ] 14.6 `node.go:35`: the key length `64` is a literal here, and `cmd/duq-node/node.go:43` and `install/config.go` have their own sources. Fix: share one constant.
 - [ ] 14.7 `core.go:39,63,79`, `pair.go:159`: config types are exported inside `package main` (needless export). Fix: unexport them.
-- [ ] 14.8 `login.go:94`: it returns non-zero values together with a non-nil error (Code Review Comments). Fix: return zero values with the error.
-- [ ] 14.9 `credential_test.go:35`, `node_test.go:38,50`: "no secret" is asserted only by `err == nil`. Fix: check `errors.Is(err, secrets.ErrNotFound)`.
+- [x] 14.8 `login.go:94`: it returns non-zero values together with a non-nil error (Code Review Comments). Fix: return zero values with the error.
+- [x] 14.9 `credential_test.go:35`, `node_test.go:38,50`: "no secret" is asserted only by `err == nil`. Fix: check `errors.Is(err, secrets.ErrNotFound)`.
 
 ## 15. cmd/duq-node, internal/nodes/link, internal/environment
 
-- [ ] 15.1 `internal/environment/environment.go:19-28`: from env's aggregate error only the first `ParseError` is kept and every other one is dropped. Fix: rename each error in the aggregate and keep them all.
-- [ ] 15.2 `cmd/duq-node/node.go:122-140`: a frame of unknown kind is ignored ("raise on an unexpected condition"). Fix: add a `default:` that returns an error.
-- [ ] 15.3 `internal/nodes/link/link.go:197-210`: a result with an unknown kind or an unknown request ID is dropped silently. Fix: return an error so the stream ends.
-- [ ] 15.4 `link.go:157`: a duplicate request ID overwrites the earlier waiter. Fix: refuse it.
-- [ ] 15.5 `link.go:164`: the `Send` error is replaced by `errDisconnected`, so the cause is lost. Fix: wrap it.
-- [ ] 15.6 `cmd/duq-node/node.go:107`: six parameters, one of them a `*bool` that is changed for the caller (hidden temporal coupling). Fix: a small struct with a method.
-- [ ] 15.7 `cmd/duq-node/install.go:51`, `ready.go:11`: `exec.Command` and `net.Dial` take no context (noctx). Fix: use `CommandContext` and `DialContext`.
-- [ ] 15.8 `cmd/duq-node/install_test.go:98`: `want ""` makes `strings.Contains` always true, so the test checks nothing. Fix: assert the error text.
+- [x] 15.1 `internal/environment/environment.go:19-28`: from env's aggregate error only the first `ParseError` is kept and every other one is dropped. Fix: rename each error in the aggregate and keep them all.
+- [x] 15.2 `cmd/duq-node/node.go:122-140`: a frame of unknown kind is ignored ("raise on an unexpected condition"). Fix: add a `default:` that returns an error.
+- [x] 15.3 `internal/nodes/link/link.go:197-210`: a result with an unknown kind or an unknown request ID is dropped silently. Fix: return an error so the stream ends.
+- [x] 15.4 `link.go:157`: a duplicate request ID overwrites the earlier waiter. Fix: refuse it.
+- [x] 15.5 `link.go:164`: the `Send` error is replaced by `errDisconnected`, so the cause is lost. Fix: wrap it.
+- [x] 15.6 `cmd/duq-node/node.go:107`: six parameters, one of them a `*bool` that is changed for the caller (hidden temporal coupling). Fix: a small struct with a method.
+- [x] 15.7 `cmd/duq-node/install.go:51`, `ready.go:11`: `exec.Command` and `net.Dial` take no context (noctx). Fix: use `CommandContext` and `DialContext`.
+- [x] 15.8 `cmd/duq-node/install_test.go:98`: `want ""` makes `strings.Contains` always true, so the test checks nothing. Fix: assert the error text.
 
 ## 16. internal/migrations, journal, identity, version
 
 - [ ] 16.1 `migrations/0004_connector_tools_schema.go:21-42`: rows are closed by hand on each path and `rows.Err()` is never checked. Fix: `defer rows.Close()` and check `rows.Err()`.
 - [ ] 16.2 `migrations/0004_connector_tools_schema.go:17`: an empty down function is registered, although the doc says the migration has no down. Fix: pass `nil`.
-- [ ] 16.3 `identity/postgres/postgres.go:55`, `journal/postgres/postgres.go:61`: `RowToStructByPos` ties the SELECT column order to the order of the port's struct fields. Fix: scan the fields explicitly.
-- [ ] 16.4 `journaltest/journal.go:30-34`: the in-memory journal accepts a duplicate origin within one batch, which Postgres refuses (the double diverges from the adapter). Fix: refuse it and add a contract case.
+- [x] 16.3 `identity/postgres/postgres.go:55`, `journal/postgres/postgres.go:61`: `RowToStructByPos` ties the SELECT column order to the order of the port's struct fields. Fix: scan the fields explicitly.
+- [x] 16.4 `journaltest/journal.go:30-34`: the in-memory journal accepts a duplicate origin within one batch, which Postgres refuses (the double diverges from the adapter). Fix: refuse it and add a contract case.
 - [ ] 16.5 contract suites are named `Contract` in two packages and `Run` in two, constructors are `New` and `NewMemory`, and `t.Helper` is missing (consistency). Fix: one naming scheme, and add `t.Helper`.
-- [ ] 16.6 `version/version.go:25`: `Version` is a mutable exported package variable. `:108-115`: hand-written comparison. Fix: an accessor, and `slices.Compare`.
+- [x] 16.6 `version/version.go:25`: `Version` is a mutable exported package variable. `:108-115`: hand-written comparison. Fix: an accessor, and `slices.Compare`.
 
 ## 17. internal/channel/telegram
 
