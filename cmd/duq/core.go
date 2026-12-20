@@ -285,7 +285,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
-	ver := agent.Version{Name: version.Version, Notes: notesSince}
+	ver := agent.Version{Name: version.Version(), Notes: notesSince}
 	engines := agent.Engines{
 		Current: s.engine,
 		Names:   registry.Names(),

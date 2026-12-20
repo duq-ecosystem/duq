@@ -2,7 +2,6 @@
 package version
 
 import (
-	"cmp"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -21,8 +20,10 @@ var file string
 //go:embed notes
 var notes embed.FS
 
-// Version is the version of the source, the text of the file VERSION without its newline.
-var Version = strings.TrimSuffix(file, "\n") //nolint:gochecknoglobals // Derived once from the embedded file.
+// Version returns the version of the source, the text of the file VERSION without its newline.
+func Version() string {
+	return strings.TrimSuffix(file, "\n")
+}
 
 // Note is what one version brought, told to a user.
 type Note struct {
@@ -46,7 +47,7 @@ func NotesSince(last string) ([]Note, error) {
 		v := strings.TrimSuffix(strings.TrimPrefix(name, "notes/"), ".md")
 		all = append(all, Note{Version: v, Text: strings.TrimSuffix(string(text), "\n")})
 	}
-	return since(all, Version, last)
+	return since(all, Version(), last)
 }
 
 // since keeps the notes of the versions greater than last and not greater than current, ordered by version; when last
@@ -54,13 +55,13 @@ func NotesSince(last string) ([]Note, error) {
 // without a note, is an error.
 func since(all []Note, current, last string) ([]Note, error) {
 	byVersion := map[string]Note{}
-	parsed := map[string][4]int{}
+	parsed := map[string][]int{}
 	for _, n := range all {
 		parts, err := parse(n.Version)
 		if err != nil {
 			return nil, err
 		}
-		byVersion[n.Version], parsed[n.Version] = n, parts
+		byVersion[n.Version], parsed[n.Version] = n, parts[:]
 	}
 	own, ok := byVersion[current]
 	if !ok {
@@ -76,14 +77,14 @@ func since(all []Note, current, last string) ([]Note, error) {
 	upTo := parsed[current]
 	var kept []Note
 	for _, n := range all {
-		if p := parsed[n.Version]; compare(p, after) > 0 && compare(p, upTo) <= 0 {
+		if p := parsed[n.Version]; slices.Compare(p, after[:]) > 0 && slices.Compare(p, upTo) <= 0 {
 			kept = append(kept, n)
 		}
 	}
 	if len(kept) == 0 {
 		return []Note{own}, nil
 	}
-	slices.SortFunc(kept, func(a, b Note) int { return compare(parsed[a.Version], parsed[b.Version]) })
+	slices.SortFunc(kept, func(a, b Note) int { return slices.Compare(parsed[a.Version], parsed[b.Version]) })
 	return kept, nil
 }
 
@@ -102,14 +103,4 @@ func parse(v string) ([4]int, error) {
 		parts[i] = n
 	}
 	return parts, nil
-}
-
-// compare orders two versions part by part, major first.
-func compare(a, b [4]int) int {
-	for i := range a {
-		if c := cmp.Compare(a[i], b[i]); c != 0 {
-			return c
-		}
-	}
-	return 0
 }

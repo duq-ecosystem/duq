@@ -113,7 +113,7 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 	if err != nil {
 		return false, err
 	}
-	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version}, nil)
+	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err == nil {
 		err = errors.Join(work(ctx, session), session.Close())
