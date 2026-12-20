@@ -45,7 +45,7 @@ func mountTargets(t *testing.T, s composeService) []string {
 	t.Helper()
 	var targets []string
 	for _, v := range s.Volumes {
-		switch v.Kind {
+		switch v.Kind { //nolint:exhaustive // every other kind is the long syntax.
 		case yaml.ScalarNode:
 			var short string
 			if err := v.Decode(&short); err != nil {
@@ -96,7 +96,7 @@ func TestTheRuntimesServiceIsGivenFiveVariablesAndOneNetwork(t *testing.T) {
 	t.Parallel()
 	f := parsedCompose(t)
 	engine := f.Services["engine"]
-	var names []string
+	names := make([]string, 0, len(engine.Environment))
 	for name := range engine.Environment {
 		names = append(names, name)
 	}

@@ -408,7 +408,7 @@ func kindOf(err error) enginev1.FailureKind {
 
 // named returns the port's error of kind, or nil for FAILURE_KIND_OTHER.
 func named(kind enginev1.FailureKind) error {
-	switch kind {
+	switch kind { //nolint:exhaustive // the other kinds name no error of the port.
 	case enginev1.FailureKind_FAILURE_KIND_SIGNED_OUT:
 		return engine.ErrSignedOut
 	case enginev1.FailureKind_FAILURE_KIND_NO_TEXT:
@@ -450,7 +450,7 @@ func toMessage(m dialog.Message) *enginev1.Message {
 }
 
 func fromMessages(ms []*enginev1.Message) []dialog.Message {
-	var out []dialog.Message
+	out := make([]dialog.Message, 0, len(ms))
 	for _, m := range ms {
 		out = append(out, fromMessage(m))
 	}
@@ -458,7 +458,7 @@ func fromMessages(ms []*enginev1.Message) []dialog.Message {
 }
 
 func fromMessage(m *enginev1.Message) dialog.Message {
-	var parts []dialog.Part
+	parts := make([]dialog.Part, 0, len(m.GetParts()))
 	for _, p := range m.GetParts() {
 		var args json.RawMessage
 		if len(p.GetArguments()) > 0 {

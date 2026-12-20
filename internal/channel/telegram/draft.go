@@ -65,7 +65,7 @@ func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftP
 		blocks = append([]telego.InputRichBlock{thinking}, blocks...)
 	}
 	if len(blocks) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // a draft without blocks is nothing to show, not a failure.
 	}
 	return &telego.SendRichMessageDraftParams{
 		ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Blocks: blocks},
