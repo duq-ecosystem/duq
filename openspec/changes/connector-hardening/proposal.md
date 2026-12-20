@@ -73,7 +73,4 @@ today.
   `internal/connectors/registry`, `internal/connectors/postgres`, `internal/connectors/connectorstest`,
   `internal/approval`, `internal/agent`, `cmd/duq` (`outside.go`), `deploy/.env.example`, `test/integration`.
 - `docs/architecture.md`, `AGENTS.md`.
-- `github.com/google/jsonschema-go/jsonschema`, until now in the module graph through the MCP Go SDK, becomes a
-  direct dependency of `internal/tools`: `tools.ObjectSchema` resolves a schema by it. `.golangci.yaml` allows it to
-  `internal/tools` alone.
 - `internal/tools`, `internal/engine/mcpbridge`, `internal/migrations` (`0004_connector_tools_schema.sql`).

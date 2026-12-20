@@ -2,6 +2,7 @@ package mcpbridge
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -24,9 +25,13 @@ var hostile = map[string]string{
 	"a bad x-mcp-header (mcp/streamable_headers.go:349)":          `{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"X Y"}}}`,
 	"a twice x-mcp-header (mcp/streamable_headers.go:354)": `{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"X"},` +
 		`"b":{"type":"string","x-mcp-header":"x"}}}`,
-	"properties that are no schemas (jsonschema)":    `{"type":"object","properties":5}`,
-	"a reference that does not resolve (jsonschema)": `{"type":"object","properties":{"a":{"$ref":"#/$defs/missing"}}}`,
+	"deeper than the SDK parses (internal/json/json.go:21, mcp/util.go:26)": nested(1001),
 	"not JSON": `{"type":`,
+}
+
+// nested returns an object schema whose JSON nests levels deep, the object counted.
+func nested(levels int) string {
+	return `{"type":"object","a":` + strings.Repeat("[", levels-1) + strings.Repeat("]", levels-1) + `}`
 }
 
 func TestEveryHostileSchemaIsRefused(t *testing.T) {
@@ -46,6 +51,12 @@ func TestEverySchemaAConnectorKeepsRegistersInTheBridge(t *testing.T) {
 		`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`,
 		`{"type":"object","properties":{"a":{"$ref":"#/$defs/a"}},"$defs":{"a":{"type":"integer"}}}`,
 		`{"type":"object","x-other":{"x":[[[1]]]}}`,
+		`{"type":"object","properties":{"email":{"type":"string","pattern":"^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"}}}`,
+		`{"$schema":"http://json-schema.org/draft-04/schema#","type":"object","properties":{"n":{"type":"number","minimum":0,"exclusiveMinimum":true}}}`,
+		`{"type":"object","properties":5}`,
+		`{"type":"object","properties":{"a":{"$ref":"#/$defs/missing"}}}`,
+		`{"type":"object","description":"Maps nothing by x-mcp-header."}`,
+		nested(1000),
 	} {
 		if !tools.ObjectSchema(json.RawMessage(schema)) {
 			t.Fatalf("ObjectSchema refuses %s", schema)

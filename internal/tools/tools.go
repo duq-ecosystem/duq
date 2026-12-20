@@ -4,8 +4,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-
-	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // Tool describes one tool.
@@ -24,41 +22,42 @@ type Tool struct {
 // schema that places it anywhere but on a primitive property, and Duq takes no schema that holds it.
 const headerAnnotation = "x-mcp-header"
 
-// ObjectSchema reports whether the schema is the input schema every engine takes: a JSON object whose type is
-// "object", that holds no headerAnnotation key at any depth, and that is a JSON Schema which resolves.
+// maxDepth is the deepest JSON nesting the bridge's SDK parses: defaultMaxDepth of internal/json/json.go of
+// github.com/modelcontextprotocol/go-sdk v1.9.1, which Server.AddTool parses a schema with.
+const maxDepth = 1000
+
+// ObjectSchema reports whether the schema is the input schema every engine takes, by the rule of the bridge's SDK
+// and nothing more: a JSON object whose type is "object", that holds no headerAnnotation key at any depth, and that
+// nests no deeper than maxDepth.
 func ObjectSchema(schema json.RawMessage) bool {
 	var object map[string]any
-	if json.Unmarshal(schema, &object) != nil || object["type"] != "object" || holdsKey(object, headerAnnotation) {
-		return false
-	}
-	var s jsonschema.Schema
-	if json.Unmarshal(schema, &s) != nil {
-		return false
-	}
-	_, err := s.Resolve(nil)
-	return err == nil
+	return json.Unmarshal(schema, &object) == nil && object["type"] == "object" && fits(object, 1)
 }
 
-// holdsKey reports whether the JSON value v holds an object with the key at any depth.
-func holdsKey(v any, key string) bool {
+// fits reports whether the JSON value v, at the depth level, holds no headerAnnotation key and nests no deeper than
+// maxDepth.
+func fits(v any, level int) bool {
 	switch v := v.(type) {
 	case map[string]any:
-		if _, ok := v[key]; ok {
-			return true
+		if _, ok := v[headerAnnotation]; ok || level > maxDepth {
+			return false
 		}
 		for _, e := range v {
-			if holdsKey(e, key) {
-				return true
+			if !fits(e, level+1) {
+				return false
 			}
 		}
 	case []any:
+		if level > maxDepth {
+			return false
+		}
 		for _, e := range v {
-			if holdsKey(e, key) {
-				return true
+			if !fits(e, level+1) {
+				return false
 			}
 		}
 	}
-	return false
+	return true
 }
 
 // Prepared is a call prepared for the owner's confirmation: the arguments the approved call runs with and the card

@@ -68,7 +68,7 @@
 
 ## 8. Review 3
 
-- [x] 8.1 `tools.ObjectSchema` by the bridge's SDK and `jsonschema-go`; `0004_connector_tools_schema.sql` (scenarios
+- [x] 8.1 `tools.ObjectSchema` by the bridge's SDK; `0004_connector_tools_schema.sql` (scenarios
       "A schema the bridge's SDK refuses is left out", "A kept tool no engine takes is deleted")
 - [x] 8.2 A zone, Teredo (scenarios "A zoned address is refused", "An address with a zone is not one")
 - [x] 8.3 `told` by `Shown` (scenario "An error is told on one line")
@@ -80,3 +80,13 @@
 - [x] 8.8 The key under the lock, a vanished connector, `origin` (scenarios "A removal leaves no key", "A connector
       that vanishes is told", "An origin is compared as a host")
 - [x] 8.9 `test/integration`: a schema 10000 levels deep (scenario "The store keeps the deepest schema Go decodes")
+
+## 9. Review 4
+
+- [x] 9.1 `tools.ObjectSchema` by the bridge's SDK alone, its depth bound (scenario "A schema the bridge's SDK
+      refuses is left out")
+- [ ] 9.2 The Go migration `0004_connector_tools_schema.go` (scenario "A kept tool no engine takes is deleted")
+- [ ] 9.3 A server without a usable name (scenario "A server without a name is refused")
+- [ ] 9.4 Zl and Zp (scenario "A line or paragraph separator is not shown")
+- [ ] 9.5 `Key` under the lock; the locks are kept (scenario "Two keys at once keep both headers")
+- [ ] 9.6 An off tool is not gone (scenario "A refresh does not name an off tool gone")

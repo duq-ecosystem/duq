@@ -147,19 +147,21 @@ tested by calling its `Control` with addresses; the contract suite of the store 
 
 ### D-11. A kept schema is taken by every engine (review 2, item 1)
 
-`tools.ObjectSchema` is the one rule of an input schema every engine takes: a JSON object whose `type` is
-`"object"`, that holds the keyword `x-mcp-header` nowhere (go-sdk v1.9.1's `Server.AddTool` panics on it in every
-place but a primitive property, `mcp/streamable_headers.go`, and Duq gives the model no header mapping of a server),
-and that unmarshals into `jsonschema.Schema` of `github.com/google/jsonschema-go` and resolves with no loader, so
-that a schema no engine can read — `"properties":5`, a `$ref` that leads nowhere, a remote `$ref` — is left out
-(review 3, item 1). The other panics of `AddTool` (`mcp/server.go:347`, `:359`, `:362`) are those of a schema that is
-not an object of the type `object`. There is no `recover`. `0004_connector_tools_schema.sql` deletes the kept rows of
+`tools.ObjectSchema` is the one rule of an input schema every engine takes, and it is exactly the rule of the bridge's
+SDK, go-sdk v1.9.1, and nothing more (review 4, item 1): a JSON object whose `type` is `"object"` (`Server.AddTool`
+panics otherwise, `mcp/server.go:347`, `:359`, `:362`), that holds the keyword `x-mcp-header` nowhere (`AddTool`
+panics on it in every place but a primitive property, `mcp/streamable_headers.go`, and Duq gives the model no
+header mapping of a server), and that nests no deeper than 1000 levels, the constant `maxDepth`: the SDK parses a
+schema by its `internal/json`, whose `defaultMaxDepth` is 1000 (`internal/json/json.go:21`), while `encoding/json`
+takes 10000, so a deeper schema would pass Go's decoder and panic in `SetStep`. A schema is not resolved as a JSON
+Schema: the SDK does not resolve a raw schema, and a resolver refuses schemas every engine takes, as a `pattern` with
+lookahead (zod's `z.email()`) or draft-04's `"exclusiveMinimum":true`. There is no `recover`. `0004_connector_tools_schema.sql` deletes the kept rows of
 earlier versions that no engine takes, by the type and by the text `x-mcp-header`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
 rule, so a kept tool never fails a step of an engine that uses the bridge.
 
-The depth of a schema is not bounded (review 2, item 11; review 3, item 9): Go's `encoding/json`, which
-`tools.ObjectSchema` parses with, takes 10000 levels and refuses 10001, and the real Postgres keeps a schema nested
-10000 levels deep, as `test/integration` shows, whatever `DUQ_CONNECTORS_TEXT_LIMIT` is.
+The store needs no bound of its own on depth (review 2, item 11; review 3, item 9): the real Postgres keeps a schema
+nested 10000 levels deep, the most Go's `encoding/json` takes, as `test/integration` shows, whatever
+`DUQ_CONNECTORS_TEXT_LIMIT` is; the bound of 1000 is the bridge's.
 
 ### D-12. The definitions of a server are bounded together (review 2, item 2)
 

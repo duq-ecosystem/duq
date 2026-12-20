@@ -38,14 +38,15 @@ keep an event whose text holds a NUL character.
 
 ### Requirement: Every kept tool can be given to every engine
 
-A tool whose input schema is not a JSON object of the type `object`, holds `x-mcp-header`, or is no JSON Schema that
-resolves SHALL be left out and named in `Left out:`; a kept tool of an earlier version that no engine takes SHALL be
+A tool whose input schema is not a JSON object of the type `object`, holds `x-mcp-header`, or nests deeper than
+1000 levels SHALL be left out and named in `Left out:`; a kept tool of an earlier version that no engine takes SHALL be
 deleted.
 
 #### Scenario: Pipeline: A schema the bridge's SDK refuses is left out
-- **GIVEN** the schemas on which go-sdk's `AddTool` panics, and `{"type":"object","properties":5}`
+- **GIVEN** the schemas on which go-sdk's `AddTool` panics, a schema nested 1001 levels deep, and the schemas of a
+  zod email `pattern` with lookahead, of draft-04's `"exclusiveMinimum":true` and nested 1000 levels deep
 - **WHEN** `tools.ObjectSchema` is asked of each
-- **THEN** it refuses each, and every schema it accepts registers in the bridge
+- **THEN** it refuses the first ones and keeps the last three, and every schema it accepts registers in the bridge
 
 #### Scenario: Pipeline: A kept tool no engine takes is deleted
 - **GIVEN** the real Postgres with kept tools whose schemas are `null`, `{}`, `{"type":"string"}` and one with

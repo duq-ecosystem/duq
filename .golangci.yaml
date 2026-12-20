@@ -54,20 +54,12 @@ linters:
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
             - "**/internal/memory/*.go"
+            - "**/internal/tools/*.go"
             - "**/internal/tasks/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
-        tools:
-          list-mode: strict
-          files:
-            - "**/internal/tools/*.go"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/google/jsonschema-go/jsonschema$
         engine:
           list-mode: strict
           files:
