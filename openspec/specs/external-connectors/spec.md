@@ -32,7 +32,7 @@ owner's `Approve`. It SHALL read the server's tools over MCP and keep the server
 
 #### Scenario: Pipeline: The search tells the shipped servers first and the registry's after
 - **GIVEN** the shipped servers `context7` and `deepwiki`, `deepwiki` connected, and a registry that returns one
-  entry with only packages and one, `io.example/docs`, with a `streamable-http` remote and a required secret header
+  entry with only packages and one, `io.example/docs`, with a `streamable-http` remote and a required header with no value
 - **WHEN** `connectors_search` is called with the query `docs`
 - **THEN** its text has the line of `context7`, then the line of `io.example/docs` with `(needs a key)`, and no other
 
@@ -66,7 +66,7 @@ owner's `Approve`. It SHALL read the server's tools over MCP and keep the server
 #### Scenario: Pipeline: A server that fails is told with its cause
 - **GIVEN** a server whose tools cannot be read, with the error `boom`
 - **WHEN** it is connected
-- **THEN** the text is `<title> did not connect: boom`, and no connector is kept
+- **THEN** the text is `<title> did not connect: calling "tools/list": boom`, and no connector is kept
 
 #### Scenario: Pipeline: A call with wrong arguments does nothing and names them
 - **WHEN** `connectors_connect` is called with `{"name":"context7"}`, and with `{"server":""}`
@@ -81,20 +81,20 @@ owner's `Approve`. It SHALL read the server's tools over MCP and keep the server
 
 ### Requirement: A server's key goes past the model into the store of secrets
 
-For a server that declares a required secret header, connecting SHALL stop with
-`<title> needs a key: <the header's description>. The owner sends: /key <name> <key>`. `/key` SHALL be a command of
-the core: it keeps the header's value under `connector/<name>` — the key, or the declared value with its placeholder
-replaced by the key — and finishes the connection. The key SHALL NOT reach the journal, the model or the table
-`connectors`.
+For a server that declares a required header whose value is empty or holds a placeholder, marked secret or not,
+connecting SHALL stop with `<title> needs a key: <the header's description>. The owner sends: /key <name> <key>`.
+`/key` SHALL be a command of the core: it keeps the header's value under `connector/<name>` — the key, or the
+declared value with its placeholder replaced by the key — and finishes the connection. The key SHALL NOT reach the
+journal, the model or the table `connectors`.
 
 #### Scenario: A server with a key is connected
-- **WHEN** the owner asks Duq to connect a server of the registry that declares a required secret header, approves
+- **WHEN** the owner asks Duq to connect a server of the registry that declares a required header with a placeholder, approves
   the card, and sends the `/key <name> <key>` Duq asked for
 - **THEN** the core answers that the server is connected and names its tools
 - **AND** the journal holds no event with the key
 
 #### Scenario: Pipeline: The key fills the declared value
-- **GIVEN** a waiting connector `srv` whose required secret header `Authorization` declares the value
+- **GIVEN** a waiting connector `srv` whose required header `Authorization` declares the value
   `Bearer {token}`
 - **WHEN** the owner sends `/key srv abc`
 - **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc`, the tools are read with it, and
@@ -104,6 +104,11 @@ replaced by the key — and finishes the connection. The key SHALL NOT reach the
 #### Scenario: Pipeline: A key nobody asked for is refused
 - **WHEN** the owner sends `/key nothing abc`
 - **THEN** the owner is sent `Nothing asks for a key.`, and no secret is kept
+
+#### Scenario: Pipeline: A required header not marked secret is asked for too
+- **GIVEN** a server whose required header `Authorization`, not marked secret, declares the value `Bearer {api_key}`
+- **WHEN** it is connected
+- **THEN** the text ends with `The owner sends: /key <name> <key>`, and the server is asked nothing
 
 ### Requirement: The owner tells Duq how each tool runs
 
@@ -132,7 +137,8 @@ to the model). The states SHALL survive a restart.
 Every engine SHALL be given, through the approval gate, every tool of the connected servers that is not `off`, in a
 constant order, named `<connector>_<tool>`, with the description and the schema kept at the connection. A tool in
 the state `asks` SHALL run only after the owner's confirmation; a `free` one SHALL run at once. A call SHALL reach
-the server under the tool's own name with the server's secret headers.
+the server under the tool's own name, with the values the owner gave and every required header declared with a
+constant value, as the connection does.
 
 #### Scenario: A free tool answers a question
 - **GIVEN** `context7` connected on production and its tools `free`
@@ -152,9 +158,15 @@ the server under the tool's own name with the server's secret headers.
   with their kept descriptions
 
 #### Scenario: Pipeline: A call goes to the server under the tool's own name
-- **GIVEN** the connector `a` with the tool `z.1` and the secret header `X-Key` equal to `k`
+- **GIVEN** the connector `a` with the tool `z.1` and the kept value `k` of its header `X-Key`
 - **WHEN** `a_z_1` is called with the arguments `{"q":1}`
 - **THEN** the server of `a` is called with the tool `z.1`, those arguments and the header `X-Key: k`
+
+#### Scenario: Pipeline: A constant required header is sent as declared
+- **GIVEN** a server whose required header `X-Version` declares the value `2` and that declares no other header
+- **WHEN** it is connected, and one of its tools is called
+- **THEN** the owner is asked for no key, and the server receives `X-Version: 2` when its tools are read and when
+  the tool is called
 
 ### Requirement: Duq lists, refreshes and removes what is connected
 
