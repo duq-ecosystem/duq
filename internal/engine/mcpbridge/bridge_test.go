@@ -86,7 +86,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 	t.Parallel()
 	b := New()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
 		Description: "Read a note",
@@ -136,7 +136,7 @@ func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 	t.Parallel()
 	b := New()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "bad",
 		InputSchema: json.RawMessage(`{"type":"string"}`),
@@ -149,7 +149,7 @@ func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 	t.Parallel()
 	b := New()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
 		Description: "Read a note",
@@ -229,7 +229,7 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 	t.Parallel()
 	b := New()
 	failed := errors.New("boom failed")
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, failed
 	})
@@ -259,7 +259,7 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	t.Parallel()
 	b := New()
-	first := toolstest.NewMemory()
+	first := toolstest.New()
 	first.Add(tools.Tool{Name: "old_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "old"}, nil
 	})
@@ -271,7 +271,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second := toolstest.NewMemory()
+	second := toolstest.New()
 	second.Add(tools.Tool{Name: "new_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "new"}, nil
 	})

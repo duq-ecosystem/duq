@@ -115,7 +115,7 @@
 - [ ] 16.2 `migrations/0004_connector_tools_schema.go:17`: an empty down function is registered, although the doc says the migration has no down. Fix: pass `nil`.
 - [x] 16.3 `identity/postgres/postgres.go:55`, `journal/postgres/postgres.go:61`: `RowToStructByPos` ties the SELECT column order to the order of the port's struct fields. Fix: scan the fields explicitly.
 - [x] 16.4 `journaltest/journal.go:30-34`: the in-memory journal accepts a duplicate origin within one batch, which Postgres refuses (the double diverges from the adapter). Fix: refuse it and add a contract case.
-- [ ] 16.5 contract suites are named `Contract` in two packages and `Run` in two, constructors are `New` and `NewMemory`, and `t.Helper` is missing (consistency). Fix: one naming scheme, and add `t.Helper`.
+- [x] 16.5 contract suites are named `Contract` in two packages and `Run` in two, constructors are `New` and `NewMemory`, and `t.Helper` is missing (consistency). Fix: one naming scheme, and add `t.Helper`.
 - [x] 16.6 `version/version.go:25`: `Version` is a mutable exported package variable. `:108-115`: hand-written comparison. Fix: an accessor, and `slices.Compare`.
 
 ## 17. internal/channel/telegram

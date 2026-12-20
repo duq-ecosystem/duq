@@ -16,8 +16,8 @@ type Memory struct {
 
 var _ secrets.Store = (*Memory)(nil)
 
-// NewMemory returns an empty store.
-func NewMemory() *Memory {
+// New returns an empty store.
+func New() *Memory {
 	return &Memory{values: map[string]string{}}
 }
 

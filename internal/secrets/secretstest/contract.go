@@ -7,8 +7,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// Run runs the contract of secrets.Store, each case on an empty store that newStore returns.
-func Run(t *testing.T, newStore func(t *testing.T) secrets.Store) {
+// Contract runs the contract of secrets.Store, each case on an empty store that newStore returns.
+func Contract(t *testing.T, newStore func(t *testing.T) secrets.Store) {
 	t.Helper()
 	t.Run("an absent secret is not found", func(t *testing.T) {
 		t.Parallel()

@@ -178,7 +178,7 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := newEngine(secretstest.NewMemory())
+	eng, err := newEngine(secretstest.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestTheCoresEngineWithoutARuntimeRunsInItsProcess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			eng, err := newEngine(secretstest.NewMemory())
+			eng, err := newEngine(secretstest.New())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -126,7 +126,7 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 // keptCredential returns a store of secrets in memory that holds a credential of the channel telegram.
 func keptCredential(t *testing.T) *secretstest.Memory {
 	t.Helper()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 	if err := store.Put(t.Context(), "channel/telegram", "1:test-token-test-token-test-token-te"); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestCoreVariableAbsent(t *testing.T) {
 
 func TestTheCoreReadsNoAddressOfABus(t *testing.T) {
 	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", without(coreEnvironment(t), "DUQ_NATS_URL"))
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", without(coreEnvironment(t), "DUQ_NATS_URL"))
 	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
@@ -313,7 +313,7 @@ func TestCoreRefusesToStartWithoutTheVariablesOfThePublicAddress(t *testing.T) {
 func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 	t.Parallel()
 	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", env)
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env)
 	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
@@ -438,13 +438,13 @@ func TestPairingByAnIdentifier(t *testing.T) {
 
 func TestCoreWithoutTheChannelsCredentialDoesNotStart(t *testing.T) {
 	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", coreEnvironment(t))
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t))
 	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestPairingWithoutTheChannelsCredentialIsRefused(t *testing.T) {
 	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
 	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 

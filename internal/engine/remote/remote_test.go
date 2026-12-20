@@ -238,7 +238,7 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 
 func TestForwardsToolListingsAndCalls(t *testing.T) {
 	t.Parallel()
-	provider := toolstest.NewMemory()
+	provider := toolstest.New()
 	pingTool := tools.Tool{
 		Name:        "ping",
 		Description: "Checks reachability.",
@@ -361,7 +361,7 @@ func TestToolPartsRoundTrip(t *testing.T) {
 func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("journal append failed")
-	provider := toolstest.NewMemory()
+	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "ping"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, boom
 	})
@@ -470,7 +470,7 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 	t.Parallel()
 	inTool := make(chan struct{})
 	toolErr := make(chan error, 1)
-	provider := toolstest.NewMemory()
+	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "wait"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
 		close(inTool)
 		<-ctx.Done()
@@ -506,7 +506,7 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 
 func TestWatchAndToolCallsInterleavedWithoutRace(t *testing.T) {
 	t.Parallel()
-	provider := toolstest.NewMemory()
+	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "ping"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: string(args)}, nil
 	})

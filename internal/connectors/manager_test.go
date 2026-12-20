@@ -101,7 +101,7 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 		}
 		w.WriteHeader(http.StatusNotFound)
 	})
-	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
+	f := &fixture{store: connectorstest.New(), secrets: secretstest.New(), hosts: h, told: make(chan string, 1)}
 	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
 	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute), registry.New(h, "https://"+registryHost, 10),
 		f.secrets, f.signIns)

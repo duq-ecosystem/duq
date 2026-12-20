@@ -253,7 +253,7 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 				"data: [DONE]\n\n",
 		},
 	}
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
 		Description: "Reads a note by path",
@@ -347,7 +347,7 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 				"data: [DONE]\n\n",
 		},
 	}
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "hello note"}, nil
 	})
@@ -461,7 +461,7 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 				"data: [DONE]\n\n",
 		},
 	}
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "first", Description: "First tool"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "one"}, nil
 	})
@@ -518,7 +518,7 @@ func TestNativeEngineReturnsToolCallError(t *testing.T) {
 				"data: [DONE]\n\n",
 		},
 	}
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "fail"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, boom
 	})
@@ -543,7 +543,7 @@ func TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON(t *testing.T) {
 		provider tools.Provider
 	}{
 		{name: "nil provider", provider: nil},
-		{name: "empty provider", provider: toolstest.NewMemory()},
+		{name: "empty provider", provider: toolstest.New()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -575,7 +575,7 @@ func TestNativeEngineRejectsToolCallsWithoutOfferedTools(t *testing.T) {
 		provider tools.Provider
 	}{
 		{name: "nil provider", provider: nil},
-		{name: "empty provider", provider: toolstest.NewMemory()},
+		{name: "empty provider", provider: toolstest.New()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -606,7 +606,7 @@ func TestNativeEngineReportsMissingUsageOnToolCallRound(t *testing.T) {
 				"data: [DONE]\n\n",
 		},
 	}
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read"}, nil)
 	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
 		System:   "sys",
@@ -630,7 +630,7 @@ func TestNativeEngineRejectsEmptyToolCallsResponse(t *testing.T) {
 				"data: [DONE]\n\n",
 		},
 	}
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read"}, nil)
 	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
 		System:   "sys",

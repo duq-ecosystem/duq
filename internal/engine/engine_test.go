@@ -13,7 +13,7 @@ import (
 
 func TestPromptFormatsToolPartsInHistory(t *testing.T) {
 	t.Parallel()
-	var provider tools.Provider = toolstest.NewMemory()
+	var provider tools.Provider = toolstest.New()
 	req := engine.Request{
 		Tools: provider,
 		Messages: []dialog.Message{

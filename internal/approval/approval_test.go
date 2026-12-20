@@ -27,7 +27,7 @@ func (r *spyRecorder) Record(_ context.Context, p approval.Pending) error {
 
 func TestToolWithoutConsequencesRunsFreely(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:         "read_note",
 		Description:  "Read a note",
@@ -57,7 +57,7 @@ func TestToolWithoutConsequencesRunsFreely(t *testing.T) {
 
 func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:         "delete_note",
 		Description:  "Delete a note",
@@ -93,7 +93,7 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 
 func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read_note", Consequences: false}, nil)
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
@@ -115,7 +115,7 @@ func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 
 func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "list_notes", Consequences: false}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "ok"}, nil
 	})
@@ -155,7 +155,7 @@ func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 
 func TestExecuteApprovedAndNilProvider(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:         "delete_note",
 		Description:  "Delete a note",
@@ -200,7 +200,7 @@ func TestExecuteApprovedAndNilProvider(t *testing.T) {
 
 func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "delete_note", Consequences: true}, nil)
 
 	sentinel := errors.New("record failed")
@@ -215,7 +215,7 @@ func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 
 func TestForTurnRequiresRecorderAndID(t *testing.T) {
 	t.Parallel()
-	gate := approval.NewGate(toolstest.NewMemory())
+	gate := approval.NewGate(toolstest.New())
 	for name, forTurn := range map[string]func(){
 		"nil recorder": func() { gate.ForTurn(nil, func() string { return "1-1" }) },
 		"nil nextID":   func() { gate.ForTurn(&spyRecorder{}, nil) },
@@ -234,8 +234,8 @@ func TestForTurnRequiresRecorderAndID(t *testing.T) {
 
 func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
-	toolstest.Run(t, func(*testing.T) tools.Provider {
-		mem := toolstest.NewMemory()
+	toolstest.Contract(t, func(*testing.T) tools.Provider {
+		mem := toolstest.New()
 		mem.Add(tools.Tool{Name: "read_note", Consequences: false}, nil)
 		mem.Add(tools.Tool{Name: "delete_note", Consequences: true}, nil)
 		return approval.NewGate(mem).ForTurn(&spyRecorder{}, func() string { return "1-1" })

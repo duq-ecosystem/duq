@@ -11,8 +11,8 @@ import (
 
 func TestMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	toolstest.Run(t, func(*testing.T) tools.Provider {
-		mem := toolstest.NewMemory()
+	toolstest.Contract(t, func(*testing.T) tools.Provider {
+		mem := toolstest.New()
 		mem.Add(tools.Tool{
 			Name:         "read_note",
 			Description:  "Read a note",
@@ -27,7 +27,7 @@ func TestMemoryKeepsTheContract(t *testing.T) {
 
 func TestMemoryRecordsCallsAndArguments(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:         "delete_note",
 		Description:  "Delete a note",

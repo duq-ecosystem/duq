@@ -28,7 +28,7 @@ var alphaKey = strings.Repeat("a1", 32)
 
 func TestLinkKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	nodestest.Run(t, func(*testing.T) nodes.Nodes { return link.New(secretstest.NewMemory()) })
+	nodestest.Contract(t, func(*testing.T) nodes.Nodes { return link.New(secretstest.New()) })
 }
 
 // core is the link service and a client of it, joined in the test's process.
@@ -40,7 +40,7 @@ type core struct {
 // newCore serves the link on a store that holds the hash of alphaKey under node/alpha.
 func newCore(t *testing.T) core {
 	t.Helper()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 	sum := sha256.Sum256([]byte(alphaKey))
 	if err := store.Put(t.Context(), "node/alpha", hex.EncodeToString(sum[:])); err != nil {
 		t.Fatal(err)
