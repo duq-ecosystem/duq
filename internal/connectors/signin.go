@@ -33,7 +33,7 @@ type signIns struct {
 	mu sync.Mutex
 	// states holds, by the state of its link, where the callback of a sign-in under way gives what it was sent.
 	states map[string]chan callback
-	// under holds the sign-in under way of a connector, by the connector's name.
+	// under holds the sign-in under way of a connector, by the connector's ID.
 	under map[string]*signIn
 }
 
@@ -64,8 +64,8 @@ func (s *signIns) client() mcp.ClientMetadata {
 type signer interface {
 	// signIn signs in to the server of c by fetch and returns the tools the server lists, read within the bound.
 	signIn(ctx context.Context, c Connector, fetch mcp.Fetch) (mcp.Listing, error)
-	// drop removes the connector name.
-	drop(ctx context.Context, name string) error
+	// drop removes the connector c.
+	drop(ctx context.Context, c Connector) error
 }
 
 // purpose is why Duq signs in to a server: to connect it, or again for a connected server whose sign-in ended.
@@ -183,24 +183,24 @@ func ours(link string, limit int) (string, bool) {
 	return states[0], true
 }
 
-// join returns the sign-in under way of the connector name, or else the new one, ended by cancel, and reports whether
-// it is the new one.
-func (s *signIns) join(name string, cancel context.CancelCauseFunc) (*signIn, bool) {
+// join returns the sign-in under way of the connector of the ID, or else the new one, ended by cancel, and reports
+// whether it is the new one.
+func (s *signIns) join(id string, cancel context.CancelCauseFunc) (*signIn, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if p, ok := s.under[name]; ok {
+	if p, ok := s.under[id]; ok {
 		return p, false
 	}
 	p := &signIn{ready: make(chan struct{}), cancel: cancel, done: make(chan struct{})}
-	s.under[name] = p
+	s.under[id] = p
 	return p, true
 }
 
-// stop ends the sign-in under way of the connector name, as of a removed connector, and waits until it ended, or
+// stop ends the sign-in under way of the connector of the ID, as of a removed connector, and waits until it ended, or
 // returns the error of ctx when ctx ends first.
-func (s *signIns) stop(ctx context.Context, name string) error {
+func (s *signIns) stop(ctx context.Context, id string) error {
 	s.mu.Lock()
-	p, ok := s.under[name]
+	p, ok := s.under[id]
 	s.mu.Unlock()
 	if !ok {
 		return nil
@@ -214,11 +214,11 @@ func (s *signIns) stop(ctx context.Context, name string) error {
 	}
 }
 
-// end forgets the sign-in p of the connector name and its states.
-func (s *signIns) end(name string, p *signIn) {
+// end forgets the sign-in p of the connector of the ID and its states.
+func (s *signIns) end(id string, p *signIn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.under, name)
+	delete(s.under, id)
 	for _, state := range p.states {
 		delete(s.states, state)
 	}
@@ -228,7 +228,7 @@ func (s *signIns) end(name string, p *signIn) {
 // the request that asked for it: the link, or the end of a sign-in that ended before one.
 func (s *signIns) begin(ctx context.Context, c Connector, why purpose) (string, error) {
 	signing, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	p, started := s.join(c.Name, cancel)
+	p, started := s.join(c.ID, cancel)
 	if started {
 		go func() {
 			defer close(p.done)
@@ -266,7 +266,7 @@ func (s *signIns) run(ctx context.Context, c Connector, why purpose, p *signIn) 
 		}
 	})
 	text, err := s.signedIn(session, c, why, s.fetch(p, fail))
-	s.end(c.Name, p)
+	s.end(c.ID, p)
 	cause := context.Cause(session)
 	if errors.Is(cause, errRemoved) {
 		p.give("", notSignedInText(c.Title, removedReason))
@@ -279,7 +279,7 @@ func (s *signIns) run(ctx context.Context, c Connector, why purpose, p *signIn) 
 		return
 	}
 	if err != nil && why.drops {
-		if err := s.by.drop(ctx, c.Name); err != nil {
+		if err := s.by.drop(ctx, c); err != nil {
 			text = notSignedInText(c.Title, err.Error())
 		}
 	}

@@ -556,11 +556,12 @@ preparation adds SHALL be read only by the call the owner approved.
 - **THEN** the result is `connectors_connect takes server; it does not take resolved.`, and nothing waits for the
   owner
 
-### Requirement: A sign-in is kept for its server's address only
+### Requirement: What outlives one read of a connector acts for its ID only
 
-A grant SHALL carry the address of the server it was given for. A grant SHALL NOT be kept when the connector is kept
-at another address, and a kept grant of another address, or of none, SHALL NOT be used: the connector asks for a
-sign-in again.
+A kept connector SHALL have an ID of its own, given when it is kept. A session, a renewal, the end of a sign-in and
+an approved call SHALL act only for the connector of the ID they started with: a connector kept later under its name
+is not given its keys, grant or tools, and the approved call answers as for a connector or tool that is gone. A kept
+grant whose address is not the connector's, or names none, SHALL NOT be used.
 
 #### Scenario: Pipeline: A grant of another address is not used
 - **GIVEN** a connector `srv` at `https://srv.test/mcp` whose kept grant was given for `https://old.test/mcp`, or
@@ -569,7 +570,24 @@ sign-in again.
 - **THEN** the result begins with `Title of srv asks for a sign-in again. The owner opens: `, and the server is sent
   no token of that grant
 
-#### Scenario: Pipeline: A sign-in of another address keeps no grant
+#### Scenario: Pipeline: A sign-in of a connector kept again keeps nothing for it
 - **GIVEN** a sign-in of `srv-test` at `https://srv.test/mcp` under way
-- **WHEN** `srv-test` is kept again at `https://other.test/mcp`, and the callback then comes with a good code
-- **THEN** no secret `oauth/srv-test` is kept
+- **WHEN** `srv-test` is removed and kept again, at `https://srv.test/mcp` or at `https://other.test/mcp`, and the
+  callback then comes with a good code
+- **THEN** the connector kept again has no sign-in and no tools
+
+#### Scenario: Pipeline: A renewal renews only the connector it started for
+- **GIVEN** a call of `srv_find` of `srv` at `https://srv.test/mcp` whose token expired
+- **WHEN** `srv` is removed and kept again at `https://other.test/mcp` with a good token `tB` while the call renews
+- **THEN** `srv.test` is sent no `Bearer tB`
+
+#### Scenario: Pipeline: A call sends the keys of its connector only
+- **GIVEN** a call of `srv_find` of `srv` at `https://srv.test/mcp` with the key `kA`
+- **WHEN** `srv` is removed and kept again at `https://other.test/mcp` with the key `kB` while the call starts
+- **THEN** `srv.test` is sent no `kB`
+
+#### Scenario: Pipeline: An approved call runs only for the connector it was approved for
+- **GIVEN** a call of `srv_find`, `connectors_remove` or `connectors_set_tools` of `srv` waiting for the owner
+- **WHEN** `srv` is removed and kept again at `https://other.test/mcp`, and the owner then approves the call
+- **THEN** the results are `srv_find is not a tool of Duq any more.` and `No MCP server is connected as srv.`,
+  `other.test` is sent nothing, and the connector kept again is unchanged

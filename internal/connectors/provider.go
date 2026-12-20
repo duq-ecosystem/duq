@@ -40,8 +40,8 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 }
 
 // Prepare prepares a call of the tool name with the model's arguments before the owner's confirmation: a managing
-// tool by its preparation, and a tool of a server with the card of the call; a name that is no tool of Duq any more
-// is refused.
+// tool by its preparation, and a tool of a server with the card of the call and the ID of its connector; a name that
+// is no tool of Duq any more is refused.
 func (p *Provider) Prepare(ctx context.Context, name string, arguments json.RawMessage) (tools.Prepared, error) {
 	if h, ok := handlerOf(name); ok {
 		return h.prepare(ctx, p, arguments)
@@ -54,7 +54,8 @@ func (p *Provider) Prepare(ctx context.Context, name string, arguments json.RawM
 	if err != nil {
 		return tools.Prepared{}, err
 	}
-	return tools.Prepared{Arguments: arguments, Card: serverCardText(connector.Title, u.Host, tool)}, nil
+	call := serverPrepared{ConnectorID: connector.ID, Arguments: arguments}
+	return tools.Prepared{Arguments: mustJSON(call), Card: serverCardText(connector.Title, u.Host, tool)}, nil
 }
 
 // prepareConnect resolves the server of a call of connectors_connect into the prepared call, with the card of the
@@ -91,26 +92,41 @@ func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) 
 	if len(names) == 0 {
 		return tools.Prepared{}, tools.RefusalError{Text: noToolsToSetText(c.Title)}
 	}
-	call := setToolsPrepared{Connector: args.Connector, Tools: names, State: state}
+	call := setToolsPrepared{connectorPrepared: connectorPrepared{Connector: c.Name, ConnectorID: c.ID}, Tools: names, State: state}
 	return tools.Prepared{Arguments: mustJSON(call), Card: setToolsCardText(c.Title, names, state)}, nil
 }
 
-// setTools sets the tools the preparation of the call named; a call its preparation did not write is refused.
+// setTools sets the tools the preparation of the call named, of the connector it was prepared for; a call its
+// preparation did not write is refused.
 func (p *Provider) setTools(ctx context.Context, call setToolsPrepared) (string, error) {
 	if len(call.Tools) == 0 {
 		return "", tools.RefusalError{Text: notPreparedText}
 	}
-	return p.manager.SetTools(ctx, call.Connector, call.Tools, call.State)
+	c, err := p.manager.identified(ctx, call.Connector, call.ConnectorID)
+	if err != nil {
+		return "", err
+	}
+	return p.manager.setToolsOf(ctx, c, call.Tools, call.State)
 }
 
-// prepareRemove prepares a call of connectors_remove, shown by the tool's description.
-func (p *Provider) prepareRemove(_ context.Context, args connectorArguments) (tools.Prepared, error) {
-	return tools.Prepared{Arguments: mustJSON(args), Card: removeDescription}, nil
+// prepareRemove prepares a call of connectors_remove of the connector it names, shown by the tool's description; a
+// connector that is not kept is refused.
+func (p *Provider) prepareRemove(ctx context.Context, args connectorArguments) (tools.Prepared, error) {
+	c, err := p.manager.store.Get(ctx, args.Connector)
+	if err != nil {
+		return tools.Prepared{}, vanished(err, args.Connector)
+	}
+	call := connectorPrepared{Connector: c.Name, ConnectorID: c.ID}
+	return tools.Prepared{Arguments: mustJSON(call), Card: removeDescription}, nil
 }
 
-// remove removes the connector the prepared call names.
-func (p *Provider) remove(ctx context.Context, call connectorArguments) (string, error) {
-	return p.manager.Remove(ctx, call.Connector)
+// remove removes the connector the call was prepared for.
+func (p *Provider) remove(ctx context.Context, call connectorPrepared) (string, error) {
+	c, err := p.manager.identified(ctx, call.Connector, call.ConnectorID)
+	if err != nil {
+		return "", err
+	}
+	return p.manager.remove(ctx, c)
 }
 
 // mustJSON returns v as JSON; a value that does not marshal is a defect.
@@ -144,13 +160,40 @@ func (p *Provider) server(ctx context.Context, name string) (Connector, Tool, er
 // Call runs the tool name with the model's arguments: a managing tool without consequences, or a tool of a server.
 // A refusal of the call, and a name that is no tool of Duq any more, is an error result.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	return result(p.run(ctx, name, arguments, handler.call))
+	if h, ok := handlerOf(name); ok {
+		return result(text(h.call(ctx, p, arguments)))
+	}
+	c, t, err := p.server(ctx, name)
+	if err != nil {
+		return result(tools.Result{}, err)
+	}
+	return result(p.manager.call(ctx, c, t, arguments))
 }
 
-// CallPrepared runs the tool name with the arguments its preparation returned, after the owner's confirmation. A
-// refusal of the call, and a name that is no tool of Duq any more, is an error result.
+// CallPrepared runs the tool name with the arguments its preparation returned, after the owner's confirmation: a tool
+// of a server runs only for the connector it was prepared for. A refusal of the call, a call its preparation did not
+// write, and a name that is no tool of Duq any more, is an error result.
 func (p *Provider) CallPrepared(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	return result(p.run(ctx, name, arguments, handler.run))
+	if h, ok := handlerOf(name); ok {
+		return result(text(h.run(ctx, p, arguments)))
+	}
+	var call serverPrepared
+	if json.Unmarshal(arguments, &call) != nil || call.ConnectorID == "" {
+		return result(tools.Result{}, tools.RefusalError{Text: notPreparedText})
+	}
+	c, t, err := p.server(ctx, name)
+	if err == nil && c.ID != call.ConnectorID {
+		err = tools.RefusalError{Text: goneToolText(name)}
+	}
+	if err != nil {
+		return result(tools.Result{}, err)
+	}
+	return result(p.manager.call(ctx, c, t, call.Arguments))
+}
+
+// text returns the text of a managing tool as the result of its call.
+func text(content string, err error) (tools.Result, error) {
+	return tools.Result{Content: content}, err
 }
 
 // result returns the result of a call that ended with res and err: a refusal is an error result.
@@ -160,21 +203,4 @@ func result(res tools.Result, err error) (tools.Result, error) {
 		return tools.Result{Content: refused.Text, IsError: true}, nil
 	}
 	return res, err
-}
-
-// run runs the tool name with the arguments: a managing tool by its handler's runner, and a tool of a server by the
-// manager.
-func (p *Provider) run(
-	ctx context.Context, name string, arguments json.RawMessage,
-	runner func(handler, context.Context, *Provider, json.RawMessage) (string, error),
-) (tools.Result, error) {
-	if h, ok := handlerOf(name); ok {
-		text, err := runner(h, ctx, p, arguments)
-		return tools.Result{Content: text}, err
-	}
-	c, t, err := p.server(ctx, name)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	return p.manager.call(ctx, c, t, arguments)
 }

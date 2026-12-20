@@ -23,10 +23,10 @@ type Manager struct {
 	resolver *resolver
 	keys     keys
 	grants   grants
-	// locks holds the lock of each connector, under which every change of a connector, of its tools and of its
-	// secrets runs.
+	// locks holds the lock of each connector, by its ID, under which every change of a connector, of its tools and of
+	// its secrets runs.
 	locks keyedLock
-	// renewals holds the renewal of each connector's sign-in in flight.
+	// renewals holds the renewal of each connector's sign-in in flight, by the connector's ID.
 	renewals flights
 	signIns  *signIns
 	limits   Limits
@@ -112,7 +112,7 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
 // and keeps them, each asking the owner.
 func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
-	values, err := m.keys.kept(ctx, c.Name)
+	values, err := m.keys.kept(ctx, c)
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +128,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return m.unauthorized(ctx, c, m.connecting())
 	}
 	if err != nil {
-		return didNotConnectText(c.Title, err), m.drop(ctx, c.Name)
+		return didNotConnectText(c.Title, err), m.drop(ctx, c)
 	}
 	return m.connected(ctx, c, listing)
 }
@@ -153,7 +153,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, why purpose) (s
 		return m.signIns.begin(ctx, c, why)
 	}
 	if why.drops {
-		return text, m.drop(ctx, c.Name)
+		return text, m.drop(ctx, c)
 	}
 	return text, nil
 }
@@ -179,7 +179,7 @@ func (m *Manager) signIn(ctx context.Context, c Connector, fetch mcp.Fetch) (mcp
 	if err != nil {
 		return mcp.Listing{}, err
 	}
-	s.OAuth = m.oauth(c.Name, nil)
+	s.OAuth = m.oauth(c, nil)
 	return m.client.SignIn(ctx, s, fetch, m.limits.bound())
 }
 
@@ -187,21 +187,48 @@ func (m *Manager) signIn(ctx context.Context, c Connector, fetch mcp.Fetch) (mcp
 // connection.
 func (m *Manager) connected(ctx context.Context, c Connector, listing mcp.Listing) (string, error) {
 	kept, left := choose(c, listing, m.limits)
-	if _, err := m.replace(ctx, c.Name, kept); err != nil {
+	if _, err := m.replace(ctx, c, kept); err != nil {
 		return "", err
 	}
 	return connectedText(c, kept, left), nil
 }
 
-// drop deletes the connector name, its tools, its keys and its sign-in under the connector's lock. The secrets are
-// deleted whatever the store answered; a connector already removed is no error.
-func (m *Manager) drop(ctx context.Context, name string) error {
-	return m.locks.under(ctx, name, func() error {
-		err := m.store.Remove(ctx, name)
-		if errors.Is(err, ErrNotFound) {
-			err = nil
+// under runs f under the lock of the connector c with c as it is kept now; a connector of its name kept under another
+// ID, as one connected after its removal, is not c, and is, as no connector, the store's ErrNotFound.
+func (m *Manager) under(ctx context.Context, c Connector, f func(Connector) error) error {
+	return m.locks.under(ctx, c.ID, func() error {
+		now, err := m.store.Get(ctx, c.Name)
+		switch {
+		case err != nil:
+			return err
+		case now.ID != c.ID:
+			return ErrNotFound
 		}
-		return errors.Join(err, m.keys.delete(ctx, name), m.grants.delete(ctx, name))
+		return f(now)
+	})
+}
+
+// identified returns the connector name when it is kept under the ID; otherwise the refusal of a connector that is
+// not kept.
+func (m *Manager) identified(ctx context.Context, name, id string) (Connector, error) {
+	c, err := m.store.Get(ctx, name)
+	if err == nil && c.ID != id {
+		err = ErrNotFound
+	}
+	return c, vanished(err, name)
+}
+
+// drop deletes the connector c, its tools, its keys and its sign-in under the connector's lock. The secrets are
+// deleted whatever the store answered; a connector already removed is no error.
+func (m *Manager) drop(ctx context.Context, c Connector) error {
+	err := m.under(ctx, c, func(Connector) error {
+		return m.store.Remove(ctx, c.Name)
+	})
+	if errors.Is(err, ErrNotFound) {
+		err = nil
+	}
+	return m.locks.under(ctx, c.ID, func() error {
+		return errors.Join(err, m.keys.delete(ctx, c), m.grants.delete(ctx, c))
 	})
 }
 
@@ -217,14 +244,14 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 	}
 	s := mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
 	if g != nil {
-		s.OAuth = m.oauth(c.Name, g)
+		s.OAuth = m.oauth(c, g)
 	}
 	return s, nil
 }
 
-// oauth returns the sign-in of the sessions of the server of the connector name, from the kept grant g or nil.
-func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
-	return &mcp.OAuth{Client: m.signIns.client(), Grant: g, Grants: grantOf{manager: m, name: name}}
+// oauth returns the sign-in of the sessions of the server of the connector c, from the kept grant g or nil.
+func (m *Manager) oauth(c Connector, g *mcp.Grant) *mcp.OAuth {
+	return &mcp.OAuth{Client: m.signIns.client(), Grant: g, Grants: grantOf{manager: m, connector: c}}
 }
 
 // read reads the tools of the server of c within the bound, chosen.
@@ -241,19 +268,19 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, leftOut, error
 	return kept, left, nil
 }
 
-// replace keeps the tools read of the server of the connector name merged with its kept ones, under the connector's
+// replace keeps the tools read of the server of the connector c merged with its kept ones, under the connector's
 // lock, and returns the merge. A connector removed meanwhile is a refusal.
-func (m *Manager) replace(ctx context.Context, name string, read []Tool) (merged, error) {
+func (m *Manager) replace(ctx context.Context, c Connector, read []Tool) (merged, error) {
 	var out merged
-	err := m.locks.under(ctx, name, func() error {
-		before, err := m.store.Tools(ctx, name)
+	err := m.under(ctx, c, func(Connector) error {
+		before, err := m.store.Tools(ctx, c.Name)
 		if err != nil {
 			return err
 		}
 		out = merge(before, read)
-		return m.store.SetTools(ctx, name, out.kept)
+		return m.store.SetTools(ctx, c.Name, out.kept)
 	})
-	return out, vanished(err, name)
+	return out, vanished(err, c.Name)
 }
 
 // vanished returns, when err is the store's ErrNotFound, the refusal of the connector name that is not kept, or
@@ -268,14 +295,17 @@ func vanished(err error, name string) error {
 // Key keeps key as the value of the first header of the connector name that waits for one, and goes on connecting.
 // The kept keys are read, and what waits is decided, under the connector's lock, so that two keys at once keep both.
 func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
-	var c Connector
+	c, err := m.store.Get(ctx, name)
+	if errors.Is(err, ErrNotFound) {
+		return nothingAsks, nil
+	}
+	if err != nil {
+		return "", err
+	}
 	asks := false
-	err := m.locks.under(ctx, name, func() error {
-		var err error
-		if c, err = m.store.Get(ctx, name); err != nil {
-			return err
-		}
-		values, err := m.keys.kept(ctx, name)
+	err = m.under(ctx, c, func(now Connector) error {
+		c = now
+		values, err := m.keys.kept(ctx, c)
 		if err != nil {
 			return err
 		}
@@ -285,7 +315,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 		}
 		asks = true
 		values[h.Name] = fill(h.Value, key)
-		return m.keys.put(ctx, name, values)
+		return m.keys.put(ctx, c, values)
 	})
 	if errors.Is(err, ErrNotFound) || err == nil && !asks {
 		return nothingAsks, nil
@@ -298,17 +328,25 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 
 // SetTools sets the tools of the connector named in named, or all its tools when named is empty, to the state.
 func (m *Manager) SetTools(ctx context.Context, connector string, named []string, state State) (string, error) {
-	var c Connector
+	c, err := m.store.Get(ctx, connector)
+	if err != nil {
+		return "", vanished(err, connector)
+	}
+	return m.setToolsOf(ctx, c, named, state)
+}
+
+// setToolsOf sets the tools of the connector c named in named, or all its tools when named is empty, to the state.
+func (m *Manager) setToolsOf(ctx context.Context, c Connector, named []string, state State) (string, error) {
 	var names []string
-	err := m.locks.under(ctx, connector, func() error {
+	err := m.under(ctx, c, func(now Connector) error {
 		var err error
-		if c, names, err = m.chosen(ctx, connector, named); err != nil || len(names) == 0 {
+		if c, names, err = m.chosen(ctx, now.Name, named); err != nil || len(names) == 0 {
 			return err
 		}
-		return vanished(m.store.SetState(ctx, connector, names, state), connector)
+		return m.store.SetState(ctx, c.Name, names, state)
 	})
 	if err != nil {
-		return "", err
+		return "", vanished(err, c.Name)
 	}
 	return toolsSetText(c.Title, len(names), state), nil
 }
@@ -349,7 +387,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if err != nil {
 		return didNotAnswerText(c.Title, err), nil
 	}
-	made, err := m.replace(ctx, connector, read)
+	made, err := m.replace(ctx, c, read)
 	if err != nil {
 		return "", err
 	}
@@ -363,10 +401,15 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if err != nil {
 		return "", vanished(err, connector)
 	}
-	if err := m.signIns.stop(ctx, connector); err != nil {
+	return m.remove(ctx, c)
+}
+
+// remove ends the sign-in under way of the connector c, then deletes c, its tools, its keys and its sign-in.
+func (m *Manager) remove(ctx context.Context, c Connector) (string, error) {
+	if err := m.signIns.stop(ctx, c.ID); err != nil {
 		return "", err
 	}
-	return removedText(c.Title), m.drop(ctx, connector)
+	return removedText(c.Title), m.drop(ctx, c)
 }
 
 // List returns every connector with its tools and their states, and what a connector that is not connected waits
@@ -378,7 +421,7 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 	}
 	all := make([]listed, 0, len(list))
 	for _, c := range list {
-		values, err := m.keys.kept(ctx, c.Name)
+		values, err := m.keys.kept(ctx, c)
 		if err != nil {
 			return "", err
 		}

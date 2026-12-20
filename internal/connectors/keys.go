@@ -14,15 +14,15 @@ import (
 var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
 
 // keys keeps the values of the headers the owner gave for each connector, as one JSON object by the header's name,
-// in the secret secretName of the connector.
+// in the secret secretName of the connector's ID.
 type keys struct {
 	secrets secrets.Store
 }
 
-// kept returns the kept values of the headers the owner gave for the connector name, by the header's name.
-func (k keys) kept(ctx context.Context, name string) (map[string]string, error) {
+// kept returns the kept values of the headers the owner gave for the connector c, by the header's name.
+func (k keys) kept(ctx context.Context, c Connector) (map[string]string, error) {
 	values := map[string]string{}
-	value, err := k.secrets.Get(ctx, secretName(name))
+	value, err := k.secrets.Get(ctx, secretName(c.ID))
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return values, nil
@@ -32,29 +32,29 @@ func (k keys) kept(ctx context.Context, name string) (map[string]string, error) 
 	return values, json.Unmarshal([]byte(value), &values)
 }
 
-// put keeps the values of the headers of the connector name.
-func (k keys) put(ctx context.Context, name string, values map[string]string) error {
+// put keeps the values of the headers of the connector c.
+func (k keys) put(ctx context.Context, c Connector, values map[string]string) error {
 	value, err := json.Marshal(values)
 	if err != nil {
 		return err
 	}
-	return k.secrets.Put(ctx, secretName(name), string(value))
+	return k.secrets.Put(ctx, secretName(c.ID), string(value))
 }
 
-// delete deletes the values of the headers of the connector name.
-func (k keys) delete(ctx context.Context, name string) error {
-	return k.secrets.Delete(ctx, secretName(name))
+// delete deletes the values of the headers of the connector c.
+func (k keys) delete(ctx context.Context, c Connector) error {
+	return k.secrets.Delete(ctx, secretName(c.ID))
 }
 
-// secretName returns the name of the secret of the keys of the connector name in the store of secrets.
-func secretName(name string) string {
-	return "connector/" + name
+// secretName returns the name of the secret of the keys of the connector of the ID in the store of secrets.
+func secretName(id string) string {
+	return "connector/" + id
 }
 
 // headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
 // every required header that is not asked of the owner.
 func (k keys) headers(ctx context.Context, c Connector) (map[string]string, error) {
-	headers, err := k.kept(ctx, c.Name)
+	headers, err := k.kept(ctx, c)
 	if err != nil {
 		return nil, err
 	}

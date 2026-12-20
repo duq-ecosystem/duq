@@ -304,7 +304,7 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 
 	got := prepare(t, connectors.NewProvider(f.manager), "srv_x", `{"q":1}`)
 
-	want := preparation{Prepared: tools.Prepared{Arguments: json.RawMessage(`{"q":1}`), Card: "Notes (notes.example): x\n" + strings.Repeat("é", 200)}}
+	want := preparation{Prepared: tools.Prepared{Arguments: json.RawMessage(`{"connector_id":"srv","arguments":{"q":1}}`), Card: "Notes (notes.example): x\n" + strings.Repeat("é", 200)}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the call was prepared as %+v, want %+v", got, want)
 	}

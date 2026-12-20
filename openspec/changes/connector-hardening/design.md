@@ -216,11 +216,12 @@ may still be kept.
 ### D-13. Every change of one connector runs under its lock, and no lock is held across a request
 
 The rule: the connector's lock is never held across a network request, and nothing waits without a context.
-`Manager` owns one lock per connector (`lock.go`), a channel of one slot, so that a test's bubble of
+`Manager` owns one lock per connector, by its ID (`lock.go`), a channel of one slot, so that a test's bubble of
 `testing/synctest` sees a waiter as blocked; `keyedLock.under` takes the caller's context and returns its error when
 it ends while waiting. No lock, channel or callback crosses a package boundary: `internal/connectors/mcp` declares
-`Grants` with `Keep` and `Renew`, and `grants.go` implements it. `Keep` keeps a sign-in's grant under the lock, after
-it reads the connector: a removed one is refused with `ErrNotFound`, so no `oauth/<name>` is written after a removal.
+`Grants` with `Keep` and `Renew`, and `grants.go` implements it for one connector, of one ID (D-21). `Keep` keeps a
+sign-in's grant under the lock, after it reads the connector: one no longer kept under its ID is refused with
+`ErrNotFound`, so no `oauth/<id>` is written after a removal.
 `Renew` reads the connector and its grant under the lock and returns a grant whose token is valid, as another
 session renewed it; otherwise it asks the token endpoint outside the lock. The renewal is a flight of its own (`flights.fly`), run in a
 goroutine no caller owns, in `context.WithoutCancel` of the first caller's context, which keeps its values, the HTTP
@@ -229,8 +230,8 @@ of a renewal is never cancelled, and is not used; `mcp.Client.renew` sets no bou
 first included, waits for the flight or for the end of its own context, and a later caller takes the flight's
 grant, so two renewals of one connector make one request, and a grant renewed is kept even when the caller that
 started it has gone: a refresh token a server rotates is not lost with a cancelled turn. Then, under the lock, the
-flight keeps the renewed grant only when the connector is still kept at the address it read and its grant still has
-the refresh token it renewed; otherwise the renewed grant is dropped and the call fails as for a removed connector.
+flight keeps the renewed grant only when the connector is still kept under its ID and its grant still has the
+refresh token it renewed; otherwise the renewed grant is dropped and the call fails as for a removed connector.
 A renewal that stalls therefore ends at its bound, and holds no lock: the sign-in ends, a removal returns, another
 action of the connector runs.
 
@@ -239,7 +240,7 @@ whole removal. `drop` deletes both secrets whatever the store's `Remove` answere
 is no error, so two removals of one connector both end with `<title> is removed.`. `Remove` waits for the end of the
 connector's sign-in under way within its context.
 
-`Manager.Key` reads the connector and its kept keys, decides which header waits, and writes `connector/<name>`, all
+`Manager.Key` reads the connector and its kept keys, decides which header waits, and writes `connector/<id>`, all
 under the same lock, so a removal leaves no key, a connector removed meanwhile answers `Nothing asks for a key.`, and
 two keys sent at once keep both headers. An action whose connector is removed while it runs — a refresh, a setting
 of tools, the keeping of a connection's tools — answers that action's text of an unknown connector, `No MCP server
@@ -273,7 +274,8 @@ of the server.
 
 ### D-16. A tool gone before its approved call
 
-`Provider.Call` of a server's tool that is off or gone by the time the approved call runs answers
+`Provider.CallPrepared` of a server's tool that is off or gone by the time the approved call runs, or whose
+connector is kept under another ID than the one it was prepared for (D-21), answers
 `tools.Result{Content: "<name> is not a tool of Duq any more.", IsError: true}`, not an error of the core.
 
 ### D-17. The reading of a server's tools is bounded
@@ -315,11 +317,33 @@ is near them.
 ### D-20. A grant belongs to the address it was given for
 
 `mcp.Grant` carries `Address`, the address of the server the sign-in was made for, written by the session that was
-given it. `Keep` refuses, with `ErrNotFound`, a grant whose address is not the kept connector's, so a sign-in that
-ends after its connector was removed and connected again at another address keeps nothing. A kept grant is used —
-by a session and by `Renew` — only when its address is the connector's (`grants.of`); otherwise the connector is
-signed out, and its server's 401 asks for a sign-in again, as for a server that signed Duq out. A grant kept by an
-earlier version has no address, and is treated the same: no migration, and no fallback that trusts it.
+given it. A kept grant is used — by a session and by `Renew` — only when its address is the connector's
+(`grants.of`); otherwise the connector is signed out, and its server's 401 asks for a sign-in again, as for a server
+that signed Duq out. The ID (D-21) covers every grant kept by this version: a connector's URL never changes under its
+ID, so `Keep` checks the ID, not the address. The case the ID does not cover is a grant kept by an earlier version,
+under `oauth/<name>`, which the migration gives to the row of that name (`id = name`): an earlier version could have
+kept it for a server removed and connected again under the name. Such a grant has no address and is not used: no
+fallback trusts it.
+
+### D-21. A connector has an ID, and what outlives one read of it acts for that ID only
+
+`Connector.ID` is given once, in `Manager.kept`, before `Store.Add`: 16 bytes of `crypto/rand`, in hex; the store
+keeps it in `connectors.id`, unique, and refuses a taken one. A name is taken again by a connector kept after the
+removal of another, so everything that outlives one read of the store carries the `Connector` it read, ID included,
+and acts for that ID only. The secrets are `connector/<id>` and `oauth/<id>`; the lock, the sign-in under way and the
+renewal in flight are by the ID. `Manager.under(c, f)` takes the lock of `c.ID`, reads the connector of the name of
+`c` again, and runs `f` only when it has that ID; otherwise it is `ErrNotFound`, the text of a connector that is not
+kept. A session reads its keys and grant by the ID; `Renew` and `Keep` act under `under`; the end of a sign-in keeps
+its tools under `under` and drops by the ID; `drop` removes the row only when it has the ID, and deletes the
+secrets of the ID whatever the store answered.
+
+An approved call carries the ID: `Prepare` of a server's tool writes `{"connector_id":…,"arguments":…}`, of
+`connectors_set_tools` and of `connectors_remove` `connector_id` beside the connector's name. `CallPrepared` runs it
+only when the connector of the name has that ID: a server's tool otherwise answers `<name> is not a tool of Duq any
+more.`, a managing tool `No MCP server is connected as <name>.`, and a prepared call without an ID, recorded by an
+earlier version, `Ask again: this call was prepared by an earlier version of Duq.`. `connectors_remove` therefore
+prepares by reading the connector, and refuses one that is not kept before a card. The migration
+`0005_connector_id.sql` gives a row kept earlier `id = name`, the name its secrets are kept under.
 
 ## Risks / Trade-offs
 
@@ -336,4 +360,5 @@ earlier version has no address, and is treated the same: no migration, and no fa
 
 ## Migration Plan
 
-`0003_events_json.sql` turns `events.data` into `json`, applied at start; no other table changes.
+`0003_events_json.sql` turns `events.data` into `json`, and `0005_connector_id.sql` adds `connectors.id`, given the
+name of a row kept earlier (D-21), both applied at start; no other table changes.

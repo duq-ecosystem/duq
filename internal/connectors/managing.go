@@ -272,10 +272,24 @@ type setToolsArguments struct {
 	State     string   `json:"state"`
 }
 
+// connectorPrepared is a call of a managing tool of one connector its preparation wrote: the connector's name and its
+// ID, which the call runs for only.
+type connectorPrepared struct {
+	Connector   string `json:"connector"`
+	ConnectorID string `json:"connector_id"`
+}
+
 // setToolsPrepared is a call of connectors_set_tools its preparation wrote: the connector, the names of every tool it
 // sets, and the state parsed.
 type setToolsPrepared struct {
-	Connector string   `json:"connector"`
-	Tools     []string `json:"tools"`
-	State     State    `json:"state"`
+	connectorPrepared
+	Tools []string `json:"tools"`
+	State State    `json:"state"`
+}
+
+// serverPrepared is a call of a tool of a server its preparation wrote: the ID of the connector it runs for only, and
+// the model's arguments.
+type serverPrepared struct {
+	ConnectorID string          `json:"connector_id"`
+	Arguments   json.RawMessage `json:"arguments"`
 }

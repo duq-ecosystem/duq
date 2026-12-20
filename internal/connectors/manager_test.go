@@ -495,12 +495,12 @@ func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
-	for _, name := range []string{"nothing", "srv-test"} {
+	for name, secret := range map[string]string{"nothing": "connector/nothing", "srv-test": connectors.KeyName(f.kept(t, "srv-test"))} {
 		if got := must(t)(f.manager.Key(t.Context(), name, "abc")); got != "Nothing asks for a key." {
 			t.Fatalf("Key(%q) returned %q", name, got)
 		}
-		if _, err := f.secrets.Get(t.Context(), "connector/"+name); !errors.Is(err, secrets.ErrNotFound) {
-			t.Fatalf("the secret connector/%s is kept (%v), want none", name, err)
+		if _, err := f.secrets.Get(t.Context(), secret); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret %s is kept (%v), want none", secret, err)
 		}
 	}
 }
@@ -597,6 +597,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+	secret := connectors.KeyName(f.kept(t, "docs"))
 
 	got := must(t)(f.manager.Key(t.Context(), "docs", "wrong"))
 
@@ -604,8 +605,8 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 		t.Fatalf("Key returned %q", got)
 	}
 	f.expectNoConnectors(t)
-	if _, err := f.secrets.Get(t.Context(), "connector/docs"); !errors.Is(err, secrets.ErrNotFound) {
-		t.Fatalf("the secret connector/docs is kept (%v), want none", err)
+	if _, err := f.secrets.Get(t.Context(), secret); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret %s is kept (%v), want none", secret, err)
 	}
 }
 
@@ -652,6 +653,16 @@ func (f *fixture) keep(t *testing.T, name string, state connectors.State, names 
 	if err := f.store.SetTools(t.Context(), name, kept); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// kept returns the kept connector name.
+func (f *fixture) kept(t *testing.T, name string) connectors.Connector {
+	t.Helper()
+	c, err := f.store.Get(t.Context(), name)
+	if err != nil {
+		t.Fatalf("the connector %s is not kept: %v", name, err)
+	}
+	return c
 }
 
 // states returns the states of the tools of the connector name, by the tool's name.

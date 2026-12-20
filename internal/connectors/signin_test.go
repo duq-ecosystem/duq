@@ -633,14 +633,15 @@ func TestARemovedConnectorKeepsNoToken(t *testing.T) {
 		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+		secret := connectors.GrantName(f.kept(t, "srv-test"))
 
 		must(t)(f.manager.Remove(t.Context(), "srv-test"))
 		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
 
 		expectPage(t, rec, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
 		synctest.Wait()
-		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
-			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+		if _, err := f.secrets.Get(t.Context(), secret); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret %s is kept (%v), want none", secret, err)
 		}
 	})
 }
@@ -770,18 +771,21 @@ func TestARenewalInFlightWhenTheConnectorIsRemovedKeepsNoSecret(t *testing.T) {
 	})
 }
 
-// meeting is a store whose Get, once it read the connector, waits until two calls of it meet, as two actions that
-// both read the connector before either removes it.
+// meeting is a store whose first two calls of Get, once each read the connector, wait until they meet, as two
+// actions that both read the connector before either removes it.
 type meeting struct {
 	*connectorstest.Store
 	arrived chan struct{}
+	gets    *atomic.Int32
 }
 
 func (s meeting) Get(ctx context.Context, name string) (connectors.Connector, error) {
 	c, err := s.Store.Get(ctx, name)
-	select {
-	case s.arrived <- struct{}{}:
-	case <-s.arrived:
+	if s.gets.Add(1) <= 2 {
+		select {
+		case s.arrived <- struct{}{}:
+		case <-s.arrived:
+		}
 	}
 	return c, err
 }
@@ -791,7 +795,7 @@ func TestTwoRemovalsOfOneConnectorEndCleanly(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, "srv", "t1", never)
-	m := f.over(t, meeting{Store: f.store, arrived: make(chan struct{})})
+	m := f.over(t, meeting{Store: f.store, arrived: make(chan struct{}), gets: &atomic.Int32{}})
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
@@ -870,6 +874,7 @@ func TestARenewalThatStallsHoldsNothing(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t)
 			stalled := f.stalledRenewal(t)
+			secret := connectors.GrantName(f.kept(t, "srv-test"))
 
 			if got := must(t)(f.manager.Remove(t.Context(), "srv-test")); got != "srv.test is removed." {
 				t.Fatalf("Remove returned %q, want the connector removed", got)
@@ -880,8 +885,8 @@ func TestARenewalThatStallsHoldsNothing(t *testing.T) {
 				t.Fatalf("the renewal ended after %v, want within %v", waited, connectorsTimeout)
 			}
 			synctest.Wait()
-			if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
-				t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+			if _, err := f.secrets.Get(t.Context(), secret); !errors.Is(err, secrets.ErrNotFound) {
+				t.Fatalf("the secret %s is kept (%v), want none", secret, err)
 			}
 		})
 	})
@@ -961,6 +966,7 @@ func TestASignInOfAnotherAddressKeepsNoGrant(t *testing.T) {
 		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+		signing := f.kept(t, "srv-test")
 		if err := f.store.Remove(t.Context(), "srv-test"); err != nil {
 			t.Fatal(err)
 		}
@@ -975,8 +981,10 @@ func TestASignInOfAnotherAddressKeepsNoGrant(t *testing.T) {
 		if told, want := <-f.told, "srv.test was not signed in to: the link is no longer good. Ask Duq to connect it again."; told != want {
 			t.Fatalf("the owner was told %q, want %q", told, want)
 		}
-		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
-			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+		for _, secret := range []string{connectors.GrantName(signing), "oauth/srv-test"} {
+			if _, err := f.secrets.Get(t.Context(), secret); !errors.Is(err, secrets.ErrNotFound) {
+				t.Fatalf("the secret %s is kept (%v), want none", secret, err)
+			}
 		}
 	})
 }
