@@ -5,25 +5,18 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // The texts Duq tells the owner of the connectors, each built here from the values of an action.
 
-// refusal is the error of an action Duq refuses: its text is the action's answer to the owner.
-type refusal struct {
-	text string
-}
-
-func (r refusal) Error() string {
-	return r.text
-}
-
-// answer returns the answer of an action that ended with text and err: the text of a refusal and no error, or text and
-// err as they are.
+// answer returns what the owner is told of an action that ended with text and err: the text of a refusal and no
+// error, or text and err as they are.
 func answer(text string, err error) (string, error) {
-	var r refusal
-	if errors.As(err, &r) {
-		return r.text, nil
+	var refused tools.RefusalError
+	if errors.As(err, &refused) {
+		return refused.Text, nil
 	}
 	return text, err
 }

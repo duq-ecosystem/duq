@@ -9,10 +9,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Manager holds the actions over the connectors. Each computes what it did and answers it with the text told to the
-// owner; a failure of a server or of the registry is text that says so, and only a failure of the core is an error.
+// owner; a failure of a server or of the registry is text that says so, an action Duq refuses is a
+// tools.RefusalError whose text is the answer, and any other error is a failure of the core.
 type Manager struct {
 	store    Store
 	client   *mcp.Client
@@ -57,9 +59,9 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	c, _, err := m.resolver.connector(ctx, server)
 	if err != nil {
-		return answer("", err)
+		return "", err
 	}
-	return answer(m.connectTo(ctx, server, c))
+	return m.connectTo(ctx, server, c)
 }
 
 // connectTo keeps the connector c of the server, unless one of its name is kept, and connects the kept connector;
@@ -70,7 +72,7 @@ func (m *Manager) connectTo(ctx context.Context, server string, c Connector) (st
 		return "", err
 	}
 	if kept.URL != c.URL {
-		return "", refusal{takenText(server, c.Name)}
+		return "", tools.RefusalError{Text: takenText(server, c.Name)}
 	}
 	if kept.Connected {
 		return alreadyConnectedText(kept.Title), nil
@@ -159,7 +161,7 @@ func (m *Manager) signIn(ctx context.Context, c Connector, fetch mcp.Fetch) (mcp
 func (m *Manager) connected(ctx context.Context, c Connector, listing mcp.Listing) (string, error) {
 	kept, left := choose(c, listing, m.limits)
 	if _, err := m.replace(ctx, c.Name, kept); err != nil {
-		return answer("", err)
+		return "", err
 	}
 	return connectedText(c, kept, left), nil
 }
@@ -224,7 +226,7 @@ func (m *Manager) replace(ctx context.Context, name string, read []Tool) (merged
 // that was removed while an action ran; otherwise err.
 func vanished(err error, name string) error {
 	if errors.Is(err, ErrNotFound) {
-		return refusal{notConnectedText(name)}
+		return tools.RefusalError{Text: notConnectedText(name)}
 	}
 	return err
 }
@@ -272,32 +274,32 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 		return vanished(m.store.SetState(ctx, connector, names, State(state)), connector)
 	})
 	if err != nil {
-		return answer("", err)
+		return "", err
 	}
 	return toolsSetText(c.Title, len(names), state), nil
 }
 
 // chosen returns the connector named connector and the names of its tools to set to the state: the tools named, or
 // all its kept tools when none is named. A connector, a tool or a state that is not is a refusal.
-func (m *Manager) chosen(ctx context.Context, connector string, tools []string, state string) (Connector, []string, error) {
+func (m *Manager) chosen(ctx context.Context, connector string, named []string, state string) (Connector, []string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if err != nil {
 		return Connector{}, nil, vanished(err, connector)
 	}
 	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
-		return Connector{}, nil, refusal{noStateText(state)}
+		return Connector{}, nil, tools.RefusalError{Text: noStateText(state)}
 	}
 	kept, err := m.store.Tools(ctx, connector)
 	if err != nil {
 		return Connector{}, nil, vanished(err, connector)
 	}
-	if len(tools) > 0 {
-		for _, name := range tools {
+	if len(named) > 0 {
+		for _, name := range named {
 			if !slices.ContainsFunc(kept, func(t Tool) bool { return t.Name == name }) {
-				return Connector{}, nil, refusal{noToolText(c.Title, name)}
+				return Connector{}, nil, tools.RefusalError{Text: noToolText(c.Title, name)}
 			}
 		}
-		return c, tools, nil
+		return c, named, nil
 	}
 	names := make([]string, 0, len(kept))
 	for _, t := range kept {
@@ -310,7 +312,7 @@ func (m *Manager) chosen(ctx context.Context, connector string, tools []string, 
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if err != nil {
-		return answer("", vanished(err, connector))
+		return "", vanished(err, connector)
 	}
 	read, left, err := m.read(ctx, c)
 	if err != nil {
@@ -318,7 +320,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	tools, err := m.replace(ctx, connector, read)
 	if err != nil {
-		return answer("", err)
+		return "", err
 	}
 	return refreshedText(c.Title, tools, left), nil
 }
@@ -328,7 +330,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if err != nil {
-		return answer("", vanished(err, connector))
+		return "", vanished(err, connector)
 	}
 	m.signIns.stop(connector)
 	return removedText(c.Title), m.drop(ctx, connector)

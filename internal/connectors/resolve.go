@@ -10,6 +10,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/public"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // resolver finds the server the owner or the model names: among the kept connectors, in the list shipped with Duq,
@@ -71,7 +72,7 @@ func (r *resolver) connector(ctx context.Context, server string) (Connector, boo
 		return Connector{}, false, err
 	}
 	if h, ok := unfillable(c); ok {
-		return Connector{}, false, refusal{unfillableText(c.Title, h.Name)}
+		return Connector{}, false, tools.RefusalError{Text: unfillableText(c.Title, h.Name)}
 	}
 	return c, checked, nil
 }
@@ -82,7 +83,7 @@ func (r *resolver) connector(ctx context.Context, server string) (Connector, boo
 func (r *resolver) resolve(ctx context.Context, server string) (Connector, bool, error) {
 	c, checked, err := r.found(ctx, server)
 	if err == nil && c.Name == "" {
-		return Connector{}, false, refusal{noNameText(server)}
+		return Connector{}, false, tools.RefusalError{Text: noNameText(server)}
 	}
 	return c, checked, err
 }
@@ -98,14 +99,14 @@ func (r *resolver) found(ctx context.Context, server string) (Connector, bool, e
 	}
 	entry, err := r.registry.Get(ctx, server)
 	if err != nil {
-		return Connector{}, false, refusal{didNotConnectText(server, err)}
+		return Connector{}, false, tools.RefusalError{Text: didNotConnectText(server, err)}
 	}
 	e, ok := offered(entry)
 	if !ok {
-		return Connector{}, false, refusal{notOfferedText(server)}
+		return Connector{}, false, tools.RefusalError{Text: notOfferedText(server)}
 	}
 	if _, err := public.Address(e.URL); err != nil {
-		return Connector{}, false, refusal{notAddressText(server, err)}
+		return Connector{}, false, tools.RefusalError{Text: notAddressText(server, err)}
 	}
 	name, err := r.name(ctx, server, e.URL, entryName(e.Name), qualifiedName(e.Name))
 	if err != nil {
@@ -119,7 +120,7 @@ func (r *resolver) found(ctx context.Context, server string) (Connector, bool, e
 func (r *resolver) address(ctx context.Context, server string) (Connector, bool, error) {
 	u, err := public.Address(server)
 	if err != nil {
-		return Connector{}, false, refusal{notAddressText(server, err)}
+		return Connector{}, false, tools.RefusalError{Text: notAddressText(server, err)}
 	}
 	candidate := hostName(u.Host)
 	if r.shippedName(candidate) {
@@ -150,7 +151,7 @@ func (r *resolver) name(ctx context.Context, server, url string, candidates ...s
 			return name, nil
 		}
 	}
-	return "", refusal{takenText(server, candidates[len(candidates)-1])}
+	return "", tools.RefusalError{Text: takenText(server, candidates[len(candidates)-1])}
 }
 
 // offer is a server of the registry Duq offers, its texts as Duq shows them.

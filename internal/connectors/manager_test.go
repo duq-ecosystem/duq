@@ -26,6 +26,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // registryHost is the host of the registry in these tests.
@@ -188,10 +189,15 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// must returns a function that returns the text of an action that did not fail.
+// must returns a function that returns what the owner is told of an action that did not fail: its text, or the text
+// of its refusal.
 func must(t *testing.T) func(string, error) string {
 	return func(text string, err error) string {
 		t.Helper()
+		var refused tools.RefusalError
+		if errors.As(err, &refused) {
+			return refused.Text
+		}
 		if err != nil {
 			t.Fatalf("the action returned %v", err)
 		}
@@ -1211,10 +1217,8 @@ func TestAConnectorThatVanishesIsTold(t *testing.T) {
 				}
 			}
 
-			got, err := c.act(f.over(t, store))
-
-			if err != nil || got != c.want {
-				t.Fatalf("the action returned %q, %v; want %q", got, err, c.want)
+			if got := must(t)(c.act(f.over(t, store))); got != c.want {
+				t.Fatalf("the action returned %q, want %q", got, c.want)
 			}
 		})
 	}

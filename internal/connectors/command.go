@@ -9,6 +9,11 @@ import (
 // Command runs the command of the core command, connect, connectors or key, with the words after it, and returns the
 // text of its action, or the usage of the command for a form it does not know.
 func (m *Manager) Command(ctx context.Context, command string, words []string) (string, error) {
+	return answer(m.command(ctx, command, words))
+}
+
+// command runs the command of the core command with the words after it.
+func (m *Manager) command(ctx context.Context, command string, words []string) (string, error) {
 	switch command {
 	case "connect":
 		return m.connectCommand(ctx, words)

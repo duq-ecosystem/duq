@@ -276,7 +276,7 @@ func (p *Provider) connect(ctx context.Context, args connectArguments) (string, 
 	if args.Resolved == nil {
 		return "", tools.RefusalError{Text: notPreparedText}
 	}
-	return answer(p.manager.connectTo(ctx, args.Server, *args.Resolved))
+	return p.manager.connectTo(ctx, args.Server, *args.Resolved)
 }
 
 // setTools sets the tools the preparation of the call named; a call its preparation did not write is refused.
@@ -292,7 +292,7 @@ func (p *Provider) setTools(ctx context.Context, args setToolsArguments) (string
 func (p *Provider) prepareConnect(ctx context.Context, args connectArguments) (tools.Prepared, error) {
 	c, checked, err := p.manager.resolver.connector(ctx, args.Server)
 	if err != nil {
-		return refused(err)
+		return tools.Prepared{}, err
 	}
 	args.Resolved = &c
 	return tools.Prepared{Arguments: mustJSON(args), Card: connectCardText(c, askedNames(c), checked)}, nil
@@ -303,23 +303,13 @@ func (p *Provider) prepareConnect(ctx context.Context, args connectArguments) (t
 func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) (tools.Prepared, error) {
 	c, names, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
 	if err != nil {
-		return refused(err)
+		return tools.Prepared{}, err
 	}
 	if len(names) == 0 {
 		return tools.Prepared{}, tools.RefusalError{Text: noToolsToSetText(c.Title)}
 	}
 	args.Tools = names
 	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, args.State)}, nil
-}
-
-// refused returns the preparation that err refuses: the refusal of the tools for a refusal of the connectors, or the
-// error of the core.
-func refused(err error) (tools.Prepared, error) {
-	var r refusal
-	if errors.As(err, &r) {
-		return tools.Prepared{}, tools.RefusalError{Text: r.text}
-	}
-	return tools.Prepared{}, err
 }
 
 // refusedOnly returns the refusal of the text when refuse, or nil.
