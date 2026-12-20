@@ -1,14 +1,64 @@
 package integration
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
+	"github.com/duq-ecosystem/duq/internal/connectors/registry"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 func TestTheConnectorsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
 	connectorstest.Contract(t, func(t *testing.T) connectors.Store { return connectorspg.New(migratedPool(t)) })
+}
+
+// handlerTransport is an http.RoundTripper that serves every request in the test's process with its handler.
+type handlerTransport struct {
+	handler http.Handler
+}
+
+func (h handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
+func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
+	t.Parallel()
+	store := connectorspg.New(migratedPool(t))
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	for _, name := range []string{"good", "bad\x00"} {
+		server.AddTool(&sdk.Tool{Name: name, Description: "Does " + name, InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				return &sdk.CallToolResult{}, nil
+			})
+	}
+	transport := handlerTransport{handler: sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})}
+	manager, err := connectors.NewManager(store, mcp.New(transport, time.Minute),
+		registry.New(transport, "https://registry.test", 10), secretstest.NewMemory(),
+		connectors.NewSignIns("", time.Minute, func(context.Context, string) {}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil {
+		t.Fatalf("Connect returned %v", err)
+	}
+
+	tools, err := store.Tools(t.Context(), "srv-test")
+	if err != nil || len(tools) != 1 || tools[0].Name != "good" {
+		t.Fatalf("the store holds the tools %+v, %v; want good only", tools, err)
+	}
 }

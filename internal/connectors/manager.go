@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -239,14 +240,14 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, erro
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
-// one's.
+// one's, and a tool the store cannot keep.
 func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 	var kept []Tool
 	var left []string
 	seen := map[string]bool{}
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
-		if len(model) > toolNameLength || seen[model] {
+		if len(model) > toolNameLength || seen[model] || !keepable(d) {
 			left = append(left, d.Name)
 			continue
 		}
@@ -256,6 +257,14 @@ func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 		})
 	}
 	return kept, left
+}
+
+// keepable reports whether the store can keep the definition d: its name, description and schema are valid UTF-8
+// without a NUL character.
+func keepable(d mcp.Definition) bool {
+	return slices.IndexFunc([]string{d.Name, d.Description, string(d.InputSchema)}, func(s string) bool {
+		return !utf8.ValidString(s) || strings.ContainsRune(s, 0)
+	}) < 0
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.

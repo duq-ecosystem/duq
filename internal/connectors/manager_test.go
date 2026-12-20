@@ -673,3 +673,18 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 		t.Fatalf("List returned %q, then\n%s\nwant\n%s", empty, got, want)
 	}
 }
+
+func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("good", "Does good"), sdkTool("bad", "Does \x00 bad"))
+
+	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+
+	if err != nil {
+		t.Fatalf("Connect returned the error %v, want none", err)
+	}
+	if !strings.Contains(got, "\ngood: Does good\n") || !strings.Contains(got, "\nLeft out: bad\n") {
+		t.Fatalf("Connect returned\n%s\nwant good named and bad left out", got)
+	}
+}
