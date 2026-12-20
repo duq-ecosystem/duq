@@ -197,16 +197,22 @@ func (s *signIns) join(name string, cancel context.CancelCauseFunc) (*signIn, bo
 	return p, true
 }
 
-// stop ends the sign-in under way of the connector name, as of a removed connector, and waits until it ended.
-func (s *signIns) stop(name string) {
+// stop ends the sign-in under way of the connector name, as of a removed connector, and waits until it ended, or
+// returns the error of ctx when ctx ends first.
+func (s *signIns) stop(ctx context.Context, name string) error {
 	s.mu.Lock()
 	p, ok := s.under[name]
 	s.mu.Unlock()
 	if !ok {
-		return
+		return nil
 	}
 	p.cancel(errRemoved)
-	<-p.done
+	select {
+	case <-p.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // end forgets the sign-in p of the connector name and its states.

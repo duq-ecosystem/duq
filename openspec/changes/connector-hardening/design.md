@@ -128,7 +128,7 @@ that timeout.
 
 `Manager.Remove` ends the connector's sign-in under way before it deletes the secrets. `mcp.Client.session` treats
 only the OAuth error `invalid_grant` as `ErrUnauthorized`; any other failure of the token endpoint is the call's
-error. Renewals of one connector are made one at a time, under the connector's lock (D-13). `ServeHTTP`
+error. Renewals of one connector are made one at a time: a renewal in flight is joined (D-13). `ServeHTTP`
 accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `invalid_request`. Only
 `invalid_grant` asks for a sign-in again. A sign-in runs for a purpose: to connect a server, which keeps its tools
 and removes a connection that did not sign in, or again for a connected server, which keeps the connection; the
@@ -201,17 +201,28 @@ nested 10000 levels deep, the most Go's `encoding/json` takes, as `test/integrat
 leaves out, and names, a tool that would take the sum past `DUQ_CONNECTORS_DEFINITIONS_LIMIT`; a later, smaller tool
 may still be kept.
 
-### D-13. Every change of one connector runs under its lock
+### D-13. Every change of one connector runs under its lock, and no lock is held across a request
 
-`internal/connectors/grants.go` owns one lock per connector, a channel of one slot, so that a test's bubble of
-`testing/synctest` sees a waiter as blocked. No lock, channel or callback crosses a package boundary:
-`internal/connectors/mcp` declares `Grants`, whose `Update` reads the kept grant, changes it and writes it in one
-step, and `grants.go` implements it under the connector's lock. A renewal holds it from the read of the kept grant
-to its keeping; a sign-in holds it while it keeps its grant; the keeping of read tools, a setting of states, a key
-and `drop` hold it, and `drop` holds it for the whole removal. `Update` reads the connector first and refuses, with
-`ErrNotFound`, one that is removed, so no `oauth/<name>` is written after a removal. `drop` deletes both secrets
-whatever the store's `Remove` answered, and a connector already removed is no error, so two removals of one
-connector both end with `<title> is removed.`. The lock never covers a read of the network.
+The rule: the connector's lock is never held across a network request, and nothing waits without a context.
+`Manager` owns one lock per connector (`lock.go`), a channel of one slot, so that a test's bubble of
+`testing/synctest` sees a waiter as blocked; `keyedLock.under` takes the caller's context and returns its error when
+it ends while waiting. No lock, channel or callback crosses a package boundary: `internal/connectors/mcp` declares
+`Grants` with `Keep` and `Renew`, and `grants.go` implements it. `Keep` keeps a sign-in's grant under the lock, after
+it reads the connector: a removed one is refused with `ErrNotFound`, so no `oauth/<name>` is written after a removal.
+`Renew` reads the connector and its grant under the lock and returns a grant whose token is valid, as another
+session renewed it; otherwise it asks the token endpoint outside the lock, in a context derived from the session's,
+which carries the HTTP client of the sign-in and ends with the session and with `DUQ_CONNECTORS_TIMEOUT` (the SDK's
+own context of a renewal is never cancelled, and is not used); then, under the lock, it keeps the renewed grant only
+when the connector is still kept at the address it read and its grant still has the refresh token it renewed;
+otherwise the renewed grant is dropped and the call fails as for a removed connector. Two renewals of one connector
+make one request: the first caller's renewal is in flight (`flights`), and a later caller waits for it within its own
+context and takes its grant. A renewal that stalls therefore ends with its session or its bound, and holds no lock:
+the sign-in ends, a removal returns, another action of the connector runs.
+
+The keeping of read tools, a setting of states, a key and `drop` run under the lock, and `drop` holds it for the
+whole removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed
+is no error, so two removals of one connector both end with `<title> is removed.`. `Remove` waits for the end of the
+connector's sign-in under way within its context.
 
 `Manager.Key` reads the connector and its kept keys, decides which header waits, and writes `connector/<name>`, all
 under the same lock, so a removal leaves no key, a connector removed meanwhile answers `Nothing asks for a key.`, and
@@ -219,8 +230,8 @@ two keys sent at once keep both headers. An action whose connector is removed wh
 of tools, the keeping of a connection's tools — answers that action's text of an unknown connector, `No MCP server
 is connected as <name>.`, not an error of the core.
 
-The token source `keeping` has its own mutex around `Token()`, which reads and writes its grant; the connector's
-lock stays for the renewal.
+The token source `keeping` of a session gives its grant's token while it is valid; its mutex guards the grant and is
+never held across a renewal.
 
 ### D-14. A server's text cannot forge a line
 

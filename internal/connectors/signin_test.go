@@ -1,6 +1,7 @@
 package connectors_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,11 @@ type authServer struct {
 	once bool
 	// hold, when not nil, holds every renewal until it is closed.
 	hold chan struct{}
+	// stalls reports whether it never answers a renewal: the request waits until its context ends, as over a network
+	// that does not answer.
+	stalls bool
+	// expiresIn, when not 0, is the seconds the token for the code is good for, in place of an hour.
+	expiresIn int
 	// endpoint, when not empty, is its authorization endpoint in place of https://authHost/authorize.
 	endpoint string
 
@@ -94,10 +100,14 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 		if a.hold != nil && r.FormValue("grant_type") == "refresh_token" {
 			<-a.hold
 		}
+		if a.stalls && r.FormValue("grant_type") == "refresh_token" {
+			<-r.Context().Done()
+			return
+		}
 		switch {
 		case r.FormValue("grant_type") == "authorization_code" && r.FormValue("code") == "code":
 			writeJSON(t, w, http.StatusOK, map[string]any{
-				"access_token": a.token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
+				"access_token": a.token, "token_type": "Bearer", "refresh_token": "r", "expires_in": cmp.Or(a.expiresIn, 3600),
 			})
 		case r.FormValue("grant_type") == "refresh_token" && r.FormValue("refresh_token") == "r" && a.renewing():
 			writeJSON(t, w, http.StatusOK, map[string]any{
@@ -744,4 +754,85 @@ func TestASignInLinkDuqDoesNotGiveEndsTheSignIn(t *testing.T) {
 			})
 		})
 	}
+}
+
+// stalledRenewal connects srv.test, whose sign-in is given a token that expires at once and whose authorization
+// server never answers its renewal, and returns when the renewal waits.
+func (f *fixture) stalledRenewal(t *testing.T) {
+	t.Helper()
+	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", stalls: true, expiresIn: 1})
+	f.protect(t, "srv.test", []string{"t1", "t2"}, sdkTool("find", "Finds"))
+	state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+		"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+	f.callback(url.Values{"state": {state}, "code": {"code"}})
+	synctest.Wait()
+}
+
+func TestARenewalThatStallsHoldsNothing(t *testing.T) {
+	t.Parallel()
+	t.Run("the sign-in ends at its bound", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t)
+			f.stalledRenewal(t)
+			start := time.Now()
+
+			told := <-f.told
+
+			if !strings.HasPrefix(told, "srv.test did not sign in: ") || time.Since(start) >= signInTimeout {
+				t.Fatalf("the owner was told %q after %v, want the sign-in ended before %v", told, time.Since(start), signInTimeout)
+			}
+		})
+	})
+	t.Run("the connector is removed", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t)
+			f.stalledRenewal(t)
+
+			if got := must(t)(f.manager.Remove(t.Context(), "srv-test")); got != "srv.test is removed." {
+				t.Fatalf("Remove returned %q, want the connector removed", got)
+			}
+			if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+				t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+			}
+		})
+	})
+	t.Run("another action of the connector runs", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t)
+			f.stalledRenewal(t)
+
+			if got := must(t)(f.manager.Command(t.Context(), "key", []string{"srv-test", "k"})); got != "Nothing asks for a key." {
+				t.Fatalf("/key returned %q, want nothing asks", got)
+			}
+			f.expire()
+		})
+	})
+}
+
+func TestAWaitForAConnectorsLockEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.keep(t, "srv", connectors.Free, "find")
+		store := &held{Store: f.store, gate: make(chan struct{})}
+		m := f.over(t, store)
+		go func() {
+			if _, err := m.Remove(context.Background(), "srv"); err != nil {
+				t.Error(err)
+			}
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), connectorsTimeout)
+		defer cancel()
+
+		_, err := m.Key(ctx, "srv", "k")
+
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Key returned %v, want the end of its context", err)
+		}
+		close(store.gate)
+	})
 }

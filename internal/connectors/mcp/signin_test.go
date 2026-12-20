@@ -61,29 +61,40 @@ func protected(t *testing.T, token string, tools ...*sdk.Tool) http.Handler {
 	return mux
 }
 
-// memory is the grant of one server kept in memory: it keeps the grants it is given, in order, under a lock of one
-// slot.
+// memory is the grant of one server kept in memory: it keeps the grants it is given, in order, and makes one
+// renewal at a time.
 type memory struct {
-	lock  chan struct{}
+	mu    sync.Mutex
 	grant *Grant
 	kept  []Grant
 }
 
 // newMemory returns the grant of a server that keeps g, or nothing when g is nil.
 func newMemory(g *Grant) *memory {
-	return &memory{lock: make(chan struct{}, 1), grant: g}
+	return &memory{grant: g}
 }
 
-func (m *memory) Update(_ context.Context, change func(*Grant) (*Grant, error)) error {
-	m.lock <- struct{}{}
-	defer func() { <-m.lock }()
-	next, err := change(m.grant)
-	if err != nil || next == nil {
-		return err
-	}
-	m.grant = next
-	m.kept = append(m.kept, *next)
+func (m *memory) Keep(_ context.Context, g Grant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.grant = &g
+	m.kept = append(m.kept, g)
 	return nil
+}
+
+func (m *memory) Renew(ctx context.Context, renew func(context.Context, Grant) (Grant, error)) (Grant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.grant.Token.Valid() {
+		return *m.grant, nil
+	}
+	g, err := renew(ctx, *m.grant)
+	if err != nil {
+		return Grant{}, err
+	}
+	m.grant = &g
+	m.kept = append(m.kept, g)
+	return g, nil
 }
 
 // writeJSON writes body as JSON.
@@ -330,8 +341,9 @@ func TestTwoCallsReadTheKeptTokenAtOnce(t *testing.T) {
 		writeJSON(t, w, map[string]any{"access_token": "t1", "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600})
 	})
 	o := expired("https://auth.test/token")
-	refresh := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: handlerTransport{t: t, handler: mux}})
-	source := o.source(refresh, t.Context(), *o.Grant)
+	transport := handlerTransport{t: t, handler: mux}
+	renewing := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: transport})
+	source := New(transport, timeout, limits).source(renewing, o.Grants, *o.Grant)
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {

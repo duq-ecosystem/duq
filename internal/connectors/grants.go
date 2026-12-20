@@ -49,28 +49,100 @@ func grantName(name string) string {
 	return "oauth/" + name
 }
 
-// grantOf is the grant of the sign-in of one connector of the manager, changed under the connector's lock.
+// errNotKept is the error of a renewal of a grant that is no longer the one kept.
+var errNotKept = errors.New("the sign-in is no longer kept")
+
+// grantOf is the grant of the sign-in of one connector of the manager. It is read and written under the connector's
+// lock, and the lock is never held across a request: a renewal reads under it, asks the token endpoint outside it,
+// and writes under it again.
 type grantOf struct {
 	manager *Manager
 	name    string
 }
 
-// Update changes the kept grant of the connector under its lock. A grant of a connector that is removed is not kept:
-// the store's ErrNotFound is the error.
-func (o grantOf) Update(ctx context.Context, change func(kept *mcp.Grant) (*mcp.Grant, error)) error {
+// Keep keeps the grant a sign-in was given; a connector that is removed keeps none: the store's ErrNotFound is the
+// error.
+func (o grantOf) Keep(ctx context.Context, g mcp.Grant) error {
 	m := o.manager
-	return m.locks.under(o.name, func() error {
-		kept, err := m.grants.kept(ctx, o.name)
-		if err != nil {
-			return err
-		}
-		next, err := change(kept)
-		if err != nil || next == nil {
-			return err
-		}
+	return m.locks.under(ctx, o.name, func() error {
 		if _, err := m.store.Get(ctx, o.name); err != nil {
 			return err
 		}
-		return m.grants.put(ctx, o.name, *next)
+		return m.grants.put(ctx, o.name, g)
 	})
+}
+
+// Renew returns the kept grant, renewed by renew when its token is not valid. A renewal of the connector in flight is
+// joined and waited for within ctx, so that one request renews it.
+func (o grantOf) Renew(ctx context.Context, renew func(context.Context, mcp.Grant) (mcp.Grant, error)) (mcp.Grant, error) {
+	fl, first := o.manager.renewals.join(o.name)
+	if first {
+		g, err := o.renewed(ctx, renew)
+		o.manager.renewals.land(o.name, fl, g, err)
+		return g, err
+	}
+	select {
+	case <-fl.done:
+		return fl.grant, fl.err
+	case <-ctx.Done():
+		return mcp.Grant{}, ctx.Err()
+	}
+}
+
+// renewed returns the kept grant, renewed by renew outside the connector's lock when its token is not valid, and
+// keeps it when the connector and its grant are still the ones read. A renewed grant of a connector removed, moved
+// or signed in to again meanwhile is not kept.
+func (o grantOf) renewed(ctx context.Context, renew func(context.Context, mcp.Grant) (mcp.Grant, error)) (mcp.Grant, error) {
+	c, kept, err := o.read(ctx)
+	switch {
+	case err != nil:
+		return mcp.Grant{}, err
+	case kept.Token.Valid():
+		return kept, nil
+	}
+	next, err := renew(ctx, kept)
+	if err != nil {
+		return mcp.Grant{}, err
+	}
+	m := o.manager
+	return next, m.locks.under(ctx, o.name, func() error {
+		now, still, err := o.current(ctx)
+		switch {
+		case err != nil:
+			return err
+		case now.URL != c.URL || still.Token.RefreshToken != kept.Token.RefreshToken:
+			return errNotKept
+		}
+		return m.grants.put(ctx, o.name, next)
+	})
+}
+
+// read returns the connector and its kept grant, read under its lock.
+func (o grantOf) read(ctx context.Context) (Connector, mcp.Grant, error) {
+	var c Connector
+	var g mcp.Grant
+	err := o.manager.locks.under(ctx, o.name, func() error {
+		var err error
+		c, g, err = o.current(ctx)
+		return err
+	})
+	return c, g, err
+}
+
+// current returns the connector and its kept grant, read under a lock its caller holds; a connector removed is the store's ErrNotFound, and one
+// without a grant errNotKept.
+func (o grantOf) current(ctx context.Context) (Connector, mcp.Grant, error) {
+	m := o.manager
+	c, err := m.store.Get(ctx, o.name)
+	if err != nil {
+		return Connector{}, mcp.Grant{}, err
+	}
+	g, err := m.grants.kept(ctx, o.name)
+	switch {
+	case err != nil:
+		return Connector{}, mcp.Grant{}, err
+	case g == nil:
+		return Connector{}, mcp.Grant{}, errNotKept
+	}
+	return c, *g, nil
 }

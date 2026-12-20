@@ -24,7 +24,9 @@ type Manager struct {
 	// locks holds the lock of each connector, under which every change of a connector, of its tools and of its
 	// secrets runs.
 	locks   keyedLock
-	signIns *signIns
+	// renewals holds the renewal of each connector's sign-in in flight.
+	renewals flights
+	signIns  *signIns
 	limits  Limits
 }
 
@@ -183,7 +185,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, listing mcp.Listin
 // drop deletes the connector name, its tools, its keys and its sign-in under the connector's lock. The secrets are
 // deleted whatever the store answered; a connector already removed is no error.
 func (m *Manager) drop(ctx context.Context, name string) error {
-	return m.locks.under(name, func() error {
+	return m.locks.under(ctx, name, func() error {
 		err := m.store.Remove(ctx, name)
 		if errors.Is(err, ErrNotFound) {
 			err = nil
@@ -232,7 +234,7 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, leftOut, error
 // lock, and returns the merge. A connector removed meanwhile is a refusal.
 func (m *Manager) replace(ctx context.Context, name string, read []Tool) (merged, error) {
 	var out merged
-	err := m.locks.under(name, func() error {
+	err := m.locks.under(ctx, name, func() error {
 		before, err := m.store.Tools(ctx, name)
 		if err != nil {
 			return err
@@ -257,7 +259,7 @@ func vanished(err error, name string) error {
 func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	var c Connector
 	asks := false
-	err := m.locks.under(name, func() error {
+	err := m.locks.under(ctx, name, func() error {
 		var err error
 		if c, err = m.store.Get(ctx, name); err != nil {
 			return err
@@ -287,7 +289,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state State) (string, error) {
 	var c Connector
 	var names []string
-	err := m.locks.under(connector, func() error {
+	err := m.locks.under(ctx, connector, func() error {
 		var err error
 		if c, names, err = m.chosen(ctx, connector, tools); err != nil || len(names) == 0 {
 			return err
@@ -350,7 +352,9 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if err != nil {
 		return "", vanished(err, connector)
 	}
-	m.signIns.stop(connector)
+	if err := m.signIns.stop(ctx, connector); err != nil {
+		return "", err
+	}
 	return removedText(c.Title), m.drop(ctx, connector)
 }
 

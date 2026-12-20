@@ -383,7 +383,8 @@ removed.
 
 A renewal, a sign-in or a key of a connector SHALL NOT be kept once the connector is removed; two removals of one
 connector at once SHALL both end without an error; an action whose connector is removed while it runs SHALL answer
-`No MCP server is connected as <name>.`. Two keys of one connector sent at once SHALL both be kept.
+`No MCP server is connected as <name>.`. Two keys of one connector sent at once SHALL both be kept. No request SHALL
+hold a connector's lock, and every wait SHALL end with its caller's context.
 
 #### Scenario: Pipeline: A renewal in flight when the connector is removed keeps no secret
 - **GIVEN** a connector `srv` whose token is being renewed
@@ -404,6 +405,18 @@ connector at once SHALL both end without an error; an action whose connector is 
 - **GIVEN** a connector `srv`, or one being connected as `srv-test`
 - **WHEN** it is removed while a refresh, a setting of its tools or its connection runs
 - **THEN** the answer is `No MCP server is connected as <name>.`, and no error
+
+#### Scenario: Pipeline: A renewal that stalls holds nothing
+- **GIVEN** a sign-in of `srv.test` given a token that expires at once, whose authorization server never answers
+  the renewal
+- **WHEN** the renewal waits, and the owner removes the connector, sends `/key srv-test k`, or does nothing
+- **THEN** `Remove` answers `srv.test is removed.`, `/key` answers `Nothing asks for a key.`, and the sign-in ends
+  before its time with `srv.test did not sign in: ` and the error
+
+#### Scenario: Pipeline: A wait for a connector's lock ends with its context
+- **GIVEN** a removal of `srv` that holds the connector's lock and waits
+- **WHEN** `/key srv k` is sent with a context that ends
+- **THEN** it returns the end of its context
 
 #### Scenario: Pipeline: Two removals of one connector end cleanly
 - **GIVEN** a connector `srv` titled `Title of srv`
