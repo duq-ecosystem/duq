@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -148,28 +149,17 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
 			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
 	}
-	definitions, err := m.client.Tools(ctx, mcp.Server{URL: c.URL, Transport: c.Transport, Headers: keys})
+	kept, left, err := m.read(ctx, c, keys)
 	if errors.Is(err, mcp.ErrUnauthorized) {
 		return c.Title + " asks for a sign-in Duq cannot do yet.", m.drop(ctx, c.Name)
 	}
 	if err != nil {
 		return c.Title + " did not connect: " + err.Error(), m.drop(ctx, c.Name)
 	}
-	var kept []Tool
-	var lines, left []string
-	names := map[string]bool{}
-	for _, d := range definitions {
-		model := toolName(c.Name, d.Name)
-		if len(model) > toolNameLength || names[model] {
-			left = append(left, d.Name)
-			continue
-		}
-		names[model] = true
-		kept = append(kept, Tool{
-			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: Asks,
-		})
-		first, _, _ := strings.Cut(d.Description, "\n")
-		lines = append(lines, d.Name+": "+first)
+	lines := make([]string, 0, len(kept))
+	for _, t := range kept {
+		first, _, _ := strings.Cut(t.Description, "\n")
+		lines = append(lines, t.Name+": "+first)
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
 		return "", err
@@ -181,6 +171,30 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	}
 	text = append(text, "Every tool asks the owner before it runs.")
 	return strings.Join(text, "\n"), nil
+}
+
+// read reads the tools of the server of c with the keys, in the server's order, each asking the owner. It leaves
+// out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier one's.
+func (m *Manager) read(ctx context.Context, c Connector, keys map[string]string) ([]Tool, []string, error) {
+	definitions, err := m.client.Tools(ctx, mcp.Server{URL: c.URL, Transport: c.Transport, Headers: keys})
+	if err != nil {
+		return nil, nil, err
+	}
+	var kept []Tool
+	var left []string
+	seen := map[string]bool{}
+	for _, d := range definitions {
+		model := toolName(c.Name, d.Name)
+		if len(model) > toolNameLength || seen[model] {
+			left = append(left, d.Name)
+			continue
+		}
+		seen[model] = true
+		kept = append(kept, Tool{
+			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: Asks,
+		})
+	}
+	return kept, left, nil
 }
 
 // keys returns the kept values of the secret headers of the connector name, by the header's name.
@@ -263,4 +277,139 @@ func (m *Manager) drop(ctx context.Context, name string) error {
 		return err
 	}
 	return m.secrets.Delete(ctx, secretName(name))
+}
+
+// SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
+func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, ErrNotFound) {
+		return notConnected(connector), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
+		return "There is no state " + state + ": a tool asks, is free or is off.", nil
+	}
+	kept, err := m.store.Tools(ctx, connector)
+	if err != nil {
+		return "", err
+	}
+	chosen := kept
+	if len(tools) > 0 {
+		chosen = nil
+		for _, name := range tools {
+			i := slices.IndexFunc(kept, func(t Tool) bool { return t.Name == name })
+			if i < 0 {
+				return c.Title + " has no tool " + name + ".", nil
+			}
+			chosen = append(chosen, kept[i])
+		}
+	}
+	for _, t := range chosen {
+		if err := m.store.SetState(ctx, connector, t.Position, State(state)); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(chosen), state), nil
+}
+
+// notConnected returns the answer about the connector name that is not kept.
+func notConnected(name string) string {
+	return "No MCP server is connected as " + name + "."
+}
+
+// Refresh reads the tools of the connector again: an unchanged tool keeps its state, a new or changed one asks.
+func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, ErrNotFound) {
+		return notConnected(connector), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	before, err := m.store.Tools(ctx, connector)
+	if err != nil {
+		return "", err
+	}
+	keys, err := m.keys(ctx, connector)
+	if err != nil {
+		return "", err
+	}
+	after, _, err := m.read(ctx, c, keys)
+	if err != nil {
+		return c.Title + " did not answer: " + err.Error(), nil
+	}
+	var added, changed, gone []string
+	for i, t := range after {
+		j := slices.IndexFunc(before, func(b Tool) bool { return b.Name == t.Name })
+		switch {
+		case j < 0:
+			added = append(added, t.Name)
+		case before[j].Description != t.Description || !bytes.Equal(before[j].InputSchema, t.InputSchema):
+			changed = append(changed, t.Name)
+		default:
+			after[i].State = before[j].State
+		}
+	}
+	for _, b := range before {
+		if !slices.ContainsFunc(after, func(t Tool) bool { return t.Name == b.Name }) {
+			gone = append(gone, b.Name)
+		}
+	}
+	if err := m.store.SetTools(ctx, connector, after); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
+}
+
+// names returns the names joined by commas, or none when there is none.
+func names(list []string) string {
+	if len(list) == 0 {
+		return "none"
+	}
+	return strings.Join(list, ", ")
+}
+
+// Remove deletes the connector, its tools and its secret.
+func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, ErrNotFound) {
+		return notConnected(connector), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.Title + " is removed.", m.drop(ctx, connector)
+}
+
+// List returns every connector with its tools and their states.
+func (m *Manager) List(ctx context.Context) (string, error) {
+	list, err := m.store.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 {
+		return "No MCP server is connected.", nil
+	}
+	var lines []string
+	for _, c := range list {
+		keys, err := m.keys(ctx, c.Name)
+		if err != nil {
+			return "", err
+		}
+		line := c.Name + " — " + c.Title + ", " + c.URL
+		if _, waits := waiting(c, keys); waits {
+			line += ", waits for a key"
+		}
+		lines = append(lines, line)
+		tools, err := m.store.Tools(ctx, c.Name)
+		if err != nil {
+			return "", err
+		}
+		for _, t := range tools {
+			lines = append(lines, "  "+t.Name+": "+string(t.State))
+		}
+	}
+	return strings.Join(lines, "\n"), nil
 }

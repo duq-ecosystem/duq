@@ -446,3 +446,158 @@ func TestAServerTheRegistryDoesNotKnowIsTold(t *testing.T) {
 	}
 	f.expectNoConnectors(t)
 }
+
+// keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, with tools of the names in the
+// state.
+func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools ...string) {
+	t.Helper()
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: name, Title: "Title of " + name, URL: "https://" + name + ".test/mcp", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kept := make([]connectors.Tool, 0, len(tools))
+	for i, tool := range tools {
+		kept = append(kept, connectors.Tool{
+			Position: i, Name: tool, Description: "Does " + tool, InputSchema: json.RawMessage(`{"type":"object"}`), State: state,
+		})
+	}
+	if err := f.store.SetTools(t.Context(), name, kept); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// states returns the states of the tools of the connector name, by the tool's name.
+func (f *fixture) states(t *testing.T, name string) map[string]connectors.State {
+	t.Helper()
+	tools, err := f.store.Tools(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]connectors.State{}
+	for _, tool := range tools {
+		out[tool.Name] = tool.State
+	}
+	return out
+}
+
+func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x", "y", "z")
+
+	first := must(t)(f.manager.SetTools(t.Context(), "a", []string{"x"}, "off"))
+	afterFirst := f.states(t, "a")
+	second := must(t)(f.manager.SetTools(t.Context(), "a", nil, "free"))
+
+	if first != "Title of a: 1 tools set to off." || second != "Title of a: 3 tools set to free." {
+		t.Fatalf("SetTools returned %q and %q", first, second)
+	}
+	if want := map[string]connectors.State{"x": "off", "y": "asks", "z": "asks"}; !reflect.DeepEqual(afterFirst, want) {
+		t.Fatalf("after the first call the states are %v, want %v", afterFirst, want)
+	}
+	if want := map[string]connectors.State{"x": "free", "y": "free", "z": "free"}; !reflect.DeepEqual(f.states(t, "a"), want) {
+		t.Fatalf("after the second call the states are %v, want %v", f.states(t, "a"), want)
+	}
+}
+
+func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x", "y")
+	for _, c := range []struct {
+		connector string
+		tools     []string
+		state     string
+		want      string
+	}{
+		{"b", nil, "free", "No MCP server is connected as b."},
+		{"a", []string{"x", "w"}, "free", "Title of a has no tool w."},
+		{"a", []string{"x"}, "maybe", "There is no state maybe: a tool asks, is free or is off."},
+	} {
+		if got := must(t)(f.manager.SetTools(t.Context(), c.connector, c.tools, c.state)); got != c.want {
+			t.Errorf("SetTools(%q, %q, %q) returned %q, want %q", c.connector, c.tools, c.state, got, c.want)
+		}
+	}
+	if want := map[string]connectors.State{"x": "asks", "y": "asks"}; !reflect.DeepEqual(f.states(t, "a"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "a"), want)
+	}
+}
+
+func TestARefreshKeepsWhatDidNotChangeAndAsksForWhatDid(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Free, "a", "b", "c")
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b better"), sdkTool("d", "Does d"))
+
+	got := must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if got != "Title of srv: new d; changed b; gone c." {
+		t.Fatalf("Refresh returned %q", got)
+	}
+	if want := map[string]connectors.State{"a": "free", "b": "asks", "d": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+	}
+}
+
+func TestARefreshOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Free, "a")
+
+	unknown := must(t)(f.manager.Refresh(t.Context(), "b"))
+	failing := must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if unknown != "No MCP server is connected as b." {
+		t.Fatalf("Refresh of an unknown connector returned %q", unknown)
+	}
+	if !strings.HasPrefix(failing, "Title of srv did not answer: ") {
+		t.Fatalf("Refresh of a failing server returned %q", failing)
+	}
+	if want := map[string]connectors.State{"a": "free"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+	}
+}
+
+func TestRemovingDeletesTheServerItsToolsAndItsSecret(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	if err := f.secrets.Put(t.Context(), "connector/a", `{"X-Key":"k"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	got := must(t)(f.manager.Remove(t.Context(), "a"))
+	unknown := must(t)(f.manager.Remove(t.Context(), "a"))
+
+	if got != "Title of a is removed." || unknown != "No MCP server is connected as a." {
+		t.Fatalf("Remove returned %q, then %q", got, unknown)
+	}
+	f.expectNoConnectors(t)
+	if _, err := f.secrets.Get(t.Context(), "connector/a"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret connector/a is kept (%v), want none", err)
+	}
+}
+
+func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	empty := must(t)(f.manager.List(t.Context()))
+	f.keep(t, "a", connectors.Free, "x", "y")
+	if err := f.store.SetState(t.Context(), "a", 1, connectors.Off); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "b", Title: "Title of b", URL: "https://b.test/mcp", Transport: "streamable-http",
+		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true, Secret: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := must(t)(f.manager.List(t.Context()))
+
+	want := "a — Title of a, https://a.test/mcp\n  x: free\n  y: off\nb — Title of b, https://b.test/mcp, waits for a key"
+	if empty != "No MCP server is connected." || got != want {
+		t.Fatalf("List returned %q, then\n%s\nwant\n%s", empty, got, want)
+	}
+}
