@@ -220,7 +220,11 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		text, err := p.manager.unauthorized(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
 	}
-	if err != nil {
+	var past mcp.TooLarge
+	switch {
+	case errors.As(err, &past):
+		return tools.Result{Content: connector.Title + " " + past.Error(), IsError: true}, nil
+	case err != nil:
 		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil
 	}
 	return res, nil

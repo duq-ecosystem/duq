@@ -82,6 +82,19 @@ func newFixture(t *testing.T, entries ...string) *fixture {
 // newFixtureAt returns the Manager of newFixture of Duq at the public address public.
 func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 	t.Helper()
+	return newFixtureWith(t, public, bounds, callBounds, entries...)
+}
+
+// bounds are the bounds of what the Manager keeps of a server in these tests, unless a test gives its own.
+var bounds = connectors.Limits{Tools: 200, Text: 16384}
+
+// callBounds are the bounds of a call of a server in these tests, unless a test gives its own.
+var callBounds = mcp.Limits{Result: 100000, Body: 10485760}
+
+// newFixtureWith returns the Manager of newFixture of Duq at the public address public, which keeps of a server
+// within limits and calls it within calls.
+func newFixtureWith(t *testing.T, public string, limits connectors.Limits, calls mcp.Limits, entries ...string) *fixture {
+	t.Helper()
 	h := &hosts{handlers: map[string]http.Handler{}, asked: map[string][]*http.Request{}}
 	h.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, latest := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/v0.1/servers/"), "/versions/latest")
@@ -103,8 +116,8 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 	})
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
 	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
-	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute), registry.New(h, "https://"+registryHost, 10),
-		f.secrets, f.signIns)
+	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute, calls), registry.New(h, "https://"+registryHost, 10),
+		f.secrets, f.signIns, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -722,5 +735,19 @@ func TestARegistryEntryWithANULCharacterIsNotOffered(t *testing.T) {
 
 	if got != "io.example/a — Title of io.example/a: About io.example/a" {
 		t.Fatalf("Search returned\n%s\nwant the line of io.example/a alone", got)
+	}
+}
+
+func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 2, Text: 100}, callBounds)
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", strings.Repeat("b", 200)), sdkTool("c", "Does c"),
+		sdkTool("d", "Does d"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := "srv.test is connected as srv-test.\na: Does a\nc: Does c\nLeft out: b, d\nEvery tool asks the owner before it runs."
+	if got != want {
+		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
 	}
 }

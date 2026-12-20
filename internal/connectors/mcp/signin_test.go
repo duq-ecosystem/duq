@@ -71,7 +71,7 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 
 func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, "t1", &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout)
+	c := New(handlerTransport{t: t, handler: protected(t, "t1", &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout, limits)
 	var link string
 	var kept []Grant
 	fetch := func(_ context.Context, l string) (Authorization, error) {
@@ -107,7 +107,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := New(handlerTransport{t: t, handler: protected(t, "t1")}, timeout)
+		c := New(handlerTransport{t: t, handler: protected(t, "t1")}, timeout, limits)
 		fetch := func(ctx context.Context, l string) (Authorization, error) {
 			wait, cancel := context.WithTimeout(ctx, 2*timeout)
 			defer cancel()
@@ -132,7 +132,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 
 func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, "t1")}, timeout)
+	c := New(handlerTransport{t: t, handler: protected(t, "t1")}, timeout, limits)
 	refused := errors.New("refused")
 
 	_, err := c.SignIn(t.Context(), Server{
@@ -176,7 +176,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	c := New(handlerTransport{t: t, handler: mux}, timeout)
+	c := New(handlerTransport{t: t, handler: mux}, timeout, limits)
 
 	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://refusing.test/token")})
@@ -188,7 +188,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 
 func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
-	c := New(downTransport{handlerTransport{t: t, handler: protected(t, "t1")}}, timeout)
+	c := New(downTransport{handlerTransport{t: t, handler: protected(t, "t1")}}, timeout, limits)
 
 	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})
@@ -250,7 +250,7 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 		writeJSON(t, w, map[string]any{"access_token": token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600})
 	})
 	transport := &recording{handlerTransport: handlerTransport{t: t, handler: mux}}
-	c := New(transport, timeout)
+	c := New(transport, timeout, limits)
 	var kept Grant
 	keep := func(_ context.Context, g Grant) error {
 		kept = g

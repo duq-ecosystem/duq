@@ -74,12 +74,17 @@ func (c PublicConfig) check() error {
 }
 
 // ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call of an
-// MCP server may take, and the seconds a sign-in to one may take.
+// MCP server may take, the seconds a sign-in to one may take, the tools kept of one server, the bytes of a tool's
+// description and of its schema, of a call's result given to the model, and of one HTTP response of a server.
 type ConnectorsConfig struct {
 	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
 	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
 	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
 	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 }
 
 // check returns an error that names the variable of a wrong value.
@@ -93,8 +98,17 @@ func (c ConnectorsConfig) check() error {
 	if c.Timeout <= 0 {
 		return fmt.Errorf("DUQ_CONNECTORS_TIMEOUT: not above zero: %d", c.Timeout)
 	}
-	if c.SignInTimeout <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_SIGNIN_TIMEOUT: not above zero: %d", c.SignInTimeout)
+	for _, v := range []struct {
+		name  string
+		value int64
+	}{
+		{"DUQ_CONNECTORS_SIGNIN_TIMEOUT", int64(c.SignInTimeout)}, {"DUQ_CONNECTORS_TOOLS_LIMIT", int64(c.ToolsLimit)},
+		{"DUQ_CONNECTORS_TEXT_LIMIT", int64(c.TextLimit)}, {"DUQ_CONNECTORS_RESULT_LIMIT", int64(c.ResultLimit)},
+		{"DUQ_CONNECTORS_BODY_LIMIT", c.BodyLimit},
+	} {
+		if v.value <= 0 {
+			return fmt.Errorf("%s: not above zero: %d", v.name, v.value)
+		}
 	}
 	return nil
 }
@@ -104,8 +118,10 @@ func (c ConnectorsConfig) check() error {
 func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
 	signIns *connectors.SignIns,
 ) (*connectors.Manager, error) {
-	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns)
+	return connectors.NewManager(store,
+		mcp.New(transport, time.Duration(c.Timeout)*time.Second, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns,
+		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit})
 }
 
 // limits returns the limits of the context the configuration names.

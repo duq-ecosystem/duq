@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -45,15 +46,23 @@ type Definition struct {
 	InputSchema json.RawMessage
 }
 
+// Limits are the bounds of a call: the bytes of its result given to the model, and of one HTTP response of the
+// server.
+type Limits struct {
+	Result int
+	Body   int64
+}
+
 // Client calls MCP servers, one session per call.
 type Client struct {
 	transport http.RoundTripper
 	timeout   time.Duration
+	limits    Limits
 }
 
-// New returns the client that reaches the servers through transport and bounds each call by timeout.
-func New(transport http.RoundTripper, timeout time.Duration) *Client {
-	return &Client{transport: transport, timeout: timeout}
+// New returns the client that reaches the servers through transport and bounds each call by timeout and limits.
+func New(transport http.RoundTripper, timeout time.Duration, limits Limits) *Client {
+	return &Client{transport: transport, timeout: timeout, limits: limits}
 }
 
 // Tools returns the tools the server lists, every page.
@@ -108,7 +117,8 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 		}
 		handler = h
 	}
-	rt := &headers{base: c.transport, values: s.Headers}
+	body := &bounded{base: c.transport, limit: c.limits.Body}
+	rt := &headers{base: body, values: s.Headers}
 	transport, err := connection(s, &http.Client{Transport: rt}, handler)
 	if err != nil {
 		return false, err
@@ -117,6 +127,9 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 	session, err := client.Connect(ctx, transport, nil)
 	if err == nil {
 		err = errors.Join(work(ctx, session), session.Close())
+	}
+	if err != nil && body.passed.Load() {
+		err = TooLarge{Limit: c.limits.Body}
 	}
 	return rt.unauthorized.Load(), err
 }
@@ -156,6 +169,47 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// TooLarge is the error of a server that answered with more than Limit bytes.
+type TooLarge struct {
+	Limit int64
+}
+
+func (t TooLarge) Error() string {
+	return fmt.Sprintf("answered with more than %d bytes", t.Limit)
+}
+
+// bounded is an http.RoundTripper whose response body fails past limit bytes, and that notes it did. The SDK does
+// not keep the error of a body it fails to read, so the session's error is told by the note.
+type bounded struct {
+	base   http.RoundTripper
+	limit  int64
+	passed atomic.Bool
+}
+
+func (b *bounded) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := b.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = &noting{ReadCloser: http.MaxBytesReader(nil, resp.Body, b.limit), passed: &b.passed}
+	return resp, nil
+}
+
+// noting is a body that notes a read past its bound.
+type noting struct {
+	io.ReadCloser
+	passed *atomic.Bool
+}
+
+func (n *noting) Read(p []byte) (int, error) {
+	read, err := n.ReadCloser.Read(p)
+	var past *http.MaxBytesError
+	if errors.As(err, &past) {
+		n.passed.Store(true)
+	}
+	return read, err
+}
+
 // Call calls the tool of the server with the arguments.
 func (c *Client) Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, error) {
 	var out tools.Result
@@ -172,10 +226,18 @@ func (c *Client) Call(ctx context.Context, s Server, tool string, arguments json
 			}
 			lines = append(lines, line)
 		}
-		out = tools.Result{Content: strings.Join(lines, "\n"), IsError: res.IsError}
+		out = tools.Result{Content: c.cut(strings.Join(lines, "\n")), IsError: res.IsError}
 		return nil
 	})
 	return out, err
+}
+
+// cut returns the result, or its first limits.Result bytes and the note of its length when it is longer.
+func (c *Client) cut(result string) string {
+	if len(result) <= c.limits.Result {
+		return result
+	}
+	return result[:c.limits.Result] + fmt.Sprintf("… (cut: the result was %d bytes)", len(result))
 }
 
 // text returns the text of a text content, and the line [<type>] of a content of another type.

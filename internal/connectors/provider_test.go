@@ -3,6 +3,7 @@ package connectors_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -224,5 +226,24 @@ func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
 	}
 	if states := f.states(t, "a"); states["x"] != connectors.Asks {
 		t.Fatalf("the tools are %v, want x still asks", states)
+	}
+}
+
+func TestAResponsePastTheBoundFailsTheCall(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, bounds, mcp.Limits{Result: 100000, Body: 1000})
+	f.keep(t, "srv", connectors.Free, "x")
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(sdkTool("x", "Does x"), func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: strings.Repeat("x", 2000)}}}, nil
+	})
+	f.hosts.handlers["srv.test"] = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})
+
+	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_x", json.RawMessage(`{}`))
+
+	want := tools.Result{Content: "Title of srv answered with more than 1000 bytes", IsError: true}
+	if err != nil || got != want {
+		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
 	}
 }

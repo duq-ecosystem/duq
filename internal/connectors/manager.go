@@ -24,6 +24,13 @@ const nothingAsks = "Nothing asks for a key."
 // streamableHTTP is the transport of a server connected by its address.
 const streamableHTTP = "streamable-http"
 
+// Limits are the bounds of what is kept of a server: its tools, and the bytes of a tool's description and of its
+// schema.
+type Limits struct {
+	Tools int
+	Text  int
+}
+
 // Manager holds the actions over the connectors. Each returns the text told to the owner; a failure of a server or of
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
@@ -33,16 +40,22 @@ type Manager struct {
 	secrets  secrets.Store
 	featured []Featured
 	signIns  *SignIns
+	limits   Limits
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
-// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns.
-func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns) (*Manager, error) {
+// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, of whose servers it
+// keeps within limits.
+func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns,
+	limits Limits,
+) (*Manager, error) {
 	featured, err := loadFeatured()
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns}, nil
+	return &Manager{
+		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, limits: limits,
+	}, nil
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
@@ -211,7 +224,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
 // the connection.
 func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
-	kept, left := choose(c, definitions)
+	kept, left := choose(c, definitions, m.limits)
 	lines := make([]string, 0, len(kept))
 	for _, t := range kept {
 		first, _, _ := strings.Cut(t.Description, "\n")
@@ -239,20 +252,23 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	kept, left := choose(c, definitions)
+	kept, left := choose(c, definitions, m.limits)
 	return kept, left, nil
 }
 
-// choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
-// leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
-// one's, and a tool the store cannot keep.
-func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
+// choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner, at
+// most limits.Tools of them. It leaves out, and names, a tool whose name given to the model is longer than
+// toolNameLength or equals an earlier one's, whose description or schema is longer than limits.Text bytes, a tool
+// the store cannot keep, and every tool past the bound.
+func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, []string) {
 	var kept []Tool
 	var left []string
 	seen := map[string]bool{}
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
-		if len(model) > toolNameLength || seen[model] || !registry.Keepable(d.Name, d.Description, string(d.InputSchema)) {
+		if len(model) > toolNameLength || seen[model] || len(kept) == limits.Tools ||
+			len(d.Description) > limits.Text || len(d.InputSchema) > limits.Text ||
+			!registry.Keepable(d.Name, d.Description, string(d.InputSchema)) {
 			left = append(left, d.Name)
 			continue
 		}
