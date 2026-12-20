@@ -58,5 +58,9 @@ func (j *Journal) Read(ctx context.Context, after int64) ([]journal.Event, error
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[journal.Event])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (journal.Event, error) {
+		var e journal.Event
+		err := row.Scan(&e.Seq, &e.Time, &e.Turn, &e.Type, &e.Origin, &e.Data)
+		return e, err
+	})
 }
