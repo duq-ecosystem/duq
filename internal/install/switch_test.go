@@ -8,7 +8,32 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/deploy"
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 )
+
+// providerURL is the provider's address of an installation on an engine without a runtime.
+const providerURL = "https://provider.example"
+
+// engines returns the name of a registered engine adapter with a runtime and the path of its executable relative to
+// the home directory, and the name of one without a runtime.
+func engines(t *testing.T) (runtime, executable, noRuntime string) {
+	t.Helper()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if adapter.Runtime {
+			runtime, executable = name, adapter.Setup.Executable
+		} else {
+			noRuntime = name
+		}
+	}
+	if runtime == "" || noRuntime == "" {
+		t.Fatal("the registry holds no engine adapter with a runtime and none without")
+	}
+	return runtime, executable, noRuntime
+}
 
 // installation returns the variables of an installation on the engine named engine, with the provider's address and
 // the runtime's path, whose other variables differ from .env.example.
@@ -63,17 +88,18 @@ func withExecutable(t *testing.T, path string) string {
 
 func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
-	existing := installation("native", "https://api.deepseek.com", noRuntime)
-	home := withExecutable(t, ".local/bin/claude")
-	text, changed, err := switched(t.Context(), installedAt(t, existing), "claude", home)
+	runtime, executable, without := engines(t)
+	existing := installation(without, providerURL, noRuntime)
+	home := withExecutable(t, executable)
+	text, changed, err := switched(t.Context(), installedAt(t, existing), runtime, home)
 	if err != nil || !changed {
 		t.Fatalf("the switch reports %v, %v; want a change", changed, err)
 	}
 	want := maps.Clone(existing)
-	want["DUQ_ENGINE"] = "claude"
+	want["DUQ_ENGINE"] = runtime
 	want["COMPOSE_PROFILES"] = "runtime"
 	want["DUQ_ENGINE_URL"] = ""
-	want["DUQ_ENGINE_RUNTIME"] = filepath.Join(home, ".local/bin/claude")
+	want["DUQ_ENGINE_RUNTIME"] = filepath.Join(home, executable)
 	if got := parseEnv(text); !maps.Equal(got, want) {
 		t.Errorf(".env is %v, want %v", got, want)
 	}
@@ -81,16 +107,21 @@ func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 
 func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
-	home := withExecutable(t, ".local/bin/claude")
-	existing := installation("claude", "", filepath.Join(home, ".local/bin/claude"))
-	text, changed, err := switched(t.Context(), installedAt(t, existing), "native", home)
+	runtime, executable, without := engines(t)
+	home := withExecutable(t, executable)
+	existing := installation(runtime, "", filepath.Join(home, executable))
+	text, changed, err := switched(t.Context(), installedAt(t, existing), without, home)
 	if err != nil || !changed {
 		t.Fatalf("the switch reports %v, %v; want a change", changed, err)
 	}
 	want := maps.Clone(existing)
-	want["DUQ_ENGINE"] = "native"
+	want["DUQ_ENGINE"] = without
 	want["COMPOSE_PROFILES"] = ""
-	want["DUQ_ENGINE_URL"] = "https://api.deepseek.com"
+	adapter, err := registry.Get(without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want["DUQ_ENGINE_URL"] = adapter.Setup.URL
 	want["DUQ_ENGINE_RUNTIME"] = "/dev/null"
 	if got := parseEnv(text); !maps.Equal(got, want) {
 		t.Errorf(".env is %v, want %v", got, want)
@@ -99,9 +130,10 @@ func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 
 func TestASwitchToTheEngineOfTheInstallationChangesNothing(t *testing.T) {
 	t.Parallel()
-	home := withExecutable(t, ".local/bin/claude")
-	dir := installedAt(t, installation("claude", "", filepath.Join(home, ".local/bin/claude")))
-	if _, changed, err := switched(t.Context(), dir, "claude", home); err != nil || changed {
+	runtime, executable, _ := engines(t)
+	home := withExecutable(t, executable)
+	dir := installedAt(t, installation(runtime, "", filepath.Join(home, executable)))
+	if _, changed, err := switched(t.Context(), dir, runtime, home); err != nil || changed {
 		t.Errorf("the switch reports %v, %v; want no change", changed, err)
 	}
 }
@@ -109,7 +141,7 @@ func TestASwitchToTheEngineOfTheInstallationChangesNothing(t *testing.T) {
 func TestAnUnknownEngineIsRefusedWithTheNamesOfTheEngines(t *testing.T) {
 	t.Parallel()
 	_, _, err := switched(t.Context(), t.TempDir(), "gpt", t.TempDir())
-	want := `unknown engine "gpt": one of antigravity, claude, native`
+	want := `unknown engine "gpt": one of ` + strings.Join(registry.Names(), ", ")
 	if err == nil || err.Error() != want {
 		t.Errorf("the switch fails with %v, want %q", err, want)
 	}
@@ -117,11 +149,12 @@ func TestAnUnknownEngineIsRefusedWithTheNamesOfTheEngines(t *testing.T) {
 
 func TestAMissingRuntimeIsRefusedWithTheInstallCommand(t *testing.T) {
 	t.Parallel()
+	runtime, executable, without := engines(t)
 	home := t.TempDir()
-	dir := installedAt(t, installation("native", "https://api.deepseek.com", noRuntime))
-	_, _, err := switched(t.Context(), dir, "claude", home)
-	want := "the runtime of claude is not installed at " + filepath.Join(home, ".local/bin/claude") +
-		": run the install command with DUQ_ENGINE=claude"
+	dir := installedAt(t, installation(without, providerURL, noRuntime))
+	_, _, err := switched(t.Context(), dir, runtime, home)
+	want := "the runtime of " + runtime + " is not installed at " + filepath.Join(home, executable) +
+		": run the install command with DUQ_ENGINE=" + runtime
 	if err == nil || err.Error() != want {
 		t.Errorf("the switch fails with %v, want %q", err, want)
 	}
@@ -129,7 +162,8 @@ func TestAMissingRuntimeIsRefusedWithTheInstallCommand(t *testing.T) {
 
 func TestADirectoryWithoutAnInstallationIsRefused(t *testing.T) {
 	t.Parallel()
-	_, _, err := switched(t.Context(), t.TempDir(), "native", t.TempDir())
+	_, _, without := engines(t)
+	_, _, err := switched(t.Context(), t.TempDir(), without, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), ".env") {
 		t.Errorf("the switch fails with %v, want an error that names .env", err)
 	}
@@ -137,11 +171,12 @@ func TestADirectoryWithoutAnInstallationIsRefused(t *testing.T) {
 
 func TestASwitchOfTheEngineKeepsTheEdge(t *testing.T) {
 	t.Parallel()
-	existing := installation("native", "https://api.deepseek.com", noRuntime)
+	runtime, executable, without := engines(t)
+	existing := installation(without, providerURL, noRuntime)
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_EDGE"] = "true"
 	existing["COMPOSE_PROFILES"] = "edge"
-	text, _, err := switched(t.Context(), installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
+	text, _, err := switched(t.Context(), installedAt(t, existing), runtime, withExecutable(t, executable))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,10 +187,11 @@ func TestASwitchOfTheEngineKeepsTheEdge(t *testing.T) {
 
 func TestAChoiceThatIsNeitherTrueNorFalseStopsTheSwitch(t *testing.T) {
 	t.Parallel()
-	existing := installation("native", "https://api.deepseek.com", noRuntime)
+	runtime, executable, without := engines(t)
+	existing := installation(without, providerURL, noRuntime)
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_EDGE"] = "yes"
-	_, _, err := switched(t.Context(), installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
+	_, _, err := switched(t.Context(), installedAt(t, existing), runtime, withExecutable(t, executable))
 	if err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
 		t.Errorf("the switch ends with %v, want an error that names DUQ_PUBLIC_EDGE", err)
 	}
