@@ -32,6 +32,10 @@ It installs the latest release of Duq into `/opt/duq` and asks only what it cann
 - which channel you talk to Duq in, chosen from a menu (today: `telegram`);
 - the token of your bot;
 - which engine Duq runs on, chosen from a menu with the arrow keys;
+- the public address of Duq, `https://<domain>`, which you may leave empty: Duq needs it to sign in to an MCP server
+  that asks for a sign-in in the browser, and the domain's DNS record must point to the machine. For an address it
+  asks whether Duq serves it itself: yes, and Duq takes the ports 80 and 443 and obtains the certificate; no, and it
+  prints what your own web server forwards to Duq. Without an address it asks again at the next run;
 - who you are: open the link it prints in Telegram; the person who does becomes Duq's owner.
   Anybody else who writes to the bot is told that Duq is private.
 
