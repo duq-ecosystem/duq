@@ -240,8 +240,8 @@ func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, 
 }
 
 // installation returns an install directory whose .env names an owner identifier, the engine native, a key of the
-// store and a key of the node, of image: the installer pairs the owner without Telegram and asks for the key in the
-// core's container.
+// store, a key of the node and a public address served by the owner's web server, of image: the installer pairs the
+// owner without Telegram, asks for the key in the core's container, and asks nothing of the public address.
 func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -263,6 +263,8 @@ func installation(t *testing.T, image string) string {
 			line = key + "=/dev/null"
 		case "DUQ_STORE_KEY", "DUQ_NODE_KEY":
 			line = key + "=" + strings.Repeat("ab", 32)
+		case "DUQ_PUBLIC_URL":
+			line = key + "=https://duq.example"
 		}
 		lines = append(lines, line)
 	}
