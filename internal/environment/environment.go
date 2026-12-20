@@ -12,20 +12,25 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// Parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. An
-// error names the variable.
+// Parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. The
+// error holds every failure of the variables, each naming its variable.
 func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 	err := env.ParseWithOptions(cfg, env.Options{Environment: variables(reflect.TypeFor[T](), lookup)})
-	var parseErr env.ParseError
-	if !errors.As(err, &parseErr) {
+	var aggregate env.AggregateError
+	if !errors.As(err, &aggregate) {
 		return err
 	}
-	field, ok := reflect.TypeFor[T]().FieldByName(parseErr.Name)
-	if !ok {
-		return err
+	errs := make([]error, 0, len(aggregate.Errors))
+	for _, e := range aggregate.Errors {
+		var parseErr env.ParseError
+		if errors.As(e, &parseErr) {
+			field, _ := reflect.TypeFor[T]().FieldByName(parseErr.Name)
+			name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+			e = fmt.Errorf("%s: %w", name, parseErr.Err)
+		}
+		errs = append(errs, e)
 	}
-	name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-	return fmt.Errorf("%s: %w", name, parseErr.Err)
+	return errors.Join(errs...)
 }
 
 // variables returns the variables of the struct t and of the structs it embeds that lookup holds, by the names of
