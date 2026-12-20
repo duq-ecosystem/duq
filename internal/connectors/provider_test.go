@@ -54,7 +54,10 @@ func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 
 func TestTheProviderKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	toolstest.Run(t, func(t *testing.T) tools.Provider { return connectors.NewProvider(newFixture(t).manager) })
+	toolstest.Run(t, func(t *testing.T) tools.Provider {
+		t.Helper()
+		return connectors.NewProvider(newFixture(t).manager)
+	})
 }
 
 func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {

@@ -10,5 +10,8 @@ import (
 
 func TestTheConnectorsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
-	connectorstest.Contract(t, func(t *testing.T) connectors.Store { return connectorspg.New(migratedPool(t)) })
+	connectorstest.Contract(t, func(t *testing.T) connectors.Store {
+		t.Helper()
+		return connectorspg.New(migratedPool(t))
+	})
 }

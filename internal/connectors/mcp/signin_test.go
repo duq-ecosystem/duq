@@ -29,10 +29,11 @@ var client = ClientMetadata{
 }
 
 // protected returns the handler of the hosts server.test, an MCP server of the tools that lets in the bearer of the
-// token, and auth.test, its authorization server, which knows clients by their Client ID Metadata Document and
+// token t1, and auth.test, its authorization server, which knows clients by their Client ID Metadata Document and
 // gives the token for any code.
-func protected(t *testing.T, token string, tools ...*sdk.Tool) http.Handler {
+func protected(t *testing.T, tools ...*sdk.Tool) http.Handler {
 	t.Helper()
+	const token = "t1"
 	mux := http.NewServeMux()
 	verify := func(_ context.Context, got string, _ *http.Request) (*auth.TokenInfo, error) {
 		if got != token {
@@ -61,6 +62,7 @@ func protected(t *testing.T, token string, tools ...*sdk.Tool) http.Handler {
 
 // writeJSON writes body as JSON.
 func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
+	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		t.Error(err)
@@ -69,7 +71,7 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 
 func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, "t1", &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout)
+	c := New(handlerTransport{t: t, handler: protected(t, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout)
 	var link string
 	var kept []Grant
 	fetch := func(_ context.Context, l string) (Authorization, error) {
@@ -105,7 +107,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := New(handlerTransport{t: t, handler: protected(t, "t1")}, timeout)
+		c := New(handlerTransport{t: t, handler: protected(t)}, timeout)
 		fetch := func(ctx context.Context, l string) (Authorization, error) {
 			wait, cancel := context.WithTimeout(ctx, 2*timeout)
 			defer cancel()
@@ -130,7 +132,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 
 func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, "t1")}, timeout)
+	c := New(handlerTransport{t: t, handler: protected(t)}, timeout)
 	refused := errors.New("refused")
 
 	_, err := c.SignIn(t.Context(), Server{
@@ -166,7 +168,7 @@ func expired(tokenURL string) *OAuth {
 func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
-	mux.Handle("server.test/", protected(t, "t1"))
+	mux.Handle("server.test/", protected(t))
 	mux.HandleFunc("refusing.test/token", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -186,7 +188,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 
 func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
-	c := New(downTransport{handlerTransport{t: t, handler: protected(t, "t1")}}, timeout)
+	c := New(downTransport{handlerTransport{t: t, handler: protected(t)}}, timeout)
 
 	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})

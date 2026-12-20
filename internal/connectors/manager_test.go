@@ -166,6 +166,7 @@ func contains(list []string, s string) bool {
 
 // must returns a function that returns the text of an action that did not fail.
 func must(t *testing.T) func(string, error) string {
+	t.Helper()
 	return func(text string, err error) string {
 		t.Helper()
 		if err != nil {

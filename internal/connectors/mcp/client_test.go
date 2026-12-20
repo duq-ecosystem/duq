@@ -55,6 +55,7 @@ func newServer(tools ...*sdk.Tool) *sdk.Server {
 // streamable returns the client of a server served over the streamable HTTP transport, and the recorder of its
 // requests.
 func streamable(t *testing.T, server *sdk.Server) (*Client, *recorder) {
+	t.Helper()
 	rec := &recorder{}
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout), rec
