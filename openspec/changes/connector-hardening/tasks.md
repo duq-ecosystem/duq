@@ -71,7 +71,7 @@
 - [x] 8.1 `tools.ObjectSchema` by the bridge's SDK and `jsonschema-go`; `0004_connector_tools_schema.sql` (scenarios
       "A schema the bridge's SDK refuses is left out", "A kept tool no engine takes is deleted")
 - [x] 8.2 A zone, Teredo (scenarios "A zoned address is refused", "An address with a zone is not one")
-- [ ] 8.3 `told` by `Shown` (scenario "An error is told on one line")
+- [x] 8.3 `told` by `Shown` (scenario "An error is told on one line")
 - [ ] 8.4 ASCII addresses (scenario "An address that is not ASCII is refused")
 - [ ] 8.5 `Left out:` of a refresh; an `off` tool is never removed (scenarios "A refresh names what it left out",
       "An off tool that leaves and returns stays off")

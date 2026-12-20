@@ -87,7 +87,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	if query != "" {
 		entries, err := m.registry.Search(ctx, query)
 		if err != nil {
-			lines = append(lines, "The registry did not answer: "+m.told(err))
+			lines = append(lines, "The registry did not answer: "+told(err))
 		}
 		for _, e := range entries {
 			lines = append(lines, serverLine(e.Name, title(e), e.Description,
@@ -123,9 +123,11 @@ func serverLine(name, title, description string, key, checked bool) string {
 	return line
 }
 
-// told returns the error of a server or of the registry as the text told of it, cut as a result is.
-func (m *Manager) told(err error) string {
-	return m.client.Cut(err.Error())
+// told returns the error of a server, of the registry or of an authorization server as the text told of it to the
+// owner: as Duq shows a server's text (registry.Shown), its first line without control or format characters, cut at
+// registry.ShownLength characters.
+func told(err error) string {
+	return registry.Shown(err.Error())
 }
 
 // title returns the title of the registry entry e, or its name when it has none.
@@ -173,7 +175,7 @@ func (m *Manager) connector(ctx context.Context, server string) (c Connector, ch
 	case errors.As(unknown, &refused):
 		return Connector{}, false, server + " " + refused.Error(), nil
 	case unknown != nil:
-		return Connector{}, false, server + " did not connect: " + m.told(unknown), nil
+		return Connector{}, false, server + " did not connect: " + told(unknown), nil
 	}
 	if h, ok := unfillable(c); ok {
 		return Connector{}, false, c.Title + " declares the header " + h.Name + " with more than one value to fill; " +
@@ -290,7 +292,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return m.unauthorized(ctx, c, false)
 	}
 	if err != nil {
-		return c.Title + " did not connect: " + m.told(err), m.drop(ctx, c.Name)
+		return c.Title + " did not connect: " + told(err), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, definitions)
 }
@@ -623,7 +625,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	after, _, err := m.read(ctx, c)
 	if err != nil {
-		return c.Title + " did not answer: " + m.told(err), nil
+		return c.Title + " did not answer: " + told(err), nil
 	}
 	added, changed, gone := compare(before, after)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {

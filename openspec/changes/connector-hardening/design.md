@@ -55,11 +55,13 @@ The body is bounded by a `http.RoundTripper` of `internal/connectors/mcp` that w
 bound passed and the session's error is `mcp.TooLarge`. The registry client reads its response through
 `http.MaxBytesReader` within `DUQ_CONNECTORS_BODY_LIMIT` too.
 
-`mcp.Client.Cut` cuts a call's result at the last character's boundary (`utf8.RuneStart`) within
-`DUQ_CONNECTORS_RESULT_LIMIT` bytes; the error of a server or of the registry told to the owner or the model goes
-through the same `Cut`. `Left out:` names each tool cut at `toolNameLength` characters with `…`, or counts them,
+`mcp.Client.cut` cuts a call's result at the last character's boundary (`utf8.RuneStart`) within
+`DUQ_CONNECTORS_RESULT_LIMIT` bytes. The error of a server, of the registry or of an authorization server (its
+`error_description` included) told to the owner or the model goes through `told`, which is `registry.Shown`: its
+first line without control or format characters, cut at `registry.ShownLength`, 200, characters (review 3, item 3).
+`Left out:` names each tool cut at `toolNameLength` characters with `…`, or counts them,
 `Left out: <n> tools`, past `leftOutNames` (10). The text of a connection, a server tool's card and a search line
-cut a server's text at `cardLength` (200) characters by one function.
+cut a server's text at `registry.ShownLength` (200) characters by one function.
 
 ### D-4. The cards (defects 5, 6, 10)
 

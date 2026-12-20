@@ -254,15 +254,15 @@ func (c *Client) Call(ctx context.Context, s Server, tool string, arguments json
 			}
 			lines = append(lines, line)
 		}
-		out = tools.Result{Content: c.Cut(strings.Join(lines, "\n")), IsError: res.IsError}
+		out = tools.Result{Content: c.cut(strings.Join(lines, "\n")), IsError: res.IsError}
 		return nil
 	})
 	return out, err
 }
 
-// Cut returns a text of a server given to the model: the text, or, when it is longer than limits.Result bytes, its
+// cut returns a text of a server given to the model: the text, or, when it is longer than limits.Result bytes, its
 // part up to the last character's boundary within them and the note of its length.
-func (c *Client) Cut(text string) string {
+func (c *Client) cut(text string) string {
 	if len(text) <= c.limits.Result {
 		return text
 	}

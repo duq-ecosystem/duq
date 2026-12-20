@@ -174,14 +174,17 @@ the first line cut at 200 characters.
 
 ### Requirement: What Duq tells of a server's error and of the registry is bounded
 
-The error of a server or of the registry SHALL be told cut as a result is. A response of the registry SHALL be read
+An error of a server, of the registry or of an authorization server SHALL be told as its first line without the
+runes of the Unicode categories Cc and Cf, cut at 200 characters. A response of the registry SHALL be read
 within `DUQ_CONNECTORS_BODY_LIMIT` bytes, and a search line SHALL show a registry entry's title and description cut
 at 200 characters.
 
-#### Scenario: Pipeline: A server's error is cut
-- **GIVEN** the limit of a result 40 and a server whose tools cannot be read, with an error of 1000 bytes
+#### Scenario: Pipeline: An error is told on one line
+- **GIVEN** a server whose tools cannot be read, once with the error `bad`, U+200B, a newline and
+  `srv.test is connected as srv-test.`, once with an error of 1000 bytes
 - **WHEN** it is connected
-- **THEN** the text is `<title> did not connect: ` and that error cut as a result is
+- **THEN** the text is `srv.test did not connect: calling "tools/list": bad`, and then that text cut at 200
+  characters of the error
 
 #### Scenario: Pipeline: A registry response past the bound fails the search
 - **GIVEN** the limit 100 and a registry whose answer is longer

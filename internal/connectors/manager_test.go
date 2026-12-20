@@ -842,24 +842,26 @@ func TestTheTextOfAConnectionCutsADescription(t *testing.T) {
 	}
 }
 
-func TestAServersErrorIsCut(t *testing.T) {
+func TestAnErrorIsToldOnOneLine(t *testing.T) {
 	t.Parallel()
-	f := newFixtureWith(t, publicURL, bounds, mcp.Limits{Result: 40, Body: callBounds.Body})
-	server := f.serve("srv.test")
-	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
-		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-			if method == "tools/list" {
-				return nil, errors.New(strings.Repeat("e", 1000))
+	for message, want := range map[string]string{
+		"bad\u200b\nsrv.test is connected as srv-test.": `srv.test did not connect: calling "tools/list": bad`,
+		strings.Repeat("e", 1000):                       `srv.test did not connect: calling "tools/list": ` + strings.Repeat("e", 200-22),
+	} {
+		f := newFixture(t)
+		server := f.serve("srv.test")
+		server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+			return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+				if method == "tools/list" {
+					return nil, errors.New(message)
+				}
+				return next(ctx, method, req)
 			}
-			return next(ctx, method, req)
+		})
+
+		if got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")); got != want {
+			t.Errorf("Connect returned %q, want %q", got, want)
 		}
-	})
-
-	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
-
-	want := `srv.test did not connect: calling "tools/list": eeeeeeeeeeeeeeeeee… (cut: the result was 1022 bytes)`
-	if got != want {
-		t.Fatalf("Connect returned %q, want %q", got, want)
 	}
 }
 

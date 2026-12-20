@@ -392,7 +392,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 	case errors.As(err, &past):
 		return tools.Result{Content: connector.Title + " " + past.Error(), IsError: true}, nil
 	case err != nil:
-		return tools.Result{Content: connector.Title + " did not answer: " + p.manager.told(err), IsError: true}, nil
+		return tools.Result{Content: connector.Title + " did not answer: " + told(err), IsError: true}, nil
 	}
 	return res, nil
 }
