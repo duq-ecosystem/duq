@@ -17,6 +17,7 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 	t.Helper()
 	t.Run("appended events are read in order", func(t *testing.T) { t.Parallel(); appendedInOrder(t, open(t)) })
 	t.Run("an origin appended again is a duplicate and appends nothing", func(t *testing.T) { t.Parallel(); duplicateOrigin(t, open(t)) })
+	t.Run("an origin twice in one append is a duplicate and appends nothing", func(t *testing.T) { t.Parallel(); duplicateInOneAppend(t, open(t)) })
 }
 
 // appendedInOrder checks that appended events are read in order.
@@ -77,6 +78,25 @@ func duplicateOrigin(t *testing.T, j journal.Journal) {
 	}
 	if len(events) != 1 || events[0].Origin != "a" {
 		t.Fatalf("the journal holds %+v, want the first event alone", events)
+	}
+}
+
+// duplicateInOneAppend checks that an origin twice in one append is a duplicate and appends nothing.
+func duplicateInOneAppend(t *testing.T, j journal.Journal) {
+	t.Helper()
+	err := j.Append(t.Context(),
+		journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)},
+		journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)})
+
+	if !errors.Is(err, journal.ErrDuplicate) {
+		t.Fatalf("Append returned %v, want %v", err, journal.ErrDuplicate)
+	}
+	events, err := j.Read(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("the journal holds %+v, want none", events)
 	}
 }
 

@@ -23,12 +23,13 @@ func New() *Journal {
 }
 
 // Append adds the events in order, each with the next seq and the time of the append, or none of them when one has an
-// origin the journal holds.
+// origin the journal holds or an earlier event of the same append has.
 func (j *Journal) Append(_ context.Context, events ...journal.Event) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for _, e := range events {
-		if e.Origin != "" && slices.ContainsFunc(j.events, func(held journal.Event) bool { return held.Origin == e.Origin }) {
+	for i, e := range events {
+		sameOrigin := func(other journal.Event) bool { return other.Origin == e.Origin }
+		if e.Origin != "" && (slices.ContainsFunc(j.events, sameOrigin) || slices.ContainsFunc(events[:i], sameOrigin)) {
 			return journal.ErrDuplicate
 		}
 	}
