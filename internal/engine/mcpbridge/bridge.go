@@ -46,9 +46,16 @@ type Bridge struct {
 	mu         sync.Mutex
 	registered []string
 	step       *stepState
-	srv        *http.Server
+	serving    *serving
 	url        string
-	done       chan struct{}
+}
+
+// serving is the loopback HTTP server of a bridge that listens: err is the error its Serve ended with, other than
+// its closing, set before done is closed.
+type serving struct {
+	srv  *http.Server
+	done chan struct{}
+	err  error
 }
 
 // New creates a bridge protected by a fresh random 32-byte bearer token.
@@ -158,37 +165,40 @@ func (b *Bridge) Listen() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	srv := &http.Server{ //nolint:gosec // G112: the listener is bound to loopback only.
-		Handler: b.Handler(),
+	s := &serving{
+		srv: &http.Server{ //nolint:gosec // G112: the listener is bound to loopback only.
+			Handler: b.Handler(),
+		},
+		done: make(chan struct{}),
 	}
-	done := make(chan struct{})
-	b.srv = srv
+	b.serving = s
 	b.url = "http://" + ln.Addr().String() + "/mcp"
-	b.done = done
 	go func() {
-		defer close(done)
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return
+		defer close(s.done)
+		if err := s.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			s.err = err
 		}
 	}()
 	return b.url, nil
 }
 
-// Close stops the HTTP server if listening and clears the active step provider.
+// Close stops the HTTP server if listening and clears the active step provider. Its error is the one the server's
+// Serve ended with, or else the one of its closing.
 func (b *Bridge) Close() error {
 	b.mu.Lock()
 	b.step = nil
-	srv := b.srv
-	done := b.done
-	b.srv = nil
+	s := b.serving
+	b.serving = nil
 	b.url = ""
-	b.done = nil
 	b.mu.Unlock()
-	if srv == nil {
+	if s == nil {
 		return nil
 	}
-	err := srv.Close()
-	<-done
+	err := s.srv.Close()
+	<-s.done
+	if s.err != nil {
+		return s.err
+	}
 	return err
 }
 
