@@ -56,8 +56,15 @@ The installer (`internal/install`) asks, after the engine's questions:
    `DUQ_PUBLIC_EDGE=false`. The answer is kept as `DUQ_PUBLIC_EDGE` (`true`, `false`).
 
 `COMPOSE_PROFILES` is the engine's profile and, when `DUQ_PUBLIC_EDGE` is `true`, `edge`, joined by a comma.
-`duq switch` derives it the same way, by the same function. A run of the installer over an existing installation
-keeps the answers of `.env`, as for every other variable.
+`duq switch` derives it the same way, by the same function. The first question is asked whenever `.env` holds no address — the variable is absent or
+empty — and input that has ended answers it empty: a deployment, which runs the installer with no input, leaves an
+installation without an address as it is, and the owner's next run of the installer asks again. The second question
+is asked only together with the first. `DUQ_PUBLIC_EDGE` other than `true` or `false` stops the installer and
+`duq switch`.
+
+Both HTTP servers of the core are built by one function and have no header timeout: their ports are published on
+the loopback only, and a request from outside passes the edge or the owner's web server first. The Client ID
+Metadata Document and the metadata of a dynamic registration (D-3) are one value.
 
 Rejected: TLS inside the core (`autocert`) — the core would hold the ports 80 and 443 and the certificate's state.
 
