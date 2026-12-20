@@ -28,8 +28,10 @@ type Config struct {
 	Token string
 	// APIURL is the address of the Bot API server.
 	APIURL string
-	// PollTimeout is the number of seconds Telegram holds a getUpdates call open when there is nothing to deliver.
-	PollTimeout int
+	// PollTimeout is how long Telegram holds a getUpdates call open when there is nothing to deliver, in whole seconds.
+	PollTimeout time.Duration
+	// PollGrace is how much longer than PollTimeout the channel waits for Telegram's answer to a getUpdates call.
+	PollGrace time.Duration
 	// DraftLimits are Telegram's limits of draft calls to one chat.
 	DraftLimits []Limit
 	// Transport carries the calls of the bot.
@@ -46,6 +48,7 @@ type Limit struct {
 type variables struct {
 	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	PollGrace          int     `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty"`
 	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
 	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
 	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
@@ -62,6 +65,7 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 		name  string
 		value int
 	}{
+		{"DUQ_TELEGRAM_POLL_GRACE", v.PollGrace},
 		{"DUQ_TELEGRAM_DRAFTS_SHORT", v.DraftsShort},
 		{"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", v.DraftsShortSeconds},
 		{"DUQ_TELEGRAM_DRAFTS_LONG", v.DraftsLong},
@@ -72,7 +76,9 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	return Config{
-		APIURL: v.APIURL.String(), PollTimeout: v.PollTimeout,
+		APIURL:      v.APIURL.String(),
+		PollTimeout: time.Duration(v.PollTimeout) * time.Second,
+		PollGrace:   time.Duration(v.PollGrace) * time.Second,
 		DraftLimits: []Limit{
 			{Calls: v.DraftsShort, Within: time.Duration(v.DraftsShortSeconds) * time.Second},
 			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
@@ -239,7 +245,7 @@ func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error)
 	for {
 		updates, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{
 			Offset:         offset,
-			Timeout:        c.cfg.PollTimeout,
+			Timeout:        int(c.cfg.PollTimeout / time.Second),
 			AllowedUpdates: []string{"message"},
 		})
 		if err != nil {
@@ -310,11 +316,11 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	offset := 0
 	for {
 		updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
-			callCtx, cancel := context.WithTimeout(ctx, time.Duration(c.cfg.PollTimeout+10)*time.Second)
+			callCtx, cancel := context.WithTimeout(ctx, c.cfg.PollTimeout+c.cfg.PollGrace)
 			defer cancel()
 			updates, err := c.bot.GetUpdates(callCtx, &telego.GetUpdatesParams{
 				Offset:         offset,
-				Timeout:        c.cfg.PollTimeout,
+				Timeout:        int(c.cfg.PollTimeout / time.Second),
 				AllowedUpdates: []string{"message", "callback_query"},
 			})
 			if apiError(err).ErrorCode == http.StatusUnauthorized {
