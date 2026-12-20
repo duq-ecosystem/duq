@@ -189,7 +189,8 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 	var text string
 	switch {
 	case m.signIns.publicURL == "":
-		text = c.Title + " asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
+		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
+			"run the install command again and give one."
 	case c.Transport != streamableHTTP:
 		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
 	default:
