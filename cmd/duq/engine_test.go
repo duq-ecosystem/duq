@@ -165,7 +165,7 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	go func() { done <- srv.Serve(lis) }()
 	t.Cleanup(func() {
 		srv.Stop()
-		if err := <-done; err != nil {
+		if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 			t.Errorf("Serve: %v", err)
 		}
 	})
