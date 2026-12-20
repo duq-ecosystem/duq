@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/oauth2"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -82,12 +83,15 @@ func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
 }
 
 // session opens a session with the server, within the client's timeout, runs work in it, and closes it. A server
-// that asks for a sign-in is refused at once, and an error after a response with the status 401 is ErrUnauthorized.
+// that asks for a sign-in is refused at once; an error after a response with the status 401, and the authorization
+// server's refusal to renew the kept token, are ErrUnauthorized. The SDK's transport sends a request without a token
+// only for the refusal invalid_grant, and fails the request at any other.
 func (c *Client) session(ctx context.Context, s Server, work func(context.Context, *sdk.ClientSession) error) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	unauthorized, err := c.open(ctx, s, refuse, work)
-	if err != nil && unauthorized {
+	var refused *oauth2.RetrieveError
+	if err != nil && (unauthorized || errors.As(err, &refused)) {
 		return ErrUnauthorized
 	}
 	return err
