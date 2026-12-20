@@ -1,8 +1,8 @@
 ## Why
 
-Duq connects only an MCP server that already runs somewhere and has an address. Most servers of the official MCP
-Registry are not such: of the entries with a package, three in four are an npm package and one in seven a PyPI
-package, almost all speaking stdio, and the program that connects them has to start them. The owner asked that any
+Duq connects only an MCP server that already runs somewhere and has an address. About one server in nine of the official MCP Registry is not such: it is published as a package — of those
+packages two in three are npm and one in six PyPI, 98 % speaking stdio — and the program that connects it has to
+start it. The owner asked that any
 MCP server connects; a server published as a package is part of that, and today Duq cannot connect it.
 
 The design follows the two programs that run package servers for a host on a server, read in their source: the
