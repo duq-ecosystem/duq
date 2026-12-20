@@ -65,3 +65,18 @@
 - [x] 7.10 No call prepared by an earlier version runs (scenario "A call not prepared is asked again")
 - [x] 7.11 `test/integration`: a schema 8000 levels deep (scenario "The store keeps a deeply nested schema")
 - [x] 7.12 A tool gone before its approved call (scenario "An approved call of a tool that is gone is a result")
+
+## 8. Review 3
+
+- [x] 8.1 `tools.ObjectSchema` by the bridge's SDK and `jsonschema-go`; `0004_connector_tools_schema.sql` (scenarios
+      "A schema the bridge's SDK refuses is left out", "A kept tool no engine takes is deleted")
+- [ ] 8.2 A zone, Teredo (scenarios "A zoned address is refused", "An address with a zone is not one")
+- [ ] 8.3 `told` by `Shown` (scenario "An error is told on one line")
+- [ ] 8.4 ASCII addresses (scenario "An address that is not ASCII is refused")
+- [ ] 8.5 `Left out:` of a refresh; an `off` tool is never removed (scenarios "A refresh names what it left out",
+      "An off tool that leaves and returns stays off")
+- [ ] 8.6 A taken name is refused (scenario "A taken name is refused")
+- [ ] 8.7 A header name that is not a token (scenario "A header name that is not a token is not offered")
+- [ ] 8.8 The key under the lock, a vanished connector, `origin` (scenarios "A removal leaves no key", "A connector
+      that vanishes is told", "An origin is compared as a host")
+- [ ] 8.9 `test/integration`: a schema 10000 levels deep (scenario "The store keeps the deepest schema Go decodes")

@@ -43,7 +43,10 @@ approval and no leak of a key, and found the defects below. Each is fixed where 
 ## What is stored
 
 Nothing new: no new table. `connector_tools` is written by the tool's name instead of its position. The column type
-of `events.data` changes to `json`.
+of `events.data` changes to `json`. The migration `0004_connector_tools_schema.sql` deletes the rows of
+`connector_tools`, kept by earlier versions, whose `input_schema` is not a JSON object with `"type":"object"` or
+whose text holds `x-mcp-header`: no engine takes them; a refresh of their connector reads them again by the rule of
+today.
 
 ## What is deliberately absent
 
@@ -69,4 +72,7 @@ of `events.data` changes to `json`.
   `internal/connectors/registry`, `internal/connectors/postgres`, `internal/connectors/connectorstest`,
   `internal/approval`, `internal/agent`, `cmd/duq` (`outside.go`), `deploy/.env.example`, `test/integration`.
 - `docs/architecture.md`, `AGENTS.md`.
-- No new dependency.
+- `github.com/google/jsonschema-go/jsonschema`, until now in the module graph through the MCP Go SDK, becomes a
+  direct dependency of `internal/tools`: `tools.ObjectSchema` resolves a schema by it. `.golangci.yaml` allows it to
+  `internal/tools` alone.
+- `internal/tools`, `internal/engine/mcpbridge`, `internal/migrations` (`0004_connector_tools_schema.sql`).

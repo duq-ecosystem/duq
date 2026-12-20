@@ -138,7 +138,13 @@ tested by calling its `Control` with addresses; the contract suite of the store 
 ### D-11. A kept schema is taken by every engine (review 2, item 1)
 
 `tools.ObjectSchema` is the one rule of an input schema every engine takes: a JSON object whose `type` is
-`"object"`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
+`"object"`, that holds the keyword `x-mcp-header` nowhere (go-sdk v1.9.1's `Server.AddTool` panics on it in every
+place but a primitive property, `mcp/streamable_headers.go`, and Duq gives the model no header mapping of a server),
+and that unmarshals into `jsonschema.Schema` of `github.com/google/jsonschema-go` and resolves with no loader, so
+that a schema no engine can read — `"properties":5`, a `$ref` that leads nowhere, a remote `$ref` — is left out
+(review 3, item 1). The other panics of `AddTool` (`mcp/server.go:347`, `:359`, `:362`) are those of a schema that is
+not an object of the type `object`. There is no `recover`. `0004_connector_tools_schema.sql` deletes the kept rows of
+earlier versions that no engine takes, by the type and by the text `x-mcp-header`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
 rule, so a kept tool never fails a step of an engine that uses the bridge.
 
 The depth of a schema is not bounded (review 2, item 11): the real Postgres keeps a schema nested 8000 levels deep

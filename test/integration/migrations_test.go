@@ -87,3 +87,37 @@ func TestTheSchemaHasNoTableOfCredentials(t *testing.T) {
 		t.Errorf("the database has the table %s, want none", *credentials)
 	}
 }
+
+func TestTheToolsNoEngineTakesAreDeleted(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 4`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO connectors (name, title, url, transport, headers)
+		VALUES ('srv', 'Srv', 'https://srv.test/mcp', 'streamable-http', '[]')`); err != nil {
+		t.Fatal(err)
+	}
+	for i, schema := range []string{
+		`null`, `[]`, `5`, `{}`, `{"type":"string"}`, `{"type":"object","x-mcp-header":"X"}`,
+		`{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"A"}}}`, `{"type":"object"}`,
+	} {
+		if _, err := pool.Exec(t.Context(), `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
+			VALUES ('srv', $1, $2, '', $3::json, 'asks')`, i, string(rune('a'+i)), schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := migrations.Up(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := pool.Query(t.Context(), `SELECT name FROM connector_tools ORDER BY position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || !slices.Equal(names, []string{"h"}) {
+		t.Fatalf("the tools kept are %v, %v; want h only", names, err)
+	}
+}

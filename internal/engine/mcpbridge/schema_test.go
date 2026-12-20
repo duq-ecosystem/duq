@@ -5,19 +5,59 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-func TestEverySchemaAConnectorKeepsIsTakenByTheBridge(t *testing.T) {
+// hostile are input schemas the bridge's SDK, go-sdk v1.9.1, panics on in Server.AddTool, or that are no JSON Schema.
+var hostile = map[string]string{
+	"null, no schema (mcp/server.go:347)":                         `null`,
+	"not an object (mcp/server.go:359)":                           `[]`,
+	"a string (mcp/server.go:359)":                                `"object"`,
+	"no type (mcp/server.go:362)":                                 `{}`,
+	"another type (mcp/server.go:362)":                            `{"type":"string"}`,
+	"a list of types (mcp/server.go:362)":                         `{"type":["object"]}`,
+	"x-mcp-header at the root (mcp/streamable_headers.go:316)":    `{"type":"object","x-mcp-header":"X"}`,
+	"an escaped x-mcp-header (mcp/streamable_headers.go:316)":     `{"type":"object","x-mcp-head\u0065r":"X"}`,
+	"x-mcp-header off a property (mcp/streamable_headers.go:392)": `{"type":"object","items":{"x-mcp-header":"X"}}`,
+	"x-mcp-header on an object (mcp/streamable_headers.go:343)":   `{"type":"object","properties":{"a":{"type":"object","x-mcp-header":"X"}}}`,
+	"an empty x-mcp-header (mcp/streamable_headers.go:347)":       `{"type":"object","properties":{"a":{"type":"string","x-mcp-header":""}}}`,
+	"a bad x-mcp-header (mcp/streamable_headers.go:349)":          `{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"X Y"}}}`,
+	"a twice x-mcp-header (mcp/streamable_headers.go:354)": `{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"X"},` +
+		`"b":{"type":"string","x-mcp-header":"x"}}}`,
+	"properties that are no schemas (jsonschema)":    `{"type":"object","properties":5}`,
+	"a reference that does not resolve (jsonschema)": `{"type":"object","properties":{"a":{"$ref":"#/$defs/missing"}}}`,
+	"not JSON": `{"type":`,
+}
+
+func TestEveryHostileSchemaIsRefused(t *testing.T) {
 	t.Parallel()
-	for _, schema := range []string{
-		``, `null`, `[]`, `{}`, `{"type":"string"}`, `{"type":["object"]}`, `{"type":`, `{"type":"object"}`,
+	for name, schema := range hostile {
+		if tools.ObjectSchema(json.RawMessage(schema)) {
+			t.Errorf("ObjectSchema accepts %s: %s", name, schema)
+		}
+	}
+}
+
+func TestEverySchemaAConnectorKeepsRegistersInTheBridge(t *testing.T) {
+	t.Parallel()
+	provider := toolstest.NewMemory()
+	for i, schema := range []string{
+		`{"type":"object"}`,
 		`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`,
+		`{"type":"object","properties":{"a":{"$ref":"#/$defs/a"}},"$defs":{"a":{"type":"integer"}}}`,
+		`{"type":"object","x-other":{"x":[[[1]]]}}`,
 	} {
 		if !tools.ObjectSchema(json.RawMessage(schema)) {
-			continue
+			t.Fatalf("ObjectSchema refuses %s", schema)
 		}
-		if _, err := normalizeSchema("x", json.RawMessage(schema)); err != nil {
-			t.Errorf("the bridge refuses the schema %s a connector keeps: %v", schema, err)
-		}
+		provider.Add(tools.Tool{Name: string(rune('a' + i)), InputSchema: json.RawMessage(schema)}, nil)
+	}
+	b, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := b.SetStep(t.Context(), provider); err != nil {
+		t.Fatalf("SetStep returned %v", err)
 	}
 }
