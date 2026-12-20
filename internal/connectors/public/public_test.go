@@ -52,7 +52,8 @@ func TestALinkIsAnHTTPSAddressThatMayHaveAQuery(t *testing.T) {
 		"https://auth.example/authorize#top": public.Fragment,
 		"https:///authorize":                 public.NoHost,
 	} {
-		if _, err := public.Link(raw); !errors.Is(err, want) {
+		var flawed public.FlawError
+		if _, err := public.Link(raw); !errors.As(err, &flawed) || flawed.Flaw != want {
 			t.Errorf("Link(%q) returned %v, want %v", raw, err, want)
 		}
 	}

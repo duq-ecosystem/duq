@@ -30,9 +30,10 @@ the dial rule. It imports the standard library only and is imported only by `int
 
 `public.Address(raw string) (*url.URL, error)` accepts printable ASCII only (`it has a character that is not ASCII`; an
 internationalised host is given in its punycode form, so a card prints an address as it is), `https`, a host without
-a zone (`it has a zone`), no user information, no query, no fragment; `resolve` applies it to an address given by hand and to a registry entry's. Its error is the
-typed `public.Flaw` of the address, or the parser's error; `texts.go` tells a flaw in Duq's words, with every other
-text of the owner. The refusal is `<server> is not an address Duq connects to: <reason>`.
+a zone (`it has a zone`), no user information, no query, no fragment; `resolve` applies it to an address given by hand and to a registry entry's. Its error is a
+`public.FlawError` that carries the `public.Flaw` of the address, an enumerated value with no words of its own, or the
+parser's error; `flawReason` of `texts.go` tells a flaw in Duq's words by an exhaustive `switch`, with every other
+text of the owner, and panics on a flaw it has no words for, a defect. The refusal is `<server> is not an address Duq connects to: <reason>`.
 
 `cmd/duq/outside.go` builds the HTTP transport of the connectors with a `net.Dialer` whose `Control` is
 `public.Control`, which refuses a remote address of one table of prefixes, `notPublic`, parsed once, each with its

@@ -85,22 +85,36 @@ func notOfferedText(server string) string {
 }
 
 // notAddressText is the answer about the server whose address Duq does not connect to, refused with err: a
-// public.Flaw, told as the reason it is, or the error of an address that does not parse.
+// public.FlawError, told as the reason of its flaw, or the error of an address that does not parse.
 func notAddressText(server string, err error) string {
 	reason := err.Error()
-	var flaw public.Flaw
-	if errors.As(err, &flaw) {
-		reason = map[public.Flaw]string{
-			public.NotASCII:        "it has a character that is not ASCII",
-			public.NotHTTPS:        "it is not https",
-			public.NoHost:          "it has no host",
-			public.Zone:            "it has a zone",
-			public.UserInformation: "it has user information",
-			public.Query:           "it has a query",
-			public.Fragment:        "it has a fragment",
-		}[flaw]
+	var flawed public.FlawError
+	if errors.As(err, &flawed) {
+		reason = flawReason(flawed.Flaw)
 	}
 	return server + " is not an address Duq connects to: " + reason
+}
+
+// flawReason is why an address with the flaw is not one Duq connects to. A flaw without a reason is a defect.
+func flawReason(flaw public.Flaw) string {
+	switch flaw {
+	case public.NotASCII:
+		return "it has a character that is not ASCII"
+	case public.NotHTTPS:
+		return "it is not https"
+	case public.NoHost:
+		return "it has no host"
+	case public.Zone:
+		return "it has a zone"
+	case public.UserInformation:
+		return "it has user information"
+	case public.Query:
+		return "it has a query"
+	case public.Fragment:
+		return "it has a fragment"
+	default:
+		panic(fmt.Sprintf("the address flaw %d has no reason", flaw))
+	}
 }
 
 // noNameText is the answer about the server whose connector's name would be empty.
