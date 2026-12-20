@@ -47,9 +47,9 @@ type signIn struct {
 	ready  chan struct{}
 	link   string
 	answer string
-	// states are the states of its links, and refused the error its fetch ended with, guarded by the SignIns' mu.
-	states  []string
-	refused error
+	// states are the states of its links, and failed the error its fetch ended with, guarded by the SignIns' mu.
+	states []string
+	failed error
 }
 
 // give sets the link or the answer of the sign-in once, and reports whether it did.
@@ -84,14 +84,14 @@ func (s *SignIns) fetch(p *signIn) mcp.Fetch {
 		state := u.Query().Get("state")
 		got := make(chan callback, 1)
 		s.mu.Lock()
-		refused := p.refused
-		if refused == nil {
+		failed := p.failed
+		if failed == nil {
 			s.states[state] = got
 			p.states = append(p.states, state)
 		}
 		s.mu.Unlock()
-		if refused != nil {
-			return mcp.Authorization{}, refused
+		if failed != nil {
+			return mcp.Authorization{}, failed
 		}
 		p.give(link, "")
 		var c callback
@@ -101,7 +101,7 @@ func (s *SignIns) fetch(p *signIn) mcp.Fetch {
 			c.err = ctx.Err()
 		}
 		s.mu.Lock()
-		p.refused = c.err
+		p.failed = c.err
 		s.mu.Unlock()
 		return c.authorization, c.err
 	}
@@ -129,8 +129,9 @@ func (s *SignIns) end(name string, p *signIn) {
 	}
 }
 
-// begin starts a sign-in to the server of c, or joins the one under way, and returns the answer of the request that asked for it: the link, at a
-// call of a tool, again, the link of a sign-in that was lost, or the end of a sign-in that ended before a link.
+// begin starts a sign-in to the server of c, at its connection or, again, at a call of a tool, or joins the one under
+// way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended before
+// one.
 func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, error) {
 	p, started := m.signIns.join(c.Name)
 	if started {
@@ -151,23 +152,24 @@ func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, e
 	return c.Title + asks + p.link, nil
 }
 
-// signIn runs the sign-in p to the server of c within the sign-in's time, and gives its end to the request that
-// started it when no link was given, or tells it to the owner.
+// signIn runs the sign-in p to the server of c within the sign-in's time. It tells the owner its end when it gave a
+// link, and otherwise gives its end to the request that started it, dropping a connection that did not sign in.
 func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn) {
 	signing, cancel := context.WithTimeout(ctx, m.signIns.timeout)
 	defer cancel()
 	text, err := m.signedIn(signing, c, again, p)
+	m.signIns.end(c.Name, p)
+	linked := !p.ended()
 	var refused refusal
 	switch {
 	case errors.As(err, &refused):
 		text = c.Title + " did not sign in: " + refused.Error()
-	case err != nil && signing.Err() != nil && !p.ended():
+	case err != nil && linked && signing.Err() != nil:
 		text = c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
 	case err != nil:
 		text = c.Title + " did not sign in: " + err.Error()
 	}
-	m.signIns.end(c.Name, p)
-	if !p.ended() {
+	if linked {
 		m.signIns.tell(ctx, text)
 		return
 	}
