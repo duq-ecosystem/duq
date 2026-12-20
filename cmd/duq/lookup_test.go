@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +15,7 @@ import (
 // lookUp serves GET /nodes/<name> by the core's handler on nodes and returns the response.
 func lookUp(t *testing.T, nodes *nodestest.Memory, name string) *httptest.ResponseRecorder {
 	t.Helper()
-	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	log := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: log, nodes: nodes})
 	rec := httptest.NewRecorder()
@@ -101,7 +100,7 @@ func TestLookupWhoseRequestEndedIsNotAnswered200(t *testing.T) {
 	t.Parallel()
 	nodes := nodestest.NewMemory()
 	nodes.Hold("alpha", "R")
-	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	log := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: log, nodes: nodes})
 	ctx, cancel := context.WithCancel(t.Context())

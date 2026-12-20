@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +13,7 @@ import (
 // checkHealth serves GET /health by the core's handler of the revision R on the database ping pings, and returns the
 // response.
 func checkHealth(ping func(context.Context) error) *httptest.ResponseRecorder {
-	h := &healthHandler{log: slog.New(slog.NewJSONHandler(io.Discard, nil)), ping: ping, revision: "R"}
+	h := &healthHandler{log: slog.New(slog.DiscardHandler), ping: ping, revision: "R"}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", nil))
 	return rec

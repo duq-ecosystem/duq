@@ -32,7 +32,7 @@ func newWithTransport(t *testing.T, rt http.RoundTripper) *Channel {
 		PollTimeout: 50,
 		DraftLimits: limits,
 		Transport:   rt,
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

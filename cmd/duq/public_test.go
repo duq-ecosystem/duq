@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +16,7 @@ import (
 // askPublic serves GET path by the routes of the public listener of the public address publicURL and returns the
 // response.
 func askPublic(publicURL, path string) *httptest.ResponseRecorder {
-	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	log := slog.New(slog.DiscardHandler)
 	rec := httptest.NewRecorder()
 	signIns := connectors.NewSignIns(publicURL, time.Minute, func(context.Context, string) {})
 	withRequestID(log, publicRoutes(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
