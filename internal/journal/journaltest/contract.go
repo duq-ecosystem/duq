@@ -20,6 +20,7 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 	}{
 		{"appended events are read in order", appendedInOrder},
 		{"an origin appended again is a duplicate and appends nothing", duplicateOrigin},
+		{"data with a NUL character is read back as it was written", nulCharacter},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -85,6 +86,20 @@ func duplicateOrigin(t *testing.T, j journal.Journal) {
 	}
 	if len(events) != 1 || events[0].Origin != "a" {
 		t.Fatalf("the journal holds %+v, want the first event alone", events)
+	}
+}
+
+// nulCharacter checks that an event whose data holds a string with a NUL character is kept.
+func nulCharacter(t *testing.T, j journal.Journal) {
+	data := json.RawMessage(`{"text":"a\u0000b"}`)
+	if err := j.Append(t.Context(), journal.Event{Type: "tool.executed", Data: data}); err != nil {
+		t.Fatalf("Append returned %v", err)
+	}
+
+	events, err := j.Read(t.Context(), 0)
+
+	if err != nil || len(events) != 1 || !sameJSON(t, events[0].Data, data) {
+		t.Fatalf("Read returned %+v, %v; want the event with %s", events, err, data)
 	}
 }
 

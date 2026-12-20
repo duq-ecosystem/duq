@@ -19,6 +19,10 @@ shadow one another; keys and tokens live only in the sealed store; a new or chan
 it leaves out a name too long, and names it in `Left out:`. An error of `Store.SetTools` stays an error: after
 this it is the database's, not the server's.
 
+The column `events.data` becomes `json` by the migration `0003_events_json.sql`: `jsonb` refuses the escape of a
+NUL character, so a server's text that holds one, journaled as a tool's result, would stop the core; nothing reads
+inside `data`.
+
 ### D-2. One rule for every address (defects 2, 3, 14)
 
 `connectors.Address(raw string) (*url.URL, error)` accepts `https`, a host, no user information, no query, no

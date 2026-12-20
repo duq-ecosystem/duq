@@ -2,6 +2,10 @@
 
 - [x] 1.1 `choose`: what cannot be kept is left out (scenario "A definition with a NUL character is left out");
       `test/integration` (scenario "The store keeps what the manager gives it")
+- [x] 1.2 `0003_events_json.sql`, the contract suite of the journal (scenarios "The journal keeps a NUL character",
+      "A result with a NUL character is journaled")
+- [ ] 1.3 `registry`: an entry the store cannot keep is not offered (scenario "A registry entry with a NUL character
+      is not offered")
 
 ## 2. Addresses
 

@@ -1190,3 +1190,55 @@ func TestTheSystemTextNamesToolsAndUnansweredApprovals(t *testing.T) {
 		}
 	}
 }
+
+func TestAResultWithANULCharacterIsJournaled(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
+	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "10", Address: "addr"})
+	mem := toolstest.NewMemory()
+	mem.Add(tools.Tool{Name: "srv_read", Description: "Reads.", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "a\x00b"}, nil
+		})
+	eng := &stepEngine{run: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		res, err := req.Tools.Call(ctx, "srv_read", json.RawMessage(`{}`))
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		return engine.Reply{Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
+			{Type: dialog.ToolCall, ID: "c1", Name: "srv_read", Arguments: json.RawMessage(`{}`)},
+			{Type: dialog.ToolResponse, ID: "c1", Name: "srv_read", Content: res.Content},
+			{Type: dialog.Text, Content: "Read."},
+		}}, Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}, nil
+	}}
+	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, approval.NewGate(mem), ch)
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.accept(ctx, ch, channel.Inbound{ID: "1", Sender: "10", Address: "addr", Text: "read"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.advance(ctx); err != nil {
+		t.Fatalf("the turn returned %v", err)
+	}
+
+	if got := ch.Sent(); len(got) != 1 || got[0].text != "Read." {
+		t.Fatalf("the channel was sent %+v, want Read.", got)
+	}
+	if len(eventsOfType(t, j, turnFinished)) != 1 {
+		t.Fatal("the journal holds no turn.finished, want the turn ended")
+	}
+	all, err := j.Read(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(all, func(e journal.Event) bool { return strings.Contains(string(e.Data), `a\u0000b`) }) {
+		t.Fatalf("the journal holds %+v, want the result a\\u0000b", all)
+	}
+}

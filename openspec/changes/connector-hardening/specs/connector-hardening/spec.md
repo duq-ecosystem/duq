@@ -3,7 +3,8 @@
 ### Requirement: A server's answer never stops the core
 
 A tool definition the store cannot keep — a NUL character or invalid UTF-8 in its name, description or schema —
-SHALL be left out and named in `Left out:`, and the connection SHALL go on with the other tools.
+SHALL be left out and named in `Left out:`, and the connection SHALL go on with the other tools. The journal SHALL
+keep an event whose text holds a NUL character.
 
 #### Scenario: Pipeline: A definition with a NUL character is left out
 - **GIVEN** a server that lists the tools `good` and `bad`, the description of `bad` holding a NUL character
@@ -14,6 +15,16 @@ SHALL be left out and named in `Left out:`, and the connection SHALL go on with 
 - **GIVEN** the real Postgres and a server that lists a tool whose name holds a NUL character
 - **WHEN** it is connected
 - **THEN** the connector is kept without that tool
+
+#### Scenario: Pipeline: The journal keeps a NUL character
+- **GIVEN** the real Postgres
+- **WHEN** an event whose data holds a string with a NUL character is appended
+- **THEN** it is read back as it was written
+
+#### Scenario: Pipeline: A result with a NUL character is journaled
+- **GIVEN** a connected server whose tool answers a text with a NUL character
+- **WHEN** the tool is called in a turn
+- **THEN** the turn ends with its answer, and the journal holds the result
 
 ### Requirement: Duq calls only public HTTPS addresses for a connector
 

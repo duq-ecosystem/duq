@@ -42,7 +42,8 @@ approval and no leak of a key, and found the defects below. Each is fixed where 
 
 ## What is stored
 
-Nothing new. `connector_tools` is written by the tool's name instead of its position.
+Nothing new: no new table. `connector_tools` is written by the tool's name instead of its position. The column type
+of `events.data` changes to `json`.
 
 ## What is deliberately absent
 
