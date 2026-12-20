@@ -14,9 +14,16 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
-	// Card returns the text the owner's confirmation shows of a call with the arguments, in place of the
-	// description; nil for a tool that has none.
-	Card func(arguments json.RawMessage) string
+	// Prepare prepares a call with the arguments before the owner's confirmation; nil for a tool that has none.
+	Prepare func(ctx context.Context, arguments json.RawMessage) (Prepared, error)
+}
+
+// Prepared is a call prepared for the owner's confirmation: the arguments the approved call runs with and the card
+// shown in place of the description, or the refusal that is the call's result, with nothing to confirm.
+type Prepared struct {
+	Arguments json.RawMessage
+	Card      string
+	Refusal   string
 }
 
 // Result is the outcome of one call of a tool.

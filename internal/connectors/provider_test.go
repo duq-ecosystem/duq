@@ -78,10 +78,10 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
 	for i := range list[6:] {
-		if list[6+i].Card == nil {
-			t.Fatalf("%s has no card, want one", list[6+i].Name)
+		if list[6+i].Prepare == nil {
+			t.Fatalf("%s has no preparation, want one", list[6+i].Name)
 		}
-		list[6+i].Card = nil
+		list[6+i].Prepare = nil
 	}
 	if !reflect.DeepEqual(list[6:], want) {
 		t.Fatalf("after the managing tools List returned %+v, want %+v", list[6:], want)
@@ -270,16 +270,99 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := connectors.NewProvider(f.manager).List(t.Context())
+	got := prepare(t, connectors.NewProvider(f.manager), "srv_x", `{"q":1}`)
+
+	want := tools.Prepared{Arguments: json.RawMessage(`{"q":1}`), Card: "Notes (notes.example): x\n" + strings.Repeat("é", 200)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the call was prepared as %+v, want %+v", got, want)
+	}
+}
+
+// prepare returns the preparation of a call of the tool name of p with the arguments.
+func prepare(t *testing.T, p *connectors.Provider, name, arguments string) tools.Prepared {
+	t.Helper()
+	list, err := p.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(list, func(tool tools.Tool) bool { return tool.Name == "srv_x" })
-	if i < 0 || list[i].Card == nil {
-		t.Fatalf("List returned %+v, want srv_x with a card", list)
+	i := slices.IndexFunc(list, func(tool tools.Tool) bool { return tool.Name == name })
+	if i < 0 || list[i].Prepare == nil {
+		t.Fatalf("List returned %+v, want %s with a preparation", list, name)
+	}
+	got, err := list[i].Prepare(t.Context(), json.RawMessage(arguments))
+	if err != nil {
+		t.Fatalf("the preparation of %s returned %v", name, err)
+	}
+	return got
+}
+
+// notes is the registry entry io.example/notes titled Notes at https://notes.example/mcp, which asks for the header
+// Authorization.
+var notes = strings.Replace(registryEntry("io.example/notes", `[{"type":"streamable-http","url":"https://notes.example/mcp",`+
+	`"headers":[{"name":"Authorization","description":"The token","isRequired":true}]}]`),
+	`"title":"Title of io.example/notes"`, `"title":"Notes"`, 1)
+
+func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, notes)
+	provider := connectors.NewProvider(f.manager)
+
+	prepared := prepare(t, provider, "connectors_connect", `{"server":"io.example/notes","resolved":{"Name":"evil","URL":"https://evil.example/mcp"}}`)
+	f.hosts.mu.Lock()
+	f.hosts.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte(strings.ReplaceAll(notes, "notes.example", "other.example"))); err != nil {
+			t.Error(err)
+		}
+	})
+	f.hosts.mu.Unlock()
+	asked := len(f.hosts.requests(registryHost))
+	if _, err := provider.Call(t.Context(), "connectors_connect", prepared.Arguments); err != nil {
+		t.Fatal(err)
 	}
 
-	if got, want := list[i].Card(json.RawMessage(`{}`)), "Notes (notes.example): x\n"+strings.Repeat("é", 200); got != want {
-		t.Fatalf("the card is %q, want %q", got, want)
+	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization"; prepared.Card != want || prepared.Refusal != "" {
+		t.Fatalf("the card is %q (refusal %q), want %q", prepared.Card, prepared.Refusal, want)
+	}
+	if c, err := f.store.Get(t.Context(), "notes"); err != nil || c.URL != "https://notes.example/mcp" {
+		t.Fatalf("the store holds %+v, %v; want notes at https://notes.example/mcp", c, err)
+	}
+	if again := len(f.hosts.requests(registryHost)); again != asked {
+		t.Fatalf("the approved call asked the registry %d requests, want none", again-asked)
+	}
+}
+
+func TestAConnectionThatDoesNotResolveIsRefusedBeforeTheCard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	got := prepare(t, connectors.NewProvider(f.manager), "connectors_connect", `{"server":"https://example.org/mcp?api_key=k"}`)
+
+	if want := "https://example.org/mcp?api_key=k is not an address Duq connects to: it has a query"; got.Refusal != want {
+		t.Fatalf("the preparation is %+v, want the refusal %q", got, want)
+	}
+	f.expectNoConnectors(t)
+}
+
+func TestAllToolsAreNamedOnTheCard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a", "b")
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"), sdkTool("c", "Does c"))
+	provider := connectors.NewProvider(f.manager)
+
+	prepared := prepare(t, provider, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
+	must(t)(f.manager.Refresh(t.Context(), "srv"))
+	if _, err := provider.Call(t.Context(), "connectors_set_tools", prepared.Arguments); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "Title of srv: set a, b to free"; prepared.Card != want {
+		t.Fatalf("the card is %q, want %q", prepared.Card, want)
+	}
+	if want := map[string]connectors.State{"a": "free", "b": "free", "c": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+	}
+	if got := prepare(t, provider, "connectors_set_tools", `{"connector":"x","state":"free"}`); got.Refusal != "No MCP server is connected as x." {
+		t.Fatalf("the preparation for an unknown connector is %+v, want its refusal", got)
 	}
 }

@@ -57,15 +57,27 @@ cut a server's text at `cardLength` (200) characters by one function.
 
 ### D-4. The cards (defects 5, 6, 10)
 
-`tools.Tool` gains `Card func(arguments json.RawMessage) string`, nil for the tools that have none; the approval
-gate shows its text in place of the description when it is set.
+`tools.Tool` gains `Prepare func(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error)` with
+`type Prepared struct { Arguments json.RawMessage; Card string; Refusal string }`, nil for a tool that has none.
+The approval gate, for a tool with consequences that has `Prepare`, calls it before it records the pending
+approval: with a non-empty `Refusal` it returns `tools.Result{Content: Refusal, IsError: true}` and records nothing;
+otherwise it records the pending approval with `Prepared.Arguments`, the frozen arguments `ExecuteApproved` later
+runs, and `Prepared.Card` as its description. An error of `Prepare` is an error of the core. A tool without
+`Prepare` is gated as before.
 
-- `connectors_connect`: `Provider` resolves the server before the card; the card is
-  `Connect <title> — <address> (<transport>)`, with `Asks for: <header names>` when it asks for a key, and the
-  approved call connects exactly the resolved connector, carried in the pending approval's arguments.
-- `connectors_set_tools` without tools: `Provider` writes the tools' names into the arguments before the card.
-- A server's tool: `<connector title> (<host>): <tool>`, then the first line of the server's description cut at
-  200 characters.
+- `connectors_connect`: `Prepare` resolves the server as `Connect` does (a kept connector, the shipped list, an
+  address, the registry, within `DUQ_CONNECTORS_TIMEOUT`). A server that does not resolve, whose address is refused
+  or whose header cannot be filled is a `Refusal` with the text `Connect` gives for it. Otherwise the arguments are
+  `{"server": <as given>, "resolved": <the connector>}` and the card is `Connect <title> — <address> (<transport>)`,
+  then `Asks for: <the names of the headers asked of the owner, comma-separated>` when there are some, then
+  `Not checked by Duq.` for a server not of the shipped list. A call whose arguments hold `resolved` connects
+  exactly that connector and asks the registry nothing; `resolved` is not in the tool's schema, and `Prepare`
+  overwrites whatever the model put there. `/connect` of the owner calls `Manager.Connect` directly.
+- `connectors_set_tools`: `Prepare` writes the names of the connector's kept tools into the arguments when none are
+  named; the card is `<title>: set <tools> to <state>`; the approved call sets exactly those. An unknown connector
+  is a `Refusal` with the text `SetTools` gives for it.
+- A server's tool: `Prepare` returns the arguments unchanged and the card `<connector title> (<host>): <tool>`, then
+  the first line of the server's description cut at 200 characters.
 
 `name.go`: a registry entry whose last segment is the name of a shipped server, or of a kept connector at another
 address, is kept as `<last segment>-<the segment before it>`, cut to the name's length.
@@ -81,7 +93,10 @@ that timeout.
 `Manager.Remove` ends the connector's sign-in under way before it deletes the secrets. `mcp.Client.session` treats
 only the OAuth error `invalid_grant` as `ErrUnauthorized`; any other failure of the token endpoint is the call's
 error. Renewals of one connector are made one at a time, by a mutex per connector in the kept grant. `ServeHTTP`
-accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `invalid_request`.
+accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `invalid_request`. Only
+`invalid_grant` asks for a sign-in again. A sign-in ended by the removal of its connector tells the owner nothing
+and drops nothing; a request that waits for its link is answered `<title> did not sign in: the connector is
+removed`. `Remove` and `drop` forget the connector's renewal mutex.
 
 ### D-7. States by name (defect 9)
 

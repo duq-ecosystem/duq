@@ -138,26 +138,40 @@ func asked(value string) bool {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, err := m.store.Get(ctx, server)
-	if errors.Is(err, ErrNotFound) {
-		var resolved Connector
-		var unknown error
-		resolved, unknown, err = m.resolve(ctx, server)
-		var refused notAddress
-		switch {
-		case err != nil:
-			return "", err
-		case errors.As(unknown, &refused):
-			return server + " " + refused.Error(), nil
-		case unknown != nil:
-			return server + " did not connect: " + m.told(unknown), nil
-		}
-		if h, ok := unfillable(resolved); ok {
-			return resolved.Title + " declares the header " + h.Name + " with more than one value to fill; " +
-				"Duq does not connect it.", nil
-		}
-		c, err = m.kept(ctx, resolved)
+	c, refusal, err := m.connector(ctx, server)
+	if refusal != "" || err != nil {
+		return refusal, err
 	}
+	return m.connectTo(ctx, c)
+}
+
+// connector returns the connector of the server, kept or resolved; or the refusal of a server Duq does not connect;
+// or the error of the core.
+func (m *Manager) connector(ctx context.Context, server string) (c Connector, refusal string, err error) {
+	c, err = m.store.Get(ctx, server)
+	if !errors.Is(err, ErrNotFound) {
+		return c, "", err
+	}
+	c, unknown, err := m.resolve(ctx, server)
+	var refused notAddress
+	switch {
+	case err != nil:
+		return Connector{}, "", err
+	case errors.As(unknown, &refused):
+		return Connector{}, server + " " + refused.Error(), nil
+	case unknown != nil:
+		return Connector{}, server + " did not connect: " + m.told(unknown), nil
+	}
+	if h, ok := unfillable(c); ok {
+		return Connector{}, c.Title + " declares the header " + h.Name + " with more than one value to fill; " +
+			"Duq does not connect it.", nil
+	}
+	return c, "", nil
+}
+
+// connectTo keeps the connector c, unless one of its name is kept, and connects the kept connector.
+func (m *Manager) connectTo(ctx context.Context, c Connector) (string, error) {
+	c, err := m.kept(ctx, c)
 	if err != nil {
 		return "", err
 	}
@@ -493,41 +507,49 @@ func (m *Manager) drop(ctx context.Context, name string) error {
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
-	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return notConnected(connector), nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
-		return "There is no state " + state + ": a tool asks, is free or is off.", nil
-	}
-	kept, err := m.store.Tools(ctx, connector)
-	if err != nil {
-		return "", err
-	}
-	chosen := kept
-	if len(tools) > 0 {
-		chosen = nil
-		for _, name := range tools {
-			i := slices.IndexFunc(kept, func(t Tool) bool { return t.Name == name })
-			if i < 0 {
-				return c.Title + " has no tool " + name + ".", nil
-			}
-			chosen = append(chosen, kept[i])
-		}
-	}
-	names := make([]string, 0, len(chosen))
-	for _, t := range chosen {
-		names = append(names, t.Name)
+	c, names, refusal, err := m.chosen(ctx, connector, tools, state)
+	if refusal != "" || err != nil {
+		return refusal, err
 	}
 	if len(names) > 0 {
 		if err := m.store.SetState(ctx, connector, names, State(state)); err != nil {
 			return "", err
 		}
 	}
-	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(chosen), state), nil
+	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(names), state), nil
+}
+
+// chosen returns the connector named connector and the names of its tools to set to the state: the tools named, or
+// all its kept tools when none is named; or the refusal of a connector, a tool or a state that is not; or the error
+// of the core.
+func (m *Manager) chosen(ctx context.Context, connector string, tools []string, state string) (Connector, []string, string, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, ErrNotFound) {
+		return Connector{}, nil, notConnected(connector), nil
+	}
+	if err != nil {
+		return Connector{}, nil, "", err
+	}
+	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
+		return Connector{}, nil, "There is no state " + state + ": a tool asks, is free or is off.", nil
+	}
+	kept, err := m.store.Tools(ctx, connector)
+	if err != nil {
+		return Connector{}, nil, "", err
+	}
+	if len(tools) > 0 {
+		for _, name := range tools {
+			if !slices.ContainsFunc(kept, func(t Tool) bool { return t.Name == name }) {
+				return Connector{}, nil, c.Title + " has no tool " + name + ".", nil
+			}
+		}
+		return c, tools, "", nil
+	}
+	names := make([]string, 0, len(kept))
+	for _, t := range kept {
+		names = append(names, t.Name)
+	}
+	return c, names, "", nil
 }
 
 // notConnected returns the answer about the connector name that is not kept.

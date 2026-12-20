@@ -229,23 +229,71 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 	})
 }
 
-func TestTheCardOfAToolIsShownInPlaceOfItsDescription(t *testing.T) {
+func TestAPreparedCallIsRecordedAndRunWithItsPreparedArguments(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{
 		Name:         "srv_x",
 		Description:  "The server's own words",
 		Consequences: true,
-		Card:         func(arguments json.RawMessage) string { return "Duq's words for " + string(arguments) },
+		Prepare: func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
+			return tools.Prepared{Arguments: json.RawMessage(`{"q":2}`), Card: "Duq's words for " + string(arguments)}, nil
+		},
 	}, nil)
 	rec := &spyRecorder{}
-	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+	gate := approval.NewGate(mem)
+	view := gate.ForTurn(rec, func() string { return "1-1" })
 
 	if _, err := view.Call(t.Context(), "srv_x", json.RawMessage(`{"q": 1}`)); err != nil {
 		t.Fatalf("Call returned error %v", err)
 	}
+	if len(rec.recorded) != 1 || rec.recorded[0].Description != `Duq's words for {"q":1}` ||
+		string(rec.recorded[0].Arguments) != `{"q":2}` {
+		t.Fatalf("recorded %+v, want the card and the prepared arguments", rec.recorded)
+	}
+	if _, err := gate.ExecuteApproved(t.Context(), rec.recorded[0]); err != nil {
+		t.Fatal(err)
+	}
 
-	if len(rec.recorded) != 1 || rec.recorded[0].Description != `Duq's words for {"q":1}` {
-		t.Fatalf("recorded %+v, want the card's text for the compact arguments", rec.recorded)
+	if calls := mem.Calls(); len(calls) != 1 || string(calls[0].Arguments) != `{"q":2}` {
+		t.Fatalf("the approved call ran with %+v, want the prepared arguments", calls)
+	}
+}
+
+func TestARefusedPreparationRecordsNothing(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.NewMemory()
+	mem.Add(tools.Tool{
+		Name:         "srv_x",
+		Consequences: true,
+		Prepare: func(context.Context, json.RawMessage) (tools.Prepared, error) {
+			return tools.Prepared{Refusal: "srv is not an address Duq connects to: it has a query"}, nil
+		},
+	}, nil)
+	rec := &spyRecorder{}
+	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+
+	got, err := view.Call(t.Context(), "srv_x", json.RawMessage(`{}`))
+
+	want := tools.Result{Content: "srv is not an address Duq connects to: it has a query", IsError: true}
+	if err != nil || got != want || len(rec.recorded) != 0 || len(mem.Calls()) != 0 {
+		t.Fatalf("Call returned %+v, %v and recorded %+v; want the refusal and nothing recorded", got, err, rec.recorded)
+	}
+}
+
+func TestAFailedPreparationIsAnErrorOfTheCore(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.NewMemory()
+	failed := errors.New("the store failed")
+	mem.Add(tools.Tool{
+		Name:         "srv_x",
+		Consequences: true,
+		Prepare:      func(context.Context, json.RawMessage) (tools.Prepared, error) { return tools.Prepared{}, failed },
+	}, nil)
+	rec := &spyRecorder{}
+	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+
+	if _, err := view.Call(t.Context(), "srv_x", json.RawMessage(`{}`)); !errors.Is(err, failed) || len(rec.recorded) != 0 {
+		t.Fatalf("Call returned %v and recorded %+v; want the error and nothing recorded", err, rec.recorded)
 	}
 }

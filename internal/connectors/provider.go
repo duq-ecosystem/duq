@@ -79,6 +79,12 @@ func managing() []tools.Tool {
 	}
 }
 
+// managingTool returns the managing tool named name.
+func managingTool(name string) tools.Tool {
+	list := managing()
+	return list[slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })]
+}
+
 // Provider gives the model the tools that manage the connectors and the tools of the connected servers.
 type Provider struct {
 	manager *Manager
@@ -94,6 +100,14 @@ func NewProvider(manager *Manager) *Provider {
 // List returns the tools that manage the connectors, then the tools of every connected server that are not off.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	list := managing()
+	for i := range list {
+		switch list[i].Name {
+		case toolConnect:
+			list[i].Prepare = p.prepareConnect
+		case toolSetTools:
+			list[i].Prepare = p.prepareSetTools
+		}
+	}
 	var wrong error
 	err := p.each(ctx, func(c Connector, t Tool) bool {
 		u, err := url.Parse(c.URL)
@@ -103,7 +117,7 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 		}
 		list = append(list, tools.Tool{
 			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
-			Card: serverCard(c.Title, u.Host, t),
+			Prepare: serverCard(c.Title, u.Host, t),
 		})
 		return false
 	})
@@ -147,12 +161,100 @@ func leftOutLine(left []string) string {
 	return "Left out: " + strings.Join(shown, ", ")
 }
 
-// serverCard returns the card of a call of the tool t of the connector titled title at host: the connector, its host
-// and the tool, then the first line of the server's description, cut at cardLength characters.
-func serverCard(title, host string, t Tool) func(json.RawMessage) string {
-	return func(json.RawMessage) string {
-		return title + " (" + host + "): " + t.Name + "\n" + firstLine(t.Description)
+// serverCard returns the preparation of a call of the tool t of the connector titled title at host: the arguments
+// unchanged, and the card of the connector, its host and the tool, then the first line of the server's description,
+// cut at cardLength characters.
+func serverCard(title, host string, t Tool) func(context.Context, json.RawMessage) (tools.Prepared, error) {
+	return func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
+		return tools.Prepared{Arguments: arguments, Card: title + " (" + host + "): " + t.Name + "\n" + firstLine(t.Description)}, nil
 	}
+}
+
+// connectArguments are the arguments of an approved call of connectors_connect: the server as the model gave it and
+// the connector its preparation resolved.
+type connectArguments struct {
+	Server   string     `json:"server"`
+	Resolved *Connector `json:"resolved,omitempty"`
+}
+
+// prepareConnect resolves the server of a call of connectors_connect into the call's arguments, with the card of the
+// connection; a server Duq does not connect is refused.
+func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error) {
+	var given map[string]json.RawMessage
+	if json.Unmarshal(arguments, &given) == nil {
+		delete(given, "resolved")
+		arguments = mustJSON(given)
+	}
+	if wrong := wrongArguments(managingTool(toolConnect), arguments); wrong != "" {
+		return tools.Prepared{Refusal: wrong}, nil
+	}
+	var args connectArguments
+	if err := json.Unmarshal(arguments, &args); err != nil {
+		return tools.Prepared{}, err
+	}
+	c, refusal, err := p.manager.connector(ctx, args.Server)
+	if refusal != "" || err != nil {
+		return tools.Prepared{Refusal: refusal}, err
+	}
+	args.Resolved = &c
+	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
+	var asked []string
+	for _, h := range c.Headers {
+		if h.Required {
+			asked = append(asked, h.Name)
+		}
+	}
+	if len(asked) > 0 {
+		card += "\nAsks for: " + strings.Join(asked, ", ")
+	}
+	return tools.Prepared{Arguments: mustJSON(args), Card: card}, nil
+}
+
+// prepareSetTools writes the names of the tools a call of connectors_set_tools sets into the call's arguments, with
+// the card that names them; a connector, a tool or a state that is not is refused.
+func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error) {
+	if wrong := wrongArguments(managingTool(toolSetTools), arguments); wrong != "" {
+		return tools.Prepared{Refusal: wrong}, nil
+	}
+	var args setToolsArguments
+	if err := json.Unmarshal(arguments, &args); err != nil {
+		return tools.Prepared{Refusal: "invalid arguments: " + err.Error()}, nil
+	}
+	c, names, refusal, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
+	if refusal != "" || err != nil {
+		return tools.Prepared{Refusal: refusal}, err
+	}
+	args.Tools = names
+	return tools.Prepared{
+		Arguments: mustJSON(args),
+		Card:      c.Title + ": set " + strings.Join(names, ", ") + " to " + args.State,
+	}, nil
+}
+
+// resolved returns the connector the preparation of a call of connectors_connect resolved, and whether the call of
+// the tool name with the arguments is one.
+func resolved(name string, arguments json.RawMessage) (Connector, bool) {
+	var args connectArguments
+	if name != toolConnect || json.Unmarshal(arguments, &args) != nil || args.Resolved == nil {
+		return Connector{}, false
+	}
+	return *args.Resolved, true
+}
+
+// setToolsArguments are the arguments of a call of connectors_set_tools.
+type setToolsArguments struct {
+	Connector string   `json:"connector"`
+	Tools     []string `json:"tools"`
+	State     string   `json:"state"`
+}
+
+// mustJSON returns v as JSON; a value that does not marshal is a defect.
+func mustJSON(v any) json.RawMessage {
+	out, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return out
 }
 
 // each calls visit with every tool that is not off of every connector, by the connector's name and the tool's
@@ -182,6 +284,10 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	i := slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })
 	if i < 0 {
 		return p.serverCall(ctx, name, arguments)
+	}
+	if c, ok := resolved(name, arguments); ok {
+		text, err := p.manager.connectTo(ctx, c)
+		return tools.Result{Content: text}, err
 	}
 	if wrong := wrongArguments(list[i], arguments); wrong != "" {
 		return tools.Result{Content: wrong}, nil
