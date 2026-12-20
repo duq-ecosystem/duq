@@ -26,6 +26,11 @@ keep an event whose text holds a NUL character.
 - **WHEN** the tool is called in a turn
 - **THEN** the turn ends with its answer, and the journal holds the result
 
+#### Scenario: Pipeline: A registry entry with a NUL character is not offered
+- **GIVEN** a registry that returns `io.example/a` and `io.example/b`, the title of `b` holding a NUL character
+- **WHEN** `connectors_search` is called
+- **THEN** its text has the line of `io.example/a` and no line of `io.example/b`
+
 ### Requirement: Duq calls only public HTTPS addresses for a connector
 
 An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user

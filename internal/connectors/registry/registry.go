@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 // Header is a header a server declares.
@@ -103,8 +106,14 @@ type response struct {
 	} `json:"_meta"`
 }
 
-// entry returns the entry of r, and whether Duq can connect it: it is active and has a remote of the type
-// streamable-http or sse, the first of which is used.
+// Keepable reports whether the store of connectors can keep every one of the texts: each is valid UTF-8 without a
+// NUL character.
+func Keepable(texts ...string) bool {
+	return !slices.ContainsFunc(texts, func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) })
+}
+
+// entry returns the entry of r, and whether Duq can connect it: it is active, has a remote of the type
+// streamable-http or sse, the first of which is used, and the store of connectors can keep its texts.
 func (r response) entry() (Entry, bool) {
 	if r.Meta.Official.Status != "active" {
 		return Entry{}, false
@@ -113,11 +122,16 @@ func (r response) entry() (Entry, bool) {
 		if remote.Type != "streamable-http" && remote.Type != "sse" {
 			continue
 		}
+		texts := []string{r.Server.Name, r.Server.Title, r.Server.Description, remote.URL}
 		var headers []Header
 		for _, h := range remote.Headers {
+			texts = append(texts, h.Name, h.Description)
 			headers = append(headers, Header{
 				Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired,
 			})
+		}
+		if !Keepable(texts...) {
+			return Entry{}, false
 		}
 		return Entry{
 			Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description,

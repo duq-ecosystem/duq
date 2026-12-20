@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -253,7 +252,7 @@ func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 	seen := map[string]bool{}
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
-		if len(model) > toolNameLength || seen[model] || !keepable(d) {
+		if len(model) > toolNameLength || seen[model] || !registry.Keepable(d.Name, d.Description, string(d.InputSchema)) {
 			left = append(left, d.Name)
 			continue
 		}
@@ -263,14 +262,6 @@ func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 		})
 	}
 	return kept, left
-}
-
-// keepable reports whether the store can keep the definition d: its name, description and schema are valid UTF-8
-// without a NUL character.
-func keepable(d mcp.Definition) bool {
-	return slices.IndexFunc([]string{d.Name, d.Description, string(d.InputSchema)}, func(s string) bool {
-		return !utf8.ValidString(s) || strings.ContainsRune(s, 0)
-	}) < 0
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.

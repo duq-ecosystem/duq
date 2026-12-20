@@ -99,6 +99,8 @@ func TestGetOfAServerDuqCannotConnectIsAnError(t *testing.T) {
 	for name, body := range map[string]string{
 		"deprecated":    entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`),
 		"packages only": entry("io.example/old", "active", `null`),
+		"a NUL character": entry("io.example/old", "active", `[{"type":"streamable-http","url":"https://old.example/mcp",`+
+			`"headers":[{"name":"Authorization","description":"The\u0000token","isRequired":true}]}]`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

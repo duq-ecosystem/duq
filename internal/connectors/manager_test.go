@@ -710,3 +710,17 @@ func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestARegistryEntryWithANULCharacterIsNotOffered(t *testing.T) {
+	t.Parallel()
+	remotes := `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`
+	f := newFixture(t, registryEntry("io.example/a", remotes),
+		strings.Replace(registryEntry("io.example/b", remotes), `"title":"Title of`, `"title":"Title\u0000 of`, 1))
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "example"))
+
+	if got != "io.example/a — Title of io.example/a: About io.example/a" {
+		t.Fatalf("Search returned\n%s\nwant the line of io.example/a alone", got)
+	}
+}
