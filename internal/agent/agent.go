@@ -406,7 +406,10 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 // reports whether the turn goes on: a compaction that fails, or whose turn's draft failed, finishes the turn, and one
 // cut short by the end of ctx leaves nothing.
 func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
-	through := a.state.cut(t.seq, a.limits.KeepTurns)
+	through, err := a.state.cut(t.seq, a.limits.KeepTurns)
+	if err != nil {
+		return false, err
+	}
 	instruction := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: compaction}}}
 	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),

@@ -197,9 +197,22 @@ func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
 	before := c.state.messages(third)
 	c.answer(third, "three")
 	fourth := c.start("fourth")
-	got := c.state.messages(c.state.cut(fourth, 1))
+	through, err := c.state.cut(fourth, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := c.state.messages(through)
 	if want := before[:4]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the summarising call summarises %v, want the first two turns as the third turn's call sent them, %v", got, want)
+	}
+}
+
+func TestACutOfNoEarlierTurnFails(t *testing.T) {
+	t.Parallel()
+	c := &conversation{t: t}
+	first := c.start("first")
+	if through, err := c.state.cut(first, 1); err == nil {
+		t.Fatalf("cut returned %d, nil; want an error for a context without an earlier turn", through)
 	}
 }
 
@@ -216,7 +229,11 @@ func TestTheModelSeesTheMarkOfACommand(t *testing.T) {
 	if got := c.state.messages(plain); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the context of the turn is %v, want %v", got, want)
 	}
-	if got := c.state.messages(c.state.cut(plain, 0)); !reflect.DeepEqual(got, want[:2]) {
+	through, err := c.state.cut(plain, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.state.messages(through); !reflect.DeepEqual(got, want[:2]) {
 		t.Fatalf("the summarising call summarises %v, want the turn of the command as its call sent it, %v", got, want[:2])
 	}
 }
