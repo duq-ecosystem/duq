@@ -28,12 +28,11 @@ type answer struct {
 
 // Plain returns the screen that reads the answers from in, prints to out, and gives a step out and errOut.
 func Plain(in io.Reader, out, errOut io.Writer) Screen {
-	return &plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out, errOut: errOut}
+	return newPlain(in, out, errOut)
 }
 
-// PlainSignIn returns the sign-in that reads the answers from in and prints to out.
-func PlainSignIn(in io.Reader, out io.Writer) SignIn {
-	return plainSignIn{&plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out}}
+func newPlain(in io.Reader, out, errOut io.Writer) *plain {
+	return &plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out, errOut: errOut}
 }
 
 // plainSignIn is the plain screen of a sign-in: its own Ask, Refused and Check.
