@@ -10,7 +10,10 @@ import (
 
 func TestTheIdentityInPostgresKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	identitytest.Contract(t, func(t *testing.T) identity.Identity { return identitypg.New(migratedPool(t)) })
+	identitytest.Contract(t, func(t *testing.T) identity.Identity {
+		t.Helper()
+		return identitypg.New(migratedPool(t))
+	})
 }
 
 func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
