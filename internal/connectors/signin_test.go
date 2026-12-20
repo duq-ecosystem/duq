@@ -92,6 +92,7 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 
 // writeJSON writes body as JSON with the status.
 func writeJSON(t *testing.T, w http.ResponseWriter, status int, body any) {
+	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
@@ -99,10 +100,11 @@ func writeJSON(t *testing.T, w http.ResponseWriter, status int, body any) {
 	}
 }
 
-// protect has host answer at /mcp as an MCP server of the SDK with the tools that lets in the bearer of one of the
+// protect has srv.test answer at /mcp as an MCP server of the SDK with the tools that lets in the bearer of one of the
 // tokens only, and names authHost in its resource metadata.
-func (f *fixture) protect(t *testing.T, host string, tokens []string, tools ...*sdk.Tool) *sdk.Server {
+func (f *fixture) protect(t *testing.T, tokens []string, tools ...*sdk.Tool) {
 	t.Helper()
+	const host = "srv.test"
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
 	for _, tool := range tools {
 		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -125,7 +127,6 @@ func (f *fixture) protect(t *testing.T, host string, tokens []string, tools ...*
 	f.hosts.mu.Lock()
 	defer f.hosts.mu.Unlock()
 	f.hosts.handlers[host] = mux
-	return server
 }
 
 // link returns the link of the text of a sign-in that begins with prefix, parsed.
@@ -152,7 +153,7 @@ func TestTheLinkCarriesWhatTheSpecificationAsks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 
 		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
@@ -170,7 +171,7 @@ func TestTheLinkCarriesWhatTheSpecificationAsks(t *testing.T) {
 // callback calls the callback of the sign-ins with the query and returns the response.
 func (f *fixture) callback(query url.Values) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	f.signIns.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+query.Encode(), nil))
+	f.signIns.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/oauth/callback?"+query.Encode(), nil))
 	return rec
 }
 
@@ -187,7 +188,7 @@ func TestTheCallbackFinishesTheConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 
@@ -213,7 +214,7 @@ func TestAServerWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		a := f.authorize(t, &authServer{token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 
 		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
@@ -237,7 +238,7 @@ func TestASecondRequestGetsTheSameLink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		first := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 		asked := len(f.hosts.requests(authHost))
 
@@ -258,7 +259,7 @@ func TestAnUnknownStateIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 		gone := "This sign-in link is no longer good. Ask Duq to connect the server again."
@@ -279,7 +280,7 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 
@@ -292,13 +293,13 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 	})
 }
 
-// grant keeps a sign-in of the connector name with the access token, the refresh token "r" and the expiry.
-func (f *fixture) grant(t *testing.T, name, token, expiry string) {
+// grant keeps a sign-in of the connector srv with the access token, the refresh token "r" and the expiry.
+func (f *fixture) grant(t *testing.T, token, expiry string) {
 	t.Helper()
 	value := `{"client_id":"` + publicURL + `/oauth/client.json","client_secret":"","token_url":"https://` + authHost +
 		`/token","auth_style":0,"token":{"access_token":"` + token + `","token_type":"Bearer","refresh_token":"r","expiry":"` +
 		expiry + `"}}`
-	if err := f.secrets.Put(t.Context(), "oauth/"+name, value); err != nil {
+	if err := f.secrets.Put(t.Context(), "oauth/srv", value); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -308,8 +309,9 @@ const never = "0001-01-01T00:00:00Z"
 
 // bearers returns the Authorization headers of the requests to host.
 func (f *fixture) bearers(host string) []string {
-	var out []string
-	for _, r := range f.hosts.requests(host) {
+	requests := f.hosts.requests(host)
+	out := make([]string, 0, len(requests))
+	for _, r := range requests {
 		out = append(out, r.Header.Get("Authorization"))
 	}
 	return out
@@ -318,9 +320,9 @@ func (f *fixture) bearers(host string) []string {
 func TestTheTokenGoesWithEveryCallAndNowhereElse(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+	f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 	f.keep(t, "srv", connectors.Free, "find")
-	f.grant(t, "srv", "t1", never)
+	f.grant(t, "t1", never)
 
 	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
@@ -343,9 +345,9 @@ func TestARenewedTokenIsKept(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2"})
-	f.protect(t, "srv.test", []string{"t2"}, sdkTool("find", "Finds"))
+	f.protect(t, []string{"t2"}, sdkTool("find", "Finds"))
 	f.keep(t, "srv", connectors.Free, "find")
-	f.grant(t, "srv", "t1", "2000-01-01T00:00:00Z")
+	f.grant(t, "t1", "2000-01-01T00:00:00Z")
 
 	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
@@ -370,7 +372,7 @@ func TestRemovingTheConnectorDeletesItsSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "find")
-	f.grant(t, "srv", "t1", never)
+	f.grant(t, "t1", never)
 
 	must(t)(f.manager.Remove(t.Context(), "srv"))
 
@@ -384,9 +386,9 @@ func TestACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		f.keep(t, "srv", connectors.Free, "find")
-		f.grant(t, "srv", "t0", "1999-01-01T00:00:00Z")
+		f.grant(t, "t0", "1999-01-01T00:00:00Z")
 
 		got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
@@ -413,7 +415,7 @@ func TestASignInNobodyFinishedIsTold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 		start := time.Now()
 
@@ -457,9 +459,9 @@ func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFixture(t)
 				f.authorize(t, &authServer{cimd: true, token: "t1", refusal: refusal})
-				f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+				f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 				f.keep(t, "srv", connectors.Free, "find")
-				f.grant(t, "srv", "t0", "1999-01-01T00:00:00Z")
+				f.grant(t, "t0", "1999-01-01T00:00:00Z")
 
 				got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
