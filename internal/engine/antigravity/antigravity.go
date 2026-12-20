@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 
@@ -120,11 +119,9 @@ func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 // Step gives the context to the runtime in the session of the request, or in a session built from the context. A call
 // that outlasts the time limit stops the runtime, so that the next call starts another.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	call, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
-	defer cancel()
-	reply, err := e.step(call, req)
-	if err != nil && call.Err() != nil && ctx.Err() == nil {
-		return engine.Reply{}, errors.Join(engine.ErrTimeout, e.stop())
+	reply, err := engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) })
+	if errors.Is(err, engine.ErrTimeout) {
+		return engine.Reply{}, errors.Join(err, e.stop())
 	}
 	return reply, err
 }
@@ -280,18 +277,10 @@ mcpServers:
 func writeFiles(dir, system, mcpURL, mcpToken string) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
 	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	for path, content := range map[string]string{settingsPath: settings, agentPath: agentFile(system, mcpURL, mcpToken)} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			return err
-		}
-		if err := os.Chmod(path, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
+	return errors.Join(
+		engine.WritePrivate(settingsPath, []byte(settings)),
+		engine.WritePrivate(agentPath, []byte(agentFile(system, mcpURL, mcpToken))),
+	)
 }
 
 // blocks returns the prompt of a call as text blocks.

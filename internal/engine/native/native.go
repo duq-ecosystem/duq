@@ -56,13 +56,7 @@ func (e *Engine) Close() error {
 
 // Step sends the context to the provider within the time limit and returns the model's message.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	limited, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
-	defer cancel()
-	reply, err := e.step(limited, req)
-	if err != nil && limited.Err() != nil && ctx.Err() == nil {
-		return engine.Reply{}, engine.ErrTimeout
-	}
-	return reply, err
+	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) })
 }
 
 // step runs a call without its time limit.
@@ -532,15 +526,12 @@ func do(ctx context.Context, client *http.Client, r request, read func(io.Reader
 
 // checkKey asks the provider for its models with the key, within the time limit; it is how a key is checked.
 func checkKey(ctx context.Context, cfg engine.Config, key string) error {
-	check, cancel := context.WithTimeout(ctx, cfg.Timeout)
-	defer cancel()
-	err := do(check, &http.Client{Transport: cfg.Transport}, request{method: http.MethodGet, url: cfg.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
+	_, err := engine.Timed(ctx, cfg.Timeout, func(ctx context.Context) (struct{}, error) {
 		var list struct{}
-		return json.NewDecoder(body).Decode(&list)
+		return list, do(ctx, &http.Client{Transport: cfg.Transport}, request{method: http.MethodGet, url: cfg.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
+			return json.NewDecoder(body).Decode(&list)
+		})
 	})
-	if err != nil && check.Err() != nil && ctx.Err() == nil {
-		return engine.ErrTimeout
-	}
 	return err
 }
 

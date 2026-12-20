@@ -115,11 +115,9 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 // timed runs a call with the token within the time limit. A call that outlasts it stops the CLI, so that the next call
 // starts another.
 func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	call, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
-	defer cancel()
-	reply, err := e.step(call, req, token)
-	if err != nil && call.Err() != nil && ctx.Err() == nil {
-		return engine.Reply{}, errors.Join(engine.ErrTimeout, e.stop())
+	reply, err := engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req, token) })
+	if errors.Is(err, engine.ErrTimeout) {
+		return engine.Reply{}, errors.Join(err, e.stop())
 	}
 	return reply, err
 }
