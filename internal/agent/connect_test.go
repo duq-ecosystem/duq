@@ -106,7 +106,7 @@ func TestTheOwnerIsToldATextInTheDefaultChannel(t *testing.T) {
 
 func TestAFailedTellKeepsTheTextOutOfItsError(t *testing.T) {
 	t.Parallel()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{},
 		(&connectorCalls{}).run, nil, ch)
 	if err := a.Start(t.Context()); err != nil {
