@@ -39,7 +39,7 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 // thinkingText returns the text of the thinking block the rich draft of d begins with.
 func thinkingText(t *testing.T, d channel.Draft) string {
 	t.Helper()
-	params, err := richDraft(42, 7, d)
+	params, _, err := richDraft(42, 7, d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 
 func TestTheThinkingBlockComesFirstThenTheAnswer(t *testing.T) {
 	t.Parallel()
-	params, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Hi"})
+	params, _, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Hi"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +89,9 @@ func TestTheThinkingBlockComesFirstThenTheAnswer(t *testing.T) {
 func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	t.Parallel()
 	for _, d := range []channel.Draft{{}, {Thinking: " \n"}, {Text: "#"}} {
-		params, err := richDraft(42, 7, d)
-		if err != nil || params != nil {
-			t.Errorf("richDraft(%+v) = %+v, %v, want none: the placeholder", d, params, err)
+		_, ok, err := richDraft(42, 7, d)
+		if err != nil || ok {
+			t.Errorf("richDraft(%+v) = %v, %v, want none: the placeholder", d, ok, err)
 		}
 	}
 }
@@ -198,7 +198,7 @@ func TestAnEntityWithoutARichFormIsAnError(t *testing.T) {
 // answerJSON returns the answer's blocks of the rich draft of markdown, as JSON.
 func answerJSON(t *testing.T, markdown string) string {
 	t.Helper()
-	params, err := richDraft(42, 7, channel.Draft{Text: markdown})
+	params, _, err := richDraft(42, 7, channel.Draft{Text: markdown})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("the final messages are %s, want %s", got, want)
 	}
-	draft, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Here is **bold** text"})
+	draft, _, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: "Here is **bold** text"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
 
 func TestTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
 	t.Parallel()
-	params, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: strings.Repeat("a", richLimit)})
+	params, _, err := richDraft(42, 7, channel.Draft{Thinking: "Plan", Text: strings.Repeat("a", richLimit)})
 	if err != nil {
 		t.Fatal(err)
 	}
