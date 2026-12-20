@@ -41,6 +41,7 @@ the registry. The refusal reads `<host> is not a public address`.
 |---|---|---|
 | `DUQ_CONNECTORS_TOOLS_LIMIT` | 200 | tools kept of one server; the rest are named in `Left out:` |
 | `DUQ_CONNECTORS_TEXT_LIMIT` | 16384 | bytes of a tool's description, and of its schema; a larger one leaves the tool out |
+| `DUQ_CONNECTORS_DEFINITIONS_LIMIT` | 262144 | bytes of the names, descriptions and schemas of all the kept tools of one server; a tool that would pass them is left out (review 2, item 2) |
 | `DUQ_CONNECTORS_RESULT_LIMIT` | 100000 | bytes of a call's result given to the model; a longer one is cut and ends with `… (cut: the result was <n> bytes)` |
 | `DUQ_CONNECTORS_BODY_LIMIT` | 10485760 | bytes of one HTTP response of a server; a longer one fails the call with `<title> answered with more than <n> bytes` |
 
@@ -127,6 +128,12 @@ tested by calling its `Control` with addresses; the contract suite of the store 
 `tools.ObjectSchema` is the one rule of an input schema every engine takes: a JSON object whose `type` is
 `"object"`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
 rule, so a kept tool never fails a step of an engine that uses the bridge.
+
+### D-12. The definitions of a server are bounded together (review 2, item 2)
+
+`choose` adds up the bytes of the name, description and schema of every tool it keeps, in the server's order, and
+leaves out, and names, a tool that would take the sum past `DUQ_CONNECTORS_DEFINITIONS_LIMIT`; a later, smaller tool
+may still be kept.
 
 ## Risks / Trade-offs
 

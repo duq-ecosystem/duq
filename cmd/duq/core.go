@@ -77,14 +77,15 @@ func (c PublicConfig) check() error {
 // MCP server may take, the seconds a sign-in to one may take, the tools kept of one server, the bytes of a tool's
 // description and of its schema, of a call's result given to the model, and of one HTTP response of a server.
 type ConnectorsConfig struct {
-	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
-	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
-	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
-	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
-	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
-	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
-	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
+	RegistryURL      string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit      int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout          int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	SignInTimeout    int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit       int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit        int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit      int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit        int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
+	DefinitionsLimit int    `env:"DUQ_CONNECTORS_DEFINITIONS_LIMIT,required,notEmpty"`
 }
 
 // check returns an error that names the variable of a wrong value.
@@ -104,7 +105,7 @@ func (c ConnectorsConfig) check() error {
 	}{
 		{"DUQ_CONNECTORS_SIGNIN_TIMEOUT", int64(c.SignInTimeout)}, {"DUQ_CONNECTORS_TOOLS_LIMIT", int64(c.ToolsLimit)},
 		{"DUQ_CONNECTORS_TEXT_LIMIT", int64(c.TextLimit)}, {"DUQ_CONNECTORS_RESULT_LIMIT", int64(c.ResultLimit)},
-		{"DUQ_CONNECTORS_BODY_LIMIT", c.BodyLimit},
+		{"DUQ_CONNECTORS_BODY_LIMIT", c.BodyLimit}, {"DUQ_CONNECTORS_DEFINITIONS_LIMIT", int64(c.DefinitionsLimit)},
 	} {
 		if v.value <= 0 {
 			return fmt.Errorf("%s: not above zero: %d", v.name, v.value)
@@ -122,7 +123,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, tr
 	return connectors.NewManager(store,
 		mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
 		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout, c.BodyLimit), keys, signIns,
-		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit}, timeout)
+		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit, Definitions: c.DefinitionsLimit}, timeout)
 }
 
 // limits returns the limits of the context the configuration names.

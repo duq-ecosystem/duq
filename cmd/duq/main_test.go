@@ -52,6 +52,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONNECTORS_SIGNIN_TIMEOUT":     "600",
 		"DUQ_CONNECTORS_TOOLS_LIMIT":        "200",
 		"DUQ_CONNECTORS_TEXT_LIMIT":         "16384",
+		"DUQ_CONNECTORS_DEFINITIONS_LIMIT":  "262144",
 		"DUQ_CONNECTORS_RESULT_LIMIT":       "100000",
 		"DUQ_CONNECTORS_BODY_LIMIT":         "10485760",
 		"DUQ_PUBLIC_URL":                    "",
@@ -276,6 +277,7 @@ func TestCoreRefusesToStartWithoutTheVariablesOfTheConnectors(t *testing.T) {
 	for _, name := range []string{
 		"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT", "DUQ_CONNECTORS_SIGNIN_TIMEOUT",
 		"DUQ_CONNECTORS_TOOLS_LIMIT", "DUQ_CONNECTORS_TEXT_LIMIT", "DUQ_CONNECTORS_RESULT_LIMIT", "DUQ_CONNECTORS_BODY_LIMIT",
+		"DUQ_CONNECTORS_DEFINITIONS_LIMIT",
 	} {
 		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
 	}
@@ -284,14 +286,15 @@ func TestCoreRefusesToStartWithoutTheVariablesOfTheConnectors(t *testing.T) {
 func TestCoreRefusesWrongValuesOfTheVariablesOfTheConnectors(t *testing.T) {
 	t.Parallel()
 	for name, value := range map[string]string{
-		"DUQ_MCP_REGISTRY_URL":          "registry",
-		"DUQ_CONNECTORS_SEARCH_LIMIT":   "0",
-		"DUQ_CONNECTORS_TIMEOUT":        "0",
-		"DUQ_CONNECTORS_SIGNIN_TIMEOUT": "0",
-		"DUQ_CONNECTORS_TOOLS_LIMIT":    "0",
-		"DUQ_CONNECTORS_TEXT_LIMIT":     "0",
-		"DUQ_CONNECTORS_RESULT_LIMIT":   "0",
-		"DUQ_CONNECTORS_BODY_LIMIT":     "0",
+		"DUQ_MCP_REGISTRY_URL":             "registry",
+		"DUQ_CONNECTORS_SEARCH_LIMIT":      "0",
+		"DUQ_CONNECTORS_TIMEOUT":           "0",
+		"DUQ_CONNECTORS_SIGNIN_TIMEOUT":    "0",
+		"DUQ_CONNECTORS_TOOLS_LIMIT":       "0",
+		"DUQ_CONNECTORS_TEXT_LIMIT":        "0",
+		"DUQ_CONNECTORS_RESULT_LIMIT":      "0",
+		"DUQ_CONNECTORS_BODY_LIMIT":        "0",
+		"DUQ_CONNECTORS_DEFINITIONS_LIMIT": "0",
 	} {
 		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), name, value)), name)
 	}

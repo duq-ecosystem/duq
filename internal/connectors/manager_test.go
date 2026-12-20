@@ -93,7 +93,7 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 }
 
 // bounds are the bounds of what the Manager keeps of a server in these tests, unless a test gives its own.
-var bounds = connectors.Limits{Tools: 200, Text: 16384}
+var bounds = connectors.Limits{Tools: 200, Text: 16384, Definitions: 262144}
 
 // callBounds are the bounds of a call of a server in these tests, unless a test gives its own.
 var callBounds = mcp.Limits{Result: 100000, Body: 10485760}
@@ -747,7 +747,7 @@ func TestARegistryEntryWithANULCharacterIsNotOffered(t *testing.T) {
 
 func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 	t.Parallel()
-	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 2, Text: 100}, callBounds)
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 2, Text: 100, Definitions: 262144}, callBounds)
 	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", strings.Repeat("b", 200)), sdkTool("c", "Does c"),
 		sdkTool("d", "Does d"))
 
@@ -803,7 +803,7 @@ func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 
 func TestManyToolsLeftOutAreCounted(t *testing.T) {
 	t.Parallel()
-	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 1, Text: 100}, callBounds)
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 1, Text: 100, Definitions: 262144}, callBounds)
 	var list []*sdk.Tool
 	for i := range 12 {
 		list = append(list, sdkTool(fmt.Sprintf("t%02d", i), "Does it"))

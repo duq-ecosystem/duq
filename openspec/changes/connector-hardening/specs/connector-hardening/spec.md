@@ -90,6 +90,17 @@ is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes.
 - **WHEN** it is called
 - **THEN** the result is `é… (cut: the result was 6 bytes)`
 
+### Requirement: The definitions of a server are bounded together
+
+Duq SHALL keep of one server at most `DUQ_CONNECTORS_DEFINITIONS_LIMIT` bytes of the names, descriptions and
+schemas of its tools together; a tool that would pass them SHALL be left out and named in `Left out:`.
+
+#### Scenario: Pipeline: The definitions of a server are bounded together
+- **GIVEN** the limit 50 and a server that lists `a` and `b`, each with a description of 10 bytes and the schema
+  `{"type":"object"}`, and `c` with that schema only
+- **WHEN** it is connected
+- **THEN** `a` and `c` are kept and `b` is left out
+
 ### Requirement: What Duq tells of a server's tools is bounded
 
 `Left out:` SHALL name each tool cut at 64 characters with `…` when longer, and SHALL count the tools instead,

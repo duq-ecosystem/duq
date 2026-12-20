@@ -31,8 +31,8 @@ approval and no leak of a key, and found the defects below. Each is fixed where 
 - Every address the core calls for a connector — given by hand, taken from the registry, named by a server's
   `endpoint` event or by its OAuth metadata — is `https`, has no user information and no query, and resolves to a
   public address; the check is made where the connection is dialled.
-- Bounds, each a variable: tools per server, the size of a description and of a schema, of a call's result, of a
-  response.
+- Bounds, each a variable: tools per server, the size of a description and of a schema, of all the kept
+  definitions of a server, of a call's result, of a response.
 - The card of a connection shows the resolved title, address, transport and asked headers; the card of a server's
   tool shows the connector, the tool and the arguments, and the description only as its first line, bounded.
 - A registry server is never kept under the name of a shipped one.
