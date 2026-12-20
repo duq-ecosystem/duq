@@ -98,10 +98,14 @@ func (r RefusalError) Error() string {
 	return r.Text
 }
 
-// Preparer is a Provider that prepares a call of a tool with consequences before the owner's confirmation. Any other
-// error than a RefusalError is an error of the core.
+// Preparer is a Provider that prepares a call of a tool with consequences before the owner's confirmation, and runs
+// the call it prepared once the owner confirmed it. Any other error of Prepare than a RefusalError is an error of the
+// core.
 type Preparer interface {
 	Prepare(ctx context.Context, name string, arguments json.RawMessage) (Prepared, error)
+	// CallPrepared runs the tool name with the arguments Prepare returned for it, after the owner's confirmation:
+	// the approved path, on which alone what Prepare added to the arguments is read.
+	CallPrepared(ctx context.Context, name string, arguments json.RawMessage) (Result, error)
 }
 
 // Result is the outcome of one call of a tool.

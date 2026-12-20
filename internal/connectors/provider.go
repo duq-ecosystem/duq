@@ -135,6 +135,12 @@ func (p *Provider) server(ctx context.Context, name string) (Connector, Tool, er
 	return connector, tool, nil
 }
 
+// CallPrepared runs the tool name with the arguments its preparation returned, after the owner's confirmation, as
+// Call runs it.
+func (p *Provider) CallPrepared(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	return p.Call(ctx, name, arguments)
+}
+
 // Call runs the tool name with the arguments; a refusal of the call, and a name that is no tool of Duq any more, is
 // an error result.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {

@@ -18,10 +18,11 @@ type Handler func(ctx context.Context, arguments json.RawMessage) (tools.Result,
 // Preparation prepares one tool call on a Memory provider before the owner's confirmation.
 type Preparation func(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error)
 
-// Call records one invocation of Provider.Call.
+// Call records one invocation of Provider.Call, or of Preparer.CallPrepared when Prepared.
 type Call struct {
 	Name      string
 	Arguments json.RawMessage
+	Prepared  bool
 }
 
 type entry struct {
@@ -107,11 +108,22 @@ func (m *Memory) List(ctx context.Context) ([]tools.Tool, error) {
 
 // Call records the invocation and runs the registered handler, or returns an IsError result if name is unknown.
 func (m *Memory) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	return m.call(ctx, Call{Name: name, Arguments: bytes.Clone(arguments)})
+}
+
+// CallPrepared records the invocation as prepared and runs the registered handler, as Call does.
+func (m *Memory) CallPrepared(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	return m.call(ctx, Call{Name: name, Arguments: bytes.Clone(arguments), Prepared: true})
+}
+
+// call records the invocation c and runs the handler of its tool.
+func (m *Memory) call(ctx context.Context, c Call) (tools.Result, error) {
+	name, arguments := c.Name, c.Arguments
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err
 	}
 	m.mu.Lock()
-	m.calls = append(m.calls, Call{Name: name, Arguments: bytes.Clone(arguments)})
+	m.calls = append(m.calls, c)
 	i := slices.IndexFunc(m.entries, func(cur entry) bool { return cur.tool.Name == name })
 	var run Handler
 	if i >= 0 {
@@ -133,7 +145,7 @@ func (m *Memory) Calls() []Call {
 	defer m.mu.Unlock()
 	out := make([]Call, len(m.calls))
 	for i, c := range m.calls {
-		out[i] = Call{Name: c.Name, Arguments: bytes.Clone(c.Arguments)}
+		out[i] = Call{Name: c.Name, Arguments: bytes.Clone(c.Arguments), Prepared: c.Prepared}
 	}
 	return out
 }

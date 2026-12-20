@@ -181,8 +181,8 @@ func TestExecuteApprovedAndNilProvider(t *testing.T) {
 		t.Fatalf("ExecuteApproved returned %+v, want deleted {\"path\":\"old.md\"}", res)
 	}
 	calls := mem.Calls()
-	if len(calls) != 1 || calls[0].Name != "delete_note" || string(calls[0].Arguments) != `{"path":"old.md"}` {
-		t.Fatalf("underlying Calls = %+v, want one delete_note call with frozen arguments", calls)
+	if len(calls) != 1 || calls[0].Name != "delete_note" || string(calls[0].Arguments) != `{"path":"old.md"}` || !calls[0].Prepared {
+		t.Fatalf("underlying Calls = %+v, want one prepared delete_note call with frozen arguments", calls)
 	}
 
 	nilGate := approval.NewGate(nil)

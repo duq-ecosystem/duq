@@ -42,11 +42,15 @@ func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
 	return &turnView{gate: g, rec: rec, nextID: nextID}
 }
 
-// ExecuteApproved runs a previously gated call with its exact frozen arguments. It is the only entry point through
-// which a Consequences tool invokes the underlying provider.
+// ExecuteApproved runs a previously gated call with its exact frozen arguments: by CallPrepared of a provider that
+// prepared it, and otherwise by Call. It is the only entry point through which a Consequences tool invokes the
+// underlying provider.
 func (g *Gate) ExecuteApproved(ctx context.Context, p Pending) (tools.Result, error) {
 	if g.inner == nil {
 		return tools.Result{Content: fmt.Sprintf("unknown tool %q", p.Tool), IsError: true}, nil
+	}
+	if preparer, ok := g.inner.(tools.Preparer); ok {
+		return preparer.CallPrepared(ctx, p.Tool, p.Arguments)
 	}
 	return g.inner.Call(ctx, p.Tool, p.Arguments)
 }
