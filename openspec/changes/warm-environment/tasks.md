@@ -7,6 +7,6 @@
 
 ## 2. Checks
 
-- [ ] 2.1 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
+- [x] 2.1 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
 - [ ] 2.2 Pull request; the `Pipeline:` scenarios of the delta are read in the logs of the runs of `environment` on
       its branch; merged by rebase; the run of `master` completes within two minutes
