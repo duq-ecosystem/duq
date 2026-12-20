@@ -82,6 +82,15 @@ named it; the documentation ranges stay allowed.
   `64:ff9b::a00:1`, `64:ff9b:1::1`, `2002:a00:1::1` and `::a00:1`, and then `192.0.2.1` and `2001:db8::1`
 - **THEN** it refuses the first nine and allows the last two
 
+#### Scenario: Pipeline: A zoned address is refused
+- **WHEN** the dialer's check is given `[::1%lo]:443`, `[2606:4700::1%eth0]:443` and the Teredo address
+  `[2001:0:4136:e378::1]:443`
+- **THEN** it refuses each
+
+#### Scenario: Pipeline: An address with a zone is not one
+- **WHEN** `https://[fe80::1%25eth0]/mcp` is connected
+- **THEN** the text is `https://[fe80::1%25eth0]/mcp is not an address Duq connects to: it has a zone`
+
 #### Scenario: The core does not reach its own network for a server
 - **GIVEN** the production installation
 - **WHEN** the owner sends `/connect https://<a name that resolves to 127.0.0.1>/mcp`

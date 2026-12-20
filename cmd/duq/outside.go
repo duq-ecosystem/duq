@@ -111,6 +111,7 @@ func notPublic() []netip.Prefix {
 		"::/96",          // the unspecified address, loopback and IPv4-compatible addresses (RFC 4291)
 		"64:ff9b::/96",   // the well-known prefix of NAT64, which reaches an IPv4 address (RFC 6052)
 		"64:ff9b:1::/48", // local-use NAT64 (RFC 8215)
+		"2001::/32",      // Teredo, which reaches an IPv4 address (RFC 4380)
 		"2002::/16",      // 6to4, which reaches an IPv4 address (RFC 3056)
 		"fc00::/7",       // unique local (RFC 4193)
 		"fe80::/10",      // link-local (RFC 4291)
@@ -121,15 +122,15 @@ func notPublic() []netip.Prefix {
 	return out
 }
 
-// publicOnly refuses a connection to a remote address of a prefix of notPublic; an IPv4-mapped IPv6 address is
-// checked as its IPv4 address.
+// publicOnly refuses a connection to a remote address with a zone, which no prefix contains, or of a prefix of
+// notPublic; an IPv4-mapped IPv6 address is checked as its IPv4 address.
 func publicOnly(_, address string, _ syscall.RawConn) error {
 	addrPort, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return err
 	}
 	ip := addrPort.Addr().Unmap()
-	if slices.ContainsFunc(notPublic(), func(p netip.Prefix) bool { return p.Contains(ip) }) {
+	if ip.Zone() != "" || slices.ContainsFunc(notPublic(), func(p netip.Prefix) bool { return p.Contains(ip) }) {
 		return errors.New(ip.String() + " is not a public address")
 	}
 	return nil

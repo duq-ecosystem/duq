@@ -25,15 +25,16 @@ inside `data`.
 
 ### D-2. One rule for every address (defects 2, 3, 14)
 
-`connectors.Address(raw string) (*url.URL, error)` accepts `https`, a host, no user information, no query, no
-fragment; `resolve` applies it to an address given by hand and to a registry entry's. The refusal is
+`connectors.Address(raw string) (*url.URL, error)` accepts `https`, a host without a zone (`it has a zone`), no user
+information, no query, no fragment; `resolve` applies it to an address given by hand and to a registry entry's. The refusal is
 `<server> is not an address Duq connects to: <reason>`.
 
 `cmd/duq/outside.go` builds the HTTP transport of the connectors with a `net.Dialer` whose `Control` refuses a
 remote address of one table of prefixes, `notPublic`, each with its comment and RFC: loopback, private, shared
 (100.64.0.0/10), link-local, unspecified, multicast, this network (0.0.0.0/8), IETF assignments (192.0.0.0/24),
 benchmarking (198.18.0.0/15), reserved and broadcast (240.0.0.0/4), NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4
-(2002::/16) and IPv4-compatible (::/96); the documentation ranges are not in it (review 2, item 7). The dialer's
+(2002::/16), Teredo (2001::/32) and IPv4-compatible (::/96), and any address with a zone, which no prefix contains
+(review 3, item 2); the documentation ranges are not in it (review 2, item 7). The dialer's
 timeout and keep-alive are the named constants `dialTimeout` and `keepAlive`, the values of net/http's default
 transport. So every connection the client or the SDK opens — the server, an `endpoint` event's address, the OAuth metadata, the
 token and registration endpoints — is checked at the dial, after the name is resolved. The same transport serves

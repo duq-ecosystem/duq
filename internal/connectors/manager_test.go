@@ -980,3 +980,15 @@ func TestARefreshKeepsAnOffToolOff(t *testing.T) {
 		t.Fatalf("after %q the states are %v, want %v", got, f.states(t, "srv"), want)
 	}
 }
+
+func TestAnAddressWithAZoneIsNotOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://[fe80::1%25eth0]/mcp"))
+
+	if want := "https://[fe80::1%25eth0]/mcp is not an address Duq connects to: it has a zone"; got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+	f.expectNoConnectors(t)
+}

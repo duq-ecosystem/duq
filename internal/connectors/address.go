@@ -3,10 +3,11 @@ package connectors
 import (
 	"errors"
 	"net/url"
+	"strings"
 )
 
-// Address returns the address raw of a server Duq connects to: https, with a host, without user information, query
-// or fragment. Its error says what raw is not.
+// Address returns the address raw of a server Duq connects to: https, with a host without a zone, without user
+// information, query or fragment. Its error says what raw is not.
 func Address(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	switch {
@@ -16,6 +17,8 @@ func Address(raw string) (*url.URL, error) {
 		return nil, errors.New("it is not https")
 	case u.Host == "":
 		return nil, errors.New("it has no host")
+	case strings.Contains(u.Hostname(), "%"):
+		return nil, errors.New("it has a zone")
 	case u.User != nil:
 		return nil, errors.New("it has user information")
 	case u.RawQuery != "" || u.ForceQuery:
