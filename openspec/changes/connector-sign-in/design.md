@@ -104,6 +104,12 @@ sign-in tells `<title> is signed in.`. When the context ends first, the owner is
 
 A connector that has a sign-in under way gets no second one: `Manager` answers with the same URL.
 
+The SDK's types stay in `internal/connectors/mcp` (the import rule `mcp-sdk`): `SignIn(ctx, server, fetch)` takes
+the fetch, and `Server.OAuth` carries the client's metadata, the kept grant and the function that keeps one. Within
+one session the SDK asks for an authorization twice when the first fails (`server/discover`, then `initialize`): a
+fetch after one that failed fails at once with the same error. A refusal of the authorization server to renew a
+token ends the session as `mcp.ErrUnauthorized`, and the sign-in that follows starts without the kept grant.
+
 `Connect` of a kept connector that is not connected goes on with `finish` instead of answering
 `is already connected`. `List` adds `, waits for a sign-in` to a connector that is not connected and waits for no
 key.
