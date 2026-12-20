@@ -160,7 +160,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/credentials/file
-              desc: the file of a runtime's sign-in is imported only by cmd/duq, the composition root (D-8)
+              desc: the file of a runtime's sign-in is imported only by cmd/duq, the composition root
         models:
           list-mode: strict
           files:
@@ -319,7 +319,7 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment and internal/nodes for its name pattern only (A-3, D-6)
+              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment and internal/nodes for its name pattern only (A-3)
           allow:
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/duq-ecosystem/duq/internal/version$
@@ -368,7 +368,7 @@ linters:
             - "!**/test/integration/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres
-              desc: the store of secrets in Postgres is imported only by cmd/duq, the composition root (D-8)
+              desc: the store of secrets in Postgres is imported only by cmd/duq, the composition root
         broker:
           files:
             - $all
@@ -382,7 +382,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/link
-              desc: the link of the nodes is imported only by cmd/duq, the composition root (D-6)
+              desc: the link of the nodes is imported only by cmd/duq, the composition root
         channel-adapters:
           files:
             - $all
@@ -444,7 +444,7 @@ linters:
             - "!**/internal/engine/antigravity/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge
-              desc: the loopback MCP bridge is imported only by subscription runtime adapters (D-3)
+              desc: the loopback MCP bridge is imported only by subscription runtime adapters
         approval-gate:
           files:
             - $all
@@ -462,26 +462,26 @@ linters:
             - "!**/test/compose/**"
           deny:
             - pkg: github.com/testcontainers/testcontainers-go
-              desc: a container is started only in test/integration and test/compose (D-2)
+              desc: a container is started only in test/integration and test/compose
             - pkg: os/exec
-              desc: another program is started only in test/integration and test/compose (D-2)
+              desc: another program is started only in test/integration and test/compose
         port-doubles:
           files:
             - $all
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only
             - pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only
             - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only
     interfacebloat:
       max: 5
     cyclop:

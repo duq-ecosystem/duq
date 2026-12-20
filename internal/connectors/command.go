@@ -2,14 +2,27 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Command runs the command of the core command, connect, connectors or key, with the words after it, and returns the
 // text of its action, or the usage of the command for a form it does not know.
 func (m *Manager) Command(ctx context.Context, command string, words []string) (string, error) {
 	return answer(m.command(ctx, command, words))
+}
+
+// answer returns what the owner is told of an action that ended with text and err: the text of a refusal and no
+// error, or text and err as they are.
+func answer(text string, err error) (string, error) {
+	var refused tools.RefusalError
+	if errors.As(err, &refused) {
+		return refused.Text, nil
+	}
+	return text, err
 }
 
 // command runs the command of the core command with the words after it.

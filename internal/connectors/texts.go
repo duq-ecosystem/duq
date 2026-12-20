@@ -6,20 +6,9 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/public"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // The texts Duq tells the owner of the connectors, each built here from the values of an action.
-
-// answer returns what the owner is told of an action that ended with text and err: the text of a refusal and no
-// error, or text and err as they are.
-func answer(text string, err error) (string, error) {
-	var refused tools.RefusalError
-	if errors.As(err, &refused) {
-		return refused.Text, nil
-	}
-	return text, err
-}
 
 // told returns the error of a server, of the registry or of an authorization server as the text told of it to the
 // owner: as Duq shows a server's text.
