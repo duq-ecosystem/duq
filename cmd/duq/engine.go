@@ -76,7 +76,7 @@ func (p program) serveEngine() error {
 	if err != nil {
 		return err
 	}
-	lis, err := p.open.engineListen(ctx, cfg.GRPCAddr)
+	lis, err := p.open.engineListen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
 		return errors.Join(fmt.Errorf("DUQ_ENGINE_GRPC_ADDR: %w", err), eng.Close())
 	}
