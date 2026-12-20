@@ -109,6 +109,41 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	}
 }
 
+func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
+		`"headers":[{"name":"X-Version","description":"The version","isRequired":true,"value":"2"}]}]`))
+	f.serve("docs.example").AddTool(sdkTool("find", "Finds"),
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "found"}}}, nil
+		})
+	expectVersion := func(when string, from int) int {
+		t.Helper()
+		asked := f.hosts.requests("docs.example")
+		if len(asked) == from {
+			t.Fatalf("the server was asked nothing %s", when)
+		}
+		for _, r := range asked[from:] {
+			if r.Header.Get("X-Version") != "2" {
+				t.Fatalf("a request to the server %s had the headers %v, want X-Version: 2", when, r.Header)
+			}
+		}
+		return len(asked)
+	}
+
+	connected := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+	read := expectVersion("when its tools were read", 0)
+	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "docs_find", json.RawMessage(`{}`))
+	expectVersion("when the tool was called", read)
+
+	if want := "Title of io.example/docs is connected as docs.\nfind: Finds\nEvery tool asks the owner before it runs."; connected != want {
+		t.Fatalf("Connect returned %q, want %q", connected, want)
+	}
+	if err != nil || got != (tools.Result{Content: "found"}) {
+		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
+	}
+}
+
 func TestACallOfAServerThatFailsIsAnErrorResult(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

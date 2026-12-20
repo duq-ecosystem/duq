@@ -145,7 +145,7 @@ func (m *Manager) resolve(ctx context.Context, server string) (Connector, error)
 }
 
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
-// with its kept keys and keeps them, each asking the owner.
+// and keeps them, each asking the owner.
 func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	keys, err := m.keys(ctx, c.Name)
 	if err != nil {
@@ -155,7 +155,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
 			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
 	}
-	kept, left, err := m.read(ctx, c, keys)
+	kept, left, err := m.read(ctx, c)
 	if errors.Is(err, mcp.ErrUnauthorized) {
 		return c.Title + " asks for a sign-in Duq cannot do yet.", m.drop(ctx, c.Name)
 	}
@@ -179,10 +179,14 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	return strings.Join(text, "\n"), nil
 }
 
-// read reads the tools of the server of c with the keys, in the server's order, each asking the owner. It leaves
+// read reads the tools of the server of c with its headers, in the server's order, each asking the owner. It leaves
 // out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier one's.
-func (m *Manager) read(ctx context.Context, c Connector, keys map[string]string) ([]Tool, []string, error) {
-	definitions, err := m.client.Tools(ctx, mcp.Server{URL: c.URL, Transport: c.Transport, Headers: keys})
+func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
+	headers, err := m.headers(ctx, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	definitions, err := m.client.Tools(ctx, mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -214,6 +218,21 @@ func (m *Manager) keys(ctx context.Context, name string) (map[string]string, err
 		return nil, err
 	}
 	return keys, json.Unmarshal([]byte(value), &keys)
+}
+
+// headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
+// every required header that is not asked of the owner.
+func (m *Manager) headers(ctx context.Context, c Connector) (map[string]string, error) {
+	headers, err := m.keys(ctx, c.Name)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range c.Headers {
+		if h.Required && !asked(h.Value) {
+			headers[h.Name] = h.Value
+		}
+	}
+	return headers, nil
 }
 
 // secretName returns the name of the secret of the connector name in the store of secrets.
@@ -331,11 +350,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	keys, err := m.keys(ctx, connector)
-	if err != nil {
-		return "", err
-	}
-	after, _, err := m.read(ctx, c, keys)
+	after, _, err := m.read(ctx, c)
 	if err != nil {
 		return c.Title + " did not answer: " + err.Error(), nil
 	}
