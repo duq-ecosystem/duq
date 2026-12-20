@@ -676,7 +676,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	f := newFixture(t)
 	empty := must(t)(f.manager.List(t.Context()))
 	f.keep(t, "a", connectors.Free, "x", "y")
-	if err := f.store.SetState(t.Context(), "a", 1, connectors.Off); err != nil {
+	if err := f.store.SetState(t.Context(), "a", []string{"y"}, connectors.Off); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.Add(t.Context(), connectors.Connector{
@@ -873,5 +873,55 @@ func TestARegistryEntrysLongTitleIsCut(t *testing.T) {
 
 	if want := "io.example/a — " + strings.Repeat("t", 200) + ": About io.example/a (not checked by Duq)"; got != want {
 		t.Fatalf("Search returned %q, want %q", got, want)
+	}
+}
+
+// interleaved is a store whose SetTools first runs between, as an action that lands between a refresh's read of the
+// tools and its write.
+type interleaved struct {
+	*connectorstest.Store
+	between func()
+}
+
+func (s interleaved) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+	s.between()
+	return s.Store.SetTools(ctx, name, tools)
+}
+
+func TestAStateSetDuringARefreshLandsOnItsTool(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"set, then refresh", "refresh, then set", "set within the refresh"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.keep(t, "srv", connectors.Asks, "b", "a")
+			f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"))
+			set := func() { must(t)(f.manager.SetTools(t.Context(), "srv", []string{"a"}, "free")) }
+			manager := f.manager
+			if order == "set within the refresh" {
+				m, err := connectors.NewManager(interleaved{Store: f.store, between: set}, mcp.New(f.hosts, connectorsTimeout, callBounds),
+					registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), f.secrets, f.signIns,
+					bounds, connectorsTimeout)
+				if err != nil {
+					t.Fatal(err)
+				}
+				manager = m
+			}
+
+			switch order {
+			case "set, then refresh":
+				set()
+				must(t)(manager.Refresh(t.Context(), "srv"))
+			case "refresh, then set":
+				must(t)(manager.Refresh(t.Context(), "srv"))
+				set()
+			default:
+				must(t)(manager.Refresh(t.Context(), "srv"))
+			}
+
+			if want := map[string]connectors.State{"a": "free", "b": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+				t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+			}
+		})
 	}
 }

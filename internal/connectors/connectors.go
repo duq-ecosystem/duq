@@ -68,10 +68,13 @@ type Store interface { //nolint:interfacebloat // D-1 names the seven actions of
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
-	// SetTools replaces the tools of the connector name and marks it connected; ErrNotFound when there is none.
+	// SetTools replaces the tools of the connector name and marks it connected, in one transaction: a tool whose name,
+	// description and schema a present tool has keeps that tool's state, and a new or changed one takes its given
+	// state; ErrNotFound when there is no connector.
 	SetTools(ctx context.Context, name string, tools []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)
-	// SetState sets the state of the tool at position of the connector name; ErrNotFound when there is none.
-	SetState(ctx context.Context, name string, position int, s State) error
+	// SetState sets the state of the tools of the connector named, by their names, in one statement; ErrNotFound when
+	// it sets none.
+	SetState(ctx context.Context, connector string, tools []string, s State) error
 }

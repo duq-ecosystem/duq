@@ -72,24 +72,49 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	return affected(tag.RowsAffected(), err)
 }
 
-// SetTools replaces the tools of the connector name and marks it connected, in one transaction.
+// SetTools replaces the tools of the connector name and marks it connected, in one transaction. The rows of the tools
+// kept are updated in place, so that a SetState waiting for one of them sets it under its name: an unchanged tool
+// keeps its state, a changed one takes the given state, a new one is inserted, and a gone one is deleted.
 func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now() WHERE name = $1`, name)
 		if err := affected(tag.RowsAffected(), err); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1`, name); err != nil {
+		names := make([]string, 0, len(tools))
+		for _, t := range tools {
+			names = append(names, t.Name)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1 AND NOT (name = ANY($2))`,
+			name, names); err != nil {
+			return err
+		}
+		// The positions move out of the way of the new ones, which the primary key holds unique.
+		if _, err := tx.Exec(ctx, `UPDATE connector_tools SET position = -1 - position WHERE connector = $1`, name); err != nil {
 			return err
 		}
 		for _, t := range tools {
-			if _, err := tx.Exec(ctx, `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
-				VALUES ($1, $2, $3, $4, $5, $6)`, name, t.Position, t.Name, t.Description, t.InputSchema, t.State); err != nil {
+			if err := setTool(ctx, tx, name, t); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// setTool updates the row of the tool t of the connector name in tx, keeping its state when its description and
+// schema are unchanged, or inserts it.
+func setTool(ctx context.Context, tx pgx.Tx, name string, t connectors.Tool) error {
+	tag, err := tx.Exec(ctx, `UPDATE connector_tools SET position = $3,
+		state = CASE WHEN description = $4 AND input_schema::text = $5 THEN state ELSE $6 END,
+		description = $4, input_schema = $5::json
+		WHERE connector = $1 AND name = $2`, name, t.Name, t.Position, t.Description, string(t.InputSchema), t.State)
+	if err != nil || tag.RowsAffected() > 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
+		VALUES ($1, $2, $3, $4, $5, $6)`, name, t.Position, t.Name, t.Description, t.InputSchema, t.State)
+	return err
 }
 
 // Tools returns the tools of the connector name, by position, or connectors.ErrNotFound when there is no connector.
@@ -109,10 +134,10 @@ func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, erro
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[connectors.Tool])
 }
 
-// SetState sets the state of the tool at position of the connector name.
-func (s *Store) SetState(ctx context.Context, name string, position int, st connectors.State) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND position = $2`,
-		name, position, st)
+// SetState sets the state of the tools of the connector named, by their names, in one statement.
+func (s *Store) SetState(ctx context.Context, connector string, tools []string, st connectors.State) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
+		connector, tools, st)
 	return affected(tag.RowsAffected(), err)
 }
 

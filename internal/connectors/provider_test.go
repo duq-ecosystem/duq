@@ -63,7 +63,7 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "b", connectors.Free, "x", "y")
-	if err := f.store.SetState(t.Context(), "b", 1, connectors.Off); err != nil {
+	if err := f.store.SetState(t.Context(), "b", []string{"y"}, connectors.Off); err != nil {
 		t.Fatal(err)
 	}
 	f.keep(t, "a", connectors.Asks, "z.1")

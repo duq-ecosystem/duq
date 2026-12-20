@@ -23,7 +23,8 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 		{"a taken name is refused and keeps the first connector", takenName},
 		{"the connectors are listed by name", listedByName},
 		{"set tools are read back by position and mark the connector connected", toolsReadBack},
-		{"a state set is read back for that tool only", stateSet},
+		{"a state set is read back for the tools named only", stateSet},
+		{"set tools keep the state of an unchanged tool, and a new or changed one takes the given state", stateKept},
 		{"a removed connector is gone with its tools, and a new one of its name has none", removed},
 	}
 	for _, test := range tests {
@@ -164,7 +165,7 @@ func stateSet(t *testing.T, s connectors.Store) {
 	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks))
 	setTools(t, s, "b", tool(0, "x", connectors.Asks))
 
-	if err := s.SetState(t.Context(), "a", 1, connectors.Off); err != nil {
+	if err := s.SetState(t.Context(), "a", []string{"y"}, connectors.Off); err != nil {
 		t.Fatalf("SetState returned %v", err)
 	}
 
@@ -175,11 +176,30 @@ func stateSet(t *testing.T, s connectors.Store) {
 	if got := readTools(t, s, "b"); !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
 		t.Fatalf("Tools of another connector returned %+v, want it unchanged", got)
 	}
-	if err := s.SetState(t.Context(), "a", 2, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
+	if err := s.SetState(t.Context(), "a", []string{"z"}, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
 		t.Fatalf("SetState of an absent tool returned %v, want ErrNotFound", err)
 	}
-	if err := s.SetState(t.Context(), "c", 0, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
+	if err := s.SetState(t.Context(), "c", []string{"x"}, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
 		t.Fatalf("SetState of an absent connector returned %v, want ErrNotFound", err)
+	}
+}
+
+// stateKept checks that SetTools keeps the state of a tool whose name, description and schema are unchanged, at its
+// new position, and gives a new or changed tool the state it is given.
+func stateKept(t *testing.T, s connectors.Store) {
+	add(t, s, sample("a"))
+	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
+	if err := s.SetState(t.Context(), "a", []string{"x", "y"}, connectors.Free); err != nil {
+		t.Fatalf("SetState returned %v", err)
+	}
+	changed := tool(0, "y", connectors.Asks)
+	changed.Description = "Does y better"
+
+	setTools(t, s, "a", changed, tool(1, "w", connectors.Asks), tool(2, "x", connectors.Asks))
+
+	want := []connectors.Tool{changed, tool(1, "w", connectors.Asks), tool(2, "x", connectors.Free)}
+	if got := readTools(t, s, "a"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Tools returned %+v, want %+v", got, want)
 	}
 }
 
