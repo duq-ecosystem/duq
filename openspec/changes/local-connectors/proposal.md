@@ -17,7 +17,8 @@ core starts the server itself.
 - Connecting such a server keeps its package; the core runs it as a child process by the SDK's `CommandTransport`,
   one process per connected server, started at the first call and again when it has ended.
 - The process is given a named set of variables and those of its package, never the core's own.
-- A required variable of the package without a value is asked from the owner by Duq's question (`key-by-reply`).
+- A required variable of the package without a value is given by the owner as a server's key is, in the client
+  (`client-interface`).
 
 ## What is stored
 
