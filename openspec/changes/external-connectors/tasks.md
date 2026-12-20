@@ -27,7 +27,7 @@ code that makes it pass. One commit per task.
 - [x] 3.2 `internal/connectors` (D-4): `Manager` — the states, the list, the refresh, the removal, covering the
       `Pipeline:` scenarios of `The owner tells Duq how each tool runs` and
       `Duq lists, refreshes and removes what is connected`
-- [ ] 3.3 `internal/connectors` (D-5): `Provider`, covering `Pipeline: The managing tools carry their marks`,
+- [x] 3.3 `internal/connectors` (D-5): `Provider`, covering `Pipeline: The managing tools carry their marks`,
       `Pipeline: The list holds what is kept, without the tools that are off` and
       `Pipeline: A call goes to the server under the tool's own name`
 - [ ] 3.4 `internal/connectors`, `internal/agent/connect.go` (D-4a): `Manager.Command` and the three commands of the

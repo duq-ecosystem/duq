@@ -28,10 +28,15 @@ func hostName(host string) string {
 }
 
 // connectorName returns s in lower case with every run of other characters than a-z and 0-9 turned into one dash,
-// without dashes at its ends, of at most nameLength characters.
+// without dashes at its ends, of at most nameLength characters. The name connectors, which begins the names of the
+// managing tools, becomes connectors-mcp.
 func connectorName(s string) string {
 	name := strings.Trim(outsideName.ReplaceAllString(strings.ToLower(s), "-"), "-")
-	return strings.TrimRight(name[:min(len(name), nameLength)], "-")
+	name = strings.TrimRight(name[:min(len(name), nameLength)], "-")
+	if name == "connectors" {
+		return "connectors-mcp"
+	}
+	return name
 }
 
 // toolName returns the name given to the model of the tool of the connector: <connector>_<tool>, every character of

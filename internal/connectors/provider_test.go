@@ -1,0 +1,155 @@
+package connectors_test
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
+)
+
+// marks returns the names of the tools and whether each has consequences.
+func marks(list []tools.Tool) ([]string, map[string]bool) {
+	names := make([]string, 0, len(list))
+	consequences := map[string]bool{}
+	for _, tool := range list {
+		names = append(names, tool.Name)
+		consequences[tool.Name] = tool.Consequences
+	}
+	return names, consequences
+}
+
+func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	list, err := connectors.NewProvider(f.manager).List(t.Context())
+
+	names, consequences := marks(list)
+	want := []string{"connectors_search", "connectors_list", "connectors_connect", "connectors_set_tools",
+		"connectors_refresh", "connectors_remove"}
+	if err != nil || !slices.Equal(names, want) {
+		t.Fatalf("List returned %v, %v; want %v", names, err, want)
+	}
+	for _, name := range want {
+		marked := name == "connectors_connect" || name == "connectors_set_tools" || name == "connectors_remove"
+		if consequences[name] != marked {
+			t.Errorf("%s has consequences %v, want %v", name, consequences[name], marked)
+		}
+	}
+	for _, tool := range list {
+		var schema map[string]any
+		if tool.Description == "" || json.Unmarshal(tool.InputSchema, &schema) != nil || schema["type"] != "object" {
+			t.Errorf("%s has the description %q and the schema %s, want both", tool.Name, tool.Description, tool.InputSchema)
+		}
+	}
+}
+
+func TestTheProviderKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	toolstest.Run(t, func(t *testing.T) tools.Provider { return connectors.NewProvider(newFixture(t).manager) })
+}
+
+func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "b", connectors.Free, "x", "y")
+	if err := f.store.SetState(t.Context(), "b", 1, connectors.Off); err != nil {
+		t.Fatal(err)
+	}
+	f.keep(t, "a", connectors.Asks, "z.1")
+
+	list, err := connectors.NewProvider(f.manager).List(t.Context())
+
+	if err != nil || len(list) != 8 {
+		t.Fatalf("List returned %d tools, %v; want the six managing tools and two", len(list), err)
+	}
+	want := []tools.Tool{
+		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true},
+		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	}
+	if !reflect.DeepEqual(list[6:], want) {
+		t.Fatalf("after the managing tools List returned %+v, want %+v", list[6:], want)
+	}
+}
+
+func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "z.1")
+	if err := f.secrets.Put(t.Context(), "connector/a", `{"X-Key":"k"}`); err != nil {
+		t.Fatal(err)
+	}
+	var arguments json.RawMessage
+	f.serve("a.test").AddTool(sdkTool("z.1", "Does z.1"),
+		func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			arguments = req.Params.Arguments
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil
+		})
+
+	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{"q":1}`))
+
+	if err != nil || got != (tools.Result{Content: "done"}) {
+		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
+	}
+	if string(arguments) != `{"q":1}` {
+		t.Fatalf("the server was given %s, want {\"q\":1}", arguments)
+	}
+	for _, r := range f.hosts.requests("a.test") {
+		if r.Header.Get("X-Key") != "k" {
+			t.Fatalf("a request to the server had the headers %v, want X-Key: k", r.Header)
+		}
+	}
+}
+
+func TestACallOfAServerThatFailsIsAnErrorResult(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "z.1")
+
+	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{}`))
+
+	if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of a did not answer: ") {
+		t.Fatalf("Call returned %+v, %v; want an error result that names the server", got, err)
+	}
+}
+
+func TestTheManagingToolsRunTheActions(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.connectAllFeaturedBut(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	p := connectors.NewProvider(f.manager)
+	for _, c := range []struct{ tool, arguments, want string }{
+		{"connectors_search", `{"query":""}`, `Nothing found for "".`},
+		{"connectors_connect", `{"server":"https://srv.test/mcp"}`, "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."},
+		{"connectors_set_tools", `{"connector":"srv-test","tools":["find"],"state":"free"}`, "srv.test: 1 tools set to free."},
+		{"connectors_refresh", `{"connector":"srv-test"}`, "srv.test: new none; changed none; gone none."},
+		{"connectors_remove", `{"connector":"srv-test"}`, "srv.test is removed."},
+		{"connectors_list", `{}`, "cloudflare-docs — Cloudflare Docs, https://docs.mcp.cloudflare.com/mcp"},
+	} {
+		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
+		if err != nil || got.IsError || !strings.HasPrefix(got.Content, c.want) {
+			t.Fatalf("%s returned %+v, %v; want %q", c.tool, got, err, c.want)
+		}
+	}
+}
+
+func TestNoConnectorIsNamedConnectors(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("connectors", sdkTool("find", "Finds"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://connectors/mcp"))
+
+	if !strings.HasPrefix(got, "connectors is connected as connectors-mcp.") {
+		t.Fatalf("Connect returned %q", got)
+	}
+}
