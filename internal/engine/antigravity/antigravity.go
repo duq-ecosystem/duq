@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"text/template"
 
 	"github.com/coder/acp-go-sdk"
 
@@ -30,18 +32,27 @@ const agentName = "duq"
 // settings make the runtime ask permission for every tool that remains.
 const settings = `{"toolPermission":"strict"}`
 
-// agentHeader is the agent file before the system text: no built-in tools, no MCP servers.
-const agentHeader = `---
-name: "duq"
+// agentTemplate is the agent file: no built-in tools, and no MCP server but Duq's when it has an address. Its values are
+// JSON strings, which YAML reads as they are.
+const agentTemplate = `---
+name: {{json .Name}}
 description: "Duq"
 mainAgent: true
 subagent: false
-inheritMcp: false
+inheritMcp: {{if .URL}}true{{else}}false{{end}}
 tools: []
+{{- if .URL}}
+mcpServers:
+  - name: {{json .Server}}
+    url: {{json .URL}}
+    headers:
+      Authorization: {{json .Authorization}}
+{{- else}}
 mcpServers: []
+{{- end}}
 ---
 # Instructions
-`
+{{.System}}`
 
 // sessionNotFound is the JSON-RPC error code of the runtime for a session it does not have.
 const sessionNotFound = -32002
@@ -252,35 +263,32 @@ func toolsDigest(listed []tools.Tool) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func agentFile(system, mcpURL, mcpToken string) string {
-	if mcpURL == "" {
-		return agentHeader + system
+// agentFile returns the agent file that replaces the runtime's own agent, with the system text and Duq's MCP server at
+// mcpURL, when it is not empty.
+func agentFile(system, mcpURL, mcpToken string) (string, error) {
+	tmpl, err := template.New("agent").Funcs(template.FuncMap{"json": func(v string) (string, error) {
+		quoted, err := json.Marshal(v)
+		return string(quoted), err
+	}}).Parse(agentTemplate)
+	if err != nil {
+		return "", err
 	}
-	return fmt.Sprintf(`---
-name: "duq"
-description: "Duq"
-mainAgent: true
-subagent: false
-inheritMcp: true
-tools: []
-mcpServers:
-  - name: %q
-    url: %q
-    headers:
-      Authorization: %q
----
-# Instructions
-%s`, mcpbridge.ServerName, mcpURL, "Bearer "+mcpToken, system)
+	var file strings.Builder
+	err = tmpl.Execute(&file, map[string]string{
+		"Name": agentName, "Server": mcpbridge.ServerName, "URL": mcpURL, "Authorization": "Bearer " + mcpToken, "System": system,
+	})
+	return file.String(), err
 }
 
 // writeFiles replaces the settings file and the agent file the runtime reads.
 func writeFiles(dir, system, mcpURL, mcpToken string) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
 	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	return errors.Join(
-		engine.WritePrivate(settingsPath, []byte(settings)),
-		engine.WritePrivate(agentPath, []byte(agentFile(system, mcpURL, mcpToken))),
-	)
+	agent, err := agentFile(system, mcpURL, mcpToken)
+	if err != nil {
+		return err
+	}
+	return errors.Join(engine.WritePrivate(settingsPath, []byte(settings)), engine.WritePrivate(agentPath, []byte(agent)))
 }
 
 // blocks returns the prompt of a call as text blocks.

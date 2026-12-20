@@ -86,7 +86,10 @@ func TestAnAntigravityUsageWithoutCacheReadsReportsNone(t *testing.T) {
 
 func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
 	t.Parallel()
-	without := agentFile("System text.", "", "")
+	without, err := agentFile("System text.", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"inheritMcp: false", "tools: []", "mcpServers: []", "System text."} {
 		if !strings.Contains(without, want) {
 			t.Errorf("agentFile without tools missing %q:\n%s", want, without)
@@ -96,7 +99,10 @@ func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
 		t.Fatalf("mcpServers without tools = %+v, want empty", got)
 	}
 
-	with := agentFile("System text.", "http://127.0.0.1:5000/mcp", "tok123")
+	with, err := agentFile("System text.", "http://127.0.0.1:5000/mcp", "tok123")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{
 		"inheritMcp: true",
 		"tools: []",
