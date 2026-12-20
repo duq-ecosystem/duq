@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -32,6 +33,8 @@ type Server struct {
 	// Transport is "streamable-http" or "sse".
 	Transport string
 	Headers   map[string]string
+	// OAuth is how the sessions sign in to the server, or nil for a server Duq has not signed in to.
+	OAuth *OAuth
 }
 
 // Definition is a tool as a server lists it.
@@ -55,7 +58,15 @@ func New(transport http.RoundTripper, timeout time.Duration) *Client {
 // Tools returns the tools the server lists, every page.
 func (c *Client) Tools(ctx context.Context, s Server) ([]Definition, error) {
 	var out []Definition
-	err := c.session(ctx, s, func(ctx context.Context, session *sdk.ClientSession) error {
+	if err := c.session(ctx, s, list(&out)); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// list returns the work that appends to out the tools the server of a session lists, every page.
+func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
+	return func(ctx context.Context, session *sdk.ClientSession) error {
 		for tool, err := range session.Tools(ctx, nil) {
 			if err != nil {
 				return err
@@ -64,42 +75,55 @@ func (c *Client) Tools(ctx context.Context, s Server) ([]Definition, error) {
 			if err != nil {
 				return err
 			}
-			out = append(out, Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+			*out = append(*out, Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
 		}
 		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	return out, nil
 }
 
-// session opens a session with the server, within the client's timeout, runs work in it, and closes it.
+// session opens a session with the server, within the client's timeout, runs work in it, and closes it. A server
+// that asks for a sign-in is refused at once, and an error after a response with the status 401 is ErrUnauthorized.
 func (c *Client) session(ctx context.Context, s Server, work func(context.Context, *sdk.ClientSession) error) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	unauthorized, err := c.open(ctx, s, refuse, work)
+	if err != nil && unauthorized {
+		return ErrUnauthorized
+	}
+	return err
+}
+
+// open opens a session with the server, which signs in by fetch when the server has OAuth, runs work in it, and
+// closes it. It reports whether the server answered with the status 401.
+func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(context.Context, *sdk.ClientSession) error) (bool, error) {
+	var handler auth.OAuthHandler
+	if s.OAuth != nil {
+		h, err := c.handler(ctx, s.OAuth, fetch)
+		if err != nil {
+			return false, err
+		}
+		handler = h
+	}
 	rt := &headers{base: c.transport, values: s.Headers}
-	transport, err := connection(s, &http.Client{Transport: rt})
+	transport, err := connection(s, &http.Client{Transport: rt}, handler)
 	if err != nil {
-		return err
+		return false, err
 	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err == nil {
 		err = errors.Join(work(ctx, session), session.Close())
 	}
-	if err != nil && rt.unauthorized.Load() {
-		return ErrUnauthorized
-	}
-	return err
+	return rt.unauthorized.Load(), err
 }
 
-// connection returns the SDK's transport of the server over httpClient.
-func connection(s Server, httpClient *http.Client) (sdk.Transport, error) {
+// connection returns the SDK's transport of the server over httpClient, signed in by handler over the streamable
+// HTTP transport; the SDK signs in over no other.
+func connection(s Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
 	switch s.Transport {
 	case streamableHTTP:
 		return &sdk.StreamableClientTransport{
-			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1,
+			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
 		}, nil
 	case sse:
 		return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}, nil
