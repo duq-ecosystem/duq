@@ -337,6 +337,12 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx/v5
               desc: pgx is used only in internal/journal/postgres, internal/secrets/postgres, internal/identity/postgres, internal/connectors/postgres, internal/migrations and cmd/duq (A-3)
+        migrations:
+          files:
+            - "**/internal/migrations/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/tools
+              desc: a migration keeps its own copy of a rule it applies, frozen with it, so that a later rule does not change what it did
         secrets-store:
           files:
             - $all

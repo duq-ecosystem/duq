@@ -46,5 +46,5 @@ func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, [
 func keepable(model string, d mcp.Definition, limits Limits) bool {
 	return len(model) <= toolNameLength && len(d.Description) <= limits.Text && len(d.InputSchema) <= limits.Text &&
 		Keepable(d.Name, d.Description, string(d.InputSchema)) && plain(d.Name) &&
-		tools.ObjectSchema(d.InputSchema)
+		tools.ObjectSchema(d.InputSchema) == nil
 }

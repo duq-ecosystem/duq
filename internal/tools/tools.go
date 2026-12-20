@@ -4,13 +4,15 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 )
 
 // Tool describes one tool.
 type Tool struct {
 	Name        string
 	Description string
-	// InputSchema is a JSON Schema, as in MCP.
+	// InputSchema is a JSON Schema, as in MCP, that ObjectSchema takes: the contract of the port with every engine.
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
@@ -24,38 +26,58 @@ const headerAnnotation = "x-mcp-header"
 // github.com/modelcontextprotocol/go-sdk v1.9.1, which Server.AddTool parses a schema with.
 const maxDepth = 1000
 
-// ObjectSchema reports whether the schema is the input schema every engine takes, by the rule of the bridge's SDK
-// and nothing more: a JSON object whose type is "object", that holds no headerAnnotation key at any depth, and that
-// nests no deeper than maxDepth.
-func ObjectSchema(schema json.RawMessage) bool {
-	var object map[string]any
-	return json.Unmarshal(schema, &object) == nil && object["type"] == "object" && fits(object, 1)
+// ObjectSchema returns nil for the input schema every engine takes, and otherwise an error that says what is wrong
+// with it. The rule is the bridge's SDK's and nothing more: a JSON object whose type is "object", that holds no
+// headerAnnotation key at any depth, and that nests no deeper than maxDepth.
+func ObjectSchema(schema json.RawMessage) error {
+	var v any
+	if err := json.Unmarshal(schema, &v); err != nil {
+		return fmt.Errorf("it is not JSON: %w", err)
+	}
+	object, ok := v.(map[string]any)
+	if !ok {
+		return errNotObject
+	}
+	if object["type"] != "object" {
+		return errNotObjectType
+	}
+	return fits(object, 1)
 }
 
-// fits reports whether the JSON value v, at the depth level, holds no headerAnnotation key and nests no deeper than
-// maxDepth.
-func fits(v any, level int) bool {
+// The errors of a schema that is not the input schema every engine takes.
+var (
+	errNotObject     = errors.New("it is not a JSON object")
+	errNotObjectType = errors.New(`its type is not "object"`)
+	errHeader        = errors.New("it holds " + headerAnnotation)
+	errDeep          = fmt.Errorf("it nests deeper than %d levels", maxDepth)
+)
+
+// fits returns nil when the JSON value v, at the depth level, holds no headerAnnotation key and nests no deeper than
+// maxDepth, and otherwise what is wrong.
+func fits(v any, level int) error {
+	var inner []any
 	switch v := v.(type) {
 	case map[string]any:
-		if _, ok := v[headerAnnotation]; ok || level > maxDepth {
-			return false
+		if _, ok := v[headerAnnotation]; ok {
+			return errHeader
 		}
 		for _, e := range v {
-			if !fits(e, level+1) {
-				return false
-			}
+			inner = append(inner, e)
 		}
 	case []any:
-		if level > maxDepth {
-			return false
-		}
-		for _, e := range v {
-			if !fits(e, level+1) {
-				return false
-			}
+		inner = v
+	default:
+		return nil
+	}
+	if level > maxDepth {
+		return errDeep
+	}
+	for _, e := range inner {
+		if err := fits(e, level+1); err != nil {
+			return err
 		}
 	}
-	return true
+	return nil
 }
 
 // Prepared is a call prepared for the owner's confirmation: the arguments the approved call runs with and the card
