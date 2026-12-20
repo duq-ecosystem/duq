@@ -340,3 +340,19 @@ func TestTheInstallersCheckAsksTelegramThroughTheGivenTransport(t *testing.T) {
 		t.Errorf("Check = %q, %v; want %q, nil", refusal, err, tokenRefused)
 	}
 }
+
+func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
+	t.Parallel()
+	value := func(_ context.Context, key string) (string, error) {
+		if key != "DUQ_TELEGRAM_API_URL" {
+			t.Errorf("the check asked for %s", key)
+		}
+		return "https://api.telegram.invalid", nil
+	}
+
+	refusal, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
+
+	if err == nil || refusal != "" {
+		t.Fatalf("Check = %q, %v; want no line and an error", refusal, err)
+	}
+}
