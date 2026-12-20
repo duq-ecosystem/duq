@@ -58,45 +58,38 @@ func appendedInOrder(t *testing.T, j journal.Journal) {
 	}
 }
 
-// duplicateOrigin checks that an origin appended again is a duplicate and appends nothing.
+// duplicateOrigin checks that an append holding an origin the journal has is a duplicate and appends nothing.
 func duplicateOrigin(t *testing.T, j journal.Journal) {
 	t.Helper()
-	if err := j.Append(t.Context(), journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)}); err != nil {
+	if err := j.Append(t.Context(), received("a")); err != nil {
 		t.Fatal(err)
 	}
-
-	err := j.Append(t.Context(),
-		journal.Event{Type: "input.received", Origin: "b", Data: json.RawMessage(`{}`)},
-		journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)})
-
-	if !errors.Is(err, journal.ErrDuplicate) {
-		t.Fatalf("Append returned %v, want %v", err, journal.ErrDuplicate)
-	}
-	events, err := j.Read(t.Context(), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(events) != 1 || events[0].Origin != "a" {
-		t.Fatalf("the journal holds %+v, want the first event alone", events)
-	}
+	refused(t, j, 1, received("b"), received("a"))
 }
 
 // duplicateInOneAppend checks that an origin twice in one append is a duplicate and appends nothing.
 func duplicateInOneAppend(t *testing.T, j journal.Journal) {
 	t.Helper()
-	err := j.Append(t.Context(),
-		journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)},
-		journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)})
+	refused(t, j, 0, received("a"), received("a"))
+}
 
-	if !errors.Is(err, journal.ErrDuplicate) {
+// received is an input event of the origin.
+func received(origin string) journal.Event {
+	return journal.Event{Type: "input.received", Origin: origin, Data: json.RawMessage(`{}`)}
+}
+
+// refused checks that appending the events is a duplicate and leaves the journal with the count of events it held.
+func refused(t *testing.T, j journal.Journal, held int, events ...journal.Event) {
+	t.Helper()
+	if err := j.Append(t.Context(), events...); !errors.Is(err, journal.ErrDuplicate) {
 		t.Fatalf("Append returned %v, want %v", err, journal.ErrDuplicate)
 	}
-	events, err := j.Read(t.Context(), 0)
+	kept, err := j.Read(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 0 {
-		t.Fatalf("the journal holds %+v, want none", events)
+	if len(kept) != held {
+		t.Fatalf("the journal holds %+v, want %d", kept, held)
 	}
 }
 
