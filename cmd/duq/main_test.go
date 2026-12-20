@@ -49,6 +49,9 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_MCP_REGISTRY_URL":              "http://registry.invalid",
 		"DUQ_CONNECTORS_SEARCH_LIMIT":       "10",
 		"DUQ_CONNECTORS_TIMEOUT":            "30",
+		"DUQ_CONNECTORS_SIGNIN_TIMEOUT":     "600",
+		"DUQ_PUBLIC_URL":                    "",
+		"DUQ_PUBLIC_ADDR":                   "127.0.0.1:0",
 	}
 }
 
@@ -264,7 +267,9 @@ func TestCoreRefusesTheNativeEngineWithoutAnAddress(t *testing.T) {
 
 func TestCoreRefusesToStartWithoutTheVariablesOfTheConnectors(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT"} {
+	for _, name := range []string{
+		"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT", "DUQ_CONNECTORS_SIGNIN_TIMEOUT",
+	} {
 		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
 	}
 }
@@ -272,12 +277,34 @@ func TestCoreRefusesToStartWithoutTheVariablesOfTheConnectors(t *testing.T) {
 func TestCoreRefusesWrongValuesOfTheVariablesOfTheConnectors(t *testing.T) {
 	t.Parallel()
 	for name, value := range map[string]string{
-		"DUQ_MCP_REGISTRY_URL":        "registry",
-		"DUQ_CONNECTORS_SEARCH_LIMIT": "0",
-		"DUQ_CONNECTORS_TIMEOUT":      "0",
+		"DUQ_MCP_REGISTRY_URL":          "registry",
+		"DUQ_CONNECTORS_SEARCH_LIMIT":   "0",
+		"DUQ_CONNECTORS_TIMEOUT":        "0",
+		"DUQ_CONNECTORS_SIGNIN_TIMEOUT": "0",
 	} {
 		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), name, value)), name)
 	}
+}
+
+func TestAPublicAddressThatIsNotAnHTTPSHostStopsTheCore(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"https://duq.example/x", "http://duq.example"} {
+		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_PUBLIC_URL", value)), "DUQ_PUBLIC_URL")
+	}
+}
+
+func TestCoreRefusesToStartWithoutTheVariablesOfThePublicAddress(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"DUQ_PUBLIC_URL", "DUQ_PUBLIC_ADDR"} {
+		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
+	}
+}
+
+func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
+	t.Parallel()
+	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", env)
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestUnparseableDatabaseAddress(t *testing.T) {

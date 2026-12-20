@@ -54,14 +54,35 @@ type config struct {
 	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
 	StoreConfig
 	ConnectorsConfig
+	PublicConfig
 }
 
-// ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, and the seconds one call
-// of an MCP server may take.
+// PublicConfig is the address the owner's browser reaches Duq at, https://<host> or empty, and the address the core
+// serves it on.
+type PublicConfig struct {
+	URL  string `env:"DUQ_PUBLIC_URL,required"`
+	Addr string `env:"DUQ_PUBLIC_ADDR,required,notEmpty"`
+}
+
+// check returns an error that names the variable of a wrong value.
+func (c PublicConfig) check() error {
+	if c.URL == "" {
+		return nil
+	}
+	u, err := url.Parse(c.URL)
+	if err != nil || u.Host == "" || c.URL != "https://"+u.Host {
+		return fmt.Errorf("DUQ_PUBLIC_URL: not empty or https://<host> without a path: %q", c.URL)
+	}
+	return nil
+}
+
+// ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call of an
+// MCP server may take, and the seconds a sign-in to one may take.
 type ConnectorsConfig struct {
-	RegistryURL string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
-	Timeout     int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
 }
 
 // check returns an error that names the variable of a wrong value.
@@ -74,6 +95,9 @@ func (c ConnectorsConfig) check() error {
 	}
 	if c.Timeout <= 0 {
 		return fmt.Errorf("DUQ_CONNECTORS_TIMEOUT: not above zero: %d", c.Timeout)
+	}
+	if c.SignInTimeout <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_SIGNIN_TIMEOUT: not above zero: %d", c.SignInTimeout)
 	}
 	return nil
 }
@@ -160,7 +184,10 @@ func (p program) core() error {
 	if err != nil {
 		return err
 	}
-	if err := cfg.check(); err != nil {
+	if err := cfg.ConnectorsConfig.check(); err != nil {
+		return err
+	}
+	if err := cfg.PublicConfig.check(); err != nil {
 		return err
 	}
 	sealer, err := secretspg.NewSealer(cfg.StoreKey)
