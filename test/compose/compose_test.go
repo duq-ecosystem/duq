@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -36,6 +37,18 @@ func exampleEnv() []string {
 		}
 	}
 	return lines
+}
+
+// exampleEnvWith returns the lines of exampleEnv with the value of every variable of values in place of its own.
+func exampleEnvWith(values map[string]string) []string {
+	env := exampleEnv()
+	for i, line := range env {
+		key, _, _ := strings.Cut(line, "=")
+		if value, ok := values[key]; ok {
+			env[i] = key + "=" + value
+		}
+	}
+	return env
 }
 
 func writeEnvFile(t *testing.T, lines []string) string {
@@ -137,24 +150,8 @@ func builtImage(t *testing.T) string {
 }
 
 func TestStackRefusesAMissingRuntime(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	image := builtImage(t)
-	env := exampleEnv()
-	lines := make([]string, 0, len(env))
-	for _, line := range env {
-		key, _, _ := strings.Cut(line, "=")
-		switch key {
-		case "DUQ_IMAGE":
-			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT", "DUQ_PUBLIC_PORT":
-			line = key + "=" + freePort(t)
-		case "DUQ_ENGINE_RUNTIME":
-			line = key + "=" + filepath.Join(t.TempDir(), "missing")
-		case "COMPOSE_PROFILES":
-			line = key + "=runtime"
-		}
-		lines = append(lines, line)
-	}
-	envFile := writeEnvFile(t, lines)
+	envFile := stackEnv(t, builtImage(t),
+		map[string]string{"DUQ_ENGINE_RUNTIME": filepath.Join(t.TempDir(), "missing"), "COMPOSE_PROFILES": "runtime"})
 	project := uniqueProject(t)
 	t.Cleanup(func() {
 		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
@@ -176,35 +173,22 @@ func TestStackRefusesAMissingRuntime(t *testing.T) { //nolint:paralleltest // th
 	}
 }
 
-// stackEnv returns an environment file of .env.example for image, on free ports, with a runtime that exists and the
-// Compose profiles profiles.
-func stackEnv(t *testing.T, image, profiles string) string {
+// stackEnv returns an environment file of .env.example for image, on free ports, with a runtime that exists, and with
+// the values of values in place of those.
+func stackEnv(t *testing.T, image string, values map[string]string) string {
 	t.Helper()
 	runtime := filepath.Join(t.TempDir(), "runtime")
 	if err := os.WriteFile(runtime, nil, 0o755); err != nil { //nolint:gosec // G306: the runtime's executable is executable.
 		t.Fatal(err)
 	}
-	env := exampleEnv()
-	lines := make([]string, 0, len(env))
-	for _, line := range env {
-		key, _, _ := strings.Cut(line, "=")
-		switch key {
-		case "DUQ_IMAGE":
-			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT", "DUQ_PUBLIC_PORT":
-			line = key + "=" + freePort(t)
-		case "DUQ_ENGINE_RUNTIME":
-			line = key + "=" + runtime
-		case "COMPOSE_PROFILES":
-			line = key + "=" + profiles
-		}
-		lines = append(lines, line)
-	}
-	return writeEnvFile(t, lines)
+	stack := map[string]string{"DUQ_IMAGE": image, "DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t),
+		"DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE_RUNTIME": runtime}
+	maps.Copy(stack, values)
+	return writeEnvFile(t, exampleEnvWith(stack))
 }
 
 func TestWithoutTheProfileNoContainerOfTheEngineExists(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	envFile := stackEnv(t, builtImage(t), "")
+	envFile := stackEnv(t, builtImage(t), nil)
 	project := uniqueProject(t)
 	t.Cleanup(func() {
 		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
@@ -245,7 +229,7 @@ func postgresImage(t *testing.T) string {
 
 func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
-	envFile := stackEnv(t, image, "runtime")
+	envFile := stackEnv(t, image, map[string]string{"COMPOSE_PROFILES": "runtime"})
 	project := uniqueProject(t)
 	compose := func(args ...string) (string, error) {
 		return run(t, "docker", append([]string{"compose", "--project-name", project, "--env-file", envFile}, args...)...)
@@ -292,25 +276,9 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 // TestTheEdgeServesThePublicAddress reads the stack of a configuration whose public address Duq serves itself:
 // caddy validate does not read the command reverse-proxy, so docker compose config is what checks it.
 func TestTheEdgeServesThePublicAddress(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	env := exampleEnv()
-	lines := make([]string, 0, len(env))
-	for _, line := range env {
-		key, _, _ := strings.Cut(line, "=")
-		switch key {
-		case "DUQ_ENGINE":
-			line = key + "=antigravity"
-		case "COMPOSE_PROFILES":
-			line = key + "=runtime,edge"
-		case "DUQ_PUBLIC_URL":
-			line = key + "=https://duq.example"
-		case "DUQ_PUBLIC_HOST":
-			line = key + "=duq.example"
-		case "DUQ_PUBLIC_EDGE":
-			line = key + "=true"
-		}
-		lines = append(lines, line)
-	}
-	envFile := writeEnvFile(t, lines)
+	envFile := writeEnvFile(t, exampleEnvWith(map[string]string{"DUQ_ENGINE": "antigravity",
+		"COMPOSE_PROFILES": "runtime,edge", "DUQ_PUBLIC_URL": "https://duq.example", "DUQ_PUBLIC_HOST": "duq.example",
+		"DUQ_PUBLIC_EDGE": "true"}))
 
 	out, err := run(t, "docker", "compose", "--project-name", uniqueProject(t), "--env-file", envFile, "config",
 		"--format", "json")

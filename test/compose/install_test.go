@@ -108,82 +108,60 @@ func installer(t *testing.T, image, dir string) string {
 }
 
 func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	image := builtImage(t)
-	dir := installation(t, image)
-	keyboard, tty, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
 	// The credential of the environment is kept without a question, so the installer reaches the key question.
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native",
-		defaultCredential(t).Variable+"=123456:"+strings.Repeat("A", 35))
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	screen := watch(t, keyboard)
-	t.Logf("the key question:\n%s", screen.waitFor(t, "API key of the model provider"))
-	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
-		t.Fatal(err)
-	}
-	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
+	interruptInstaller(t, nil, []string{defaultCredential(t).Variable + "=123456:" + strings.Repeat("A", 35)},
+		"API key of the model provider")
 }
 
 func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	image := builtImage(t)
-	dir := installation(t, image)
-	keyboard, tty, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	// The terminal is the installer's controlling terminal, as a login's is: Ctrl-C there is the SIGINT of its line
 	// discipline.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	screen := watch(t, keyboard)
-	t.Logf("the database step:\n%s", screen.waitFor(t, "Database"))
-	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
-		t.Fatal(err)
-	}
-	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
+	interruptInstaller(t, &syscall.SysProcAttr{Setsid: true, Setctty: true}, nil, "Database")
 }
 
 func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+	interruptInstaller(t, nil, nil, "✓ Database", defaultCredential(t).Title)
+}
+
+// interruptInstaller starts the installer of an installation of the built image on a pseudo-terminal, with the
+// variables env and the process attributes attr, waits until the screen holds each of shown in turn, presses Ctrl-C
+// and requires that the installer ends interrupted once. A cleanup closes both sides of the terminal and waits until
+// the screen is no longer read.
+func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, shown ...string) {
+	t.Helper()
 	image := builtImage(t)
 	dir := installation(t, image)
 	keyboard, tty, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
 	}
+	screen := watch(t, keyboard)
+	t.Cleanup(func() {
+		if err := tty.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			t.Error(err)
+		}
+		if err := keyboard.Close(); err != nil {
+			t.Error(err)
+		}
+		screen.untilClosed()
+	})
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native"), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	screen := watch(t, keyboard)
-	credential := defaultCredential(t)
-	t.Logf("the database step:\n%s", screen.waitFor(t, "✓ Database"))
-	t.Logf("the credential field:\n%s", screen.waitFor(t, credential.Title))
+	for _, text := range shown {
+		t.Logf("the screen holds %q:\n%s", text, screen.waitFor(t, text))
+	}
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}
-	assertInterruptedOnce(t, cmd, tty, keyboard, screen)
+	assertInterruptedOnce(t, cmd, tty, screen)
 }
 
 // defaultCredential returns the credential of the default channel of .env.example.
@@ -205,10 +183,9 @@ func defaultCredential(t *testing.T) channel.Credential {
 	return channel.Credential{}
 }
 
-// assertInterruptedOnce waits for the installer cmd on the terminal tty, whose controlling side is keyboard, and
-// requires that it ended with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`
+// assertInterruptedOnce waits for the installer cmd on the terminal tty and requires that it ended with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`
 // once, on a line of its own.
-func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, screen *terminalScreen) {
+func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty *os.File, screen *terminalScreen) {
 	t.Helper()
 	err := cmd.Wait()
 	var exitErr *exec.ExitError
@@ -228,9 +205,6 @@ func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, 
 	}
 	shown := screen.untilClosed()
 	t.Logf("the terminal after Ctrl-C:\n%s", shown)
-	if err := keyboard.Close(); err != nil {
-		t.Error(err)
-	}
 	if got := strings.Count(shown, "duq: interrupted"); got != 1 {
 		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
 	}
@@ -245,31 +219,11 @@ func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, 
 func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
-	env := exampleEnv()
-	lines := make([]string, 0, len(env))
-	for _, line := range env {
-		key, _, _ := strings.Cut(line, "=")
-		switch key {
-		case "COMPOSE_PROJECT_NAME":
-			line = key + "=" + uniqueProject(t)
-		case "DUQ_IMAGE":
-			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT", "DUQ_PUBLIC_PORT":
-			line = key + "=" + freePort(t)
-		case "DUQ_ENGINE":
-			line = key + "=native"
-		case "DUQ_ENGINE_URL":
-			line = key + "=http://127.0.0.1:1"
-		case "DUQ_ENGINE_RUNTIME":
-			line = key + "=/dev/null"
-		case "DUQ_STORE_KEY", "DUQ_NODE_KEY":
-			line = key + "=" + strings.Repeat("ab", 32)
-		case "DUQ_PUBLIC_URL":
-			line = key + "=https://duq.example"
-		}
-		lines = append(lines, line)
-	}
-	lines = append(lines, "DUQ_TELEGRAM_OWNER_ID=42")
+	key := strings.Repeat("ab", 32)
+	lines := append(exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
+		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE": "native",
+		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_ENGINE_RUNTIME": "/dev/null", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key,
+		"DUQ_PUBLIC_URL": "https://duq.example"}), "DUQ_TELEGRAM_OWNER_ID=42")
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
