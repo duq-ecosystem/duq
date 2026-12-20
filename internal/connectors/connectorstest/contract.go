@@ -39,7 +39,7 @@ func sample(name string) connectors.Connector {
 	return connectors.Connector{
 		Name: name, Title: "Title of " + name, URL: "https://" + name + ".example/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{
-			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true, Secret: true},
+			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
 			{Name: "X-Region", Description: "The region"},
 		},
 	}

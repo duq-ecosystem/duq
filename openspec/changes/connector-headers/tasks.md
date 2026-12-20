@@ -5,6 +5,8 @@
 - [x] 1.2 Scenario "A constant required header is sent as declared": `(*Manager).headers` (D-2), used at the
       connection, the refresh and the call of a tool
 - [x] 1.3 Scenario "A server that fails is told with its cause": the test compares the whole text (D-3)
+- [x] 1.4 The field `Secret` of a header, read by nothing, is removed from `connectors.Header` and `registry.Header`,
+      with the registry's `isSecret`
 
 ## 2. Checks
 

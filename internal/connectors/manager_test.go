@@ -316,7 +316,7 @@ func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 
 // keyed is the entry of the registry io.example/docs, whose server at docs.example asks for a token.
 var keyed = registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
-	`"headers":[{"name":"Authorization","description":"The token.","isRequired":true,"isSecret":true,"value":"Bearer {token}"}]}]`)
+	`"headers":[{"name":"Authorization","description":"The token.","isRequired":true,"value":"Bearer {token}"}]}]`)
 
 func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	t.Parallel()
@@ -331,7 +331,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	c, err := f.store.Get(t.Context(), "docs")
 	want := connectors.Connector{
 		Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: "streamable-http",
-		Headers: []connectors.Header{{Name: "Authorization", Description: "The token.", Value: "Bearer {token}", Required: true, Secret: true}},
+		Headers: []connectors.Header{{Name: "Authorization", Description: "The token.", Value: "Bearer {token}", Required: true}},
 	}
 	if err != nil || !reflect.DeepEqual(c, want) {
 		t.Fatalf("the store holds %+v, %v; want %+v", c, err, want)
@@ -363,7 +363,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	if err := f.store.Add(t.Context(), connectors.Connector{
 		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
-		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true, Secret: true}},
+		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -406,9 +406,9 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	if err := f.store.Add(t.Context(), connectors.Connector{
 		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{
-			{Name: "X-Key", Description: "The key", Required: true, Secret: true},
+			{Name: "X-Key", Description: "The key", Required: true},
 			{Name: "X-Region", Description: "The region"},
-			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true, Secret: true},
+			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -601,7 +601,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	}
 	if err := f.store.Add(t.Context(), connectors.Connector{
 		Name: "b", Title: "Title of b", URL: "https://b.test/mcp", Transport: "streamable-http",
-		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true, Secret: true}},
+		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}},
 	}); err != nil {
 		t.Fatal(err)
 	}
