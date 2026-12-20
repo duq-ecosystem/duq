@@ -176,8 +176,8 @@ type offer struct {
 
 // offered returns the offer of the registry entry e, and whether Duq offers it: e is active and has a remote of the
 // transport mcp.StreamableHTTP or mcp.SSE, the first of which is used, a Store can keep its texts, its name is plain
-// and at most entryNameLength characters, its address at most entryAddressLength bytes, and the name of each of its
-// headers is a token. Its title is its name when it has none to show.
+// and at most entryNameLength characters, its address at most entryAddressLength bytes, and it has at most
+// entryHeaders headers, each within its bounds. Its title is its name when it has none to show.
 func offered(e registry.Entry) (offer, bool) {
 	if !e.Active || utf8.RuneCountInString(e.Name) > entryNameLength {
 		return offer{}, false
@@ -189,13 +189,13 @@ func offered(e registry.Entry) (offer, bool) {
 	remote := e.Remotes[i]
 	texts := []string{e.Name, e.Title, e.Description, remote.URL}
 	headers := make([]Header, 0, len(remote.Headers))
-	tokens := true
+	fit := len(remote.Headers) <= entryHeaders
 	for _, h := range remote.Headers {
 		texts = append(texts, h.Description)
-		tokens = tokens && token(h.Name)
+		fit = fit && headerFits(h)
 		headers = append(headers, Header{Name: h.Name, Description: shown(h.Description), Value: h.Value, Required: h.Required})
 	}
-	if !tokens || !Keepable(texts...) || !plain(e.Name) || len(remote.URL) > entryAddressLength {
+	if !fit || !Keepable(texts...) || !plain(e.Name) || len(remote.URL) > entryAddressLength {
 		return offer{}, false
 	}
 	title := shown(e.Title)
@@ -208,11 +208,22 @@ func offered(e registry.Entry) (offer, bool) {
 	}, true
 }
 
-// The bounds of a registry entry Duq offers: the characters of its name, and the bytes of the address of a remote.
+// The bounds of a registry entry Duq offers: the characters of its name, the bytes of the address of a remote, the
+// headers of a remote, the characters of a header's name, and the bytes of a header's declared value.
 const (
 	entryNameLength    = 200
 	entryAddressLength = 2048
+	entryHeaders       = 20
+	headerNameLength   = 100
+	headerValueLength  = 1000
 )
+
+// headerFits reports whether the header h of a registry entry is within its bounds: its name a token of at most
+// headerNameLength characters, and its declared value at most headerValueLength bytes of printable ASCII.
+func headerFits(h registry.Header) bool {
+	return token(h.Name) && len(h.Name) <= headerNameLength && len(h.Value) <= headerValueLength &&
+		!strings.ContainsFunc(h.Value, func(r rune) bool { return r < ' ' || r > '~' })
+}
 
 // token reports whether name is a token of RFC 9110, section 5.6.2, the form of the name of an HTTP header.
 func token(name string) bool {

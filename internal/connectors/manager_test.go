@@ -1380,3 +1380,31 @@ func TestARegistryEntryTooLongIsNotOffered(t *testing.T) {
 		t.Fatalf("Search returned\n%.300s\nwant the entry at the bounds alone", got)
 	}
 }
+
+func TestARegistryEntryWhoseHeadersPassTheirBoundsIsNotOffered(t *testing.T) {
+	t.Parallel()
+	header := func(name, value string) string { return `{"name":"` + name + `","value":"` + value + `","isRequired":true}` }
+	entry := func(name string, headers ...string) string {
+		return registryEntry(name, `[{"type":"streamable-http","url":"https://`+name[len("io.example/"):]+
+			`.example/mcp","headers":[`+strings.Join(headers, ",")+`]}]`)
+	}
+	twenty := make([]string, 0, 21)
+	for i := range 21 {
+		twenty = append(twenty, header(fmt.Sprintf("X-Key-%d", i), "v"))
+	}
+	f := newFixture(t,
+		entry("io.example/bounds", append(twenty[:19:19], header(strings.Repeat("n", 100), strings.Repeat("v", 1000)))...),
+		entry("io.example/count", twenty...),
+		entry("io.example/name", header(strings.Repeat("n", 101), "v")),
+		entry("io.example/value", header("X-Key", strings.Repeat("v", 1001))),
+		entry("io.example/ascii", header("X-Key", "vé")),
+		entry("io.example/control", header("X-Key", `v\u0007`)),
+	)
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "io.example"))
+
+	if lines := strings.Split(got, "\n"); len(lines) != 1 || !strings.HasPrefix(lines[0], "io.example/bounds — ") {
+		t.Fatalf("Search returned\n%.300s\nwant the entry at the bounds alone", got)
+	}
+}

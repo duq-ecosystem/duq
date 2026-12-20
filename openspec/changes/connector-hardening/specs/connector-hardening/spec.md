@@ -502,8 +502,16 @@ source, not the address. `Asks for:` SHALL name only the headers asked of the ow
 
 ### Requirement: A registry entry too long is not offered
 
-A registry entry whose name is longer than 200 characters, or whose address is longer than 2048 bytes, SHALL NOT be
-offered: a search SHALL NOT list it, and it SHALL NOT be connected by its name.
+A registry entry whose name is longer than 200 characters, whose address is longer than 2048 bytes, or which has
+more than 20 headers, a header name longer than 100 characters, or a header value longer than 1000 bytes or not of
+printable ASCII, SHALL NOT be offered: a search SHALL NOT list it, and it SHALL NOT be connected by its name.
+
+#### Scenario: Pipeline: A registry entry whose headers pass their bounds is not offered
+- **GIVEN** registry entries with 20 headers, one of a name of 100 characters and a value of 1000 bytes, with 21
+  headers, with a header name of 101 characters, with a value of 1001 bytes, with a value holding `é`, and with one
+  holding U+0007
+- **WHEN** the registry is searched
+- **THEN** only the entry at the bounds is listed
 
 #### Scenario: Pipeline: A registry entry too long is not offered
 - **GIVEN** registry entries with a name of 200 characters and an address of 2048 bytes, with a name of 201

@@ -284,9 +284,13 @@ connection removed when the sign-in was to connect it. Nothing of the link is to
 ### D-19. A registry entry too long is not offered
 
 `offered` offers no entry whose name is longer than `entryNameLength`, 200, characters, or whose address, of the
-first remote of a transport Duq speaks, is longer than `entryAddressLength`, 2048, bytes. Both are constants of
-`internal/connectors/resolve.go`, their one source: the name bounds the text of a search line and of a connector's
-title, and the address the card and the stored connector; no registry entry Duq connects is near them.
+first remote of a transport Duq speaks, is longer than `entryAddressLength`, 2048, bytes, or whose remote has more
+than `entryHeaders`, 20, headers, or a header whose name is longer than `headerNameLength`, 100, characters, or
+whose declared value is longer than `headerValueLength`, 1000, bytes or holds a character outside printable ASCII
+(space to `~`). All are constants of `internal/connectors/resolve.go`, their one source: the name bounds the text of
+a search line and of a connector's title, the address the card and the stored connector, and the headers the card
+of a connection, which is shown before the owner's approval, and the kept connector; no registry entry Duq connects
+is near them.
 
 ### D-20. A grant belongs to the address it was given for
 
