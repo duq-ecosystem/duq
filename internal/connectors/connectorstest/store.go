@@ -33,15 +33,23 @@ func New() *Store {
 // errUnstorable is the error of a text connectors.Storable refuses, as the store of Postgres refuses it.
 var errUnstorable = errors.New("connectorstest: a text with a NUL character or not of UTF-8")
 
+// errTakenID is the error of a connector whose ID is taken, as the store of Postgres refuses it.
+var errTakenID = errors.New("connectorstest: the ID is taken")
+
 // Add keeps the connector, not connected.
 func (s *Store) Add(_ context.Context, c connectors.Connector) error {
-	if !connectors.Storable(c.Name, c.Title, c.URL, c.Transport) {
+	if !connectors.Storable(c.ID, c.Name, c.Title, c.URL, c.Transport) {
 		return errUnstorable
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.entries[c.Name]; ok {
 		return connectors.ErrExists
+	}
+	for _, e := range s.entries {
+		if e.connector.ID == c.ID {
+			return errTakenID
+		}
 	}
 	c.Headers = slices.Clone(c.Headers)
 	c.Connected = false

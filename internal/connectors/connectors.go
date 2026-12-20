@@ -31,6 +31,8 @@ type Header struct {
 
 // Connector is a connected MCP server.
 type Connector struct {
+	// ID identifies the connector, given once when it is kept: a connector kept later under its name has another.
+	ID    string
 	Name  string
 	Title string
 	URL   string
@@ -74,7 +76,7 @@ type Tool struct {
 // Store keeps the connectors and their tools. It refuses, with an error, a connector or a tool one of whose texts
 // Storable refuses.
 type Store interface { //nolint:interfacebloat // The connectors and their tools are kept, read and changed by seven actions.
-	// Add keeps the connector, not connected; ErrExists when its name is taken.
+	// Add keeps the connector, not connected; ErrExists when its name is taken, and an error when its ID is.
 	Add(ctx context.Context, c Connector) error
 	// Get returns the connector name, or ErrNotFound.
 	Get(ctx context.Context, name string) (Connector, error)

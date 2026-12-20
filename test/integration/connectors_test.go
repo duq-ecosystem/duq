@@ -69,7 +69,7 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 func TestTheStoreKeepsTheDeepestSchemaGoDecodes(t *testing.T) {
 	t.Parallel()
 	store := connectorspg.New(migratedPool(t))
-	if err := store.Add(t.Context(), connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http"}); err != nil {
+	if err := store.Add(t.Context(), connectors.Connector{ID: "srv", Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http"}); err != nil {
 		t.Fatal(err)
 	}
 	nested := func(levels int) json.RawMessage {

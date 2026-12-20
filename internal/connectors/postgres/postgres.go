@@ -13,7 +13,7 @@ import (
 )
 
 // selectConnector reads the columns of a connectors.Connector, in the order of its fields.
-const selectConnector = `SELECT name, title, url, transport, headers, connected_at IS NOT NULL FROM connectors`
+const selectConnector = `SELECT id, name, title, url, transport, headers, connected_at IS NOT NULL FROM connectors`
 
 // Store keeps the connectors and their tools.
 type Store struct {
@@ -27,14 +27,15 @@ func New(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
-// Add keeps the connector, not connected, or returns connectors.ErrExists when its name is taken.
+// Add keeps the connector, not connected, or returns connectors.ErrExists when its name is taken; a taken ID is the
+// error of the constraint connectors_id_key.
 func (s *Store) Add(ctx context.Context, c connectors.Connector) error {
 	headers, err := json.Marshal(c.Headers)
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO connectors (name, title, url, transport, headers)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (name) DO NOTHING`, c.Name, c.Title, c.URL, c.Transport, headers)
+	tag, err := s.pool.Exec(ctx, `INSERT INTO connectors (id, name, title, url, transport, headers)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO NOTHING`, c.ID, c.Name, c.Title, c.URL, c.Transport, headers)
 	if err != nil {
 		return err
 	}

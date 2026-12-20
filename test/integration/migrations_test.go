@@ -92,7 +92,8 @@ func TestTheSchemaHasNoTableOfCredentials(t *testing.T) {
 func TestTheToolsNoEngineTakesAreDeleted(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
-	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 4`); err != nil {
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id >= 4;
+		ALTER TABLE connectors DROP COLUMN id`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO connectors (name, title, url, transport, headers)
@@ -124,5 +125,29 @@ func TestTheToolsNoEngineTakesAreDeleted(t *testing.T) {
 	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || !slices.Equal(names, []string{"i", "j", "k"}) {
 		t.Fatalf("the tools kept are %v, %v; want i, j and k", names, err)
+	}
+}
+
+func TestAConnectorKeptBeforeItsIDIsIdentifiedByItsName(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	if _, err := pool.Exec(t.Context(), `ALTER TABLE connectors DROP COLUMN id;
+		DELETE FROM goose_db_version WHERE version_id = 5;
+		INSERT INTO connectors (name, title, url, transport, headers)
+		VALUES ('srv', 'Srv', 'https://srv.test/mcp', 'streamable-http', '[]')`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := migrations.Up(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+
+	var id string
+	if err := pool.QueryRow(t.Context(), `SELECT id FROM connectors WHERE name = 'srv'`).Scan(&id); err != nil || id != "srv" {
+		t.Fatalf("the connector kept before has the ID %q, %v; want its name", id, err)
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO connectors (id, name, title, url, transport, headers)
+		VALUES ('srv', 'other', 'Other', 'https://other.test/mcp', 'streamable-http', '[]')`); err == nil {
+		t.Fatal("a second connector of the ID srv was kept, want it refused")
 	}
 }

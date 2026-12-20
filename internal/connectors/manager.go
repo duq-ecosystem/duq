@@ -2,6 +2,8 @@ package connectors
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"slices"
@@ -96,8 +98,10 @@ func (m *Manager) connectTo(ctx context.Context, server string, c Connector) (st
 	return m.finish(ctx, kept)
 }
 
-// kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.
+// kept keeps the connector c, not connected, under an ID of its own, and returns it, or returns the kept connector of
+// its name.
 func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
+	c.ID = newID()
 	err := m.store.Add(ctx, c)
 	if errors.Is(err, ErrExists) {
 		return m.store.Get(ctx, c.Name)
@@ -127,6 +131,13 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return didNotConnectText(c.Title, err), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, listing)
+}
+
+// newID returns a new ID of a connector: 16 random bytes, in hex.
+func newID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b) // crypto/rand.Read never returns an error.
+	return hex.EncodeToString(b)
 }
 
 // unauthorized answers a server of c that asks for a sign-in, for the purpose: it starts a sign-in, or says why Duq

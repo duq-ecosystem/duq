@@ -42,7 +42,12 @@ approval and no leak of a key, and found the defects below. Each is fixed where 
 
 ## What is stored
 
-Nothing new: no new table. `connector_tools` is written by the tool's name instead of its position. The column type
+No new table. The column `connectors.id text NOT NULL UNIQUE`, added by the SQL migration `0005_connector_id.sql`,
+is the identity of a kept connector: 16 random bytes from `crypto/rand` in hex, given once when it is kept. It
+exists because a name is taken again by a connector kept after its removal: what outlives one read of a connector
+(a session, a renewal, a sign-in, an approved call) and the secrets `connector/<id>` and `oauth/<id>` are bound to
+the ID, so none of them reaches the connector kept later under the name. A row kept by an earlier version is given
+`id = name`, the name its secrets are kept under. `connector_tools` is written by the tool's name instead of its position. The column type
 of `events.data` changes to `json`. The goose Go migration `0004_connector_tools_schema.go`, given to the
 provider by `goose.WithGoMigrations`, deletes the rows of `connector_tools`, kept by earlier versions, whose
 `input_schema` the rule of `tools.ValidateSchema` as of this migration refuses, applied by the migration's own copy

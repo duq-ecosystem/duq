@@ -290,7 +290,7 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
+		ID: "srv", Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestAConnectorWithoutToolsHasNothingToSet(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
+		ID: "srv", Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestATakenNameIsRefused(t *testing.T) {
 	for name, address := range map[string]string{
 		"cloudflare": "https://other.example/mcp", "gitmcp-address": "https://other.example/mcp", "srv-test": "https://srv.test/other",
 	} {
-		if err := f.store.Add(t.Context(), connectors.Connector{Name: name, Title: name, URL: address, Transport: "streamable-http"}); err != nil {
+		if err := f.store.Add(t.Context(), connectors.Connector{ID: name, Name: name, Title: name, URL: address, Transport: "streamable-http"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -562,7 +562,7 @@ func TestAnApprovedConnectionWhoseNameWasTakenSinceItsCardIsRefused(t *testing.T
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	p := connectors.NewProvider(f.manager)
 	prepared := prepare(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
-	if err := f.store.Add(t.Context(), connectors.Connector{Name: "srv-test", Title: "Other", URL: "https://srv.test/other", Transport: "streamable-http"}); err != nil {
+	if err := f.store.Add(t.Context(), connectors.Connector{ID: "srv-test", Name: "srv-test", Title: "Other", URL: "https://srv.test/other", Transport: "streamable-http"}); err != nil {
 		t.Fatal(err)
 	}
 

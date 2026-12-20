@@ -491,7 +491,7 @@ func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
 	f := newFixture(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		ID: "srv", Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -965,7 +965,7 @@ func TestASignInOfAnotherAddressKeepsNoGrant(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := f.store.Add(t.Context(), connectors.Connector{
-			Name: "srv-test", Title: "Other", URL: "https://other.test/mcp", Transport: "streamable-http",
+			ID: "srv-test", Name: "srv-test", Title: "Other", URL: "https://other.test/mcp", Transport: "streamable-http",
 		}); err != nil {
 			t.Fatal(err)
 		}

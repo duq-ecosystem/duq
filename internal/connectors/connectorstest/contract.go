@@ -21,6 +21,7 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 		{"an added connector is read back, not connected", addedReadBack},
 		{"a connector without headers is read back without headers", noHeaders},
 		{"a taken name is refused and keeps the first connector", takenName},
+		{"a taken ID is refused and nothing of the connector is kept", takenID},
 		{"the connectors are listed by name", listedByName},
 		{"set tools are read back by position and mark the connector connected", toolsReadBack},
 		{"a state set is read back for the tools named only", stateSet},
@@ -39,7 +40,7 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 // sample returns a connector named name with two headers.
 func sample(name string) connectors.Connector {
 	return connectors.Connector{
-		Name: name, Title: "Title of " + name, URL: "https://" + name + ".example/mcp", Transport: "streamable-http",
+		ID: "id of " + name, Name: name, Title: "Title of " + name, URL: "https://" + name + ".example/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{
 			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
 			{Name: "X-Region", Description: "The region"},
@@ -86,6 +87,20 @@ func takenName(t *testing.T, s connectors.Store) {
 	}
 	if got, err := s.Get(t.Context(), "a"); err != nil || got.Title != first.Title {
 		t.Fatalf("Get returned %+v, %v; want the first connector", got, err)
+	}
+}
+
+// takenID checks that adding a connector of a taken ID fails and keeps nothing of it.
+func takenID(t *testing.T, s connectors.Store) {
+	add(t, s, sample("a"))
+	second := sample("b")
+	second.ID = sample("a").ID
+
+	if err := s.Add(t.Context(), second); err == nil {
+		t.Fatal("Add of a taken ID returned no error")
+	}
+	if _, err := s.Get(t.Context(), "b"); !errors.Is(err, connectors.ErrNotFound) {
+		t.Fatalf("Get of the refused connector returned %v, want ErrNotFound", err)
 	}
 }
 

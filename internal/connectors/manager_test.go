@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -188,7 +189,7 @@ func (f *fixture) connectAllFeaturedBut(t *testing.T, names ...string) {
 	}
 	for _, s := range list {
 		if !contains(names, s.Name) {
-			if err := f.store.Add(t.Context(), connectors.Connector{Name: s.Name, Title: s.Title, URL: s.URL, Transport: s.Transport}); err != nil {
+			if err := f.store.Add(t.Context(), connectors.Connector{ID: s.Name, Name: s.Name, Title: s.Title, URL: s.URL, Transport: s.Transport}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -435,11 +436,11 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 	c, err := f.store.Get(t.Context(), "docs")
 	want := connectors.Connector{
-		Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: "streamable-http",
+		ID: c.ID, Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{{Name: "Authorization", Description: "The token.", Value: "Bearer {token}", Required: true}},
 	}
-	if err != nil || !reflect.DeepEqual(c, want) {
-		t.Fatalf("the store holds %+v, %v; want %+v", c, err, want)
+	if err != nil || !reflect.DeepEqual(c, want) || !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(c.ID) {
+		t.Fatalf("the store holds %+v, %v; want %+v with an ID of 16 random bytes in hex", c, err, want)
 	}
 	if asked := f.hosts.requests("docs.example"); len(asked) != 0 {
 		t.Fatalf("the server was asked %d requests, want none", len(asked))
@@ -467,7 +468,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	f := newFixture(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		ID: "srv", Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
 	}); err != nil {
 		t.Fatal(err)
@@ -509,7 +510,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	f := newFixture(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		ID: "srv", Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{
 			{Name: "X-Key", Description: "The key", Required: true},
 			{Name: "X-Region", Description: "The region"},
@@ -554,7 +555,7 @@ func TestTwoKeysAtOnceKeepBothHeaders(t *testing.T) {
 		f := newFixture(t)
 		f.serve("srv.test", sdkTool("find", "Finds"))
 		if err := f.store.Add(t.Context(), connectors.Connector{
-			Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+			ID: "srv", Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
 			Headers: []connectors.Header{
 				{Name: "X-Key", Description: "The key", Required: true},
 				{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
@@ -638,7 +639,7 @@ func TestAServerOfTheRegistryDuqCannotConnectIsTold(t *testing.T) {
 func (f *fixture) keep(t *testing.T, name string, state connectors.State, names ...string) {
 	t.Helper()
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: name, Title: "Title of " + name, URL: "https://" + name + ".test/mcp", Transport: "streamable-http",
+		ID: name, Name: name, Title: "Title of " + name, URL: "https://" + name + ".test/mcp", Transport: "streamable-http",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -772,7 +773,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "b", Title: "Title of b", URL: "https://b.test/mcp", Transport: "streamable-http",
+		ID: "b", Name: "b", Title: "Title of b", URL: "https://b.test/mcp", Transport: "streamable-http",
 		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}},
 	}); err != nil {
 		t.Fatal(err)
@@ -1246,7 +1247,7 @@ func TestARemovalLeavesNoKey(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		if err := f.store.Add(t.Context(), connectors.Connector{
-			Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+			ID: "srv", Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
 			Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}},
 		}); err != nil {
 			t.Fatal(err)
