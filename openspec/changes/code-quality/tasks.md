@@ -13,7 +13,7 @@
 - [x] 2.3 native.go:62 and :515: the local `call` hides the package function `call`, which takes 7 parameters. `models` (:543) is named like the `models` package but actually checks a key. Fix: rename them (for example `do` and `checkKey`) and pass a request struct.
 - [x] 2.4 native.go:119-122: the callback assigns the outer `err`. Fix: use a local variable.
 - [x] 2.5 native.go:309-310: `+=` on every chunk is quadratic. Fix: `strings.Builder`.
-- [ ] 2.6 native.go:140 against mcpbridge/bridge.go:29: the default for an empty schema is `{}` here and `{"type":"object"}` there, one rule with two sources. Fix: keep one.
+- [x] 2.6 native.go:140 against mcpbridge/bridge.go:29: the default for an empty schema is `{}` here and `{"type":"object"}` there, one rule with two sources. Fix: keep one.
 
 ## 3. internal/engine/antigravity
 

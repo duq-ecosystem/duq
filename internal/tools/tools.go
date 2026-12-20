@@ -7,11 +7,14 @@ import (
 	"fmt"
 )
 
+// EmptySchema is the input schema of a tool that names none: an object of any properties.
+const EmptySchema = `{"type":"object"}`
+
 // Tool describes one tool.
 type Tool struct {
 	Name        string
 	Description string
-	// InputSchema is a JSON Schema, as in MCP.
+	// InputSchema is a JSON Schema, as in MCP; empty, it is EmptySchema.
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool

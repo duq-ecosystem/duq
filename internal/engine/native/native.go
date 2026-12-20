@@ -130,7 +130,7 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 	for i, t := range list {
 		params := t.InputSchema
 		if len(bytes.TrimSpace(params)) == 0 {
-			params = json.RawMessage("{}")
+			params = json.RawMessage(tools.EmptySchema)
 		}
 		defs[i] = toolDefinition{
 			Type: "function",
