@@ -1,5 +1,6 @@
 ## 1. The linters
 
+- [ ] 1.0 Record the count of code lines (no blank, no comment lines) of every package's non-test, non-generated Go files before the first edit
 - [ ] 1.1 Enable in `.golangci.yaml` the linters of D-1 and the formatter `goimports`; turn on the default checks of `gocritic`; remove the repository-wide exclusions of `gosec` G204, G304, G702–G704 and mark each call with `//nolint:gosec` and its reason
 - [ ] 1.2 Fix every issue the newly enabled linters report, in the place it originates
 
@@ -166,6 +167,7 @@
 - [ ] 21.1 The spec delta of this change holds, as MODIFIED requirements copied whole from `openspec/specs/` with only the sentence of D-2 replaced, every requirement that quotes the old text of a rejected tool (`telegram-text-turn`, `architecture` twice, `engine-native`)
 - [ ] 21.2 `AGENTS.md`, `docs/architecture.md`, `deploy/.env.example` state what changed
 - [ ] 21.3 Build, linter with `0 issues`, unit tests, integration tests, `test/compose`, `govulncheck`, `buf lint` and `buf breaking`, `openspec validate --all --strict`
+- [ ] 22.4 The count of 1.0 again: the total is smaller than before; the pull request holds the table of every package before and after
 
 ## 22. Production
 
