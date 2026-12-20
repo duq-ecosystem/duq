@@ -45,8 +45,9 @@ approval and no leak of a key, and found the defects below. Each is fixed where 
 Nothing new: no new table. `connector_tools` is written by the tool's name instead of its position. The column type
 of `events.data` changes to `json`. The goose Go migration `0004_connector_tools_schema.go`, given to the
 provider by `goose.WithGoMigrations`, deletes the rows of `connector_tools`, kept by earlier versions, whose
-`input_schema` `tools.ObjectSchema` refuses, the one rule and no second copy of it in SQL: no engine takes them; a refresh of their connector reads them again by the rule of
-today.
+`input_schema` the rule of `tools.ObjectSchema` as of this migration refuses, applied by the migration's own copy
+of the rule, frozen with it, and no copy of it in SQL: no engine takes them; a refresh of their connector reads them
+again by the rule of today.
 
 ## What is deliberately absent
 
