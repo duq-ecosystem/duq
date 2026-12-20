@@ -5,12 +5,14 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"testing"
 )
 
 // handlerTransport is an http.RoundTripper that serves each request with a handler in the test's process. The
 // response is returned when the handler writes its header, and its body streams what the handler writes after, so
 // that a stream of server-sent events works as over a network.
 type handlerTransport struct {
+	t       *testing.T
 	handler http.Handler
 }
 
@@ -21,7 +23,9 @@ func (h handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	go func() {
 		defer func() {
 			w.start(http.StatusOK)
-			_ = out.Close()
+			if err := out.Close(); err != nil {
+				h.t.Error(err)
+			}
 		}()
 		h.handler.ServeHTTP(w, req.Clone(ctx))
 	}()

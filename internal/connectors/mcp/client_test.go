@@ -54,15 +54,15 @@ func newServer(tools ...*sdk.Tool) *sdk.Server {
 
 // streamable returns the client of a server served over the streamable HTTP transport, and the recorder of its
 // requests.
-func streamable(server *sdk.Server) (*Client, *recorder) {
+func streamable(t *testing.T, server *sdk.Server) (*Client, *recorder) {
 	rec := &recorder{}
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	return New(handlerTransport{handler: rec.wrap(handler)}, timeout), rec
+	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout), rec
 }
 
 func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 	t.Parallel()
-	client, rec := streamable(newServer(
+	client, rec := streamable(t, newServer(
 		&sdk.Tool{Name: "a.b", Description: "Does a", InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}}}`)},
 		&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	))
@@ -89,7 +89,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	t.Parallel()
 	server := newServer(&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)})
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{handler: handler}, timeout)
+	client := New(handlerTransport{t: t, handler: handler}, timeout)
 
 	got, err := client.Tools(t.Context(), Server{URL: "http://server.test/sse", Transport: "sse"})
 
@@ -101,7 +101,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 
 func TestAnUnknownTransportIsAnError(t *testing.T) {
 	t.Parallel()
-	client, rec := streamable(newServer())
+	client, rec := streamable(t, newServer())
 
 	_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: "websocket"})
 
@@ -121,7 +121,7 @@ func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 			})
-			client := New(handlerTransport{handler: handler}, timeout)
+			client := New(handlerTransport{t: t, handler: handler}, timeout)
 
 			_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: transport})
 
@@ -148,7 +148,7 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 				IsError: true,
 			}, nil
 		})
-	client, rec := streamable(server)
+	client, rec := streamable(t, server)
 
 	got, err := client.Call(t.Context(), Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
@@ -171,7 +171,7 @@ func TestACallIsBoundedByTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		silent := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })
-		client := New(handlerTransport{handler: silent}, timeout)
+		client := New(handlerTransport{t: t, handler: silent}, timeout)
 		start := time.Now()
 
 		_, err := client.Call(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"},

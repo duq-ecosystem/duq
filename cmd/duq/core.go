@@ -20,6 +20,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -50,6 +53,36 @@ type config struct {
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
 	StoreConfig
+	ConnectorsConfig
+}
+
+// ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, and the seconds one call
+// of an MCP server may take.
+type ConnectorsConfig struct {
+	RegistryURL string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout     int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+}
+
+// check returns an error that names the variable of a wrong value.
+func (c ConnectorsConfig) check() error {
+	if !webAddress(c.RegistryURL) {
+		return fmt.Errorf("DUQ_MCP_REGISTRY_URL: not an absolute http or https address: %q", c.RegistryURL)
+	}
+	if c.SearchLimit <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_SEARCH_LIMIT: not above zero: %d", c.SearchLimit)
+	}
+	if c.Timeout <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_TIMEOUT: not above zero: %d", c.Timeout)
+	}
+	return nil
+}
+
+// manager returns the manager of the connectors in store, with their keys in keys, that reaches the servers and the
+// registry through transport.
+func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper) (*connectors.Manager, error) {
+	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second),
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys)
 }
 
 // limits returns the limits of the context the configuration names.
@@ -127,6 +160,9 @@ func (p program) core() error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.check(); err != nil {
+		return err
+	}
 	sealer, err := secretspg.NewSealer(cfg.StoreKey)
 	if err != nil {
 		return err
@@ -154,7 +190,11 @@ func (p program) core() error {
 	if err != nil {
 		return err
 	}
-	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
+	manager, err := cfg.manager(db.connectors, store, p.open.transport)
+	if err != nil {
+		return errors.Join(err, eng.Close())
+	}
+	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), connectors: manager, limits: limits,
 		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName}
 	return errors.Join(s.run(ctx, cfg.HTTPAddr, cfg.NodesAddr), eng.Close())
 }
@@ -189,8 +229,10 @@ type server struct {
 	// ch is the default channel, the one channel the core runs.
 	ch channel.Channel
 	// nodes serves the streams of the nodes and asks the nodes through them.
-	nodes  *link.Link
-	limits agent.Limits
+	nodes *link.Link
+	// connectors gives the model the tools of the connectors through the approval gate and answers their commands.
+	connectors *connectors.Manager
+	limits     agent.Limits
 	// revision is the build revision the core reports.
 	revision string
 	// engine is the name of the engine adapter the core runs on, and nodeName the name of the server's node, which
@@ -213,7 +255,8 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 			return s.nodes.SwitchEngine(ctx, s.nodeName, requestID, engine)
 		},
 	}
-	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines, nil, approval.NewGate(nil), s.ch)
+	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines,
+		s.connectors.Command, approval.NewGate(connectors.NewProvider(s.connectors)), s.ch)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}

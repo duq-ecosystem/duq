@@ -27,6 +27,9 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_CONTEXT_KEEP_TURNS=10",
 		"DUQ_DEFAULT_CHANNEL=telegram",
 		"DUQ_STORE_KEY=" + storeKey,
+		"DUQ_MCP_REGISTRY_URL=http://127.0.0.1:" + closedPort(t),
+		"DUQ_CONNECTORS_SEARCH_LIMIT=10",
+		"DUQ_CONNECTORS_TIMEOUT=30",
 	}
 }
 

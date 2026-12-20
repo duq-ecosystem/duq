@@ -70,12 +70,16 @@ func newFixture(t *testing.T, entries ...string) *fixture {
 	h.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, latest := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/v0.1/servers/"), "/versions/latest")
 		if !latest {
-			_, _ = fmt.Fprintf(w, `{"servers":[%s],"metadata":{"count":%d}}`, strings.Join(entries, ","), len(entries))
+			if _, err := fmt.Fprintf(w, `{"servers":[%s],"metadata":{"count":%d}}`, strings.Join(entries, ","), len(entries)); err != nil {
+				t.Error(err)
+			}
 			return
 		}
 		for _, e := range entries {
 			if strings.Contains(e, `"name":"`+name+`"`) {
-				_, _ = w.Write([]byte(e))
+				if _, err := w.Write([]byte(e)); err != nil {
+					t.Error(err)
+				}
 				return
 			}
 		}

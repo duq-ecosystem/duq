@@ -340,7 +340,17 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if err != nil {
 		return c.Title + " did not answer: " + err.Error(), nil
 	}
-	var added, changed, gone []string
+	added, changed, gone := compare(before, after)
+	if err := m.store.SetTools(ctx, connector, after); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
+}
+
+// compare gives every tool of after whose name, description and schema a tool of before has the state of that tool,
+// and returns the names of the tools of after that before has not, of those that changed, and of the tools of before
+// that after has not.
+func compare(before, after []Tool) (added, changed, gone []string) {
 	for i, t := range after {
 		j := slices.IndexFunc(before, func(b Tool) bool { return b.Name == t.Name })
 		switch {
@@ -357,10 +367,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 			gone = append(gone, b.Name)
 		}
 	}
-	if err := m.store.SetTools(ctx, connector, after); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
+	return added, changed, gone
 }
 
 // names returns the names joined by commas, or none when there is none.
