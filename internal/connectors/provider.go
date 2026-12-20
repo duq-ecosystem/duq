@@ -141,7 +141,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		State     string   `json:"state"`
 	}
 	if err := json.Unmarshal(arguments, &args); err != nil {
-		return tools.Result{Content: "invalid arguments: " + err.Error(), IsError: true}, nil
+		return tools.Result{Content: "invalid arguments: " + err.Error(), IsError: true}, nil //nolint:nilerr // wrong arguments are a tool error for the model, not a failure of the core.
 	}
 	m := p.manager
 	var text string
@@ -221,7 +221,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		return tools.Result{Content: text, IsError: true}, err
 	}
 	if err != nil {
-		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil
+		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil //nolint:nilerr // a server that fails is a tool error for the model, not a failure of the core.
 	}
 	return res, nil
 }

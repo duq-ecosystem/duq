@@ -109,7 +109,7 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	if errors.Is(err, ErrNotFound) {
 		resolved, unknown := m.resolve(ctx, server)
 		if unknown != nil {
-			return server + " did not connect: " + unknown.Error(), nil
+			return server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 		}
 		c, err = m.kept(ctx, resolved)
 	}
@@ -441,7 +441,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	after, _, err := m.read(ctx, c)
 	if err != nil {
-		return c.Title + " did not answer: " + err.Error(), nil
+		return c.Title + " did not answer: " + err.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
 	added, changed, gone := compare(before, after)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {

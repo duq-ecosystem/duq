@@ -121,7 +121,7 @@ func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource
 // keeping is a token source that keeps the grant with every token its source renewed.
 type keeping struct {
 	mu     sync.Mutex
-	ctx    context.Context
+	ctx    context.Context //nolint:containedctx // oauth2.TokenSource.Token takes no context: the grant is kept on the session's.
 	source oauth2.TokenSource
 	grant  Grant
 	keep   func(context.Context, Grant) error
