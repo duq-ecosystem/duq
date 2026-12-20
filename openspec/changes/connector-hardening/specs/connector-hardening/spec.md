@@ -63,6 +63,23 @@ named it.
 - **WHEN** the owner sends `/connect https://<a name that resolves to 127.0.0.1>/mcp`
 - **THEN** Duq answers that it did not connect because the address is not public
 
+### Requirement: The owner's key stays at the server's origin
+
+A request of a session of a server SHALL carry the server's headers only to the origin of the server's address; a
+request to another origin SHALL be refused with `<origin> is not the server's address`. The requests of a sign-in
+SHALL carry none of them.
+
+#### Scenario: Pipeline: The key never leaves the server's origin
+- **GIVEN** a server over SSE at `https://server.test/sse` with the header `X-Key`, whose `endpoint` event names
+  `https://other.test/messages`
+- **WHEN** its tools are read
+- **THEN** the error is `https://other.test is not the server's address`, and `other.test` is sent nothing
+
+#### Scenario: Pipeline: A sign-in carries no key of the server
+- **GIVEN** a server with the header `X-Key` whose authorization server is `auth.test`
+- **WHEN** Duq signs in and later renews the token
+- **THEN** no request to `auth.test` carries `X-Key`
+
 ### Requirement: What a server sends is bounded
 
 Duq SHALL keep at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and leave out a tool whose description or

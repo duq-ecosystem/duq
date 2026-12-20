@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -120,7 +122,11 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 		handler = h
 	}
 	body := &bounded{base: c.transport, limit: c.limits.Body}
-	rt := &headers{base: body, values: s.Headers}
+	address, err := url.Parse(s.URL)
+	if err != nil {
+		return false, err
+	}
+	rt := &headers{base: body, values: s.Headers, origin: origin(address)}
 	transport, err := connection(s, &http.Client{Transport: rt}, handler)
 	if err != nil {
 		return false, err
@@ -132,6 +138,9 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 	}
 	if err != nil && body.passed.Load() {
 		err = TooLarge{Limit: c.limits.Body}
+	}
+	if refused := rt.refused.Load(); err != nil && refused != nil {
+		err = *refused
 	}
 	return rt.unauthorized.Load(), err
 }
@@ -151,15 +160,23 @@ func connection(s Server, httpClient *http.Client, handler auth.OAuthHandler) (s
 	}
 }
 
-// headers is an http.RoundTripper that sets the server's headers on every request and notes a response with the
-// status 401.
+// headers is an http.RoundTripper that sets the server's headers on every request to the server's origin, refuses,
+// and notes, a request to another, and notes a response with the status 401. The SDK does not keep the error of a
+// request it fails, so the session's error is told by the note.
 type headers struct {
 	base         http.RoundTripper
 	values       map[string]string
+	origin       string
+	refused      atomic.Pointer[error]
 	unauthorized atomic.Bool
 }
 
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
+	if origin(req.URL) != h.origin {
+		err := fmt.Errorf("%s://%s is not the server's address", req.URL.Scheme, req.URL.Host)
+		h.refused.Store(&err)
+		return nil, err
+	}
 	req = req.Clone(req.Context())
 	for name, value := range h.values {
 		req.Header.Set(name, value)
@@ -169,6 +186,15 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 		h.unauthorized.Store(true)
 	}
 	return resp, err
+}
+
+// origin returns the origin of the address u: its scheme, host and port, the scheme's port when u names none.
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // TooLarge is the error of a server that answered with more than Limit bytes.

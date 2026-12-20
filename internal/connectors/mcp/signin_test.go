@@ -213,11 +213,16 @@ type recording struct {
 	handlerTransport
 	mu    sync.Mutex
 	asked []string
+	// keyed are the hosts of the requests that carried the header X-Key.
+	keyed []string
 }
 
 func (r *recording) RoundTrip(req *http.Request) (*http.Response, error) {
 	r.mu.Lock()
 	r.asked = append(r.asked, req.URL.Host+req.URL.Path)
+	if req.Header.Get("X-Key") != "" {
+		r.keyed = append(r.keyed, req.URL.Host)
+	}
 	r.mu.Unlock()
 	return r.handlerTransport.RoundTrip(req)
 }
@@ -272,7 +277,10 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 		}
 		return Authorization{Code: "code", State: u.Query().Get("state")}, nil
 	}
-	s := Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: &OAuth{Client: client, Keep: keep, Renewing: make(chan struct{}, 1)}}
+	s := Server{
+		URL: "https://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
+		OAuth: &OAuth{Client: client, Keep: keep, Renewing: make(chan struct{}, 1)},
+	}
 	if _, err := c.SignIn(t.Context(), s, fetch); err != nil {
 		t.Fatalf("SignIn returned %v", err)
 	}
@@ -293,5 +301,8 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 	}
 	if !reflect.DeepEqual(grants, []string{"authorization_code", "refresh_token"}) {
 		t.Fatalf("the token endpoint was asked for %v, want the code's token and then its renewal", grants)
+	}
+	if slices.Contains(transport.keyed, "auth.test") {
+		t.Fatalf("the owner's key was sent to %v, want server.test only", transport.keyed)
 	}
 }

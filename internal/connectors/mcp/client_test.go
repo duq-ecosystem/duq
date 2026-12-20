@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -222,5 +223,27 @@ func TestAResultIsCutAtACharactersBoundary(t *testing.T) {
 	want := tools.Result{Content: "é… (cut: the result was 6 bytes)"}
 	if err != nil || got != want {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestTheKeyNeverLeavesTheServersOrigin(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("server.test/sse", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, err := w.Write([]byte("event: endpoint\ndata: https://other.test/messages\n\n")); err != nil {
+			t.Error(err)
+		}
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("other.test/messages", func(http.ResponseWriter, *http.Request) {
+		t.Error("other.test was sent a request")
+	})
+	c := New(handlerTransport{t: t, handler: mux}, timeout, limits)
+
+	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}})
+
+	if err == nil || !strings.Contains(err.Error(), "https://other.test is not the server's address") {
+		t.Fatalf("Tools returned %v, want the other origin refused", err)
 	}
 }

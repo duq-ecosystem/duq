@@ -157,6 +157,15 @@ leaves out a tool whose name is not plain, since a name cannot be altered. A too
 model, and every text of the owner that holds it — a card, the text of a connection — shows it by `Shown`; the names
 of `Left out:` too.
 
+### D-15. The owner's key stays at the server's origin (review 2, item 6)
+
+The round tripper `headers` of `mcp.Client` knows the origin of the server's address — scheme, host and port, the
+scheme's port when none is named — and refuses a request to another origin with `<scheme>://<host> is not the
+server's address`, before it sets a header; the SSE transport's `endpoint` event cannot send the key elsewhere. The
+SDK does not keep the error of a request it fails, so `headers` notes it and the session's error is that note, as
+`bounded` does for the body. The requests of a sign-in go through the client of the authorization handler, over the
+given transport and not through `headers`, so they carry no key of the server.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;
