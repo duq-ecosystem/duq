@@ -79,7 +79,7 @@ func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig)
 	if err != nil {
 		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
 	}
-	cmd := command(context.Background(), cfg,
+	cmd := command(context.Background(), cfg, //nolint:contextcheck // the process outlives ctx: it stops with stop.
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
 	cmd.Stdout = stdoutW
 	cmd.Stderr = stderrW

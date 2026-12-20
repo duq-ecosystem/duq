@@ -27,7 +27,7 @@ type SwitchOptions struct {
 // variables that follow from it, starts the stack and prints the engine. An installation already on the engine is
 // left as it is. The first step that fails ends it.
 func Switch(ctx context.Context, o SwitchOptions) error {
-	text, changed, err := switched(o.Dir, o.Engine, o.Home)
+	text, changed, err := switched(ctx, o.Dir, o.Engine, o.Home)
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func Switch(ctx context.Context, o SwitchOptions) error {
 // switched returns the text of the .env of the install directory dir switched to the engine named engine, the runtime
 // of which lies in the home directory home, and whether it differs from the engine of the installation. It runs no
 // program.
-func switched(dir, engine, home string) (text string, changed bool, err error) {
+func switched(ctx context.Context, dir, engine, home string) (text string, changed bool, err error) {
 	adapter, err := registry.Get(engine)
 	if err != nil {
 		return "", false, fmt.Errorf("unknown engine %q: one of %s", engine, strings.Join(registry.Names(), ", "))
@@ -77,7 +77,7 @@ func switched(dir, engine, home string) (text string, changed bool, err error) {
 		value, ok := env[key]
 		return value, ok
 	}}
-	text, err = configure(context.Background(), o, existing)
+	text, err = configure(ctx, o, existing)
 	if err != nil {
 		return "", false, err
 	}
