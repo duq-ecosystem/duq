@@ -1,4 +1,12 @@
-## ADDED Requirements
+# external-connectors Specification
+
+## Purpose
+
+The owner tells Duq in words to connect an MCP server, and Duq finds it in a catalogue, connects it after the owner's
+confirmation and uses its tools. This spec states how a server is found and connected, where its key goes, how its
+tools are given to the model and run, and what is kept.
+
+## Requirements
 
 ### Requirement: Duq connects a server the owner asks for in words
 

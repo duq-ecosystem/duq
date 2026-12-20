@@ -30,8 +30,7 @@ states.
 A message of the owner that begins with a command of the messenger, as its platform marks it (for Telegram, a
 `bot_command` entity at offset 0), SHALL reach the model as any other input, a bare `/start` included. Its
 `input.received` SHALL hold the text as sent and the field `command`: the command's name without the slash and without
-`@<bot username>`. The core SHALL NOT behave differently by a command's name, except for `engine`, the command of the
-core, which it answers by itself.
+`@<bot username>`. The core SHALL answer by itself only its own commands: `engine`, `connect`, `connectors`, `key`.
 
 #### Scenario: A bare start of the owner reaches the model
 - **GIVEN** a running core

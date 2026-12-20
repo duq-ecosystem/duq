@@ -53,7 +53,7 @@ How to use this file:
 | 34 | `owner-approval` | An action with consequences waits for the owner's explicit confirmation in the chat | done |
 | 35 | `engine-switch` | One command on the server switches Duq to another engine in seconds, with no new sign-in | done |
 | 36 | `engine-command` | The owner switches the engine from the chat: `/engine` shows the engine and a button for every other one, and a press switches | done |
-| 37 | `external-connectors` | The owner connects an MCP server from a catalogue with one button, or by its address, and Duq uses its tools; servers without a sign-in and with a key | planned |
+| 37 | `external-connectors` | The owner tells Duq to connect an MCP server from a catalogue or by its address, confirms it with one button, and Duq uses its tools; servers without a sign-in and with a key | done |
 | 38 | `connector-sign-in` | A connected MCP server that asks for OAuth is signed in to from the chat, as the MCP authorization specification says | planned |
 | 39 | `local-connectors` | An MCP server published as a package runs on the server in a container of its own and is connected like any other | planned |
 | 40 | `tool-discovery` | With more tools than a model chooses well among, Duq gives the model a search over them instead of every definition | planned |
