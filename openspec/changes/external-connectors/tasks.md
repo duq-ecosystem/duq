@@ -43,7 +43,7 @@ code that makes it pass. One commit per task.
 
 - [x] 3.8 `internal/connectors` (D-4): a shipped server's address connects the shipped server, covering
       `Pipeline: A shipped server's address connects the shipped server`
-- [ ] 3.9 `internal/engine/antigravity` (D-6): the `_meta` of `session/new` and `session/load`, and the runtime
+- [x] 3.9 `internal/engine/antigravity` (D-6): the `_meta` of `session/new` and `session/load`, and the runtime
       started again when the offered tools change, covering the two `Pipeline:` scenarios of the delta of
       `architecture`
 

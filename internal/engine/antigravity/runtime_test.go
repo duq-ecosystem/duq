@@ -238,3 +238,39 @@ func TestReplyPlacesToolPartsBetweenReasoningAndText(t *testing.T) {
 		t.Fatalf("parts = %+v, want %+v", reply.Message.Parts, want)
 	}
 }
+
+func TestTheAntigravityAdapterAsksTheRuntimeForDuqsToolsWhole(t *testing.T) {
+	meta, err := sessionMeta("http://127.0.0.1:5000/mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []any{
+		acp.NewSessionRequest{Meta: meta, Cwd: "/d", McpServers: []acp.McpServer{}},
+		acp.LoadSessionRequest{Meta: meta, Cwd: "/d", McpServers: []acp.McpServer{}, SessionId: "s"},
+	} {
+		got, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent struct {
+			Meta json.RawMessage `json:"_meta"`
+		}
+		if err := json.Unmarshal(got, &sent); err != nil {
+			t.Fatal(err)
+		}
+		if string(sent.Meta) != `{"antigravity":{"eagerMcpServers":["duq"]}}` {
+			t.Fatalf("the request %T carries the _meta %s", req, sent.Meta)
+		}
+	}
+	none, err := sessionMeta("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(acp.NewSessionRequest{Meta: none, Cwd: "/d", McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "_meta") {
+		t.Fatalf("a session without tools is asked for with %s, want no _meta", got)
+	}
+}
