@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"net/http"
-	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -31,14 +30,14 @@ type Grant struct {
 }
 
 // OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, Keep, which
-// keeps a grant the authorization server gave or renewed, Load, which reads the kept grant, and Renewing, held by
-// one renewal of the server's token at a time.
+// keeps a grant the authorization server gave or renewed, Load, which reads the kept grant, and Renewing, a lock of
+// one slot held by one renewal of the server's token at a time and by every Keep.
 type OAuth struct {
 	Client   ClientMetadata
 	Grant    *Grant
 	Keep     func(context.Context, Grant) error
 	Load     func(context.Context) (Grant, error)
-	Renewing *sync.Mutex
+	Renewing chan struct{}
 }
 
 // Authorization is what the authorization server sent to the redirect address.
@@ -95,7 +94,10 @@ func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.Auth
 				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
 				AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
 			}
-			if err := o.Keep(ctx, g); err != nil {
+			o.Renewing <- struct{}{}
+			err := o.Keep(ctx, g)
+			<-o.Renewing
+			if err != nil {
 				return nil, err
 			}
 			return o.source(refresh, ctx, g), nil
@@ -131,8 +133,8 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 	if k.grant.Token.Valid() {
 		return k.grant.Token, nil
 	}
-	k.oauth.Renewing.Lock()
-	defer k.oauth.Renewing.Unlock()
+	k.oauth.Renewing <- struct{}{}
+	defer func() { <-k.oauth.Renewing }()
 	kept, err := k.oauth.Load(k.ctx)
 	if err != nil {
 		return nil, err

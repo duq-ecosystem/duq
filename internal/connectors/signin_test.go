@@ -22,6 +22,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -40,6 +43,8 @@ type authServer struct {
 	refusal string
 	// once reports whether the refresh token is good for one renewal only.
 	once bool
+	// hold, when not nil, holds every renewal until it is closed.
+	hold chan struct{}
 
 	mu            sync.Mutex
 	registrations []oauthex.ClientRegistrationMetadata
@@ -82,6 +87,9 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 		})
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		if a.hold != nil && r.FormValue("grant_type") == "refresh_token" {
+			<-a.hold
+		}
 		switch {
 		case r.FormValue("grant_type") == "authorization_code" && r.FormValue("code") == "code":
 			writeJSON(t, w, http.StatusOK, map[string]any{
@@ -653,5 +661,81 @@ func TestARemovedConnectorKeepsNoRenewal(t *testing.T) {
 
 	if n := connectors.Renewals(f.manager); n != 0 {
 		t.Fatalf("the manager keeps the renewal of %d connectors, want none", n)
+	}
+}
+
+func TestARenewalInFlightWhenTheConnectorIsRemovedKeepsNoSecret(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		hold := make(chan struct{})
+		f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", hold: hold})
+		f.protect(t, "srv.test", []string{"t2"}, sdkTool("find", "Finds"))
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, "srv", "t1", "2000-01-01T00:00:00Z")
+		called := make(chan struct{})
+		go func() {
+			defer close(called)
+			if _, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+				t.Error(err)
+			}
+		}()
+		synctest.Wait()
+		removed := make(chan struct{})
+		go func() {
+			defer close(removed)
+			must(t)(f.manager.Remove(t.Context(), "srv"))
+		}()
+		synctest.Wait()
+
+		close(hold)
+		<-called
+		<-removed
+
+		if _, err := f.secrets.Get(t.Context(), "oauth/srv"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret oauth/srv is kept (%v), want none", err)
+		}
+	})
+}
+
+// meeting is a store whose Get, once it read the connector, waits until two calls of it meet, as two actions that
+// both read the connector before either removes it.
+type meeting struct {
+	*connectorstest.Store
+	arrived chan struct{}
+}
+
+func (s meeting) Get(ctx context.Context, name string) (connectors.Connector, error) {
+	c, err := s.Store.Get(ctx, name)
+	select {
+	case s.arrived <- struct{}{}:
+	case <-s.arrived:
+	}
+	return c, err
+}
+
+func TestTwoRemovalsOfOneConnectorEndCleanly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, "srv", "t1", never)
+	m, err := connectors.NewManager(meeting{Store: f.store, arrived: make(chan struct{})}, mcp.New(f.hosts, connectorsTimeout, callBounds),
+		registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), f.secrets, f.signIns,
+		bounds, connectorsTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if got, err := m.Remove(t.Context(), "srv"); err != nil || got != "Title of srv is removed." {
+				t.Errorf("Remove returned %q, %v; want the connector removed and no error", got, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	if _, err := f.secrets.Get(t.Context(), "oauth/srv"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret oauth/srv is kept (%v), want none", err)
 	}
 }

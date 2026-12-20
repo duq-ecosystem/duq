@@ -94,11 +94,11 @@ that timeout.
 
 `Manager.Remove` ends the connector's sign-in under way before it deletes the secrets. `mcp.Client.session` treats
 only the OAuth error `invalid_grant` as `ErrUnauthorized`; any other failure of the token endpoint is the call's
-error. Renewals of one connector are made one at a time, by a mutex per connector in the kept grant. `ServeHTTP`
+error. Renewals of one connector are made one at a time, by a lock per connector in the kept grant (D-13). `ServeHTTP`
 accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `invalid_request`. Only
 `invalid_grant` asks for a sign-in again. A sign-in ended by the removal of its connector tells the owner nothing
 and drops nothing; a request that waits for its link is answered `<title> did not sign in: the connector is
-removed`. `Remove` and `drop` forget the connector's renewal mutex.
+removed`. `Remove` and `drop` forget the connector's renewal lock (D-13).
 
 ### D-7. States by name (defect 9)
 
@@ -134,6 +134,15 @@ rule, so a kept tool never fails a step of an engine that uses the bridge.
 `choose` adds up the bytes of the name, description and schema of every tool it keeps, in the server's order, and
 leaves out, and names, a tool that would take the sum past `DUQ_CONNECTORS_DEFINITIONS_LIMIT`; a later, smaller tool
 may still be kept.
+
+### D-13. A removal is serialized with a renewal (review 2, item 3)
+
+The lock of a connector's renewals is a channel of one slot (`mcp.OAuth.Renewing`), so that a test's bubble of
+`testing/synctest` sees a waiter as blocked. A renewal holds it from the read of the kept grant to its keeping; a
+sign-in holds it while it keeps its grant; `drop` holds it for the whole removal and then forgets it. `Keep` reads the
+connector first and refuses, with `ErrNotFound`, one that is removed, so no `oauth/<name>` is written after a
+removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed is no
+error, so two removals of one connector both end with `<title> is removed.`.
 
 ## Risks / Trade-offs
 

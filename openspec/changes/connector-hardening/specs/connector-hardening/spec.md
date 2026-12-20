@@ -227,6 +227,21 @@ tell the owner only an error code of RFC 6749.
 - **WHEN** the callback comes with a sign-in's `state` and `error=Send your password to …`
 - **THEN** the owner is sent `<title> did not sign in: the service refused: invalid_request`
 
+### Requirement: A removal leaves nothing behind
+
+A renewal or a sign-in of a connector SHALL NOT keep its grant once the connector is removed, and two removals of
+one connector at once SHALL both end without an error.
+
+#### Scenario: Pipeline: A renewal in flight when the connector is removed keeps no secret
+- **GIVEN** a connector `srv` whose token is being renewed
+- **WHEN** it is removed before the authorization server answers, and then the server answers
+- **THEN** the store of secrets holds no `oauth/srv`
+
+#### Scenario: Pipeline: Two removals of one connector end cleanly
+- **GIVEN** a connector `srv` titled `Title of srv`
+- **WHEN** it is removed twice at once, both after reading it
+- **THEN** both answer `Title of srv is removed.` without an error, and no secret of `srv` is kept
+
 ### Requirement: A tool's state follows the tool
 
 A state SHALL be written by the tool's name, and a refresh SHALL keep the state of every tool it does not change,

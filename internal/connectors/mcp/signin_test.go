@@ -85,7 +85,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 
 	got, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &OAuth{Client: client, Keep: func(_ context.Context, g Grant) error {
+		OAuth: &OAuth{Client: client, Renewing: make(chan struct{}, 1), Keep: func(_ context.Context, g Grant) error {
 			kept = append(kept, g)
 			return nil
 		}},
@@ -121,7 +121,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 
 		got, err := c.SignIn(t.Context(), Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
-			OAuth: &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }},
+			OAuth: &OAuth{Client: client, Renewing: make(chan struct{}, 1), Keep: func(context.Context, Grant) error { return nil }},
 		}, fetch)
 
 		if err != nil || !reflect.DeepEqual(got, []Definition(nil)) {
@@ -137,7 +137,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 
 	_, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }},
+		OAuth: &OAuth{Client: client, Renewing: make(chan struct{}, 1), Keep: func(context.Context, Grant) error { return nil }},
 	}, func(context.Context, string) (Authorization, error) { return Authorization{}, refused })
 
 	if !errors.Is(err, refused) {
@@ -165,7 +165,7 @@ func expired(tokenURL string) *OAuth {
 	}
 	return &OAuth{
 		Client: client, Keep: func(context.Context, Grant) error { return nil }, Grant: &g,
-		Load: func(context.Context) (Grant, error) { return g, nil }, Renewing: &sync.Mutex{},
+		Load: func(context.Context) (Grant, error) { return g, nil }, Renewing: make(chan struct{}, 1),
 	}
 }
 
@@ -272,13 +272,13 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 		}
 		return Authorization{Code: "code", State: u.Query().Get("state")}, nil
 	}
-	s := Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: &OAuth{Client: client, Keep: keep}}
+	s := Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: &OAuth{Client: client, Keep: keep, Renewing: make(chan struct{}, 1)}}
 	if _, err := c.SignIn(t.Context(), s, fetch); err != nil {
 		t.Fatalf("SignIn returned %v", err)
 	}
 	kept.Token.Expiry = time.Now().Add(-time.Hour)
 	s.OAuth = &OAuth{
-		Client: client, Keep: keep, Grant: &kept, Renewing: &sync.Mutex{},
+		Client: client, Keep: keep, Grant: &kept, Renewing: make(chan struct{}, 1),
 		Load: func(context.Context) (Grant, error) { return kept, nil },
 	}
 

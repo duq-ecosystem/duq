@@ -50,8 +50,9 @@ type Manager struct {
 	timeout time.Duration
 
 	mu sync.Mutex
-	// renewing holds, by the connector's name, the mutex held by one renewal of its token at a time.
-	renewing map[string]*sync.Mutex
+	// renewing holds, by the connector's name, the lock of one slot held by one renewal of its token, a keeping of
+	// its grant, or its removal at a time.
+	renewing map[string]chan struct{}
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
@@ -66,7 +67,7 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 	}
 	return &Manager{
 		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, limits: limits,
-		timeout: timeout, renewing: map[string]*sync.Mutex{},
+		timeout: timeout, renewing: map[string]chan struct{}{},
 	}, nil
 }
 
@@ -424,16 +425,22 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 
 // oauth returns the sign-in of the sessions of the server of the connector name, from the kept grant g or nil.
 func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
+	return &mcp.OAuth{
+		Client: ClientDocument(m.signIns.publicURL), Grant: g, Keep: m.keep(name), Load: m.load(name),
+		Renewing: m.renewal(name),
+	}
+}
+
+// renewal returns the lock of the renewals of the connector name.
+func (m *Manager) renewal(name string) chan struct{} {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	renewing, ok := m.renewing[name]
+	lock, ok := m.renewing[name]
 	if !ok {
-		renewing = &sync.Mutex{}
-		m.renewing[name] = renewing
+		lock = make(chan struct{}, 1)
+		m.renewing[name] = lock
 	}
-	return &mcp.OAuth{
-		Client: ClientDocument(m.signIns.publicURL), Grant: g, Keep: m.keep(name), Load: m.load(name), Renewing: renewing,
-	}
+	return lock
 }
 
 // load returns the function that reads the kept grant of the connector name.
@@ -448,9 +455,13 @@ func (m *Manager) load(name string) func(context.Context) (mcp.Grant, error) {
 	}
 }
 
-// keep returns the function that keeps a grant of the connector name as its secret.
+// keep returns the function that keeps a grant of the connector name as its secret; it refuses, with the store's
+// ErrNotFound, when the connector is removed. It is called under the lock of the renewals of the connector.
 func (m *Manager) keep(name string) func(context.Context, mcp.Grant) error {
 	return func(ctx context.Context, g mcp.Grant) error {
+		if _, err := m.store.Get(ctx, name); err != nil {
+			return err
+		}
 		value, err := json.Marshal(g) //nolint:gosec // G117: the grant goes into the store of secrets, sealed.
 		if err != nil {
 			return err
@@ -518,15 +529,24 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
-// drop deletes the connector name, its tools, its secret, its sign-in and its renewal mutex.
+// drop deletes the connector name, its tools, its secret and its sign-in under the lock of its renewals, and forgets
+// the lock. The secrets are deleted whatever the store answered; a connector already removed is no error.
 func (m *Manager) drop(ctx context.Context, name string) error {
-	m.mu.Lock()
-	delete(m.renewing, name)
-	m.mu.Unlock()
-	if err := m.store.Remove(ctx, name); err != nil {
-		return err
+	lock := m.renewal(name)
+	lock <- struct{}{}
+	defer func() {
+		m.mu.Lock()
+		if m.renewing[name] == lock {
+			delete(m.renewing, name)
+		}
+		m.mu.Unlock()
+		<-lock
+	}()
+	err := m.store.Remove(ctx, name)
+	if errors.Is(err, ErrNotFound) {
+		err = nil
 	}
-	return errors.Join(m.secrets.Delete(ctx, secretName(name)), m.secrets.Delete(ctx, grantName(name)))
+	return errors.Join(err, m.secrets.Delete(ctx, secretName(name)), m.secrets.Delete(ctx, grantName(name)))
 }
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
