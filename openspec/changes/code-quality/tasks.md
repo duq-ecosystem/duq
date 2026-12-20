@@ -1,9 +1,9 @@
 ## 1. The linters
 
-- [ ] 1.0 Record the count of code lines (no blank, no comment lines) of every package's non-test, non-generated Go files before the first edit
-- [ ] 1.1 Enable in `.golangci.yaml` the linters of D-1 and the formatter `goimports`; turn on the default checks of `gocritic`; remove the repository-wide exclusions of `gosec` G204, G304, G702–G704 and mark each call with `//nolint:gosec` and its reason
+- [x] 1.0 Record the count of code lines (no blank, no comment lines) of every package's non-test, non-generated Go files before the first edit
+- [x] 1.1 Enable in `.golangci.yaml` the linters of D-1 and the formatter `goimports`; turn on the default checks of `gocritic`; remove the repository-wide exclusions of `gosec` G204, G304, G702–G704 and mark each call with `//nolint:gosec` and its reason
 - [ ] 1.1.1 Add the job `sonar`, `sonar-project.properties` and `.coderabbit.yaml` of D-5; the owner signs in to both services and puts `SONAR_TOKEN` into the repository's secrets; make the quality gate a required check
-- [ ] 1.2 Fix every issue the newly enabled linters report, in the place it originates
+- [x] 1.2 Fix every issue the newly enabled linters report, in the place it originates
 
 
 ## 2. internal/engine/native
