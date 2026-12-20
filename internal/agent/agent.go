@@ -74,6 +74,7 @@ type Agent struct {
 	// defaultChannel is the name of the channel the owner is greeted in.
 	defaultChannel string
 	engines        Engines
+	connectors     Connectors
 	// owner is the identifier of the owner, and address the address of the owner's account in the default channel;
 	// Start finds them.
 	owner   string
@@ -102,9 +103,9 @@ type Note struct {
 }
 
 // New returns the agent of the version that serves the owner of the identity through the channels with the engine,
-// the approval gate and the journal, within the limits, greets the owner in the channel named defaultChannel, and
-// switches among the engines. A nil gate defaults to approval.NewGate(nil).
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Identity, limits Limits, ver Version, defaultChannel string, engines Engines, gate *approval.Gate, channels ...channel.Channel) *Agent {
+// the approval gate and the journal, within the limits, greets the owner in the channel named defaultChannel,
+// switches among the engines, and answers the commands of the connectors by connectors. A nil gate defaults to approval.NewGate(nil).
+func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Identity, limits Limits, ver Version, defaultChannel string, engines Engines, connectors Connectors, gate *approval.Gate, channels ...channel.Channel) *Agent {
 	if gate == nil {
 		gate = approval.NewGate(nil)
 	}
@@ -114,7 +115,7 @@ func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Id
 	}
 	return &Agent{
 		log: log, engine: eng, gate: gate, journal: j, identity: ids, limits: limits, version: ver, channels: byName,
-		defaultChannel: defaultChannel, engines: engines, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+		defaultChannel: defaultChannel, engines: engines, connectors: connectors, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}
 }
 
@@ -212,7 +213,8 @@ func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
 }
 
 // accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
-// as its user and the name of its command, but the engine command, which the core answers itself; anybody else is sent
+// as its user and the name of its command, but the engine command and the connectors' commands, which the core answers
+// itself; anybody else is sent
 // the stranger's reply, and nothing of the message is kept. A press on a choice is answered by choose. A reply that
 // cannot be sent is an error, so that the message is not confirmed.
 func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
@@ -244,6 +246,9 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 	}
 	if m.Command == engineCommand {
 		return a.answerEngine(ctx, ch, m)
+	}
+	if isConnectorCommand(m.Command) {
+		return a.answerConnectors(ctx, ch, m)
 	}
 	return a.put(ctx, ch.Name()+":"+m.ID, inputData{
 		Kind:    kindMessage,

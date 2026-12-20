@@ -30,7 +30,7 @@ code that makes it pass. One commit per task.
 - [x] 3.3 `internal/connectors` (D-5): `Provider`, covering `Pipeline: The managing tools carry their marks`,
       `Pipeline: The list holds what is kept, without the tools that are off` and
       `Pipeline: A call goes to the server under the tool's own name`
-- [ ] 3.4 `internal/connectors`, `internal/agent/connect.go` (D-4a): `Manager.Command` and the three commands of the
+- [x] 3.4 `internal/connectors`, `internal/agent/connect.go` (D-4a): `Manager.Command` and the three commands of the
       core, covering the `Pipeline:` scenarios of `The same actions are commands of the core for debugging` and the
       two of `/key`. Verified by `go test -short -race -count=1 ./internal/connectors/... ./internal/agent/`
 - [ ] 3.5 `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.golangci.yaml` (D-5): the three variables, the

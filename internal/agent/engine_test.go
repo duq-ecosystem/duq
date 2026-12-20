@@ -46,7 +46,7 @@ func (n *switchingNode) Requests() []string {
 func newEngineCore(t *testing.T, n *switchingNode, ch channel.Channel) (*Agent, *journaltest.Journal) {
 	t.Helper()
 	j := journaltest.New()
-	return New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), n.engines(), nil, ch), j
+	return New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), n.engines(), nil, nil, ch), j
 }
 
 // sentTexts returns the texts of sent, in order.
@@ -215,7 +215,7 @@ func TestASwitchCutShortByTheEndOfTheCoreStaysUnconfirmed(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		}}
-	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), engines, nil, ch)
+	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), engines, nil, nil, ch)
 	ctx, cancel := context.WithCancel(t.Context())
 	accepted := make(chan error, 1)
 
