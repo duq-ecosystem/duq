@@ -50,11 +50,11 @@ func (p program) node(ctx context.Context) (err error) {
 		return fmt.Errorf("DUQ_NODE_CORE_ADDR: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	client := nodev1.NewLinkServiceClient(conn)
-	notifySocket, notify := p.env("NOTIFY_SOCKET")
+	l := &link{program: p, log: log, client: nodev1.NewLinkServiceClient(conn), cfg: cfg}
+	l.notifySocket, l.notify = p.env("NOTIFY_SOCKET")
 	retries := 0
 	for {
-		accepted, err := p.link(ctx, log, client, cfg, notifySocket, &notify)
+		accepted, err := l.serve(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -104,14 +104,22 @@ var errUnknownFrame = errors.New("a frame of no known kind")
 // errNotify marks a failure to send the readiness datagram, which ends the node.
 var errNotify = errors.New("readiness notification")
 
-// link opens one stream to the core and serves it until it ends, and returns whether the core accepted it and the
-// reason of its end. On the first welcome while *notify it sends the readiness datagram to notifySocket, as the
-// service manager asks.
-func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkServiceClient, cfg config,
-	notifySocket string, notify *bool,
-) (bool, error) {
-	stream, err := client.Connect(
-		metadata.AppendToOutgoingContext(ctx, "duq-node-name", cfg.Name, "authorization", "Bearer "+cfg.Key),
+// link is the node's link to the core over the streams it opens one after another. While notify, the readiness
+// datagram is still to be sent to notifySocket, as the service manager asks.
+type link struct {
+	program
+	log          *slog.Logger
+	client       nodev1.LinkServiceClient
+	cfg          config
+	notifySocket string
+	notify       bool
+}
+
+// serve opens one stream to the core and serves it until it ends, and returns whether the core accepted it and the
+// reason of its end. On the first welcome while notify it sends the readiness datagram.
+func (l *link) serve(ctx context.Context) (bool, error) {
+	stream, err := l.client.Connect(
+		metadata.AppendToOutgoingContext(ctx, "duq-node-name", l.cfg.Name, "authorization", "Bearer "+l.cfg.Key),
 		grpc.WaitForReady(true))
 	if err != nil {
 		return false, err
@@ -124,20 +132,20 @@ func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkS
 		}
 		switch {
 		case frame.GetWelcome() != nil:
-			if *notify {
-				if err := notifyReady(ctx, notifySocket); err != nil {
+			if l.notify {
+				if err := notifyReady(ctx, l.notifySocket); err != nil {
 					return accepted, fmt.Errorf("%w: %w", errNotify, err)
 				}
-				*notify = false
+				l.notify = false
 			}
 			accepted = true
-			log.Info("ready", "name", cfg.Name)
+			l.log.Info("ready", "name", l.cfg.Name)
 		case frame.GetInfo() != nil:
-			if err := answerInfo(log, stream, frame.GetInfo().GetRequestId(), cfg.Name, p.revision); err != nil {
+			if err := l.answerInfo(stream, frame.GetInfo().GetRequestId()); err != nil {
 				return accepted, err
 			}
 		case frame.GetEngineSwitch() != nil:
-			if err := p.answerSwitch(ctx, log, stream, frame.GetEngineSwitch()); err != nil {
+			if err := l.answerSwitch(ctx, stream, frame.GetEngineSwitch()); err != nil {
 				return accepted, err
 			}
 		default:
@@ -147,22 +155,20 @@ func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkS
 }
 
 // answerInfo answers the information request requestID with the node's name and build revision.
-func answerInfo(log *slog.Logger, stream nodev1.LinkService_ConnectClient, requestID, name, revision string) error {
-	log.Info("info request", "request_id", requestID)
+func (l *link) answerInfo(stream nodev1.LinkService_ConnectClient, requestID string) error {
+	l.log.Info("info request", "request_id", requestID)
 	return stream.Send(&nodev1.ConnectRequest{Frame: &nodev1.ConnectRequest_InfoResult{InfoResult: &nodev1.InfoResult{
 		RequestId: requestID,
-		Result:    &nodev1.InfoResult_Response{Response: &nodev1.InfoResponse{Name: name, Version: revision}},
+		Result:    &nodev1.InfoResult_Response{Response: &nodev1.InfoResponse{Name: l.cfg.Name, Version: l.revision}},
 	}}})
 }
 
 // answerSwitch switches the engine of the node's installation as call asks and answers with the text of the switch's
 // error, empty when the engine is switched.
-func (p program) answerSwitch(ctx context.Context, log *slog.Logger, stream nodev1.LinkService_ConnectClient,
-	call *nodev1.EngineSwitchCall,
-) error {
-	log.Info("engine switch request", "request_id", call.GetRequestId(), "engine", call.GetEngine())
+func (l *link) answerSwitch(ctx context.Context, stream nodev1.LinkService_ConnectClient, call *nodev1.EngineSwitchCall) error {
+	l.log.Info("engine switch request", "request_id", call.GetRequestId(), "engine", call.GetEngine())
 	result := &nodev1.EngineSwitchResult{RequestId: call.GetRequestId()}
-	if err := p.switchEngine(ctx, call.GetEngine()); err != nil {
+	if err := l.switchEngine(ctx, call.GetEngine()); err != nil {
 		result.Error = err.Error()
 	}
 	return stream.Send(&nodev1.ConnectRequest{Frame: &nodev1.ConnectRequest_EngineSwitchResult{EngineSwitchResult: result}})
