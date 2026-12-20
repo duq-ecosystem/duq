@@ -38,6 +38,9 @@ code that makes it pass. One commit per task.
       Verified by `go test -short -race -count=1 ./cmd/duq/ ./deploy/`
 - [x] 3.6 `AGENTS.md`: the rows of the new packages and of the changed ones
 
+- [ ] 3.7 `internal/connectors` (D-4): the check of a managing tool's arguments, covering
+      `Pipeline: A call with wrong arguments does nothing and names them`
+
 ## 4. Checks and production
 
 - [ ] 4.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,

@@ -112,6 +112,12 @@ never an error of the turn.
 | `connectors_refresh` | no | `connector` | Reads the tools again: one with the same name, description and schema keeps its state, a new or changed one is `asks`; `<title>: new <names>; changed <names>; gone <names>.`, each part `none` when empty |
 | `connectors_remove` | yes | `connector` | Deletes the connector, its tools and its secret: `<title> is removed.` |
 
+A call whose arguments are not a JSON object, hold a key the tool does not take, or lack a required one (`server`
+of `connectors_connect`; `connector` of `connectors_set_tools`, `connectors_refresh` and `connectors_remove`; `state`
+of `connectors_set_tools`) or give it empty, does nothing and returns
+`<tool> takes <its arguments, comma-separated>; <what is wrong>.`, so that the model calls it again rightly. Found on
+production: a model sent `name` for `server`, and the empty server went to the registry.
+
 The tools' descriptions tell the model what each is for, that a tool of a server asks the owner before every call
 until the owner says it may run freely, and that a key is never taken from the conversation: the owner sends
 `/key <connector> <key>`.
