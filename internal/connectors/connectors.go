@@ -18,7 +18,8 @@ var ErrNotFound = errors.New("no such connector")
 type Header struct {
 	Name        string
 	Description string
-	// Value is the declared template, with one {variable} placeholder; empty when the owner's key is the whole value.
+	// Value is the declared value: a constant sent as it is, a template with one {variable} placeholder for the
+	// owner's key, or empty when the owner's key is the whole value.
 	Value    string
 	Required bool
 	Secret   bool

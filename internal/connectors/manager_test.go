@@ -162,7 +162,7 @@ func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) 
 	f := newFixture(t,
 		registryEntry("io.example/packages", `null`),
 		registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
-			`"headers":[{"name":"Authorization","description":"The token","isRequired":true,"isSecret":true}]}]`),
+			`"headers":[{"name":"Authorization","description":"The token","isRequired":true}]}]`),
 	)
 	f.connectAllFeaturedBut(t, "context7")
 
@@ -342,6 +342,22 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 }
 
+func TestARequiredHeaderNotMarkedSecretIsAskedForToo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
+		`"headers":[{"name":"Authorization","description":"The API key","isRequired":true,"value":"Bearer {api_key}"}]}]`))
+	f.serve("docs.example", sdkTool("find", "Finds"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+
+	if !strings.HasSuffix(got, "The owner sends: /key docs <key>") {
+		t.Fatalf("Connect returned %q, want the question of the key", got)
+	}
+	if asked := f.hosts.requests("docs.example"); len(asked) != 0 {
+		t.Fatalf("the server was asked %d requests, want none", len(asked))
+	}
+}
+
 func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -365,26 +381,6 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer abc" {
 			t.Fatalf("a request to the server had the headers %v, want Authorization: Bearer abc", r.Header)
 		}
-	}
-}
-
-func TestADeclaredValueWithoutAPlaceForTheKeyIsTold(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
-		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer", Required: true, Secret: true}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	got := must(t)(f.manager.Key(t.Context(), "srv", "abc"))
-
-	if got != "Srv declares the header Authorization with no place for the key." {
-		t.Fatalf("Key returned %q", got)
-	}
-	if _, err := f.secrets.Get(t.Context(), "connector/srv"); !errors.Is(err, secrets.ErrNotFound) {
-		t.Fatalf("the secret connector/srv is kept (%v), want none", err)
 	}
 }
 
