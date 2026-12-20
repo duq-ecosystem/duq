@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1050,5 +1051,100 @@ func TestAHeaderNameThatIsNotATokenIsNotOffered(t *testing.T) {
 
 	if want := "io.example/c — Title of io.example/c: About io.example/c (needs a key) (not checked by Duq)"; got != want {
 		t.Fatalf("Search returned %q, want %q", got, want)
+	}
+}
+
+// vanishing is a store whose connector vanishes, once, by vanish, after the first Get or before the first SetTools.
+type vanishing struct {
+	*connectorstest.Store
+	at     string
+	vanish func()
+	done   atomic.Bool
+}
+
+func (s *vanishing) Get(ctx context.Context, name string) (connectors.Connector, error) {
+	c, err := s.Store.Get(ctx, name)
+	if s.at == "Get" && !s.done.Swap(true) {
+		s.vanish()
+	}
+	return c, err
+}
+
+func (s *vanishing) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+	if s.at == "SetTools" && !s.done.Swap(true) {
+		s.vanish()
+	}
+	return s.Store.SetTools(ctx, name, tools)
+}
+
+// over returns a manager of f over the store.
+func (f *fixture) over(t *testing.T, store connectors.Store) *connectors.Manager {
+	t.Helper()
+	m, err := connectors.NewManager(store, mcp.New(f.hosts, connectorsTimeout, callBounds),
+		registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), f.secrets, f.signIns,
+		bounds, connectorsTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestAConnectorThatVanishesIsTold(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		at, connector, want string
+		act                 func(*connectors.Manager) (string, error)
+	}{
+		"refresh": {"Get", "srv", "No MCP server is connected as srv.", func(m *connectors.Manager) (string, error) {
+			return m.Refresh(context.Background(), "srv")
+		}},
+		"set tools": {"Get", "srv", "No MCP server is connected as srv.", func(m *connectors.Manager) (string, error) {
+			return m.SetTools(context.Background(), "srv", nil, "free")
+		}},
+		"connect": {"SetTools", "srv-test", "No MCP server is connected as srv-test.", func(m *connectors.Manager) (string, error) {
+			return m.Connect(context.Background(), "https://srv.test/mcp")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.keep(t, "srv", connectors.Asks, "a")
+			f.serve("srv.test", sdkTool("a", "Does a"))
+			store := &vanishing{Store: f.store, at: c.at}
+			store.vanish = func() {
+				if err := f.store.Remove(t.Context(), c.connector); err != nil {
+					t.Error(err)
+				}
+			}
+
+			got, err := c.act(f.over(t, store))
+
+			if err != nil || got != c.want {
+				t.Fatalf("the action returned %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestARemovalLeavesNoKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store := &vanishing{Store: f.store, at: "Get"}
+	m := f.over(t, store)
+	store.vanish = func() { must(t)(m.Remove(t.Context(), "srv")) }
+
+	got := must(t)(m.Key(t.Context(), "srv", "k"))
+
+	if got != "Nothing asks for a key." {
+		t.Fatalf("Key returned %q, want Nothing asks for a key.", got)
+	}
+	if _, err := f.secrets.Get(t.Context(), "connector/srv"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret connector/srv is kept (%v), want none", err)
 	}
 }

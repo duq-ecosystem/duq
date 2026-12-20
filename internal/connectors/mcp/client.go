@@ -188,13 +188,14 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// origin returns the origin of the address u: its scheme, host and port, the scheme's port when u names none.
+// origin returns the origin of the address u: its scheme, its host in lower case without a trailing dot, and its port,
+// the scheme's port when u names none.
 func origin(u *url.URL) string {
 	port := u.Port()
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
 	}
-	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	return u.Scheme + "://" + net.JoinHostPort(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), port)
 }
 
 // TooLarge is the error of a server that answered with more than Limit bytes.

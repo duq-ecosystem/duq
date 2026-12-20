@@ -364,7 +364,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 		lines = append(lines, t.Name+": "+registry.Shown(t.Description))
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
-		return "", err
+		return vanished(err, c.Name)
 	}
 	text := []string{c.Title + " is connected as " + c.Name + "."}
 	text = append(text, lines...)
@@ -478,6 +478,14 @@ func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
 	}
 }
 
+// under runs f under the lock of the connector name, which its removal holds.
+func (m *Manager) under(name string, f func() error) error {
+	lock := m.renewal(name)
+	lock <- struct{}{}
+	defer func() { <-lock }()
+	return f()
+}
+
 // renewal returns the lock of the renewals of the connector name.
 func (m *Manager) renewal(name string) chan struct{} {
 	m.mu.Lock()
@@ -560,7 +568,16 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := m.secrets.Put(ctx, secretName(name), string(value)); err != nil {
+	err = m.under(name, func() error {
+		if _, err := m.store.Get(ctx, name); err != nil {
+			return err
+		}
+		return m.secrets.Put(ctx, secretName(name), string(value))
+	})
+	if errors.Is(err, ErrNotFound) {
+		return nothingAsks, nil
+	}
+	if err != nil {
 		return "", err
 	}
 	return m.finish(ctx, c)
@@ -604,7 +621,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	}
 	if len(names) > 0 {
 		if err := m.store.SetState(ctx, connector, names, State(state)); err != nil {
-			return "", err
+			return vanished(err, connector)
 		}
 	}
 	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(names), state), nil
@@ -626,7 +643,8 @@ func (m *Manager) chosen(ctx context.Context, connector string, tools []string, 
 	}
 	kept, err := m.store.Tools(ctx, connector)
 	if err != nil {
-		return Connector{}, nil, "", err
+		refusal, err := vanished(err, connector)
+		return Connector{}, nil, refusal, err
 	}
 	if len(tools) > 0 {
 		for _, name := range tools {
@@ -641,6 +659,15 @@ func (m *Manager) chosen(ctx context.Context, connector string, tools []string, 
 		names = append(names, t.Name)
 	}
 	return c, names, "", nil
+}
+
+// vanished returns the answer about the connector name when err is the store's ErrNotFound, a connector removed
+// while an action ran; otherwise err.
+func vanished(err error, name string) (string, error) {
+	if errors.Is(err, ErrNotFound) {
+		return notConnected(name), nil
+	}
+	return "", err
 }
 
 // notConnected returns the answer about the connector name that is not kept.
@@ -660,7 +687,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	before, err := m.store.Tools(ctx, connector)
 	if err != nil {
-		return "", err
+		return vanished(err, connector)
 	}
 	after, left, err := m.read(ctx, c)
 	if err != nil {
@@ -668,7 +695,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	added, changed, gone := compare(before, after)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {
-		return "", err
+		return vanished(err, connector)
 	}
 	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone))
 	if len(left) > 0 {

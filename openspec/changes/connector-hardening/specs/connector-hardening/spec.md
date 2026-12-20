@@ -116,6 +116,11 @@ SHALL carry none of them.
 - **WHEN** its tools are read
 - **THEN** the error is `https://other.test is not the server's address`, and `other.test` is sent nothing
 
+#### Scenario: Pipeline: An origin is compared as a host
+- **WHEN** the origins of `https://Example.org./mcp` and `https://example.org:443/messages` are compared, and of
+  `https://example.org/mcp` and `http://example.org/mcp`
+- **THEN** the first two are one origin and the last two are not
+
 #### Scenario: Pipeline: A sign-in carries no key of the server
 - **GIVEN** a server with the header `X-Key` whose authorization server is `auth.test`
 - **WHEN** Duq signs in and later renews the token
@@ -336,13 +341,24 @@ read one session's token at once without a race. The callback SHALL tell the own
 
 ### Requirement: A removal leaves nothing behind
 
-A renewal or a sign-in of a connector SHALL NOT keep its grant once the connector is removed, and two removals of
-one connector at once SHALL both end without an error.
+A renewal, a sign-in or a key of a connector SHALL NOT be kept once the connector is removed; two removals of one
+connector at once SHALL both end without an error; an action whose connector is removed while it runs SHALL answer
+`No MCP server is connected as <name>.`.
 
 #### Scenario: Pipeline: A renewal in flight when the connector is removed keeps no secret
 - **GIVEN** a connector `srv` whose token is being renewed
 - **WHEN** it is removed before the authorization server answers, and then the server answers
 - **THEN** the store of secrets holds no `oauth/srv`
+
+#### Scenario: Pipeline: A removal leaves no key
+- **GIVEN** a connector `srv` that waits for the key `X-Key`
+- **WHEN** it is removed after `/key srv k` read it and before the key is written
+- **THEN** the answer is `Nothing asks for a key.`, and the store of secrets holds no `connector/srv`
+
+#### Scenario: Pipeline: A connector that vanishes is told
+- **GIVEN** a connector `srv`, or one being connected as `srv-test`
+- **WHEN** it is removed while a refresh, a setting of its tools or its connection runs
+- **THEN** the answer is `No MCP server is connected as <name>.`, and no error
 
 #### Scenario: Pipeline: Two removals of one connector end cleanly
 - **GIVEN** a connector `srv` titled `Title of srv`

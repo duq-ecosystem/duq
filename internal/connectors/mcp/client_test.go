@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -245,5 +246,24 @@ func TestTheKeyNeverLeavesTheServersOrigin(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "https://other.test is not the server's address") {
 		t.Fatalf("Tools returned %v, want the other origin refused", err)
+	}
+}
+
+func TestAnOriginIsComparedAsAHost(t *testing.T) {
+	t.Parallel()
+	for _, pair := range [][2]string{
+		{"https://Example.org./mcp", "https://example.org:443/messages"},
+		{"https://EXAMPLE.org:8443/mcp", "https://example.org.:8443/x"},
+	} {
+		a, errA := url.Parse(pair[0])
+		b, errB := url.Parse(pair[1])
+		if errA != nil || errB != nil || origin(a) != origin(b) {
+			t.Errorf("origin(%s) = %q and origin(%s) = %q, want them equal", pair[0], origin(a), pair[1], origin(b))
+		}
+	}
+	a, errA := url.Parse("https://example.org/mcp")
+	b, errB := url.Parse("http://example.org/mcp")
+	if errA != nil || errB != nil || origin(a) == origin(b) {
+		t.Fatalf("origin of https and of http are both %q, want them to differ", origin(a))
 	}
 }

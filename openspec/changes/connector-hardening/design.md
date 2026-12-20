@@ -176,6 +176,11 @@ connector first and refuses, with `ErrNotFound`, one that is removed, so no `oau
 removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed is no
 error, so two removals of one connector both end with `<title> is removed.`.
 
+`Manager.Key` writes `connector/<name>` under the same lock after it reads the connector again, so a removal leaves
+no key; a connector removed meanwhile answers `Nothing asks for a key.`. An action whose connector is removed while
+it runs — a refresh, a setting of tools, the keeping of a connection's tools — answers that action's text of an
+unknown connector, `No MCP server is connected as <name>.`, not an error of the core (review 3, item 8).
+
 The token source `keeping` has its own mutex around `Token()`, which reads and writes its grant; the lock of the
 connector stays for the renewal (review 2, item 9).
 
@@ -192,8 +197,8 @@ of `Left out:` too.
 
 ### D-15. The owner's key stays at the server's origin (review 2, item 6)
 
-The round tripper `headers` of `mcp.Client` knows the origin of the server's address — scheme, host and port, the
-scheme's port when none is named — and refuses a request to another origin with `<scheme>://<host> is not the
+The round tripper `headers` of `mcp.Client` knows the origin of the server's address — scheme, host in lower case
+without a trailing dot, and port, the scheme's port when none is named — and refuses a request to another origin with `<scheme>://<host> is not the
 server's address`, before it sets a header; the SSE transport's `endpoint` event cannot send the key elsewhere. The
 SDK does not keep the error of a request it fails, so `headers` notes it and the session's error is that note, as
 `bounded` does for the body. The requests of a sign-in go through the client of the authorization handler, over the

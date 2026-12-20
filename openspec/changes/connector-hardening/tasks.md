@@ -77,6 +77,6 @@
       "An off tool that leaves and returns stays off")
 - [x] 8.6 A taken name is refused (scenario "A taken name is refused")
 - [x] 8.7 A header name that is not a token (scenario "A header name that is not a token is not offered")
-- [ ] 8.8 The key under the lock, a vanished connector, `origin` (scenarios "A removal leaves no key", "A connector
+- [x] 8.8 The key under the lock, a vanished connector, `origin` (scenarios "A removal leaves no key", "A connector
       that vanishes is told", "An origin is compared as a host")
 - [ ] 8.9 `test/integration`: a schema 10000 levels deep (scenario "The store keeps the deepest schema Go decodes")
