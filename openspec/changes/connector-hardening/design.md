@@ -267,11 +267,13 @@ of the server.
 `mcp.Client.Tools` and `SignIn` read the tools by `ClientSession.ListTools`, page by page, within an `mcp.Bound` of
 `Tools` tools and `Bytes` bytes of names, descriptions and schemas, which the connectors take from
 `DUQ_CONNECTORS_TOOLS_LIMIT` and `DUQ_CONNECTORS_DEFINITIONS_LIMIT` (`Limits.bound`). After a page that has a next
-cursor, when what was read passes the bound, the next page is not requested and the `mcp.Listing` says a page was
-left unread. A page is bounded by `DUQ_CONNECTORS_BODY_LIMIT`. One function, `list`, reads for a connection, a
-refresh and a sign-in, and `choose` keeps of what was read as before. When a page was left unread, `Left out:`
-names no tool and reads `Left out: more than <n> tools`, n the tools read and not kept, at least one, since what was
-read passed a bound no kept set passes; the tools of the unread pages are more.
+cursor, when what was read passes the bound, or `Tools` and one pages were read, the next page is not requested and
+the `mcp.Listing` says a page was left unread; so a server that lists empty pages without end is read for at most
+`DUQ_CONNECTORS_TOOLS_LIMIT` and one pages. A page is bounded by `DUQ_CONNECTORS_BODY_LIMIT`. One function, `list`,
+reads for a connection, a refresh and a sign-in, and `choose` keeps of what was read as before. When a page was left
+unread, `Left out:` names no tool and reads `Left out: more than <n> tools`, n the tools read and not kept: at least
+one when a bound of tools or bytes was passed, and 0 when the pages ran out first and every tool read was kept; the
+tools of the unread pages are more.
 
 ### D-18. Duq gives only an authorization link it can vouch for
 

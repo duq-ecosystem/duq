@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -270,3 +271,25 @@ func TestAnOriginIsComparedAsAHost(t *testing.T) {
 
 // wide is a bound of the reading of the tools of a server that the tests do not reach.
 var wide = Bound{Tools: 1000, Bytes: 1 << 20}
+
+func TestToolsReadsNoMorePagesThanTheToolsBoundAndOne(t *testing.T) {
+	t.Parallel()
+	server := newServer()
+	var pages atomic.Int32
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method != "tools/list" {
+				return next(ctx, method, req)
+			}
+			pages.Add(1)
+			return &sdk.ListToolsResult{Tools: []*sdk.Tool{}, NextCursor: "more"}, nil
+		}
+	})
+	client, _ := streamable(t, server)
+
+	got, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"}, Bound{Tools: 3, Bytes: 1 << 20})
+
+	if err != nil || !got.Unread || len(got.Definitions) != 0 || pages.Load() != 4 {
+		t.Fatalf("Tools returned %+v, %v after %d pages; want nothing read and more unread after 4 pages", got, err, pages.Load())
+	}
+}

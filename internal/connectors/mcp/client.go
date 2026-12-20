@@ -71,7 +71,7 @@ func New(transport http.RoundTripper, timeout time.Duration, limits Limits) *Cli
 }
 
 // Bound is how much of the tools of a server is read: once the tools read are more than Tools, or their names,
-// descriptions and schemas more than Bytes bytes, the next page is not requested.
+// descriptions and schemas more than Bytes bytes, or Tools and one pages were read, the next page is not requested.
 type Bound struct {
 	Tools int
 	Bytes int
@@ -93,12 +93,12 @@ func (c *Client) Tools(ctx context.Context, s Server, b Bound) (Listing, error) 
 }
 
 // list returns the work that reads into out the tools the server of a session lists, page by page, until the tools
-// read pass the bound b; a page after that is left unread.
+// read or the pages pass the bound b; a page after that is left unread.
 func list(b Bound, out *Listing) func(context.Context, *sdk.ClientSession) error {
 	return func(ctx context.Context, session *sdk.ClientSession) error {
 		size := 0
 		params := &sdk.ListToolsParams{}
-		for {
+		for pages := 1; ; pages++ {
 			page, err := session.ListTools(ctx, params)
 			if err != nil {
 				return err
@@ -114,7 +114,7 @@ func list(b Bound, out *Listing) func(context.Context, *sdk.ClientSession) error
 			if page.NextCursor == "" {
 				return nil
 			}
-			if len(out.Definitions) > b.Tools || size > b.Bytes {
+			if len(out.Definitions) > b.Tools || size > b.Bytes || pages > b.Tools {
 				out.Unread = true
 				return nil
 			}
