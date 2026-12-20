@@ -403,3 +403,44 @@ func TestACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		}
 	})
 }
+
+func TestASignInNobodyFinishedIsTold(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+		start := time.Now()
+
+		told := <-f.told
+
+		if want := "srv.test was not signed in to: the link is no longer good. Ask Duq to connect it again."; told != want {
+			t.Fatalf("the owner was told %q, want %q", told, want)
+		}
+		if waited := time.Since(start); waited != signInTimeout {
+			t.Fatalf("the owner was told after %v, want %v", waited, signInTimeout)
+		}
+		want := "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in"
+		if got := must(t)(f.manager.List(t.Context())); got != want {
+			t.Fatalf("List returned %q, want %q", got, want)
+		}
+	})
+}
+
+func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := must(t)(f.manager.Connect(t.Context(), "srv"))
+
+	if want := "Srv is connected as srv.\nfind: Finds\nEvery tool asks the owner before it runs."; got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+}

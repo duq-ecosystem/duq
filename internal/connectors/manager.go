@@ -102,24 +102,33 @@ func asked(value string) bool {
 	return value == "" || placeholder.MatchString(value)
 }
 
-// Connect connects the server: an https address, a name of the shipped list, or a name of the registry. A kept
-// connector that is not connected is gone on with.
+// Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
+// the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, err := m.resolve(ctx, server)
-	if err != nil {
-		return server + " did not connect: " + err.Error(), nil
-	}
-	err = m.store.Add(ctx, c)
-	if errors.Is(err, ErrExists) {
-		c, err = m.store.Get(ctx, c.Name)
-		if err == nil && c.Connected {
-			return c.Title + " is already connected.", nil
+	c, err := m.store.Get(ctx, server)
+	if errors.Is(err, ErrNotFound) {
+		resolved, unknown := m.resolve(ctx, server)
+		if unknown != nil {
+			return server + " did not connect: " + unknown.Error(), nil
 		}
+		c, err = m.kept(ctx, resolved)
 	}
 	if err != nil {
 		return "", err
 	}
+	if c.Connected {
+		return c.Title + " is already connected.", nil
+	}
 	return m.finish(ctx, c)
+}
+
+// kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.
+func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
+	err := m.store.Add(ctx, c)
+	if errors.Is(err, ErrExists) {
+		return m.store.Get(ctx, c.Name)
+	}
+	return c, err
 }
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
@@ -483,7 +492,8 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	return c.Title + " is removed.", m.drop(ctx, connector)
 }
 
-// List returns every connector with its tools and their states.
+// List returns every connector with its tools and their states, and what a connector that is not connected waits
+// for: a key, or a sign-in.
 func (m *Manager) List(ctx context.Context) (string, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -499,8 +509,12 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 			return "", err
 		}
 		line := c.Name + " — " + c.Title + ", " + c.URL
-		if _, waits := waiting(c, keys); waits {
+		_, waits := waiting(c, keys)
+		switch {
+		case waits:
 			line += ", waits for a key"
+		case !c.Connected:
+			line += ", waits for a sign-in"
 		}
 		lines = append(lines, line)
 		tools, err := m.store.Tools(ctx, c.Name)
