@@ -8,8 +8,7 @@ the model or the journal, so it cannot simply be written into the conversation.
 
 - When a connection needs a key, Duq itself asks the owner for it with a message of its own that the messenger
   shows as waiting for a reply. The owner answers that message with the key and nothing else.
-- The answer goes past the model and the journal into the store of secrets, the connection goes on, and Duq removes
-  the owner's message with the key from the chat.
+- The answer goes past the model and the journal into the store of secrets, and the connection goes on.
 - A server that needs several values asks for them one after another.
 - The text the model receives says that the owner was asked; it names no command.
 - `/key` stays what `/connect` and `/connectors` are: a command of the core for debugging.
@@ -22,6 +21,7 @@ the model or the journal, so it cannot simply be written into the conversation.
 
 ## What is deliberately absent
 
+- The removal of the owner's message with the key from the chat: nobody asked for it.
 - A key written into the conversation and taken by the model through a tool: it would be kept in the journal and
   sent to the model provider.
 - A page of Duq's public address to type the key into: an installation may have no public address.
@@ -36,7 +36,7 @@ None.
 ### Modified Capabilities
 
 - `external-connectors`: the requirement "A server's key goes past the model into the store of secrets".
-- `telegram-text-turn`: a new requirement, the question that waits for a reply and the removal of a message.
+- `telegram-text-turn`: a new requirement, the question that waits for a reply.
 
 ## Impact
 

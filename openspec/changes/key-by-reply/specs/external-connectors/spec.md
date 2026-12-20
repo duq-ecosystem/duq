@@ -5,7 +5,7 @@
 For a server that declares a required header whose value is empty or holds a placeholder, marked secret or not,
 connecting SHALL stop, and Duq SHALL ask the owner with a message of its own:
 `<title> needs a key: <the header's description> Answer this message with the key.`. The owner's answer to that
-message SHALL be kept under `connector/<name>` and finish the connection, and Duq SHALL remove it from the chat.
+message SHALL be kept under `connector/<name>` and finish the connection.
 The key SHALL NOT reach the journal, the model or the table `connectors`.
 
 #### Scenario: A server with a key is connected
@@ -18,8 +18,8 @@ The key SHALL NOT reach the journal, the model or the table `connectors`.
 - **GIVEN** a waiting connector `srv` whose required header `Authorization` declares the value
   `Bearer {token}`, asked with the message `q1`
 - **WHEN** the owner answers `q1` with `abc`
-- **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc`, the tools are read with it, the
-  owner's message is removed, and the owner is sent the text of the connection
+- **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc`, the tools are read with it, and
+  the owner is sent the text of the connection
 - **AND** the journal holds no input of the message
 
 #### Scenario: Pipeline: A key nobody asked for is refused

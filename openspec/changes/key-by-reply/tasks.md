@@ -1,8 +1,7 @@
 ## 1. The channel
 
 - [ ] 1.1 `internal/channel`: `Questions`, `Inbound.ReplyTo` (D-1)
-- [ ] 1.2 `internal/channel/telegram`: `Ask` with `force_reply`, `ReplyTo` from `reply_to_message`, `Forget` by
-      `deleteMessage`
+- [ ] 1.2 `internal/channel/telegram`: `Ask` with `force_reply`, `ReplyTo` from `reply_to_message`
 
 ## 2. The connectors
 
@@ -22,5 +21,4 @@
 
 - [ ] 4.1 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
       `go test -race -count=1 -p 1 ./test/integration/...`, `openspec validate --all --strict`
-- [ ] 4.2 After the deployment: scenarios "A server with a key is connected" and "A question opens its reply and the
-      answer is removed" in the real Telegram on `antigravity`, `claude` and `native`
+- [ ] 4.2 After the deployment: scenarios "A server with a key is connected" and "A question opens its reply" in the real Telegram on `antigravity`, `claude` and `native`
