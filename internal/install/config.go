@@ -20,6 +20,7 @@ const (
 	keyStoreKey = "DUQ_STORE_KEY"
 	keyNodeKey  = "DUQ_NODE_KEY"
 	keyNodeName = "DUQ_NODE_NAME"
+	keyHTTPPort = "DUQ_HTTP_PORT"
 	keyEngine   = "DUQ_ENGINE"
 	keyURL      = "DUQ_ENGINE_URL"
 	keyRuntime  = "DUQ_ENGINE_RUNTIME"
@@ -149,9 +150,7 @@ func (c *config) finders() map[string]func(context.Context) (string, error) {
 func random(n int) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		b := make([]byte, n)
-		if _, err := rand.Read(b); err != nil {
-			return "", err
-		}
+		rand.Read(b)
 		return hex.EncodeToString(b), nil
 	}
 }

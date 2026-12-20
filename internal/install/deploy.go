@@ -52,8 +52,8 @@ func Deploy(ctx context.Context, o DeployOptions) error {
 	if env, err = installed(o.Dir); err != nil {
 		return err
 	}
-	for _, path := range []string{"/health", "/nodes/" + env["DUQ_NODE_NAME"]} {
-		if err := verifyVersion(ctx, "http://127.0.0.1:"+env["DUQ_HTTP_PORT"], path, o.Hash); err != nil {
+	for _, path := range []string{"/health", "/nodes/" + env[keyNodeName]} {
+		if err := verifyVersion(ctx, "http://127.0.0.1:"+env[keyHTTPPort], path, o.Hash); err != nil {
 			return err
 		}
 	}
@@ -88,9 +88,9 @@ func replaceProgram(ctx context.Context, o DeployOptions, image, program string)
 	return os.Rename(f.Name(), program)
 }
 
-// copyProgram copies /usr/local/bin/duq of image to path.
-
-func copyProgram(ctx context.Context, o DeployOptions, image, path string) error {
+// copyProgram copies /usr/local/bin/duq of image to path through a container it removes whether the copy succeeded or
+// not.
+func copyProgram(ctx context.Context, o DeployOptions, image, path string) (err error) {
 	var created strings.Builder
 	create := deployCommand(ctx, o, nil, "docker", "create", image)
 	create.Stdout = &created
@@ -98,12 +98,12 @@ func copyProgram(ctx context.Context, o DeployOptions, image, path string) error
 		return err
 	}
 	container := strings.TrimSpace(created.String())
-	if err := deployCommand(ctx, o, nil, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path).Run(); err != nil {
-		return err
-	}
-	remove := deployCommand(ctx, o, nil, "docker", "rm", container)
-	remove.Stdout = io.Discard
-	return remove.Run()
+	defer func() {
+		remove := deployCommand(ctx, o, nil, "docker", "rm", container)
+		remove.Stdout = io.Discard
+		err = errors.Join(err, remove.Run())
+	}()
+	return deployCommand(ctx, o, nil, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path).Run()
 }
 
 // deployCommand returns the command of name and args, on the deployment's writers and without a terminal, with environ
