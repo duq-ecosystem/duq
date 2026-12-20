@@ -262,7 +262,7 @@ func (a *Agent) resolveApproval(ctx context.Context, ap *openApproval, status ch
 	}
 	if err := apCh.ResolveApproval(ctx, ap.address, ap.messageID, status); err != nil {
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
 		return fmt.Errorf("resolve approval %s: %w", ap.id, err)
 	}
@@ -306,7 +306,7 @@ func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, nil
+			return false, nil //nolint:nilerr // the context ended: the core is stopping.
 		}
 		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
@@ -364,7 +364,7 @@ func (a *Agent) showApprovals(ctx context.Context, t *turn) error {
 		})
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return nil //nolint:nilerr // the context ended: the core is stopping.
 			}
 			return fmt.Errorf("send approval %s of %s: %w", ap.id, t.origin, err)
 		}

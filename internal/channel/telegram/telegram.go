@@ -318,7 +318,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 			backoff.WithNotify(func(err error, _ time.Duration) { c.log.Warn("telegram poll failed", "error", err) }),
 		)
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", credentialName, err)

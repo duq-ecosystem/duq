@@ -127,13 +127,13 @@ func (s *styled) Ask(ctx context.Context, question Question, check Check) (strin
 	var failed error
 	validate := func(value string) error {
 		if failed != nil {
-			return nil
+			return nil //nolint:nilerr // the error of check is kept in failed and ends the question.
 		}
 		problem, err := check(ctx, strings.TrimSpace(value))
 		switch {
 		case err != nil:
 			failed = err
-			return nil
+			return nil //nolint:nilerr // the error of check is kept in failed and ends the question.
 		case problem != "":
 			return errors.New(problem)
 		}
