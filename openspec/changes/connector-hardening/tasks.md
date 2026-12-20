@@ -97,3 +97,4 @@
       past the bound of tools", "The reading of a server's tools stops past the bound of bytes")
 - [x] 10.2 An authorization link Duq does not give ends the sign-in (scenario "A sign-in link Duq does not give ends
       the sign-in")
+- [x] 10.3 A registry entry too long is not offered (scenario "A registry entry too long is not offered")

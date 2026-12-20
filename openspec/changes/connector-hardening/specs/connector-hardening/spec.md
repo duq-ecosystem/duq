@@ -487,6 +487,17 @@ source, not the address. `Asks for:` SHALL name only the headers asked of the ow
 - **WHEN** the model calls `connectors_connect` with `context7`, and then with `https://mcp.example.org/mcp`
 - **THEN** the first card has no line `Not checked by Duq.`, and the second ends with it
 
+### Requirement: A registry entry too long is not offered
+
+A registry entry whose name is longer than 200 characters, or whose address is longer than 2048 bytes, SHALL NOT be
+offered: a search SHALL NOT list it, and it SHALL NOT be connected by its name.
+
+#### Scenario: Pipeline: A registry entry too long is not offered
+- **GIVEN** registry entries with a name of 200 characters and an address of 2048 bytes, with a name of 201
+  characters, and with an address of 2049 bytes
+- **WHEN** the registry is searched
+- **THEN** only the entry at the bounds is listed
+
 ### Requirement: A server without a name is refused
 
 A server, of the shipped list, an address or the registry, whose connector's name would be empty SHALL be refused

@@ -1352,3 +1352,21 @@ func TestTheReadingOfAServersToolsStopsPastTheBoundOfBytes(t *testing.T) {
 		t.Fatalf("the server was asked for %d pages of tools, want 2", n)
 	}
 }
+
+func TestARegistryEntryTooLongIsNotOffered(t *testing.T) {
+	t.Parallel()
+	remote := func(url string) string { return `[{"type":"streamable-http","url":"` + url + `"}]` }
+	atBounds := "io.example/" + strings.Repeat("e", 189)
+	f := newFixture(t,
+		registryEntry(atBounds, remote("https://e.example/"+strings.Repeat("e", 2048-len("https://e.example/")))),
+		registryEntry("io.example/"+strings.Repeat("n", 190), remote("https://n.example/mcp")),
+		registryEntry("io.example/address", remote("https://a.example/"+strings.Repeat("a", 2049-len("https://a.example/")))),
+	)
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "io.example"))
+
+	if lines := strings.Split(got, "\n"); len(lines) != 1 || !strings.HasPrefix(lines[0], atBounds+" — ") {
+		t.Fatalf("Search returned\n%.300s\nwant the entry at the bounds alone", got)
+	}
+}

@@ -267,10 +267,23 @@ the state the callback is matched by. A link that fails ends the session with th
 sign-in ends as one that gave no link: `<title> did not sign in: its sign-in link is not one Duq gives.`, the
 connection removed when the sign-in was to connect it. Nothing of the link is told.
 
+### D-19. A registry entry too long is not offered
+
+`offered` offers no entry whose name is longer than `entryNameLength`, 200, characters, or whose address, of the
+first remote of a transport Duq speaks, is longer than `entryAddressLength`, 2048, bytes. Both are constants of
+`internal/connectors/resolve.go`, their one source: the name bounds the text of a search line and of a connector's
+title, and the address the card and the stored connector; no registry entry Duq connects is near them.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;
   such a server is the subject of `local-connectors`.
+- Open, to verify on production: that every engine takes every schema `tools.ObjectSchema` accepts is proven only for
+  the bridge. A kept schema that is not a valid JSON Schema, such as `{"type":"object","properties":"x"}` or
+  `{"type":"object","required":"a"}`, passes `choose` and the bridge; the native engine sends it as `parameters`, and
+  the Claude CLI to an API that checks `input_schema` against JSON Schema draft 2020-12. Whether the live providers
+  then refuse every step is not known. Verify on the production installation with both providers; if one refuses,
+  validate a schema against the 2020-12 meta-schema, its structure only.
 - A `connectors_set_tools` approved by its card sets the named tools even if a refresh changed one of them between
   the card and the approval → the card names the tools, and every later change of a free tool makes it ask again.
 
