@@ -75,7 +75,7 @@ type proc struct {
 // still running at the end of the test receives SIGTERM and must exit with code 0.
 func start(t *testing.T, path string, env []string, args ...string) *proc {
 	t.Helper()
-	cmd := exec.Command(path, args...) //nolint:gosec,noctx // G204: a program the test built; noctx: it outlives the test's context and ends by SIGTERM in Cleanup.
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), path, args...) //nolint:gosec // G204: a program the test built; it outlives the test's context and ends by SIGTERM in Cleanup.
 	if options, ok := os.LookupEnv("GORACE"); ok {
 		env = append(env, "GORACE="+options)
 	}
