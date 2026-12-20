@@ -107,8 +107,8 @@ journal, the model or the table `connectors`.
 Every engine SHALL be given, through the approval gate, every tool of the connected servers that is not `off`, in a
 constant order, named `<connector>_<tool>`, with the description and the schema kept at the connection. A tool in
 the state `asks` SHALL run only after the owner's confirmation; a `free` one SHALL run at once. A call SHALL reach
-the server under the tool's own name. The connection and every call SHALL carry the values the owner gave and every
-required header declared with a constant value.
+the server under the tool's own name, with the values the owner gave and every required header declared with a
+constant value, as the connection does.
 
 #### Scenario: A free tool answers a question
 - **GIVEN** `context7` connected on production and its tools `free`
