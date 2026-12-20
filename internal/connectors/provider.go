@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -225,7 +224,7 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	for _, h := range managing {
 		list = append(list, h.tool)
 	}
-	err := p.each(ctx, func(c Connector, t Tool) bool {
+	err := p.manager.served(ctx, func(c Connector, t Tool) bool {
 		list = append(list, tools.Tool{
 			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
 		})
@@ -243,15 +242,9 @@ func (p *Provider) Prepare(ctx context.Context, name string, arguments json.RawM
 	} else if ok {
 		return tools.Prepared{Arguments: arguments, Card: h.tool.Description}, nil
 	}
-	var found bool
-	var connector Connector
-	var tool Tool
-	err := p.each(ctx, func(c Connector, t Tool) bool {
-		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
-		return found
-	})
-	if err != nil || !found {
-		return tools.Prepared{}, errors.Join(err, refusedOnly(!found && err == nil, goneToolText(name)))
+	connector, tool, err := p.server(ctx, name)
+	if err != nil {
+		return tools.Prepared{}, err
 	}
 	u, err := url.Parse(connector.URL)
 	if err != nil {
@@ -290,7 +283,7 @@ func (p *Provider) setTools(ctx context.Context, args setToolsArguments) (string
 // prepareConnect resolves the server of a call of connectors_connect into the call's arguments, with the card of the
 // connection, in place of any connector the model gave; a server Duq does not connect is refused.
 func (p *Provider) prepareConnect(ctx context.Context, args connectArguments) (tools.Prepared, error) {
-	c, checked, err := p.manager.resolver.connector(ctx, args.Server)
+	c, checked, err := p.manager.resolve(ctx, args.Server)
 	if err != nil {
 		return tools.Prepared{}, err
 	}
@@ -312,14 +305,6 @@ func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) 
 	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, args.State)}, nil
 }
 
-// refusedOnly returns the refusal of the text when refuse, or nil.
-func refusedOnly(refuse bool, text string) error {
-	if refuse {
-		return tools.RefusalError{Text: text}
-	}
-	return nil
-}
-
 // setToolsArguments are the arguments of a call of connectors_set_tools.
 type setToolsArguments struct {
 	Connector string   `json:"connector"`
@@ -336,73 +321,45 @@ func mustJSON(v any) json.RawMessage {
 	return out
 }
 
-// each calls visit with every tool that is not off of every connector, by the connector's name and the tool's
-// position, until visit returns true.
-func (p *Provider) each(ctx context.Context, visit func(Connector, Tool) bool) error {
-	list, err := p.manager.store.List(ctx)
-	if err != nil {
-		return err
+// server returns the connector and the tool given to the model as name, of the tools that are not off; a name that is
+// no tool of Duq any more is a refusal.
+func (p *Provider) server(ctx context.Context, name string) (Connector, Tool, error) {
+	var found bool
+	var connector Connector
+	var tool Tool
+	err := p.manager.served(ctx, func(c Connector, t Tool) bool {
+		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
+		return found
+	})
+	switch {
+	case err != nil:
+		return Connector{}, Tool{}, err
+	case !found:
+		return Connector{}, Tool{}, tools.RefusalError{Text: goneToolText(name)}
 	}
-	for _, c := range list {
-		kept, err := p.manager.store.Tools(ctx, c.Name)
-		if err != nil {
-			return err
-		}
-		for _, t := range kept {
-			if t.State != Off && visit(c, t) {
-				return nil
-			}
-		}
-	}
-	return nil
+	return connector, tool, nil
 }
 
 // Call runs the tool name with the arguments; a refusal of the call, and a name that is no tool of Duq any more, is
 // an error result.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	h, ok := handlerOf(name)
-	if !ok {
-		return p.serverCall(ctx, name, arguments)
-	}
-	text, err := h.call(ctx, p, h.takes, arguments)
+	res, err := p.run(ctx, name, arguments)
 	var refused tools.RefusalError
 	if errors.As(err, &refused) {
 		return tools.Result{Content: refused.Text, IsError: true}, nil
 	}
-	return tools.Result{Content: text}, err
+	return res, err
 }
 
-// serverCall calls the tool name of a connected server with the arguments; a server that fails, or asks for a
-// sign-in again, and a tool that is off or gone by the time its approved call runs, is an error result.
-func (p *Provider) serverCall(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	var found bool
-	var connector Connector
-	var tool Tool
-	err := p.each(ctx, func(c Connector, t Tool) bool {
-		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
-		return found
-	})
+// run runs the tool name with the arguments: a managing tool by its handler, and a tool of a server by the manager.
+func (p *Provider) run(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	if h, ok := handlerOf(name); ok {
+		text, err := h.call(ctx, p, h.takes, arguments)
+		return tools.Result{Content: text}, err
+	}
+	c, t, err := p.server(ctx, name)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	if !found {
-		return tools.Result{Content: goneToolText(name), IsError: true}, nil
-	}
-	server, err := p.manager.server(ctx, connector)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
-	if errors.Is(err, mcp.ErrUnauthorized) {
-		text, err := p.manager.unauthorized(ctx, connector, signingAgain)
-		return tools.Result{Content: text, IsError: true}, err
-	}
-	var past mcp.TooLarge
-	switch {
-	case errors.As(err, &past):
-		return tools.Result{Content: tooLargeText(connector.Title, past.Limit), IsError: true}, nil
-	case err != nil:
-		return tools.Result{Content: didNotAnswerText(connector.Title, err), IsError: true}, nil
-	}
-	return res, nil
+	return p.manager.call(ctx, c, t, arguments)
 }
