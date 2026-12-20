@@ -2,7 +2,7 @@
 
 ### Requirement: The model is given a server's tools as they were kept
 
-Every engine SHALL reach through `tools_call`, behind the approval gate, every tool of the connected servers that
+Every engine SHALL reach through `tool_call`, behind the approval gate, every tool of the connected servers that
 is not `off`, named `<connector>_<tool>`, with the description and the schema kept at the connection. A tool in the
 state `asks` SHALL run only after the owner's confirmation; a `free` one SHALL run at once. A call SHALL reach the
 server under the tool's own name, with the values the owner gave and every required header declared with a constant
@@ -11,7 +11,7 @@ value, as the connection does.
 #### Scenario: A free tool answers a question
 - **GIVEN** `context7` connected on production and its tools `free`
 - **WHEN** the owner asks Duq for the documentation of a library
-- **THEN** the model's reply in the journal holds a call of `tools_call` that names a tool `context7_…` and its
+- **THEN** the model's reply in the journal holds a call of `tool_call` that names a tool `context7_…` and its
   result, and the owner is shown no card
 
 #### Scenario: A tool that asks waits for the owner
