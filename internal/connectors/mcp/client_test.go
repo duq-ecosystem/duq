@@ -48,9 +48,9 @@ func (r *recorder) all() []http.Header {
 }
 
 // newServer returns an MCP server of the SDK that lists one tool on each page and has the tools.
-func newServer(tools ...*sdk.Tool) *sdk.Server {
+func newServer(offered ...*sdk.Tool) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, &sdk.ServerOptions{PageSize: 1})
-	for _, tool := range tools {
+	for _, tool := range offered {
 		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return &sdk.CallToolResult{}, nil
 		})
@@ -61,6 +61,7 @@ func newServer(tools ...*sdk.Tool) *sdk.Server {
 // streamable returns the client of a server served over the streamable HTTP transport, and the recorder of its
 // requests.
 func streamable(t *testing.T, server *sdk.Server) (*Client, *recorder) {
+	t.Helper()
 	rec := &recorder{}
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout, limits), rec

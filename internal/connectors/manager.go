@@ -285,13 +285,13 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	return m.finish(ctx, c)
 }
 
-// SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
-func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state State) (string, error) {
+// SetTools sets the tools of the connector named in named, or all its tools when named is empty, to the state.
+func (m *Manager) SetTools(ctx context.Context, connector string, named []string, state State) (string, error) {
 	var c Connector
 	var names []string
 	err := m.locks.under(ctx, connector, func() error {
 		var err error
-		if c, names, err = m.chosen(ctx, connector, tools); err != nil || len(names) == 0 {
+		if c, names, err = m.chosen(ctx, connector, named); err != nil || len(names) == 0 {
 			return err
 		}
 		return vanished(m.store.SetState(ctx, connector, names, state), connector)
@@ -338,11 +338,11 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if err != nil {
 		return didNotAnswerText(c.Title, err), nil
 	}
-	tools, err := m.replace(ctx, connector, read)
+	made, err := m.replace(ctx, connector, read)
 	if err != nil {
 		return "", err
 	}
-	return refreshedText(c.Title, tools, left), nil
+	return refreshedText(c.Title, made, left), nil
 }
 
 // Remove ends the sign-in under way of the connector, then deletes the connector, its tools, its keys and its
@@ -371,12 +371,12 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		tools, err := m.store.Tools(ctx, c.Name)
+		kept, err := m.store.Tools(ctx, c.Name)
 		if err != nil {
 			return "", err
 		}
 		_, waits := waiting(c, values)
-		all = append(all, listed{connector: c, waits: waits, tools: tools})
+		all = append(all, listed{connector: c, waits: waits, tools: kept})
 	}
 	return listText(all), nil
 }

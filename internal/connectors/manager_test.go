@@ -153,9 +153,9 @@ func (f *fixture) with(t *testing.T, o connectors.Outside) *connectors.Manager {
 }
 
 // serve has host answer as an MCP server of the SDK with the tools.
-func (f *fixture) serve(host string, tools ...*sdk.Tool) *sdk.Server {
+func (f *fixture) serve(host string, offered ...*sdk.Tool) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
-	for _, tool := range tools {
+	for _, tool := range offered {
 		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return &sdk.CallToolResult{}, nil
 		})
@@ -297,10 +297,10 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 	if err != nil || !c.Connected || c.Title != "srv.test" || c.URL != "https://srv.test/mcp" || c.Transport != "streamable-http" {
 		t.Fatalf("the store holds %+v, %v; want srv-test connected", c, err)
 	}
-	tools, err := f.store.Tools(t.Context(), "srv-test")
-	if err != nil || len(tools) != 1 || tools[0].Name != "a.b" || tools[0].Description != "Does a.b\nIn detail." ||
-		tools[0].State != connectors.Asks || string(tools[0].InputSchema) != `{"type":"object"}` {
-		t.Fatalf("the store holds the tools %+v, %v; want a.b asking", tools, err)
+	kept, err := f.store.Tools(t.Context(), "srv-test")
+	if err != nil || len(kept) != 1 || kept[0].Name != "a.b" || kept[0].Description != "Does a.b\nIn detail." ||
+		kept[0].State != connectors.Asks || string(kept[0].InputSchema) != `{"type":"object"}` {
+		t.Fatalf("the store holds the tools %+v, %v; want a.b asking", kept, err)
 	}
 }
 
@@ -635,15 +635,15 @@ func TestAServerOfTheRegistryDuqCannotConnectIsTold(t *testing.T) {
 
 // keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, with tools of the names in the
 // state.
-func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools ...string) {
+func (f *fixture) keep(t *testing.T, name string, state connectors.State, names ...string) {
 	t.Helper()
 	if err := f.store.Add(t.Context(), connectors.Connector{
 		Name: name, Title: "Title of " + name, URL: "https://" + name + ".test/mcp", Transport: "streamable-http",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	kept := make([]connectors.Tool, 0, len(tools))
-	for i, tool := range tools {
+	kept := make([]connectors.Tool, 0, len(names))
+	for i, tool := range names {
 		kept = append(kept, connectors.Tool{
 			Position: i, Name: tool, Description: "Does " + tool, InputSchema: json.RawMessage(`{"type":"object"}`), State: state,
 		})
@@ -656,12 +656,12 @@ func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools 
 // states returns the states of the tools of the connector name, by the tool's name.
 func (f *fixture) states(t *testing.T, name string) map[string]connectors.State {
 	t.Helper()
-	tools, err := f.store.Tools(t.Context(), name)
+	kept, err := f.store.Tools(t.Context(), name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]connectors.State{}
-	for _, tool := range tools {
+	for _, tool := range kept {
 		out[tool.Name] = tool.State
 	}
 	return out
@@ -1004,11 +1004,11 @@ type interleaved struct {
 	between func()
 }
 
-func (s *interleaved) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+func (s *interleaved) SetTools(ctx context.Context, name string, kept []connectors.Tool) error {
 	if s.between != nil {
 		s.between()
 	}
-	return s.Store.SetTools(ctx, name, tools)
+	return s.Store.SetTools(ctx, name, kept)
 }
 
 func TestAStateSetDuringARefreshLandsOnItsTool(t *testing.T) {
@@ -1180,11 +1180,11 @@ func (s *vanishing) Get(ctx context.Context, name string) (connectors.Connector,
 	return c, err
 }
 
-func (s *vanishing) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+func (s *vanishing) SetTools(ctx context.Context, name string, kept []connectors.Tool) error {
 	if s.at == "SetTools" && !s.done.Swap(true) {
 		s.vanish()
 	}
-	return s.Store.SetTools(ctx, name, tools)
+	return s.Store.SetTools(ctx, name, kept)
 }
 
 // over returns a manager of f over the store.
@@ -1277,9 +1277,9 @@ func TestARemovalLeavesNoKey(t *testing.T) {
 
 // servePaged serves at host an MCP server of the tools that lists them pageSize at a time, and returns the methods
 // the host was asked, as the requests come.
-func (f *fixture) servePaged(host string, pageSize int, tools ...*sdk.Tool) func() []string {
+func (f *fixture) servePaged(host string, pageSize int, offered ...*sdk.Tool) func() []string {
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, &sdk.ServerOptions{PageSize: pageSize})
-	for _, tool := range tools {
+	for _, tool := range offered {
 		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return &sdk.CallToolResult{}, nil
 		})

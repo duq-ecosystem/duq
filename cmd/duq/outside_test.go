@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"testing"
-	"time"
 )
 
 func TestTheConnectorsTransportDialsDirectlyWithTheDefaultDialer(t *testing.T) {
@@ -15,8 +14,7 @@ func TestTheConnectorsTransportDialsDirectlyWithTheDefaultDialer(t *testing.T) {
 	if transport.Proxy != nil {
 		t.Fatal("the connectors' transport has a proxy, want it to dial the servers directly")
 	}
-	if dialer := connectorsDialer(); dialer.Timeout != 30*time.Second || dialer.KeepAlive != 30*time.Second ||
-		dialer.Control == nil {
-		t.Fatalf("the connectors' dialer is %+v, want the timeouts of net/http's default transport and the check", dialer)
+	if dialer := connectorsDialer(); dialer.Timeout != 0 || dialer.KeepAlive != 0 || dialer.Control == nil {
+		t.Fatalf("the connectors' dialer is %+v, want the standard dialer with the check", dialer)
 	}
 }

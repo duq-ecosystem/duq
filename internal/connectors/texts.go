@@ -218,9 +218,9 @@ func didNotAnswerText(title string, err error) string {
 	return title + " did not answer: " + told(err)
 }
 
-// refreshedText is the answer about the connector titled title whose tools read made tools, leaving out left.
-func refreshedText(title string, tools merged, left leftOut) string {
-	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", title, names(tools.added), names(tools.changed), names(tools.gone))
+// refreshedText is the answer about the connector titled title whose tools read made made, leaving out left.
+func refreshedText(title string, made merged, left leftOut) string {
+	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", title, names(made.added), names(made.changed), names(made.gone))
 	if left.any() {
 		text += "\n" + leftOutLine(left)
 	}

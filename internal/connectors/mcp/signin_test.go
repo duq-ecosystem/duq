@@ -99,6 +99,7 @@ func (m *memory) Renew(ctx context.Context, renew func(context.Context, Grant) (
 
 // writeJSON writes body as JSON.
 func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
+	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		t.Error(err)

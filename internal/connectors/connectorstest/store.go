@@ -86,9 +86,9 @@ func (s *Store) Remove(_ context.Context, name string) error {
 	return nil
 }
 
-// SetTools replaces the tools of the connector name with tools and marks it connected.
-func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool) error {
-	for _, t := range tools {
+// SetTools replaces the tools of the connector name with kept and marks it connected.
+func (s *Store) SetTools(_ context.Context, name string, kept []connectors.Tool) error {
+	for _, t := range kept {
 		if !connectors.Storable(t.Name, t.Description, string(t.InputSchema)) {
 			return errUnstorable
 		}
@@ -99,9 +99,9 @@ func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool
 	if !ok {
 		return connectors.ErrNotFound
 	}
-	kept := cloneTools(tools)
-	slices.SortFunc(kept, func(a, b connectors.Tool) int { return a.Position - b.Position })
-	e.tools = kept
+	sorted := cloneTools(kept)
+	slices.SortFunc(sorted, func(a, b connectors.Tool) int { return a.Position - b.Position })
+	e.tools = sorted
 	e.connector.Connected = true
 	return nil
 }
@@ -128,7 +128,7 @@ func cloneTools(tools []connectors.Tool) []connectors.Tool {
 }
 
 // SetState sets the state of the tools of the connector named, by their names.
-func (s *Store) SetState(_ context.Context, connector string, tools []string, st connectors.State) error {
+func (s *Store) SetState(_ context.Context, connector string, names []string, st connectors.State) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[connector]
@@ -137,7 +137,7 @@ func (s *Store) SetState(_ context.Context, connector string, tools []string, st
 	}
 	set := 0
 	for i, tool := range e.tools {
-		if slices.Contains(tools, tool.Name) {
+		if slices.Contains(names, tool.Name) {
 			e.tools[i].State = st
 			set++
 		}

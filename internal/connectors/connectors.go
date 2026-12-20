@@ -82,14 +82,14 @@ type Store interface { //nolint:interfacebloat // The connectors and their tools
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
-	// SetTools replaces the tools of the connector name with tools, their states as given, and marks it connected,
+	// SetTools replaces the tools of the connector name with kept, their states as given, and marks it connected,
 	// in one transaction; ErrNotFound when there is no connector.
-	SetTools(ctx context.Context, name string, tools []Tool) error
+	SetTools(ctx context.Context, name string, kept []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)
 	// SetState sets the state of the tools of the connector named, by their names, in one statement; ErrNotFound when
 	// it sets none.
-	SetState(ctx context.Context, connector string, tools []string, s State) error
+	SetState(ctx context.Context, connector string, names []string, s State) error
 }
 
 // Storable reports whether a Store keeps every one of the texts: each is valid UTF-8 without a NUL character.

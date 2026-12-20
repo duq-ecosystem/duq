@@ -127,6 +127,7 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 
 // writeJSON writes body as JSON with the status.
 func writeJSON(t *testing.T, w http.ResponseWriter, status int, body any) {
+	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
@@ -136,10 +137,10 @@ func writeJSON(t *testing.T, w http.ResponseWriter, status int, body any) {
 
 // protect has host answer at /mcp as an MCP server of the SDK with the tools that lets in the bearer of one of the
 // tokens only, and names authHost in its resource metadata.
-func (f *fixture) protect(t *testing.T, host string, tokens []string, tools ...*sdk.Tool) *sdk.Server {
+func (f *fixture) protect(t *testing.T, host string, tokens []string, offered ...*sdk.Tool) *sdk.Server {
 	t.Helper()
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
-	for _, tool := range tools {
+	for _, tool := range offered {
 		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil
 		})
@@ -237,8 +238,8 @@ func TestTheCallbackFinishesTheConnection(t *testing.T) {
 		if err != nil || !c.Connected {
 			t.Fatalf("the store holds %+v, %v; want srv-test connected", c, err)
 		}
-		if tools := f.states(t, "srv-test"); !reflect.DeepEqual(tools, map[string]connectors.State{"find": connectors.Asks}) {
-			t.Fatalf("the connector has the tools %v, want find asking", tools)
+		if states := f.states(t, "srv-test"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Asks}) {
+			t.Fatalf("the connector has the tools %v, want find asking", states)
 		}
 	})
 }
@@ -376,8 +377,8 @@ func TestTheTokenGoesWithEveryCallAndNowhereElse(t *testing.T) {
 		}
 	}
 	list, err := f.store.List(t.Context())
-	tools := f.states(t, "srv")
-	if kept := fmt.Sprint(list, tools, got); err != nil || strings.Contains(kept, "t1") {
+	states := f.states(t, "srv")
+	if kept := fmt.Sprint(list, states, got); err != nil || strings.Contains(kept, "t1") {
 		t.Fatalf("the store or the result holds the token: %s, %v", kept, err)
 	}
 }

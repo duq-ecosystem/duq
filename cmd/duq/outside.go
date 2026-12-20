@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -79,15 +78,10 @@ func connectorsTransport() http.RoundTripper {
 	return t
 }
 
-// dialTimeout and keepAlive are the values of the dialer of net/http's default transport.
-const (
-	dialTimeout = 30 * time.Second
-	keepAlive   = 30 * time.Second
-)
-
-// connectorsDialer returns the dialer of net/http's default transport that refuses an address public.Control refuses.
+// connectorsDialer returns the dialer of the connectors: the standard one, whose dial ends with the request's
+// context, which refuses an address public.Control refuses.
 func connectorsDialer() *net.Dialer {
-	return &net.Dialer{Timeout: dialTimeout, KeepAlive: keepAlive, Control: public.Control}
+	return &net.Dialer{Control: public.Control}
 }
 
 // openPostgres returns the core's database in Postgres of cfg.

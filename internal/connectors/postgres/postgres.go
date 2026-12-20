@@ -72,8 +72,8 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	return affected(tag.RowsAffected(), err)
 }
 
-// SetTools replaces the tools of the connector name with tools and marks it connected, in one transaction.
-func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+// SetTools replaces the tools of the connector name with kept and marks it connected, in one transaction.
+func (s *Store) SetTools(ctx context.Context, name string, kept []connectors.Tool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now() WHERE name = $1`, name)
 		if err := affected(tag.RowsAffected(), err); err != nil {
@@ -82,7 +82,7 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1`, name); err != nil {
 			return err
 		}
-		for _, t := range tools {
+		for _, t := range kept {
 			if _, err := tx.Exec(ctx, `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
 				VALUES ($1, $2, $3, $4, $5, $6)`, name, t.Position, t.Name, t.Description, t.InputSchema, t.State); err != nil {
 				return err
@@ -92,27 +92,33 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 	})
 }
 
-// Tools returns the tools of the connector name, by position, or connectors.ErrNotFound when there is no connector.
+// Tools returns the tools of the connector name, by position, or connectors.ErrNotFound when there is no connector,
+// read in one transaction of one snapshot.
 func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, error) {
-	var exists bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM connectors WHERE name = $1)`, name).Scan(&exists); err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, connectors.ErrNotFound
-	}
-	rows, err := s.pool.Query(ctx, `SELECT position, name, description, input_schema, state FROM connector_tools
-		WHERE connector = $1 ORDER BY position`, name)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[connectors.Tool])
+	var kept []connectors.Tool
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM connectors WHERE name = $1)`, name).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return connectors.ErrNotFound
+		}
+		rows, err := tx.Query(ctx, `SELECT position, name, description, input_schema, state FROM connector_tools
+			WHERE connector = $1 ORDER BY position`, name)
+		if err != nil {
+			return err
+		}
+		kept, err = pgx.CollectRows(rows, pgx.RowToStructByPos[connectors.Tool])
+		return err
+	})
+	return kept, err
 }
 
 // SetState sets the state of the tools of the connector named, by their names, in one statement.
-func (s *Store) SetState(ctx context.Context, connector string, tools []string, st connectors.State) error {
+func (s *Store) SetState(ctx context.Context, connector string, names []string, st connectors.State) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
-		connector, tools, st)
+		connector, names, st)
 	return affected(tag.RowsAffected(), err)
 }
 
