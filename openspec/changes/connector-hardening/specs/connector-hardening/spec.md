@@ -35,7 +35,8 @@ keep an event whose text holds a NUL character.
 
 An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user
 information, query or fragment. Every connection made for a connector or for the registry SHALL be refused when
-its remote address is loopback, private, link-local, unspecified or multicast, whoever named it.
+its remote address is loopback, private, shared (100.64.0.0/10), link-local, unspecified or multicast, whoever
+named it.
 
 #### Scenario: Pipeline: An address that is not one is refused
 - **WHEN** `https://user:pw@example.org/mcp`, `https://example.org/mcp?api_key=k` and a registry entry with the

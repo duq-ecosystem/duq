@@ -30,8 +30,8 @@ fragment; `resolve` applies it to an address given by hand and to a registry ent
 `<server> is not an address Duq connects to: <reason>`.
 
 `cmd/duq/outside.go` builds the HTTP transport of the connectors with a `net.Dialer` whose `Control` refuses a
-remote address that is loopback, private, link-local, unspecified or multicast (`netip.Addr`'s own predicates), so
-every connection the client or the SDK opens — the server, an `endpoint` event's address, the OAuth metadata, the
+remote address that is loopback, private, shared (100.64.0.0/10), link-local, unspecified or multicast
+(`netip.Addr`'s own predicates, and the prefix of RFC 6598), so every connection the client or the SDK opens — the server, an `endpoint` event's address, the OAuth metadata, the
 token and registration endpoints — is checked at the dial, after the name is resolved. The same transport serves
 the registry. The refusal reads `<host> is not a public address`.
 

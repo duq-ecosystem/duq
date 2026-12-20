@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -67,18 +68,25 @@ func realOutside() outside {
 	}
 }
 
-// connectorsTransport returns the transport of the connectors: the default one, which dials only public addresses.
+// connectorsTransport returns the transport of the connectors: the default one, which dials only public addresses
+// by connectorsDialer. It has no proxy: through a proxy the dial would check the proxy's address, not the server's.
 func connectorsTransport() http.RoundTripper {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		panic("the default HTTP transport is not an *http.Transport")
 	}
 	t := base.Clone()
-	t.DialContext = (&net.Dialer{Control: publicOnly}).DialContext
+	t.Proxy = nil
+	t.DialContext = connectorsDialer().DialContext
 	return t
 }
 
-// publicOnly refuses a connection to a remote address that is loopback, private, link-local, unspecified or
+// connectorsDialer returns the dialer of net/http's default transport that refuses an address publicOnly refuses.
+func connectorsDialer() *net.Dialer {
+	return &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: publicOnly}
+}
+
+// publicOnly refuses a connection to a remote address that is loopback, private, shared, link-local, unspecified or
 // multicast.
 func publicOnly(_, address string, _ syscall.RawConn) error {
 	addrPort, err := netip.ParseAddrPort(address)
@@ -86,7 +94,9 @@ func publicOnly(_, address string, _ syscall.RawConn) error {
 		return err
 	}
 	ip := addrPort.Addr().Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+	// The shared address space of RFC 6598, where some clouds serve their metadata.
+	shared := netip.MustParsePrefix("100.64.0.0/10")
+	if ip.IsLoopback() || ip.IsPrivate() || shared.Contains(ip) || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
 		return errors.New(ip.String() + " is not a public address")
 	}
 	return nil

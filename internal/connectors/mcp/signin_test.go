@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -193,5 +195,91 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 
 	if err == nil || errors.Is(err, ErrUnauthorized) || !strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("Tools returned %v, want the error of the token endpoint", err)
+	}
+}
+
+// recording is an http.RoundTripper that keeps the host and path of every request before its handlerTransport
+// serves it.
+type recording struct {
+	handlerTransport
+	mu    sync.Mutex
+	asked []string
+}
+
+func (r *recording) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.asked = append(r.asked, req.URL.Host+req.URL.Path)
+	r.mu.Unlock()
+	return r.handlerTransport.RoundTrip(req)
+}
+
+func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var grants []string
+	mux := http.NewServeMux()
+	verify := func(_ context.Context, got string, _ *http.Request) (*auth.TokenInfo, error) {
+		if got != "t1" && got != "t2" {
+			return nil, auth.ErrInvalidToken
+		}
+		return &auth.TokenInfo{Expiration: time.Now().Add(time.Hour)}, nil
+	}
+	server := newServer()
+	mux.Handle("server.test/mcp", auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
+		ResourceMetadataURL: "https://server.test/.well-known/oauth-protected-resource/mcp",
+	})(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)))
+	mux.Handle("server.test/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(
+		&oauthex.ProtectedResourceMetadata{Resource: "https://server.test/mcp", AuthorizationServers: []string{"https://auth.test"}}))
+	mux.HandleFunc("auth.test/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, oauthex.AuthServerMeta{ //nolint:gosec // G101: the addresses of a test's authorization server, not a credential.
+			Issuer: "https://auth.test", AuthorizationEndpoint: "https://auth.test/authorize",
+			TokenEndpoint: "https://auth.test/token", RegistrationEndpoint: "https://auth.test/register",
+			ResponseTypesSupported: []string{"code"}, CodeChallengeMethodsSupported: []string{"S256"},
+		})
+	})
+	mux.HandleFunc("auth.test/register", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(t, w, map[string]any{"client_id": "registered"})
+	})
+	mux.HandleFunc("auth.test/token", func(w http.ResponseWriter, r *http.Request) {
+		grant := r.FormValue("grant_type")
+		mu.Lock()
+		grants = append(grants, grant)
+		mu.Unlock()
+		token := map[string]string{"authorization_code": "t1", "refresh_token": "t2"}[grant]
+		writeJSON(t, w, map[string]any{"access_token": token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600})
+	})
+	transport := &recording{handlerTransport: handlerTransport{t: t, handler: mux}}
+	c := New(transport, timeout)
+	var kept Grant
+	keep := func(_ context.Context, g Grant) error {
+		kept = g
+		return nil
+	}
+	fetch := func(_ context.Context, l string) (Authorization, error) {
+		u, err := url.Parse(l)
+		if err != nil {
+			return Authorization{}, err
+		}
+		return Authorization{Code: "code", State: u.Query().Get("state")}, nil
+	}
+	s := Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: &OAuth{Client: client, Keep: keep}}
+	if _, err := c.SignIn(t.Context(), s, fetch); err != nil {
+		t.Fatalf("SignIn returned %v", err)
+	}
+	kept.Token.Expiry = time.Now().Add(-time.Hour)
+	s.OAuth = &OAuth{Client: client, Keep: keep, Grant: &kept}
+
+	if _, err := c.Tools(t.Context(), s); err != nil {
+		t.Fatalf("Tools with an expired token returned %v", err)
+	}
+
+	for _, want := range []string{"auth.test/.well-known/oauth-authorization-server", "auth.test/register", "auth.test/token"} {
+		if !slices.Contains(transport.asked, want) {
+			t.Errorf("the transport was asked %v, want %s among them", transport.asked, want)
+		}
+	}
+	if !reflect.DeepEqual(grants, []string{"authorization_code", "refresh_token"}) {
+		t.Fatalf("the token endpoint was asked for %v, want the code's token and then its renewal", grants)
 	}
 }

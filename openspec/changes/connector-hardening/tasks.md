@@ -12,6 +12,8 @@
 - [x] 2.1 `connectors.Address` in `resolve` (scenario "An address that is not one is refused")
 - [x] 2.2 `cmd/duq/outside.go`: the dialer of the connectors and the registry (scenario "A private address is
       refused at the dial")
+- [x] 2.3 The dialer of the connectors: the timeouts of net/http's default dialer, no proxy, the shared address space
+      refused; every request of a sign-in goes through the given transport
 
 ## 3. Bounds
 
