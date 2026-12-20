@@ -368,12 +368,12 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
-// drop deletes the connector name, its tools and its secret.
+// drop deletes the connector name, its tools, its secret and its sign-in.
 func (m *Manager) drop(ctx context.Context, name string) error {
 	if err := m.store.Remove(ctx, name); err != nil {
 		return err
 	}
-	return m.secrets.Delete(ctx, secretName(name))
+	return errors.Join(m.secrets.Delete(ctx, secretName(name)), m.secrets.Delete(ctx, grantName(name)))
 }
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
@@ -471,7 +471,7 @@ func names(list []string) string {
 	return strings.Join(list, ", ")
 }
 
-// Remove deletes the connector, its tools and its secret.
+// Remove deletes the connector, its tools, its secret and its sign-in.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if errors.Is(err, ErrNotFound) {

@@ -3,6 +3,8 @@ package connectors_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // authHost is the host of the authorization server in these tests.
@@ -283,4 +286,91 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 			t.Fatalf("the owner was told %q, want %q", told, want)
 		}
 	})
+}
+
+// grant keeps a sign-in of the connector name with the access token, the refresh token "r" and the expiry.
+func (f *fixture) grant(t *testing.T, name, token, expiry string) {
+	t.Helper()
+	value := `{"client_id":"` + publicURL + `/oauth/client.json","client_secret":"","token_url":"https://` + authHost +
+		`/token","auth_style":0,"token":{"access_token":"` + token + `","token_type":"Bearer","refresh_token":"r","expiry":"` +
+		expiry + `"}}`
+	if err := f.secrets.Put(t.Context(), "oauth/"+name, value); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// never is the expiry of a token that does not expire.
+const never = "0001-01-01T00:00:00Z"
+
+// bearers returns the Authorization headers of the requests to host.
+func (f *fixture) bearers(host string) []string {
+	var out []string
+	for _, r := range f.hosts.requests(host) {
+		out = append(out, r.Header.Get("Authorization"))
+	}
+	return out
+}
+
+func TestTheTokenGoesWithEveryCallAndNowhereElse(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, "srv", "t1", never)
+
+	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+	if err != nil || got.Content != "done" {
+		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
+	}
+	for _, bearer := range f.bearers("srv.test") {
+		if bearer != "Bearer t1" {
+			t.Fatalf("a request to the server had the Authorization %q, want Bearer t1", bearer)
+		}
+	}
+	list, err := f.store.List(t.Context())
+	tools := f.states(t, "srv")
+	if kept := fmt.Sprint(list, tools, got); err != nil || strings.Contains(kept, "t1") {
+		t.Fatalf("the store or the result holds the token: %s, %v", kept, err)
+	}
+}
+
+func TestARenewedTokenIsKept(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2"})
+	f.protect(t, "srv.test", []string{"t2"}, sdkTool("find", "Finds"))
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, "srv", "t1", "2000-01-01T00:00:00Z")
+
+	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+	if err != nil || got.Content != "done" {
+		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
+	}
+	if bearers := f.bearers("srv.test"); len(bearers) == 0 || slices.ContainsFunc(bearers, func(b string) bool { return b != "Bearer t2" }) {
+		t.Fatalf("the requests to the server had the Authorization %q, want Bearer t2", bearers)
+	}
+	var kept struct {
+		Token struct {
+			AccessToken string `json:"access_token"`
+		} `json:"token"`
+	}
+	value, err := f.secrets.Get(t.Context(), "oauth/srv")
+	if err != nil || json.Unmarshal([]byte(value), &kept) != nil || kept.Token.AccessToken != "t2" {
+		t.Fatalf("the secret oauth/srv is %q, %v; want the token t2", value, err)
+	}
+}
+
+func TestRemovingTheConnectorDeletesItsSignIn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, "srv", "t1", never)
+
+	must(t)(f.manager.Remove(t.Context(), "srv"))
+
+	if _, err := f.secrets.Get(t.Context(), "oauth/srv"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret oauth/srv is kept (%v), want none", err)
+	}
 }
