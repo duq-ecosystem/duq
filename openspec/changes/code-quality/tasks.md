@@ -151,7 +151,7 @@
 - [ ] 19.3 `/opt/duq/engine/runtime`, `/var/lib/duq/engine`, `:8080`, `:9091` are each repeated (one source). Fix: YAML anchors.
 - [ ] 19.4 `Dockerfile:10`: no `-trimpath`. Fix: add it.
 - [ ] 19.5 `ci.yaml:135-136`: the ssh command lives in an unquoted string `$S` and relies on word splitting (shellcheck SC2086). Fix: a bash array.
-- [ ] 19.6 `environment.yaml:208`: runs `go mod download` with the runner's unpinned Go. Fix: run it in the pinned image.
+- [x] 19.6 `environment.yaml:208`: runs `go mod download` with the runner's unpinned Go. Fix: run it in the pinned image.
 
 ## 20. test/integration, test/compose
 
