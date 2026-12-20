@@ -19,8 +19,8 @@ x-healthcheck: &healthcheck
 services:
   postgres:
     <<: *service
-    # The image's entrypoint gives the data directory to the user postgres and switches to that user.
-    cap_add: [CHOWN, FOWNER, SETGID, SETUID]
+    # The image's entrypoint reads the data directory of the user postgres, gives it to that user and switches to it.
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER, SETGID, SETUID]
     image: ghcr.io/duq-ecosystem/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
       POSTGRES_USER: duq

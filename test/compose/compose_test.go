@@ -215,6 +215,23 @@ func TestWithoutTheProfileNoContainerOfTheEngineExists(t *testing.T) { //nolint:
 	}
 }
 
+func TestPostgresStartsAgainOnTheDataItWrote(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+	envFile := stackEnv(t, builtImage(t), nil)
+	project := uniqueProject(t)
+	t.Cleanup(func() {
+		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
+			t.Errorf("docker compose down: %v\n%s", err, out)
+		}
+	})
+
+	for _, start := range [][]string{{"up", "-d", "--wait", "postgres"}, {"up", "-d", "--wait", "--force-recreate", "postgres"}} {
+		args := append([]string{"compose", "--project-name", project, "--env-file", envFile}, start...)
+		if out, err := run(t, "docker", args...); err != nil {
+			t.Fatalf("docker %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
 // postgresImage returns the image of the service postgres of compose.yaml, which has getent.
 func postgresImage(t *testing.T) string {
 	t.Helper()
