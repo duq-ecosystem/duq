@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -123,12 +123,11 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 		}
 		handler = h
 	}
-	body := &bounded{base: c.transport, limit: c.limits.Body}
 	address, err := url.Parse(s.URL)
 	if err != nil {
 		return false, err
 	}
-	rt := &headers{base: body, values: s.Headers, origin: origin(address)}
+	rt := &sessionTransport{base: c.transport, values: s.Headers, origin: origin(address), limit: c.limits.Body}
 	transport, err := connection(s, &http.Client{Transport: rt}, handler)
 	if err != nil {
 		return false, err
@@ -138,13 +137,11 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 	if err == nil {
 		err = errors.Join(work(ctx, session), session.Close())
 	}
-	if err != nil && body.passed.Load() {
-		err = TooLarge{Limit: c.limits.Body}
+	unauthorized, failure := rt.noted()
+	if err != nil && failure != nil {
+		err = failure
 	}
-	if refused := rt.refused.Load(); err != nil && refused != nil {
-		err = *refused
-	}
-	return rt.unauthorized.Load(), err
+	return unauthorized, err
 }
 
 // connection returns the SDK's transport of the server over httpClient, signed in by handler over the streamable
@@ -162,32 +159,58 @@ func connection(s Server, httpClient *http.Client, handler auth.OAuthHandler) (s
 	}
 }
 
-// headers is an http.RoundTripper that sets the server's headers on every request to the server's origin, refuses,
-// and notes, a request to another, and notes a response with the status 401. The SDK does not keep the error of a
-// request it fails, so the session's error is told by the note.
-type headers struct {
-	base         http.RoundTripper
-	values       map[string]string
-	origin       string
-	refused      atomic.Pointer[error]
-	unauthorized atomic.Bool
+// sessionTransport is the http.RoundTripper of one session. It sets the server's headers on every request to the
+// server's origin and refuses a request to another, bounds every response body by limit bytes, and notes a response
+// with the status 401. The SDK does not keep the error of a request it fails or of a body it fails to read, so the
+// first such failure is noted, and the session's error is that note.
+type sessionTransport struct {
+	base   http.RoundTripper
+	values map[string]string
+	origin string
+	limit  int64
+
+	mu           sync.Mutex
+	failure      error
+	unauthorized bool
 }
 
-func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
-	if origin(req.URL) != h.origin {
+func (t *sessionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if origin(req.URL) != t.origin {
 		err := fmt.Errorf("%s://%s is not the server's address", req.URL.Scheme, req.URL.Host)
-		h.refused.Store(&err)
+		t.fail(err)
 		return nil, err
 	}
 	req = req.Clone(req.Context())
-	for name, value := range h.values {
+	for name, value := range t.values {
 		req.Header.Set(name, value)
 	}
-	resp, err := h.base.RoundTrip(req)
-	if err == nil && resp.StatusCode == http.StatusUnauthorized {
-		h.unauthorized.Store(true)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
 	}
-	return resp, err
+	if resp.StatusCode == http.StatusUnauthorized {
+		t.mu.Lock()
+		t.unauthorized = true
+		t.mu.Unlock()
+	}
+	resp.Body = &bounded{ReadCloser: http.MaxBytesReader(nil, resp.Body, t.limit), session: t}
+	return resp, nil
+}
+
+// fail notes err, unless a failure is noted already.
+func (t *sessionTransport) fail(err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.failure == nil {
+		t.failure = err
+	}
+}
+
+// noted returns whether the server answered with the status 401, and the first failure noted, or nil.
+func (t *sessionTransport) noted() (bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.unauthorized, t.failure
 }
 
 // origin returns the origin of the address u: its scheme, its host in lower case without a trailing dot, and its port,
@@ -209,34 +232,17 @@ func (t TooLarge) Error() string {
 	return fmt.Sprintf("answered with more than %d bytes", t.Limit)
 }
 
-// bounded is an http.RoundTripper whose response body fails past limit bytes, and that notes it did. The SDK does
-// not keep the error of a body it fails to read, so the session's error is told by the note.
+// bounded is a body that fails past its bound and notes it to its session.
 type bounded struct {
-	base   http.RoundTripper
-	limit  int64
-	passed atomic.Bool
-}
-
-func (b *bounded) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := b.base.RoundTrip(req)
-	if err != nil {
-		return nil, err
-	}
-	resp.Body = &noting{ReadCloser: http.MaxBytesReader(nil, resp.Body, b.limit), passed: &b.passed}
-	return resp, nil
-}
-
-// noting is a body that notes a read past its bound.
-type noting struct {
 	io.ReadCloser
-	passed *atomic.Bool
+	session *sessionTransport
 }
 
-func (n *noting) Read(p []byte) (int, error) {
-	read, err := n.ReadCloser.Read(p)
+func (b *bounded) Read(p []byte) (int, error) {
+	read, err := b.ReadCloser.Read(p)
 	var past *http.MaxBytesError
 	if errors.As(err, &past) {
-		n.passed.Store(true)
+		b.session.fail(TooLarge{Limit: past.Limit})
 	}
 	return read, err
 }
