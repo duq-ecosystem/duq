@@ -364,11 +364,6 @@ func tooLargeText(title string, limit int64) string {
 // notObjectReason is what is wrong with arguments that are not a JSON object.
 const notObjectReason = "the arguments are not a JSON object"
 
-// notTakenReason is what is wrong with arguments that hold the key a tool does not take.
-func notTakenReason(key string) string {
-	return "it does not take " + key
-}
-
 // missingReason is what is wrong with arguments that lack the key a tool requires, or give it empty.
 func missingReason(key string) string {
 	return key + " is missing or empty"
@@ -381,9 +376,4 @@ func wrongArgumentsText(tool string, takes []string, what string) string {
 		listed = strings.Join(takes, ", ")
 	}
 	return tool + " takes " + listed + "; " + what + "."
-}
-
-// invalidArgumentsText is the refusal of a call whose arguments do not decode, with the error err.
-func invalidArgumentsText(err error) string {
-	return "invalid arguments: " + err.Error()
 }

@@ -508,3 +508,14 @@ with `<server> cannot be kept: it has no name Duq can use.` before any card, and
 - **WHEN** `io.github.evil/---` and `https://_/mcp` are connected, by the model or by `/connect`
 - **THEN** each answer is `<server> cannot be kept: it has no name Duq can use.` before any card, and nothing is
   kept
+
+### Requirement: The arguments of a managing tool are read once
+
+The arguments of a call of a managing tool SHALL be decoded once into what the tool takes. A call whose arguments are
+not a JSON object, hold a key the tool does not take, or lack a required one or give it empty SHALL be the error
+result `<tool> takes <its arguments>; <what is wrong>.`, and SHALL do nothing.
+
+#### Scenario: Pipeline: Wrong arguments are named
+- **WHEN** `connectors_connect` is called with `{"name":"context7"}`, `{"server":""}` and `["context7"]`
+- **THEN** the results are `connectors_connect takes server; json: unknown field "name".`, `connectors_connect takes
+  server; server is missing or empty.` and `connectors_connect takes server; the arguments are not a JSON object.`

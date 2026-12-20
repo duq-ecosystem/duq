@@ -198,10 +198,11 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	f := newFixture(t)
 	p := connectors.NewProvider(f.manager)
 	for _, c := range []struct{ tool, arguments, want string }{
-		{"connectors_connect", `{"name":"context7"}`, "connectors_connect takes server; it does not take name."},
+		{"connectors_connect", `{"name":"context7"}`, `connectors_connect takes server; json: unknown field "name".`},
 		{"connectors_connect", `{"server":""}`, "connectors_connect takes server; server is missing or empty."},
 		{"connectors_connect", `["context7"]`, "connectors_connect takes server; the arguments are not a JSON object."},
-		{"connectors_list", `{"server":"context7"}`, "connectors_list takes no arguments; it does not take server."},
+		{"connectors_list", `{"server":"context7"}`, `connectors_list takes no arguments; json: unknown field "server".`},
+		{"connectors_refresh", `{"connector":"a"} {}`, "connectors_refresh takes connector; the arguments are not a JSON object."},
 	} {
 		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
 		if err != nil || got != (tools.Result{Content: c.want, IsError: true}) {

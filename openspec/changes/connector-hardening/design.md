@@ -82,11 +82,14 @@ nothing; otherwise it records the pending approval with `Prepared.Arguments`, th
 later runs, and `Prepared.Card` as its description. Any other error of `Prepare` is an error of the core. A provider
 that is not a `Preparer` is gated as before; a wrapper of a provider forwards `Prepare`.
 
-The six managing tools run from one table of their definition, their typed arguments, decoded with
-`DisallowUnknownFields` after the keys are checked against the schema parsed once, their call and their
-preparation; nothing switches on a tool's name. A call whose arguments the table refuses — not a JSON object, a key
-the tool does not take, a required one missing or empty — is `<tool> takes <its arguments>; <what is wrong>.` as an
-error result, `IsError: true`, as every refusal of a call is.
+The six managing tools run from one table of their definition, their typed arguments, their call and their
+preparation (`managing.go`); nothing switches on a tool's name. The arguments are read once: decoded with
+`DisallowUnknownFields` into the tool's typed arguments, whose `validate` names a required one missing or empty; the
+schema is parsed once only for the names of the arguments a refusal lists. A call whose arguments are refused is
+`<tool> takes <its arguments>; <what is wrong>.` as an error result, `IsError: true`, as every refusal of a call is;
+what is wrong is `the arguments are not a JSON object` for a value that is not one or is followed by more, the
+decoder's error for a key the tool does not take (`json: unknown field "<key>"`) or a value of another type, or
+`<key> is missing or empty`.
 
 - `connectors_connect`: `Prepare` resolves the server as `Connect` does (a kept connector, the shipped list, an
   address, the registry, within `DUQ_CONNECTORS_TIMEOUT`). A server that does not resolve, whose address is refused

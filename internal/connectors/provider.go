@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,14 +37,14 @@ var managing = []handler{ //nolint:gochecknoglobals // The table of the managing
 			"the shipped servers only." + asksFirst,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string",` +
 			`"description":"Words of the server's name; may be empty"}}}`),
-	}, nil, calls(func(p *Provider, ctx context.Context, args searchArguments) (string, error) {
+	}, calls(func(p *Provider, ctx context.Context, args searchArguments) (string, error) {
 		return p.manager.Search(ctx, args.Query)
 	}), nil),
 	newHandler(tools.Tool{
 		Name:        toolList,
 		Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-	}, nil, calls(func(p *Provider, ctx context.Context, _ struct{}) (string, error) {
+	}, calls(func(p *Provider, ctx context.Context, _ noArguments) (string, error) {
 		return p.manager.List(ctx)
 	}), nil),
 	newHandler(tools.Tool{
@@ -53,7 +54,7 @@ var managing = []handler{ //nolint:gochecknoglobals // The table of the managing
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"server":{"type":"string",` +
 			`"description":"A name connectors_search returned, or an https:// address"}},"required":["server"]}`),
 		Consequences: true,
-	}, []string{resolvedKey}, calls((*Provider).connect), prepares((*Provider).prepareConnect)),
+	}, calls((*Provider).connect), prepares((*Provider).prepareConnect)),
 	newHandler(tools.Tool{
 		Name: toolSetTools,
 		Description: "Set how tools of a connected server run: asks (each call waits for the owner's " +
@@ -63,14 +64,14 @@ var managing = []handler{ //nolint:gochecknoglobals // The table of the managing
 			`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
 			`"state":{"type":"string","enum":["asks","free","off"]}},"required":["connector","state"]}`),
 		Consequences: true,
-	}, nil, calls((*Provider).setTools), prepares((*Provider).prepareSetTools)),
+	}, calls((*Provider).setTools), prepares((*Provider).prepareSetTools)),
 	newHandler(tools.Tool{
 		Name: toolRefresh,
 		Description: "Read the tools of a connected server again and tell what is new, changed and gone. A new or " +
 			"changed tool asks the owner again." + asksFirst,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"connector":{"type":"string","description":"The connector's name"}},"required":["connector"]}`),
-	}, nil, calls(func(p *Provider, ctx context.Context, args connectorArguments) (string, error) {
+	}, calls(func(p *Provider, ctx context.Context, args connectorArguments) (string, error) {
 		return p.manager.Refresh(ctx, args.Connector)
 	}), nil),
 	newHandler(tools.Tool{
@@ -79,7 +80,7 @@ var managing = []handler{ //nolint:gochecknoglobals // The table of the managing
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"connector":{"type":"string","description":"The connector's name"}},"required":["connector"]}`),
 		Consequences: true,
-	}, nil, calls(func(p *Provider, ctx context.Context, args connectorArguments) (string, error) {
+	}, calls(func(p *Provider, ctx context.Context, args connectorArguments) (string, error) {
 		return p.manager.Remove(ctx, args.Connector)
 	}), nil),
 }
@@ -93,32 +94,27 @@ type handler struct {
 	prepare func(ctx context.Context, p *Provider, t takes, arguments json.RawMessage) (tools.Prepared, error)
 }
 
-// takes is what a managing tool takes, read once from its schema: the names of its arguments, sorted, the arguments
-// it requires, and the keys its preparation writes beyond them.
+// takes is what a managing tool takes, read once from its schema: the names of its arguments, sorted.
 type takes struct {
-	tool     string
-	names    []string
-	required []string
-	written  []string
+	tool  string
+	names []string
 }
 
-// newHandler returns the handler of the tool, whose approved call also carries the keys written, with its call and
-// preparation. A schema that does not parse is a defect.
+// newHandler returns the handler of the tool with its call and preparation. A schema that does not parse is a defect.
 func newHandler(
-	tool tools.Tool, written []string,
+	tool tools.Tool,
 	call func(context.Context, *Provider, takes, json.RawMessage) (string, error),
 	prepare func(context.Context, *Provider, takes, json.RawMessage) (tools.Prepared, error),
 ) handler {
 	var schema struct {
 		Properties map[string]json.RawMessage `json:"properties"`
-		Required   []string                   `json:"required"`
 	}
 	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
 		panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
 	}
 	return handler{
 		tool: tool, call: call, prepare: prepare,
-		takes: takes{tool: tool.Name, names: slices.Sorted(maps.Keys(schema.Properties)), required: schema.Required, written: written},
+		takes: takes{tool: tool.Name, names: slices.Sorted(maps.Keys(schema.Properties))},
 	}
 }
 
@@ -131,44 +127,43 @@ func handlerOf(name string) (handler, bool) {
 	return managing[i], true
 }
 
-// decode decodes the arguments of a call of a managing tool that takes t into T. Arguments that are not a JSON
-// object, hold a key the tool does not take, lack one it requires or give it empty, or do not decode into T, are a
-// refusal that names them.
-func decode[T any](t takes, arguments json.RawMessage) (T, error) {
+// arguments are the typed arguments of a call of a managing tool, which say what is wrong with them.
+type arguments interface {
+	// validate returns what is wrong with the arguments decoded: a required one that is missing or empty; or nil.
+	validate() error
+}
+
+// decode decodes the arguments of a call of a managing tool that takes t into T, once: a JSON object of the keys T
+// takes, with the ones it requires. Arguments that are not are a refusal that says what is wrong: they are not a JSON
+// object, the decoder's error, or a required argument missing or empty.
+func decode[T arguments](t takes, raw json.RawMessage) (T, error) {
 	var args T
-	if wrong := t.wrong(arguments); wrong != "" {
-		return args, tools.RefusalError{Text: wrong}
-	}
-	d := json.NewDecoder(bytes.NewReader(arguments))
+	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&args); err != nil {
-		return args, tools.RefusalError{Text: invalidArgumentsText(err)}
+	err := d.Decode(&args)
+	var typed *json.UnmarshalTypeError
+	switch {
+	case !json.Valid(raw) || errors.As(err, &typed) && typed.Field == "":
+		err = errors.New(notObjectReason)
+	case err == nil:
+		err = args.validate()
+	}
+	if err != nil {
+		return args, tools.RefusalError{Text: wrongArgumentsText(t.tool, t.names, err.Error())}
 	}
 	return args, nil
 }
 
-// wrong returns, for arguments that are not a JSON object, hold a key t does not take, or lack one it requires or
-// give it empty, "<tool> takes <its arguments>; <what is wrong>."; otherwise "".
-func (t takes) wrong(arguments json.RawMessage) string {
-	var args map[string]any
-	if json.Unmarshal(arguments, &args) != nil {
-		return wrongArgumentsText(t.tool, t.names, notObjectReason)
+// missing returns, when the value of the required argument name is empty, that it is missing or empty; or nil.
+func missing(name, value string) error {
+	if value == "" {
+		return errors.New(missingReason(name))
 	}
-	for _, key := range slices.Sorted(maps.Keys(args)) {
-		if !slices.Contains(t.names, key) && !slices.Contains(t.written, key) {
-			return wrongArgumentsText(t.tool, t.names, notTakenReason(key))
-		}
-	}
-	for _, key := range t.required {
-		if value, ok := args[key].(string); !ok || value == "" {
-			return wrongArgumentsText(t.tool, t.names, missingReason(key))
-		}
-	}
-	return ""
+	return nil
 }
 
 // calls returns the call of a managing tool by f with its arguments decoded into T.
-func calls[T any](
+func calls[T arguments](
 	f func(*Provider, context.Context, T) (string, error),
 ) func(context.Context, *Provider, takes, json.RawMessage) (string, error) {
 	return func(ctx context.Context, p *Provider, t takes, arguments json.RawMessage) (string, error) {
@@ -181,7 +176,7 @@ func calls[T any](
 }
 
 // prepares returns the preparation of a call of a managing tool by f with its arguments decoded into T.
-func prepares[T any](
+func prepares[T arguments](
 	f func(*Provider, context.Context, T) (tools.Prepared, error),
 ) func(context.Context, *Provider, takes, json.RawMessage) (tools.Prepared, error) {
 	return func(ctx context.Context, p *Provider, t takes, arguments json.RawMessage) (tools.Prepared, error) {
@@ -193,15 +188,24 @@ func prepares[T any](
 	}
 }
 
+// noArguments are the arguments of a call of a managing tool that takes none.
+type noArguments struct{}
+
+func (noArguments) validate() error { return nil }
+
 // searchArguments are the arguments of a call of connectors_search.
 type searchArguments struct {
 	Query string `json:"query"`
 }
 
+func (searchArguments) validate() error { return nil }
+
 // connectorArguments are the arguments of a call of a managing tool that names one connector.
 type connectorArguments struct {
 	Connector string `json:"connector"`
 }
+
+func (a connectorArguments) validate() error { return missing("connector", a.Connector) }
 
 // Provider gives the model the tools that manage the connectors and the tools of the connected servers.
 type Provider struct {
@@ -253,15 +257,14 @@ func (p *Provider) Prepare(ctx context.Context, name string, arguments json.RawM
 	return tools.Prepared{Arguments: arguments, Card: serverCardText(connector.Title, u.Host, tool)}, nil
 }
 
-// resolvedKey is the key of the connector the preparation of a call of connectors_connect resolved.
-const resolvedKey = "resolved"
-
 // connectArguments are the arguments of an approved call of connectors_connect: the server as the model gave it and
 // the connector its preparation resolved.
 type connectArguments struct {
 	Server   string     `json:"server"`
 	Resolved *Connector `json:"resolved,omitempty"`
 }
+
+func (a connectArguments) validate() error { return missing("server", a.Server) }
 
 // connect connects the connector the preparation of the call resolved; a call its preparation did not write, one
 // the gate of an earlier version of Duq recorded, is refused.
@@ -318,6 +321,10 @@ type setToolsArguments struct {
 	Connector string   `json:"connector"`
 	Tools     []string `json:"tools"`
 	State     string   `json:"state"`
+}
+
+func (a setToolsArguments) validate() error {
+	return cmp.Or(missing("connector", a.Connector), missing("state", a.State))
 }
 
 // mustJSON returns v as JSON; a value that does not marshal is a defect.
