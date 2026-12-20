@@ -41,6 +41,16 @@ func (k keys) put(ctx context.Context, name string, values map[string]string) er
 	return k.secrets.Put(ctx, secretName(name), string(value))
 }
 
+// delete deletes the values of the headers of the connector name.
+func (k keys) delete(ctx context.Context, name string) error {
+	return k.secrets.Delete(ctx, secretName(name))
+}
+
+// secretName returns the name of the secret of the keys of the connector name in the store of secrets.
+func secretName(name string) string {
+	return "connector/" + name
+}
+
 // headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
 // every required header that is not asked of the owner.
 func (k keys) headers(ctx context.Context, c Connector) (map[string]string, error) {

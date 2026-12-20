@@ -20,9 +20,12 @@ type Manager struct {
 	client   *mcp.Client
 	resolver *resolver
 	keys     keys
-	grants   *grants
-	signIns  *SignIns
-	limits   Limits
+	grants   grants
+	// locks holds the lock of each connector, under which every change of a connector, of its tools and of its
+	// secrets runs.
+	locks   keyedLock
+	signIns *SignIns
+	limits  Limits
 	// timeout bounds the start of a sign-in, until its link.
 	timeout time.Duration
 }
@@ -39,7 +42,7 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, kept secr
 	}
 	return &Manager{
 		store: store, client: client, resolver: &resolver{store: store, registry: reg, featured: featured},
-		keys: keys{secrets: kept}, grants: &grants{store: store, secrets: kept}, signIns: signIns, limits: limits,
+		keys: keys{secrets: kept}, grants: grants{secrets: kept}, signIns: signIns, limits: limits,
 		timeout: timeout,
 	}, nil
 }
@@ -166,9 +169,16 @@ func (m *Manager) connected(ctx context.Context, c Connector, listing mcp.Listin
 	return connectedText(c, kept, left), nil
 }
 
-// drop removes the connector name with its tools, its keys and its sign-in.
+// drop deletes the connector name, its tools, its keys and its sign-in under the connector's lock. The secrets are
+// deleted whatever the store answered; a connector already removed is no error.
 func (m *Manager) drop(ctx context.Context, name string) error {
-	return m.grants.drop(ctx, name)
+	return m.locks.under(name, func() error {
+		err := m.store.Remove(ctx, name)
+		if errors.Is(err, ErrNotFound) {
+			err = nil
+		}
+		return errors.Join(err, m.keys.delete(ctx, name), m.grants.delete(ctx, name))
+	})
 }
 
 // server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
@@ -190,7 +200,7 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 
 // oauth returns the sign-in of the sessions of the server of the connector name, from the kept grant g or nil.
 func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
-	return &mcp.OAuth{Client: m.signIns.client(), Grant: g, Grants: m.grants.of(name)}
+	return &mcp.OAuth{Client: m.signIns.client(), Grant: g, Grants: grantOf{manager: m, name: name}}
 }
 
 // read reads the tools of the server of c within the bound, chosen.
@@ -211,7 +221,7 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, leftOut, error
 // lock, and returns the merge. A connector removed meanwhile is a refusal.
 func (m *Manager) replace(ctx context.Context, name string, read []Tool) (merged, error) {
 	var out merged
-	err := m.grants.under(name, func() error {
+	err := m.locks.under(name, func() error {
 		before, err := m.store.Tools(ctx, name)
 		if err != nil {
 			return err
@@ -236,7 +246,7 @@ func vanished(err error, name string) error {
 func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	var c Connector
 	asks := false
-	err := m.grants.under(name, func() error {
+	err := m.locks.under(name, func() error {
 		var err error
 		if c, err = m.store.Get(ctx, name); err != nil {
 			return err
@@ -266,7 +276,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state State) (string, error) {
 	var c Connector
 	var names []string
-	err := m.grants.under(connector, func() error {
+	err := m.locks.under(connector, func() error {
 		var err error
 		if c, names, err = m.chosen(ctx, connector, tools); err != nil || len(names) == 0 {
 			return err
