@@ -1,5 +1,5 @@
-// Package public is the rule of the outside that Duq reaches for the connectors: an https address of a server, and a
-// public IP address dialed.
+// Package public is the rule of the outside that Duq reaches for the connectors: an https address of a server, an
+// https link Duq gives the owner, and a public IP address dialed.
 package public
 
 import (
@@ -11,9 +11,32 @@ import (
 	"syscall"
 )
 
-// Address returns the address raw of a server Duq connects to: printable ASCII only, an internationalised host in its
-// punycode form; https, with a host without a zone, without user information, query or fragment. Its error says what raw is not.
+// Address returns the address raw of a server Duq connects to: an https address without a query or a fragment.
+// Its error says what raw is not.
 func Address(raw string) (*url.URL, error) {
+	u, err := httpsAddress(raw)
+	switch {
+	case err != nil:
+		return nil, err
+	case u.RawQuery != "" || u.ForceQuery:
+		return nil, errors.New("it has a query")
+	}
+	return u, unfragmented(u)
+}
+
+// Link returns the link raw Duq gives the owner to open: an https address, with any query, without a fragment. Its
+// error says what raw is not.
+func Link(raw string) (*url.URL, error) {
+	u, err := httpsAddress(raw)
+	if err != nil {
+		return nil, err
+	}
+	return u, unfragmented(u)
+}
+
+// httpsAddress returns the address raw: printable ASCII only, an internationalised host in its punycode form; https,
+// with a host without a zone, without user information. Its error says what raw is not.
+func httpsAddress(raw string) (*url.URL, error) {
 	if strings.ContainsFunc(raw, func(r rune) bool { return r < '!' || r > '~' }) {
 		return nil, errors.New("it has a character that is not ASCII")
 	}
@@ -29,12 +52,16 @@ func Address(raw string) (*url.URL, error) {
 		return nil, errors.New("it has a zone")
 	case u.User != nil:
 		return nil, errors.New("it has user information")
-	case u.RawQuery != "" || u.ForceQuery:
-		return nil, errors.New("it has a query")
-	case u.Fragment != "" || u.RawFragment != "":
-		return nil, errors.New("it has a fragment")
 	}
 	return u, nil
+}
+
+// unfragmented returns nil for the address u without a fragment, and otherwise says it has one.
+func unfragmented(u *url.URL) error {
+	if u.Fragment != "" || u.RawFragment != "" {
+		return errors.New("it has a fragment")
+	}
+	return nil
 }
 
 // notPublic holds the prefixes of the addresses a connector or the registry is never dialed at, parsed once.

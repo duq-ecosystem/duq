@@ -5,13 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/connectors/public"
 )
 
 // SignInConfig is how Duq signs in to a server: at its public address PublicURL, empty for an installation without
@@ -167,13 +166,13 @@ func (s *signIns) fetch(p *signIn, fail context.CancelCauseFunc) mcp.Fetch {
 	}
 }
 
-// ours returns the state of the authorization link, and whether the link is one Duq gives: printable ASCII, at most
-// limit bytes, with one state, the one Duq's sign-in wrote, and not one the authorization endpoint carried too.
+// ours returns the state of the authorization link, and whether the link is one Duq gives: at most limit bytes, a
+// public.Link, with one state, the one Duq's sign-in wrote, and not one the authorization endpoint carried too.
 func ours(link string, limit int) (string, bool) {
-	if len(link) > limit || strings.ContainsFunc(link, func(r rune) bool { return r < '!' || r > '~' }) {
+	if len(link) > limit {
 		return "", false
 	}
-	u, err := url.Parse(link)
+	u, err := public.Link(link)
 	if err != nil {
 		return "", false
 	}

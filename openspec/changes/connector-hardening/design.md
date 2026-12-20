@@ -275,8 +275,11 @@ read passed a bound no kept set passes; the tools of the unread pages are more.
 ### D-18. Duq gives only an authorization link it can vouch for
 
 The authorization server's metadata names the authorization endpoint, and the SDK writes the link from it. The fetch
-of a sign-in checks the link before it keeps its state or gives it (`ours`): printable ASCII only, at most
-`DUQ_CONNECTORS_TEXT_LIMIT` bytes, and exactly one `state`, so an endpoint that carried its own `state` cannot choose
+of a sign-in checks the link before it keeps its state or gives it (`ours`): at most `DUQ_CONNECTORS_TEXT_LIMIT`
+bytes; `public.Link`, the rule of `public.Address` without its ban on a query, one function beside it that shares
+its common part: printable ASCII only, `https`, with a host without a zone, without user information or a fragment,
+so Duq gives no plain-http link, even to a loopback address the SDK lets through, and no host behind user
+information; and exactly one `state`, so an endpoint that carried its own `state` cannot choose
 the state the callback is matched by. A link that fails ends the session with the cause `errNotOurLink`, and the
 sign-in ends as one that gave no link: `<title> did not sign in: its sign-in link is not one Duq gives.`, the
 connection removed when the sign-in was to connect it. Nothing of the link is told.

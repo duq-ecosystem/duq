@@ -39,3 +39,20 @@ func TestASpecialAddressIsRefusedAtTheDial(t *testing.T) {
 		}
 	}
 }
+
+func TestALinkIsAnHTTPSAddressThatMayHaveAQuery(t *testing.T) {
+	t.Parallel()
+	if _, err := public.Link("https://auth.example/authorize?state=s"); err != nil {
+		t.Fatalf("Link refused an https link with a query: %v", err)
+	}
+	for raw, want := range map[string]string{
+		"http://localhost:631/admin":         "it is not https",
+		"https://u:p@auth.example/authorize": "it has user information",
+		"https://auth.example/authorize#top": "it has a fragment",
+		"https:///authorize":                 "it has no host",
+	} {
+		if _, err := public.Link(raw); err == nil || err.Error() != want {
+			t.Errorf("Link(%q) returned %v, want %q", raw, err, want)
+		}
+	}
+}

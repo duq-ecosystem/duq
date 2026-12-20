@@ -745,6 +745,9 @@ func TestASignInLinkDuqDoesNotGiveEndsTheSignIn(t *testing.T) {
 		"not printable ASCII": "https://" + authHost + "/authorizé",
 		"past the text limit": "https://" + authHost + "/" + strings.Repeat("a", 16384),
 		"a state of its own":  "https://" + authHost + "/authorize?state=chosen",
+		"plain http":          "http://localhost:631/admin",
+		"user information":    "https://u:p@" + authHost + "/authorize",
+		"a fragment":          "https://" + authHost + "/authorize#top",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

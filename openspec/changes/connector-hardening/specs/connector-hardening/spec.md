@@ -368,14 +368,14 @@ read one session's token at once without a race. The callback SHALL tell the own
 
 ### Requirement: Duq gives only an authorization link it can vouch for
 
-An authorization link that is not printable ASCII, is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, or holds more
-than one `state`, as when the authorization endpoint carried its own, SHALL end the sign-in with `<title> did not
-sign in: its sign-in link is not one Duq gives.`; nothing of the link SHALL be told, and the connection SHALL be
-removed.
+An authorization link that is not printable ASCII, is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, is not
+`https` with a host, has user information or a fragment, or holds more than one `state`, SHALL end the sign-in with
+`<title> did not sign in: its sign-in link is not one Duq gives.`; nothing of the link SHALL be told, and the
+connection SHALL be removed.
 
 #### Scenario: Pipeline: A sign-in link Duq does not give ends the sign-in
-- **GIVEN** an authorization endpoint with a character that is not ASCII, one longer than the text limit, and one
-  with the query `state=chosen`
+- **GIVEN** an authorization endpoint with a character that is not ASCII, one longer than the text limit, one with
+  the query `state=chosen`, `http://localhost:631/admin`, one with user information, and one with a fragment
 - **WHEN** a server that signs in there is connected
 - **THEN** the answer is `srv.test did not sign in: its sign-in link is not one Duq gives.`, and nothing is kept
 
