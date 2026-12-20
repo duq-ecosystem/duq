@@ -17,7 +17,6 @@ type Header struct {
 	Description string
 	Value       string
 	Required    bool
-	Secret      bool
 }
 
 // Entry is a server of the registry that Duq can connect: active, with a remote address.
@@ -94,7 +93,6 @@ type response struct {
 				Description string `json:"description"`
 				Value       string `json:"value"`
 				IsRequired  bool   `json:"isRequired"`
-				IsSecret    bool   `json:"isSecret"`
 			} `json:"headers"`
 		} `json:"remotes"`
 	} `json:"server"`
@@ -118,7 +116,7 @@ func (r response) entry() (Entry, bool) {
 		var headers []Header
 		for _, h := range remote.Headers {
 			headers = append(headers, Header{
-				Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired, Secret: h.IsSecret,
+				Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired,
 			})
 		}
 		return Entry{

@@ -22,7 +22,6 @@ type Header struct {
 	// owner's key, or empty when the owner's key is the whole value.
 	Value    string
 	Required bool
-	Secret   bool
 }
 
 // Connector is a connected MCP server.

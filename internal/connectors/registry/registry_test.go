@@ -39,7 +39,7 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 	var requests []*http.Request
 	body := `{"servers":[` +
 		entry("io.example/docs", "active", `[{"type":"stdio"},{"type":"sse","url":"https://docs.example/sse",`+
-			`"headers":[{"name":"Authorization","description":"The token","isRequired":true,"isSecret":true,"value":"Bearer {token}"}]},`+
+			`"headers":[{"name":"Authorization","description":"The token","isRequired":true,"value":"Bearer {token}"}]},`+
 			`{"type":"streamable-http","url":"https://docs.example/mcp"}]`) + `,` +
 		entry("io.example/packages", "active", `null`) + `,` +
 		entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`) +
@@ -51,7 +51,7 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 	want := []Entry{{
 		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
 		URL: "https://docs.example/sse", Transport: "sse",
-		Headers: []Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true, Secret: true}},
+		Headers: []Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
 	}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Search returned %+v, %v; want %+v", got, err, want)
