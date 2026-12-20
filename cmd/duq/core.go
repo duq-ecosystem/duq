@@ -128,7 +128,7 @@ func (c config) manager(store connectors.Store, keys secrets.Store, transport ht
 		}),
 		Secrets: keys,
 	}, connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit, Definitions: c.DefinitionsLimit}, connectors.SignInConfig{
-		PublicURL: c.URL, Timeout: time.Duration(c.SignInTimeout) * time.Second, Start: timeout, Tell: tell,
+		PublicURL: c.URL, Timeout: time.Duration(c.SignInTimeout) * time.Second, Step: timeout, Tell: tell,
 	})
 }
 

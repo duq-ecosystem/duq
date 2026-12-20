@@ -42,11 +42,13 @@ type authServer struct {
 	refusal string
 	// once reports whether the refresh token is good for one renewal only.
 	once bool
-	// hold, when not nil, holds every renewal until it is closed.
+	// hold, when not nil, holds every renewal until it is closed, or the request's context ends, as over a network.
 	hold chan struct{}
 	// stalls reports whether it never answers a renewal: the request waits until its context ends, as over a network
 	// that does not answer.
 	stalls bool
+	// stalled, when stalls, is sent the end of a renewal it did not answer when it has room.
+	stalled chan struct{}
 	// expiresIn, when not 0, is the seconds the token for the code is good for, in place of an hour.
 	expiresIn int
 	// endpoint, when not empty, is its authorization endpoint in place of https://authHost/authorize.
@@ -98,10 +100,18 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		if a.hold != nil && r.FormValue("grant_type") == "refresh_token" {
-			<-a.hold
+			select {
+			case <-a.hold:
+			case <-r.Context().Done():
+				return
+			}
 		}
 		if a.stalls && r.FormValue("grant_type") == "refresh_token" {
 			<-r.Context().Done()
+			select {
+			case a.stalled <- struct{}{}:
+			default:
+			}
 			return
 		}
 		switch {
@@ -635,38 +645,95 @@ func TestARemovedConnectorKeepsNoToken(t *testing.T) {
 	})
 }
 
-func TestTwoCallsRenewOnce(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	a := f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", once: true})
+// renewing starts a call of srv_find of the connector srv kept with the expired token t1 in ctx, whose renewal the
+// authorization server a holds, and waits until the call is blocked; the call's result is sent on the channel
+// returned.
+func (f *fixture) renewing(t *testing.T, ctx context.Context) <-chan tools.Result {
+	t.Helper()
+	results := make(chan tools.Result, 1)
+	go func() {
+		got, err := connectors.NewProvider(f.manager).Call(ctx, "srv_find", json.RawMessage(`{}`))
+		if err != nil {
+			t.Error(err)
+		}
+		results <- got
+	}()
+	synctest.Wait()
+	return results
+}
+
+// heldRenewal keeps the connector srv with the expired token t1, whose authorization server renews it to t2 once,
+// holding the renewal until the channel returned is closed.
+func (f *fixture) heldRenewal(t *testing.T) chan struct{} {
+	t.Helper()
+	hold := make(chan struct{})
+	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", once: true, hold: hold})
 	f.protect(t, "srv.test", []string{"t2"}, sdkTool("find", "Finds"))
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, "srv", "t1", "2000-01-01T00:00:00Z")
-	provider := connectors.NewProvider(f.manager)
-	results := make(chan tools.Result, 2)
-	var wg sync.WaitGroup
-	for range 2 {
-		wg.Go(func() {
-			got, err := provider.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
-			if err != nil {
-				t.Error(err)
-			}
-			results <- got
-		})
-	}
-	wg.Wait()
-	close(results)
+	return hold
+}
 
-	for got := range results {
-		if got.Content != "done" {
-			t.Errorf("a call returned %+v, want the server's text", got)
+// keptToken returns the access token of the kept sign-in of the connector name.
+func (f *fixture) keptToken(t *testing.T, name string) string {
+	t.Helper()
+	var kept struct {
+		Token struct {
+			AccessToken string `json:"access_token"`
+		} `json:"token"`
+	}
+	value, err := f.secrets.Get(t.Context(), "oauth/"+name)
+	if err != nil || json.Unmarshal([]byte(value), &kept) != nil {
+		t.Fatalf("the secret oauth/%s is %q, %v; want a sign-in", name, value, err)
+	}
+	return kept.Token.AccessToken
+}
+
+func TestTwoCallsRenewOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		hold := f.heldRenewal(t)
+		first := f.renewing(t, t.Context())
+		second := f.renewing(t, t.Context())
+
+		close(hold)
+
+		for _, results := range []<-chan tools.Result{first, second} {
+			if got := <-results; got.Content != "done" {
+				t.Errorf("a call returned %+v, want the server's text", got)
+			}
 		}
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.renewals != 1 {
-		t.Fatalf("the token endpoint was asked to renew %d times, want once", a.renewals)
-	}
+		if n := len(f.hosts.requests(authHost)); n != 1 {
+			t.Fatalf("the authorization server was sent %d requests, want the one renewal", n)
+		}
+	})
+}
+
+func TestARenewalOutlivesTheCallThatStartedIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		hold := f.heldRenewal(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		first := f.renewing(t, ctx)
+		second := f.renewing(t, t.Context())
+
+		cancel()
+		<-first
+		close(hold)
+
+		if got := <-second; got.Content != "done" {
+			t.Fatalf("the waiting call returned %+v, want the server's text", got)
+		}
+		synctest.Wait()
+		if token := f.keptToken(t, "srv"); token != "t2" {
+			t.Fatalf("the kept token is %q, want the renewed t2", token)
+		}
+		if n := len(f.hosts.requests(authHost)); n != 1 {
+			t.Fatalf("the authorization server was sent %d requests, want the one renewal", n)
+		}
+	})
 }
 
 func TestARenewalInFlightWhenTheConnectorIsRemovedKeepsNoSecret(t *testing.T) {
@@ -769,15 +836,17 @@ func TestASignInLinkDuqDoesNotGiveEndsTheSignIn(t *testing.T) {
 }
 
 // stalledRenewal connects srv.test, whose sign-in is given a token that expires at once and whose authorization
-// server never answers its renewal, and returns when the renewal waits.
-func (f *fixture) stalledRenewal(t *testing.T) {
+// server never answers its renewal, and returns when the renewal waits; the channel returned is sent the renewal's end.
+func (f *fixture) stalledRenewal(t *testing.T) <-chan struct{} {
 	t.Helper()
-	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", stalls: true, expiresIn: 1})
+	stalled := make(chan struct{}, 1)
+	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2", stalls: true, stalled: stalled, expiresIn: 1})
 	f.protect(t, "srv.test", []string{"t1", "t2"}, sdkTool("find", "Finds"))
 	state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 		"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 	f.callback(url.Values{"state": {state}, "code": {"code"}})
 	synctest.Wait()
+	return stalled
 }
 
 func TestARenewalThatStallsHoldsNothing(t *testing.T) {
@@ -800,11 +869,17 @@ func TestARenewalThatStallsHoldsNothing(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t)
-			f.stalledRenewal(t)
+			stalled := f.stalledRenewal(t)
 
 			if got := must(t)(f.manager.Remove(t.Context(), "srv-test")); got != "srv.test is removed." {
 				t.Fatalf("Remove returned %q, want the connector removed", got)
 			}
+			start := time.Now()
+			<-stalled
+			if waited := time.Since(start); waited > connectorsTimeout {
+				t.Fatalf("the renewal ended after %v, want within %v", waited, connectorsTimeout)
+			}
+			synctest.Wait()
 			if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
 				t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
 			}

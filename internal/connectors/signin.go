@@ -14,12 +14,12 @@ import (
 )
 
 // SignInConfig is how Duq signs in to a server: at its public address PublicURL, empty for an installation without
-// one; within Timeout, and giving the link within Start; and telling the owner the end of a sign-in by Tell, which
-// sends a text in the default channel.
+// one; within Timeout, each step of it, the giving of its link and a renewal of its grant, within Step; and telling the
+// owner the end of a sign-in by Tell, which sends a text in the default channel.
 type SignInConfig struct {
 	PublicURL string
 	Timeout   time.Duration
-	Start     time.Duration
+	Step      time.Duration
 	Tell      func(ctx context.Context, text string)
 }
 
@@ -258,7 +258,7 @@ func (s *signIns) run(ctx context.Context, c Connector, why purpose, p *signIn) 
 	defer cancel()
 	session, fail := context.WithCancelCause(signing)
 	defer fail(nil)
-	starting, started := context.WithTimeout(signing, s.config.Start)
+	starting, started := context.WithTimeout(signing, s.config.Step)
 	defer started()
 	context.AfterFunc(starting, func() {
 		if errors.Is(starting.Err(), context.DeadlineExceeded) && p.give("", notSignedInText(c.Title, notStartedReason)) {

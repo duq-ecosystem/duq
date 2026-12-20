@@ -222,14 +222,17 @@ it ends while waiting. No lock, channel or callback crosses a package boundary: 
 `Grants` with `Keep` and `Renew`, and `grants.go` implements it. `Keep` keeps a sign-in's grant under the lock, after
 it reads the connector: a removed one is refused with `ErrNotFound`, so no `oauth/<name>` is written after a removal.
 `Renew` reads the connector and its grant under the lock and returns a grant whose token is valid, as another
-session renewed it; otherwise it asks the token endpoint outside the lock, in a context derived from the session's,
-which carries the HTTP client of the sign-in and ends with the session and with `DUQ_CONNECTORS_TIMEOUT` (the SDK's
-own context of a renewal is never cancelled, and is not used); then, under the lock, it keeps the renewed grant only
-when the connector is still kept at the address it read and its grant still has the refresh token it renewed;
-otherwise the renewed grant is dropped and the call fails as for a removed connector. Two renewals of one connector
-make one request: the first caller's renewal is in flight (`flights`), and a later caller waits for it within its own
-context and takes its grant. A renewal that stalls therefore ends with its session or its bound, and holds no lock:
-the sign-in ends, a removal returns, another action of the connector runs.
+session renewed it; otherwise it asks the token endpoint outside the lock. The renewal is a flight of its own (`flights.fly`), run in a
+goroutine no caller owns, in `context.WithoutCancel` of the first caller's context, which keeps its values, the HTTP
+client of the sign-in among them, bounded by `DUQ_CONNECTORS_TIMEOUT` (`SignInConfig.Step`; the SDK's own context
+of a renewal is never cancelled, and is not used; `mcp.Client.renew` sets no bound of its own). Every caller, the
+first included, waits for the flight or for the end of its own context, and a later caller takes the flight's
+grant, so two renewals of one connector make one request, and a grant renewed is kept even when the caller that
+started it has gone: a refresh token a server rotates is not lost with a cancelled turn. Then, under the lock, the
+flight keeps the renewed grant only when the connector is still kept at the address it read and its grant still has
+the refresh token it renewed; otherwise the renewed grant is dropped and the call fails as for a removed connector.
+A renewal that stalls therefore ends at its bound, and holds no lock: the sign-in ends, a removal returns, another
+action of the connector runs.
 
 The keeping of read tools, a setting of states, a key and `drop` run under the lock, and `drop` holds it for the
 whole removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed

@@ -51,7 +51,7 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 		Store: store, Client: mcp.New(transport, time.Minute, mcp.Limits{Result: 100000, Body: 10485760}),
 		Registry: registry.New(transport, registry.Config{Base: "https://registry.test", Limit: 10, Timeout: time.Minute, Body: 10485760}), Secrets: secretstest.NewMemory(),
 	}, connectors.Limits{Tools: 200, Text: 16384, Definitions: 262144},
-		connectors.SignInConfig{Timeout: time.Minute, Start: time.Minute, Tell: func(context.Context, string) {}})
+		connectors.SignInConfig{Timeout: time.Minute, Step: time.Minute, Tell: func(context.Context, string) {}})
 	if err != nil {
 		t.Fatal(err)
 	}

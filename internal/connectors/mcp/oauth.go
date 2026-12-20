@@ -38,7 +38,8 @@ type Grants interface {
 	Keep(ctx context.Context, g Grant) error
 	// Renew returns the kept grant, renewed by renew when its token is not valid, and keeps the grant renewed. One
 	// renewal of the server's grant is made at a time: a call while one is in flight waits for it, within its ctx,
-	// and takes its grant. renew makes a request, and Renew holds no lock across it.
+	// and takes its grant. renew makes a request in a context that keeps the values of ctx and is bounded by Renew,
+	// and Renew holds no lock across it.
 	Renew(ctx context.Context, renew func(ctx context.Context, kept Grant) (Grant, error)) (Grant, error)
 }
 
@@ -131,10 +132,8 @@ func (c *Client) source(ctx context.Context, grants Grants, g Grant) oauth2.Toke
 	return &keeping{grant: g, renew: func() (Grant, error) { return grants.Renew(ctx, c.renew) }}
 }
 
-// renew returns the grant g with its token renewed by its token endpoint, in ctx and within the client's timeout.
+// renew returns the grant g with its token renewed by its token endpoint, in ctx.
 func (c *Client) renew(ctx context.Context, g Grant) (Grant, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
 	cfg := &oauth2.Config{
 		ClientID: g.ClientID, ClientSecret: g.ClientSecret,
 		Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle},

@@ -56,27 +56,26 @@ type flight struct {
 	err   error
 }
 
-// join returns the renewal of name in flight, or a new one, and reports whether it is new: a new one is the caller's
-// to make and to land.
-func (f *flights) join(name string) (*flight, bool) {
+// fly returns the renewal of name in flight, or else starts renew as it, in a goroutine of its own that no caller
+// waits for: each caller waits for done, or for the end of its own context.
+func (f *flights) fly(name string, renew func() (mcp.Grant, error)) *flight {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if fl, ok := f.under[name]; ok {
-		return fl, false
+		return fl
 	}
 	if f.under == nil {
 		f.under = map[string]*flight{}
 	}
 	fl := &flight{done: make(chan struct{})}
 	f.under[name] = fl
-	return fl, true
-}
-
-// land ends the renewal fl of name with the grant and err, and forgets it.
-func (f *flights) land(name string, fl *flight, grant mcp.Grant, err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.under, name)
-	fl.grant, fl.err = grant, err
-	close(fl.done)
+	go func() {
+		g, err := renew()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		delete(f.under, name)
+		fl.grant, fl.err = g, err
+		close(fl.done)
+	}()
+	return fl
 }

@@ -86,15 +86,17 @@ func (o grantOf) Keep(ctx context.Context, g mcp.Grant) error {
 	})
 }
 
-// Renew returns the kept grant, renewed by renew when its token is not valid. A renewal of the connector in flight is
-// joined and waited for within ctx, so that one request renews it.
+// Renew returns the kept grant, renewed by renew when its token is not valid. The renewal is a flight of its own,
+// joined by every call while it is in flight, so that one request renews it: it runs in a context that keeps the
+// values of ctx, the HTTP client of the sign-in among them, outlives ctx, and ends within the time of a step of a
+// sign-in; a call waits for it within ctx. A grant renewed is kept even when the call that started it has ended.
 func (o grantOf) Renew(ctx context.Context, renew func(context.Context, mcp.Grant) (mcp.Grant, error)) (mcp.Grant, error) {
-	fl, first := o.manager.renewals.join(o.name)
-	if first {
-		g, err := o.renewed(ctx, renew)
-		o.manager.renewals.land(o.name, fl, g, err)
-		return g, err
-	}
+	m := o.manager
+	fl := m.renewals.fly(o.name, func() (mcp.Grant, error) {
+		flying, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.signIns.config.Step)
+		defer cancel()
+		return o.renewed(flying, renew)
+	})
 	select {
 	case <-fl.done:
 		return fl.grant, fl.err

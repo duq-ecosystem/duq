@@ -135,7 +135,7 @@ func newFixtureWith(t *testing.T, public string, limits connectors.Limits, calls
 	}
 	f.limits = limits
 	f.signIn = connectors.SignInConfig{
-		PublicURL: public, Timeout: signInTimeout, Start: connectorsTimeout,
+		PublicURL: public, Timeout: signInTimeout, Step: connectorsTimeout,
 		Tell: func(_ context.Context, text string) { f.told <- text },
 	}
 	f.manager = f.with(t, f.outside)
