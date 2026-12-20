@@ -40,8 +40,8 @@ func (p program) node(ctx context.Context) (err error) {
 	if !nodeName.MatchString(cfg.Name) {
 		return fmt.Errorf("DUQ_NODE_NAME: must match %s", nodes.NamePattern)
 	}
-	if _, err := hex.DecodeString(cfg.Key); len(cfg.Key) != 64 || err != nil {
-		return errors.New("DUQ_NODE_KEY: must be 64 hexadecimal digits")
+	if _, err := hex.DecodeString(cfg.Key); len(cfg.Key) != nodes.KeyDigits || err != nil {
+		return fmt.Errorf("DUQ_NODE_KEY: must be %d hexadecimal digits", nodes.KeyDigits)
 	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))
 	conn, err := grpc.NewClient(cfg.CoreAddr,

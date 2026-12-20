@@ -9,6 +9,9 @@ import (
 // NamePattern is the pattern of a node name.
 const NamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
 
+// KeyDigits is the number of hexadecimal digits of a node's key.
+const KeyDigits = 64
+
 // ErrNotConnected is the error of a name with no connected node.
 var ErrNotConnected = errors.New("node not connected")
 
