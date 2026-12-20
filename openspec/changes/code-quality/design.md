@@ -7,7 +7,9 @@ numbers there are those of the commit the audit read and locate the code, not bi
 ## Goals / Non-Goals
 
 **Goals:** every finding fixed at its origin; the guidelines held by the pipeline from now on, so that a later
-change cannot bring the defects back; code shorter than before.
+change cannot bring the defects back; less code than before: the non-test, non-generated Go code of the repository,
+counted without blank and comment lines, is smaller after the change than before it, and the pull request states the
+count of every package before and after.
 
 **Non-Goals:** a new capability; `internal/connectors` (its own change); anything of D-3.
 
