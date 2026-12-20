@@ -30,7 +30,7 @@
 
 ## 5. Time, sign-in, states, headers
 
-- [ ] 5.1 `begin` and the registry within the timeout (scenarios of "A connector command does not hold the
+- [x] 5.1 `begin` and the registry within the timeout (scenarios of "A connector command does not hold the
       conversation")
 - [ ] 5.2 `Remove`, `session`, the renewal, the callback (scenarios of "A sign-in ends cleanly")
 - [ ] 5.3 `Store.SetState` by name, the refresh in one transaction: the stores, the contract suite (scenario "A

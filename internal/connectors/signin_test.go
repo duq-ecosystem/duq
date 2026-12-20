@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -487,4 +488,35 @@ func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		var asked, ended atomic.Int32
+		mux := http.NewServeMux()
+		mux.HandleFunc("/mcp", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="https://srv.test/.well-known/oauth-protected-resource/mcp"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		})
+		mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", func(_ http.ResponseWriter, r *http.Request) {
+			asked.Add(1)
+			<-r.Context().Done()
+			ended.Add(1)
+		})
+		f.hosts.handlers["srv.test"] = mux
+		start := time.Now()
+
+		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+		if got != "srv.test did not sign in: its sign-in did not start in time" || time.Since(start) != connectorsTimeout {
+			t.Fatalf("Connect returned %q after %v, want the sign-in that did not start after %v", got, time.Since(start), connectorsTimeout)
+		}
+		synctest.Wait()
+		if asked.Load() == 0 || ended.Load() != asked.Load() {
+			t.Fatalf("the sign-in asked for the metadata %d times and ended %d of them, want every one ended", asked.Load(), ended.Load())
+		}
+		f.expectNoConnectors(t)
+	})
 }

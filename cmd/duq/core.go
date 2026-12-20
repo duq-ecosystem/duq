@@ -118,10 +118,11 @@ func (c ConnectorsConfig) check() error {
 func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
 	signIns *connectors.SignIns,
 ) (*connectors.Manager, error) {
+	timeout := time.Duration(c.Timeout) * time.Second
 	return connectors.NewManager(store,
-		mcp.New(transport, time.Duration(c.Timeout)*time.Second, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns,
-		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit})
+		mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout), keys, signIns,
+		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit}, timeout)
 }
 
 // limits returns the limits of the context the configuration names.

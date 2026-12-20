@@ -152,14 +152,17 @@ func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, e
 	return c.Title + asks + p.link, nil
 }
 
-// signIn runs the sign-in p to the server of c within the sign-in's time. It tells the owner its end when it gave a
-// link, and otherwise gives its end to the request that started it, dropping a connection that did not sign in.
+// signIn runs the sign-in p to the server of c within the sign-in's time, and ends it when it gave no link within
+// the Manager's timeout. It tells the owner its end when it gave a link, and otherwise gives its end to the request
+// that started it, dropping a connection that did not sign in.
 func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn) {
 	signing, cancel := context.WithTimeout(ctx, m.signIns.timeout)
 	defer cancel()
-	text, err := m.signedIn(signing, c, again, p)
+	starting, stop := m.startBound(signing, c, p)
+	defer stop()
+	text, err := m.signedIn(starting, c, again, p)
 	m.signIns.end(c.Name, p)
-	linked := !p.ended()
+	linked := !p.ended() && p.link != ""
 	var refused refusal
 	switch {
 	case errors.As(err, &refused):
@@ -179,6 +182,23 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 		}
 	}
 	p.give("", text)
+}
+
+// startBound returns the context of the sign-in p to the server of c in ctx, ended, with the answer that it did not
+// start, when p gave no link within the Manager's timeout; and the function that releases it.
+func (m *Manager) startBound(ctx context.Context, c Connector, p *signIn) (context.Context, func()) {
+	starting, stop := context.WithCancel(ctx)
+	start, started := context.WithTimeout(ctx, m.timeout)
+	context.AfterFunc(start, func() {
+		if errors.Is(start.Err(), context.DeadlineExceeded) &&
+			p.give("", c.Title+" did not sign in: its sign-in did not start in time") {
+			stop()
+		}
+	})
+	return starting, func() {
+		started()
+		stop()
+	}
 }
 
 // signedIn signs in to the server of c by p and returns the text of its end.

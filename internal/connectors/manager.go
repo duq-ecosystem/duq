@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -41,13 +42,15 @@ type Manager struct {
 	featured []Featured
 	signIns  *SignIns
 	limits   Limits
+	// timeout bounds the start of a sign-in, until its link.
+	timeout time.Duration
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
 // the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, of whose servers it
-// keeps within limits.
+// keeps within limits, and whose sign-ins give their link within timeout.
 func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns,
-	limits Limits,
+	limits Limits, timeout time.Duration,
 ) (*Manager, error) {
 	featured, err := loadFeatured()
 	if err != nil {
@@ -55,6 +58,7 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 	}
 	return &Manager{
 		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, limits: limits,
+		timeout: timeout,
 	}, nil
 }
 

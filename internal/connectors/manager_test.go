@@ -28,7 +28,7 @@ import (
 const registryHost = "registry.test"
 
 // hosts is an http.RoundTripper that serves each request in the test's process with the handler of its host, and
-// keeps the requests of every host.
+// keeps the requests of every host. A request whose context ended fails with its error, as over a network.
 type hosts struct {
 	mu       sync.Mutex
 	handlers map[string]http.Handler
@@ -45,6 +45,9 @@ func (h *hosts) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
 	return rec.Result(), nil
 }
 
@@ -57,6 +60,10 @@ func (h *hosts) requests(host string) []*http.Request {
 
 // publicURL is the public address of Duq in these tests.
 const publicURL = "https://duq.example"
+
+// connectorsTimeout is the time a call of a server, a request to the registry, and the start of a sign-in may take
+// in these tests.
+const connectorsTimeout = time.Minute
 
 // signInTimeout is the time a sign-in may take in these tests.
 const signInTimeout = 10 * time.Minute
@@ -116,8 +123,8 @@ func newFixtureWith(t *testing.T, public string, limits connectors.Limits, calls
 	})
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
 	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
-	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute, calls), registry.New(h, "https://"+registryHost, 10),
-		f.secrets, f.signIns, limits)
+	m, err := connectors.NewManager(f.store, mcp.New(h, connectorsTimeout, calls),
+		registry.New(h, "https://"+registryHost, 10, connectorsTimeout), f.secrets, f.signIns, limits, connectorsTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -773,4 +780,23 @@ func TestARegistryServerDoesNotTakeAShippedOrKeptName(t *testing.T) {
 	if c, err := f.store.Get(t.Context(), "srv"); err != nil || c.URL != "https://srv.test/mcp" {
 		t.Fatalf("the store holds %+v, %v; want srv as it was", c, err)
 	}
+}
+
+func TestARegistryThatStallsIsToldInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.connectAllFeaturedBut(t)
+		f.hosts.handlers[registryHost] = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+		start := time.Now()
+
+		got, err := connectors.NewProvider(f.manager).Call(t.Context(), "connectors_search", json.RawMessage(`{"query":"docs"}`))
+
+		if err != nil {
+			t.Fatalf("the search returned %v", err)
+		}
+		if got.Content != "The registry did not answer: "+context.DeadlineExceeded.Error() || time.Since(start) != connectorsTimeout {
+			t.Fatalf("the search returned %q after %v, want the registry's error after %v", got.Content, time.Since(start), connectorsTimeout)
+		}
+	})
 }
