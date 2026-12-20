@@ -50,7 +50,7 @@ func TestTheCredentialStatusWithoutACredential(t *testing.T) {
 func checkedChannel(store secrets.Store) outside {
 	open := inMemory(identitytest.New(), store)
 	open.channels = func(string) (channel.Adapter, error) {
-		return channel.Adapter{Pairing: &channel.Install{Credential: channel.Credential{
+		return channel.Adapter{Install: &channel.Install{Credential: channel.Credential{
 			Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, error) {
 				if answer != "abc" {
 					return "refused", nil

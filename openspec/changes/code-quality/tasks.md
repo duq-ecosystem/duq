@@ -128,7 +128,7 @@
 - [x] 17.6 `telegram.go:31`: `PollTimeout int` holds seconds. Fix: use `time.Duration`.
 - [x] 17.7 the API-error `errors.As` block appears five times, and the UTF-16 length is computed three different ways. Fix: one helper for each.
 - [x] 17.8 `draft.go:284`: `return nil, nil` (the nilnil idiom). Fix: return an explicit ok flag.
-- [ ] 17.9 `channel.go:132`: the field `Pairing *Install` shares its name with the `Pairing` interface. Fix: rename it `Install`.
+- [x] 17.9 `channel.go:132`: the field `Pairing *Install` shares its name with the `Pairing` interface. Fix: rename it `Install`.
 - [x] 17.10 `telegram_test.go:196`: the test passes even if `PollTimeout` and the draft limits are dropped. Fix: assert that the values reach `Config`.
 
 ## 18. internal/install, install/screen

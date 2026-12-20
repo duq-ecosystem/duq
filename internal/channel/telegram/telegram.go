@@ -109,7 +109,7 @@ func Adapter() channel.Adapter {
 			cfg.Token, cfg.Transport = credential, transport
 			return New(cfg, log)
 		},
-		Pairing: &channel.Install{
+		Install: &channel.Install{
 			Description: "Telegram bot, a token from @BotFather",
 			Credential: channel.Credential{
 				Variable:    "DUQ_TELEGRAM_BOT_TOKEN",

@@ -41,10 +41,10 @@ func (p program) credentialStatus(ctx context.Context) error {
 	case err != nil:
 		return &codedError{code: 2, err: err}
 	}
-	if adapter.Pairing == nil {
+	if adapter.Install == nil {
 		return &codedError{code: 2, err: fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)}
 	}
-	refusal, err := adapter.Pairing.Credential.Check(ctx, credential, p.variable, p.open.transport)
+	refusal, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
 	switch {
 	case err != nil:
 		return &codedError{code: 2, err: err}

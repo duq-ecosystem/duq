@@ -133,11 +133,11 @@ func (p program) pairing(ctx context.Context) (identity.Identity, pairer, func()
 		return nil, pairer{}, nil, err
 	}
 	pairing, ok := ch.(channel.Pairing)
-	if !ok || adapter.Pairing == nil {
+	if !ok || adapter.Install == nil {
 		db.close()
 		return nil, pairer{}, nil, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", ch.Name())
 	}
-	return db.identity, pairer{Pairing: pairing, name: ch.Name(), texts: adapter.Pairing.Texts}, db.close, nil
+	return db.identity, pairer{Pairing: pairing, name: ch.Name(), texts: adapter.Install.Texts}, db.close, nil
 }
 
 // StoreConfig is the key of the store of secrets: what the core and every command that opens the store need.

@@ -25,9 +25,9 @@ func offered(t *testing.T) ([]string, map[string]*channel.Install) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if adapter.Pairing != nil {
+		if adapter.Install != nil {
 			names = append(names, name)
-			setups[name] = adapter.Pairing
+			setups[name] = adapter.Install
 		}
 	}
 	if len(names) == 0 {
