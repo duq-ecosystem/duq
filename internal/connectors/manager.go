@@ -709,7 +709,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 }
 
 // compare returns the names of the tools of after that before has not, of those whose description or schema
-// changed, and of the tools of before that after has not.
+// changed, and of the tools of before that after has not and that are removed: a tool turned off stays kept.
 func compare(before, after []Tool) (added, changed, gone []string) {
 	for _, t := range after {
 		j := slices.IndexFunc(before, func(b Tool) bool { return b.Name == t.Name })
@@ -721,7 +721,7 @@ func compare(before, after []Tool) (added, changed, gone []string) {
 		}
 	}
 	for _, b := range before {
-		if !slices.ContainsFunc(after, func(t Tool) bool { return t.Name == b.Name }) {
+		if b.State != Off && !slices.ContainsFunc(after, func(t Tool) bool { return t.Name == b.Name }) {
 			gone = append(gone, b.Name)
 		}
 	}

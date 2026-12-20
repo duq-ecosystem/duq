@@ -382,7 +382,12 @@ connector at once SHALL both end without an error; an action whose connector is 
 
 A state SHALL be written by the tool's name, and a refresh SHALL keep the state of every tool it does not change,
 whatever is written at the same time, and SHALL keep `off` a tool that is `off`, changed, left out or gone. Its text
-SHALL hold the line `Left out:` as a connection's does.
+SHALL hold the line `Left out:` as a connection's does, and SHALL name as gone only a tool it removes.
+
+#### Scenario: Pipeline: A refresh does not name an off tool gone
+- **GIVEN** a connector `srv` with the tool `a` `off` and the tools `b` and `c`
+- **WHEN** it is refreshed while its server lists `b` only
+- **THEN** the text is `Title of srv: new none; changed none; gone c.`
 
 #### Scenario: Pipeline: An off tool that leaves and returns stays off
 - **GIVEN** a connector with the tool `a` `off` and the tool `b`

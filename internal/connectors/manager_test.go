@@ -1098,6 +1098,20 @@ func TestAnOffToolThatLeavesAndReturnsStaysOff(t *testing.T) {
 	}
 }
 
+func TestARefreshDoesNotNameAnOffToolGone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a", "b", "c")
+	must(t)(f.manager.SetTools(t.Context(), "srv", []string{"a"}, "off"))
+	f.serve("srv.test", sdkTool("b", "Does b"))
+
+	got := must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if !strings.HasSuffix(got, ": new none; changed none; gone c.") {
+		t.Fatalf("Refresh returned %q, want only c gone", got)
+	}
+}
+
 func TestAHeaderNameThatIsNotATokenIsNotOffered(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t,

@@ -127,7 +127,8 @@ one small lock for every name used in the process.
 changed tool that is `off` stays `off`; a changed tool that is `free` becomes `asks` (review 2, item 8). A tool that
 is `off` is never removed by a refresh: when the server, or a bound, leaves it out, its row stays `off` after the
 new tools until the connector is removed, and when the server lists it again its definition is updated and it stays
-`off`. The text of a refresh holds the line `Left out:` as a connection's does (review 3, item 5).
+`off`. The text of a refresh holds the line `Left out:` as a connection's does (review 3, item 5). `compare` names
+as gone only a tool the refresh removes, so a tool kept as `off` is never named gone (review 4, item 6).
 
 ### D-8. Placeholders (defect 13)
 

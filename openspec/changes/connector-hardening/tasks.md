@@ -89,4 +89,4 @@
 - [x] 9.3 A server without a usable name (scenario "A server without a name is refused")
 - [x] 9.4 Zl and Zp (scenario "A line or paragraph separator is not shown")
 - [x] 9.5 `Key` under the lock; the locks are kept (scenario "Two keys at once keep both headers")
-- [ ] 9.6 An off tool is not gone (scenario "A refresh does not name an off tool gone")
+- [x] 9.6 An off tool is not gone (scenario "A refresh does not name an off tool gone")
