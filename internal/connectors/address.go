@@ -31,12 +31,3 @@ func Address(raw string) (*url.URL, error) {
 	}
 	return u, nil
 }
-
-// notAddress is the error of a server whose address Duq does not connect to.
-type notAddress struct {
-	reason error
-}
-
-func (n notAddress) Error() string {
-	return "is not an address Duq connects to: " + n.reason.Error()
-}

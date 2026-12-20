@@ -1,11 +1,155 @@
 package connectors
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
+
+// resolver finds the server the owner or the model names: among the kept connectors, in the list shipped with Duq,
+// at an address, or in the registry.
+type resolver struct {
+	store    Store
+	registry *registry.Client
+	featured []Featured
+}
+
+// catalogue is what a search found: the shipped servers not connected yet, the offers of the registry, and the
+// error of a registry that did not answer.
+type catalogue struct {
+	shipped []Featured
+	offers  []offer
+	failed  error
+}
+
+// search returns the shipped servers not connected yet, then, for a non-empty query, the offers of the registry
+// whose name has it.
+func (r *resolver) search(ctx context.Context, query string) (catalogue, error) {
+	var found catalogue
+	for _, f := range r.featured {
+		_, err := r.store.Get(ctx, f.Name)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			found.shipped = append(found.shipped, f)
+		case err != nil:
+			return catalogue{}, err
+		}
+	}
+	if query == "" {
+		return found, nil
+	}
+	entries, err := r.registry.Search(ctx, query)
+	found.failed = err
+	for _, e := range entries {
+		if o, ok := offered(e); ok {
+			found.offers = append(found.offers, o)
+		}
+	}
+	return found, nil
+}
+
+// shippedName reports whether name is the name of a server of the list shipped with Duq.
+func (r *resolver) shippedName(name string) bool {
+	return slices.ContainsFunc(r.featured, func(f Featured) bool { return f.Name == name })
+}
+
+// connector returns the connector of the server, kept or resolved, and whether it is checked: a kept connector of a
+// shipped name, or a server resolved from the shipped list. A server Duq does not connect is a refusal.
+func (r *resolver) connector(ctx context.Context, server string) (Connector, bool, error) {
+	c, err := r.store.Get(ctx, server)
+	if !errors.Is(err, ErrNotFound) {
+		return c, r.shippedName(c.Name), err
+	}
+	c, checked, err := r.resolve(ctx, server)
+	if err != nil {
+		return Connector{}, false, err
+	}
+	if h, ok := unfillable(c); ok {
+		return Connector{}, false, refusal{unfillableText(c.Title, h.Name)}
+	}
+	return c, checked, nil
+}
+
+// resolve returns the connector of the server, and whether it is checked: a name or an address of the shipped list,
+// which is checked, another https address, or a name of the registry. A server whose connector's name would be
+// empty, which no command can name, is a refusal.
+func (r *resolver) resolve(ctx context.Context, server string) (Connector, bool, error) {
+	c, checked, err := r.found(ctx, server)
+	if err == nil && c.Name == "" {
+		return Connector{}, false, refusal{noNameText(server)}
+	}
+	return c, checked, err
+}
+
+// found returns what resolve does, whatever the connector's name is.
+func (r *resolver) found(ctx context.Context, server string) (Connector, bool, error) {
+	if i := slices.IndexFunc(r.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+		f := r.featured[i]
+		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, true, nil
+	}
+	if strings.HasPrefix(server, "https://") {
+		return r.address(ctx, server)
+	}
+	entry, err := r.registry.Get(ctx, server)
+	if err != nil {
+		return Connector{}, false, refusal{didNotConnectText(server, err)}
+	}
+	e, ok := offered(entry)
+	if !ok {
+		return Connector{}, false, refusal{notOfferedText(server)}
+	}
+	if _, err := Address(e.URL); err != nil {
+		return Connector{}, false, refusal{notAddressText(server, err)}
+	}
+	name, err := r.name(ctx, server, e.URL, entryName(e.Name), qualifiedName(e.Name))
+	if err != nil {
+		return Connector{}, false, err
+	}
+	return Connector{Name: name, Title: e.Title, URL: e.URL, Transport: e.Transport, Headers: e.Headers}, false, nil
+}
+
+// address returns the connector of the https address server, named by its host, or <host>-address when that is a
+// shipped server's name.
+func (r *resolver) address(ctx context.Context, server string) (Connector, bool, error) {
+	u, err := Address(server)
+	if err != nil {
+		return Connector{}, false, refusal{notAddressText(server, err)}
+	}
+	candidate := hostName(u.Host)
+	if r.shippedName(candidate) {
+		candidate = addressName(candidate)
+	}
+	name, err := r.name(ctx, server, server, candidate)
+	if err != nil {
+		return Connector{}, false, err
+	}
+	return Connector{Name: name, Title: shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}, false, nil
+}
+
+// name returns the first of the candidate names of the server at url that is not taken: a name is taken when it is a
+// shipped server's or a kept connector's at another address. When every one is taken, it is the refusal that names
+// the last.
+func (r *resolver) name(ctx context.Context, server, url string, candidates ...string) (string, error) {
+	for _, name := range candidates {
+		if r.shippedName(name) {
+			continue
+		}
+		kept, err := r.store.Get(ctx, name)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return name, nil
+		case err != nil:
+			return "", err
+		case kept.URL == url:
+			return name, nil
+		}
+	}
+	return "", refusal{takenText(server, candidates[len(candidates)-1])}
+}
 
 // offer is a server of the registry Duq offers, its texts as Duq shows them.
 type offer struct {

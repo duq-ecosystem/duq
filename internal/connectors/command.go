@@ -3,7 +3,6 @@ package connectors
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -40,8 +39,7 @@ const connectorsUsage = "/connectors — list the connected servers with their t
 func (m *Manager) connectCommand(ctx context.Context, words []string) (string, error) {
 	if len(words) == 1 {
 		server := words[0]
-		featured := slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == server })
-		if strings.Contains(server, "/") || featured {
+		if strings.Contains(server, "/") || m.resolver.shippedName(server) {
 			return m.Connect(ctx, server)
 		}
 	}

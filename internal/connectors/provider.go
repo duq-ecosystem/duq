@@ -185,9 +185,9 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 	if err := json.Unmarshal(arguments, &args); err != nil {
 		return tools.Prepared{}, err
 	}
-	c, checked, refusal, err := p.manager.connector(ctx, args.Server)
-	if refusal != "" || err != nil {
-		return tools.Prepared{Refusal: refusal}, err
+	c, checked, err := p.manager.resolver.connector(ctx, args.Server)
+	if err != nil {
+		return refused(err)
 	}
 	args.Resolved = &c
 	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
@@ -216,9 +216,9 @@ func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessag
 	if err := json.Unmarshal(arguments, &args); err != nil {
 		return tools.Prepared{Refusal: "invalid arguments: " + err.Error()}, nil
 	}
-	c, names, refusal, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
-	if refusal != "" || err != nil {
-		return tools.Prepared{Refusal: refusal}, err
+	c, names, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
+	if err != nil {
+		return refused(err)
 	}
 	if len(names) == 0 {
 		return tools.Prepared{Refusal: c.Title + " has no tools to set."}, nil
@@ -228,6 +228,15 @@ func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessag
 		Arguments: mustJSON(args),
 		Card:      c.Title + ": set " + strings.Join(names, ", ") + " to " + args.State,
 	}, nil
+}
+
+// refused returns the preparation that err refuses: a refusal of the connectors, or the error of the core.
+func refused(err error) (tools.Prepared, error) {
+	var r refusal
+	if errors.As(err, &r) {
+		return tools.Prepared{Refusal: r.text}, nil
+	}
+	return tools.Prepared{}, err
 }
 
 // resolved returns the server and the connector the preparation of a call of connectors_connect resolved, and
@@ -285,7 +294,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		return p.serverCall(ctx, name, arguments)
 	}
 	if server, c, ok := resolved(name, arguments); ok {
-		text, err := p.manager.connectTo(ctx, server, c)
+		text, err := answer(p.manager.connectTo(ctx, server, c))
 		return tools.Result{Content: text}, err
 	}
 	if wrong := wrongArguments(list[i], arguments); wrong != "" {

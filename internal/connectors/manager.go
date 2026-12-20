@@ -38,9 +38,8 @@ type Limits struct {
 type Manager struct {
 	store    Store
 	client   *mcp.Client
-	registry *registry.Client
+	resolver *resolver
 	secrets  secrets.Store
-	featured []Featured
 	signIns  *SignIns
 	limits   Limits
 	// timeout bounds the start of a sign-in, until its link.
@@ -64,7 +63,8 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 		return nil, err
 	}
 	return &Manager{
-		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, limits: limits,
+		store: store, client: client, resolver: &resolver{store: store, registry: reg, featured: featured}, secrets: keys,
+		signIns: signIns, limits: limits,
 		timeout: timeout, renewing: map[string]chan struct{}{},
 	}, nil
 }
@@ -72,26 +72,19 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
 // whose name has it.
 func (m *Manager) Search(ctx context.Context, query string) (string, error) {
-	var lines []string
-	for _, f := range m.featured {
-		_, err := m.store.Get(ctx, f.Name)
-		switch {
-		case errors.Is(err, ErrNotFound):
-			lines = append(lines, serverLine(f.Name, f.Title, f.Description, false, true))
-		case err != nil:
-			return "", err
-		}
+	found, err := m.resolver.search(ctx, query)
+	if err != nil {
+		return "", err
 	}
-	if query != "" {
-		entries, err := m.registry.Search(ctx, query)
-		if err != nil {
-			lines = append(lines, "The registry did not answer: "+told(err))
-		}
-		for _, e := range entries {
-			if o, ok := offered(e); ok {
-				lines = append(lines, serverLine(o.Name, o.Title, o.Description, needsKey(o.Headers), false))
-			}
-		}
+	var lines []string
+	for _, f := range found.shipped {
+		lines = append(lines, serverLine(f.Name, f.Title, f.Description, false, true))
+	}
+	if found.failed != nil {
+		lines = append(lines, "The registry did not answer: "+told(found.failed))
+	}
+	for _, o := range found.offers {
+		lines = append(lines, serverLine(o.Name, o.Title, o.Description, needsKey(o.Headers), false))
 	}
 	if len(lines) == 0 {
 		return `Nothing found for "` + query + `".`, nil
@@ -105,11 +98,6 @@ const notCheckedLine = " (not checked by Duq)"
 // notCheckedCard is the mark of the card of a connection of a server that is not of the list shipped with Duq.
 const notCheckedCard = "Not checked by Duq."
 
-// shippedName reports whether name is the name of a server of the list shipped with Duq.
-func (m *Manager) shippedName(name string) bool {
-	return slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == name })
-}
-
 // serverLine returns the line of a server in a search, marked when it needs a key and when it is not checked.
 func serverLine(name, title, description string, key, checked bool) string {
 	line := name + " — " + title + ": " + description
@@ -120,13 +108,6 @@ func serverLine(name, title, description string, key, checked bool) string {
 		line += notCheckedLine
 	}
 	return line
-}
-
-// told returns the error of a server, of the registry or of an authorization server as the text told of it to the
-// owner: as Duq shows a server's text (shown), its first line without control or format characters, cut at
-// shownLength characters.
-func told(err error) string {
-	return shown(err.Error())
 }
 
 // needsKey reports whether one of the headers is required and asked of the owner.
@@ -143,35 +124,11 @@ func asked(value string) bool {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, _, refusal, err := m.connector(ctx, server)
-	if refusal != "" || err != nil {
-		return refusal, err
+	c, _, err := m.resolver.connector(ctx, server)
+	if err != nil {
+		return answer("", err)
 	}
-	return m.connectTo(ctx, server, c)
-}
-
-// connector returns the connector of the server, kept or resolved, and whether it is checked: a kept connector of a
-// shipped name, or a server resolved from the shipped list; or the refusal of a server Duq does not connect; or the
-// error of the core.
-func (m *Manager) connector(ctx context.Context, server string) (c Connector, checked bool, refusal string, err error) {
-	c, err = m.store.Get(ctx, server)
-	if !errors.Is(err, ErrNotFound) {
-		return c, m.shippedName(c.Name), "", err
-	}
-	c, checked, unknown, err := m.resolve(ctx, server)
-	switch {
-	case err != nil:
-		return Connector{}, false, "", err
-	case errors.As(unknown, new(notAddress)), errors.As(unknown, new(takenName)), errors.As(unknown, new(noName)):
-		return Connector{}, false, server + " " + unknown.Error(), nil
-	case unknown != nil:
-		return Connector{}, false, server + " did not connect: " + told(unknown), nil
-	}
-	if h, ok := unfillable(c); ok {
-		return Connector{}, false, c.Title + " declares the header " + h.Name + " with more than one value to fill; " +
-			"Duq does not connect it.", nil
-	}
-	return c, checked, "", nil
+	return answer(m.connectTo(ctx, server, c))
 }
 
 // connectTo keeps the connector c of the server, unless one of its name is kept, and connects the kept connector;
@@ -182,7 +139,7 @@ func (m *Manager) connectTo(ctx context.Context, server string, c Connector) (st
 		return "", err
 	}
 	if kept.URL != c.URL {
-		return server + " " + takenName{name: c.Name}.Error(), nil
+		return "", refusal{takenText(server, c.Name)}
 	}
 	c = kept
 	if c.Connected {
@@ -209,110 +166,6 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 		return m.store.Get(ctx, c.Name)
 	}
 	return c, err
-}
-
-// resolve returns the connector of the server, and whether it is checked: a name or an address of the shipped list,
-// which is checked, another https address, or a name of the registry; or unknown, why the server is not one Duq
-// connects, which is a notAddress for an address that is not one Duq connects to, a takenName, or a noName for a
-// server whose connector's name would be empty; or the error of the core.
-func (m *Manager) resolve(ctx context.Context, server string) (c Connector, checked bool, unknown, err error) {
-	c, checked, unknown, err = m.found(ctx, server)
-	if err == nil && unknown == nil && c.Name == "" {
-		return Connector{}, false, noName{}, nil
-	}
-	return c, checked, unknown, err
-}
-
-// noName is the error of a server whose connector's name would be empty, which no command can name.
-type noName struct{}
-
-func (noName) Error() string {
-	return "cannot be kept: it has no name Duq can use."
-}
-
-// found returns what resolve does, whatever the connector's name is.
-func (m *Manager) found(ctx context.Context, server string) (c Connector, checked bool, unknown, err error) {
-	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
-		f := m.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, true, nil, nil
-	}
-	if strings.HasPrefix(server, "https://") {
-		u, err := Address(server)
-		if err != nil {
-			return Connector{}, false, notAddress{reason: err}, nil
-		}
-		name := hostName(u.Host)
-		if m.shippedName(name) {
-			name = addressName(name)
-		}
-		c := Connector{Name: name, Title: shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}
-		unknown, err := m.taken(ctx, c)
-		return c, false, unknown, err
-	}
-	entry, err := m.registry.Get(ctx, server)
-	if err != nil {
-		return Connector{}, false, err, nil
-	}
-	e, ok := offered(entry)
-	if !ok {
-		return Connector{}, false, fmt.Errorf("%s is not an active server with a remote address", server), nil
-	}
-	if _, err := Address(e.URL); err != nil {
-		return Connector{}, false, notAddress{reason: err}, nil
-	}
-	name, err := m.registryName(ctx, e)
-	if err != nil {
-		return Connector{}, false, nil, err
-	}
-	c = Connector{Name: name, Title: e.Title, URL: e.URL, Transport: e.Transport, Headers: e.Headers}
-	unknown, err = m.taken(ctx, c)
-	return c, false, unknown, err
-}
-
-// takenName is the error of a server whose connector's name is taken.
-type takenName struct {
-	name string
-}
-
-func (t takenName) Error() string {
-	return "cannot be kept: the name " + t.name + " is taken."
-}
-
-// taken returns a takenName when the name of c, of an address or of the registry, is a shipped server's or a kept
-// connector's at another address; or the error of the core.
-func (m *Manager) taken(ctx context.Context, c Connector) (unknown, err error) {
-	if m.shippedName(c.Name) {
-		return takenName{name: c.Name}, nil
-	}
-	kept, err := m.store.Get(ctx, c.Name)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return nil, nil
-	case err != nil:
-		return nil, err
-	case kept.URL != c.URL:
-		return takenName{name: c.Name}, nil
-	}
-	return nil, nil
-}
-
-// registryName returns the name of the connector of the registry entry e: the name of its last segment, or its
-// qualified name when a shipped server, or a kept connector at another address, has that name.
-func (m *Manager) registryName(ctx context.Context, e offer) (string, error) {
-	name := entryName(e.Name)
-	if m.shippedName(name) {
-		return qualifiedName(e.Name), nil
-	}
-	kept, err := m.store.Get(ctx, name)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return name, nil
-	case err != nil:
-		return "", err
-	case kept.URL != e.URL:
-		return qualifiedName(e.Name), nil
-	}
-	return name, nil
 }
 
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
@@ -368,7 +221,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 		lines = append(lines, t.Name+": "+shown(t.Description))
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
-		return vanished(err, c.Name)
+		return answer("", vanished(err, c.Name))
 	}
 	text := []string{c.Title + " is connected as " + c.Name + "."}
 	text = append(text, lines...)
@@ -609,79 +462,66 @@ func (m *Manager) drop(ctx context.Context, name string) error {
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
-	c, names, refusal, err := m.chosen(ctx, connector, tools, state)
-	if refusal != "" || err != nil {
-		return refusal, err
+	c, names, err := m.chosen(ctx, connector, tools, state)
+	if err != nil {
+		return answer("", err)
 	}
 	if len(names) > 0 {
 		if err := m.store.SetState(ctx, connector, names, State(state)); err != nil {
-			return vanished(err, connector)
+			return answer("", vanished(err, connector))
 		}
 	}
 	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(names), state), nil
 }
 
 // chosen returns the connector named connector and the names of its tools to set to the state: the tools named, or
-// all its kept tools when none is named; or the refusal of a connector, a tool or a state that is not; or the error
-// of the core.
-func (m *Manager) chosen(ctx context.Context, connector string, tools []string, state string) (Connector, []string, string, error) {
+// all its kept tools when none is named. A connector, a tool or a state that is not is a refusal.
+func (m *Manager) chosen(ctx context.Context, connector string, tools []string, state string) (Connector, []string, error) {
 	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return Connector{}, nil, notConnected(connector), nil
-	}
 	if err != nil {
-		return Connector{}, nil, "", err
+		return Connector{}, nil, vanished(err, connector)
 	}
 	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
-		return Connector{}, nil, "There is no state " + state + ": a tool asks, is free or is off.", nil
+		return Connector{}, nil, refusal{noStateText(state)}
 	}
 	kept, err := m.store.Tools(ctx, connector)
 	if err != nil {
-		refusal, err := vanished(err, connector)
-		return Connector{}, nil, refusal, err
+		return Connector{}, nil, vanished(err, connector)
 	}
 	if len(tools) > 0 {
 		for _, name := range tools {
 			if !slices.ContainsFunc(kept, func(t Tool) bool { return t.Name == name }) {
-				return Connector{}, nil, c.Title + " has no tool " + name + ".", nil
+				return Connector{}, nil, refusal{noToolText(c.Title, name)}
 			}
 		}
-		return c, tools, "", nil
+		return c, tools, nil
 	}
 	names := make([]string, 0, len(kept))
 	for _, t := range kept {
 		names = append(names, t.Name)
 	}
-	return c, names, "", nil
+	return c, names, nil
 }
 
-// vanished returns the answer about the connector name when err is the store's ErrNotFound, a connector removed
-// while an action ran; otherwise err.
-func vanished(err error, name string) (string, error) {
+// vanished returns, when err is the store's ErrNotFound, the refusal of the connector name that is not kept, or
+// that was removed while an action ran; otherwise err.
+func vanished(err error, name string) error {
 	if errors.Is(err, ErrNotFound) {
-		return notConnected(name), nil
+		return refusal{notConnectedText(name)}
 	}
-	return "", err
-}
-
-// notConnected returns the answer about the connector name that is not kept.
-func notConnected(name string) string {
-	return "No MCP server is connected as " + name + "."
+	return err
 }
 
 // Refresh reads the tools of the connector again: the store keeps the state of an unchanged tool, and a new or
 // changed one asks.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return notConnected(connector), nil
-	}
 	if err != nil {
-		return "", err
+		return answer("", vanished(err, connector))
 	}
 	before, err := m.store.Tools(ctx, connector)
 	if err != nil {
-		return vanished(err, connector)
+		return answer("", vanished(err, connector))
 	}
 	after, left, err := m.read(ctx, c)
 	if err != nil {
@@ -689,7 +529,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	added, changed, gone := compare(before, after)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {
-		return vanished(err, connector)
+		return answer("", vanished(err, connector))
 	}
 	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone))
 	if len(left) > 0 {
@@ -730,11 +570,8 @@ func names(list []string) string {
 // sign-in.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return notConnected(connector), nil
-	}
 	if err != nil {
-		return "", err
+		return answer("", vanished(err, connector))
 	}
 	m.signIns.stop(connector)
 	return c.Title + " is removed.", m.drop(ctx, connector)

@@ -194,7 +194,7 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 		return
 	}
 	linked := !p.ended() && p.link != ""
-	var refused refusal
+	var refused denied
 	switch {
 	case errors.As(err, &refused):
 		text = c.Title + " did not sign in: " + refused.Error()
@@ -267,7 +267,7 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(refusals, e) {
 			e = "invalid_request"
 		}
-		err := refusal(e)
+		err := denied(e)
 		got <- callback{err: err}
 		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
 		return
@@ -282,10 +282,10 @@ var refusals = []string{ //nolint:gochecknoglobals // The list of RFC 6749, read
 	"server_error", "temporarily_unavailable",
 }
 
-// refusal is the error an authorization server sent to the redirect address.
-type refusal string
+// denied is the error an authorization server sent to the redirect address.
+type denied string
 
-func (r refusal) Error() string {
+func (r denied) Error() string {
 	return "the service refused: " + string(r)
 }
 
