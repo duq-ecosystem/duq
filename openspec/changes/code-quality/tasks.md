@@ -120,29 +120,29 @@
 
 ## 17. internal/channel/telegram
 
-- [ ] 17.1 `telegram.go:369-370`: the input is sliced with `[:e.Length]` and `[1:]` without bounds checks, so it can panic. Fix: check `1 <= e.Length <= len(units)`.
-- [ ] 17.2 `telegram.go:303`: a `+10` second grace period is a magic timeout written in code (AGENTS: timeouts come from configuration). Fix: the variable `DUQ_TELEGRAM_POLL_GRACE` of D-2.
-- [ ] 17.3 `telegram.go:251-256`: it returns a filled `Peer` together with an error. Fix: return the zero `Peer` with the error.
+- [x] 17.1 `telegram.go:369-370`: the input is sliced with `[:e.Length]` and `[1:]` without bounds checks, so it can panic. Fix: check `1 <= e.Length <= len(units)`.
+- [x] 17.2 `telegram.go:303`: a `+10` second grace period is a magic timeout written in code (AGENTS: timeouts come from configuration). Fix: the variable `DUQ_TELEGRAM_POLL_GRACE` of D-2.
+- [x] 17.3 `telegram.go:251-256`: it returns a filled `Peer` together with an error. Fix: return the zero `Peer` with the error.
 - [ ] 17.4 `approval.go:94`: the `status` parameter is unused (unparam). Fix: drop it from the port.
-- [ ] 17.5 `approval.go:56`: boolean parameter. Fix: pass the constant.
-- [ ] 17.6 `telegram.go:31`: `PollTimeout int` holds seconds. Fix: use `time.Duration`.
-- [ ] 17.7 the API-error `errors.As` block appears five times, and the UTF-16 length is computed three different ways. Fix: one helper for each.
-- [ ] 17.8 `draft.go:284`: `return nil, nil` (the nilnil idiom). Fix: return an explicit ok flag.
+- [x] 17.5 `approval.go:56`: boolean parameter. Fix: pass the constant.
+- [x] 17.6 `telegram.go:31`: `PollTimeout int` holds seconds. Fix: use `time.Duration`.
+- [x] 17.7 the API-error `errors.As` block appears five times, and the UTF-16 length is computed three different ways. Fix: one helper for each.
+- [x] 17.8 `draft.go:284`: `return nil, nil` (the nilnil idiom). Fix: return an explicit ok flag.
 - [ ] 17.9 `channel.go:132`: the field `Pairing *Install` shares its name with the `Pairing` interface. Fix: rename it `Install`.
-- [ ] 17.10 `telegram_test.go:196`: the test passes even if `PollTimeout` and the draft limits are dropped. Fix: assert that the values reach `Config`.
+- [x] 17.10 `telegram_test.go:196`: the test passes even if `PollTimeout` and the draft limits are dropped. Fix: assert that the values reach `Config`.
 
 ## 18. internal/install, install/screen
 
-- [ ] 18.1 `deploy.go:95-106`: the container is leaked when `docker cp` fails. The same leak is at `scripts/install.sh:41-43` and `test/compose/install_test.go:94-106`. Fix: remove it in a `defer` (in the script, a `trap`).
+- [x] 18.1 `deploy.go:95-106`: the container is leaked when `docker cp` fails. The same leak is at `scripts/install.sh:41-43` and `test/compose/install_test.go:94-106`. Fix: remove it in a `defer` (in the script, a `trap`).
 - [ ] 18.2 `switch.go:80`: `context.Background()` is used instead of the caller's `ctx`. Fix: pass `ctx` through.
-- [ ] 18.3 `switch_test.go:64-161`, `config_test.go:35,49,71`, `public_test.go:12`: these tests name specific adapters, which AGENTS forbids. Fix: iterate `registry.Names()`.
+- [x] 18.3 `switch_test.go:64-161`, `config_test.go:35,49,71`, `public_test.go:12`: these tests name specific adapters, which AGENTS forbids. Fix: iterate `registry.Names()`.
 - [ ] 18.4 `public.go:35-60`: `publicURL` writes the edge choice as a side effect, and `publicEdge` depends on it having run. Fix: return the choice as a value.
-- [ ] 18.5 `deploy.go:55-56`: the variable names are literals although `keyNodeName` exists. Fix: use the constants.
+- [x] 18.5 `deploy.go:55-56`: the variable names are literals although `keyNodeName` exists. Fix: use the constants.
 - [ ] 18.6 `deploy.go:137`: `http.DefaultClient` is hard-wired, so it cannot be unit-tested. Fix: inject a `RoundTripper`.
-- [ ] 18.7 `config.go:152`: the `crypto/rand.Read` error check is dead since Go 1.24. Fix: drop the branch.
+- [x] 18.7 `config.go:152`: the `crypto/rand.Read` error check is dead since Go 1.24. Fix: drop the branch.
 - [ ] 18.8 `engine.go:97`, `screen.go:94,102,110`: these read `os.Environ()` directly. Fix: use `Options.Env`.
-- [ ] 18.9 `plain.go:138-146`: after cancellation the reader goroutine stays blocked and can race the next `ask` on the shared reader. Fix: one long-lived reader goroutine.
-- [ ] 18.10 `screen.go:27`: `Dialogue` and four constructors are exported needlessly. Fix: unexport them.
+- [x] 18.9 `plain.go:138-146`: after cancellation the reader goroutine stays blocked and can race the next `ask` on the shared reader. Fix: one long-lived reader goroutine.
+- [x] 18.10 `screen.go:27`: `Dialogue` and four constructors are exported needlessly. Fix: unexport them.
 
 ## 19. deploy, scripts, workflows
 
