@@ -1,0 +1,184 @@
+package connectors
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/tools"
+)
+
+// The tools that manage the connectors.
+const (
+	toolSearch   = "connectors_search"
+	toolList     = "connectors_list"
+	toolConnect  = "connectors_connect"
+	toolSetTools = "connectors_set_tools"
+	toolRefresh  = "connectors_refresh"
+	toolRemove   = "connectors_remove"
+)
+
+// asksFirst tells the model how a tool of a server runs and how its key is given.
+const asksFirst = " Every tool of a connected server asks the owner before each call until the owner says it may run " +
+	"freely. A key is never taken from the conversation: the owner sends /key <connector> <key> to Duq."
+
+// managing returns the tools that manage the connectors, in their order.
+func managing() []tools.Tool {
+	return []tools.Tool{
+		{
+			Name: toolSearch,
+			Description: "Search the MCP servers Duq can connect: the servers shipped with Duq that are not connected " +
+				"yet, then the servers of the official MCP Registry whose name has the query. An empty query lists " +
+				"the shipped servers only." + asksFirst,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string",` +
+				`"description":"Words of the server's name; may be empty"}}}`),
+		},
+		{
+			Name:        toolList,
+			Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+		},
+		{
+			Name: toolConnect,
+			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
+				"confirms it first." + asksFirst,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"server":{"type":"string",` +
+				`"description":"A name connectors_search returned, or an https:// address"}},"required":["server"]}`),
+			Consequences: true,
+		},
+		{
+			Name: toolSetTools,
+			Description: "Set how tools of a connected server run: asks (each call waits for the owner's " +
+				"confirmation), free (runs at once) or off (not given to the model). The owner confirms it first." + asksFirst,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"connector":{"type":"string","description":"The connector's name"},` +
+				`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
+				`"state":{"type":"string","enum":["asks","free","off"]}},"required":["connector","state"]}`),
+			Consequences: true,
+		},
+		{
+			Name: toolRefresh,
+			Description: "Read the tools of a connected server again and tell what is new, changed and gone. A new or " +
+				"changed tool asks the owner again." + asksFirst,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"connector":{"type":"string","description":"The connector's name"}},"required":["connector"]}`),
+		},
+		{
+			Name:        toolRemove,
+			Description: "Remove a connected server with its tools and its key. The owner confirms it first." + asksFirst,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"connector":{"type":"string","description":"The connector's name"}},"required":["connector"]}`),
+			Consequences: true,
+		},
+	}
+}
+
+// Provider gives the model the tools that manage the connectors and the tools of the connected servers.
+type Provider struct {
+	manager *Manager
+}
+
+var _ tools.Provider = (*Provider)(nil)
+
+// NewProvider returns the provider of the tools of the connectors manager manages.
+func NewProvider(manager *Manager) *Provider {
+	return &Provider{manager: manager}
+}
+
+// List returns the tools that manage the connectors, then the tools of every connected server that are not off.
+func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
+	list := managing()
+	err := p.each(ctx, func(c Connector, t Tool) bool {
+		list = append(list, tools.Tool{
+			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
+		})
+		return false
+	})
+	return list, err
+}
+
+// each calls visit with every tool that is not off of every connector, by the connector's name and the tool's
+// position, until visit returns true.
+func (p *Provider) each(ctx context.Context, visit func(Connector, Tool) bool) error {
+	list, err := p.manager.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		kept, err := p.manager.store.Tools(ctx, c.Name)
+		if err != nil {
+			return err
+		}
+		for _, t := range kept {
+			if t.State != Off && visit(c, t) {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+// Call runs the tool name with the arguments; an unknown name is an error.
+func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	if !slices.ContainsFunc(managing(), func(t tools.Tool) bool { return t.Name == name }) {
+		return p.serverCall(ctx, name, arguments)
+	}
+	var args struct {
+		Query     string   `json:"query"`
+		Server    string   `json:"server"`
+		Connector string   `json:"connector"`
+		Tools     []string `json:"tools"`
+		State     string   `json:"state"`
+	}
+	if err := json.Unmarshal(arguments, &args); err != nil {
+		return tools.Result{Content: "invalid arguments: " + err.Error(), IsError: true}, nil
+	}
+	m := p.manager
+	var text string
+	var err error
+	switch name {
+	case toolSearch:
+		text, err = m.Search(ctx, args.Query)
+	case toolList:
+		text, err = m.List(ctx)
+	case toolConnect:
+		text, err = m.Connect(ctx, args.Server)
+	case toolSetTools:
+		text, err = m.SetTools(ctx, args.Connector, args.Tools, args.State)
+	case toolRefresh:
+		text, err = m.Refresh(ctx, args.Connector)
+	case toolRemove:
+		text, err = m.Remove(ctx, args.Connector)
+	}
+	return tools.Result{Content: text}, err
+}
+
+// serverCall calls the tool name of a connected server with the arguments; a server that fails is an error result,
+// and an unknown name is an error.
+func (p *Provider) serverCall(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	var found bool
+	var connector Connector
+	var tool Tool
+	err := p.each(ctx, func(c Connector, t Tool) bool {
+		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
+		return found
+	})
+	if err != nil {
+		return tools.Result{}, err
+	}
+	if !found {
+		return tools.Result{}, fmt.Errorf("unknown tool %q", name)
+	}
+	keys, err := p.manager.keys(ctx, connector.Name)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	res, err := p.manager.client.Call(ctx, mcp.Server{URL: connector.URL, Transport: connector.Transport, Headers: keys},
+		tool.Name, arguments)
+	if err != nil {
+		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil
+	}
+	return res, nil
+}
