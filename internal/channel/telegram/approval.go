@@ -41,8 +41,8 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 		if i == len(parts)-1 {
 			params.ReplyMarkup = &telego.InlineKeyboardMarkup{
 				InlineKeyboard: [][]telego.InlineKeyboardButton{{
-					{Text: "Approve", CallbackData: approvalData(card.ID, true)},
-					{Text: "Reject", CallbackData: approvalData(card.ID, false)},
+					{Text: "Approve", CallbackData: approvalData(card.ID, approvalApprove)},
+					{Text: "Reject", CallbackData: approvalData(card.ID, approvalReject)},
 				}},
 			}
 		}
@@ -53,11 +53,8 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	return strconv.Itoa(sent.MessageID), nil
 }
 
-func approvalData(id string, approved bool) string {
-	choice := approvalReject
-	if approved {
-		choice = approvalApprove
-	}
+// approvalData returns the callback data of the button of choice, approvalApprove or approvalReject, on the card id.
+func approvalData(id, choice string) string {
 	return approvalPrefix + id + ":" + choice
 }
 
