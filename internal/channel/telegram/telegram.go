@@ -362,11 +362,13 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 // command returns the name of the command m begins with: Telegram marks a command by a bot_command entity, and m begins
 // with one when that entity is at offset 0 (https://core.telegram.org/bots/api#messageentity). The name is the
 // entity's text, measured in UTF-16 code units, after the slash and without the bot's username after an "@". A
-// message without that entity begins with no command, and its name is empty.
+// message without that entity, or whose entity does not lie inside its text, begins with no command, and its name is
+// empty.
 func command(m *telego.Message) string {
+	units := utf16.Encode([]rune(m.Text))
 	for _, e := range m.Entities {
-		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 {
-			marked := string(utf16.Decode(utf16.Encode([]rune(m.Text))[:e.Length]))
+		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && 1 <= e.Length && e.Length <= len(units) {
+			marked := string(utf16.Decode(units[:e.Length]))
 			name, _, _ := strings.Cut(marked[1:], "@")
 			return name
 		}
