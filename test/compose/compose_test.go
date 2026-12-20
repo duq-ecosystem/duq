@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -55,10 +56,11 @@ func uniqueProject(t *testing.T) string {
 	return "duqtest" + hex.EncodeToString(b)
 }
 
-// run executes a command in the directory of compose.yaml and returns its combined output and its error.
+// run executes a command in the directory of compose.yaml and returns its combined output and its error. A cleanup
+// runs it after the test's context has ended, so the command does not end with that context.
 func run(t *testing.T, name string, args ...string) (string, error) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), name, args...) //nolint:gosec // G204: the test's own commands.
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), name, args...) //nolint:gosec // G204: the test's own commands.
 	cmd.Dir = deployDir(t)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
