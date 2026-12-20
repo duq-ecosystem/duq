@@ -3,11 +3,13 @@ package connectors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -193,8 +195,8 @@ func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
 	return ""
 }
 
-// serverCall calls the tool name of a connected server with the arguments; a server that fails is an error result,
-// and an unknown name is an error.
+// serverCall calls the tool name of a connected server with the arguments; a server that fails, or asks for a
+// sign-in again, is an error result, and an unknown name is an error.
 func (p *Provider) serverCall(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	var found bool
 	var connector Connector
@@ -214,6 +216,10 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		return tools.Result{}, err
 	}
 	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
+	if errors.Is(err, mcp.ErrUnauthorized) {
+		text, err := p.manager.unauthorized(ctx, connector, true)
+		return tools.Result{Content: text, IsError: true}, err
+	}
 	if err != nil {
 		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil
 	}
