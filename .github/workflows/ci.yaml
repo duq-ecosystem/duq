@@ -36,8 +36,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The CI environment image is tagged with the hash of its inputs and is built by the workflow `environment` when a
-      # branch changes an input. A push to master whose image is missing fails here at once; a pull request builds its
+      # The CI environment image is tagged with the hash of its inputs and is built by the workflow `environment` at
+      # every push to a branch. A push to master whose image is missing fails here at once; a pull request builds its
       # own, reusing the layers of the registry cache that workflow writes, and loads it.
       - name: Environment
         env:
