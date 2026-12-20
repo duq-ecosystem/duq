@@ -61,6 +61,8 @@ over tools come in the three changes after it.
 ### Modified Capabilities
 
 - `start-signal`: the commands of the core now include `connect`, `connectors` and `key`.
+- `architecture`: every engine gives the model each offered tool with its description and input schema, as offered
+  at that call.
 
 ## Impact
 
