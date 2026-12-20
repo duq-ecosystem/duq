@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,6 +29,8 @@ type outside struct {
 	database func(ctx context.Context, cfg *pgxpool.Config) (database, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
+	// connectors carries the calls of the connectors' servers and of the MCP Registry.
+	connectors http.RoundTripper
 	// channels returns the channel adapter registered under a name.
 	channels func(name string) (channel.Adapter, error)
 	// executable returns the path of the running program.
@@ -53,13 +58,38 @@ type database struct {
 // realOutside is what the core opens outside its process when it runs: Postgres and the network.
 func realOutside() outside {
 	return outside{
-		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
+		database: openPostgres, transport: http.DefaultTransport, connectors: connectorsTransport(), channels: registry.Get,
 		executable:   os.Executable,
 		engineListen: func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) },
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
 	}
+}
+
+// connectorsTransport returns the transport of the connectors: the default one, which dials only public addresses.
+func connectorsTransport() http.RoundTripper {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		panic("the default HTTP transport is not an *http.Transport")
+	}
+	t := base.Clone()
+	t.DialContext = (&net.Dialer{Control: publicOnly}).DialContext
+	return t
+}
+
+// publicOnly refuses a connection to a remote address that is loopback, private, link-local, unspecified or
+// multicast.
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	addrPort, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	ip := addrPort.Addr().Unmap()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return errors.New(ip.String() + " is not a public address")
+	}
+	return nil
 }
 
 // openPostgres returns the core's database in Postgres of cfg.

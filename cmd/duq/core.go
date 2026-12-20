@@ -219,7 +219,7 @@ func (p program) core() error {
 	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
 		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName, publicURL: cfg.URL}
 	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
-	s.connectors, err = cfg.manager(db.connectors, store, p.open.transport, s.signIns)
+	s.connectors, err = cfg.manager(db.connectors, store, p.open.connectors, s.signIns)
 	if err != nil {
 		return errors.Join(err, eng.Close())
 	}

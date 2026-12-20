@@ -6,7 +6,7 @@
 ## 2. Addresses
 
 - [x] 2.1 `connectors.Address` in `resolve` (scenario "An address that is not one is refused")
-- [ ] 2.2 `cmd/duq/outside.go`: the dialer of the connectors and the registry (scenario "A private address is
+- [x] 2.2 `cmd/duq/outside.go`: the dialer of the connectors and the registry (scenario "A private address is
       refused at the dial")
 
 ## 3. Bounds
