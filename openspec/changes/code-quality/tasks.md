@@ -8,47 +8,47 @@
 
 ## 2. internal/engine/native
 
-- [ ] 2.1 native.go:181-186: `toolCallArgs` copies whatever the model sent into `dialog.Part.Arguments`. If that is not valid JSON, `json.Marshal` fails at agent.go:390, the runner stops, and the turn runs again on every restart, failing the same way each time (fail-fast is violated at the source). Fix: D-2, the model is answered with a tool error and the part holds the text as a JSON string.
-- [ ] 2.2 native.go:413: `case "tool_calls"` can never run, because `step` never passes that finish reason to `reply`. The `Usage` that `reply` builds is overwritten at :204, and the nil branch of `addUsage` is also dead. Fix: delete them.
-- [ ] 2.3 native.go:62 and :515: the local `call` hides the package function `call`, which takes 7 parameters. `models` (:543) is named like the `models` package but actually checks a key. Fix: rename them (for example `do` and `checkKey`) and pass a request struct.
-- [ ] 2.4 native.go:119-122: the callback assigns the outer `err`. Fix: use a local variable.
-- [ ] 2.5 native.go:309-310: `+=` on every chunk is quadratic. Fix: `strings.Builder`.
+- [x] 2.1 native.go:181-186: `toolCallArgs` copies whatever the model sent into `dialog.Part.Arguments`. If that is not valid JSON, `json.Marshal` fails at agent.go:390, the runner stops, and the turn runs again on every restart, failing the same way each time (fail-fast is violated at the source). Fix: D-2, the model is answered with a tool error and the part holds the text as a JSON string.
+- [x] 2.2 native.go:413: `case "tool_calls"` can never run, because `step` never passes that finish reason to `reply`. The `Usage` that `reply` builds is overwritten at :204, and the nil branch of `addUsage` is also dead. Fix: delete them.
+- [x] 2.3 native.go:62 and :515: the local `call` hides the package function `call`, which takes 7 parameters. `models` (:543) is named like the `models` package but actually checks a key. Fix: rename them (for example `do` and `checkKey`) and pass a request struct.
+- [x] 2.4 native.go:119-122: the callback assigns the outer `err`. Fix: use a local variable.
+- [x] 2.5 native.go:309-310: `+=` on every chunk is quadratic. Fix: `strings.Builder`.
 - [ ] 2.6 native.go:140 against mcpbridge/bridge.go:29: the default for an empty schema is `{}` here and `{"type":"object"}` there, one rule with two sources. Fix: keep one.
 
 ## 3. internal/engine/antigravity
 
-- [ ] 3.1 runtime.go:74, 99, 140: `stdoutR` is never closed (the ACP SDK closes nothing), so every restart of the runtime leaks a file descriptor. Fix: close it in `stop` after `exited`.
-- [ ] 3.2 antigravity.go:343-353 and :569-583: the agent header is written twice, `"duq"` is a literal next to the `agentName` constant, and YAML is quoted with Go's `%q`. Fix: one template.
-- [ ] 3.3 runtime.go:290-297: this repeats `call.message()`, and `if c.text.Len() > 0` (:295) is always true. Fix: reuse `message()`.
-- [ ] 3.4 runtime.go:250-257: `prompt` takes six parameters, one of them the `takeParts` callback. Fix: return the reply and merge the parts in the caller.
-- [ ] 3.5 runtime.go:375-379 against claude/process.go:328: the MCP tool prefixes have two sources. Fix: export them from mcpbridge.
-- [ ] 3.6 runtime.go:348-350: the `missing` text can be derived from `kind`. Fix: format it inside `selectOption`.
+- [x] 3.1 runtime.go:74, 99, 140: `stdoutR` is never closed (the ACP SDK closes nothing), so every restart of the runtime leaks a file descriptor. Fix: close it in `stop` after `exited`.
+- [x] 3.2 antigravity.go:343-353 and :569-583: the agent header is written twice, `"duq"` is a literal next to the `agentName` constant, and YAML is quoted with Go's `%q`. Fix: one template.
+- [x] 3.3 runtime.go:290-297: this repeats `call.message()`, and `if c.text.Len() > 0` (:295) is always true. Fix: reuse `message()`.
+- [x] 3.4 runtime.go:250-257: `prompt` takes six parameters, one of them the `takeParts` callback. Fix: return the reply and merge the parts in the caller.
+- [x] 3.5 runtime.go:375-379 against claude/process.go:328: the MCP tool prefixes have two sources. Fix: export them from mcpbridge.
+- [x] 3.6 runtime.go:348-350: the `missing` text can be derived from `kind`. Fix: format it inside `selectOption`.
 
 ## 4. internal/engine/claude
 
-- [ ] 4.1 claude.go:23, antigravity.go:363, native.go:25: `errToolRejected` tells the owner "tools are not available yet", which has been false since tools shipped. Fix: the text of D-2, one constant in `internal/engine`.
-- [ ] 4.2 process.go:479-488 and mcpbridge/bridge.go:57: since Go 1.24 `rand.Read` never fails, so these error paths are dead. Fix: drop the error paths.
-- [ ] 4.3 process.go:376-401 and :491-499 against runtime.go:74-121; claude.go:118-126 against antigravity.go:433-441; process.go:452-457 against antigravity.go:591-599: process start, `logStderr`, the timeout wrapper and the private-file write are each duplicated (beyond the known `prepareTools`/`takeParts`). Fix: one shared helper each.
-- [ ] 4.4 process.go:336: `process` keeps the whole `engine.Config` only for `Log`. Fix: keep `*slog.Logger`.
-- [ ] 4.5 signin.go:41-48 and :272-275: the token alphabet has three sources, and `FindString(x) == x` stands in for an anchored match. Fix: one anchored regexp.
+- [x] 4.1 claude.go:23, antigravity.go:363, native.go:25: `errToolRejected` tells the owner "tools are not available yet", which has been false since tools shipped. Fix: the text of D-2, one constant in `internal/engine`.
+- [x] 4.2 process.go:479-488 and mcpbridge/bridge.go:57: since Go 1.24 `rand.Read` never fails, so these error paths are dead. Fix: drop the error paths.
+- [x] 4.3 process.go:376-401 and :491-499 against runtime.go:74-121; claude.go:118-126 against antigravity.go:433-441; process.go:452-457 against antigravity.go:591-599: process start, `logStderr`, the timeout wrapper and the private-file write are each duplicated (beyond the known `prepareTools`/`takeParts`). Fix: one shared helper each.
+- [x] 4.4 process.go:336: `process` keeps the whole `engine.Config` only for `Log`. Fix: keep `*slog.Logger`.
+- [x] 4.5 signin.go:41-48 and :272-275: the token alphabet has three sources, and `FindString(x) == x` stands in for an anchored match. Fix: one anchored regexp.
 
 ## 5. internal/engine/mcpbridge
 
-- [ ] 5.1 bridge.go:168-173: the `Serve` error is thrown away by an `if` whose body just returns. Fix: keep the error and return it from `Close`.
-- [ ] 5.2 bridge.go:219-233: a core error from the provider (gate, `Prepare`, store) becomes a tool error and the step goes on. The native and remote adapters fail the step instead (A-11, fail-fast). Fix: keep the error and fail the step in the adapter.
+- [x] 5.1 bridge.go:168-173: the `Serve` error is thrown away by an `if` whose body just returns. Fix: keep the error and return it from `Close`.
+- [x] 5.2 bridge.go:219-233: a core error from the provider (gate, `Prepare`, store) becomes a tool error and the step goes on. The native and remote adapters fail the step instead (A-11, fail-fast). Fix: keep the error and fail the step in the adapter.
 - [ ] 5.3 bridge.go:63, :83, :43-49: the `"1.0.0"` version is a magic value, `Handler` is exported only for tests, and the fields `server`/`srv` are easy to confuse. Fix: use the build revision, unexport `Handler`, rename the fields.
 
 ## 6. internal/engine/remote and proto/
 
-- [ ] 6.1 remote.go:178-201 and engine.proto:9, :37, :70: the `Step` RPC with `StepRequest`/`StepResponse` is dead, since `Client` uses only `Run` (rule against dead code). Fix: remove them and record the removal in buf `breaking`.
-- [ ] 6.2 remote.go:269-274: `sendBestEffort` has an `if` that does nothing, `getSendErr` has a Get prefix, and the `done` flag (:250) does nothing because it is checked only between `Recv` calls, which block. Fix: simplify all three.
-- [ ] 6.3 remote.go:390-428: `kindOf` and `named` are two tables of one mapping. Fix: one table.
-- [ ] 6.4 remote.go:224-226: `Watch` makes a blocking `stream.Send`, which breaks the port's rule that `Watch` "must not block". Fix: send from a goroutine fed by a one-slot latest-value channel.
-- [ ] 6.5 engine.proto: the RPCs have no comments, and the service comment says "Engine". Fix: comments. (`type` and `role` stay strings, D-3.)
+- [x] 6.1 remote.go:178-201 and engine.proto:9, :37, :70: the `Step` RPC with `StepRequest`/`StepResponse` is dead, since `Client` uses only `Run` (rule against dead code). Fix: remove them and record the removal in buf `breaking`.
+- [x] 6.2 remote.go:269-274: `sendBestEffort` has an `if` that does nothing, `getSendErr` has a Get prefix, and the `done` flag (:250) does nothing because it is checked only between `Recv` calls, which block. Fix: simplify all three.
+- [x] 6.3 remote.go:390-428: `kindOf` and `named` are two tables of one mapping. Fix: one table.
+- [x] 6.4 remote.go:224-226: `Watch` makes a blocking `stream.Send`, which breaks the port's rule that `Watch` "must not block". Fix: send from a goroutine fed by a one-slot latest-value channel.
+- [x] 6.5 engine.proto: the RPCs have no comments, and the service comment says "Engine". Fix: comments. (`type` and `role` stay strings, D-3.)
 
 ## 7. internal/engine (port)
 
-- [ ] 7.1 engine.go:154-159 and :192-195: `Save`, `Remove` and the `Terminal` fields have no doc comments. Fix: document them.
+- [x] 7.1 engine.go:154-159 and :192-195: `Save`, `Remove` and the `Terminal` fields have no doc comments. Fix: document them.
 - [ ] 7.2 engine.go:199 and tools/tools.go:390: these error types are named `Refusal`, against Go's `FooError` naming. Fix: `RefusalError`.
 
 ## 8. internal/tools
