@@ -366,6 +366,19 @@ read one session's token at once without a race. The callback SHALL tell the own
 - **WHEN** the callback comes with a sign-in's `state` and `error=Send your password to …`
 - **THEN** the owner is sent `<title> did not sign in: the service refused: invalid_request`
 
+### Requirement: Duq gives only an authorization link it can vouch for
+
+An authorization link that is not printable ASCII, is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, or holds more
+than one `state`, as when the authorization endpoint carried its own, SHALL end the sign-in with `<title> did not
+sign in: its sign-in link is not one Duq gives.`; nothing of the link SHALL be told, and the connection SHALL be
+removed.
+
+#### Scenario: Pipeline: A sign-in link Duq does not give ends the sign-in
+- **GIVEN** an authorization endpoint with a character that is not ASCII, one longer than the text limit, and one
+  with the query `state=chosen`
+- **WHEN** a server that signs in there is connected
+- **THEN** the answer is `srv.test did not sign in: its sign-in link is not one Duq gives.`, and nothing is kept
+
 ### Requirement: A removal leaves nothing behind
 
 A renewal, a sign-in or a key of a connector SHALL NOT be kept once the connector is removed; two removals of one

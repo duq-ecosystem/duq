@@ -308,6 +308,10 @@ func notSignedInText(title, reason string) string {
 	return title + " did not sign in: " + reason
 }
 
+// notOurLinkReason is why a sign-in whose authorization link is not one Duq gives did not sign in; nothing of the
+// link is told.
+const notOurLinkReason = "its sign-in link is not one Duq gives."
+
 // endedText is the end of the sign-in to the server titled title whose session ended with text and err for the
 // cause, after it gave its link or not: the refusal of the authorization server, a link whose time passed, the
 // error, or text.
@@ -316,6 +320,8 @@ func endedText(title, text string, err, cause error, linked bool) string {
 	switch {
 	case errors.As(cause, &refused):
 		return notSignedInText(title, refused.Error())
+	case errors.Is(cause, errNotOurLink):
+		return notSignedInText(title, notOurLinkReason)
 	case err != nil && linked && errors.Is(cause, errExpired):
 		return linkExpiredText(title)
 	case err != nil:

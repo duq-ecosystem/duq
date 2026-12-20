@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,6 +96,8 @@ var (
 	errNotStarted = errors.New(notStartedReason)
 	// errExpired ends a sign-in whose time passed.
 	errExpired = errors.New("the sign-in's time passed")
+	// errNotOurLink ends a sign-in whose authorization link is not one Duq gives.
+	errNotOurLink = errors.New("the authorization link is not one Duq gives")
 )
 
 // give sets the link or the answer of the sign-in once, and reports whether it did.
@@ -118,19 +121,20 @@ func (p *signIn) linked() bool {
 }
 
 // fetch returns the fetch of the sign-in p in the session whose context ends by fail: it keeps the state of the
-// link, gives p the link, and waits for the callback of the state or the end of the session. A refusal the callback
-// gives ends the session with it as the cause. The SDK asks again within the same session after a fetch that failed,
-// as it falls back from server/discover to initialize: that fetch fails on the ended session at once.
-func (s *SignIns) fetch(p *signIn, fail context.CancelCauseFunc) mcp.Fetch {
+// link, gives p the link, and waits for the callback of the state or the end of the session. A link that is not one
+// Duq gives (ours) ends the session with errNotOurLink as the cause, and a refusal the callback gives with it. The
+// SDK asks again within the same session after a fetch that failed, as it falls back from server/discover to
+// initialize: that fetch fails on the ended session at once.
+func (s *SignIns) fetch(p *signIn, fail context.CancelCauseFunc, limit int) mcp.Fetch {
 	return func(ctx context.Context, link string) (mcp.Authorization, error) {
 		if err := ctx.Err(); err != nil {
 			return mcp.Authorization{}, err
 		}
-		u, err := url.Parse(link)
-		if err != nil {
-			return mcp.Authorization{}, err
+		state, ok := ours(link, limit)
+		if !ok {
+			fail(errNotOurLink)
+			return mcp.Authorization{}, errNotOurLink
 		}
-		state := u.Query().Get("state")
 		got := make(chan callback, 1)
 		s.mu.Lock()
 		s.states[state] = got
@@ -147,6 +151,23 @@ func (s *SignIns) fetch(p *signIn, fail context.CancelCauseFunc) mcp.Fetch {
 			return mcp.Authorization{}, ctx.Err()
 		}
 	}
+}
+
+// ours returns the state of the authorization link, and whether the link is one Duq gives: printable ASCII, at most
+// limit bytes, with one state, the one Duq's sign-in wrote, and not one the authorization endpoint carried too.
+func ours(link string, limit int) (string, bool) {
+	if len(link) > limit || strings.ContainsFunc(link, func(r rune) bool { return r < '!' || r > '~' }) {
+		return "", false
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		return "", false
+	}
+	states := u.Query()["state"]
+	if len(states) != 1 {
+		return "", false
+	}
+	return states[0], true
 }
 
 // join returns the sign-in under way of the connector name, or a new one that runs in ctx, and reports whether it is
@@ -187,14 +208,14 @@ func (s *SignIns) end(name string, p *signIn) {
 
 // begin starts a sign-in to the server of c by by, for the purpose, or joins the one under way, and returns the
 // answer of the request that asked for it: the link, or the end of a sign-in that ended before one. A sign-in that
-// gives no link within start is ended.
-func (s *SignIns) begin(ctx context.Context, c Connector, why purpose, by signer, start time.Duration) (string, error) {
+// gives no link within start is ended, and one whose link is longer than limit bytes is not given.
+func (s *SignIns) begin(ctx context.Context, c Connector, why purpose, by signer, start time.Duration, limit int) (string, error) {
 	p, started := s.join(context.WithoutCancel(ctx), c.Name)
 	if started {
 		go func() {
 			defer close(p.done)
 			defer p.cancel(nil)
-			s.run(p.ctx, c, why, by, start, p)
+			s.run(p.ctx, c, why, by, start, limit, p)
 		}()
 	}
 	select {
@@ -212,7 +233,7 @@ func (s *SignIns) begin(ctx context.Context, c Connector, why purpose, by signer
 // start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that started it,
 // dropping a connection that did not sign in when the purpose drops it. A sign-in ended by the removal of its
 // connector tells nothing and drops nothing. Why the sign-in ended is the cause of its session's context.
-func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, start time.Duration, p *signIn) {
+func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, start time.Duration, limit int, p *signIn) {
 	signing, cancel := context.WithTimeoutCause(ctx, s.timeout, errExpired)
 	defer cancel()
 	session, fail := context.WithCancelCause(signing)
@@ -224,7 +245,7 @@ func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, 
 			fail(errNotStarted)
 		}
 	})
-	text, err := s.signedIn(session, c, why, by, s.fetch(p, fail))
+	text, err := s.signedIn(session, c, why, by, s.fetch(p, fail, limit))
 	s.end(c.Name, p)
 	cause := context.Cause(session)
 	if errors.Is(cause, errRemoved) {

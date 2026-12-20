@@ -258,6 +258,15 @@ refresh and a sign-in, and `choose` keeps of what was read as before. When a pag
 names no tool and reads `Left out: more than <n> tools`, n the tools read and not kept, at least one, since what was
 read passed a bound no kept set passes; the tools of the unread pages are more.
 
+### D-18. Duq gives only an authorization link it can vouch for
+
+The authorization server's metadata names the authorization endpoint, and the SDK writes the link from it. The fetch
+of a sign-in checks the link before it keeps its state or gives it (`ours`): printable ASCII only, at most
+`DUQ_CONNECTORS_TEXT_LIMIT` bytes, and exactly one `state`, so an endpoint that carried its own `state` cannot choose
+the state the callback is matched by. A link that fails ends the session with the cause `errNotOurLink`, and the
+sign-in ends as one that gave no link: `<title> did not sign in: its sign-in link is not one Duq gives.`, the
+connection removed when the sign-in was to connect it. Nothing of the link is told.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;

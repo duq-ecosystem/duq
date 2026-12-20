@@ -45,6 +45,8 @@ type authServer struct {
 	once bool
 	// hold, when not nil, holds every renewal until it is closed.
 	hold chan struct{}
+	// endpoint, when not empty, is its authorization endpoint in place of https://authHost/authorize.
+	endpoint string
 
 	mu            sync.Mutex
 	registrations []oauthex.ClientRegistrationMetadata
@@ -64,8 +66,12 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		endpoint := "https://" + authHost + "/authorize"
+		if a.endpoint != "" {
+			endpoint = a.endpoint
+		}
 		meta := oauthex.AuthServerMeta{
-			Issuer: "https://" + authHost, AuthorizationEndpoint: "https://" + authHost + "/authorize",
+			Issuer: "https://" + authHost, AuthorizationEndpoint: endpoint,
 			TokenEndpoint: "https://" + authHost + "/token", ResponseTypesSupported: []string{"code"},
 			CodeChallengeMethodsSupported: []string{"S256"}, ClientIDMetadataDocumentSupported: a.cimd,
 		}
@@ -719,5 +725,30 @@ func TestTwoRemovalsOfOneConnectorEndCleanly(t *testing.T) {
 
 	if _, err := f.secrets.Get(t.Context(), "oauth/srv"); !errors.Is(err, secrets.ErrNotFound) {
 		t.Fatalf("the secret oauth/srv is kept (%v), want none", err)
+	}
+}
+
+func TestASignInLinkDuqDoesNotGiveEndsTheSignIn(t *testing.T) {
+	t.Parallel()
+	for name, endpoint := range map[string]string{
+		"not printable ASCII": "https://" + authHost + "/authorizé",
+		"past the text limit": "https://" + authHost + "/" + strings.Repeat("a", 16384),
+		"a state of its own":  "https://" + authHost + "/authorize?state=chosen",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.authorize(t, &authServer{cimd: true, token: "t1", endpoint: endpoint})
+				f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+
+				got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+				if want := "srv.test did not sign in: its sign-in link is not one Duq gives."; got != want {
+					t.Fatalf("Connect returned %.200q, want %q", got, want)
+				}
+				f.expectNoConnectors(t)
+			})
+		})
 	}
 }

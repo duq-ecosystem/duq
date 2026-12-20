@@ -121,7 +121,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, why purpose) (s
 	case c.Transport != mcp.StreamableHTTP:
 		text = noSignInTransportText(c.Title)
 	default:
-		return m.signIns.begin(ctx, c, why, m, m.timeout)
+		return m.signIns.begin(ctx, c, why, m, m.timeout, m.limits.Text)
 	}
 	if why.drops {
 		return text, m.drop(ctx, c.Name)
