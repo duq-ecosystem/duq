@@ -338,7 +338,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 	}
 	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
 	if errors.Is(err, mcp.ErrUnauthorized) {
-		text, err := p.manager.unauthorized(ctx, connector, true)
+		text, err := p.manager.unauthorized(ctx, connector, signingAgain)
 		return tools.Result{Content: text, IsError: true}, err
 	}
 	var past mcp.TooLarge

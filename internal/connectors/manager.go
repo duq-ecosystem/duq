@@ -103,7 +103,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	}
 	definitions, err := m.client.Tools(ctx, s)
 	if errors.Is(err, mcp.ErrUnauthorized) {
-		return m.unauthorized(ctx, c, false)
+		return m.unauthorized(ctx, c, m.connecting())
 	}
 	if err != nil {
 		return didNotConnectText(c.Title, err), m.drop(ctx, c.Name)
@@ -111,9 +111,9 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	return m.connected(ctx, c, definitions)
 }
 
-// unauthorized answers a server of c that asks for a sign-in, at its connection or, again, at a call of a tool: it
-// starts a sign-in, or says why Duq cannot sign in. A connection that cannot be signed in is dropped.
-func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (string, error) {
+// unauthorized answers a server of c that asks for a sign-in, for the purpose: it starts a sign-in, or says why Duq
+// cannot sign in.
+func (m *Manager) unauthorized(ctx context.Context, c Connector, why purpose) (string, error) {
 	var text string
 	switch {
 	case !m.signIns.available():
@@ -121,12 +121,27 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 	case c.Transport != mcp.StreamableHTTP:
 		text = noSignInTransportText(c.Title)
 	default:
-		return m.signIns.begin(ctx, c, again, m, m.timeout)
+		return m.signIns.begin(ctx, c, why, m, m.timeout)
 	}
-	if again {
-		return text, nil
+	if why.drops {
+		return text, m.drop(ctx, c.Name)
 	}
-	return text, m.drop(ctx, c.Name)
+	return text, nil
+}
+
+// connecting is the purpose of a sign-in at a connection: it keeps the tools the server lists, and removes a
+// connection that did not sign in.
+func (m *Manager) connecting() purpose {
+	return purpose{link: signInLinkText, done: m.connected, drops: true}
+}
+
+// signingAgain is the purpose of a sign-in of a connected server, asked at a call of its tool: it tells that the
+// server is signed in, and keeps the connection whatever the sign-in's end.
+var signingAgain = purpose{ //nolint:gochecknoglobals // A value of functions, read only.
+	link: signInAgainLinkText,
+	done: func(_ context.Context, c Connector, _ []mcp.Definition) (string, error) {
+		return signedInText(c.Title), nil
+	},
 }
 
 // signIn signs in to the server of c by fetch and returns the tools the server lists.

@@ -52,15 +52,24 @@ func (s *SignIns) client() mcp.ClientMetadata {
 	return ClientDocument(s.publicURL)
 }
 
-// signer is what a sign-in needs of the connectors: the session that signs in to the server of a connector, the
-// keeping of what it read, and the removal of a connection that did not sign in.
+// signer is what a sign-in needs of the connectors: the session that signs in to the server of a connector, and the
+// removal of a connection that did not sign in.
 type signer interface {
 	// signIn signs in to the server of c by fetch and returns the tools the server lists.
 	signIn(ctx context.Context, c Connector, fetch mcp.Fetch) ([]mcp.Definition, error)
-	// connected keeps the tools of the definitions of the server of c and returns the text of the connection.
-	connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error)
 	// drop removes the connector name.
 	drop(ctx context.Context, name string) error
+}
+
+// purpose is why Duq signs in to a server: to connect it, or again for a connected server whose sign-in ended.
+type purpose struct {
+	// link returns the answer that gives the owner the link of the sign-in to the server titled title.
+	link func(title, link string) string
+	// done keeps what the sign-in to the server of c read and returns the text of its end.
+	done func(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error)
+	// drops reports whether the connection of a server that cannot be signed in, or did not sign in before its
+	// link, is removed.
+	drops bool
 }
 
 // signIn is one sign-in under way.
@@ -173,16 +182,16 @@ func (s *SignIns) end(name string, p *signIn) {
 	}
 }
 
-// begin starts a sign-in to the server of c by by, at its connection or, again, at a call of a tool, or joins the
-// one under way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended
-// before one. A sign-in that gives no link within start is ended.
-func (s *SignIns) begin(ctx context.Context, c Connector, again bool, by signer, start time.Duration) (string, error) {
+// begin starts a sign-in to the server of c by by, for the purpose, or joins the one under way, and returns the
+// answer of the request that asked for it: the link, or the end of a sign-in that ended before one. A sign-in that
+// gives no link within start is ended.
+func (s *SignIns) begin(ctx context.Context, c Connector, why purpose, by signer, start time.Duration) (string, error) {
 	p, started := s.join(context.WithoutCancel(ctx), c.Name)
 	if started {
 		go func() {
 			defer close(p.done)
 			defer p.cancel(nil)
-			s.run(p.ctx, c, again, by, start, p)
+			s.run(p.ctx, c, why, by, start, p)
 		}()
 	}
 	select {
@@ -193,19 +202,19 @@ func (s *SignIns) begin(ctx context.Context, c Connector, again bool, by signer,
 	if p.link == "" {
 		return p.answer, nil
 	}
-	return signInLinkText(c.Title, p.link, again), nil
+	return why.link(c.Title, p.link), nil
 }
 
 // run runs the sign-in p to the server of c within the sign-in's time, and ends it when it gave no link within
 // start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that started it,
 // dropping a connection that did not sign in. A sign-in ended by the removal of its connector tells nothing and drops
 // nothing.
-func (s *SignIns) run(ctx context.Context, c Connector, again bool, by signer, start time.Duration, p *signIn) {
+func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, start time.Duration, p *signIn) {
 	signing, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	starting, stop := startBound(signing, c, start, p)
 	defer stop()
-	text, err := s.signedIn(starting, c, again, by, p)
+	text, err := s.signedIn(starting, c, why, by, p)
 	s.end(c.Name, p)
 	if errors.Is(context.Cause(ctx), errRemoved) {
 		p.give("", notSignedInText(c.Title, errRemoved.Error()))
@@ -225,7 +234,7 @@ func (s *SignIns) run(ctx context.Context, c Connector, again bool, by signer, s
 		s.tell(ctx, text)
 		return
 	}
-	if err != nil && !again {
+	if err != nil && why.drops {
 		if err := by.drop(ctx, c.Name); err != nil {
 			text = notSignedInText(c.Title, err.Error())
 		}
@@ -249,17 +258,13 @@ func startBound(ctx context.Context, c Connector, start time.Duration, p *signIn
 	}
 }
 
-// signedIn signs in to the server of c by p and returns the text of its end.
-func (s *SignIns) signedIn(ctx context.Context, c Connector, again bool, by signer, p *signIn) (string, error) {
+// signedIn signs in to the server of c by p and returns the text of its end for the purpose.
+func (s *SignIns) signedIn(ctx context.Context, c Connector, why purpose, by signer, p *signIn) (string, error) {
 	definitions, err := by.signIn(ctx, c, s.fetch(p))
-	switch {
-	case err != nil:
+	if err != nil {
 		return "", err
-	case again:
-		return signedInText(c.Title), nil
-	default:
-		return by.connected(ctx, c, definitions)
 	}
+	return why.done(ctx, c, definitions)
 }
 
 // ServeHTTP serves the callback of the sign-ins: it gives the sign-in of the state, once, what the authorization

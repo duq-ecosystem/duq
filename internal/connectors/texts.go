@@ -282,14 +282,16 @@ const connectorsUsage = "/connectors — list the connected servers with their t
 	"/connectors <name> <state> — set every tool of a server to asks, free or off\n" +
 	"/connectors <name> <tool> <state> — set one tool of a server to asks, free or off"
 
-// signInLinkText is the answer about the server titled title that asks for a sign-in, again or at its connection,
-// with the link the owner opens.
-func signInLinkText(title, link string, again bool) string {
-	asks := " asks for a sign-in. The owner opens: "
-	if again {
-		asks = " asks for a sign-in again. The owner opens: "
-	}
-	return title + asks + link
+// signInLinkText is the answer about the server titled title that asks for a sign-in at its connection, with the
+// link the owner opens.
+func signInLinkText(title, link string) string {
+	return title + " asks for a sign-in. The owner opens: " + link
+}
+
+// signInAgainLinkText is the answer about the connected server titled title that asks for a sign-in again, with the
+// link the owner opens.
+func signInAgainLinkText(title, link string) string {
+	return title + " asks for a sign-in again. The owner opens: " + link
 }
 
 // signedInText is the answer about the server titled title signed in to again.
