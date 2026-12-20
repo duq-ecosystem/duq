@@ -248,12 +248,14 @@ func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error)
 		for _, u := range updates {
 			offset = u.UpdateID + 1
 			if m := u.Message; private(m) && carries(m.Text, code) {
-				_, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{Offset: offset, AllowedUpdates: []string{"message"}})
+				if _, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{Offset: offset, AllowedUpdates: []string{"message"}}); err != nil {
+					return channel.Peer{}, err
+				}
 				return channel.Peer{
 					ExternalID: strconv.FormatInt(m.From.ID, 10),
 					Address:    strconv.FormatInt(m.Chat.ID, 10),
 					Name:       m.From.FirstName,
-				}, err
+				}, nil
 			}
 		}
 	}
