@@ -156,11 +156,6 @@ const (
 	backspace = "\x7f"
 )
 
-type answer struct {
-	text string
-	err  error
-}
-
 func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)

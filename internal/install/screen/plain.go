@@ -12,20 +12,28 @@ import (
 
 // plain asks and answers in lines, for an installer without a terminal: the deployment and the tests.
 type plain struct {
-	// answers reads the answers, line by line.
+	// answers reads the answers, line by line, one read at a time; read receives the line of the read under way.
 	answers *bufio.Reader
+	read    chan answer
+	reading bool
 	out     io.Writer
 	errOut  io.Writer
 }
 
+// answer is the outcome of a read of a line of the answers.
+type answer struct {
+	text string
+	err  error
+}
+
 // Plain returns the screen that reads the answers from in, prints to out, and gives a step out and errOut.
 func Plain(in io.Reader, out, errOut io.Writer) Screen {
-	return &plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
+	return &plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out, errOut: errOut}
 }
 
 // PlainSignIn returns the sign-in that reads the answers from in and prints to out.
 func PlainSignIn(in io.Reader, out io.Writer) SignIn {
-	return plainSignIn{&plain{answers: bufio.NewReader(in), out: out}}
+	return plainSignIn{&plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out}}
 }
 
 // plainSignIn is the plain screen of a sign-in: its own Ask, Refused and Check.
@@ -126,30 +134,29 @@ func (p *plain) Done(title, _ string) error {
 }
 
 // ask prints the prompt and returns the next line of the answers without the spaces around it. A cancelled ctx ends
-// the wait for the answer: a read of a terminal cannot be cancelled, so the read is left to end with the process.
+// the wait for the answer: a read of a terminal cannot be cancelled, so its line goes to the next question.
 func (p *plain) ask(ctx context.Context, prompt string) (string, error) {
 	if _, err := fmt.Fprint(p.out, prompt); err != nil {
 		return "", err
 	}
-	type answer struct {
-		line string
-		err  error
+	if !p.reading {
+		p.reading = true
+		go func() {
+			line, err := p.answers.ReadString('\n')
+			p.read <- answer{line, err}
+		}()
 	}
-	read := make(chan answer, 1)
-	go func() {
-		line, err := p.answers.ReadString('\n')
-		read <- answer{line, err}
-	}()
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case a := <-read:
-		if errors.Is(a.err, io.EOF) && a.line == "" {
+	case a := <-p.read:
+		p.reading = false
+		if errors.Is(a.err, io.EOF) && a.text == "" {
 			return "", fmt.Errorf("%w %q", ErrNoAnswer, strings.TrimSpace(prompt))
 		}
 		if a.err != nil && !errors.Is(a.err, io.EOF) {
 			return "", a.err
 		}
-		return strings.TrimSpace(a.line), nil
+		return strings.TrimSpace(a.text), nil
 	}
 }
