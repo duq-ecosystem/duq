@@ -250,12 +250,12 @@ func origin(u *url.URL) string {
 	return u.Scheme + "://" + net.JoinHostPort(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), port)
 }
 
-// TooLarge is the error of a server that answered with more than Limit bytes.
-type TooLarge struct {
+// TooLargeError is the error of a server that answered with more than Limit bytes.
+type TooLargeError struct {
 	Limit int64
 }
 
-func (t TooLarge) Error() string {
+func (t TooLargeError) Error() string {
 	return fmt.Sprintf("answered with more than %d bytes", t.Limit)
 }
 
@@ -269,7 +269,7 @@ func (b *bounded) Read(p []byte) (int, error) {
 	read, err := b.ReadCloser.Read(p)
 	var past *http.MaxBytesError
 	if errors.As(err, &past) {
-		b.session.fail(TooLarge{Limit: past.Limit})
+		b.session.fail(TooLargeError{Limit: past.Limit})
 	}
 	return read, err
 }

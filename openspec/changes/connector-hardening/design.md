@@ -58,7 +58,7 @@ the registry. The refusal reads `<host> is not a public address`.
 
 The body is bounded by the one `http.RoundTripper` of a session of `internal/connectors/mcp`, which wraps the
 response body in `http.MaxBytesReader`; the SDK does not keep the error of a body it fails to read, so the round
-tripper notes the first failure of the session, the bound passed as `mcp.TooLarge`, and the session's error is that
+tripper notes the first failure of the session, the bound passed as `mcp.TooLargeError`, and the session's error is that
 note. The registry client reads its response through
 `http.MaxBytesReader` within `DUQ_CONNECTORS_BODY_LIMIT` too.
 

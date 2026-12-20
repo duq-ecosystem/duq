@@ -312,7 +312,7 @@ func (s *signIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(refusals, e) {
 			e = "invalid_request"
 		}
-		err := denied(e)
+		err := deniedError(e)
 		got <- callback{err: err}
 		page(w, http.StatusOK, notSignedInPage(err))
 		return
@@ -327,10 +327,10 @@ var refusals = []string{ //nolint:gochecknoglobals // The list of RFC 6749, read
 	"server_error", "temporarily_unavailable",
 }
 
-// denied is the error an authorization server sent to the redirect address.
-type denied string
+// deniedError is the error an authorization server sent to the redirect address.
+type deniedError string
 
-func (r denied) Error() string {
+func (r deniedError) Error() string {
 	return deniedReason(string(r))
 }
 

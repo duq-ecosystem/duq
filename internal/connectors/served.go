@@ -42,7 +42,7 @@ func (m *Manager) call(ctx context.Context, c Connector, t Tool, arguments json.
 		text, err := m.unauthorized(ctx, c, signingAgain)
 		return tools.Result{Content: text, IsError: true}, err
 	}
-	var past mcp.TooLarge
+	var past mcp.TooLargeError
 	switch {
 	case errors.As(err, &past):
 		return tools.Result{Content: tooLargeText(c.Title, past.Limit), IsError: true}, nil

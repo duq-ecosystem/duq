@@ -290,7 +290,7 @@ const notOurLinkReason = "its sign-in link is not one Duq gives."
 // endedText is the end of the sign-in to the server titled title whose session ended as e: the refusal of the
 // authorization server, a link whose time passed, the error, or the text of its purpose.
 func endedText(title string, e ending) string {
-	var refused denied
+	var refused deniedError
 	switch {
 	case errors.As(e.cause, &refused):
 		return notSignedInText(title, refused.Error())
