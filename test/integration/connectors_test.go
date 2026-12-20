@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,5 +61,26 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	tools, err := store.Tools(t.Context(), "srv-test")
 	if err != nil || len(tools) != 1 || tools[0].Name != "good" {
 		t.Fatalf("the store holds the tools %+v, %v; want good only", tools, err)
+	}
+}
+
+func TestTheStoreKeepsASchemaNestedEightThousandLevelsDeep(t *testing.T) {
+	t.Parallel()
+	store := connectorspg.New(migratedPool(t))
+	if err := store.Add(t.Context(), connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http"}); err != nil {
+		t.Fatal(err)
+	}
+	schema := json.RawMessage(`{"type":"object","a":` + strings.Repeat("[", 8000) + strings.Repeat("]", 8000) + `}`)
+	if !json.Valid(schema) || len(schema) > 16384 {
+		t.Fatalf("the schema is not valid JSON of at most 16 KiB (%d bytes)", len(schema))
+	}
+
+	err := store.SetTools(t.Context(), "srv", []connectors.Tool{{Name: "deep", InputSchema: schema, State: connectors.Asks}})
+	if err != nil {
+		t.Fatalf("SetTools returned %v", err)
+	}
+	tools, err := store.Tools(t.Context(), "srv")
+	if err != nil || len(tools) != 1 || string(tools[0].InputSchema) != string(schema) {
+		t.Fatalf("the store holds %d tools, %v; want the deep schema whole", len(tools), err)
 	}
 }

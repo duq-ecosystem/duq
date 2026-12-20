@@ -16,6 +16,11 @@ keep an event whose text holds a NUL character.
 - **WHEN** it is connected
 - **THEN** the connector is kept without that tool
 
+#### Scenario: Pipeline: The store keeps a deeply nested schema
+- **GIVEN** the real Postgres and a tool whose schema is an object nested 8000 levels deep, within 16 KiB
+- **WHEN** its connector's tools are kept
+- **THEN** the schema is read back whole
+
 #### Scenario: Pipeline: The journal keeps a NUL character
 - **GIVEN** the real Postgres
 - **WHEN** an event whose data holds a string with a NUL character is appended

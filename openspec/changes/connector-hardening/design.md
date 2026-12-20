@@ -141,6 +141,10 @@ tested by calling its `Control` with addresses; the contract suite of the store 
 `"object"`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
 rule, so a kept tool never fails a step of an engine that uses the bridge.
 
+The depth of a schema is not bounded (review 2, item 11): the real Postgres keeps a schema nested 8000 levels deep
+within `DUQ_CONNECTORS_TEXT_LIMIT`, as `test/integration` shows, and Go's `encoding/json`, which `tools.ObjectSchema`
+parses with, takes 10000 levels.
+
 ### D-12. The definitions of a server are bounded together (review 2, item 2)
 
 `choose` adds up the bytes of the name, description and schema of every tool it keeps, in the server's order, and
