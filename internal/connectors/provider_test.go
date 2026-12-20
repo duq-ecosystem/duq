@@ -475,3 +475,51 @@ func TestAnApprovedCallOfAToolThatIsGoneIsAResult(t *testing.T) {
 		}
 	}
 }
+
+func TestATakenNameIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t,
+		registryEntry("/context7", `[{"type":"streamable-http","url":"https://ctx.example/mcp"}]`),
+		registryEntry("docs/cloudflare", `[{"type":"streamable-http","url":"https://cf.example/mcp"}]`))
+	for name, address := range map[string]string{
+		"cloudflare": "https://other.example/mcp", "gitmcp-address": "https://other.example/mcp", "srv-test": "https://srv.test/other",
+	} {
+		if err := f.store.Add(t.Context(), connectors.Connector{Name: name, Title: name, URL: address, Transport: "streamable-http"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := connectors.NewProvider(f.manager)
+
+	for server, name := range map[string]string{
+		"/context7": "context7", "docs/cloudflare": "cloudflare-docs", "https://gitmcp/mcp": "gitmcp-address",
+		"https://srv.test/mcp": "srv-test",
+	} {
+		want := server + " cannot be kept: the name " + name + " is taken."
+		if got := prepare(t, p, "connectors_connect", `{"server":"`+server+`"}`); got.Refusal != want {
+			t.Errorf("the preparation for %s is %+v, want the refusal %q", server, got, want)
+		}
+		if got := must(t)(f.manager.Connect(t.Context(), server)); got != want {
+			t.Errorf("Connect(%s) returned %q, want %q", server, got, want)
+		}
+	}
+}
+
+func TestAnApprovedConnectionWhoseNameWasTakenSinceItsCardIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	p := connectors.NewProvider(f.manager)
+	prepared := prepare(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
+	if err := f.store.Add(t.Context(), connectors.Connector{Name: "srv-test", Title: "Other", URL: "https://srv.test/other", Transport: "streamable-http"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := p.Call(t.Context(), "connectors_connect", prepared.Arguments)
+
+	if want := "https://srv.test/mcp cannot be kept: the name srv-test is taken."; err != nil || got.Content != want {
+		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
+	}
+	if c, err := f.store.Get(t.Context(), "srv-test"); err != nil || c.Connected {
+		t.Fatalf("the store holds %+v, %v; want the other connector not connected", c, err)
+	}
+}

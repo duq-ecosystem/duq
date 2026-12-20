@@ -247,6 +247,14 @@ line, cut at 200 characters. A registry server SHALL NOT be kept under the name 
 - **THEN** it is kept as `context7-io-github-someo`, its last segment, `-` and the segment before it, cut at 24
   characters
 
+#### Scenario: Pipeline: A taken name is refused
+- **GIVEN** a kept `cloudflare` at another address, a kept `gitmcp-address` at another address, a kept `srv-test` at
+  `https://srv.test/other`, and the registry entries `/context7` and `docs/cloudflare`
+- **WHEN** `/context7`, `docs/cloudflare`, `https://gitmcp/mcp` and `https://srv.test/mcp` are connected, by the model
+  or by `/connect`
+- **THEN** each answer is `<server> cannot be kept: the name <name> is taken.` before any card, and an approved call
+  whose name was taken since its card answers the same and connects nothing
+
 #### Scenario: Pipeline: All tools are named on the card
 - **GIVEN** a connector `srv` with the tools `a` and `b`
 - **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools, a refresh then adds `c`, and

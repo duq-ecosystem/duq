@@ -75,7 +75,7 @@
 - [x] 8.4 ASCII addresses (scenario "An address that is not ASCII is refused")
 - [x] 8.5 `Left out:` of a refresh; an `off` tool is never removed (scenarios "A refresh names what it left out",
       "An off tool that leaves and returns stays off")
-- [ ] 8.6 A taken name is refused (scenario "A taken name is refused")
+- [x] 8.6 A taken name is refused (scenario "A taken name is refused")
 - [ ] 8.7 A header name that is not a token (scenario "A header name that is not a token is not offered")
 - [ ] 8.8 The key under the lock, a vanished connector, `origin` (scenarios "A removal leaves no key", "A connector
       that vanishes is told", "An origin is compared as a host")

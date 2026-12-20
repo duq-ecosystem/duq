@@ -239,14 +239,14 @@ func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessag
 	}, nil
 }
 
-// resolved returns the connector the preparation of a call of connectors_connect resolved, and whether the call of
-// the tool name with the arguments is one.
-func resolved(name string, arguments json.RawMessage) (Connector, bool) {
+// resolved returns the server and the connector the preparation of a call of connectors_connect resolved, and
+// whether the call of the tool name with the arguments is one.
+func resolved(name string, arguments json.RawMessage) (string, Connector, bool) {
 	var args connectArguments
 	if name != toolConnect || json.Unmarshal(arguments, &args) != nil || args.Resolved == nil {
-		return Connector{}, false
+		return "", Connector{}, false
 	}
-	return *args.Resolved, true
+	return args.Server, *args.Resolved, true
 }
 
 // setToolsArguments are the arguments of a call of connectors_set_tools.
@@ -293,8 +293,8 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	if i < 0 {
 		return p.serverCall(ctx, name, arguments)
 	}
-	if c, ok := resolved(name, arguments); ok {
-		text, err := p.manager.connectTo(ctx, c)
+	if server, c, ok := resolved(name, arguments); ok {
+		text, err := p.manager.connectTo(ctx, server, c)
 		return tools.Result{Content: text}, err
 	}
 	if wrong := wrongArguments(list[i], arguments); wrong != "" {

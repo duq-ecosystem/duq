@@ -156,7 +156,7 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	if refusal != "" || err != nil {
 		return refusal, err
 	}
-	return m.connectTo(ctx, c)
+	return m.connectTo(ctx, server, c)
 }
 
 // connector returns the connector of the server, kept or resolved, and whether it is checked: a kept connector of a
@@ -169,11 +169,14 @@ func (m *Manager) connector(ctx context.Context, server string) (c Connector, ch
 	}
 	c, checked, unknown, err := m.resolve(ctx, server)
 	var refused notAddress
+	var taken takenName
 	switch {
 	case err != nil:
 		return Connector{}, false, "", err
 	case errors.As(unknown, &refused):
 		return Connector{}, false, server + " " + refused.Error(), nil
+	case errors.As(unknown, &taken):
+		return Connector{}, false, server + " " + taken.Error(), nil
 	case unknown != nil:
 		return Connector{}, false, server + " did not connect: " + told(unknown), nil
 	}
@@ -184,12 +187,17 @@ func (m *Manager) connector(ctx context.Context, server string) (c Connector, ch
 	return c, checked, "", nil
 }
 
-// connectTo keeps the connector c, unless one of its name is kept, and connects the kept connector.
-func (m *Manager) connectTo(ctx context.Context, c Connector) (string, error) {
-	c, err := m.kept(ctx, c)
+// connectTo keeps the connector c of the server, unless one of its name is kept, and connects the kept connector;
+// one of its name kept at another address is refused, so that no other server than c is connected.
+func (m *Manager) connectTo(ctx context.Context, server string, c Connector) (string, error) {
+	kept, err := m.kept(ctx, c)
 	if err != nil {
 		return "", err
 	}
+	if kept.URL != c.URL {
+		return server + " " + takenName{name: c.Name}.Error(), nil
+	}
+	c = kept
 	if c.Connected {
 		return c.Title + " is already connected.", nil
 	}
@@ -233,7 +241,9 @@ func (m *Manager) resolve(ctx context.Context, server string) (c Connector, chec
 		if m.shippedName(name) {
 			name = addressName(name)
 		}
-		return Connector{Name: name, Title: registry.Shown(u.Host), URL: server, Transport: streamableHTTP}, false, nil, nil
+		c := Connector{Name: name, Title: registry.Shown(u.Host), URL: server, Transport: streamableHTTP}
+		unknown, err := m.taken(ctx, c)
+		return c, false, unknown, err
 	}
 	e, err := m.registry.Get(ctx, server)
 	if err != nil {
@@ -250,7 +260,36 @@ func (m *Manager) resolve(ctx context.Context, server string) (c Connector, chec
 	for _, h := range e.Headers {
 		headers = append(headers, Header(h))
 	}
-	return Connector{Name: name, Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers}, false, nil, nil
+	c = Connector{Name: name, Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers}
+	unknown, err = m.taken(ctx, c)
+	return c, false, unknown, err
+}
+
+// takenName is the error of a server whose connector's name is taken.
+type takenName struct {
+	name string
+}
+
+func (t takenName) Error() string {
+	return "cannot be kept: the name " + t.name + " is taken."
+}
+
+// taken returns a takenName when the name of c, of an address or of the registry, is a shipped server's or a kept
+// connector's at another address; or the error of the core.
+func (m *Manager) taken(ctx context.Context, c Connector) (unknown, err error) {
+	if m.shippedName(c.Name) {
+		return takenName{name: c.Name}, nil
+	}
+	kept, err := m.store.Get(ctx, c.Name)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case kept.URL != c.URL:
+		return takenName{name: c.Name}, nil
+	}
+	return nil, nil
 }
 
 // registryName returns the name of the connector of the registry entry e: the name of its last segment, or its

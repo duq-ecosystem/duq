@@ -94,7 +94,10 @@ runs, and `Prepared.Card` as its description. An error of `Prepare` is an error 
   the first line of the server's description cut at 200 characters.
 
 `name.go`: a registry entry whose last segment is the name of a shipped server, or of a kept connector at another
-address, is kept as `<last segment>-<the segment before it>`, cut to the name's length.
+address, is kept as `<last segment>-<the segment before it>`, cut to the name's length. After the name of a registry
+entry or of an address is computed, `taken` refuses it when it is still a shipped server's name or a kept
+connector's at another address: `<server> cannot be kept: the name <name> is taken.` (review 3, item 6). The approved
+call refuses the same when the name was taken since the card, so no other server than the card's is connected.
 
 ### D-5. Time (defect 7)
 
