@@ -62,6 +62,7 @@ var ErrDraftLater = errors.New("the platform allows no draft now")
 // ApprovalStatus is the terminal state of an approval card.
 type ApprovalStatus string
 
+// The terminal states of an approval card.
 const (
 	ApprovalApproved   ApprovalStatus = "approved"
 	ApprovalRejected   ApprovalStatus = "rejected"

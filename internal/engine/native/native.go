@@ -22,8 +22,8 @@ import (
 
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
-	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck // ST1005: a sentence for the owner.
-	errBalance      = errors.New("the model provider's balance is used up.")                    //nolint:staticcheck // ST1005: a sentence for the owner.
+	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	errBalance      = errors.New("the model provider's balance is used up.")                    //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 )
 
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
@@ -154,7 +154,7 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 
 func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]message, []dialog.Part, error) {
 	if len(w.ToolCalls) == 0 {
-		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.") //nolint:staticcheck // ST1005: a sentence for the owner.
+		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	}
 	out := make([]message, 0, 1+len(w.ToolCalls))
 	out = append(out, message{
@@ -276,7 +276,7 @@ type chunk struct {
 }
 
 // errStreamEnded is the error of a stream that ends before the provider has said it is done.
-var errStreamEnded = errors.New("the model provider's stream ended early.") //nolint:staticcheck // ST1005: a sentence for the owner.
+var errStreamEnded = errors.New("the model provider's stream ended early.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 
 // readStream reads the provider's server-sent events up to data: [DONE] into the response they make up together, and
 // gives watch, when set, the model's message as it stands after every chunk of it. A data: line carries one chunk;
@@ -413,7 +413,7 @@ func (r completionResponse) reply() (engine.Reply, error) {
 	case "tool_calls":
 		return engine.Reply{}, errToolRejected
 	default:
-		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck // ST1005: a sentence for the owner.
+		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	}
 	if choice.Message.Content == "" {
 		return engine.Reply{}, engine.ErrNoText
