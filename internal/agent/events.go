@@ -45,11 +45,11 @@ const (
 	kindApproval kind = "approval"
 )
 
-// unknownKind is the error of an input.received of a kind that is not message, version or approval, an empty one
+// unknownKindError is the error of an input.received of a kind that is not message, version or approval, an empty one
 // included.
-type unknownKind kind
+type unknownKindError kind
 
-func (k unknownKind) Error() string { return fmt.Sprintf("unknown input kind %q", string(k)) }
+func (k unknownKindError) Error() string { return fmt.Sprintf("unknown input kind %q", string(k)) }
 
 // inputData is the data of an input.received.
 type inputData struct {
@@ -185,7 +185,7 @@ func (s *state) cut(current int64, keep int) int64 {
 func (s *state) fold(events []journal.Event) error {
 	for _, e := range events {
 		err := s.apply(e)
-		var unknown unknownKind
+		var unknown unknownKindError
 		if errors.As(err, &unknown) {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}
@@ -210,7 +210,7 @@ func (s *state) received(e journal.Event) error {
 	case kindVersion:
 		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
 	default:
-		return unknownKind(t.input.Kind)
+		return unknownKindError(t.input.Kind)
 	}
 	return nil
 }

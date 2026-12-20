@@ -182,7 +182,7 @@ func TestARefusedDraftFailsTheTurn(t *testing.T) {
 	if err := failure(call, engineErr); !errors.Is(err, engineErr) {
 		t.Errorf("the failure of a call without a failed draft is %v, want %v", err, engineErr)
 	}
-	cancel(errDraft{errors.New("E")})
+	cancel(draftError{errors.New("E")})
 	if err := failure(call, engineErr); err == nil || err.Error() != "the live answer could not be shown: E" {
 		t.Fatalf("the failure of a call whose draft failed is %v, want the draft's", err)
 	}

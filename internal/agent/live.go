@@ -10,17 +10,17 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 )
 
-// errDraft is the failure of a turn whose draft could not be shown.
-type errDraft struct{ err error }
+// draftError is the failure of a turn whose draft could not be shown.
+type draftError struct{ err error }
 
-func (e errDraft) Error() string { return "the live answer could not be shown: " + e.err.Error() }
+func (e draftError) Error() string { return "the live answer could not be shown: " + e.err.Error() }
 
-func (e errDraft) Unwrap() error { return e.err }
+func (e draftError) Unwrap() error { return e.err }
 
 // failure returns the failure of a turn's model call that ended with err: the failed draft's when a draft of the call
 // failed, whatever the call returned, else err.
 func failure(call context.Context, err error) error {
-	var d errDraft
+	var d draftError
 	if errors.As(context.Cause(call), &d) {
 		return d
 	}
@@ -71,7 +71,7 @@ func startDrafter(call context.Context, cancel context.CancelCauseFunc, drafts c
 	go func() {
 		defer close(d.done)
 		if err := d.run(call); err != nil {
-			cancel(errDraft{err})
+			cancel(draftError{err})
 		}
 	}()
 	return d
