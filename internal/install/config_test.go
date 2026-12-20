@@ -1,6 +1,7 @@
 package install
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -62,5 +63,23 @@ func TestTheNodesKeyIsGeneratedOnce(t *testing.T) {
 	}
 	if again := parseEnv(second)["DUQ_NODE_KEY"]; again != key {
 		t.Errorf("DUQ_NODE_KEY is %q after the second run, want the first %q", again, key)
+	}
+}
+
+func TestTheEdgeIsInTheStackWhenDuqServesTheAddress(t *testing.T) {
+	t.Parallel()
+	existing := installation("antigravity", "", filepath.Join(withExecutable(t, ".local/bin/agy"), ".local/bin/agy"))
+	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
+	existing["DUQ_PUBLIC_HOST"] = ""
+	existing["DUQ_PUBLIC_EDGE"] = "true"
+	o := Options{Screen: &menu{}, Env: func(string) (string, bool) { return "", false }}
+	text, err := configure(t.Context(), o, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := parseEnv(text)
+	if values["COMPOSE_PROFILES"] != "runtime,edge" || values["DUQ_PUBLIC_HOST"] != "duq.example" {
+		t.Errorf("COMPOSE_PROFILES is %q and DUQ_PUBLIC_HOST %q, want runtime,edge and duq.example",
+			values["COMPOSE_PROFILES"], values["DUQ_PUBLIC_HOST"])
 	}
 }

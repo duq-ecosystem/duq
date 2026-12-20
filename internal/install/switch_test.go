@@ -134,3 +134,18 @@ func TestADirectoryWithoutAnInstallationIsRefused(t *testing.T) {
 		t.Errorf("the switch fails with %v, want an error that names .env", err)
 	}
 }
+
+func TestASwitchOfTheEngineKeepsTheEdge(t *testing.T) {
+	t.Parallel()
+	existing := installation("native", "https://api.deepseek.com", noRuntime)
+	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
+	existing["DUQ_PUBLIC_EDGE"] = "true"
+	existing["COMPOSE_PROFILES"] = "edge"
+	text, _, err := switched(installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parseEnv(text)["COMPOSE_PROFILES"]; got != "runtime,edge" {
+		t.Errorf("COMPOSE_PROFILES is %q, want runtime,edge", got)
+	}
+}
