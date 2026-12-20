@@ -16,8 +16,9 @@ Rules are numbered; cite the ID.
 P-1 to P-2 (SQL), to the Telegram Bot API (HTTPS, long polling), to the model provider (HTTPS) and
 to P-5 (gRPC, the call of a vendor's runtime). P-5 to its runtime (child process, the runtime's protocol), and the
 runtime to its vendor (HTTPS). P-4 to P-1 (gRPC, one stream that P-4 opens, with its key). P-4 and P-5 have no
-connection to P-2: P-5 is on a network of its own with P-1. P-1 to the MCP servers the owner connected and to their
-authorization servers (HTTPS). The owner's browser and the authorization servers to P-1's public listener at
+connection to P-2: P-5 is on a network of its own with P-1. P-1 to the MCP servers the owner connected, to their
+authorization servers and to the MCP Registry (HTTPS, through one transport without a proxy that dials only a public
+address: never a loopback, private, shared, link-local, unspecified or multicast one). The owner's browser and the authorization servers to P-1's public listener at
 `DUQ_PUBLIC_ADDR` (HTTPS at the public address `DUQ_PUBLIC_URL`, taken by the service `edge`, Caddy, or by the
 owner's own web server, and forwarded as HTTP to the public port on the loopback); it serves `GET /oauth/client.json`
 and `GET /oauth/callback` and nothing else. The stack has no message broker. Software outside this repository
@@ -100,7 +101,9 @@ connects to Duq by MCP or by A2A.
   change that breaks a published message fails the pipeline.
 - **A-17** Outward there are two protocols and no other: MCP for a tool that acts at once, A2A for a task handed to a
   system with its own agents, whose outcome returns as an input of the journal. A third-party MCP server is connected by its
-  address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
+  address, without code. Whatever a connected server or the registry sends is bounded before it reaches the model,
+  the journal or the owner, and the card of a call shows Duq's words, not the server's. Skills follow the Agent
+  Skills format. There is no plugin format of Duq's own.
 - **A-18** Nothing polls. A thing that happens later arrives as an event.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
   the form of a model message, MCP, A2A, Agent Skills. The OpenTelemetry API is the telemetry port; Duq declares none
