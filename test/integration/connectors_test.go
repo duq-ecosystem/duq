@@ -47,9 +47,11 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	}
 	transport := handlerTransport{handler: sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
 		&sdk.StreamableHTTPOptions{JSONResponse: true})}
-	manager, err := connectors.NewManager(store, mcp.New(transport, time.Minute, mcp.Limits{Result: 100000, Body: 10485760}),
-		registry.New(transport, "https://registry.test", 10, time.Minute, 10485760), secretstest.NewMemory(),
-		connectors.NewSignIns("", time.Minute, func(context.Context, string) {}), connectors.Limits{Tools: 200, Text: 16384, Definitions: 262144}, time.Minute)
+	manager, err := connectors.NewManager(connectors.Outside{
+		Store: store, Client: mcp.New(transport, time.Minute, mcp.Limits{Result: 100000, Body: 10485760}),
+		Registry: registry.New(transport, "https://registry.test", 10, time.Minute, 10485760), Secrets: secretstest.NewMemory(),
+	}, connectors.Limits{Tools: 200, Text: 16384, Definitions: 262144},
+		connectors.SignInConfig{Timeout: time.Minute, Start: time.Minute, Tell: func(context.Context, string) {}})
 	if err != nil {
 		t.Fatal(err)
 	}

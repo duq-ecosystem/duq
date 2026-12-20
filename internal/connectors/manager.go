@@ -3,8 +3,8 @@ package connectors
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
-	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -24,27 +24,38 @@ type Manager struct {
 	// locks holds the lock of each connector, under which every change of a connector, of its tools and of its
 	// secrets runs.
 	locks   keyedLock
-	signIns *SignIns
+	signIns *signIns
 	limits  Limits
-	// timeout bounds the start of a sign-in, until its link.
-	timeout time.Duration
 }
 
-// NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
-// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, of whose servers it
-// keeps within limits, and whose sign-ins give their link within timeout.
-func NewManager(store Store, client *mcp.Client, reg *registry.Client, kept secrets.Store, signIns *SignIns,
-	limits Limits, timeout time.Duration,
-) (*Manager, error) {
+// Outside is what the connectors reach: the store of the connectors, the client of their servers, the registry, and
+// the store of secrets that keeps their keys and sign-ins.
+type Outside struct {
+	Store    Store
+	Client   *mcp.Client
+	Registry *registry.Client
+	Secrets  secrets.Store
+}
+
+// NewManager returns the manager of the connectors of o, found in the shipped list and in the registry, of whose
+// servers it keeps within limits, and which signs in to a server as signIn says.
+func NewManager(o Outside, limits Limits, signIn SignInConfig) (*Manager, error) {
 	featured, err := loadFeatured()
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{
-		store: store, client: client, resolver: &resolver{store: store, registry: reg, featured: featured},
-		keys: keys{secrets: kept}, grants: grants{secrets: kept}, signIns: signIns, limits: limits,
-		timeout: timeout,
-	}, nil
+	m := &Manager{
+		store: o.Store, client: o.Client, resolver: &resolver{store: o.Store, registry: o.Registry, featured: featured},
+		keys: keys{secrets: o.Secrets}, grants: grants{secrets: o.Secrets}, limits: limits,
+	}
+	m.signIns = newSignIns(signIn, limits.Text, m)
+	return m, nil
+}
+
+// Callback returns the handler of the redirect address of the sign-ins, at which an authorization server sends the
+// owner's browser back.
+func (m *Manager) Callback() http.Handler {
+	return m.signIns
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
@@ -126,7 +137,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, why purpose) (s
 	case c.Transport != mcp.StreamableHTTP:
 		text = noSignInTransportText(c.Title)
 	default:
-		return m.signIns.begin(ctx, c, why, m, m.timeout, m.limits.Text)
+		return m.signIns.begin(ctx, c, why)
 	}
 	if why.drops {
 		return text, m.drop(ctx, c.Name)

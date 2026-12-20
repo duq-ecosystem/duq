@@ -80,7 +80,9 @@ type fixture struct {
 	store   *connectorstest.Store
 	secrets *secretstest.Memory
 	hosts   *hosts
-	signIns *connectors.SignIns
+	outside connectors.Outside
+	limits  connectors.Limits
+	signIn  connectors.SignInConfig
 	told    chan string
 }
 
@@ -127,14 +129,27 @@ func newFixtureWith(t *testing.T, public string, limits connectors.Limits, calls
 		w.WriteHeader(http.StatusNotFound)
 	})
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
-	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
-	m, err := connectors.NewManager(f.store, mcp.New(h, connectorsTimeout, calls),
-		registry.New(h, "https://"+registryHost, 10, connectorsTimeout, calls.Body), f.secrets, f.signIns, limits, connectorsTimeout)
+	f.outside = connectors.Outside{
+		Store: f.store, Client: mcp.New(h, connectorsTimeout, calls),
+		Registry: registry.New(h, "https://"+registryHost, 10, connectorsTimeout, calls.Body), Secrets: f.secrets,
+	}
+	f.limits = limits
+	f.signIn = connectors.SignInConfig{
+		PublicURL: public, Timeout: signInTimeout, Start: connectorsTimeout,
+		Tell: func(_ context.Context, text string) { f.told <- text },
+	}
+	f.manager = f.with(t, f.outside)
+	return f
+}
+
+// with returns a manager of f that reaches o.
+func (f *fixture) with(t *testing.T, o connectors.Outside) *connectors.Manager {
+	t.Helper()
+	m, err := connectors.NewManager(o, f.limits, f.signIn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.manager = m
-	return f
+	return m
 }
 
 // serve has host answer as an MCP server of the SDK with the tools.
@@ -548,12 +563,9 @@ func TestTwoKeysAtOnceKeepBothHeaders(t *testing.T) {
 			t.Fatal(err)
 		}
 		keys := &gated{Memory: f.secrets, gate: make(chan struct{})}
-		m, err := connectors.NewManager(f.store, mcp.New(f.hosts, connectorsTimeout, callBounds),
-			registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), keys, f.signIns,
-			bounds, connectorsTimeout)
-		if err != nil {
-			t.Fatal(err)
-		}
+		o := f.outside
+		o.Secrets = keys
+		m := f.with(t, o)
 		first := make(chan struct{})
 		go func() {
 			defer close(first)
@@ -1178,13 +1190,9 @@ func (s *vanishing) SetTools(ctx context.Context, name string, tools []connector
 // over returns a manager of f over the store.
 func (f *fixture) over(t *testing.T, store connectors.Store) *connectors.Manager {
 	t.Helper()
-	m, err := connectors.NewManager(store, mcp.New(f.hosts, connectorsTimeout, callBounds),
-		registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), f.secrets, f.signIns,
-		bounds, connectorsTimeout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m
+	o := f.outside
+	o.Store = store
+	return f.with(t, o)
 }
 
 func TestAConnectorThatVanishesIsTold(t *testing.T) {

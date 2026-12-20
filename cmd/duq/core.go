@@ -114,16 +114,20 @@ func (c ConnectorsConfig) check() error {
 	return nil
 }
 
-// manager returns the manager of the connectors in store, with their keys and sign-ins in keys, signed in to by
-// signIns, that reaches the servers and the registry through transport.
-func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
-	signIns *connectors.SignIns,
+// manager returns the manager of the connectors in store, with their keys and sign-ins in keys, that reaches the
+// servers and the registry through transport, and tells the owner the end of a sign-in by tell.
+func (c config) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
+	tell func(ctx context.Context, text string),
 ) (*connectors.Manager, error) {
 	timeout := time.Duration(c.Timeout) * time.Second
-	return connectors.NewManager(store,
-		mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout, c.BodyLimit), keys, signIns,
-		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit, Definitions: c.DefinitionsLimit}, timeout)
+	return connectors.NewManager(connectors.Outside{
+		Store:    store,
+		Client:   mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
+		Registry: connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout, c.BodyLimit),
+		Secrets:  keys,
+	}, connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit, Definitions: c.DefinitionsLimit}, connectors.SignInConfig{
+		PublicURL: c.URL, Timeout: time.Duration(c.SignInTimeout) * time.Second, Start: timeout, Tell: tell,
+	})
 }
 
 // limits returns the limits of the context the configuration names.
@@ -236,8 +240,7 @@ func (p program) core() error {
 	}
 	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
 		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName, publicURL: cfg.URL}
-	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
-	s.connectors, err = cfg.manager(db.connectors, store, p.open.connectors, s.signIns)
+	s.connectors, err = cfg.manager(db.connectors, store, p.open.connectors, s.tell)
 	if err != nil {
 		return errors.Join(err, eng.Close())
 	}
@@ -276,10 +279,9 @@ type server struct {
 	ch channel.Channel
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
-	// connectors gives the model the tools of the connectors through the approval gate and answers their commands,
-	// and signIns are the sign-ins to their servers.
+	// connectors gives the model the tools of the connectors through the approval gate, answers their commands, and
+	// serves the callback of the sign-ins to their servers.
 	connectors *connectors.Manager
-	signIns    *connectors.SignIns
 	// agent is Duq, which run starts.
 	agent  *agent.Agent
 	limits agent.Limits
@@ -326,7 +328,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, revision: s.revision})
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nodes: s.nodes})
 	httpServer := s.httpServer(ctx, mux)
-	publicServer := s.httpServer(ctx, publicRoutes(s.log, s.publicURL, s.signIns))
+	publicServer := s.httpServer(ctx, publicRoutes(s.log, s.publicURL, s.connectors.Callback()))
 	s.log.Info("listening", "addr", listener.Addr().String())
 
 	work, stopWork := context.WithCancel(ctx)

@@ -10,13 +10,13 @@ import (
 
 // publicRoutes returns the routes of the public listener of the public address publicURL: what the owner's browser
 // and the authorization servers reach, and nothing else: the document of the client, which an installation without
-// a public address does not serve, and the callback of signIns.
-func publicRoutes(log *slog.Logger, publicURL string, signIns *connectors.SignIns) *http.ServeMux {
+// a public address does not serve, and the callback of the sign-ins.
+func publicRoutes(log *slog.Logger, publicURL string, callback http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	if publicURL != "" {
 		mux.Handle("GET /oauth/client.json", &clientHandler{log: log, document: connectors.ClientDocument(publicURL)})
 	}
-	mux.Handle("GET /oauth/callback", signIns)
+	mux.Handle("GET /oauth/callback", callback)
 	return mux
 }
 

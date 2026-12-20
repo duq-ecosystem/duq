@@ -23,8 +23,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
-	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -197,7 +195,7 @@ func TestTheLinkCarriesWhatTheSpecificationAsks(t *testing.T) {
 // callback calls the callback of the sign-ins with the query and returns the response.
 func (f *fixture) callback(query url.Values) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	f.signIns.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+query.Encode(), nil))
+	f.manager.Callback().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+query.Encode(), nil))
 	return rec
 }
 
@@ -707,12 +705,7 @@ func TestTwoRemovalsOfOneConnectorEndCleanly(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, "srv", "t1", never)
-	m, err := connectors.NewManager(meeting{Store: f.store, arrived: make(chan struct{})}, mcp.New(f.hosts, connectorsTimeout, callBounds),
-		registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), f.secrets, f.signIns,
-		bounds, connectorsTimeout)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := f.over(t, meeting{Store: f.store, arrived: make(chan struct{})})
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
