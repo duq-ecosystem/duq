@@ -1,4 +1,4 @@
-// Package registry reads the official MCP Registry over its API v0.1.
+// Package registry reads the official MCP Registry over its API v0.1 and gives its entries as it answers them.
 package registry
 
 import (
@@ -8,15 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
-// Header is a header a server declares.
+// Header is a header a remote declares.
 type Header struct {
 	Name        string
 	Description string
@@ -24,16 +20,23 @@ type Header struct {
 	Required    bool
 }
 
-// Entry is a server of the registry that Duq can connect: active, with a remote address.
+// Remote is an address at which a server of the registry is reached.
+type Remote struct {
+	// Type is the transport of the remote, such as streamable-http, sse or stdio.
+	Type    string
+	URL     string
+	Headers []Header
+}
+
+// Entry is a server of the registry as the registry gives it.
 type Entry struct {
 	// Name is the server's name in the registry, such as io.github.user/weather.
 	Name        string
 	Title       string
 	Description string
-	// URL and Transport are of the server's first remote of the type streamable-http or sse.
-	URL       string
-	Transport string
-	Headers   []Header
+	// Active reports whether the registry marks the server active.
+	Active  bool
+	Remotes []Remote
 }
 
 // Client reads the registry.
@@ -60,11 +63,9 @@ func (c *Client) Search(ctx context.Context, words string) ([]Entry, error) {
 	if err := c.get(ctx, "/v0.1/servers?"+query.Encode(), &list); err != nil {
 		return nil, err
 	}
-	var out []Entry
+	out := make([]Entry, 0, len(list.Servers))
 	for _, r := range list.Servers {
-		if e, ok := r.entry(); ok {
-			out = append(out, e)
-		}
+		out = append(out, r.entry())
 	}
 	return out, nil
 }
@@ -112,80 +113,20 @@ type response struct {
 	} `json:"_meta"`
 }
 
-// Keepable reports whether the store of connectors can keep every one of the texts: each is valid UTF-8 without a
-// NUL character.
-func Keepable(texts ...string) bool {
-	return !slices.ContainsFunc(texts, func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) })
-}
-
-// ShownLength is the most characters of a text of a server or of the registry Duq shows in a line.
-const ShownLength = 200
-
-// Shown returns a text of a server or of the registry as Duq shows it to the owner: its first line, without the runes
-// of the Unicode categories Cc, Cf, Zl and Zp, cut at ShownLength characters.
-func Shown(text string) string {
-	first, _, _ := strings.Cut(text, "\n")
-	runes := []rune(strings.Map(func(r rune) rune {
-		if !plain(r) {
-			return -1
-		}
-		return r
-	}, first))
-	if len(runes) > ShownLength {
-		runes = runes[:ShownLength]
-	}
-	return string(runes)
-}
-
-// Plain reports whether the text holds no rune of the Unicode categories Cc, Cf, Zl and Zp, so that it is shown as it
-// is.
-func Plain(text string) bool {
-	return !strings.ContainsFunc(text, func(r rune) bool { return !plain(r) })
-}
-
-// plain reports whether the rune r is of none of the Unicode categories Cc, Cf, Zl and Zp: a control, a format
-// character, a line separator or a paragraph separator.
-func plain(r rune) bool {
-	return !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
-}
-
-// token reports whether name is a token of RFC 9110, section 5.6.2, the form of the name of an HTTP header.
-func token(name string) bool {
-	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
-		return r > '~' || r <= ' ' || strings.ContainsRune(`"(),/:;<=>?@[\]{}`, r)
-	})
-}
-
-// entry returns the entry of r, its title, description and headers' descriptions as Duq shows them, and whether Duq
-// can connect it: it is active, has a remote of the type streamable-http or sse, the first of which is used, the store
-// of connectors can keep its texts, its name is plain, and the name of each of its headers is a token.
-func (r response) entry() (Entry, bool) {
-	if r.Meta.Official.Status != "active" {
-		return Entry{}, false
+// entry returns the entry of r.
+func (r response) entry() Entry {
+	e := Entry{
+		Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description,
+		Active: r.Meta.Official.Status == "active",
 	}
 	for _, remote := range r.Server.Remotes {
-		if remote.Type != "streamable-http" && remote.Type != "sse" {
-			continue
-		}
-		texts := []string{r.Server.Name, r.Server.Title, r.Server.Description, remote.URL}
-		var headers []Header
-		tokens := true
+		headers := make([]Header, 0, len(remote.Headers))
 		for _, h := range remote.Headers {
-			texts = append(texts, h.Description)
-			tokens = tokens && token(h.Name)
-			headers = append(headers, Header{
-				Name: h.Name, Description: Shown(h.Description), Value: h.Value, Required: h.IsRequired,
-			})
+			headers = append(headers, Header{Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired})
 		}
-		if !tokens || !Keepable(texts...) || !Plain(r.Server.Name) {
-			return Entry{}, false
-		}
-		return Entry{
-			Name: r.Server.Name, Title: Shown(r.Server.Title), Description: Shown(r.Server.Description),
-			URL: remote.URL, Transport: remote.Type, Headers: headers,
-		}, true
+		e.Remotes = append(e.Remotes, Remote{Type: remote.Type, URL: remote.URL, Headers: headers})
 	}
-	return Entry{}, false
+	return e
 }
 
 // Get returns the latest version of the server name.
@@ -194,9 +135,5 @@ func (c *Client) Get(ctx context.Context, name string) (Entry, error) {
 	if err := c.get(ctx, "/v0.1/servers/"+url.PathEscape(name)+"/versions/latest", &r); err != nil {
 		return Entry{}, err
 	}
-	e, ok := r.entry()
-	if !ok {
-		return Entry{}, fmt.Errorf("%s is not an active server with a remote address", name)
-	}
-	return e, nil
+	return r.entry(), nil
 }

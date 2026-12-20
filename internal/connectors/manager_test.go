@@ -599,6 +599,19 @@ func TestAServerTheRegistryDoesNotKnowIsTold(t *testing.T) {
 	f.expectNoConnectors(t)
 }
 
+func TestAServerOfTheRegistryDuqCannotConnectIsTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, strings.Replace(registryEntry("io.example/old", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`),
+		`"status":"active"`, `"status":"deprecated"`, 1))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/old"))
+
+	if want := "io.example/old did not connect: io.example/old is not an active server with a remote address"; got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+	f.expectNoConnectors(t)
+}
+
 // keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, with tools of the names in the
 // state.
 func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools ...string) {

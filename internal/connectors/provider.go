@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
-	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -128,37 +127,29 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 // leftOutNames is the most names of tools left out that a text names; past it the text counts them.
 const leftOutNames = 10
 
-// chars returns s cut at n characters.
-func chars(s string, n int) string {
-	if runes := []rune(s); len(runes) > n {
-		return string(runes[:n])
-	}
-	return s
-}
-
 // leftOutLine returns the line that names the tools left out, each cut at toolNameLength characters, or counts them
 // when there are more than leftOutNames.
 func leftOutLine(left []string) string {
 	if len(left) > leftOutNames {
 		return fmt.Sprintf("Left out: %d tools", len(left))
 	}
-	shown := make([]string, 0, len(left))
+	listed := make([]string, 0, len(left))
 	for _, name := range left {
-		name = registry.Shown(name)
-		if cut := chars(name, toolNameLength); cut != name {
-			name = cut + "…"
+		name = shown(name)
+		if short := cut(name, toolNameLength); short != name {
+			name = short + "…"
 		}
-		shown = append(shown, name)
+		listed = append(listed, name)
 	}
-	return "Left out: " + strings.Join(shown, ", ")
+	return "Left out: " + strings.Join(listed, ", ")
 }
 
 // serverCard returns the preparation of a call of the tool t of the connector titled title at host: the arguments
 // unchanged, and the card of the connector, its host and the tool, then the first line of the server's description,
-// as Duq shows it (registry.Shown).
+// as Duq shows it (shown).
 func serverCard(title, host string, t Tool) func(context.Context, json.RawMessage) (tools.Prepared, error) {
 	return func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
-		return tools.Prepared{Arguments: arguments, Card: title + " (" + host + "): " + t.Name + "\n" + registry.Shown(t.Description)}, nil
+		return tools.Prepared{Arguments: arguments, Card: title + " (" + host + "): " + t.Name + "\n" + shown(t.Description)}, nil
 	}
 }
 

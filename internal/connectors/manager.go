@@ -88,8 +88,9 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 			lines = append(lines, "The registry did not answer: "+told(err))
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description,
-				needsKey(e.Headers), false))
+			if o, ok := offered(e); ok {
+				lines = append(lines, serverLine(o.Name, o.Title, o.Description, needsKey(o.Headers), false))
+			}
 		}
 	}
 	if len(lines) == 0 {
@@ -122,23 +123,15 @@ func serverLine(name, title, description string, key, checked bool) string {
 }
 
 // told returns the error of a server, of the registry or of an authorization server as the text told of it to the
-// owner: as Duq shows a server's text (registry.Shown), its first line without control or format characters, cut at
-// registry.ShownLength characters.
+// owner: as Duq shows a server's text (shown), its first line without control or format characters, cut at
+// shownLength characters.
 func told(err error) string {
-	return registry.Shown(err.Error())
-}
-
-// title returns the title of the registry entry e, or its name when it has none.
-func title(e registry.Entry) string {
-	if e.Title == "" {
-		return e.Name
-	}
-	return e.Title
+	return shown(err.Error())
 }
 
 // needsKey reports whether one of the headers is required and asked of the owner.
-func needsKey(headers []registry.Header) bool {
-	return slices.ContainsFunc(headers, func(h registry.Header) bool { return h.Required && asked(h.Value) })
+func needsKey(headers []Header) bool {
+	return slices.ContainsFunc(headers, func(h Header) bool { return h.Required && asked(h.Value) })
 }
 
 // asked reports whether a header declared with the value is asked of the owner: the value is empty or has a
@@ -252,13 +245,17 @@ func (m *Manager) found(ctx context.Context, server string) (c Connector, checke
 		if m.shippedName(name) {
 			name = addressName(name)
 		}
-		c := Connector{Name: name, Title: registry.Shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}
+		c := Connector{Name: name, Title: shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}
 		unknown, err := m.taken(ctx, c)
 		return c, false, unknown, err
 	}
-	e, err := m.registry.Get(ctx, server)
+	entry, err := m.registry.Get(ctx, server)
 	if err != nil {
 		return Connector{}, false, err, nil
+	}
+	e, ok := offered(entry)
+	if !ok {
+		return Connector{}, false, fmt.Errorf("%s is not an active server with a remote address", server), nil
 	}
 	if _, err := Address(e.URL); err != nil {
 		return Connector{}, false, notAddress{reason: err}, nil
@@ -267,11 +264,7 @@ func (m *Manager) found(ctx context.Context, server string) (c Connector, checke
 	if err != nil {
 		return Connector{}, false, nil, err
 	}
-	headers := make([]Header, 0, len(e.Headers))
-	for _, h := range e.Headers {
-		headers = append(headers, Header(h))
-	}
-	c = Connector{Name: name, Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers}
+	c = Connector{Name: name, Title: e.Title, URL: e.URL, Transport: e.Transport, Headers: e.Headers}
 	unknown, err = m.taken(ctx, c)
 	return c, false, unknown, err
 }
@@ -305,7 +298,7 @@ func (m *Manager) taken(ctx context.Context, c Connector) (unknown, err error) {
 
 // registryName returns the name of the connector of the registry entry e: the name of its last segment, or its
 // qualified name when a shipped server, or a kept connector at another address, has that name.
-func (m *Manager) registryName(ctx context.Context, e registry.Entry) (string, error) {
+func (m *Manager) registryName(ctx context.Context, e offer) (string, error) {
 	name := entryName(e.Name)
 	if m.shippedName(name) {
 		return qualifiedName(e.Name), nil
@@ -372,7 +365,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 	kept, left := choose(c, definitions, m.limits)
 	lines := make([]string, 0, len(kept))
 	for _, t := range kept {
-		lines = append(lines, t.Name+": "+registry.Shown(t.Description))
+		lines = append(lines, t.Name+": "+shown(t.Description))
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
 		return vanished(err, c.Name)
@@ -431,7 +424,7 @@ func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, [
 // name is plain, and its schema is one every engine takes.
 func keepable(model string, d mcp.Definition, limits Limits) bool {
 	return len(model) <= toolNameLength && len(d.Description) <= limits.Text && len(d.InputSchema) <= limits.Text &&
-		registry.Keepable(d.Name, d.Description, string(d.InputSchema)) && registry.Plain(d.Name) &&
+		Keepable(d.Name, d.Description, string(d.InputSchema)) && plain(d.Name) &&
 		tools.ObjectSchema(d.InputSchema)
 }
 

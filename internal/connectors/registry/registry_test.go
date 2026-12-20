@@ -36,7 +36,7 @@ func entry(name, status, remotes string) string {
 		`"statusChangedAt":"2026-12-01T00:00:00Z","publishedAt":"2026-12-01T00:00:00Z","isLatest":true}}}`
 }
 
-func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
+func TestSearchGivesTheEntriesAsTheRegistryAnswersThem(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
 	body := `{"servers":[` +
@@ -51,9 +51,20 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 	got, err := client.Search(t.Context(), "docs and more")
 
 	want := []Entry{{
-		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
-		URL: "https://docs.example/sse", Transport: "sse",
-		Headers: []Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
+		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs", Active: true,
+		Remotes: []Remote{
+			{Type: "stdio", Headers: []Header{}},
+			{Type: "sse", URL: "https://docs.example/sse", Headers: []Header{
+				{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
+			}},
+			{Type: "streamable-http", URL: "https://docs.example/mcp", Headers: []Header{}},
+		},
+	}, {
+		Name: "io.example/packages", Title: "Title of io.example/packages", Description: "About io.example/packages",
+		Active: true,
+	}, {
+		Name: "io.example/old", Title: "Title of io.example/old", Description: "About io.example/old",
+		Remotes: []Remote{{Type: "streamable-http", URL: "https://old.example/mcp", Headers: []Header{}}},
 	}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Search returned %+v, %v; want %+v", got, err, want)
@@ -85,36 +96,14 @@ func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 	got, err := client.Get(t.Context(), "io.example/docs")
 
 	want := Entry{
-		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
-		URL: "https://docs.example/mcp", Transport: "streamable-http",
+		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs", Active: true,
+		Remotes: []Remote{{Type: "streamable-http", URL: "https://docs.example/mcp", Headers: []Header{}}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get returned %+v, %v; want %+v", got, err, want)
 	}
 	if len(requests) != 1 || requests[0].URL.String() != "https://registry.test/v0.1/servers/io.example%2Fdocs/versions/latest" {
 		t.Fatalf("the registry was asked %v, want one GET of the latest version", requests)
-	}
-}
-
-func TestGetOfAServerDuqCannotConnectIsAnError(t *testing.T) {
-	t.Parallel()
-	for name, body := range map[string]string{
-		"deprecated":    entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`),
-		"packages only": entry("io.example/old", "active", `null`),
-		"a NUL character": entry("io.example/old", "active", `[{"type":"streamable-http","url":"https://old.example/mcp",`+
-			`"headers":[{"name":"Authorization","description":"The\u0000token","isRequired":true}]}]`),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var requests []*http.Request
-			client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute, 1<<20)
-
-			_, err := client.Get(t.Context(), "io.example/old")
-
-			if err == nil || err.Error() != "io.example/old is not an active server with a remote address" {
-				t.Fatalf("Get returned %v, want the server named", err)
-			}
-		})
 	}
 }
 

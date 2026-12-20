@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
+	"unicode/utf8"
 )
 
 // ErrExists is the error of a connector whose name is taken.
@@ -78,4 +81,9 @@ type Store interface { //nolint:interfacebloat // D-1 names the seven actions of
 	// SetState sets the state of the tools of the connector named, by their names, in one statement; ErrNotFound when
 	// it sets none.
 	SetState(ctx context.Context, connector string, tools []string, s State) error
+}
+
+// Keepable reports whether a Store can keep every one of the texts: each is valid UTF-8 without a NUL character.
+func Keepable(texts ...string) bool {
+	return !slices.ContainsFunc(texts, func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) })
 }
