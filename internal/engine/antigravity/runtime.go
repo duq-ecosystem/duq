@@ -1,11 +1,11 @@
 package antigravity
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -28,6 +28,7 @@ type runtime struct {
 	// toolsDigest is the digest of the tools offered when the process started.
 	toolsDigest string
 	cmd         *exec.Cmd
+	stdout      io.ReadCloser
 	conn        *acp.ClientSideConnection
 	// exited is closed once the process has exited; waitErr then holds its exit status.
 	exited  chan struct{}
@@ -72,34 +73,18 @@ func (c *call) message() dialog.Message {
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with stop.
 func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig) (*runtime, error) {
-	stdoutR, stdoutW, err := os.Pipe()
+	cmd := command(context.Background(), cfg, //nolint:contextcheck // the process outlives ctx: it stops with stop.
+		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
+	stdin, stdout, err := engine.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
-	}
-	cmd := command(context.Background(), cfg, //nolint:contextcheck // the process outlives ctx: it stops with stop.
-		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
-	cmd.Stdout = stdoutW
-	cmd.Stderr = stderrW
-	stdin, err := cmd.StdinPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	// The child holds its own copies of the write ends; the reads end when it exits.
-	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
-	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
-	}
 	rt := &runtime{
 		cfg: cfg, system: system, mcpURL: mcp.url, mcpToken: mcp.token, toolsDigest: mcp.digest,
-		cmd: cmd, exited: make(chan struct{}), sessions: map[string]bool{},
+		cmd: cmd, stdout: stdout, exited: make(chan struct{}), sessions: map[string]bool{},
 	}
-	rt.conn = acp.NewClientSideConnection(rt, stdin, stdoutR)
+	rt.conn = acp.NewClientSideConnection(rt, stdin, stdout)
 	rt.conn.SetLogger(cfg.Log)
-	go rt.logStderr(stderrR)
 	go func() {
 		rt.waitErr = cmd.Wait()
 		close(rt.exited)
@@ -108,17 +93,6 @@ func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig)
 		return nil, errors.Join(rt.cause(err), rt.stop())
 	}
 	return rt, nil
-}
-
-// logStderr writes every line the process writes to its standard error to the log.
-func (rt *runtime) logStderr(stderr *os.File) {
-	lines := bufio.NewScanner(stderr)
-	for lines.Scan() {
-		rt.cfg.Log.Info("engine stderr", "line", lines.Text())
-	}
-	if err := errors.Join(lines.Err(), stderr.Close()); err != nil {
-		rt.cfg.Log.Error("engine stderr", "error", err)
-	}
 }
 
 // serves reports whether the process was started for the system text and the MCP bridge's address and offered tools,
@@ -137,16 +111,13 @@ func (rt *runtime) running() bool {
 	}
 }
 
-// stop kills the process and waits until it has exited.
+// stop kills the process, waits until it has exited, and closes its output.
 func (rt *runtime) stop() error {
-	if !rt.running() {
-		return nil
-	}
 	if err := rt.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return err
 	}
 	<-rt.exited
-	return nil
+	return rt.stdout.Close()
 }
 
 // cause turns an error of the connection into the error of the call: an error after the process exited carries its

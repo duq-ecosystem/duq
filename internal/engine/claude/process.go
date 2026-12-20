@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ var errSessionLost = errors.New("the Claude CLI has no such session")
 
 // process is one process of the CLI.
 type process struct {
-	cfg engine.Config
+	log *slog.Logger
 	// system is the system text, session the session, and mcpConfig the MCP config path the process runs with.
 	system    string
 	session   string
@@ -48,7 +49,7 @@ func start(cfg engine.Config, token, system, session string, fresh bool, mcpConf
 	if err != nil {
 		return nil, err
 	}
-	p, err := launch(cfg, func() (started, error) { return startCommand(cmd) })
+	p, err := launch(cfg.Log, func() (started, error) { return startCommand(cmd, cfg.Log) })
 	if err != nil {
 		return nil, err
 	}
@@ -56,34 +57,20 @@ func start(cfg engine.Config, token, system, session string, fresh bool, mcpConf
 	return p, nil
 }
 
-// started is a started process: its standard streams, how it is killed, and its wait, which returns once it has
-// exited and its outputs are closed.
+// started is a started process: its standard input and output, how it is killed, and its wait, which returns once it
+// has exited and its output is closed.
 type started struct {
-	stdin          io.WriteCloser
-	stdout, stderr io.ReadCloser
-	kill           func() error
-	wait           func() error
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	kill   func() error
+	wait   func() error
 }
 
-// startCommand starts cmd with pipes as its standard streams.
-func startCommand(cmd *exec.Cmd) (started, error) {
-	stdoutR, stdoutW, err := os.Pipe()
+// startCommand starts cmd with pipes as its standard streams; its standard error goes to log.
+func startCommand(cmd *exec.Cmd, log *slog.Logger) (started, error) {
+	stdin, stdout, err := engine.Start(cmd, log)
 	if err != nil {
 		return started{}, err
-	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		return started{}, errors.Join(err, stdoutR.Close(), stdoutW.Close())
-	}
-	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
-	stdin, err := cmd.StdinPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	// The child holds its own copies of the write ends; the reads end when it exits.
-	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
-	if err != nil {
-		return started{}, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
 	kill := func() error {
 		if err := cmd.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
@@ -91,7 +78,7 @@ func startCommand(cmd *exec.Cmd) (started, error) {
 		}
 		return nil
 	}
-	return started{stdin: stdin, stdout: stdoutR, stderr: stderrR, kill: kill, wait: cmd.Wait}, nil
+	return started{stdin: stdin, stdout: stdout, kill: kill, wait: cmd.Wait}, nil
 }
 
 // arguments returns the arguments of the CLI for the model and the system text in the session: a new one when fresh,
@@ -139,30 +126,20 @@ func writeMCPConfig(dir, url, token string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "claude", "mcp.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return "", err
-	}
-	return path, nil
+	return path, engine.WritePrivate(path, data)
 }
 
-// launch starts a process of the CLI with run.
-func launch(cfg engine.Config, run func() (started, error)) (*process, error) {
+// launch starts a process of the CLI with run; log gets the exit the adapter did not ask for.
+func launch(log *slog.Logger, run func() (started, error)) (*process, error) {
 	r, err := run()
 	if err != nil {
 		return nil, err
 	}
-	p := &process{cfg: cfg, run: r, stdout: r.stdout, out: bufio.NewReader(r.stdout), exited: make(chan struct{})}
-	go p.logStderr(r.stderr)
+	p := &process{log: log, run: r, stdout: r.stdout, out: bufio.NewReader(r.stdout), exited: make(chan struct{})}
 	go func() {
 		status := r.wait()
 		if !p.ended.Load() {
-			p.cfg.Log.Info("engine exited", "status", status)
+			p.log.Info("engine exited", "status", status)
 		}
 		close(p.exited)
 	}()
@@ -176,17 +153,6 @@ func newSession() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-// logStderr writes every line the process writes to its standard error to the log.
-func (p *process) logStderr(stderr io.ReadCloser) {
-	lines := bufio.NewScanner(stderr)
-	for lines.Scan() {
-		p.cfg.Log.Info("engine stderr", "line", lines.Text())
-	}
-	if err := errors.Join(lines.Err(), stderr.Close()); err != nil {
-		p.cfg.Log.Error("engine stderr", "error", err)
-	}
 }
 
 // running reports whether the process has not exited.
@@ -208,7 +174,7 @@ func (p *process) serves(system, session, mcpConfig string) bool {
 func (p *process) kill() {
 	p.ended.Store(true)
 	if err := p.run.kill(); err != nil {
-		p.cfg.Log.Error("engine kill", "error", err)
+		p.log.Error("engine kill", "error", err)
 	}
 }
 

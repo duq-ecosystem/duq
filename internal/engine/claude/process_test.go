@@ -40,11 +40,10 @@ func exitLog() (engine.Config, *bytes.Buffer) {
 func awaiting() (started, error) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	errR, errW := io.Pipe()
 	killed := make(chan struct{})
 	var kill sync.Once
 	return started{
-		stdin: inW, stdout: outR, stderr: errR,
+		stdin: inW, stdout: outR,
 		kill: func() error {
 			kill.Do(func() { close(killed) })
 			return nil
@@ -57,9 +56,9 @@ func awaiting() (started, error) {
 			}()
 			select {
 			case err := <-read:
-				return errors.Join(err, outW.Close(), errW.Close())
+				return errors.Join(err, outW.Close())
 			case <-killed:
-				return errors.Join(inR.Close(), <-read, outW.Close(), errW.Close(), errors.New("signal: killed"))
+				return errors.Join(inR.Close(), <-read, outW.Close(), errors.New("signal: killed"))
 			}
 		},
 	}, nil
@@ -69,25 +68,24 @@ func awaiting() (started, error) {
 func exiting() (started, error) {
 	_, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	errR, errW := io.Pipe()
 	return started{
-		stdin: inW, stdout: outR, stderr: errR,
+		stdin: inW, stdout: outR,
 		kill: func() error { return nil },
-		wait: func() error { return errors.Join(outW.Close(), errW.Close()) },
+		wait: outW.Close,
 	}, nil
 }
 
 func TestEngineDoesNotReportAnExitItAskedFor(t *testing.T) {
 	t.Parallel()
 	cfg, log := exitLog()
-	closed, err := launch(cfg, awaiting)
+	closed, err := launch(cfg.Log, awaiting)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := closed.close(); err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := launch(cfg, awaiting)
+	stopped, err := launch(cfg.Log, awaiting)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +100,7 @@ func TestEngineDoesNotReportAnExitItAskedFor(t *testing.T) {
 func TestEngineReportsAnExitItDidNotAskFor(t *testing.T) {
 	t.Parallel()
 	cfg, log := exitLog()
-	p, err := launch(cfg, exiting)
+	p, err := launch(cfg.Log, exiting)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +260,7 @@ func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
 func TestProcessServesChecksMCPConfig(t *testing.T) {
 	t.Parallel()
 	cfg, _ := exitLog()
-	p, err := launch(cfg, awaiting)
+	p, err := launch(cfg.Log, awaiting)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +283,7 @@ func TestProcessServesChecksMCPConfig(t *testing.T) {
 func pipedProcess(t *testing.T, lines ...string) (*Engine, *process) {
 	t.Helper()
 	cfg, _ := exitLog()
-	p, err := launch(cfg, awaiting)
+	p, err := launch(cfg.Log, awaiting)
 	if err != nil {
 		t.Fatal(err)
 	}
