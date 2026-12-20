@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -105,7 +106,9 @@ func (s *stream) receive() error {
 		if err != nil {
 			return err
 		}
-		s.deliver(frame)
+		if err := s.deliver(frame); err != nil {
+			return err
+		}
 	}
 }
 
@@ -155,14 +158,20 @@ func (l *Link) ask(ctx context.Context, name, requestID string, call *nodev1.Con
 	}
 	result := make(chan *nodev1.ConnectRequest, 1)
 	s.mu.Lock()
-	s.pending[requestID] = result
+	_, waiting := s.pending[requestID]
+	if !waiting {
+		s.pending[requestID] = result
+	}
 	s.mu.Unlock()
+	if waiting {
+		return nil, fmt.Errorf("the request %s waits already", requestID)
+	}
 	defer s.forget(requestID)
 	s.send.Lock()
 	err := s.server.Send(call)
 	s.send.Unlock()
 	if err != nil {
-		return nil, errDisconnected
+		return nil, fmt.Errorf("%w: %w", errDisconnected, err)
 	}
 	select {
 	case r := <-result:
@@ -193,21 +202,27 @@ func (s *stream) forget(requestID string) {
 	delete(s.pending, requestID)
 }
 
-// deliver hands frame to the request that waits for it, by the request identifier of the result it carries.
-func (s *stream) deliver(frame *nodev1.ConnectRequest) {
+// deliver hands frame to the request that waits for it, by the request identifier of the result it carries. A frame
+// of no known kind, or a result no request waits for, is an error.
+func (s *stream) deliver(frame *nodev1.ConnectRequest) error {
 	var requestID string
 	switch f := frame.GetFrame().(type) {
 	case *nodev1.ConnectRequest_InfoResult:
 		requestID = f.InfoResult.GetRequestId()
 	case *nodev1.ConnectRequest_EngineSwitchResult:
 		requestID = f.EngineSwitchResult.GetRequestId()
+	default:
+		return errors.New("a frame of no known kind")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if waiter, ok := s.pending[requestID]; ok {
-		delete(s.pending, requestID)
-		waiter <- frame
+	waiter, ok := s.pending[requestID]
+	if !ok {
+		return fmt.Errorf("a result of the request %s, which no request waits for", requestID)
 	}
+	delete(s.pending, requestID)
+	waiter <- frame
+	return nil
 }
 
 // authenticate returns the name of the node that opened the stream of ctx. The name must match the node name

@@ -327,3 +327,39 @@ func TestASwitchThatWaitsWhenTheStreamEndsFailsAsDisconnected(t *testing.T) {
 		t.Errorf("the switch returns %v, want the remote error node disconnected", err)
 	}
 }
+
+func TestAResultOfNoWaitingRequestOrOfNoKnownKindEndsTheStream(t *testing.T) {
+	t.Parallel()
+	for name, frame := range map[string]*nodev1.ConnectRequest{
+		"no waiting request": {Frame: &nodev1.ConnectRequest_InfoResult{InfoResult: &nodev1.InfoResult{RequestId: "0123"}}},
+		"no known kind":      {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stream := newCore(t).welcomed(t, alphaKey)
+			if err := stream.Send(frame); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := stream.Recv(); status.Code(err) != codes.Unknown {
+				t.Errorf("the stream gives %v, %v; want its end with an error", got, err)
+			}
+		})
+	}
+}
+
+func TestARequestWhoseIdentifierWaitsAlreadyIsRefused(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	stream := c.welcomed(t, alphaKey)
+	answer := c.ask(t)
+	got := request(t, stream)
+	if info, err := c.link.Info(t.Context(), "alpha", "0123"); err == nil {
+		t.Errorf("a second request 0123 returns %+v, want an error", info)
+	}
+	reply(t, stream, &nodev1.InfoResult{RequestId: got.GetRequestId(), Result: &nodev1.InfoResult_Response{
+		Response: &nodev1.InfoResponse{Name: "alpha", Version: "R"},
+	}})
+	if result := <-answer; result.err != nil || result.info.Version != "R" {
+		t.Errorf("the first request returns %+v, %v; want the node's answer", result.info, result.err)
+	}
+}
