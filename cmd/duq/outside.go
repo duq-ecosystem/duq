@@ -30,8 +30,8 @@ type outside struct {
 	channels func(name string) (channel.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
-	// engineListen listens at the address duq engine serves the engine port at.
-	engineListen func(ctx context.Context, addr string) (net.Listener, error)
+	// engineListen listens on the network at the address duq engine serves the engine port at.
+	engineListen func(ctx context.Context, network, addr string) (net.Listener, error)
 	// engineDial connects to the address of a served engine port.
 	engineDial func(ctx context.Context, addr string) (net.Conn, error)
 }
@@ -54,10 +54,8 @@ type database struct {
 func realOutside() outside {
 	return outside{
 		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
-		executable: os.Executable,
-		engineListen: func(ctx context.Context, addr string) (net.Listener, error) {
-			return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-		},
+		executable:   os.Executable,
+		engineListen: (&net.ListenConfig{}).Listen,
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
