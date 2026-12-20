@@ -39,18 +39,18 @@ func coreEnv(t *testing.T) []string {
 func TestHealthcheckWithNothingListening(t *testing.T) {
 	t.Parallel()
 	port := closedPort(t)
-	_, stderr, code := run(t, binary(t, "duq"), []string{"DUQ_HTTP_ADDR=127.0.0.1:" + port}, "healthcheck")
+	stderr, code := run(t, binary(t, "duq"), []string{"DUQ_HTTP_ADDR=127.0.0.1:" + port}, "healthcheck")
 	assertOneLineError(t, code, 1, stderr, "duq: ", port)
 }
 
 func TestCoreStopsWhenTheDatabaseIsUnreachableAtStart(t *testing.T) {
 	t.Parallel()
-	_, stderr, code := run(t, binary(t, "duq"), coreEnv(t))
+	stderr, code := run(t, binary(t, "duq"), coreEnv(t))
 	assertOneLineError(t, code, 1, stderr, "duq: ", "DUQ_POSTGRES_DSN")
 }
 
 func TestPairingStatusReportsAnError(t *testing.T) {
 	t.Parallel()
-	_, stderr, code := run(t, binary(t, "duq"), coreEnv(t), "pair", "--status")
+	stderr, code := run(t, binary(t, "duq"), coreEnv(t), "pair", "--status")
 	assertOneLineError(t, code, 2, stderr, "duq: DUQ_POSTGRES_DSN: ", "")
 }

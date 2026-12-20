@@ -42,7 +42,7 @@ func TestInstallWithARelativePath(t *testing.T) {
 	t.Parallel()
 	in := newInstaller(t)
 	r := runNode(t, "rev", nil, "install", "--env-file", ".env", "--unit-dir", in.unitDir)
-	assertExit(t, r, 1, "duq-node: --env-file must be an absolute path: .env")
+	assertExit(t, r, "duq-node: --env-file must be an absolute path: .env")
 	in.assertNothingDone(t)
 }
 
@@ -50,25 +50,25 @@ func TestInstallWithAMissingEnvironmentFile(t *testing.T) {
 	t.Parallel()
 	in := newInstaller(t)
 	r := runNode(t, "rev", nil, "install", "--env-file", "/nonexistent/.env", "--unit-dir", in.unitDir)
-	assertExit(t, r, 1, "duq-node: --env-file is not a regular file: /nonexistent/.env")
+	assertExit(t, r, "duq-node: --env-file is not a regular file: /nonexistent/.env")
 	in.assertNothingDone(t)
 }
 
 func TestInstallWithoutTheFlag(t *testing.T) {
 	t.Parallel()
-	assertExit(t, runNode(t, "rev", nil, "install"), 1, "duq-node: --env-file is required")
+	assertExit(t, runNode(t, "rev", nil, "install"), "duq-node: --env-file is required")
 }
 
 func TestInstallWithAnUnknownFlag(t *testing.T) {
 	t.Parallel()
-	assertExit(t, runNode(t, "rev", nil, "install", "--bogus"), 1, "duq-node: flag provided but not defined: -bogus")
+	assertExit(t, runNode(t, "rev", nil, "install", "--bogus"), "duq-node: flag provided but not defined: -bogus")
 }
 
 func TestInstallWithAnExtraArgument(t *testing.T) {
 	t.Parallel()
 	in := newInstaller(t)
 	r := runNode(t, "rev", nil, "install", "--env-file", in.envFile, "--unit-dir", in.unitDir, "extra")
-	assertExit(t, r, 1, "duq-node: unexpected argument: extra")
+	assertExit(t, r, "duq-node: unexpected argument: extra")
 	in.assertNothingDone(t)
 }
 

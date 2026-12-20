@@ -132,9 +132,9 @@ type runningNode struct {
 
 // startNode runs the node with the revision and the environment env, connected to core, and stops it when the test
 // ends; a node that stops then exits with 0.
-func startNode(t *testing.T, core *testCore, revision string, env map[string]string) *runningNode {
+func startNode(t *testing.T, core *testCore, env map[string]string) *runningNode {
 	t.Helper()
-	return startSwitchingNode(t, core, revision, env, nil)
+	return startSwitchingNode(t, core, "R", env, nil)
 }
 
 // startSwitchingNode runs the node as startNode does, with switchEngine as its switch of the engine.
@@ -191,7 +191,7 @@ func (n *runningNode) exit() int {
 func TestNodeIsReadyOnWelcome(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
-	node := startNode(t, core, "R", nodeEnvironment("alpha"))
+	node := startNode(t, core, nodeEnvironment("alpha"))
 	core.stream(t).send(t, welcome)
 	if line := node.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
 		t.Errorf("line %v, want msg ready and name alpha", line)
@@ -202,7 +202,7 @@ func TestNodeConnectsWithItsNameAndKey(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
 	env := nodeEnvironment("alpha")
-	startNode(t, core, "R", env)
+	startNode(t, core, env)
 	md, _ := metadata.FromIncomingContext(core.stream(t).server.Context())
 	if name, auth := md.Get("duq-node-name"), md.Get("authorization"); len(name) != 1 || name[0] != "alpha" ||
 		len(auth) != 1 || auth[0] != "Bearer "+env["DUQ_NODE_KEY"] {
@@ -213,7 +213,7 @@ func TestNodeConnectsWithItsNameAndKey(t *testing.T) {
 func TestNodeAnswersAnInformationRequest(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
-	node := startNode(t, core, "R", nodeEnvironment("alpha"))
+	node := startNode(t, core, nodeEnvironment("alpha"))
 	stream := core.stream(t)
 	stream.send(t, welcome)
 	node.line(t)
@@ -237,7 +237,7 @@ func TestNodeAnswersAnInformationRequest(t *testing.T) {
 func TestNodeExitsWhenTheCoreRefusesItsKey(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
-	node := startNode(t, core, "R", nodeEnvironment("alpha"))
+	node := startNode(t, core, nodeEnvironment("alpha"))
 	core.stream(t).end <- status.Error(codes.Unauthenticated, "refused")
 	if code, stderr := node.exit(), node.stderr.String(); code != 1 ||
 		stderr != "duq-node: the core refused the node's key\n" {
@@ -250,7 +250,7 @@ func TestNodeConnectsWhenTheCoreAppears(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		core := newIdleCore()
-		node := startNode(t, core, "R", nodeEnvironment("alpha"))
+		node := startNode(t, core, nodeEnvironment("alpha"))
 		core.serve(t)
 		stream := core.stream(t)
 		stream.send(t, welcome)
@@ -273,7 +273,7 @@ func TestNodeFailsWhenTheReadinessSocketIsMissing(t *testing.T) {
 	core := newTestCore(t)
 	env := nodeEnvironment("alpha")
 	env["NOTIFY_SOCKET"] = filepath.Join(t.TempDir(), "missing")
-	node := startNode(t, core, "R", env)
+	node := startNode(t, core, env)
 	core.stream(t).send(t, welcome)
 	if code, stderr := node.exit(), node.stderr.String(); code != 1 || !strings.HasPrefix(stderr, "duq-node: ") {
 		t.Errorf("exit code %d and stderr %q, want 1 and an error of duq-node", code, stderr)
@@ -286,7 +286,7 @@ func TestNodeFailsWhenTheReadinessSocketIsMissing(t *testing.T) {
 func TestNodeReadsNoVariableOfTheBus(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
-	node := startNode(t, core, "R", nodeEnvironment("alpha"))
+	node := startNode(t, core, nodeEnvironment("alpha"))
 	core.stream(t).send(t, welcome)
 	node.line(t)
 	node.mu.Lock()
@@ -304,7 +304,7 @@ func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		core := newTestCore(t)
-		startNode(t, core, "R", nodeEnvironment("alpha"))
+		startNode(t, core, nodeEnvironment("alpha"))
 		opened := make([]time.Time, 0, 3)
 		for range 3 {
 			stream := core.stream(t)

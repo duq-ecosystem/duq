@@ -61,11 +61,11 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
-// assertExit checks the exit code and that the standard error is the one line want.
-func assertExit(t *testing.T, r ran, code int, want string) {
+// assertExit checks the exit code 1 and that the standard error is the one line want.
+func assertExit(t *testing.T, r ran, want string) {
 	t.Helper()
-	if r.code != code {
-		t.Errorf("exit code %d, want %d", r.code, code)
+	if r.code != 1 {
+		t.Errorf("exit code %d, want 1", r.code)
 	}
 	if r.stderr != want+"\n" {
 		t.Errorf("stderr %q, want %q", r.stderr, want+"\n")
@@ -74,12 +74,12 @@ func assertExit(t *testing.T, r ran, code int, want string) {
 
 func TestNodeBuiltWithoutARevision(t *testing.T) {
 	t.Parallel()
-	assertExit(t, runNode(t, "", nodeEnvironment("alpha")), 1, "duq-node: built without a revision")
+	assertExit(t, runNode(t, "", nodeEnvironment("alpha")), "duq-node: built without a revision")
 }
 
 func TestUnknownNodeSubcommand(t *testing.T) {
 	t.Parallel()
-	assertExit(t, runNode(t, "rev", nodeEnvironment("alpha"), "frobnicate"), 1, "duq-node: unknown command: frobnicate")
+	assertExit(t, runNode(t, "rev", nodeEnvironment("alpha"), "frobnicate"), "duq-node: unknown command: frobnicate")
 }
 
 func TestNodeNameWithAForbiddenCharacter(t *testing.T) {
