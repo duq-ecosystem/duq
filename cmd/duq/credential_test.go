@@ -32,8 +32,8 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	store := secretstest.NewMemory()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "", "rev", coreEnvironment(t), "credential")
 	assertExit(t, r, 1, "duq: the credential is empty")
-	if value, err := store.Get(t.Context(), "channel/telegram"); err == nil {
-		t.Errorf("the store holds %q under channel/telegram; want nothing", value)
+	if value, err := store.Get(t.Context(), "channel/telegram"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Errorf("the store holds %q, %v under channel/telegram; want ErrNotFound", value, err)
 	}
 }
 
