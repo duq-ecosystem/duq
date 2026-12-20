@@ -184,22 +184,22 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 	if err := json.Unmarshal(arguments, &args); err != nil {
 		return tools.Prepared{}, err
 	}
-	c, refusal, err := p.manager.connector(ctx, args.Server)
+	c, checked, refusal, err := p.manager.connector(ctx, args.Server)
 	if refusal != "" || err != nil {
 		return tools.Prepared{Refusal: refusal}, err
 	}
 	args.Resolved = &c
 	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
-	var asked []string
+	var names []string
 	for _, h := range c.Headers {
-		if h.Required {
-			asked = append(asked, h.Name)
+		if h.Required && asked(h.Value) {
+			names = append(names, h.Name)
 		}
 	}
-	if len(asked) > 0 {
-		card += "\nAsks for: " + strings.Join(asked, ", ")
+	if len(names) > 0 {
+		card += "\nAsks for: " + strings.Join(names, ", ")
 	}
-	if !p.manager.shipped(c) {
+	if !checked {
 		card += "\n" + notCheckedCard
 	}
 	return tools.Prepared{Arguments: mustJSON(args), Card: card}, nil

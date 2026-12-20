@@ -282,7 +282,8 @@ A required header whose declared value has more than one placeholder SHALL end t
 
 Only the servers shipped with Duq are checked by the project. The line of every other server in a search SHALL end
 with `(not checked by Duq)`, and the card of a connection of every other server, of the registry or by an address,
-SHALL end with the line `Not checked by Duq.`. A shipped server SHALL carry neither.
+SHALL end with the line `Not checked by Duq.`. A shipped server SHALL carry neither. Checked SHALL follow the
+source, not the address. `Asks for:` SHALL name only the headers asked of the owner.
 
 #### Scenario: Duq tells that a server of the registry is not checked
 - **GIVEN** the production installation
@@ -294,6 +295,20 @@ SHALL end with the line `Not checked by Duq.`. A shipped server SHALL carry neit
 - **WHEN** `connectors_search` is called with the query `docs`
 - **THEN** the line of `context7` has no mark, and the line of `io.example/docs` ends with
   `(needs a key) (not checked by Duq)`
+
+#### Scenario: Pipeline: A registry entry at a shipped address is not checked
+- **GIVEN** a registry entry `io.example/ctx` at the address of the shipped server `context7`
+- **WHEN** the model calls `connectors_connect` with `io.example/ctx`
+- **THEN** the card ends with `Not checked by Duq.`
+
+#### Scenario: Pipeline: An address does not take a shipped name
+- **WHEN** `https://gitmcp/mcp`, whose host is named as the shipped server `gitmcp`, is connected
+- **THEN** it is kept as `gitmcp-address`, and its card ends with `Not checked by Duq.`
+
+#### Scenario: Pipeline: A fixed header is not asked for
+- **GIVEN** a registry entry asking for `Authorization` with `Bearer {token}` and sending `X-Client` with `duq`
+- **WHEN** the model calls `connectors_connect` with it
+- **THEN** the card has the line `Asks for: Authorization`
 
 #### Scenario: Pipeline: The card of a shipped server has no mark
 - **WHEN** the model calls `connectors_connect` with `context7`, and then with `https://mcp.example.org/mcp`

@@ -394,3 +394,41 @@ func TestAConnectorWithoutToolsHasNothingToSet(t *testing.T) {
 		t.Fatalf("the preparation is %+v, want %+v", got, want)
 	}
 }
+
+func TestARegistryEntryAtAShippedAddressIsNotChecked(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/ctx", `[{"type":"streamable-http","url":"https://mcp.context7.com/mcp"}]`))
+
+	got := prepare(t, connectors.NewProvider(f.manager), "connectors_connect", `{"server":"io.example/ctx"}`)
+
+	if !strings.HasSuffix(got.Card, "\nNot checked by Duq.") {
+		t.Fatalf("the card is %q, want it marked as not checked", got.Card)
+	}
+}
+
+func TestAFixedHeaderIsNotAskedFor(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/notes", `[{"type":"streamable-http","url":"https://notes.example/mcp","headers":[`+
+		`{"name":"Authorization","value":"Bearer {token}","isRequired":true},{"name":"X-Client","value":"duq","isRequired":true}]}]`))
+
+	got := prepare(t, connectors.NewProvider(f.manager), "connectors_connect", `{"server":"io.example/notes"}`)
+
+	if want := "Connect Title of io.example/notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization\nNot checked by Duq."; got.Card != want {
+		t.Fatalf("the card is %q, want %q", got.Card, want)
+	}
+}
+
+func TestAnAddressDoesNotTakeAShippedName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("gitmcp", sdkTool("find", "Finds"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://gitmcp/mcp"))
+
+	if !strings.HasPrefix(got, "gitmcp is connected as gitmcp-address.") {
+		t.Fatalf("Connect returned %q, want the connector named gitmcp-address", got)
+	}
+	if prepared := prepare(t, connectors.NewProvider(f.manager), "connectors_connect", `{"server":"gitmcp-address"}`); !strings.HasSuffix(prepared.Card, "\nNot checked by Duq.") {
+		t.Fatalf("the card of the kept connector is %q, want it marked as not checked", prepared.Card)
+	}
+}

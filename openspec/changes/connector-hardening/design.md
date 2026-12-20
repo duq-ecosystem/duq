@@ -113,10 +113,13 @@ A required header whose declared value has more than one placeholder makes the c
 ### D-9. The mark of a server that is not checked
 
 `featured.json` is the one list of the servers the project checked; it grows with the versions. `Manager` knows of
-a resolved server whether it came from that list. `serverLine` appends ` (not checked by Duq)` to the line of a
+a resolved server whether it came from that list: `resolve` says so of a server it took from the featured branch,
+by its name or its address, and of no other, so a registry entry at a shipped address is not checked. `serverLine` appends ` (not checked by Duq)` to the line of a
 server that did not; the card of `connectors_connect` (D-4) appends the line `Not checked by Duq.` for one. The
 mark is a constant of `internal/connectors`, one for the line and one for the card. Nothing is stored: a kept
-connector is checked when its name is a name of `featured.json` (D-4 keeps a registry server from taking one).
+connector is checked when its name is a name of `featured.json` (D-4 keeps a registry server from taking one, and an
+address whose host's name is a shipped name is kept as `<name>-address`). `Asks for:` names only the required
+headers whose declared value asks for the owner's key (`asked`), not those with a fixed value.
 
 ### D-10. Tests
 

@@ -106,9 +106,9 @@ const notCheckedLine = " (not checked by Duq)"
 // notCheckedCard is the mark of the card of a connection of a server that is not of the list shipped with Duq.
 const notCheckedCard = "Not checked by Duq."
 
-// shipped reports whether c is a server of the list shipped with Duq.
-func (m *Manager) shipped(c Connector) bool {
-	return slices.ContainsFunc(m.featured, func(f Featured) bool { return f.URL == c.URL })
+// shippedName reports whether name is the name of a server of the list shipped with Duq.
+func (m *Manager) shippedName(name string) bool {
+	return slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == name })
 }
 
 // serverLine returns the line of a server in a search, marked when it needs a key and when it is not checked.
@@ -150,35 +150,36 @@ func asked(value string) bool {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, refusal, err := m.connector(ctx, server)
+	c, _, refusal, err := m.connector(ctx, server)
 	if refusal != "" || err != nil {
 		return refusal, err
 	}
 	return m.connectTo(ctx, c)
 }
 
-// connector returns the connector of the server, kept or resolved; or the refusal of a server Duq does not connect;
-// or the error of the core.
-func (m *Manager) connector(ctx context.Context, server string) (c Connector, refusal string, err error) {
+// connector returns the connector of the server, kept or resolved, and whether it is checked: a kept connector of a
+// shipped name, or a server resolved from the shipped list; or the refusal of a server Duq does not connect; or the
+// error of the core.
+func (m *Manager) connector(ctx context.Context, server string) (c Connector, checked bool, refusal string, err error) {
 	c, err = m.store.Get(ctx, server)
 	if !errors.Is(err, ErrNotFound) {
-		return c, "", err
+		return c, m.shippedName(c.Name), "", err
 	}
-	c, unknown, err := m.resolve(ctx, server)
+	c, checked, unknown, err := m.resolve(ctx, server)
 	var refused notAddress
 	switch {
 	case err != nil:
-		return Connector{}, "", err
+		return Connector{}, false, "", err
 	case errors.As(unknown, &refused):
-		return Connector{}, server + " " + refused.Error(), nil
+		return Connector{}, false, server + " " + refused.Error(), nil
 	case unknown != nil:
-		return Connector{}, server + " did not connect: " + m.told(unknown), nil
+		return Connector{}, false, server + " did not connect: " + m.told(unknown), nil
 	}
 	if h, ok := unfillable(c); ok {
-		return Connector{}, c.Title + " declares the header " + h.Name + " with more than one value to fill; " +
+		return Connector{}, false, c.Title + " declares the header " + h.Name + " with more than one value to fill; " +
 			"Duq does not connect it.", nil
 	}
-	return c, "", nil
+	return c, checked, "", nil
 }
 
 // connectTo keeps the connector c, unless one of its name is kept, and connects the kept connector.
@@ -213,44 +214,48 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 	return c, err
 }
 
-// resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry; or unknown, why the server is not one Duq connects, which is a notAddress for an address
-// that is not one Duq connects to; or the error of the core.
-func (m *Manager) resolve(ctx context.Context, server string) (c Connector, unknown, err error) {
+// resolve returns the connector of the server, and whether it is checked: a name or an address of the shipped list,
+// which is checked, another https address, or a name of the registry; or unknown, why the server is not one Duq
+// connects, which is a notAddress for an address that is not one Duq connects to; or the error of the core.
+func (m *Manager) resolve(ctx context.Context, server string) (c Connector, checked bool, unknown, err error) {
 	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := m.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil, nil
+		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, true, nil, nil
 	}
 	if strings.HasPrefix(server, "https://") {
 		u, err := Address(server)
 		if err != nil {
-			return Connector{}, notAddress{reason: err}, nil
+			return Connector{}, false, notAddress{reason: err}, nil
 		}
-		return Connector{Name: hostName(u.Host), Title: registry.Shown(u.Host), URL: server, Transport: streamableHTTP}, nil, nil
+		name := hostName(u.Host)
+		if m.shippedName(name) {
+			name = addressName(name)
+		}
+		return Connector{Name: name, Title: registry.Shown(u.Host), URL: server, Transport: streamableHTTP}, false, nil, nil
 	}
 	e, err := m.registry.Get(ctx, server)
 	if err != nil {
-		return Connector{}, err, nil
+		return Connector{}, false, err, nil
 	}
 	if _, err := Address(e.URL); err != nil {
-		return Connector{}, notAddress{reason: err}, nil
+		return Connector{}, false, notAddress{reason: err}, nil
 	}
 	name, err := m.registryName(ctx, e)
 	if err != nil {
-		return Connector{}, nil, err
+		return Connector{}, false, nil, err
 	}
 	headers := make([]Header, 0, len(e.Headers))
 	for _, h := range e.Headers {
 		headers = append(headers, Header(h))
 	}
-	return Connector{Name: name, Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers}, nil, nil
+	return Connector{Name: name, Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers}, false, nil, nil
 }
 
 // registryName returns the name of the connector of the registry entry e: the name of its last segment, or its
 // qualified name when a shipped server, or a kept connector at another address, has that name.
 func (m *Manager) registryName(ctx context.Context, e registry.Entry) (string, error) {
 	name := entryName(e.Name)
-	if slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == name }) {
+	if m.shippedName(name) {
 		return qualifiedName(e.Name), nil
 	}
 	kept, err := m.store.Get(ctx, name)

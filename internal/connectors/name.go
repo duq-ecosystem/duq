@@ -35,6 +35,12 @@ func hostName(host string) string {
 	return connectorName(host)
 }
 
+// addressName returns the name of the connector of an address whose host's name, name, is a shipped server's:
+// <name>-address, cut to the name's length.
+func addressName(name string) string {
+	return connectorName(name + "-address")
+}
+
 // connectorName returns s in lower case with every run of other characters than a-z and 0-9 turned into one dash,
 // without dashes at its ends, of at most nameLength characters. The name connectors, which begins the names of the
 // managing tools, becomes connectors-mcp.
