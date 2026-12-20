@@ -27,7 +27,7 @@
 - [x] 4.1 `tools.Tool.Prepare`, the gate, the three cards (scenarios of "A card shows what will happen…")
 - [x] 4.2 `name.go` (scenario "A registry server does not take a shipped name")
 
-- [ ] 4.3 The mark `not checked by Duq` in the search and on the card (scenarios of "A server Duq did not check
+- [x] 4.3 The mark `not checked by Duq` in the search and on the card (scenarios of "A server Duq did not check
       is told as one")
 
 ## 5. Time, sign-in, states, headers

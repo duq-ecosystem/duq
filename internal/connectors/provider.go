@@ -207,6 +207,9 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 	if len(asked) > 0 {
 		card += "\nAsks for: " + strings.Join(asked, ", ")
 	}
+	if !p.manager.shipped(c) {
+		card += "\n" + notCheckedCard
+	}
 	return tools.Prepared{Arguments: mustJSON(args), Card: card}, nil
 }
 

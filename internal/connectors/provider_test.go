@@ -320,7 +320,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization"; prepared.Card != want || prepared.Refusal != "" {
+	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization\nNot checked by Duq."; prepared.Card != want || prepared.Refusal != "" {
 		t.Fatalf("the card is %q (refusal %q), want %q", prepared.Card, prepared.Refusal, want)
 	}
 	if c, err := f.store.Get(t.Context(), "notes"); err != nil || c.URL != "https://notes.example/mcp" {
@@ -364,5 +364,17 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	}
 	if got := prepare(t, provider, "connectors_set_tools", `{"connector":"x","state":"free"}`); got.Refusal != "No MCP server is connected as x." {
 		t.Fatalf("the preparation for an unknown connector is %+v, want its refusal", got)
+	}
+}
+
+func TestTheCardOfAShippedServerHasNoMark(t *testing.T) {
+	t.Parallel()
+	provider := connectors.NewProvider(newFixture(t).manager)
+
+	shipped := prepare(t, provider, "connectors_connect", `{"server":"context7"}`)
+	address := prepare(t, provider, "connectors_connect", `{"server":"https://mcp.example.org/mcp"}`)
+
+	if strings.Contains(shipped.Card, "Not checked by Duq.") || !strings.HasSuffix(address.Card, "\nNot checked by Duq.") {
+		t.Fatalf("the cards are %q and %q; want the mark only on the second", shipped.Card, address.Card)
 	}
 }

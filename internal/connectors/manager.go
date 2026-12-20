@@ -99,6 +99,14 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 // notCheckedLine is the mark of the line of a server in a search that is not of the list shipped with Duq.
 const notCheckedLine = " (not checked by Duq)"
 
+// notCheckedCard is the mark of the card of a connection of a server that is not of the list shipped with Duq.
+const notCheckedCard = "Not checked by Duq."
+
+// shipped reports whether c is a server of the list shipped with Duq.
+func (m *Manager) shipped(c Connector) bool {
+	return slices.ContainsFunc(m.featured, func(f Featured) bool { return f.URL == c.URL })
+}
+
 // serverLine returns the line of a server in a search, marked when it needs a key and when it is not checked.
 func serverLine(name, title, description string, key, checked bool) string {
 	line := name + " — " + title + ": " + description
