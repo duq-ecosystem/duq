@@ -2,9 +2,9 @@ package agent
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -127,7 +127,7 @@ func (c *conversation) add(turn int64, eventType string, data any) int64 {
 	c.t.Helper()
 	c.seq++
 	e := mustEvent(c.t, turn, eventType, data)
-	e.Seq, e.Origin = c.seq, fmt.Sprint(c.seq)
+	e.Seq, e.Origin = c.seq, strconv.FormatInt(c.seq, 10)
 	if err := c.state.fold([]journal.Event{e}); err != nil {
 		c.t.Fatal(err)
 	}

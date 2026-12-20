@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -21,7 +20,7 @@ import (
 )
 
 // discard is the log of the agents of these tests.
-var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
+var discard = slog.New(slog.DiscardHandler)
 
 // owner is the Telegram identifier and chat of the owner in these tests.
 const owner = "4242"

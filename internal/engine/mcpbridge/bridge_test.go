@@ -72,6 +72,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://127.0.0.1/mcp", nil)
 			if tc.auth != "" {
 				req.Header.Set("Authorization", tc.auth)

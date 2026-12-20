@@ -33,7 +33,7 @@ func unreachable(t *testing.T) *Channel {
 		PollTimeout: 50,
 		DraftLimits: limits,
 		Transport:   unreachableTransport{},
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func newThrough(vars map[string]string, transport http.RoundTripper) (channel.Ch
 		value, ok := vars[key]
 		return value, ok
 	}
-	return Adapter().New(lookup, credential, transport, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return Adapter().New(lookup, credential, transport, slog.New(slog.DiscardHandler))
 }
 
 // recordingTransport records the path of every request and lets none reach a server.
@@ -270,7 +270,7 @@ func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredential(t *testing.T)
 		value, ok := validVariables()[key]
 		return value, ok
 	}
-	_, err := Adapter().New(lookup, "abc", unreachableTransport{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	_, err := Adapter().New(lookup, "abc", unreachableTransport{}, slog.New(slog.DiscardHandler))
 	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
 		t.Fatalf("New returned %v, want an error that names the credential of the channel telegram", err)
 	}
