@@ -1,0 +1,448 @@
+package connectors_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/connectors/registry"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+)
+
+// registryHost is the host of the registry in these tests.
+const registryHost = "registry.test"
+
+// hosts is an http.RoundTripper that serves each request in the test's process with the handler of its host, and
+// keeps the requests of every host.
+type hosts struct {
+	mu       sync.Mutex
+	handlers map[string]http.Handler
+	asked    map[string][]*http.Request
+}
+
+func (h *hosts) RoundTrip(req *http.Request) (*http.Response, error) {
+	h.mu.Lock()
+	handler, ok := h.handlers[req.URL.Host]
+	h.asked[req.URL.Host] = append(h.asked[req.URL.Host], req)
+	h.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("no host %s", req.URL.Host)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
+// requests returns the requests the host was sent.
+func (h *hosts) requests(host string) []*http.Request {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.asked[host]
+}
+
+// fixture is a Manager over stores in memory, the hosts and their handlers.
+type fixture struct {
+	manager *connectors.Manager
+	store   *connectorstest.Store
+	secrets *secretstest.Memory
+	hosts   *hosts
+}
+
+// newFixture returns a Manager whose registry answers every search with the entries, and the latest version of a
+// server with the entry of its name.
+func newFixture(t *testing.T, entries ...string) *fixture {
+	t.Helper()
+	h := &hosts{handlers: map[string]http.Handler{}, asked: map[string][]*http.Request{}}
+	h.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, latest := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/v0.1/servers/"), "/versions/latest")
+		if !latest {
+			_, _ = fmt.Fprintf(w, `{"servers":[%s],"metadata":{"count":%d}}`, strings.Join(entries, ","), len(entries))
+			return
+		}
+		for _, e := range entries {
+			if strings.Contains(e, `"name":"`+name+`"`) {
+				_, _ = w.Write([]byte(e))
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h}
+	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute), registry.New(h, "https://"+registryHost, 10), f.secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.manager = m
+	return f
+}
+
+// serve has host answer as an MCP server of the SDK with the tools.
+func (f *fixture) serve(host string, tools ...*sdk.Tool) *sdk.Server {
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	for _, tool := range tools {
+		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{}, nil
+		})
+	}
+	f.hosts.mu.Lock()
+	defer f.hosts.mu.Unlock()
+	f.hosts.handlers[host] = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})
+	return server
+}
+
+// sdkTool returns a tool of an SDK server named name.
+func sdkTool(name, description string) *sdk.Tool {
+	return &sdk.Tool{Name: name, Description: description, InputSchema: json.RawMessage(`{"type":"object"}`)}
+}
+
+// registryEntry is an active entry of the registry with the remotes, as JSON.
+func registryEntry(name, remotes string) string {
+	return `{"server":{"name":"` + name + `","title":"Title of ` + name + `","description":"About ` + name + `",` +
+		`"version":"1.0.0","remotes":` + remotes + `},"_meta":{"io.modelcontextprotocol.registry/official":` +
+		`{"status":"active","statusChangedAt":"2026-12-01T00:00:00Z","publishedAt":"2026-12-01T00:00:00Z","isLatest":true}}}`
+}
+
+// connectAllFeaturedBut keeps a connector of every shipped server but the ones named.
+func (f *fixture) connectAllFeaturedBut(t *testing.T, names ...string) {
+	t.Helper()
+	list, err := connectors.LoadFeatured()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list {
+		if !contains(names, s.Name) {
+			if err := f.store.Add(t.Context(), connectors.Connector{Name: s.Name, Title: s.Title, URL: s.URL, Transport: s.Transport}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// must returns a function that returns the text of an action that did not fail.
+func must(t *testing.T) func(string, error) string {
+	return func(text string, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("the action returned %v", err)
+		}
+		return text
+	}
+}
+
+func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t,
+		registryEntry("io.example/packages", `null`),
+		registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
+			`"headers":[{"name":"Authorization","description":"The token","isRequired":true,"isSecret":true}]}]`),
+	)
+	f.connectAllFeaturedBut(t, "context7")
+
+	got := must(t)(f.manager.Search(t.Context(), "docs"))
+
+	want := "context7 — Context7: Up-to-date documentation and code examples of programming libraries\n" +
+		"io.example/docs — Title of io.example/docs: About io.example/docs (needs a key)"
+	if got != want {
+		t.Fatalf("Search returned\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestASearchThatFindsNothingSaysSo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "zzz"))
+
+	if got != `Nothing found for "zzz".` {
+		t.Fatalf("Search returned %q", got)
+	}
+}
+
+func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.connectAllFeaturedBut(t)
+	f.hosts.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+
+	got := must(t)(f.manager.Search(t.Context(), "docs"))
+
+	if got != "The registry did not answer: the registry answered 503 Service Unavailable" {
+		t.Fatalf("Search returned %q", got)
+	}
+}
+
+func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, strings.Replace(registryEntry("io.example/docs",
+		`[{"type":"streamable-http","url":"https://docs.example/mcp"}]`), `"title":"Title of io.example/docs",`, "", 1))
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "docs"))
+
+	if got != "io.example/docs — io.example/docs: About io.example/docs" {
+		t.Fatalf("Search returned %q", got)
+	}
+}
+
+func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	long := strings.Repeat("x", 56)
+	f.serve("srv.test", sdkTool("a.b", "Does a.b\nIn detail."), sdkTool("a_b", "Does a_b"), sdkTool(long, "Long"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := "srv.test is connected as srv-test.\n" +
+		"a.b: Does a.b\n" +
+		"Left out: a_b, " + long + "\n" +
+		"Every tool asks the owner before it runs."
+	if got != want {
+		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
+	}
+	c, err := f.store.Get(t.Context(), "srv-test")
+	if err != nil || !c.Connected || c.Title != "srv.test" || c.URL != "https://srv.test/mcp" || c.Transport != "streamable-http" {
+		t.Fatalf("the store holds %+v, %v; want srv-test connected", c, err)
+	}
+	tools, err := f.store.Tools(t.Context(), "srv-test")
+	if err != nil || len(tools) != 1 || tools[0].Name != "a.b" || tools[0].Description != "Does a.b\nIn detail." ||
+		tools[0].State != connectors.Asks || string(tools[0].InputSchema) != `{"type":"object"}` {
+		t.Fatalf("the store holds the tools %+v, %v; want a.b asking", tools, err)
+	}
+}
+
+func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.connectAllFeaturedBut(t)
+	f.serve("mcp.context7.com", sdkTool("docs", "Docs"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "context7"))
+
+	if got != "Context7 is already connected." {
+		t.Fatalf("Connect returned %q", got)
+	}
+	if asked := f.hosts.requests("mcp.context7.com"); len(asked) != 0 {
+		t.Fatalf("the server was asked %d requests, want none", len(asked))
+	}
+}
+
+// expectNoConnectors fails the test when the store holds a connector.
+func (f *fixture) expectNoConnectors(t *testing.T) {
+	t.Helper()
+	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
+		t.Fatalf("the store holds %+v, %v; want no connector", list, err)
+	}
+}
+
+func TestAServerThatAsksForASignInIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.hosts.handlers["srv.test"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	if got != "srv.test asks for a sign-in Duq cannot do yet." {
+		t.Fatalf("Connect returned %q", got)
+	}
+	f.expectNoConnectors(t)
+}
+
+func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	server := f.serve("srv.test")
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "tools/list" {
+				return nil, errors.New("boom")
+			}
+			return next(ctx, method, req)
+		}
+	})
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	// The SDK names the method the server failed: the text is "srv.test did not connect: calling "tools/list": boom".
+	if !strings.HasPrefix(got, "srv.test did not connect: ") || !strings.HasSuffix(got, ": boom") {
+		t.Fatalf("Connect returned %q, want the cause boom", got)
+	}
+	f.expectNoConnectors(t)
+}
+
+// keyed is the entry of the registry io.example/docs, whose server at docs.example asks for a token.
+var keyed = registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
+	`"headers":[{"name":"Authorization","description":"The token.","isRequired":true,"isSecret":true,"value":"Bearer {token}"}]}]`)
+
+func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, keyed)
+	f.serve("docs.example", sdkTool("find", "Finds"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+
+	if got != "Title of io.example/docs needs a key: The token. The owner sends: /key docs <key>" {
+		t.Fatalf("Connect returned %q", got)
+	}
+	c, err := f.store.Get(t.Context(), "docs")
+	want := connectors.Connector{
+		Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: "streamable-http",
+		Headers: []connectors.Header{{Name: "Authorization", Description: "The token.", Value: "Bearer {token}", Required: true, Secret: true}},
+	}
+	if err != nil || !reflect.DeepEqual(c, want) {
+		t.Fatalf("the store holds %+v, %v; want %+v", c, err, want)
+	}
+	if asked := f.hosts.requests("docs.example"); len(asked) != 0 {
+		t.Fatalf("the server was asked %d requests, want none", len(asked))
+	}
+}
+
+func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true, Secret: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := must(t)(f.manager.Key(t.Context(), "srv", "abc"))
+
+	if want := "Srv is connected as srv.\nfind: Finds\nEvery tool asks the owner before it runs."; got != want {
+		t.Fatalf("Key returned %q, want %q", got, want)
+	}
+	if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer abc"}` {
+		t.Fatalf("the secret connector/srv is %q, %v; want Authorization: Bearer abc", secret, err)
+	}
+	for _, r := range f.hosts.requests("srv.test") {
+		if r.Header.Get("Authorization") != "Bearer abc" {
+			t.Fatalf("a request to the server had the headers %v, want Authorization: Bearer abc", r.Header)
+		}
+	}
+}
+
+func TestADeclaredValueWithoutAPlaceForTheKeyIsTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer", Required: true, Secret: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := must(t)(f.manager.Key(t.Context(), "srv", "abc"))
+
+	if got != "Srv declares the header Authorization with no place for the key." {
+		t.Fatalf("Key returned %q", got)
+	}
+	if _, err := f.secrets.Get(t.Context(), "connector/srv"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret connector/srv is kept (%v), want none", err)
+	}
+}
+
+func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	for _, name := range []string{"nothing", "srv-test"} {
+		if got := must(t)(f.manager.Key(t.Context(), name, "abc")); got != "Nothing asks for a key." {
+			t.Fatalf("Key(%q) returned %q", name, got)
+		}
+		if _, err := f.secrets.Get(t.Context(), "connector/"+name); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret connector/%s is kept (%v), want none", name, err)
+		}
+	}
+}
+
+func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+		Headers: []connectors.Header{
+			{Name: "X-Key", Description: "The key", Required: true, Secret: true},
+			{Name: "X-Region", Description: "The region"},
+			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true, Secret: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	first := must(t)(f.manager.Key(t.Context(), "srv", "k"))
+	second := must(t)(f.manager.Key(t.Context(), "srv", "t"))
+
+	if first != "Srv needs a key: The token. The owner sends: /key srv <key>" {
+		t.Fatalf("the first key returned %q, want the question of the token", first)
+	}
+	if !strings.HasPrefix(second, "Srv is connected as srv.") {
+		t.Fatalf("the second key returned %q, want the connection", second)
+	}
+	if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
+		t.Fatalf("the secret connector/srv is %q, %v", secret, err)
+	}
+}
+
+func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, keyed)
+	f.hosts.handlers["docs.example"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+
+	got := must(t)(f.manager.Key(t.Context(), "docs", "wrong"))
+
+	if got != "Title of io.example/docs asks for a sign-in Duq cannot do yet." {
+		t.Fatalf("Key returned %q", got)
+	}
+	f.expectNoConnectors(t)
+	if _, err := f.secrets.Get(t.Context(), "connector/docs"); !errors.Is(err, secrets.ErrNotFound) {
+		t.Fatalf("the secret connector/docs is kept (%v), want none", err)
+	}
+}
+
+func TestAServerTheRegistryDoesNotKnowIsTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/missing"))
+
+	if got != "io.example/missing did not connect: the registry answered 404 Not Found" {
+		t.Fatalf("Connect returned %q", got)
+	}
+	f.expectNoConnectors(t)
+}

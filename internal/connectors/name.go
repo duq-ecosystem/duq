@@ -8,6 +8,12 @@ import (
 // nameLength is the longest name of a connector.
 const nameLength = 24
 
+// toolNameLength is the longest name of a tool given to the model.
+const toolNameLength = 64
+
+// outsideToolName matches a character a tool's name given to the model does not have.
+var outsideToolName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
 // outsideName matches a run of characters a connector's name does not have.
 var outsideName = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -26,4 +32,10 @@ func hostName(host string) string {
 func connectorName(s string) string {
 	name := strings.Trim(outsideName.ReplaceAllString(strings.ToLower(s), "-"), "-")
 	return strings.TrimRight(name[:min(len(name), nameLength)], "-")
+}
+
+// toolName returns the name given to the model of the tool of the connector: <connector>_<tool>, every character of
+// the tool's name outside a-z, A-Z, 0-9, _ and - turned into _.
+func toolName(connector, tool string) string {
+	return connector + "_" + outsideToolName.ReplaceAllString(tool, "_")
 }

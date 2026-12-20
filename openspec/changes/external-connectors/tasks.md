@@ -22,7 +22,7 @@ code that makes it pass. One commit per task.
 
 ## 3. The core
 
-- [ ] 3.1 `internal/connectors` (D-4): `Manager` — the search, the connection, `Key`, covering the `Pipeline:`
+- [x] 3.1 `internal/connectors` (D-4): `Manager` — the search, the connection, `Key`, covering the `Pipeline:`
       scenarios of the first two requirements of the delta but those of the command `/key`
 - [ ] 3.2 `internal/connectors` (D-4): `Manager` — the states, the list, the refresh, the removal, covering the
       `Pipeline:` scenarios of `The owner tells Duq how each tool runs` and

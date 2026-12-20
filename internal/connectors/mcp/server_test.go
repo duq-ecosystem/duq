@@ -28,6 +28,7 @@ func (h handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	select {
 	case <-w.started:
 	case <-req.Context().Done():
+		cancel()
 		return nil, req.Context().Err()
 	}
 	return &http.Response{
