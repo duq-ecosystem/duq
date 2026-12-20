@@ -133,7 +133,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 		return engine.Reply{}, err
 	}
 	defer e.takeParts()
-	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig)
+	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig) //nolint:contextcheck // the process outlives the call: it stops with stop or close.
 	if err != nil {
 		return engine.Reply{}, err
 	}
@@ -141,7 +141,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	if !errors.Is(err, errSessionLost) {
 		return reply, err
 	}
-	if p, _, err = e.process(req.System, "", token, mcpConfig); err != nil {
+	if p, _, err = e.process(req.System, "", token, mcpConfig); err != nil { //nolint:contextcheck // the process outlives the call: it stops with stop or close.
 		return engine.Reply{}, err
 	}
 	return e.call(ctx, p, engine.Prompt(req, true), req.Watch, hasTools)

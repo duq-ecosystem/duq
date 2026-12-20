@@ -65,7 +65,7 @@ func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
 	existing := installation("native", "https://api.deepseek.com", noRuntime)
 	home := withExecutable(t, ".local/bin/claude")
-	text, changed, err := switched(installedAt(t, existing), "claude", home)
+	text, changed, err := switched(t.Context(), installedAt(t, existing), "claude", home)
 	if err != nil || !changed {
 		t.Fatalf("the switch reports %v, %v; want a change", changed, err)
 	}
@@ -83,7 +83,7 @@ func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
 	home := withExecutable(t, ".local/bin/claude")
 	existing := installation("claude", "", filepath.Join(home, ".local/bin/claude"))
-	text, changed, err := switched(installedAt(t, existing), "native", home)
+	text, changed, err := switched(t.Context(), installedAt(t, existing), "native", home)
 	if err != nil || !changed {
 		t.Fatalf("the switch reports %v, %v; want a change", changed, err)
 	}
@@ -101,14 +101,14 @@ func TestASwitchToTheEngineOfTheInstallationChangesNothing(t *testing.T) {
 	t.Parallel()
 	home := withExecutable(t, ".local/bin/claude")
 	dir := installedAt(t, installation("claude", "", filepath.Join(home, ".local/bin/claude")))
-	if _, changed, err := switched(dir, "claude", home); err != nil || changed {
+	if _, changed, err := switched(t.Context(), dir, "claude", home); err != nil || changed {
 		t.Errorf("the switch reports %v, %v; want no change", changed, err)
 	}
 }
 
 func TestAnUnknownEngineIsRefusedWithTheNamesOfTheEngines(t *testing.T) {
 	t.Parallel()
-	_, _, err := switched(t.TempDir(), "gpt", t.TempDir())
+	_, _, err := switched(t.Context(), t.TempDir(), "gpt", t.TempDir())
 	want := `unknown engine "gpt": one of antigravity, claude, native`
 	if err == nil || err.Error() != want {
 		t.Errorf("the switch fails with %v, want %q", err, want)
@@ -119,7 +119,7 @@ func TestAMissingRuntimeIsRefusedWithTheInstallCommand(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	dir := installedAt(t, installation("native", "https://api.deepseek.com", noRuntime))
-	_, _, err := switched(dir, "claude", home)
+	_, _, err := switched(t.Context(), dir, "claude", home)
 	want := "the runtime of claude is not installed at " + filepath.Join(home, ".local/bin/claude") +
 		": run the install command with DUQ_ENGINE=claude"
 	if err == nil || err.Error() != want {
@@ -129,7 +129,7 @@ func TestAMissingRuntimeIsRefusedWithTheInstallCommand(t *testing.T) {
 
 func TestADirectoryWithoutAnInstallationIsRefused(t *testing.T) {
 	t.Parallel()
-	_, _, err := switched(t.TempDir(), "native", t.TempDir())
+	_, _, err := switched(t.Context(), t.TempDir(), "native", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), ".env") {
 		t.Errorf("the switch fails with %v, want an error that names .env", err)
 	}
@@ -141,7 +141,7 @@ func TestASwitchOfTheEngineKeepsTheEdge(t *testing.T) {
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_EDGE"] = "true"
 	existing["COMPOSE_PROFILES"] = "edge"
-	text, _, err := switched(installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
+	text, _, err := switched(t.Context(), installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestAChoiceThatIsNeitherTrueNorFalseStopsTheSwitch(t *testing.T) {
 	existing := installation("native", "https://api.deepseek.com", noRuntime)
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_EDGE"] = "yes"
-	_, _, err := switched(installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
+	_, _, err := switched(t.Context(), installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
 	if err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
 		t.Errorf("the switch ends with %v, want an error that names DUQ_PUBLIC_EDGE", err)
 	}
