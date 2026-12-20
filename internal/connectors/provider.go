@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -124,38 +123,13 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	return list, errors.Join(err, wrong)
 }
 
-// leftOutNames is the most names of tools left out that a text names; past it the text counts them.
-const leftOutNames = 10
-
-// leftOutLine returns the line that names the tools left out, each cut at toolNameLength characters, or counts them
-// when there are more than leftOutNames.
-func leftOutLine(left []string) string {
-	if len(left) > leftOutNames {
-		return fmt.Sprintf("Left out: %d tools", len(left))
-	}
-	listed := make([]string, 0, len(left))
-	for _, name := range left {
-		name = shown(name)
-		if short := cut(name, toolNameLength); short != name {
-			name = short + "…"
-		}
-		listed = append(listed, name)
-	}
-	return "Left out: " + strings.Join(listed, ", ")
-}
-
 // serverCard returns the preparation of a call of the tool t of the connector titled title at host: the arguments
-// unchanged, and the card of the connector, its host and the tool, then the first line of the server's description,
-// as Duq shows it (shown).
+// unchanged, and the card of the call.
 func serverCard(title, host string, t Tool) func(context.Context, json.RawMessage) (tools.Prepared, error) {
 	return func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
-		return tools.Prepared{Arguments: arguments, Card: title + " (" + host + "): " + t.Name + "\n" + shown(t.Description)}, nil
+		return tools.Prepared{Arguments: arguments, Card: serverCardText(title, host, t)}, nil
 	}
 }
-
-// notPrepared is the result of a call of connectors_connect or connectors_set_tools that its preparation did not
-// write: one the gate of an earlier version of Duq recorded.
-const notPrepared = "Ask again: this call was prepared by an earlier version of Duq."
 
 // unprepared reports whether a call of the tool name with the tools is one its preparation did not write: a call of
 // connectors_connect without its resolved connector, which runs before, or of connectors_set_tools without tools.
@@ -190,20 +164,7 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 		return refused(err)
 	}
 	args.Resolved = &c
-	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
-	var names []string
-	for _, h := range c.Headers {
-		if h.Required && asked(h.Value) {
-			names = append(names, h.Name)
-		}
-	}
-	if len(names) > 0 {
-		card += "\nAsks for: " + strings.Join(names, ", ")
-	}
-	if !checked {
-		card += "\n" + notCheckedCard
-	}
-	return tools.Prepared{Arguments: mustJSON(args), Card: card}, nil
+	return tools.Prepared{Arguments: mustJSON(args), Card: connectCardText(c, askedNames(c), checked)}, nil
 }
 
 // prepareSetTools writes the names of the tools a call of connectors_set_tools sets into the call's arguments, with
@@ -214,20 +175,17 @@ func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessag
 	}
 	var args setToolsArguments
 	if err := json.Unmarshal(arguments, &args); err != nil {
-		return tools.Prepared{Refusal: "invalid arguments: " + err.Error()}, nil
+		return tools.Prepared{Refusal: invalidArgumentsText(err)}, nil
 	}
 	c, names, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
 	if err != nil {
 		return refused(err)
 	}
 	if len(names) == 0 {
-		return tools.Prepared{Refusal: c.Title + " has no tools to set."}, nil
+		return tools.Prepared{Refusal: noToolsToSetText(c.Title)}, nil
 	}
 	args.Tools = names
-	return tools.Prepared{
-		Arguments: mustJSON(args),
-		Card:      c.Title + ": set " + strings.Join(names, ", ") + " to " + args.State,
-	}, nil
+	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, args.State)}, nil
 }
 
 // refused returns the preparation that err refuses: a refusal of the connectors, or the error of the core.
@@ -307,10 +265,10 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		State     string   `json:"state"`
 	}
 	if err := json.Unmarshal(arguments, &args); err != nil {
-		return tools.Result{Content: "invalid arguments: " + err.Error(), IsError: true}, nil
+		return tools.Result{Content: invalidArgumentsText(err), IsError: true}, nil
 	}
 	if unprepared(name, args.Tools) {
-		return tools.Result{Content: notPrepared, IsError: true}, nil
+		return tools.Result{Content: notPreparedText, IsError: true}, nil
 	}
 	m := p.manager
 	var text string
@@ -340,23 +298,19 @@ func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
 	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
 		panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
 	}
-	takes := "no arguments"
-	if len(schema.Properties) > 0 {
-		takes = strings.Join(slices.Sorted(maps.Keys(schema.Properties)), ", ")
-	}
-	wrong := func(what string) string { return tool.Name + " takes " + takes + "; " + what + "." }
+	takes := slices.Sorted(maps.Keys(schema.Properties))
 	var args map[string]any
 	if json.Unmarshal(arguments, &args) != nil {
-		return wrong("the arguments are not a JSON object")
+		return wrongArgumentsText(tool.Name, takes, notObjectReason)
 	}
 	for _, key := range slices.Sorted(maps.Keys(args)) {
 		if _, ok := schema.Properties[key]; !ok {
-			return wrong("it does not take " + key)
+			return wrongArgumentsText(tool.Name, takes, notTakenReason(key))
 		}
 	}
 	for _, key := range schema.Required {
 		if value, ok := args[key].(string); !ok || value == "" {
-			return wrong(key + " is missing or empty")
+			return wrongArgumentsText(tool.Name, takes, missingReason(key))
 		}
 	}
 	return ""
@@ -376,7 +330,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		return tools.Result{}, err
 	}
 	if !found {
-		return tools.Result{Content: name + " is not a tool of Duq any more.", IsError: true}, nil
+		return tools.Result{Content: goneToolText(name), IsError: true}, nil
 	}
 	server, err := p.manager.server(ctx, connector)
 	if err != nil {
@@ -390,9 +344,9 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 	var past mcp.TooLarge
 	switch {
 	case errors.As(err, &past):
-		return tools.Result{Content: connector.Title + " " + past.Error(), IsError: true}, nil
+		return tools.Result{Content: tooLargeText(connector.Title, past.Limit), IsError: true}, nil
 	case err != nil:
-		return tools.Result{Content: connector.Title + " did not answer: " + told(err), IsError: true}, nil
+		return tools.Result{Content: didNotAnswerText(connector.Title, err), IsError: true}, nil
 	}
 	return res, nil
 }

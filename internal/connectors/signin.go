@@ -41,6 +41,28 @@ func NewSignIns(publicURL string, timeout time.Duration, tell func(ctx context.C
 	}
 }
 
+// available reports whether Duq can sign in: it has a public address, at which an authorization server sends the
+// owner back.
+func (s *SignIns) available() bool {
+	return s.publicURL != ""
+}
+
+// client returns the client Duq is known as to an authorization server.
+func (s *SignIns) client() mcp.ClientMetadata {
+	return ClientDocument(s.publicURL)
+}
+
+// signer is what a sign-in needs of the connectors: the session that signs in to the server of a connector, the
+// keeping of what it read, and the removal of a connection that did not sign in.
+type signer interface {
+	// signIn signs in to the server of c by fetch and returns the tools the server lists.
+	signIn(ctx context.Context, c Connector, fetch mcp.Fetch) ([]mcp.Definition, error)
+	// connected keeps the tools of the definitions of the server of c and returns the text of the connection.
+	connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error)
+	// drop removes the connector name.
+	drop(ctx context.Context, name string) error
+}
+
 // signIn is one sign-in under way.
 type signIn struct {
 	once sync.Once
@@ -58,7 +80,7 @@ type signIn struct {
 }
 
 // errRemoved is the cause of the end of a sign-in whose connector is removed.
-var errRemoved = errors.New("the connector is removed")
+var errRemoved = errors.New(removedReason)
 
 // give sets the link or the answer of the sign-in once, and reports whether it did.
 func (p *signIn) give(link, answer string) bool {
@@ -151,16 +173,16 @@ func (s *SignIns) end(name string, p *signIn) {
 	}
 }
 
-// begin starts a sign-in to the server of c, at its connection or, again, at a call of a tool, or joins the one under
-// way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended before
-// one.
-func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, error) {
-	p, started := m.signIns.join(context.WithoutCancel(ctx), c.Name)
+// begin starts a sign-in to the server of c by by, at its connection or, again, at a call of a tool, or joins the
+// one under way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended
+// before one. A sign-in that gives no link within start is ended.
+func (s *SignIns) begin(ctx context.Context, c Connector, again bool, by signer, start time.Duration) (string, error) {
+	p, started := s.join(context.WithoutCancel(ctx), c.Name)
 	if started {
 		go func() {
 			defer close(p.done)
 			defer p.cancel(nil)
-			m.signIn(p.ctx, c, again, p)
+			s.run(p.ctx, c, again, by, start, p)
 		}()
 	}
 	select {
@@ -171,58 +193,53 @@ func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, e
 	if p.link == "" {
 		return p.answer, nil
 	}
-	asks := " asks for a sign-in. The owner opens: "
-	if again {
-		asks = " asks for a sign-in again. The owner opens: "
-	}
-	return c.Title + asks + p.link, nil
+	return signInLinkText(c.Title, p.link, again), nil
 }
 
-// signIn runs the sign-in p to the server of c within the sign-in's time, and ends it when it gave no link within
-// the Manager's timeout. It tells the owner its end when it gave a link, and otherwise gives its end to the request
-// that started it, dropping a connection that did not sign in. A sign-in ended by the removal of its connector tells
-// nothing and drops nothing.
-func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn) {
-	signing, cancel := context.WithTimeout(ctx, m.signIns.timeout)
+// run runs the sign-in p to the server of c within the sign-in's time, and ends it when it gave no link within
+// start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that started it,
+// dropping a connection that did not sign in. A sign-in ended by the removal of its connector tells nothing and drops
+// nothing.
+func (s *SignIns) run(ctx context.Context, c Connector, again bool, by signer, start time.Duration, p *signIn) {
+	signing, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	starting, stop := m.startBound(signing, c, p)
+	starting, stop := startBound(signing, c, start, p)
 	defer stop()
-	text, err := m.signedIn(starting, c, again, p)
-	m.signIns.end(c.Name, p)
+	text, err := s.signedIn(starting, c, again, by, p)
+	s.end(c.Name, p)
 	if errors.Is(context.Cause(ctx), errRemoved) {
-		p.give("", c.Title+" did not sign in: "+errRemoved.Error())
+		p.give("", notSignedInText(c.Title, errRemoved.Error()))
 		return
 	}
 	linked := !p.ended() && p.link != ""
 	var refused denied
 	switch {
 	case errors.As(err, &refused):
-		text = c.Title + " did not sign in: " + refused.Error()
+		text = notSignedInText(c.Title, refused.Error())
 	case err != nil && linked && signing.Err() != nil:
-		text = c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
+		text = linkExpiredText(c.Title)
 	case err != nil:
-		text = c.Title + " did not sign in: " + told(err)
+		text = notSignedInText(c.Title, told(err))
 	}
 	if linked {
-		m.signIns.tell(ctx, text)
+		s.tell(ctx, text)
 		return
 	}
 	if err != nil && !again {
-		if err := m.grants.drop(ctx, c.Name); err != nil {
-			text = c.Title + " did not sign in: " + err.Error()
+		if err := by.drop(ctx, c.Name); err != nil {
+			text = notSignedInText(c.Title, err.Error())
 		}
 	}
 	p.give("", text)
 }
 
 // startBound returns the context of the sign-in p to the server of c in ctx, ended, with the answer that it did not
-// start, when p gave no link within the Manager's timeout; and the function that releases it.
-func (m *Manager) startBound(ctx context.Context, c Connector, p *signIn) (context.Context, func()) {
+// start, when p gave no link within start; and the function that releases it.
+func startBound(ctx context.Context, c Connector, start time.Duration, p *signIn) (context.Context, func()) {
 	starting, stop := context.WithCancel(ctx)
-	start, started := context.WithTimeout(ctx, m.timeout)
-	context.AfterFunc(start, func() {
-		if errors.Is(start.Err(), context.DeadlineExceeded) &&
-			p.give("", c.Title+" did not sign in: its sign-in did not start in time") {
+	bound, started := context.WithTimeout(ctx, start)
+	context.AfterFunc(bound, func() {
+		if errors.Is(bound.Err(), context.DeadlineExceeded) && p.give("", notSignedInText(c.Title, notStartedReason)) {
 			stop()
 		}
 	})
@@ -233,20 +250,15 @@ func (m *Manager) startBound(ctx context.Context, c Connector, p *signIn) (conte
 }
 
 // signedIn signs in to the server of c by p and returns the text of its end.
-func (m *Manager) signedIn(ctx context.Context, c Connector, again bool, p *signIn) (string, error) {
-	s, err := m.server(ctx, c)
-	if err != nil {
-		return "", err
-	}
-	s.OAuth = m.oauth(c.Name, nil)
-	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
+func (s *SignIns) signedIn(ctx context.Context, c Connector, again bool, by signer, p *signIn) (string, error) {
+	definitions, err := by.signIn(ctx, c, s.fetch(p))
 	switch {
 	case err != nil:
 		return "", err
 	case again:
-		return c.Title + " is signed in.", nil
+		return signedInText(c.Title), nil
 	default:
-		return m.connected(ctx, c, definitions)
+		return by.connected(ctx, c, definitions)
 	}
 }
 
@@ -260,7 +272,7 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	delete(s.states, state)
 	s.mu.Unlock()
 	if !ok {
-		page(w, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
+		page(w, http.StatusNotFound, linkGonePage)
 		return
 	}
 	if e := q.Get("error"); e != "" {
@@ -269,11 +281,11 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		err := denied(e)
 		got <- callback{err: err}
-		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
+		page(w, http.StatusOK, notSignedInPage(err))
 		return
 	}
 	got <- callback{authorization: mcp.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
-	page(w, http.StatusOK, "Signed in. Return to the chat with Duq.")
+	page(w, http.StatusOK, signedInPage)
 }
 
 // refusals are the error codes of an authorization server's answer to the redirect address, RFC 6749 §4.1.2.1.
@@ -286,7 +298,7 @@ var refusals = []string{ //nolint:gochecknoglobals // The list of RFC 6749, read
 type denied string
 
 func (r denied) Error() string {
-	return "the service refused: " + string(r)
+	return deniedReason(string(r))
 }
 
 // page answers the owner's browser with the status and the text.

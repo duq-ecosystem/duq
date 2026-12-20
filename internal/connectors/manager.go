@@ -2,45 +2,25 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// placeholder matches the {variable} of the declared value of a header.
-var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
-
-// nothingAsks is the answer to a key no connector waits for.
-const nothingAsks = "Nothing asks for a key."
-
-// Limits are the bounds of what is kept of a server: its tools, and the bytes of a tool's description and of its
-// schema.
-type Limits struct {
-	Tools int
-	Text  int
-	// Definitions is the most bytes of the names, descriptions and schemas of all the kept tools of one server.
-	Definitions int
-}
-
-// Manager holds the actions over the connectors. Each returns the text told to the owner; a failure of a server or of
-// the registry is text that says so, and only a failure of the core is an error.
+// Manager holds the actions over the connectors. Each computes what it did and answers it with the text told to the
+// owner; a failure of a server or of the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
 	store    Store
 	client   *mcp.Client
 	resolver *resolver
-	secrets  secrets.Store
+	keys     keys
+	grants   *grants
 	signIns  *SignIns
 	limits   Limits
-	grants   *grants
 	// timeout bounds the start of a sign-in, until its link.
 	timeout time.Duration
 }
@@ -48,7 +28,7 @@ type Manager struct {
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
 // the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, of whose servers it
 // keeps within limits, and whose sign-ins give their link within timeout.
-func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns,
+func NewManager(store Store, client *mcp.Client, reg *registry.Client, kept secrets.Store, signIns *SignIns,
 	limits Limits, timeout time.Duration,
 ) (*Manager, error) {
 	featured, err := loadFeatured()
@@ -56,9 +36,9 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 		return nil, err
 	}
 	return &Manager{
-		store: store, client: client, resolver: &resolver{store: store, registry: reg, featured: featured}, secrets: keys,
-		signIns: signIns, limits: limits,
-		grants: &grants{store: store, secrets: keys}, timeout: timeout,
+		store: store, client: client, resolver: &resolver{store: store, registry: reg, featured: featured},
+		keys: keys{secrets: kept}, grants: &grants{store: store, secrets: kept}, signIns: signIns, limits: limits,
+		timeout: timeout,
 	}, nil
 }
 
@@ -69,49 +49,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var lines []string
-	for _, f := range found.shipped {
-		lines = append(lines, serverLine(f.Name, f.Title, f.Description, false, true))
-	}
-	if found.failed != nil {
-		lines = append(lines, "The registry did not answer: "+told(found.failed))
-	}
-	for _, o := range found.offers {
-		lines = append(lines, serverLine(o.Name, o.Title, o.Description, needsKey(o.Headers), false))
-	}
-	if len(lines) == 0 {
-		return `Nothing found for "` + query + `".`, nil
-	}
-	return strings.Join(lines, "\n"), nil
-}
-
-// notCheckedLine is the mark of the line of a server in a search that is not of the list shipped with Duq.
-const notCheckedLine = " (not checked by Duq)"
-
-// notCheckedCard is the mark of the card of a connection of a server that is not of the list shipped with Duq.
-const notCheckedCard = "Not checked by Duq."
-
-// serverLine returns the line of a server in a search, marked when it needs a key and when it is not checked.
-func serverLine(name, title, description string, key, checked bool) string {
-	line := name + " — " + title + ": " + description
-	if key {
-		line += " (needs a key)"
-	}
-	if !checked {
-		line += notCheckedLine
-	}
-	return line
-}
-
-// needsKey reports whether one of the headers is required and asked of the owner.
-func needsKey(headers []Header) bool {
-	return slices.ContainsFunc(headers, func(h Header) bool { return h.Required && asked(h.Value) })
-}
-
-// asked reports whether a header declared with the value is asked of the owner: the value is empty or has a
-// placeholder.
-func asked(value string) bool {
-	return value == "" || placeholder.MatchString(value)
+	return searchText(query, found), nil
 }
 
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
@@ -134,22 +72,10 @@ func (m *Manager) connectTo(ctx context.Context, server string, c Connector) (st
 	if kept.URL != c.URL {
 		return "", refusal{takenText(server, c.Name)}
 	}
-	c = kept
-	if c.Connected {
-		return c.Title + " is already connected.", nil
+	if kept.Connected {
+		return alreadyConnectedText(kept.Title), nil
 	}
-	return m.finish(ctx, c)
-}
-
-// unfillable returns the first required header of c whose declared value has more than one placeholder, which one
-// key cannot fill, and whether there is one.
-func unfillable(c Connector) (Header, bool) {
-	for _, h := range c.Headers {
-		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
-			return h, true
-		}
-	}
-	return Header{}, false
+	return m.finish(ctx, kept)
 }
 
 // kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.
@@ -164,13 +90,12 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
 // and keeps them, each asking the owner.
 func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
-	keys, err := m.keys(ctx, c.Name)
+	values, err := m.keys.kept(ctx, c.Name)
 	if err != nil {
 		return "", err
 	}
-	if h, ok := waiting(c, keys); ok {
-		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
-			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
+	if h, ok := waiting(c, values); ok {
+		return needsKeyText(c, h), nil
 	}
 	s, err := m.server(ctx, c)
 	if err != nil {
@@ -181,7 +106,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return m.unauthorized(ctx, c, false)
 	}
 	if err != nil {
-		return c.Title + " did not connect: " + told(err), m.grants.drop(ctx, c.Name)
+		return didNotConnectText(c.Title, err), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, definitions)
 }
@@ -191,120 +116,47 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (string, error) {
 	var text string
 	switch {
-	case m.signIns.publicURL == "":
-		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
-			"run the install command again and give one."
+	case !m.signIns.available():
+		text = noPublicAddressText(c.Title)
 	case c.Transport != mcp.StreamableHTTP:
-		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
+		text = noSignInTransportText(c.Title)
 	default:
-		return m.begin(ctx, c, again)
+		return m.signIns.begin(ctx, c, again, m, m.timeout)
 	}
 	if again {
 		return text, nil
 	}
-	return text, m.grants.drop(ctx, c.Name)
+	return text, m.drop(ctx, c.Name)
+}
+
+// signIn signs in to the server of c by fetch and returns the tools the server lists.
+func (m *Manager) signIn(ctx context.Context, c Connector, fetch mcp.Fetch) ([]mcp.Definition, error) {
+	s, err := m.server(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	s.OAuth = m.oauth(c.Name, nil)
+	return m.client.SignIn(ctx, s, fetch)
 }
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
 // the connection.
 func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
 	kept, left := choose(c, definitions, m.limits)
-	lines := make([]string, 0, len(kept))
-	for _, t := range kept {
-		lines = append(lines, t.Name+": "+shown(t.Description))
-	}
 	if _, err := m.replace(ctx, c.Name, kept); err != nil {
 		return answer("", err)
 	}
-	text := []string{c.Title + " is connected as " + c.Name + "."}
-	text = append(text, lines...)
-	if len(left) > 0 {
-		text = append(text, leftOutLine(left))
-	}
-	text = append(text, "Every tool asks the owner before it runs.")
-	return strings.Join(text, "\n"), nil
+	return connectedText(c, kept, left), nil
 }
 
-// read reads the tools of the server of c, chosen.
-func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
-	s, err := m.server(ctx, c)
-	if err != nil {
-		return nil, nil, err
-	}
-	definitions, err := m.client.Tools(ctx, s)
-	if err != nil {
-		return nil, nil, err
-	}
-	kept, left := choose(c, definitions, m.limits)
-	return kept, left, nil
-}
-
-// choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner, at
-// most limits.Tools of them. It leaves out, and names, a tool whose name given to the model is longer than
-// toolNameLength or equals an earlier one's, whose description or schema is longer than limits.Text bytes, a tool
-// the store cannot keep or whose schema an engine does not take, a tool that would pass limits.Definitions bytes of
-// all the kept tools, and every tool past the bound.
-func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, []string) {
-	var kept []Tool
-	var left []string
-	seen := map[string]bool{}
-	total := 0
-	for _, d := range definitions {
-		model := toolName(c.Name, d.Name)
-		size := len(d.Name) + len(d.Description) + len(d.InputSchema)
-		if seen[model] || len(kept) == limits.Tools || total+size > limits.Definitions || !keepable(model, d, limits) {
-			left = append(left, d.Name)
-			continue
-		}
-		seen[model] = true
-		total += size
-		kept = append(kept, Tool{
-			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: Asks,
-		})
-	}
-	return kept, left
-}
-
-// keepable reports whether the definition d, given to the model as model, can be kept: its name given to the model
-// is at most toolNameLength long, its description and schema at most limits.Text bytes, the store can keep it, its
-// name is plain, and its schema is one every engine takes.
-func keepable(model string, d mcp.Definition, limits Limits) bool {
-	return len(model) <= toolNameLength && len(d.Description) <= limits.Text && len(d.InputSchema) <= limits.Text &&
-		Keepable(d.Name, d.Description, string(d.InputSchema)) && plain(d.Name) &&
-		tools.ObjectSchema(d.InputSchema)
-}
-
-// keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
-func (m *Manager) keys(ctx context.Context, name string) (map[string]string, error) {
-	keys := map[string]string{}
-	value, err := m.secrets.Get(ctx, secretName(name))
-	switch {
-	case errors.Is(err, secrets.ErrNotFound):
-		return keys, nil
-	case err != nil:
-		return nil, err
-	}
-	return keys, json.Unmarshal([]byte(value), &keys)
-}
-
-// headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
-// every required header that is not asked of the owner.
-func (m *Manager) headers(ctx context.Context, c Connector) (map[string]string, error) {
-	headers, err := m.keys(ctx, c.Name)
-	if err != nil {
-		return nil, err
-	}
-	for _, h := range c.Headers {
-		if h.Required && !asked(h.Value) {
-			headers[h.Name] = h.Value
-		}
-	}
-	return headers, nil
+// drop removes the connector name with its tools, its keys and its sign-in.
+func (m *Manager) drop(ctx context.Context, name string) error {
+	return m.grants.drop(ctx, name)
 }
 
 // server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
 func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
-	headers, err := m.headers(ctx, c)
+	headers, err := m.keys.headers(ctx, c)
 	if err != nil {
 		return mcp.Server{}, err
 	}
@@ -321,18 +173,45 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 
 // oauth returns the sign-in of the sessions of the server of the connector name, from the kept grant g or nil.
 func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
-	return &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Grant: g, Grants: m.grants.of(name)}
+	return &mcp.OAuth{Client: m.signIns.client(), Grant: g, Grants: m.grants.of(name)}
 }
 
-// waiting returns the first header of c that is required and asked of the owner and has no kept value in keys, and
-// whether there is one.
-func waiting(c Connector, keys map[string]string) (Header, bool) {
-	for _, h := range c.Headers {
-		if _, kept := keys[h.Name]; h.Required && asked(h.Value) && !kept {
-			return h, true
-		}
+// read reads the tools of the server of c, chosen.
+func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
+	s, err := m.server(ctx, c)
+	if err != nil {
+		return nil, nil, err
 	}
-	return Header{}, false
+	definitions, err := m.client.Tools(ctx, s)
+	if err != nil {
+		return nil, nil, err
+	}
+	kept, left := choose(c, definitions, m.limits)
+	return kept, left, nil
+}
+
+// replace keeps the tools read of the server of the connector name merged with its kept ones, under the connector's
+// lock, and returns the merge. A connector removed meanwhile is a refusal.
+func (m *Manager) replace(ctx context.Context, name string, read []Tool) (merged, error) {
+	var out merged
+	err := m.grants.under(name, func() error {
+		before, err := m.store.Tools(ctx, name)
+		if err != nil {
+			return err
+		}
+		out = merge(before, read)
+		return m.store.SetTools(ctx, name, out.kept)
+	})
+	return out, vanished(err, name)
+}
+
+// vanished returns, when err is the store's ErrNotFound, the refusal of the connector name that is not kept, or
+// that was removed while an action ran; otherwise err.
+func vanished(err error, name string) error {
+	if errors.Is(err, ErrNotFound) {
+		return refusal{notConnectedText(name)}
+	}
+	return err
 }
 
 // Key keeps key as the value of the first header of the connector name that waits for one, and goes on connecting.
@@ -345,21 +224,17 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 		if c, err = m.store.Get(ctx, name); err != nil {
 			return err
 		}
-		keys, err := m.keys(ctx, name)
+		values, err := m.keys.kept(ctx, name)
 		if err != nil {
 			return err
 		}
-		h, ok := waiting(c, keys)
+		h, ok := waiting(c, values)
 		if !ok {
 			return nil
 		}
 		asks = true
-		keys[h.Name] = fill(h.Value, key)
-		value, err := json.Marshal(keys)
-		if err != nil {
-			return err
-		}
-		return m.secrets.Put(ctx, secretName(name), string(value))
+		values[h.Name] = fill(h.Value, key)
+		return m.keys.put(ctx, name, values)
 	})
 	if errors.Is(err, ErrNotFound) || err == nil && !asks {
 		return nothingAsks, nil
@@ -368,16 +243,6 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 		return "", err
 	}
 	return m.finish(ctx, c)
-}
-
-// fill returns the declared value of a header asked of the owner with its placeholder replaced by key, or key when
-// nothing is declared.
-func fill(declared, key string) string {
-	if declared == "" {
-		return key
-	}
-	at := placeholder.FindStringIndex(declared)
-	return declared[:at[0]] + key + declared[at[1]:]
 }
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
@@ -394,7 +259,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if err != nil {
 		return answer("", err)
 	}
-	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(names), state), nil
+	return toolsSetText(c.Title, len(names), state), nil
 }
 
 // chosen returns the connector named connector and the names of its tools to set to the state: the tools named, or
@@ -426,32 +291,7 @@ func (m *Manager) chosen(ctx context.Context, connector string, tools []string, 
 	return c, names, nil
 }
 
-// vanished returns, when err is the store's ErrNotFound, the refusal of the connector name that is not kept, or
-// that was removed while an action ran; otherwise err.
-func vanished(err error, name string) error {
-	if errors.Is(err, ErrNotFound) {
-		return refusal{notConnectedText(name)}
-	}
-	return err
-}
-
-// replace keeps the tools read of the server of the connector name merged with its kept ones, under the connector's
-// lock, and returns the merge. A connector removed meanwhile is a refusal.
-func (m *Manager) replace(ctx context.Context, name string, read []Tool) (merged, error) {
-	var out merged
-	err := m.grants.under(name, func() error {
-		before, err := m.store.Tools(ctx, name)
-		if err != nil {
-			return err
-		}
-		out = merge(before, read)
-		return m.store.SetTools(ctx, name, out.kept)
-	})
-	return out, vanished(err, name)
-}
-
-// Refresh reads the tools of the connector again: the store keeps the state of an unchanged tool, and a new or
-// changed one asks.
+// Refresh reads the tools of the connector again: an unchanged tool keeps its state, and a new or changed one asks.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if err != nil {
@@ -459,28 +299,16 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	read, left, err := m.read(ctx, c)
 	if err != nil {
-		return c.Title + " did not answer: " + told(err), nil
+		return didNotAnswerText(c.Title, err), nil
 	}
 	tools, err := m.replace(ctx, connector, read)
 	if err != nil {
 		return answer("", err)
 	}
-	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(tools.added), names(tools.changed), names(tools.gone))
-	if len(left) > 0 {
-		text += "\n" + leftOutLine(left)
-	}
-	return text, nil
+	return refreshedText(c.Title, tools, left), nil
 }
 
-// names returns the names joined by commas, or none when there is none.
-func names(list []string) string {
-	if len(list) == 0 {
-		return "none"
-	}
-	return strings.Join(list, ", ")
-}
-
-// Remove ends the sign-in under way of the connector, then deletes the connector, its tools, its secret and its
+// Remove ends the sign-in under way of the connector, then deletes the connector, its tools, its keys and its
 // sign-in.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
@@ -488,7 +316,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 		return answer("", vanished(err, connector))
 	}
 	m.signIns.stop(connector)
-	return c.Title + " is removed.", m.grants.drop(ctx, connector)
+	return removedText(c.Title), m.drop(ctx, connector)
 }
 
 // List returns every connector with its tools and their states, and what a connector that is not connected waits
@@ -498,31 +326,18 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(list) == 0 {
-		return "No MCP server is connected.", nil
-	}
-	var lines []string
+	all := make([]listed, 0, len(list))
 	for _, c := range list {
-		keys, err := m.keys(ctx, c.Name)
+		values, err := m.keys.kept(ctx, c.Name)
 		if err != nil {
 			return "", err
 		}
-		line := c.Name + " — " + c.Title + ", " + c.URL
-		_, waits := waiting(c, keys)
-		switch {
-		case waits:
-			line += ", waits for a key"
-		case !c.Connected:
-			line += ", waits for a sign-in"
-		}
-		lines = append(lines, line)
 		tools, err := m.store.Tools(ctx, c.Name)
 		if err != nil {
 			return "", err
 		}
-		for _, t := range tools {
-			lines = append(lines, "  "+t.Name+": "+string(t.State))
-		}
+		_, waits := waiting(c, values)
+		all = append(all, listed{connector: c, waits: waits, tools: tools})
 	}
-	return strings.Join(lines, "\n"), nil
+	return listText(all), nil
 }
