@@ -155,8 +155,10 @@ header mapping of a server), and that nests no deeper than 1000 levels, the cons
 schema by its `internal/json`, whose `defaultMaxDepth` is 1000 (`internal/json/json.go:21`), while `encoding/json`
 takes 10000, so a deeper schema would pass Go's decoder and panic in `SetStep`. A schema is not resolved as a JSON
 Schema: the SDK does not resolve a raw schema, and a resolver refuses schemas every engine takes, as a `pattern` with
-lookahead (zod's `z.email()`) or draft-04's `"exclusiveMinimum":true`. There is no `recover`. `0004_connector_tools_schema.sql` deletes the kept rows of
-earlier versions that no engine takes, by the type and by the text `x-mcp-header`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
+lookahead (zod's `z.email()`) or draft-04's `"exclusiveMinimum":true`. There is no `recover`. The goose Go migration
+`0004_connector_tools_schema.go` deletes the kept rows of earlier versions that `tools.ObjectSchema` refuses (review 4,
+item 2): SQL cannot apply the rule, it deleted a schema that only mentions `x-mcp-header` in a description and missed
+an escaped key. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
 rule, so a kept tool never fails a step of an engine that uses the bridge.
 
 The store needs no bound of its own on depth (review 2, item 11; review 3, item 9): the real Postgres keeps a schema

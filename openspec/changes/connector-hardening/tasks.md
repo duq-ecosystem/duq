@@ -85,7 +85,7 @@
 
 - [x] 9.1 `tools.ObjectSchema` by the bridge's SDK alone, its depth bound (scenario "A schema the bridge's SDK
       refuses is left out")
-- [ ] 9.2 The Go migration `0004_connector_tools_schema.go` (scenario "A kept tool no engine takes is deleted")
+- [x] 9.2 The Go migration `0004_connector_tools_schema.go` (scenario "A kept tool no engine takes is deleted")
 - [ ] 9.3 A server without a usable name (scenario "A server without a name is refused")
 - [ ] 9.4 Zl and Zp (scenario "A line or paragraph separator is not shown")
 - [ ] 9.5 `Key` under the lock; the locks are kept (scenario "Two keys at once keep both headers")

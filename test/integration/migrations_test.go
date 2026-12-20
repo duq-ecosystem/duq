@@ -2,6 +2,7 @@ package integration
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -100,7 +101,11 @@ func TestTheToolsNoEngineTakesAreDeleted(t *testing.T) {
 	}
 	for i, schema := range []string{
 		`null`, `[]`, `5`, `{}`, `{"type":"string"}`, `{"type":"object","x-mcp-header":"X"}`,
-		`{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"A"}}}`, `{"type":"object"}`,
+		`{"type":"object","properties":{"a":{"type":"string","x-mcp-head\u0065r":"A"}}}`,
+		`{"type":"object","a":` + strings.Repeat("[", 1000) + strings.Repeat("]", 1000) + `}`,
+		`{"type":"object"}`,
+		`{"type":"object","properties":{"e":{"type":"string","pattern":"^(?!\\.)(?!.*\\.\\.)[A-Za-z0-9_+-]+@[A-Za-z0-9.-]+$"}}}`,
+		`{"type":"object","description":"Maps nothing by x-mcp-header."}`,
 	} {
 		if _, err := pool.Exec(t.Context(), `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
 			VALUES ('srv', $1, $2, '', $3::json, 'asks')`, i, string(rune('a'+i)), schema); err != nil {
@@ -117,7 +122,7 @@ func TestTheToolsNoEngineTakesAreDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || !slices.Equal(names, []string{"h"}) {
-		t.Fatalf("the tools kept are %v, %v; want h only", names, err)
+	if err != nil || !slices.Equal(names, []string{"i", "j", "k"}) {
+		t.Fatalf("the tools kept are %v, %v; want i, j and k", names, err)
 	}
 }

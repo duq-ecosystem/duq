@@ -49,10 +49,11 @@ deleted.
 - **THEN** it refuses the first ones and keeps the last three, and every schema it accepts registers in the bridge
 
 #### Scenario: Pipeline: A kept tool no engine takes is deleted
-- **GIVEN** the real Postgres with kept tools whose schemas are `null`, `{}`, `{"type":"string"}` and one with
-  `x-mcp-header`, and a tool whose schema is `{"type":"object"}`
+- **GIVEN** the real Postgres with kept tools whose schemas are `null`, `{}`, `{"type":"string"}`, one with an
+  `x-mcp-header` key, escaped or not, and one nested 1001 levels deep, and tools whose schemas are
+  `{"type":"object"}`, one with a `pattern` with lookahead, and one whose description mentions `x-mcp-header`
 - **WHEN** the migrations run
-- **THEN** only the last tool is kept
+- **THEN** only the last three tools are kept
 
 #### Scenario: Pipeline: A schema that is not an object is left out
 - **GIVEN** a server that lists tools whose schemas are empty, `null`, `[]`, `{}`, `{"type":"string"}` and not
