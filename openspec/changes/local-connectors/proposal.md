@@ -1,72 +1,64 @@
 ## Why
 
-Duq connects only an MCP server that already runs somewhere and has an address. About one server in nine of the official MCP Registry is not such: it is published as a package — of those
-packages two in three are npm and one in six PyPI, 98 % speaking stdio — and the program that connects it has to
-start it. The owner asked that any
-MCP server connects; a server published as a package is part of that, and today Duq cannot connect it.
+Duq connects only MCP servers that have an address. About one server of ten in the official MCP Registry has none:
+it is published as an npm or PyPI package or a container image and speaks over its standard input and output, so it
+has to be run beside Duq. Until Duq runs them, "connect any MCP server" is not done; this is the fourth part of the
+MCP connectors.
 
-The design follows the two programs that run package servers for a host on a server, read in their source: the
-Docker MCP Gateway and ToolHive. Both start each server in a container of its own.
+A maintained program that does exactly this exists: ToolHive (Apache-2.0) runs an MCP server of a package in a
+container of its own and gives it an HTTP address. Duq ships it as a service of its stack instead of writing a
+runner of containers. Docker's MCP Gateway was the other candidate; its repository is archived.
 
 ## What Changes
 
-- A server of the registry published as an npm package, a PyPI package or a container image, speaking stdio, is
-  found by `connectors_search` and connected by `connectors_connect` like any other.
-- Duq runs it on the server, in a container of its own, through the server's node: the node starts the container
-  and passes the server's input and output over its link to the core (`A-24`: everything that acts on a machine is
-  a node).
-- The container is started when the server's tools are first needed and kept while the core runs; after a restart
-  of the core it is started again from what Postgres keeps.
-- The values a package declares as environment variables are asked from the owner by `/key`, as a server's key is,
-  and kept in the store of secrets.
-- Removing the connector removes its container and its cache.
-- New variables: `DUQ_CONNECTORS_NODE_IMAGE` and `DUQ_CONNECTORS_UV_IMAGE` (the images npm and PyPI packages run
-  in, by digest), `DUQ_CONNECTORS_START_TIMEOUT`, and the node's bounds of a container `DUQ_CONNECTORS_CPUS`,
-  `DUQ_CONNECTORS_MEMORY`, `DUQ_CONNECTORS_PIDS`.
+- The stack gains the service `runner`, ToolHive's API server, with the machine's Docker socket, on a network it
+  shares with the core only.
+- `connectors_search` offers the registry's servers published as an `oci`, `pypi` or `npm` package that speaks
+  stdio, and names the package.
+- Connecting such a server asks the runner for a workload of the package and then connects to the workload's
+  address as to any server with an address: the same client, the same kept tools, the same states.
+- A required variable of the package without a value is asked from the owner by Duq's question (`key-by-reply`).
+- Before a session with such a server the core asks the runner for the workload's status and has it restarted when
+  it does not run.
+- Removing the connector deletes the workload.
 
 ## What is stored
 
-- The table `connectors` gains two columns: `package`, what to run (the registry type, the identifier, the version
-  and the arguments), null for a server with an address; and `env`, the environment variables the package declares.
-  They are there because the container is started again after every restart of the core from these facts alone.
-- The secret `connector/<name>` holds the values the owner gave for the variables, beside the values of headers it
-  holds today.
-- On the server, outside Postgres: the container, which is not state (it is started again), and the Docker volume
-  `duq-connector-<name>`, the package manager's cache of that server, which only saves a download.
+- `connectors` gains `package` (json: the type, the identifier and the version of the package, null for a server
+  with an address) — to tell the owner what runs and to ask the runner for it again — and `env` (json array of the
+  names of the variables asked from the owner). The connector's `url` holds the workload's address.
+- The values of the variables: the secret `connector/<name>`, as a server's headers are.
+- ToolHive keeps its own state on the volume `runner-data`: the workloads and their run configurations, which hold
+  the variables' values unsealed. It is the runner's working copy; Postgres stays the source the core restores from.
 
 ## What is deliberately absent
 
-- The Docker socket in the core. The core asks the node; the node runs on the host already and starts the stack.
-- A server on a node other than the server's, such as the owner's laptop.
-- The package types `mcpb`, `nuget` and `cargo`, a package that speaks HTTP, and a package with a required argument
-  that has no constant value. Neither the Gateway nor ToolHive runs `mcpb`. Such a server is not offered.
-- The publisher's `runtimeArguments`: they are flags of `docker run` (a mount of a host file among them) and are
-  not obeyed. The Gateway takes two of them; Duq takes none.
-- A mount of a file or directory of the host, a network policy for the container, and a timer that stops an idle
-  container. The Gateway has no such timer.
-- A connection of a package by anything but its name in the registry.
-- The digest of a publisher's image: the image is run by the reference the registry gives.
+- A runner of containers of Duq's own, and any part of the node in this: the node is asked nothing.
+- The Docker socket in the core.
+- ToolHive's network isolation of a workload (its outbound allow-list): it starts two helper images that ToolHive
+  pins by no digest. A workload has the network of an ordinary container.
+- Packages of the types `mcpb`, `nuget`, `cargo`; packages that speak HTTP themselves; files of the host given to a
+  server.
+- The removal of the images ToolHive builds for npm and PyPI packages: ToolHive has no call for it. They stay in
+  the machine's Docker until its owner prunes them.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `local-connectors`: a server published as a package runs on the server in a container and is connected like any
-  other.
+- `local-connectors`: the servers Duq runs on its machine.
 
 ### Modified Capabilities
 
-- `external-connectors`: the requirement "Connections are kept in Postgres" — the two new columns.
+- `external-connectors`: the requirement "Connections are kept in Postgres".
 
 ## Impact
 
-- `proto/duq/node/v1`, `internal/gen`: the frames of a program on the link.
-- `internal/nodes`, `internal/nodes/link`, `internal/nodes/nodestest`: `Run` and `Forget`.
-- `cmd/duq-node`: the container of a program, its bounds, the removal of what a stopped node left.
-- `internal/connectors`, `internal/connectors/registry`, `internal/connectors/mcp`, `internal/connectors/postgres`,
-  `internal/connectors/connectorstest`: packages, variables, the kept session of a stdio server.
-- `internal/migrations/0003_connector_packages.sql`.
-- `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.github/workflows/environment.yaml` (the copies of the
-  two images), `test/integration`, `test/compose`.
-- `docs/architecture.md`, `AGENTS.md`, `README.md`.
-- No new dependency and no new process of the stack.
+- `deploy/compose.yaml` (the service `runner`, its network and volume), `deploy/.env.example`,
+  `.github/workflows/environment.yaml` (the mirror of ToolHive's image), `test/compose`.
+- New package `internal/connectors/runner`: the HTTP client of ToolHive's API.
+- `internal/connectors` (`Manager`, `Provider`, the store), `internal/connectors/registry`,
+  `internal/connectors/postgres`, `internal/connectors/connectorstest`, `internal/migrations`, `cmd/duq`.
+- `docs/architecture.md`: the runner as a process of the stack; `A-24` gains the sentence that a vendor's program
+  shipped in the stack may act on the machine's Docker on the core's request. `AGENTS.md`, `README.md`.
+- New dependency: the image `ghcr.io/stacklok/toolhive`, copied into the project's mirror and pinned by digest.
