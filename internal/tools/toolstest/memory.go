@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sync"
 
@@ -84,7 +83,7 @@ func (m *Memory) Call(ctx context.Context, name string, arguments json.RawMessag
 	}
 	m.mu.Unlock()
 	if i < 0 {
-		return tools.Result{Content: fmt.Sprintf("unknown tool %q", name), IsError: true}, nil
+		return tools.UnknownTool(name), nil
 	}
 	if run == nil {
 		return tools.Result{}, nil

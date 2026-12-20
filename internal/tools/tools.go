@@ -4,6 +4,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // Tool describes one tool.
@@ -28,4 +29,9 @@ type Provider interface {
 	List(ctx context.Context) ([]Tool, error)
 	// Call runs the tool with the arguments.
 	Call(ctx context.Context, name string, arguments json.RawMessage) (Result, error)
+}
+
+// UnknownTool is the result of a call of a tool the provider does not offer.
+func UnknownTool(name string) Result {
+	return Result{Content: fmt.Sprintf("unknown tool %q", name), IsError: true}
 }

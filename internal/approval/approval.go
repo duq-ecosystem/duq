@@ -48,7 +48,7 @@ func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
 // which a Consequences tool invokes the underlying provider.
 func (g *Gate) ExecuteApproved(ctx context.Context, p Pending) (tools.Result, error) {
 	if g.inner == nil {
-		return tools.Result{Content: fmt.Sprintf("unknown tool %q", p.Tool), IsError: true}, nil
+		return tools.UnknownTool(p.Tool), nil
 	}
 	return g.inner.Call(ctx, p.Tool, p.Arguments)
 }
@@ -67,16 +67,13 @@ func (v *turnView) List(ctx context.Context) ([]tools.Tool, error) {
 }
 
 func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if v.gate.inner == nil {
-		return tools.Result{Content: fmt.Sprintf("unknown tool %q", name), IsError: true}, nil
-	}
-	list, err := v.gate.inner.List(ctx)
+	list, err := v.List(ctx)
 	if err != nil {
 		return tools.Result{}, err
 	}
 	i := slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })
 	if i < 0 {
-		return tools.Result{Content: fmt.Sprintf("unknown tool %q", name), IsError: true}, nil
+		return tools.UnknownTool(name), nil
 	}
 	compact, err := normalizeArguments(arguments)
 	if err != nil {
