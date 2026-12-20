@@ -264,7 +264,7 @@ linters:
             - "!**/test/integration/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres
-              desc: the store of connectors in Postgres is imported only by cmd/duq, the composition root (D-1)
+              desc: the store of connectors in Postgres is imported only by cmd/duq, the composition root, and the integration tests
         journal-postgres:
           list-mode: strict
           files:
@@ -454,7 +454,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/approval
-              desc: the approval gate is wired only by cmd/duq and internal/agent (D-1)
+              desc: the approval gate is wired only by cmd/duq and internal/agent, so that every tool call passes it (A-12)
         unit-tests:
           files:
             - $test
