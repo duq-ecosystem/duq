@@ -45,18 +45,14 @@ func (c *Credentials) Save(_ context.Context, secret string) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(write(tmp, secret), tmp.Close()); err != nil {
+	_, err = tmp.WriteString(secret)
+	if err := errors.Join(err, tmp.Close()); err != nil {
 		return errors.Join(err, os.Remove(tmp.Name()))
 	}
 	if err := os.Rename(tmp.Name(), c.path()); err != nil {
 		return errors.Join(err, os.Remove(tmp.Name()))
 	}
 	return nil
-}
-
-func write(f *os.File, text string) error {
-	_, err := f.WriteString(text)
-	return err
 }
 
 // Remove removes the kept secret; with none kept it does nothing.
