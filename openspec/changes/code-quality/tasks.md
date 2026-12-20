@@ -36,7 +36,7 @@
 
 - [x] 5.1 bridge.go:168-173: the `Serve` error is thrown away by an `if` whose body just returns. Fix: keep the error and return it from `Close`.
 - [x] 5.2 bridge.go:219-233: a core error from the provider (gate, `Prepare`, store) becomes a tool error and the step goes on. The native and remote adapters fail the step instead (A-11, fail-fast). Fix: keep the error and fail the step in the adapter.
-- [ ] 5.3 bridge.go:63, :83, :43-49: the `"1.0.0"` version is a magic value, `Handler` is exported only for tests, and the fields `server`/`srv` are easy to confuse. Fix: use the build revision, unexport `Handler`, rename the fields.
+- [ ] 5.3 bridge.go:63, :83, :43-49: the `"1.0.0"` version is a magic value, `Handler` is exported only for tests, and the fields `server`/`srv` are easy to confuse. Fix: use the build revision, unexport `Handler`, rename the fields. — dropped: `handler` and the fields are done; the build revision needs `internal/version`, which the depguard rule `engine-mcpbridge` forbids
 
 ## 6. internal/engine/remote and proto/
 
@@ -49,12 +49,12 @@
 ## 7. internal/engine (port)
 
 - [x] 7.1 engine.go:154-159 and :192-195: `Save`, `Remove` and the `Terminal` fields have no doc comments. Fix: document them.
-- [ ] 7.2 engine.go:199 and tools/tools.go:390: these error types are named `Refusal`, against Go's `FooError` naming. Fix: `RefusalError`.
+- [x] 7.2 engine.go:199 and tools/tools.go:390: these error types are named `Refusal`, against Go's `FooError` naming. Fix: `RefusalError`.
 
 ## 8. internal/tools
 
-- [ ] 8.1 tools.go: the rule of a schema cites an SDK's file and version inside the port. Fix: state it as the port's contract with its own constant; `mcpbridge`'s test proves its SDK takes everything the contract takes (D-3).
-- [ ] 8.2 tools.go:330 and :356-366: `ObjectSchema` is a noun naming a check, and `fits` copies the map values into a slice. Fix: `ValidateSchema`, and iterate the map directly.
+- [ ] 8.1 tools.go: the rule of a schema cites an SDK's file and version inside the port. Fix: state it as the port's contract with its own constant; `mcpbridge`'s test proves its SDK takes everything the contract takes (D-3). — dropped: subject absent: tools.go states no schema rule
+- [ ] 8.2 tools.go:330 and :356-366: `ObjectSchema` is a noun naming a check, and `fits` copies the map values into a slice. Fix: `ValidateSchema`, and iterate the map directly. — dropped: subject absent: no ObjectSchema or fits in tools
 - [x] 8.3 approval.go:465, :485, :493, remote.go:138, toolstest/memory.go:86, :122: the `"unknown tool %q"` text has six sources. Fix: one constructor.
 
 ## 9. internal/approval
@@ -63,14 +63,14 @@
 
 ## 10. internal/agent
 
-- [ ] 10.1 agent.go:145-158: Start's doc comment sits above `defaultApprovals`, so `Start` is undocumented. Fix: move the comment.
+- [x] 10.1 agent.go:145-158: Start's doc comment sits above `defaultApprovals`, so `Start` is undocumented. Fix: move the comment.
 - [x] 10.2 agent_test.go:15 and :37-50 (and 4 more test files): the tests import the `telegram` adapter, which AGENTS.md "Never" and A-3 forbid. Fix: an in-memory channel in a `channeltest` package, which would also merge `plainChannel`, `approvalChannel` and `choiceChannel`.
 - [x] 10.3 approval.go:247-253: this repeats `defaultApprovals` (agent.go:150). Fix: call `approvalsFor(a.defaultChannel)`.
 - [x] 10.4 approval.go:156-169: `foldApprovalEvent` returns `(bool, error)` only to dispatch. Fix: put its cases in the switch of `apply`.
-- [ ] 10.5 events.go:185-194: `fold` handles `unknownKind` separately only to change the message. Fix: drop that branch.
+- [ ] 10.5 events.go:185-194: `fold` handles `unknownKind` separately only to change the message. Fix: drop that branch. — dropped: the archived spec input-types fixes the text `event 7: unknown input kind "reminder"`, which the branch makes
 - [x] 10.6 events.go:171-182: `cut` indexes `turns[len-1]` on a slice that can be empty, relying on an unstated invariant. Fix: return an error for an empty context.
-- [ ] 10.7 agent.go:416: `compact` takes two contexts. Fix: pass only `call`, plus a ctx-ended flag.
-- [ ] 10.8 live.go:324 and events.go:50: the error types `errDraft` and `unknownKind` are named like sentinels. Fix: `draftError` and `unknownKindError`.
+- [ ] 10.7 agent.go:416: `compact` takes two contexts. Fix: pass only `call`, plus a ctx-ended flag. — dropped: compact appends through ctx after call may be cancelled by a failed draft; a flag would be a new mechanism
+- [x] 10.8 live.go:324 and events.go:50: the error types `errDraft` and `unknownKind` are named like sentinels. Fix: `draftError` and `unknownKindError`.
 - [x] 10.9 silence.go:475: a hand-written prefix check. Fix: `strings.Cut(answer, "\n")`.
 - [x] 10.10 connect.go:517: `Tell` puts the whole text, which includes sign-in links, into the error that gets logged. Fix: leave the text out.
 
@@ -84,7 +84,7 @@
 
 ## 13. Tests, all packages
 
-- [ ] 13.1 `t.Parallel` is missing or partial in agent `events_test`, `live_test` and `silence_test`, in `models_test`, in antigravity `runtime_test` and `antigravity_test`, in claude `process_test` (2 of 13), in `signin_test` (5 of 8) and in `native_test` (13 of 17). Separately, the `missing` constant is declared twice in toolstest/contract.go:179 and :201. Fix: add `t.Parallel` everywhere and declare the constant once.
+- [x] 13.1 `t.Parallel` is missing or partial in agent `events_test`, `live_test` and `silence_test`, in `models_test`, in antigravity `runtime_test` and `antigravity_test`, in claude `process_test` (2 of 13), in `signin_test` (5 of 8) and in `native_test` (13 of 17). Separately, the `missing` constant is declared twice in toolstest/contract.go:179 and :201. Fix: add `t.Parallel` everywhere and declare the constant once.
 
 ## 14. cmd/duq
 
@@ -93,8 +93,8 @@
 - [x] 14.3 `core.go:41,55`, `engine.go:28-31,69`: the `DUQ_ENGINE*` tags are declared three times and copied across by hand (one constant, one source). Fix: embed `RuntimeConfig`.
 - [x] 14.4 `signal.NotifyContext` is repeated six times (`core.go:193`, `engine.go:56,100`, `login.go:68`, `pair.go:104`, `healthcheck.go:18`). Fix: create it once in `run`.
 - [x] 14.5 `credential.go:83-98`, `login.go:101-112`, `pair.go:129-144`, `node.go:39-50`: the same DSN → sealer → open-database sequence appears four times (DRY). Fix: one helper.
-- [ ] 14.6 `node.go:35`: the key length `64` is a literal here, and `cmd/duq-node/node.go:43` and `install/config.go` have their own sources. Fix: share one constant.
-- [ ] 14.7 `core.go:39,63,79`, `pair.go:159`: config types are exported inside `package main` (needless export). Fix: unexport them.
+- [ ] 14.6 `node.go:35`: the key length `64` is a literal here, and `cmd/duq-node/node.go:43` and `install/config.go` have their own sources. Fix: share one constant. — dropped: cmd/duq and cmd/duq-node share nodes.KeyDigits; install cannot import internal/nodes under the depguard rule install
+- [ ] 14.7 `core.go:39,63,79`, `pair.go:159`: config types are exported inside `package main` (needless export). Fix: unexport them. — dropped: env v11 skips unexported embedded types
 - [x] 14.8 `login.go:94`: it returns non-zero values together with a non-nil error (Code Review Comments). Fix: return zero values with the error.
 - [x] 14.9 `credential_test.go:35`, `node_test.go:38,50`: "no secret" is asserted only by `err == nil`. Fix: check `errors.Is(err, secrets.ErrNotFound)`.
 
@@ -111,8 +111,8 @@
 
 ## 16. internal/migrations, journal, identity, version
 
-- [ ] 16.1 `migrations/0004_connector_tools_schema.go:21-42`: rows are closed by hand on each path and `rows.Err()` is never checked. Fix: `defer rows.Close()` and check `rows.Err()`.
-- [ ] 16.2 `migrations/0004_connector_tools_schema.go:17`: an empty down function is registered, although the doc says the migration has no down. Fix: pass `nil`.
+- [ ] 16.1 `migrations/0004_connector_tools_schema.go:21-42`: rows are closed by hand on each path and `rows.Err()` is never checked. Fix: `defer rows.Close()` and check `rows.Err()`. — dropped: subject absent: no migration 0004
+- [ ] 16.2 `migrations/0004_connector_tools_schema.go:17`: an empty down function is registered, although the doc says the migration has no down. Fix: pass `nil`. — dropped: subject absent: no migration 0004
 - [x] 16.3 `identity/postgres/postgres.go:55`, `journal/postgres/postgres.go:61`: `RowToStructByPos` ties the SELECT column order to the order of the port's struct fields. Fix: scan the fields explicitly.
 - [x] 16.4 `journaltest/journal.go:30-34`: the in-memory journal accepts a duplicate origin within one batch, which Postgres refuses (the double diverges from the adapter). Fix: refuse it and add a contract case.
 - [x] 16.5 contract suites are named `Contract` in two packages and `Run` in two, constructors are `New` and `NewMemory`, and `t.Helper` is missing (consistency). Fix: one naming scheme, and add `t.Helper`.
@@ -123,7 +123,7 @@
 - [x] 17.1 `telegram.go:369-370`: the input is sliced with `[:e.Length]` and `[1:]` without bounds checks, so it can panic. Fix: check `1 <= e.Length <= len(units)`.
 - [x] 17.2 `telegram.go:303`: a `+10` second grace period is a magic timeout written in code (AGENTS: timeouts come from configuration). Fix: the variable `DUQ_TELEGRAM_POLL_GRACE` of D-2.
 - [x] 17.3 `telegram.go:251-256`: it returns a filled `Peer` together with an error. Fix: return the zero `Peer` with the error.
-- [ ] 17.4 `approval.go:94`: the `status` parameter is unused (unparam). Fix: drop it from the port.
+- [ ] 17.4 `approval.go:94`: the `status` parameter is unused (unparam). Fix: drop it from the port. — dropped: the archived spec telegram-text-turn has ResolveApproval mark the message `approved` (scenario of the approval card); dropping the status needs a MODIFIED requirement in the delta
 - [x] 17.5 `approval.go:56`: boolean parameter. Fix: pass the constant.
 - [x] 17.6 `telegram.go:31`: `PollTimeout int` holds seconds. Fix: use `time.Duration`.
 - [x] 17.7 the API-error `errors.As` block appears five times, and the UTF-16 length is computed three different ways. Fix: one helper for each.
