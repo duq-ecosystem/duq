@@ -213,7 +213,7 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 			return s.nodes.SwitchEngine(ctx, s.nodeName, requestID, engine)
 		},
 	}
-	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines, approval.NewGate(nil), s.ch)
+	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines, nil, approval.NewGate(nil), s.ch)
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
