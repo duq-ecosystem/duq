@@ -6,7 +6,7 @@
       public listener serves nothing else", the 404 of an empty address)
 - [x] 1.3 `deploy/.env.example` and `deploy/compose.yaml`: the new variables, the port `DUQ_PUBLIC_PORT`, the
       service `edge` in the profile `edge` with its volume (D-2); the copy of the Caddy image named with its digest
-- [ ] 1.4 The installer's two questions, `DUQ_PUBLIC_HOST`, `DUQ_PUBLIC_EDGE`, `COMPOSE_PROFILES` by one function
+- [x] 1.4 The installer's two questions, `DUQ_PUBLIC_HOST`, `DUQ_PUBLIC_EDGE`, `COMPOSE_PROFILES` by one function
       used by the installer and `duq switch` (D-2; the scenarios of the delta `install`)
 - [x] 1.5 `test/compose`: `docker compose config` with the profile `edge` (D-6)
 
