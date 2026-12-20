@@ -58,7 +58,7 @@ A server whose process does not start, or ends before it answers, is told as
 ### D-5. Connecting and the variables
 
 `Manager.finish` of a connector with a package: every required variable without a declared value is asked from the
-owner by the question of `key-by-reply`, one after another, and kept in the secret. Then the tools are read through
+owner as a server's key is (`client-interface`), one after another, and kept in the secret. Then the tools are read through
 the session and kept, as for any server.
 
 ### D-6. Removing

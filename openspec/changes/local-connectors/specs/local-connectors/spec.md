@@ -98,14 +98,14 @@ from what Postgres keeps. A process that does not start SHALL be told as
 
 ### Requirement: The values a package asks for come from the owner past the model
 
-A required environment variable without a declared value SHALL be asked from the owner by Duq's question, as a
-server's key is, kept in the secret `connector/<name>`, and given to the server's process only. A variable with
+A required environment variable without a declared value SHALL be asked from the owner as a server's key
+is, kept in the secret `connector/<name>`, and given to the server's process only. A variable with
 a declared value SHALL be given with it. No value SHALL appear in the journal or the table `connectors`.
 
 #### Scenario: A package server that needs a key is connected after the key
 - **GIVEN** the production installation and a server of the registry published as a package with one required
   secret variable
-- **WHEN** the owner has Duq connect it, answers Duq's question with a real key, and asks for something its tools
+- **WHEN** the owner has Duq connect it, gives a real key in the client, and asks for something its tools
   answer
 - **THEN** Duq first asks for the key, then answers that the server is connected, and its tool answers
 
@@ -117,8 +117,8 @@ a declared value SHALL be given with it. No value SHALL appear in the journal or
 
 #### Scenario: Pipeline: A package waits for every value it requires
 - **GIVEN** a package with the required variables `A` and `B` without values
-- **WHEN** it is connected, and the owner answers two questions
-- **THEN** the questions name `A`, then `B`, no process is started before the second answer, and the
+- **WHEN** it is connected, and the owner gives two values
+- **THEN** the owner is asked for `A`, then for `B`, no process is started before the second answer, and the
   last text says it is connected
 
 ### Requirement: Removing the connector ends its process
