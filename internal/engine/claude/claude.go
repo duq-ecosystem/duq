@@ -20,10 +20,9 @@ import (
 
 // The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
-	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errNoResult     = errors.New("the Claude CLI exited without a result.")                     //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errLimit        = errors.New("the Claude subscription's usage limit is reached.")           //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errClosed       = errors.New("the engine is closed")
+	errNoResult = errors.New("the Claude CLI exited without a result.")           //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	errLimit    = errors.New("the Claude subscription's usage limit is reached.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	errClosed   = errors.New("the engine is closed")
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
 )
@@ -253,7 +252,7 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string, watch fun
 				if hasTools && strings.HasPrefix(block.Name, mcpToolPrefix) {
 					continue
 				}
-				return engine.Reply{}, errors.Join(errToolRejected, e.stop())
+				return engine.Reply{}, errors.Join(engine.ErrToolRejected, e.stop())
 			}
 		}
 	}

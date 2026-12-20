@@ -553,8 +553,8 @@ func TestNativeEngineRejectsToolCallsWithoutOfferedTools(t *testing.T) {
 				Messages: []dialog.Message{said(dialog.User, "hello")},
 				Tools:    tc.provider,
 			})
-			if !errors.Is(err, errToolRejected) {
-				t.Fatalf("Step returned %v, want %v", err, errToolRejected)
+			if !errors.Is(err, engine.ErrToolRejected) || err.Error() != "the model tried to use a tool Duq did not offer." {
+				t.Fatalf("Step returned %v, want %v", err, engine.ErrToolRejected)
 			}
 		})
 	}

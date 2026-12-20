@@ -36,6 +36,8 @@ var (
 	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrUnreachable is the error of a step on an engine the core cannot reach.
 	ErrUnreachable = errors.New("the engine is not reachable.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	// ErrToolRejected is the error of a step in which the model tried to use a tool the request did not offer.
+	ErrToolRejected = errors.New("the model tried to use a tool Duq did not offer.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 )
 
 // Request is one call of the model.
@@ -154,7 +156,9 @@ type Engine interface {
 type Credentials interface {
 	// Load returns the kept secret and whether there is one.
 	Load(ctx context.Context) (string, bool, error)
+	// Save keeps secret in place of the kept one.
 	Save(ctx context.Context, secret string) error
+	// Remove removes the kept secret, so that the engine is signed out.
 	Remove(ctx context.Context) error
 }
 
@@ -190,7 +194,9 @@ type Dialogue interface {
 // Terminal is the owner's terminal. A runtime whose sign-in is a dialogue of its own runs it there, on its own screen:
 // Duq neither redraws it nor types into it.
 type Terminal struct {
-	In       *os.File
+	// In is the terminal's input, which the runtime reads the owner's keys from.
+	In *os.File
+	// Out and Err are the terminal's output and error output.
 	Out, Err io.Writer
 }
 

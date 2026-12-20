@@ -317,8 +317,8 @@ func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
 		wantErr  error
 	}{
 		{name: "duq tool allowed when tools offered", hasTools: true, toolName: "mcp__duq__read_note"},
-		{name: "duq tool rejected when no tools offered", hasTools: false, toolName: "mcp__duq__read_note", wantErr: errToolRejected},
-		{name: "builtin tool rejected when tools offered", hasTools: true, toolName: "Bash", wantErr: errToolRejected},
+		{name: "duq tool rejected when no tools offered", hasTools: false, toolName: "mcp__duq__read_note", wantErr: engine.ErrToolRejected},
+		{name: "builtin tool rejected when tools offered", hasTools: true, toolName: "Bash", wantErr: engine.ErrToolRejected},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
