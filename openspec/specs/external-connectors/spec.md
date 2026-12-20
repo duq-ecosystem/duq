@@ -54,14 +54,20 @@ owner's `Approve`. It SHALL read the server's tools over MCP and keep the server
   `Every tool asks the owner before it runs.`
 
 #### Scenario: Pipeline: A connected server is not connected again
-- **GIVEN** a connector `context7`
+- **GIVEN** a connector `context7`, connected
 - **WHEN** `connectors_connect` is called with `context7`
 - **THEN** its text is `Context7 is already connected.`, and the server is asked nothing
 
+#### Scenario: Pipeline: A kept server that is not connected is gone on with
+- **GIVEN** a connector `srv` kept and not connected, waiting for no key, whose server now lists its tools
+- **WHEN** `connectors_connect` is called with `srv`
+- **THEN** the text says it is connected and names its tools
+
 #### Scenario: Pipeline: A server that asks for a sign-in is refused
-- **GIVEN** a server that answers 401 and declares no key
+- **GIVEN** a server of the transport `sse` that answers 401 and declares no key
 - **WHEN** it is connected
-- **THEN** the text is `<title> asks for a sign-in Duq cannot do yet.`, and no connector is kept
+- **THEN** the text is `<title> asks for a sign-in over a transport Duq cannot sign in over.`, and no connector is
+  kept
 
 #### Scenario: Pipeline: A server that fails is told with its cause
 - **GIVEN** a server whose tools cannot be read, with the error `boom`

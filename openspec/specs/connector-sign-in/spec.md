@@ -1,4 +1,12 @@
-## ADDED Requirements
+# connector-sign-in Specification
+
+## Purpose
+
+The owner signs in to a connected MCP server that asks for OAuth by one link from the chat. This spec states how
+the link is made and answered on the installation's public address, where the sign-in is kept, and what happens
+when it ends.
+
+## Requirements
 
 ### Requirement: Duq signs in to a server that asks for OAuth
 
