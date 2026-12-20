@@ -22,7 +22,14 @@ its tools as it keeps any server's.
 - **GIVEN** a registry entry `io.example/notes` without a remote, with the npm package `@example/notes` `1.2.0`,
   stdio, and a required secret variable `NOTES_KEY`
 - **WHEN** `connectors_search` is called with the query `notes`
-- **THEN** its line ends with `(runs beside Duq: npm @example/notes 1.2.0) (needs a key)`
+- **THEN** its line ends with `(runs beside Duq: npm @example/notes 1.2.0) (needs a key) (not checked by Duq)`
+
+#### Scenario: Pipeline: The card of a package server names what will run
+- **GIVEN** that entry, titled `Notes`
+- **WHEN** the model calls `connectors_connect` with `io.example/notes`
+- **THEN** the card is `Connect Notes — runs beside Duq: npm @example/notes 1.2.0`, `Asks for: NOTES_KEY` and
+  `Not checked by Duq.`
+- **AND** when the registry answers another version after the card, the approved call runs `1.2.0`
 
 #### Scenario: Pipeline: The first package Duq can run is chosen
 - **GIVEN** an entry with the packages `mcpb`, `npm` and `pypi`, in that order, all stdio
