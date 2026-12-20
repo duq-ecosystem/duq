@@ -90,9 +90,15 @@ func title(e registry.Entry) string {
 	return e.Title
 }
 
-// needsKey reports whether one of the headers is required and secret.
+// needsKey reports whether one of the headers is required and asked of the owner.
 func needsKey(headers []registry.Header) bool {
-	return slices.ContainsFunc(headers, func(h registry.Header) bool { return h.Required && h.Secret })
+	return slices.ContainsFunc(headers, func(h registry.Header) bool { return h.Required && asked(h.Value) })
+}
+
+// asked reports whether a header declared with the value is asked of the owner: the value is empty or has a
+// placeholder.
+func asked(value string) bool {
+	return value == "" || placeholder.MatchString(value)
 }
 
 // Connect connects the server: an https address, a name of the shipped list, or a name of the registry.
@@ -197,7 +203,7 @@ func (m *Manager) read(ctx context.Context, c Connector, keys map[string]string)
 	return kept, left, nil
 }
 
-// keys returns the kept values of the secret headers of the connector name, by the header's name.
+// keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
 func (m *Manager) keys(ctx context.Context, name string) (map[string]string, error) {
 	keys := map[string]string{}
 	value, err := m.secrets.Get(ctx, secretName(name))
@@ -215,11 +221,11 @@ func secretName(name string) string {
 	return "connector/" + name
 }
 
-// waiting returns the first header of c that is required and secret and has no kept value in keys, and whether
-// there is one.
+// waiting returns the first header of c that is required and asked of the owner and has no kept value in keys, and
+// whether there is one.
 func waiting(c Connector, keys map[string]string) (Header, bool) {
 	for _, h := range c.Headers {
-		if _, kept := keys[h.Name]; h.Required && h.Secret && !kept {
+		if _, kept := keys[h.Name]; h.Required && asked(h.Value) && !kept {
 			return h, true
 		}
 	}
@@ -243,11 +249,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	if !ok {
 		return nothingAsks, nil
 	}
-	filled, ok := fill(h.Value, key)
-	if !ok {
-		return c.Title + " declares the header " + h.Name + " with no place for the key.", nil
-	}
-	keys[h.Name] = filled
+	keys[h.Name] = fill(h.Value, key)
 	value, err := json.Marshal(keys)
 	if err != nil {
 		return "", err
@@ -258,17 +260,14 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	return m.finish(ctx, c)
 }
 
-// fill returns the declared value of a header with its placeholder replaced by key, or key when nothing is declared,
-// and whether the declared value has a placeholder.
-func fill(declared, key string) (string, bool) {
+// fill returns the declared value of a header asked of the owner with its placeholder replaced by key, or key when
+// nothing is declared.
+func fill(declared, key string) string {
 	if declared == "" {
-		return key, true
+		return key
 	}
 	at := placeholder.FindStringIndex(declared)
-	if at == nil {
-		return "", false
-	}
-	return declared[:at[0]] + key + declared[at[1]:], true
+	return declared[:at[0]] + key + declared[at[1]:]
 }
 
 // drop deletes the connector name, its tools and its secret.
