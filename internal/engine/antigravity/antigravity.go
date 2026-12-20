@@ -169,11 +169,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcp
 		return mcpConfig{}, nil
 	}
 	if e.bridge == nil {
-		b, err := mcpbridge.New()
-		if err != nil {
-			return mcpConfig{}, err
-		}
-		e.bridge = b
+		e.bridge = mcpbridge.New()
 	}
 	listed, err := e.bridge.SetStep(ctx, provider)
 	if err != nil {

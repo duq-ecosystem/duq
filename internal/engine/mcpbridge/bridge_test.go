@@ -35,7 +35,7 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 	transport := &mcp.StreamableClientTransport{
 		Endpoint: "http://127.0.0.1/mcp",
 		HTTPClient: &http.Client{
-			Transport: handlerRoundTripper{handler: b.Handler(), token: b.Token()},
+			Transport: handlerRoundTripper{handler: b.handler(), token: b.Token()},
 		},
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
@@ -54,10 +54,7 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 
 func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := New()
 	if len(b.Token()) != 64 {
 		t.Fatalf("token length = %d, want 64 hex chars", len(b.Token()))
 	}
@@ -78,7 +75,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 				req.Header.Set("Authorization", tc.auth)
 			}
 			rec := httptest.NewRecorder()
-			b.Handler().ServeHTTP(rec, req)
+			b.handler().ServeHTTP(rec, req)
 			if rec.Code != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 			}
@@ -88,10 +85,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 
 func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := New()
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
@@ -141,10 +135,7 @@ func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 
 func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := New()
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{
 		Name:        "bad",
@@ -157,10 +148,7 @@ func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 
 func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := New()
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
@@ -239,10 +227,7 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 
 func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := New()
 	failed := errors.New("boom failed")
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
@@ -273,10 +258,7 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 
 func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := New()
 	first := toolstest.NewMemory()
 	first.Add(tools.Tool{Name: "old_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "old"}, nil

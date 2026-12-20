@@ -19,10 +19,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 )
 
-const (
-	mcpToolPrefix  = "mcp__" + mcpbridge.ServerName + "__"
-	mcpAllowedRule = mcpToolPrefix + "*"
-)
+// mcpAllowedRule allows every tool of Duq's MCP server.
+const mcpAllowedRule = mcpbridge.ToolPrefix + "*"
 
 // errSessionLost is the outcome of a call in a session the CLI does not have.
 var errSessionLost = errors.New("the Claude CLI has no such session")
@@ -172,14 +170,12 @@ func launch(cfg engine.Config, run func() (started, error)) (*process, error) {
 }
 
 // newSession returns a new session identifier, a random UUID of version 4.
-func newSession() (string, error) {
+func newSession() string {
 	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
+	_, _ = rand.Read(b) // It never returns an error.
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // logStderr writes every line the process writes to its standard error to the log.
