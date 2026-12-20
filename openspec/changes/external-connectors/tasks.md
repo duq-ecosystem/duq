@@ -16,7 +16,7 @@ code that makes it pass. One commit per task.
 - [x] 2.1 `internal/connectors/mcp` (D-2): `Tools` and `Call`, tested against a server of the Go SDK joined in the
       test's process through the test's `http.RoundTripper`; the 401, the result's text. Verified by
       `go test -short -race -count=1 ./internal/connectors/mcp/`
-- [ ] 2.2 `internal/connectors/registry`, `internal/connectors/featured.json` (D-3): `Search`, `Get`, the kept
+- [x] 2.2 `internal/connectors/registry`, `internal/connectors/featured.json` (D-3): `Search`, `Get`, the kept
       entries, the connector's name, the form of the shipped list. Verified by
       `go test -short -race -count=1 ./internal/connectors/...`
 
