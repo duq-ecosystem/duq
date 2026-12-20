@@ -23,10 +23,7 @@ import (
 // engineConfig is what duq engine reads, and no other variable: the engine adapter, where its runtime is, and the
 // address it serves the engine port at.
 type engineConfig struct {
-	Engine        string `env:"DUQ_ENGINE,required,notEmpty"`
-	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
-	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
-	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+	RuntimeConfig
 	EngineAddrConfig
 }
 
@@ -62,8 +59,7 @@ func (p program) serveEngine(ctx context.Context) error {
 	if !adapter.Runtime {
 		return fmt.Errorf("DUQ_ENGINE: the engine %s has no runtime", cfg.Engine)
 	}
-	runtime := RuntimeConfig{Engine: cfg.Engine, EngineCommand: cfg.EngineCommand, EngineDir: cfg.EngineDir, EngineTimeout: cfg.EngineTimeout}
-	_, engineCfg, err := runtime.adapter(slog.New(slog.NewJSONHandler(p.out, nil)), p.open.transport)
+	_, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.out, nil)), p.open.transport)
 	if err != nil {
 		return err
 	}
