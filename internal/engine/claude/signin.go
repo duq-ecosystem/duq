@@ -40,11 +40,14 @@ var (
 // tokenStart is the beginning of every subscription token.
 const tokenStart = "sk-ant-"
 
+// runeClass is the class of the characters of a subscription token.
+const runeClass = `[A-Za-z0-9_-]`
+
 var (
-	// tokenText matches a subscription token.
-	tokenText = regexp.MustCompile(`sk-ant-oat[0-9]*-[A-Za-z0-9_-]+`)
-	// tokenRest matches a row that holds nothing but characters of a token.
-	tokenRest = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	// tokenText matches a whole subscription token.
+	tokenText = regexp.MustCompile(`^` + tokenStart + `oat[0-9]*-` + runeClass + `+$`)
+	// tokenRest matches a text that holds nothing but characters of a token.
+	tokenRest = regexp.MustCompile(`^` + runeClass + `+$`)
 )
 
 // Login runs "<CLI> setup-token" on a pseudo-terminal of the size of the owner's terminal that passes it through, reads
@@ -231,7 +234,7 @@ func printedToken(rows []string) (string, bool) {
 	}
 	var token []rune
 	for row < len(screen) {
-		for col < len(screen[row]) && isTokenRune(screen[row][col]) {
+		for col < len(screen[row]) && tokenRest.MatchString(string(screen[row][col])) {
 			token = append(token, screen[row][col])
 			col++
 		}
@@ -239,12 +242,12 @@ func printedToken(rows []string) (string, bool) {
 			break
 		}
 		row, col = row+1, 0
-		if row < len(screen) && tokenText.FindString(string(token)) == string(token) &&
+		if row < len(screen) && tokenText.MatchString(string(token)) &&
 			!tokenRest.MatchString(strings.TrimSpace(string(screen[row]))) {
 			break
 		}
 	}
-	if tokenText.FindString(string(token)) != string(token) {
+	if !tokenText.MatchString(string(token)) {
 		return "", false
 	}
 	return string(token), true
@@ -267,9 +270,4 @@ func lastStart(screen [][]rune) (row, col int, ok bool) {
 		return row, at, true
 	}
 	return 0, 0, false
-}
-
-// isTokenRune returns whether r is a character of a token.
-func isTokenRune(r rune) bool {
-	return r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'
 }
