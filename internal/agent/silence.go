@@ -29,8 +29,8 @@ func shown(answer string) (string, bool) {
 	if strings.EqualFold(strings.TrimSpace(answer), silence) {
 		return "", false
 	}
-	if len(answer) > len(silence) && strings.EqualFold(answer[:len(silence)], silence) && answer[len(silence)] == '\n' {
-		return answer[len(silence)+1:], true
+	if first, rest, ok := strings.Cut(answer, "\n"); ok && strings.EqualFold(first, silence) {
+		return rest, true
 	}
 	return trailingSilence.ReplaceAllString(answer, ""), true
 }
