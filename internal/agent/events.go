@@ -229,6 +229,11 @@ func (s *state) apply(e journal.Event) error {
 	if t == nil {
 		return fmt.Errorf("turn %d is not open", e.Turn)
 	}
+	return s.applyToTurn(t, e)
+}
+
+// applyToTurn applies the event e of the open turn t.
+func (s *state) applyToTurn(t *turn, e journal.Event) error {
 	switch e.Type {
 	case turnStarted:
 		t.started = true
@@ -246,10 +251,15 @@ func (s *state) apply(e journal.Event) error {
 	case answerDelivered, answerWithheld:
 		t.answered = true
 		s.closeIfComplete(t)
+	case approvalRequested:
+		return s.foldApprovalRequested(t, e)
+	case approvalShown:
+		return s.foldApprovalShown(t, e)
+	case approvalDecided:
+		return s.foldApprovalDecided(t, e)
+	case toolExecuted:
+		return s.foldToolExecuted(t, e)
 	default:
-		if handled, err := s.foldApprovalEvent(t, e); handled {
-			return err
-		}
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
 	return nil
