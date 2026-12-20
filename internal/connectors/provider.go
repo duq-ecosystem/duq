@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -122,8 +124,13 @@ func (p *Provider) each(ctx context.Context, visit func(Connector, Tool) bool) e
 
 // Call runs the tool name with the arguments; an unknown name is an error.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if !slices.ContainsFunc(managing(), func(t tools.Tool) bool { return t.Name == name }) {
+	list := managing()
+	i := slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })
+	if i < 0 {
 		return p.serverCall(ctx, name, arguments)
+	}
+	if wrong := wrongArguments(list[i], arguments); wrong != "" {
+		return tools.Result{Content: wrong}, nil
 	}
 	var args struct {
 		Query     string   `json:"query"`
@@ -153,6 +160,38 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		text, err = m.Remove(ctx, args.Connector)
 	}
 	return tools.Result{Content: text}, err
+}
+
+// wrongArguments returns, for arguments that are not a JSON object, hold a key the schema of tool does not name, or
+// lack one it requires or give it empty, "<tool> takes <its arguments>; <what is wrong>."; otherwise "".
+func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+		panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
+	}
+	takes := "no arguments"
+	if len(schema.Properties) > 0 {
+		takes = strings.Join(slices.Sorted(maps.Keys(schema.Properties)), ", ")
+	}
+	wrong := func(what string) string { return tool.Name + " takes " + takes + "; " + what + "." }
+	var args map[string]any
+	if json.Unmarshal(arguments, &args) != nil {
+		return wrong("the arguments are not a JSON object")
+	}
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		if _, ok := schema.Properties[key]; !ok {
+			return wrong("it does not take " + key)
+		}
+	}
+	for _, key := range schema.Required {
+		if value, ok := args[key].(string); !ok || value == "" {
+			return wrong(key + " is missing or empty")
+		}
+	}
+	return ""
 }
 
 // serverCall calls the tool name of a connected server with the arguments; a server that fails is an error result,
