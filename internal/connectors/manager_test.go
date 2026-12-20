@@ -1008,3 +1008,32 @@ func TestAnAddressThatIsNotASCIIIsRefused(t *testing.T) {
 	}
 	f.expectNoConnectors(t)
 }
+
+func TestARefreshNamesWhatItLeftOut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a")
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b\u200b", "Does b"))
+
+	got := must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if want := "Title of srv: new none; changed none; gone none.\nLeft out: b"; got != want {
+		t.Fatalf("Refresh returned %q, want %q", got, want)
+	}
+}
+
+func TestAnOffToolThatLeavesAndReturnsStaysOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a", "b")
+	must(t)(f.manager.SetTools(t.Context(), "srv", []string{"a"}, "off"))
+	f.serve("srv.test", sdkTool("b", "Does b"))
+	must(t)(f.manager.Refresh(t.Context(), "srv"))
+	f.serve("srv.test", sdkTool("a", "Does a better"), sdkTool("b", "Does b"))
+
+	must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if want := map[string]connectors.State{"a": "off", "b": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+	}
+}

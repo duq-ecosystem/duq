@@ -26,6 +26,7 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 		{"a state set is read back for the tools named only", stateSet},
 		{"set tools keep the state of an unchanged tool, and a new or changed one takes the given state", stateKept},
 		{"set tools keep a changed tool that is off off", offKept},
+		{"set tools keep a tool that is off when it leaves, after the others, and when it returns", offNeverRemoved},
 		{"a removed connector is gone with its tools, and a new one of its name has none", removed},
 	}
 	for _, test := range tests {
@@ -261,5 +262,32 @@ func offKept(t *testing.T, s connectors.Store) {
 	x.State = connectors.Off
 	if got, want := readTools(t, s, "a"), []connectors.Tool{x, y}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Tools returned %+v, want %+v", got, want)
+	}
+}
+
+// offNeverRemoved checks that SetTools keeps a tool that is off when the new tools leave it out, after them, and
+// keeps it off when it returns.
+func offNeverRemoved(t *testing.T, s connectors.Store) {
+	add(t, s, sample("a"))
+	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
+	if err := s.SetState(t.Context(), "a", []string{"x"}, connectors.Off); err != nil {
+		t.Fatalf("SetState returned %v", err)
+	}
+
+	setTools(t, s, "a", tool(0, "y", connectors.Asks))
+	setTools(t, s, "a", tool(0, "w", connectors.Asks), tool(1, "y", connectors.Asks))
+
+	x := tool(2, "x", connectors.Off)
+	if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "w", connectors.Asks), tool(1, "y", connectors.Asks), x}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after x left the tools are %+v, want %+v", got, want)
+	}
+	back := tool(0, "x", connectors.Asks)
+	back.Description = "Does x better"
+
+	setTools(t, s, "a", back, tool(1, "y", connectors.Asks))
+
+	back.State = connectors.Off
+	if got, want := readTools(t, s, "a"), []connectors.Tool{back, tool(1, "y", connectors.Asks)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after x returned the tools are %+v, want %+v", got, want)
 	}
 }

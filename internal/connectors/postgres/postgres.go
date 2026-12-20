@@ -74,7 +74,8 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 
 // SetTools replaces the tools of the connector name and marks it connected, in one transaction. The rows of the tools
 // kept are updated in place, so that a SetState waiting for one of them sets it under its name: an unchanged tool
-// keeps its state, a changed one takes the given state, a new one is inserted, and a gone one is deleted.
+// keeps its state, a changed one takes the given state unless it is off, a new one is inserted, and a gone one is
+// deleted unless it is off, which stays after the new ones.
 func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now() WHERE name = $1`, name)
@@ -85,7 +86,7 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 		for _, t := range tools {
 			names = append(names, t.Name)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1 AND NOT (name = ANY($2))`,
+		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1 AND NOT (name = ANY($2)) AND state <> 'off'`,
 			name, names); err != nil {
 			return err
 		}
@@ -98,7 +99,12 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 				return err
 			}
 		}
-		return nil
+		// A tool that is off and not among the new ones stays, after them, in its order.
+		_, err = tx.Exec(ctx, `UPDATE connector_tools SET position = $3 + kept.rank
+			FROM (SELECT name, row_number() OVER (ORDER BY position DESC) - 1 AS rank FROM connector_tools
+				WHERE connector = $1 AND NOT (name = ANY($2))) AS kept
+			WHERE connector_tools.connector = $1 AND connector_tools.name = kept.name`, name, names, len(tools))
+		return err
 	})
 }
 

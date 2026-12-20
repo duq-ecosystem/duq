@@ -95,8 +95,14 @@ func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool
 			kept[i].State = e.tools[j].State
 		}
 	}
+	slices.SortFunc(kept, func(a, b connectors.Tool) int { return a.Position - b.Position })
+	for _, present := range e.tools {
+		if present.State == connectors.Off && !slices.ContainsFunc(kept, func(t connectors.Tool) bool { return t.Name == present.Name }) {
+			present.Position = len(kept)
+			kept = append(kept, present)
+		}
+	}
 	e.tools = kept
-	slices.SortFunc(e.tools, func(a, b connectors.Tool) int { return a.Position - b.Position })
 	e.connector.Connected = true
 	return nil
 }

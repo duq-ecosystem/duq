@@ -623,7 +623,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	after, _, err := m.read(ctx, c)
+	after, left, err := m.read(ctx, c)
 	if err != nil {
 		return c.Title + " did not answer: " + told(err), nil
 	}
@@ -631,7 +631,11 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
+	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone))
+	if len(left) > 0 {
+		text += "\n" + leftOutLine(left)
+	}
+	return text, nil
 }
 
 // compare returns the names of the tools of after that before has not, of those whose description or schema

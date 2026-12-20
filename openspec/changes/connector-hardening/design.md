@@ -116,7 +116,10 @@ removed`. `Remove` and `drop` forget the connector's renewal lock (D-13).
 
 `Store.SetState(ctx, connector string, tools []string, state string)` writes by the tools' names in one statement;
 `Store.SetTools` of a refresh runs in one transaction that reads the present states and writes the new list. A
-changed tool that is `off` stays `off`; a changed tool that is `free` becomes `asks` (review 2, item 8).
+changed tool that is `off` stays `off`; a changed tool that is `free` becomes `asks` (review 2, item 8). A tool that
+is `off` is never removed by a refresh: when the server, or a bound, leaves it out, its row stays `off` after the
+new tools until the connector is removed, and when the server lists it again its definition is updated and it stays
+`off`. The text of a refresh holds the line `Left out:` as a connection's does (review 3, item 5).
 
 ### D-8. Placeholders (defect 13)
 

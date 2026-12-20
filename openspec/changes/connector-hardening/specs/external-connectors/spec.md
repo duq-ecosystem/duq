@@ -3,9 +3,9 @@
 ### Requirement: Duq lists, refreshes and removes what is connected
 
 The model SHALL be given tools that list the connected servers with their tools and states, read a server's tools
-again, and remove a server. A refresh SHALL keep the state of an unchanged tool, keep `off` a changed tool that is
-`off`, set a new or other changed one to `asks`, and name what is new, changed and gone. Removing SHALL be a tool
-with consequences and SHALL delete the server, its tools and its secret.
+again, and remove a server. A refresh SHALL keep the state of an unchanged tool, keep `off` a tool that is `off`,
+changed or gone, set a new or other changed one to `asks`, and name what is new, changed and gone. Removing SHALL be
+a tool with consequences and SHALL delete the server, its tools and its secret.
 
 #### Scenario: Duq removes a server on the owner's word
 - **GIVEN** `context7` connected on production

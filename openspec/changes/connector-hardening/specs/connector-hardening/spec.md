@@ -339,7 +339,18 @@ one connector at once SHALL both end without an error.
 ### Requirement: A tool's state follows the tool
 
 A state SHALL be written by the tool's name, and a refresh SHALL keep the state of every tool it does not change,
-whatever is written at the same time, and SHALL keep `off` a changed tool that is `off`.
+whatever is written at the same time, and SHALL keep `off` a tool that is `off`, changed, left out or gone. Its text
+SHALL hold the line `Left out:` as a connection's does.
+
+#### Scenario: Pipeline: An off tool that leaves and returns stays off
+- **GIVEN** a connector with the tool `a` `off` and the tool `b`
+- **WHEN** it is refreshed while its server lists `b` only, and again when it lists `a` with another description
+- **THEN** `a` is `off` and `b` is `asks`
+
+#### Scenario: Pipeline: A refresh names what it left out
+- **GIVEN** a connector with the tool `a`, whose server now lists `a` and a tool whose name holds U+200B
+- **WHEN** it is refreshed
+- **THEN** the text is `Title of srv: new none; changed none; gone none.` and the line `Left out: b`
 
 #### Scenario: Pipeline: A refresh keeps an off tool off
 - **GIVEN** a connector with the tool `a` `off` and the tool `b` `free`, whose server now describes both otherwise
