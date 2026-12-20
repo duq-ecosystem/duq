@@ -19,6 +19,9 @@
 - [ ] 4.1 `tools.Tool.Card`, the gate, the three cards (scenarios of "A card shows what will happen…")
 - [ ] 4.2 `name.go` (scenario "A registry server does not take a shipped name")
 
+- [ ] 4.3 The mark `not checked by Duq` in the search and on the card (scenarios of "A server Duq did not check
+      is told as one")
+
 ## 5. Time, sign-in, states, headers
 
 - [ ] 5.1 `begin` and the registry within the timeout (scenarios of "A connector command does not hold the
@@ -33,5 +36,6 @@
 - [ ] 6.1 `docs/architecture.md`, `AGENTS.md`
 - [ ] 6.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
       `go test -race -count=1 -p 1 ./test/integration/...`, `openspec validate --all --strict`
-- [ ] 6.3 After the deployment: scenarios "The owner sees where a connection goes" and "The core does not reach its
+- [ ] 6.3 After the deployment: scenarios "The owner sees where a connection goes", "Duq tells that a server of the registry is not
+      checked" and "The core does not reach its
       own network for a server" in the real Telegram

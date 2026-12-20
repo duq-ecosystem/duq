@@ -36,6 +36,7 @@ approval and no leak of a key, and found the defects below. Each is fixed where 
 - The card of a connection shows the resolved title, address, transport and asked headers; the card of a server's
   tool shows the connector, the tool and the arguments, and the description only as its first line, bounded.
 - A registry server is never kept under the name of a shipped one.
+- A server that is not of the list shipped with Duq is told as not checked by Duq, in the search and on the card.
 - The phase of a connection before its sign-in link is bounded by `DUQ_CONNECTORS_TIMEOUT`, and so is the registry.
 - The other defects of the list are fixed as the design says.
 

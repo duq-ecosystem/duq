@@ -74,7 +74,8 @@ line, cut at 200 characters. A registry server SHALL NOT be kept under the name 
 - **GIVEN** a registry entry `io.example/notes` titled `Notes` at `https://notes.example/mcp`, which asks for the
   header `Authorization`
 - **WHEN** the model calls `connectors_connect` with `io.example/notes`
-- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)` and `Asks for: Authorization`
+- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)`, `Asks for: Authorization`
+  and `Not checked by Duq.`
 - **AND** when the registry answers another address after the card, the approved call connects
   `https://notes.example/mcp`
 
@@ -154,3 +155,24 @@ A required header whose declared value has more than one placeholder SHALL end t
 - **GIVEN** a server whose required header `Authorization` declares `{user}:{token}`
 - **WHEN** it is connected
 - **THEN** the text is that refusal, and no connector is kept
+
+### Requirement: A server Duq did not check is told as one
+
+Only the servers shipped with Duq are checked by the project. The line of every other server in a search SHALL end
+with `(not checked by Duq)`, and the card of a connection of every other server, of the registry or by an address,
+SHALL end with the line `Not checked by Duq.`. A shipped server SHALL carry neither.
+
+#### Scenario: Duq tells that a server of the registry is not checked
+- **GIVEN** the production installation
+- **WHEN** the owner asks Duq to connect a server that is in the registry and not in the list shipped with Duq
+- **THEN** the card of the connection ends with `Not checked by Duq.`
+
+#### Scenario: Pipeline: The search marks the servers of the registry
+- **GIVEN** the shipped server `context7` and a registry that returns `io.example/docs`, which needs a key
+- **WHEN** `connectors_search` is called with the query `docs`
+- **THEN** the line of `context7` has no mark, and the line of `io.example/docs` ends with
+  `(needs a key) (not checked by Duq)`
+
+#### Scenario: Pipeline: The card of a shipped server has no mark
+- **WHEN** the model calls `connectors_connect` with `context7`, and then with `https://mcp.example.org/mcp`
+- **THEN** the first card has no line `Not checked by Duq.`, and the second ends with it

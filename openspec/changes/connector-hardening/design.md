@@ -81,7 +81,15 @@ accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `
 A required header whose declared value has more than one placeholder makes the connection end with
 `<title> declares the header <name> with more than one value to fill; Duq does not connect it.`.
 
-### D-9. Tests
+### D-9. The mark of a server that is not checked
+
+`featured.json` is the one list of the servers the project checked; it grows with the versions. `Manager` knows of
+a resolved server whether it came from that list. `serverLine` appends ` (not checked by Duq)` to the line of a
+server that did not; the card of `connectors_connect` (D-4) appends the line `Not checked by Duq.` for one. The
+mark is a constant of `internal/connectors`, one for the line and one for the card. Nothing is stored: a kept
+connector is checked when its name is a name of `featured.json` (D-4 keeps a registry server from taking one).
+
+### D-10. Tests
 
 A unit test per scenario, with the in-memory stores and a `http.RoundTripper` of the test; the dialer's rule is
 tested by calling its `Control` with addresses; the contract suite of the store gains the states by name.
