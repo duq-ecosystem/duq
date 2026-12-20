@@ -90,10 +90,14 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 	if v.rec == nil || v.nextID == nil {
 		return tools.Result{}, errors.New("approval recorder is not configured")
 	}
+	description := tool.Description
+	if tool.Card != nil {
+		description = tool.Card(arguments)
+	}
 	pending := Pending{
 		ID:          v.nextID(),
 		Tool:        tool.Name,
-		Description: tool.Description,
+		Description: description,
 		Arguments:   arguments,
 	}
 	if err := v.rec.Record(ctx, pending); err != nil {

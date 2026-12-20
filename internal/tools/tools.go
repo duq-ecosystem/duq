@@ -14,6 +14,9 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
+	// Card returns the text the owner's confirmation shows of a call with the arguments, in place of the
+	// description; nil for a tool that has none.
+	Card func(arguments json.RawMessage) string
 }
 
 // Result is the outcome of one call of a tool.

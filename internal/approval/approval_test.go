@@ -228,3 +228,24 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 		return approval.NewGate(mem).ForTurn(&spyRecorder{}, func() string { return "1-1" })
 	})
 }
+
+func TestTheCardOfAToolIsShownInPlaceOfItsDescription(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.NewMemory()
+	mem.Add(tools.Tool{
+		Name:         "srv_x",
+		Description:  "The server's own words",
+		Consequences: true,
+		Card:         func(arguments json.RawMessage) string { return "Duq's words for " + string(arguments) },
+	}, nil)
+	rec := &spyRecorder{}
+	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+
+	if _, err := view.Call(t.Context(), "srv_x", json.RawMessage(`{"q": 1}`)); err != nil {
+		t.Fatalf("Call returned error %v", err)
+	}
+
+	if len(rec.recorded) != 1 || rec.recorded[0].Description != `Duq's words for {"q":1}` {
+		t.Fatalf("recorded %+v, want the card's text for the compact arguments", rec.recorded)
+	}
+}

@@ -77,6 +77,12 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true},
 		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
+	for i := range list[6:] {
+		if list[6+i].Card == nil {
+			t.Fatalf("%s has no card, want one", list[6+i].Name)
+		}
+		list[6+i].Card = nil
+	}
 	if !reflect.DeepEqual(list[6:], want) {
 		t.Fatalf("after the managing tools List returned %+v, want %+v", list[6:], want)
 	}
@@ -245,5 +251,35 @@ func TestAResponsePastTheBoundFailsTheCall(t *testing.T) {
 	want := tools.Result{Content: "Title of srv answered with more than 1000 bytes", IsError: true}
 	if err != nil || got != want {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Repeat("é", 300)
+	if err := f.store.SetTools(t.Context(), "srv", []connectors.Tool{{
+		Name: "x", Description: first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`),
+		State: connectors.Asks,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := connectors.NewProvider(f.manager).List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(tool tools.Tool) bool { return tool.Name == "srv_x" })
+	if i < 0 || list[i].Card == nil {
+		t.Fatalf("List returned %+v, want srv_x with a card", list)
+	}
+
+	if got, want := list[i].Card(json.RawMessage(`{}`)), "Notes (notes.example): x\n"+strings.Repeat("é", 200); got != want {
+		t.Fatalf("the card is %q, want %q", got, want)
 	}
 }

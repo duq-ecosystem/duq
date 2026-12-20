@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -93,13 +94,35 @@ func NewProvider(manager *Manager) *Provider {
 // List returns the tools that manage the connectors, then the tools of every connected server that are not off.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	list := managing()
+	var wrong error
 	err := p.each(ctx, func(c Connector, t Tool) bool {
+		u, err := url.Parse(c.URL)
+		if err != nil {
+			wrong = err
+			return true
+		}
 		list = append(list, tools.Tool{
 			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
+			Card: serverCard(c.Title, u.Host, t),
 		})
 		return false
 	})
-	return list, err
+	return list, errors.Join(err, wrong)
+}
+
+// cardLength is the most characters of a server's description a card shows.
+const cardLength = 200
+
+// serverCard returns the card of a call of the tool t of the connector titled title at host: the connector, its host
+// and the tool, then the first line of the server's description, cut at cardLength characters.
+func serverCard(title, host string, t Tool) func(json.RawMessage) string {
+	return func(json.RawMessage) string {
+		first, _, _ := strings.Cut(t.Description, "\n")
+		if runes := []rune(first); len(runes) > cardLength {
+			first = string(runes[:cardLength])
+		}
+		return title + " (" + host + "): " + t.Name + "\n" + first
+	}
 }
 
 // each calls visit with every tool that is not off of every connector, by the connector's name and the tool's
