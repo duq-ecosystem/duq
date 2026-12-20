@@ -14,10 +14,9 @@ has an address now, and Duq serves it.
 ### Requirement: The installer asks for the address of Duq
 
 After the engine's questions the installer SHALL ask `Address of Duq` unless `.env` holds one, and keep the answer
-as `DUQ_PUBLIC_URL`. An installation needs no domain: on a machine with a public IP address the question SHALL
-offer `https://<that address>`, which Enter accepts. Any other answer than `https://<host>` without a path SHALL be
-asked for again. With no input and no kept address the installer SHALL take the offered address, and fail with
-`Duq needs its address: run the install command and give it.` when there is none to offer.
+as `DUQ_PUBLIC_URL`. On a machine with a public IP address it SHALL offer `https://<that address>`, taken by Enter
+and by a run with no input. An answer other than `https://<host>` without a path SHALL be asked for again. With
+nothing to offer and no input it SHALL fail with `Duq needs its address: run the install command and give it.`.
 
 #### Scenario: The owner gives the installation its address
 - **WHEN** the owner runs the install command on production and gives the installation's domain
