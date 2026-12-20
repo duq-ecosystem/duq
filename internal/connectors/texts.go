@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/connectors/public"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -83,9 +84,23 @@ func notOfferedText(server string) string {
 	return didNotConnectText(server, errors.New(server+" is not an active server with a remote address"))
 }
 
-// notAddressText is the answer about the server whose address Duq does not connect to, for the reason.
-func notAddressText(server string, reason error) string {
-	return server + " is not an address Duq connects to: " + reason.Error()
+// notAddressText is the answer about the server whose address Duq does not connect to, refused with err: a
+// public.Flaw, told as the reason it is, or the error of an address that does not parse.
+func notAddressText(server string, err error) string {
+	reason := err.Error()
+	var flaw public.Flaw
+	if errors.As(err, &flaw) {
+		reason = map[public.Flaw]string{
+			public.NotASCII:        "it has a character that is not ASCII",
+			public.NotHTTPS:        "it is not https",
+			public.NoHost:          "it has no host",
+			public.Zone:            "it has a zone",
+			public.UserInformation: "it has user information",
+			public.Query:           "it has a query",
+			public.Fragment:        "it has a fragment",
+		}[flaw]
+	}
+	return server + " is not an address Duq connects to: " + reason
 }
 
 // noNameText is the answer about the server whose connector's name would be empty.

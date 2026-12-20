@@ -11,21 +11,40 @@ import (
 	"syscall"
 )
 
+// Flaw is what keeps a text from being an address Duq reaches: the error of Address and Link, which the connectors
+// tell the owner in their own words.
+type Flaw string
+
+// The flaws of an address.
+const (
+	NotASCII        Flaw = "not printable ASCII"
+	NotHTTPS        Flaw = "not https"
+	NoHost          Flaw = "no host"
+	Zone            Flaw = "a zone"
+	UserInformation Flaw = "user information"
+	Query           Flaw = "a query"
+	Fragment        Flaw = "a fragment"
+)
+
+func (f Flaw) Error() string {
+	return "the address has " + string(f)
+}
+
 // Address returns the address raw of a server Duq connects to: an https address without a query or a fragment.
-// Its error says what raw is not.
+// Its error is the Flaw of raw, or the error of a text that does not parse as an address.
 func Address(raw string) (*url.URL, error) {
 	u, err := httpsAddress(raw)
 	switch {
 	case err != nil:
 		return nil, err
 	case u.RawQuery != "" || u.ForceQuery:
-		return nil, errors.New("it has a query")
+		return nil, Query
 	}
 	return u, unfragmented(u)
 }
 
 // Link returns the link raw Duq gives the owner to open: an https address, with any query, without a fragment. Its
-// error says what raw is not.
+// error is the Flaw of raw, or the error of a text that does not parse as an address.
 func Link(raw string) (*url.URL, error) {
 	u, err := httpsAddress(raw)
 	if err != nil {
@@ -35,31 +54,31 @@ func Link(raw string) (*url.URL, error) {
 }
 
 // httpsAddress returns the address raw: printable ASCII only, an internationalised host in its punycode form; https,
-// with a host without a zone, without user information. Its error says what raw is not.
+// with a host without a zone, without user information.
 func httpsAddress(raw string) (*url.URL, error) {
 	if strings.ContainsFunc(raw, func(r rune) bool { return r < '!' || r > '~' }) {
-		return nil, errors.New("it has a character that is not ASCII")
+		return nil, NotASCII
 	}
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil:
 		return nil, err
 	case u.Scheme != "https":
-		return nil, errors.New("it is not https")
+		return nil, NotHTTPS
 	case u.Host == "":
-		return nil, errors.New("it has no host")
+		return nil, NoHost
 	case strings.Contains(u.Hostname(), "%"):
-		return nil, errors.New("it has a zone")
+		return nil, Zone
 	case u.User != nil:
-		return nil, errors.New("it has user information")
+		return nil, UserInformation
 	}
 	return u, nil
 }
 
-// unfragmented returns nil for the address u without a fragment, and otherwise says it has one.
+// unfragmented returns nil for the address u without a fragment, and otherwise Fragment.
 func unfragmented(u *url.URL) error {
 	if u.Fragment != "" || u.RawFragment != "" {
-		return errors.New("it has a fragment")
+		return Fragment
 	}
 	return nil
 }

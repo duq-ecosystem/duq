@@ -1,6 +1,7 @@
 package public_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/public"
@@ -45,14 +46,14 @@ func TestALinkIsAnHTTPSAddressThatMayHaveAQuery(t *testing.T) {
 	if _, err := public.Link("https://auth.example/authorize?state=s"); err != nil {
 		t.Fatalf("Link refused an https link with a query: %v", err)
 	}
-	for raw, want := range map[string]string{
-		"http://localhost:631/admin":         "it is not https",
-		"https://u:p@auth.example/authorize": "it has user information",
-		"https://auth.example/authorize#top": "it has a fragment",
-		"https:///authorize":                 "it has no host",
+	for raw, want := range map[string]public.Flaw{
+		"http://localhost:631/admin":         public.NotHTTPS,
+		"https://u:p@auth.example/authorize": public.UserInformation,
+		"https://auth.example/authorize#top": public.Fragment,
+		"https:///authorize":                 public.NoHost,
 	} {
-		if _, err := public.Link(raw); err == nil || err.Error() != want {
-			t.Errorf("Link(%q) returned %v, want %q", raw, err, want)
+		if _, err := public.Link(raw); !errors.Is(err, want) {
+			t.Errorf("Link(%q) returned %v, want %v", raw, err, want)
 		}
 	}
 }
