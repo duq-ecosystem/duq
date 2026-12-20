@@ -211,13 +211,21 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
-		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName, publicURL: cfg.URL}
+	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
 	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
-	s.connectors, err = cfg.manager(db.connectors, store, p.open.transport, s.signIns)
+	manager, err := cfg.manager(db.connectors, store, p.open.transport, s.signIns)
 	if err != nil {
 		return errors.Join(err, eng.Close())
 	}
+	engines := agent.Engines{
+		Current: cfg.Engine,
+		Names:   registry.Names(),
+		Switch: func(ctx context.Context, requestID, engine string) error {
+			return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
+		},
+	}
+	s.agent = agent.New(log, eng, db.journal, db.identity, limits, agent.Version{Name: version.Version(), Notes: notesSince},
+		ch.Name(), engines, manager.Command, approval.NewGate(connectors.NewProvider(manager)), ch)
 	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
 		eng.Close())
 }
@@ -248,24 +256,16 @@ func prepare(ctx context.Context, pool *pgxpool.Pool) error {
 type server struct {
 	log *slog.Logger
 	db  database
-	eng engine.Engine
 	// ch is the default channel, the one channel the core runs.
 	ch channel.Channel
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
-	// connectors gives the model the tools of the connectors through the approval gate and answers their commands,
-	// and signIns are the sign-ins to their servers.
-	connectors *connectors.Manager
-	signIns    *connectors.SignIns
-	// agent is Duq, which run starts.
-	agent  *agent.Agent
-	limits agent.Limits
+	// signIns are the sign-ins to the servers of the connectors.
+	signIns *connectors.SignIns
+	// agent is Duq, which run starts. It is built with the sign-ins, whose tell reaches the owner through it.
+	agent *agent.Agent
 	// revision is the build revision the core reports.
 	revision string
-	// engine is the name of the engine adapter the core runs on, and nodeName the name of the server's node, which
-	// switches it.
-	engine   string
-	nodeName string
 	// publicURL is the address the owner's browser reaches Duq at, or empty.
 	publicURL string
 }
@@ -280,16 +280,6 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
-	ver := agent.Version{Name: version.Version(), Notes: notesSince}
-	engines := agent.Engines{
-		Current: s.engine,
-		Names:   registry.Names(),
-		Switch: func(ctx context.Context, requestID, engine string) error {
-			return s.nodes.SwitchEngine(ctx, s.nodeName, requestID, engine)
-		},
-	}
-	s.agent = agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines,
-		s.connectors.Command, approval.NewGate(connectors.NewProvider(s.connectors)), s.ch)
 	if err := s.agent.Start(ctx); err != nil {
 		return err
 	}
