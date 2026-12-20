@@ -1,39 +1,40 @@
 package integration
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/deploy"
 )
 
-// coreEnv is a configuration of the core whose Postgres and Telegram are ports nothing listens on.
+// coreEnv is the configuration of .env.example with the variables compose.yaml gives the core, whose Postgres,
+// Telegram, engine port and registry are ports nothing listens on.
 func coreEnv(t *testing.T) []string {
 	t.Helper()
-	return []string{
-		"DUQ_HTTP_ADDR=127.0.0.1:0",
-		"DUQ_POSTGRES_DSN=postgres://duq:duq@127.0.0.1:" + closedPort(t) + "/duq",
-		"DUQ_NODES_ADDR=127.0.0.1:0",
-		"DUQ_NODE_NAME=server",
-		"DUQ_TELEGRAM_API_URL=http://127.0.0.1:" + closedPort(t),
-		"DUQ_TELEGRAM_POLL_TIMEOUT=50",
-		"DUQ_TELEGRAM_DRAFTS_SHORT=20",
-		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS=5",
-		"DUQ_TELEGRAM_DRAFTS_LONG=40",
-		"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS=30",
-		"DUQ_ENGINE=antigravity",
-		"DUQ_ENGINE_COMMAND=/nonexistent/agy",
-		"DUQ_ENGINE_DIR=" + t.TempDir(),
-		"DUQ_ENGINE_TIMEOUT=600",
-		"DUQ_ENGINE_ADDR=127.0.0.1:" + closedPort(t),
-		"DUQ_CONTEXT_LIMIT=150000",
-		"DUQ_CONTEXT_KEEP_TURNS=10",
-		"DUQ_DEFAULT_CHANNEL=telegram",
-		"DUQ_STORE_KEY=" + storeKey,
-		"DUQ_MCP_REGISTRY_URL=http://127.0.0.1:" + closedPort(t),
-		"DUQ_CONNECTORS_SEARCH_LIMIT=10",
-		"DUQ_CONNECTORS_TIMEOUT=30",
-		"DUQ_CONNECTORS_SIGNIN_TIMEOUT=600",
-		"DUQ_PUBLIC_URL=",
-		"DUQ_PUBLIC_ADDR=127.0.0.1:0",
+	values := map[string]string{
+		"DUQ_HTTP_ADDR":        "127.0.0.1:0",
+		"DUQ_POSTGRES_DSN":     "postgres://duq:duq@127.0.0.1:" + closedPort(t) + "/duq",
+		"DUQ_NODES_ADDR":       "127.0.0.1:0",
+		"DUQ_TELEGRAM_API_URL": "http://127.0.0.1:" + closedPort(t),
+		"DUQ_ENGINE_COMMAND":   "/nonexistent/agy",
+		"DUQ_ENGINE_DIR":       t.TempDir(),
+		"DUQ_ENGINE_ADDR":      "127.0.0.1:" + closedPort(t),
+		"DUQ_STORE_KEY":        storeKey,
+		"DUQ_MCP_REGISTRY_URL": "http://127.0.0.1:" + closedPort(t),
+		"DUQ_PUBLIC_ADDR":      "127.0.0.1:0",
 	}
+	var env []string
+	for line := range strings.Lines(deploy.EnvExample) {
+		line = strings.TrimSuffix(line, "\n")
+		key, _, ok := strings.Cut(line, "=")
+		if _, set := values[key]; ok && !set && !strings.HasPrefix(line, "#") {
+			env = append(env, line)
+		}
+	}
+	for key, value := range values {
+		env = append(env, key+"="+value)
+	}
+	return env
 }
 
 func TestHealthcheckWithNothingListening(t *testing.T) {
