@@ -15,17 +15,23 @@ owner's `Approve`. It SHALL read the server's tools over MCP and keep the server
 
 #### Scenario: Duq finds a server in the registry
 - **WHEN** the owner asks Duq what MCP servers there are for a subject of the registry
-- **THEN** the journal holds a `tool.executed` of `connectors_search`, and the answer names servers of the registry
+- **THEN** the model's reply in the journal holds a call of `connectors_search`, and the answer names servers of the
+  registry
 
 #### Scenario: Duq connects a server by its address
 - **WHEN** the owner asks Duq to connect `https://mcp.deepwiki.com/mcp` and approves the card
-- **THEN** Duq answers that the server is connected, and `/connectors` names `mcp-deepwiki-com`
+- **THEN** Duq answers that the server is connected, and `/connectors` names `deepwiki`
 
 #### Scenario: Pipeline: The search tells the shipped servers first and the registry's after
 - **GIVEN** the shipped servers `context7` and `deepwiki`, `deepwiki` connected, and a registry that returns one
   entry with only packages and one, `io.example/docs`, with a `streamable-http` remote and a required secret header
 - **WHEN** `connectors_search` is called with the query `docs`
 - **THEN** its text has the line of `context7`, then the line of `io.example/docs` with `(needs a key)`, and no other
+
+#### Scenario: Pipeline: A shipped server's address connects the shipped server
+- **GIVEN** the shipped server `deepwiki` at `https://mcp.deepwiki.com/mcp`
+- **WHEN** `connectors_connect` is called with `https://mcp.deepwiki.com/mcp`
+- **THEN** the store holds the connector `deepwiki` with the title `DeepWiki`
 
 #### Scenario: Pipeline: A search that finds nothing says so
 - **GIVEN** every shipped server connected and a registry that returns nothing for `zzz`
@@ -123,7 +129,8 @@ the server under the tool's own name with the server's secret headers.
 #### Scenario: A free tool answers a question
 - **GIVEN** `context7` connected on production and its tools `free`
 - **WHEN** the owner asks Duq for the documentation of a library
-- **THEN** the journal holds a `tool.executed` of a tool named `context7_…`, and the answer uses its result
+- **THEN** the model's reply in the journal holds a call of a tool named `context7_…` and its result, and the owner
+  is shown no card
 
 #### Scenario: A tool that asks waits for the owner
 - **GIVEN** a tool of `context7` in the state `asks`

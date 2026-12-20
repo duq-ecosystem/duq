@@ -122,8 +122,8 @@ The tools' descriptions tell the model what each is for, that a tool of a server
 until the owner says it may run freely, and that a key is never taken from the conversation: the owner sends
 `/key <connector> <key>`.
 
-Connecting (`server` that begins with `https://`: that address, title its host, transport `streamable-http`; a
-featured name: that entry; otherwise `registry.Get`):
+Connecting (`server` that is a featured name or a featured server's address: that entry; another that begins with
+`https://`: that address, title its host, transport `streamable-http`; otherwise `registry.Get`):
 1. A connector of its name exists: `<title> is already connected.`
 2. `Store.Add`. A declared header that is required and secret has no kept value:
    `<title> needs a key: <the header's description>. The owner sends: /key <name> <key>`, and the connector waits.
@@ -178,9 +178,32 @@ The list changes only when a connection changes, so a prompt cache holds between
 
 `cmd/duq` builds `approval.NewGate(provider)`.
 
+### D-6. The Antigravity runtime is given the tools whole
+
+Found on production with the first tools that take arguments: since `agy` 1.5.26 the runtime in `agy acp` loads the
+tools of a client's MCP server lazily. The model is given their names only and is told to read each schema from a
+file, which it cannot: the adapter gives it no file tool (A-12). It guessed the arguments, and it did not learn of a
+server's tools connected during the session. The native engine and the Claude Code CLI give the model every tool
+whole.
+
+In `internal/engine/antigravity`:
+- `session/new` and `session/load` carry `_meta` `{"antigravity":{"eagerMcpServers":["duq"]}}` (the name is
+  `mcpbridge.ServerName`): the runtime registers the server's tools up front, each with its description and schema,
+  and the model calls `mcp_duq_<tool>`, which `allowsTool` already admits.
+- The runtime process is kept while the system text, the bridge's address and the offered tools are the same; the
+  tools are compared by a SHA-256 over each tool's name, description and input schema in the offered order. When
+  they differ the process is stopped and started, as it already is for another system text, and the session is
+  loaded again, so the runtime reads the tools anew.
+
+Rejected: a mark `antigravity/alwaysLoad` on each tool in the bridge — the bridge also serves the Claude Code CLI,
+and what one runtime needs stays in its adapter (A-11).
+Rejected: giving the model a file tool to read the schemas — the runtime's built-in tools stay off (A-12).
+
 ## Risks / Trade-offs
 
 - A key typed into the chat stays in the chat's history → named in `proposal.md`; the owner deletes the message.
+- The Antigravity runtime drops eager tools without a word when they outgrow its prompt budget (its issue 2228) →
+  the owner has Duq turn tools `off`; `tool-discovery` follows.
 - A server with many tools fills the context → the owner has Duq turn tools `off`; `tool-discovery` follows.
 - The model connects a server the owner did not mean → connecting is a tool with consequences: the card shows the
   server before anything is connected.
