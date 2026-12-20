@@ -232,14 +232,10 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 func TestAPreparedCallIsRecordedAndRunWithItsPreparedArguments(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{
-		Name:         "srv_x",
-		Description:  "The server's own words",
-		Consequences: true,
-		Prepare: func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
-			return tools.Prepared{Arguments: json.RawMessage(`{"q":2}`), Card: "Duq's words for " + string(arguments)}, nil
-		},
-	}, nil)
+	mem.Add(tools.Tool{Name: "srv_x", Description: "The server's own words", Consequences: true}, nil)
+	mem.SetPreparation("srv_x", func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
+		return tools.Prepared{Arguments: json.RawMessage(`{"q":2}`), Card: "Duq's words for " + string(arguments)}, nil
+	})
 	rec := &spyRecorder{}
 	gate := approval.NewGate(mem)
 	view := gate.ForTurn(rec, func() string { return "1-1" })
@@ -263,13 +259,10 @@ func TestAPreparedCallIsRecordedAndRunWithItsPreparedArguments(t *testing.T) {
 func TestARefusedPreparationRecordsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{
-		Name:         "srv_x",
-		Consequences: true,
-		Prepare: func(context.Context, json.RawMessage) (tools.Prepared, error) {
-			return tools.Prepared{Refusal: "srv is not an address Duq connects to: it has a query"}, nil
-		},
-	}, nil)
+	mem.Add(tools.Tool{Name: "srv_x", Consequences: true}, nil)
+	mem.SetPreparation("srv_x", func(context.Context, json.RawMessage) (tools.Prepared, error) {
+		return tools.Prepared{}, tools.Refusal{Text: "srv is not an address Duq connects to: it has a query"}
+	})
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
 
@@ -285,11 +278,8 @@ func TestAFailedPreparationIsAnErrorOfTheCore(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
 	failed := errors.New("the store failed")
-	mem.Add(tools.Tool{
-		Name:         "srv_x",
-		Consequences: true,
-		Prepare:      func(context.Context, json.RawMessage) (tools.Prepared, error) { return tools.Prepared{}, failed },
-	}, nil)
+	mem.Add(tools.Tool{Name: "srv_x", Consequences: true}, nil)
+	mem.SetPreparation("srv_x", func(context.Context, json.RawMessage) (tools.Prepared, error) { return tools.Prepared{}, failed })
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
 

@@ -15,6 +15,9 @@ import (
 // Handler runs one tool call on a Memory provider.
 type Handler func(ctx context.Context, arguments json.RawMessage) (tools.Result, error)
 
+// Preparation prepares one tool call on a Memory provider before the owner's confirmation.
+type Preparation func(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error)
+
 // Call records one invocation of Provider.Call.
 type Call struct {
 	Name      string
@@ -22,18 +25,22 @@ type Call struct {
 }
 
 type entry struct {
-	tool tools.Tool
-	run  Handler
+	tool    tools.Tool
+	run     Handler
+	prepare Preparation
 }
 
-// Memory is an in-memory tools.Provider that records every Call invocation.
+// Memory is an in-memory tools.Provider and tools.Preparer that records every Call invocation.
 type Memory struct {
 	mu      sync.Mutex
 	entries []entry
 	calls   []Call
 }
 
-var _ tools.Provider = (*Memory)(nil)
+var (
+	_ tools.Provider = (*Memory)(nil)
+	_ tools.Preparer = (*Memory)(nil)
+)
 
 // NewMemory returns an empty in-memory tools provider.
 func NewMemory() *Memory {
@@ -53,6 +60,34 @@ func (m *Memory) Add(tool tools.Tool, run Handler) {
 		return
 	}
 	m.entries = append(m.entries, e)
+}
+
+// SetPreparation has the tool name prepared by prepare.
+func (m *Memory) SetPreparation(name string, prepare Preparation) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i := slices.IndexFunc(m.entries, func(cur entry) bool { return cur.tool.Name == name }); i >= 0 {
+		m.entries[i].prepare = prepare
+	}
+}
+
+// Prepare runs the preparation of the tool name, or prepares its call with the arguments as given and the tool's
+// description when it has none; an unknown tool is a refusal.
+func (m *Memory) Prepare(ctx context.Context, name string, arguments json.RawMessage) (tools.Prepared, error) {
+	m.mu.Lock()
+	i := slices.IndexFunc(m.entries, func(cur entry) bool { return cur.tool.Name == name })
+	var e entry
+	if i >= 0 {
+		e = m.entries[i]
+	}
+	m.mu.Unlock()
+	switch {
+	case i < 0:
+		return tools.Prepared{}, tools.Refusal{Text: fmt.Sprintf("unknown tool %q", name)}
+	case e.prepare == nil:
+		return tools.Prepared{Arguments: bytes.Clone(arguments), Card: e.tool.Description}, nil
+	}
+	return e.prepare(ctx, bytes.Clone(arguments))
 }
 
 // List returns copies of the registered tools in insertion order.

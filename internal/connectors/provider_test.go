@@ -78,12 +78,6 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true},
 		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
-	for i := range list[6:] {
-		if list[6+i].Prepare == nil {
-			t.Fatalf("%s has no preparation, want one", list[6+i].Name)
-		}
-		list[6+i].Prepare = nil
-	}
 	if !reflect.DeepEqual(list[6:], want) {
 		t.Fatalf("after the managing tools List returned %+v, want %+v", list[6:], want)
 	}
@@ -274,28 +268,30 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 
 	got := prepare(t, connectors.NewProvider(f.manager), "srv_x", `{"q":1}`)
 
-	want := tools.Prepared{Arguments: json.RawMessage(`{"q":1}`), Card: "Notes (notes.example): x\n" + strings.Repeat("é", 200)}
+	want := preparation{Prepared: tools.Prepared{Arguments: json.RawMessage(`{"q":1}`), Card: "Notes (notes.example): x\n" + strings.Repeat("é", 200)}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the call was prepared as %+v, want %+v", got, want)
 	}
 }
 
+// preparation is a call prepared, or the text of its refusal.
+type preparation struct {
+	tools.Prepared
+	Refusal string
+}
+
 // prepare returns the preparation of a call of the tool name of p with the arguments.
-func prepare(t *testing.T, p *connectors.Provider, name, arguments string) tools.Prepared {
+func prepare(t *testing.T, p *connectors.Provider, name, arguments string) preparation {
 	t.Helper()
-	list, err := p.List(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	got, err := p.Prepare(t.Context(), name, json.RawMessage(arguments))
+	var refused tools.Refusal
+	if errors.As(err, &refused) {
+		return preparation{Refusal: refused.Text}
 	}
-	i := slices.IndexFunc(list, func(tool tools.Tool) bool { return tool.Name == name })
-	if i < 0 || list[i].Prepare == nil {
-		t.Fatalf("List returned %+v, want %s with a preparation", list, name)
-	}
-	got, err := list[i].Prepare(t.Context(), json.RawMessage(arguments))
 	if err != nil {
 		t.Fatalf("the preparation of %s returned %v", name, err)
 	}
-	return got
+	return preparation{Prepared: got}
 }
 
 // notes is the registry entry io.example/notes titled Notes at https://notes.example/mcp, which asks for the header
@@ -392,7 +388,7 @@ func TestAConnectorWithoutToolsHasNothingToSet(t *testing.T) {
 
 	got := prepare(t, connectors.NewProvider(f.manager), "connectors_set_tools", `{"connector":"srv","state":"free"}`)
 
-	if want := (tools.Prepared{Refusal: "Notes has no tools to set."}); !reflect.DeepEqual(got, want) {
+	if want := (preparation{Refusal: "Notes has no tools to set."}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the preparation is %+v, want %+v", got, want)
 	}
 }

@@ -89,7 +89,10 @@ type Provider struct {
 	manager *Manager
 }
 
-var _ tools.Provider = (*Provider)(nil)
+var (
+	_ tools.Provider = (*Provider)(nil)
+	_ tools.Preparer = (*Provider)(nil)
+)
 
 // NewProvider returns the provider of the tools of the connectors manager manages.
 func NewProvider(manager *Manager) *Provider {
@@ -99,36 +102,43 @@ func NewProvider(manager *Manager) *Provider {
 // List returns the tools that manage the connectors, then the tools of every connected server that are not off.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	list := managing()
-	for i := range list {
-		switch list[i].Name {
-		case toolConnect:
-			list[i].Prepare = p.prepareConnect
-		case toolSetTools:
-			list[i].Prepare = p.prepareSetTools
-		}
-	}
-	var wrong error
 	err := p.each(ctx, func(c Connector, t Tool) bool {
-		u, err := url.Parse(c.URL)
-		if err != nil {
-			wrong = err
-			return true
-		}
 		list = append(list, tools.Tool{
 			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
-			Prepare: serverCard(c.Title, u.Host, t),
 		})
 		return false
 	})
-	return list, errors.Join(err, wrong)
+	return list, err
 }
 
-// serverCard returns the preparation of a call of the tool t of the connector titled title at host: the arguments
-// unchanged, and the card of the call.
-func serverCard(title, host string, t Tool) func(context.Context, json.RawMessage) (tools.Prepared, error) {
-	return func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
-		return tools.Prepared{Arguments: arguments, Card: serverCardText(title, host, t)}, nil
+// Prepare prepares a call of the tool name with the arguments before the owner's confirmation: connectors_connect
+// and connectors_set_tools by their preparations, another managing tool with its description, and a tool of a
+// server with the card of the call; a name that is no tool of Duq any more is refused.
+func (p *Provider) Prepare(ctx context.Context, name string, arguments json.RawMessage) (tools.Prepared, error) {
+	switch name {
+	case toolConnect:
+		return p.prepareConnect(ctx, arguments)
+	case toolSetTools:
+		return p.prepareSetTools(ctx, arguments)
 	}
+	if i := slices.IndexFunc(managing(), func(t tools.Tool) bool { return t.Name == name }); i >= 0 {
+		return tools.Prepared{Arguments: arguments, Card: managing()[i].Description}, nil
+	}
+	var found bool
+	var connector Connector
+	var tool Tool
+	err := p.each(ctx, func(c Connector, t Tool) bool {
+		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
+		return found
+	})
+	if err != nil || !found {
+		return tools.Prepared{}, errors.Join(err, refusedOnly(!found && err == nil, goneToolText(name)))
+	}
+	u, err := url.Parse(connector.URL)
+	if err != nil {
+		return tools.Prepared{}, err
+	}
+	return tools.Prepared{Arguments: arguments, Card: serverCardText(connector.Title, u.Host, tool)}, nil
 }
 
 // unprepared reports whether a call of the tool name with the tools is one its preparation did not write: a call of
@@ -153,7 +163,7 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 		arguments = mustJSON(given)
 	}
 	if wrong := wrongArguments(managingTool(toolConnect), arguments); wrong != "" {
-		return tools.Prepared{Refusal: wrong}, nil
+		return tools.Prepared{}, tools.Refusal{Text: wrong}
 	}
 	var args connectArguments
 	if err := json.Unmarshal(arguments, &args); err != nil {
@@ -171,30 +181,39 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 // the card that names them; a connector, a tool or a state that is not, and a connector with no tools, is refused.
 func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error) {
 	if wrong := wrongArguments(managingTool(toolSetTools), arguments); wrong != "" {
-		return tools.Prepared{Refusal: wrong}, nil
+		return tools.Prepared{}, tools.Refusal{Text: wrong}
 	}
 	var args setToolsArguments
 	if err := json.Unmarshal(arguments, &args); err != nil {
-		return tools.Prepared{Refusal: invalidArgumentsText(err)}, nil
+		return tools.Prepared{}, tools.Refusal{Text: invalidArgumentsText(err)}
 	}
 	c, names, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
 	if err != nil {
 		return refused(err)
 	}
 	if len(names) == 0 {
-		return tools.Prepared{Refusal: noToolsToSetText(c.Title)}, nil
+		return tools.Prepared{}, tools.Refusal{Text: noToolsToSetText(c.Title)}
 	}
 	args.Tools = names
 	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, args.State)}, nil
 }
 
-// refused returns the preparation that err refuses: a refusal of the connectors, or the error of the core.
+// refused returns the preparation that err refuses: the refusal of the tools for a refusal of the connectors, or the
+// error of the core.
 func refused(err error) (tools.Prepared, error) {
 	var r refusal
 	if errors.As(err, &r) {
-		return tools.Prepared{Refusal: r.text}, nil
+		return tools.Prepared{}, tools.Refusal{Text: r.text}
 	}
 	return tools.Prepared{}, err
+}
+
+// refusedOnly returns the refusal of the text when refuse, or nil.
+func refusedOnly(refuse bool, text string) error {
+	if refuse {
+		return tools.Refusal{Text: text}
+	}
+	return nil
 }
 
 // resolved returns the server and the connector the preparation of a call of connectors_connect resolved, and

@@ -14,8 +14,6 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
-	// Prepare prepares a call with the arguments before the owner's confirmation; nil for a tool that has none.
-	Prepare func(ctx context.Context, arguments json.RawMessage) (Prepared, error)
 }
 
 // headerAnnotation is the keyword by which a schema maps an argument to an HTTP header; the bridge's SDK refuses a
@@ -61,11 +59,26 @@ func fits(v any, level int) bool {
 }
 
 // Prepared is a call prepared for the owner's confirmation: the arguments the approved call runs with and the card
-// shown in place of the description, or the refusal that is the call's result, with nothing to confirm.
+// shown in place of the tool's description.
 type Prepared struct {
 	Arguments json.RawMessage
 	Card      string
-	Refusal   string
+}
+
+// Refusal is the error of a call refused before the owner's confirmation: its text is the call's result, and nothing
+// is confirmed.
+type Refusal struct {
+	Text string
+}
+
+func (r Refusal) Error() string {
+	return r.Text
+}
+
+// Preparer is a Provider that prepares a call of a tool with consequences before the owner's confirmation. Any other
+// error than a Refusal is an error of the core.
+type Preparer interface {
+	Prepare(ctx context.Context, name string, arguments json.RawMessage) (Prepared, error)
 }
 
 // Result is the outcome of one call of a tool.

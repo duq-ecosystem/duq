@@ -91,13 +91,14 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 		return tools.Result{}, errors.New("approval recorder is not configured")
 	}
 	description := tool.Description
-	if tool.Prepare != nil {
-		prepared, err := tool.Prepare(ctx, arguments)
-		if err != nil {
+	if preparer, ok := v.gate.inner.(tools.Preparer); ok {
+		prepared, err := preparer.Prepare(ctx, tool.Name, arguments)
+		var refused tools.Refusal
+		switch {
+		case errors.As(err, &refused):
+			return tools.Result{Content: refused.Text, IsError: true}, nil
+		case err != nil:
 			return tools.Result{}, err
-		}
-		if prepared.Refusal != "" {
-			return tools.Result{Content: prepared.Refusal, IsError: true}, nil
 		}
 		arguments, description = prepared.Arguments, prepared.Card
 	}

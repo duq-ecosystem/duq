@@ -2,13 +2,15 @@ package toolstest
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// Run runs the contract of tools.Provider on providers that newProvider returns.
+// Run runs the contract of tools.Provider, and of tools.Preparer when a provider is one, on providers that
+// newProvider returns.
 func Run(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 	t.Helper()
 	t.Run("list returns tools with unique non-empty names", func(t *testing.T) {
@@ -44,4 +46,23 @@ func Run(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 			t.Fatalf("Call(%q) returned %+v, nil; want an error or IsError=true", missing, res)
 		}
 	})
+	t.Run("preparing an unknown tool is a refusal", func(t *testing.T) {
+		t.Parallel()
+		preparingUnknown(t, newProvider(t))
+	})
+}
+
+// preparingUnknown checks that p, when it is a tools.Preparer, refuses the preparation of a tool it does not offer.
+func preparingUnknown(t *testing.T, p tools.Provider) {
+	t.Helper()
+	preparer, ok := p.(tools.Preparer)
+	if !ok {
+		return
+	}
+	const missing = "duq_unknown_tool"
+	prepared, err := preparer.Prepare(t.Context(), missing, json.RawMessage(`{}`))
+	var refused tools.Refusal
+	if !errors.As(err, &refused) {
+		t.Fatalf("Prepare(%q) returned %+v, %v; want a refusal", missing, prepared, err)
+	}
 }
