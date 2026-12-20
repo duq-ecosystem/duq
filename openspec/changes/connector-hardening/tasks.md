@@ -98,3 +98,20 @@
 - [x] 10.2 An authorization link Duq does not give ends the sign-in (scenario "A sign-in link Duq does not give ends
       the sign-in")
 - [x] 10.3 A registry entry too long is not offered (scenario "A registry entry too long is not offered")
+
+## 11. Review 5
+
+- [x] 11.1 No lock across a renewal; one renewal in flight per connector; every wait ends with its context (scenarios
+      "A renewal that stalls holds nothing", "A wait for a connector's lock ends with its context")
+- [x] 11.2 The bounds of a registry entry's headers (scenario "A registry entry whose headers pass their bounds is not
+      offered")
+- [x] 11.3 An authorization link by `public.Link` (scenario "A sign-in link Duq does not give ends the sign-in")
+- [x] 11.4 The bound of pages of a server's tools (scenario "The reading of a server's tools stops past the bound of
+      pages")
+- [x] 11.5 A grant kept and used for its address only (scenarios "A grant of another address is not used", "A
+      sign-in of another address keeps no grant")
+- [x] 11.6 The arguments of a managing tool read once (scenario "Wrong arguments are named")
+- [x] 11.7 One refusal type `tools.RefusalError`, told by `answer` at the command and at the end of a sign-in;
+      `tools.ValidateSchema`; the flaw of an address told in `texts.go`
+- [x] 11.8 The connectors' files by concern: `managing.go`, `shown.go`, `lock.go`, `served.go`; `Manager` owns the
+      locks and the sign-ins, built with `Outside` and `SignInConfig`
