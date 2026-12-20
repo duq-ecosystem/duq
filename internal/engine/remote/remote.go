@@ -11,7 +11,6 @@ import (
 	"io"
 	"strconv"
 	"sync"
-	"sync/atomic"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -173,34 +172,9 @@ func NewServer(e engine.Engine) *Server {
 	return &Server{engine: e}
 }
 
-// Step runs one step of the served engine and sends its events: each message the engine reports while it answers,
-// then its reply. A report that cannot be sent fails the call.
-func (s *Server) Step(req *enginev1.StepRequest, stream grpc.ServerStreamingServer[enginev1.StepResponse]) error {
-	var sendErr error
-	reply, err := s.engine.Step(stream.Context(), engine.Request{
-		System:   req.GetSystem(),
-		Summary:  req.GetSummary(),
-		Messages: fromMessages(req.GetMessages()),
-		Session:  req.GetSession(),
-		Watch: func(m dialog.Message) {
-			if sendErr == nil {
-				sendErr = stream.Send(&enginev1.StepResponse{Event: &enginev1.StepResponse_Watched{Watched: toMessage(m)}})
-			}
-		},
-	})
-	if err != nil {
-		return stream.Send(&enginev1.StepResponse{Event: &enginev1.StepResponse_Failure{Failure: &enginev1.Failure{
-			Kind: kindOf(err),
-			Text: err.Error(),
-		}}})
-	}
-	if sendErr != nil {
-		return sendErr
-	}
-	return stream.Send(&enginev1.StepResponse{Event: &enginev1.StepResponse_Reply{Reply: toReply(reply)}})
-}
-
-// Run runs one step of the served engine over a bidirectional stream, forwarding tool listings and tool calls.
+// Run runs one step of the served engine over a bidirectional stream, forwarding tool listings and tool calls. The
+// messages the engine reports while it answers are sent by a goroutine of their own, so that Watch does not block: of
+// those it has not sent yet, it sends the latest. A report that cannot be sent fails the call.
 func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]) error {
 	first, err := stream.Recv()
 	if err != nil {
@@ -215,14 +189,29 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, engine
 		pending: map[string]chan *enginev1.ToolResult{},
 		ended:   make(chan struct{}),
 	}
-	defer rs.done.Store(true)
+	watched := make(chan dialog.Message, 1)
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for m := range watched {
+			// send keeps its error, which fails the call; nothing more is sent after it.
+			if err := rs.send(&enginev1.RunResponse{Event: &enginev1.RunResponse_Watched{Watched: toMessage(m)}}); err != nil {
+				return
+			}
+		}
+	}()
 	req := engine.Request{
 		System:   start.Start.GetSystem(),
 		Summary:  start.Start.GetSummary(),
 		Messages: fromMessages(start.Start.GetMessages()),
 		Session:  start.Start.GetSession(),
 		Watch: func(m dialog.Message) {
-			rs.sendBestEffort(&enginev1.RunResponse{Event: &enginev1.RunResponse_Watched{Watched: toMessage(m)}})
+			// Watch is called in order, by one goroutine: the slot the latest message goes to is free once emptied.
+			select {
+			case <-watched:
+			default:
+			}
+			watched <- m
 		},
 	}
 	if offered := fromTools(start.Start.GetTools()); len(offered) > 0 {
@@ -230,24 +219,23 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, engine
 		go rs.receive()
 	}
 	reply, err := s.engine.Step(stream.Context(), req)
+	// Step calls Watch no more once it has returned.
+	close(watched)
+	<-sent
 	if err != nil {
 		return rs.send(&enginev1.RunResponse{Event: &enginev1.RunResponse_Failure{Failure: &enginev1.Failure{
 			Kind: kindOf(err),
 			Text: err.Error(),
 		}}})
 	}
-	if err := rs.getSendErr(); err != nil {
-		return err
-	}
 	return rs.send(&enginev1.RunResponse{Event: &enginev1.RunResponse_Reply{Reply: toReply(reply)}})
 }
 
 type runStream struct {
-	sendMu  sync.Mutex
-	stream  grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]
+	sendMu sync.Mutex
+	stream grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]
+	// sendErr is the first error of a send; every send after it returns it.
 	sendErr error
-
-	done atomic.Bool
 
 	mu      sync.Mutex
 	nextID  int
@@ -263,19 +251,6 @@ func (r *runStream) send(resp *enginev1.RunResponse) error {
 		return r.sendErr
 	}
 	r.sendErr = r.stream.Send(resp)
-	return r.sendErr
-}
-
-func (r *runStream) sendBestEffort(resp *enginev1.RunResponse) {
-	if r.send(resp) != nil {
-		// Recorded in r.sendErr and returned once Step completes.
-		return
-	}
-}
-
-func (r *runStream) getSendErr() error {
-	r.sendMu.Lock()
-	defer r.sendMu.Unlock()
 	return r.sendErr
 }
 
@@ -324,7 +299,7 @@ func (r *runStream) receive() {
 		r.mu.Unlock()
 		close(r.ended)
 	}()
-	for !r.done.Load() {
+	for {
 		req, recvErr := r.stream.Recv()
 		if recvErr != nil {
 			err = recvErr
@@ -386,44 +361,42 @@ func (f failure) Error() string { return f.text }
 
 func (f failure) Unwrap() error { return f.named }
 
-// kindOf returns the kind of the port's error that err is, or FAILURE_KIND_OTHER.
-func kindOf(err error) enginev1.FailureKind {
-	switch {
-	case errors.Is(err, engine.ErrSignedOut):
-		return enginev1.FailureKind_FAILURE_KIND_SIGNED_OUT
-	case errors.Is(err, engine.ErrNoText):
-		return enginev1.FailureKind_FAILURE_KIND_NO_TEXT
-	case errors.Is(err, engine.ErrCutOff):
-		return enginev1.FailureKind_FAILURE_KIND_CUT_OFF
-	case errors.Is(err, engine.ErrRefused):
-		return enginev1.FailureKind_FAILURE_KIND_REFUSED
-	case errors.Is(err, engine.ErrTimeout):
-		return enginev1.FailureKind_FAILURE_KIND_TIMEOUT
-	case errors.Is(err, engine.ErrNoUsage):
-		return enginev1.FailureKind_FAILURE_KIND_NO_USAGE
-	default:
-		return enginev1.FailureKind_FAILURE_KIND_OTHER
+// kinds is the port's error each kind of failure names, in the order kindOf tries them.
+func kinds() []struct {
+	kind  enginev1.FailureKind
+	named error
+} {
+	return []struct {
+		kind  enginev1.FailureKind
+		named error
+	}{
+		{enginev1.FailureKind_FAILURE_KIND_SIGNED_OUT, engine.ErrSignedOut},
+		{enginev1.FailureKind_FAILURE_KIND_NO_TEXT, engine.ErrNoText},
+		{enginev1.FailureKind_FAILURE_KIND_CUT_OFF, engine.ErrCutOff},
+		{enginev1.FailureKind_FAILURE_KIND_REFUSED, engine.ErrRefused},
+		{enginev1.FailureKind_FAILURE_KIND_TIMEOUT, engine.ErrTimeout},
+		{enginev1.FailureKind_FAILURE_KIND_NO_USAGE, engine.ErrNoUsage},
 	}
 }
 
-// named returns the port's error of kind, or nil for FAILURE_KIND_OTHER.
-func named(kind enginev1.FailureKind) error {
-	switch kind { //nolint:exhaustive // the other kinds name no error of the port.
-	case enginev1.FailureKind_FAILURE_KIND_SIGNED_OUT:
-		return engine.ErrSignedOut
-	case enginev1.FailureKind_FAILURE_KIND_NO_TEXT:
-		return engine.ErrNoText
-	case enginev1.FailureKind_FAILURE_KIND_CUT_OFF:
-		return engine.ErrCutOff
-	case enginev1.FailureKind_FAILURE_KIND_REFUSED:
-		return engine.ErrRefused
-	case enginev1.FailureKind_FAILURE_KIND_TIMEOUT:
-		return engine.ErrTimeout
-	case enginev1.FailureKind_FAILURE_KIND_NO_USAGE:
-		return engine.ErrNoUsage
-	default:
-		return nil
+// kindOf returns the kind of the port's error that err is, or FAILURE_KIND_OTHER.
+func kindOf(err error) enginev1.FailureKind {
+	for _, k := range kinds() {
+		if errors.Is(err, k.named) {
+			return k.kind
+		}
 	}
+	return enginev1.FailureKind_FAILURE_KIND_OTHER
+}
+
+// named returns the port's error of kind, or nil for a kind that names none.
+func named(kind enginev1.FailureKind) error {
+	for _, k := range kinds() {
+		if k.kind == kind {
+			return k.named
+		}
+	}
+	return nil
 }
 
 func toMessages(ms []dialog.Message) []*enginev1.Message {

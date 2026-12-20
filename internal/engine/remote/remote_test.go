@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -131,8 +132,9 @@ func TestWatchIsCalledInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	if !reflect.DeepEqual(watched, []dialog.Message{thinking, writing}) {
-		t.Errorf("watched = %+v, want %+v", watched, []dialog.Message{thinking, writing})
+	// A message not yet sent when a later one is reported is skipped; the last one always arrives.
+	if !reflect.DeepEqual(watched, []dialog.Message{thinking, writing}) && !reflect.DeepEqual(watched, []dialog.Message{writing}) {
+		t.Errorf("watched = %+v, want %+v, or its last message alone", watched, []dialog.Message{thinking, writing})
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("reply = %+v, want %+v", got, want)
@@ -538,10 +540,10 @@ func TestWatchAndToolCallsInterleavedWithoutRace(t *testing.T) {
 		}, nil
 	}})
 
-	var watched int
+	var watched []string
 	reply, err := c.Step(t.Context(), engine.Request{
 		Tools: provider,
-		Watch: func(dialog.Message) { watched++ },
+		Watch: func(m dialog.Message) { watched = append(watched, m.Parts[0].Content) },
 	})
 	if err != nil {
 		t.Fatalf("Step: %v", err)
@@ -549,59 +551,28 @@ func TestWatchAndToolCallsInterleavedWithoutRace(t *testing.T) {
 	if reply.Message.Text() != "ok" {
 		t.Errorf("reply text = %q, want %q", reply.Message.Text(), "ok")
 	}
-	if watched != 5 {
-		t.Errorf("watched count = %d, want 5", watched)
+	if len(watched) == 0 || len(watched) > 5 || watched[len(watched)-1] != "step 4" {
+		t.Errorf("watched = %q, want at most 5 messages, the last one \"step 4\"", watched)
 	}
 }
 
-func TestLegacyStepRPCStillWorks(t *testing.T) {
+func TestWatchDoesNotBlockTheServedEngine(t *testing.T) {
 	t.Parallel()
-	lis := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(served{
-		step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
-			req.Watch(dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Reasoning, Content: "r"}}})
-			return engine.Reply{
-				Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "legacy"}}},
-			}, nil
-		},
-	}))
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(lis) }()
-	t.Cleanup(func() {
-		srv.Stop()
-		if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			t.Errorf("Serve: %v", err)
+	reported := make(chan struct{})
+	large := dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: strings.Repeat("a", 1<<20)}}}
+	want := engine.Reply{Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "done"}}}}
+	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		for range 16 {
+			req.Watch(large)
 		}
-	})
-	conn, err := grpc.NewClient("passthrough:///engine",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
-
-	stream, err := enginev1.NewEngineServiceClient(conn).Step(t.Context(), &enginev1.StepRequest{System: "sys"})
+		close(reported)
+		return want, nil
+	}})
+	got, err := c.Step(t.Context(), engine.Request{Watch: func(dialog.Message) { <-reported }})
 	if err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv watched: %v", err)
-	}
-	if first.GetWatched() == nil {
-		t.Fatalf("first event = %+v, want watched", first)
-	}
-	second, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv reply: %v", err)
-	}
-	if got := second.GetReply().GetMessage().GetParts()[0].GetContent(); got != "legacy" {
-		t.Errorf("legacy reply text = %q, want %q", got, "legacy")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reply = %+v, want %+v", got, want)
 	}
 }

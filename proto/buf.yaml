@@ -11,3 +11,8 @@ breaking:
       - duq/signin/v1/progress.proto
       # Retired: the inbox is the journal, the stack has no bus (input-types).
       - duq/inbox/v1/input.proto
+    # Retired: the RPC Step with StepRequest and StepResponse; the core calls Run only (code-quality).
+    RPC_NO_DELETE:
+      - duq/engine/v1/engine.proto
+    MESSAGE_NO_DELETE:
+      - duq/engine/v1/engine.proto
