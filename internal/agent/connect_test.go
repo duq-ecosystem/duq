@@ -103,3 +103,19 @@ func TestTheOwnerIsToldATextInTheDefaultChannel(t *testing.T) {
 		t.Fatalf("Tell returned %v and sent %q, want %q", err, sentTexts(ch.Sent()), sentTexts(want))
 	}
 }
+
+func TestAFailedTellKeepsTheTextOutOfItsError(t *testing.T) {
+	t.Parallel()
+	ch := refusingChannel(t)
+	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{},
+		(&connectorCalls{}).run, nil, ch)
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	err := a.Tell(t.Context(), "Sign in at the link.")
+
+	if err == nil || strings.Contains(err.Error(), "Sign in at the link.") {
+		t.Fatalf("Tell returned %v, want an error without the text", err)
+	}
+}
