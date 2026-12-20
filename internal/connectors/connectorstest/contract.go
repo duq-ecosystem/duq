@@ -26,6 +26,7 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 		{"a state set is read back for the tools named only", stateSet},
 		{"set tools replace the earlier ones with their states as given", replaced},
 		{"a removed connector is gone with its tools, and a new one of its name has none", removed},
+		{"a text with a NUL character or not of UTF-8 is refused and nothing of it is kept", unstorable},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -233,5 +234,32 @@ func noHeaders(t *testing.T, s connectors.Store) {
 
 	if err != nil || len(got.Headers) != 0 {
 		t.Fatalf("Get returned %+v, %v; want no headers", got, err)
+	}
+}
+
+// unstorable checks that a connector or a tool whose text holds a NUL character or is not valid UTF-8 is refused, and
+// that nothing of it is kept.
+func unstorable(t *testing.T, s connectors.Store) {
+	for _, text := range []string{"a\x00b", "a\xffb"} {
+		c := sample("a")
+		c.Title = text
+		if err := s.Add(t.Context(), c); err == nil {
+			t.Errorf("Add of the title %q returned no error", text)
+		}
+		if _, err := s.Get(t.Context(), "a"); !errors.Is(err, connectors.ErrNotFound) {
+			t.Errorf("Get after the refused Add of the title %q returned %v, want ErrNotFound", text, err)
+		}
+	}
+	add(t, s, sample("a"))
+	setTools(t, s, "a", tool(0, "x", connectors.Asks))
+	for _, text := range []string{"a\x00b", "a\xffb"} {
+		bad := tool(1, "y", connectors.Asks)
+		bad.Description = text
+		if err := s.SetTools(t.Context(), "a", []connectors.Tool{tool(0, "z", connectors.Asks), bad}); err == nil {
+			t.Errorf("SetTools of the description %q returned no error", text)
+		}
+	}
+	if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "x", connectors.Asks)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Tools after the refused SetTools returned %+v, want %+v", got, want)
 	}
 }

@@ -3,6 +3,7 @@ package connectorstest
 import (
 	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -29,8 +30,14 @@ func New() *Store {
 	return &Store{entries: map[string]*entry{}}
 }
 
+// errUnstorable is the error of a text connectors.Storable refuses, as the store of Postgres refuses it.
+var errUnstorable = errors.New("connectorstest: a text with a NUL character or not of UTF-8")
+
 // Add keeps the connector, not connected.
 func (s *Store) Add(_ context.Context, c connectors.Connector) error {
+	if !connectors.Storable(c.Name, c.Title, c.URL, c.Transport) {
+		return errUnstorable
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.entries[c.Name]; ok {
@@ -81,6 +88,11 @@ func (s *Store) Remove(_ context.Context, name string) error {
 
 // SetTools replaces the tools of the connector name with tools and marks it connected.
 func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool) error {
+	for _, t := range tools {
+		if !connectors.Storable(t.Name, t.Description, string(t.InputSchema)) {
+			return errUnstorable
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[name]

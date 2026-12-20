@@ -18,13 +18,13 @@ import (
 type resolver struct {
 	store    Store
 	registry *registry.Client
-	featured []Featured
+	featured []shippedServer
 }
 
 // catalogue is what a search found: the shipped servers not connected yet, the offers of the registry, and the
 // error of a registry that did not answer.
 type catalogue struct {
-	shipped []Featured
+	shipped []shippedServer
 	offers  []offer
 	failed  error
 }
@@ -57,7 +57,7 @@ func (r *resolver) search(ctx context.Context, query string) (catalogue, error) 
 
 // shippedName reports whether name is the name of a server of the list shipped with Duq.
 func (r *resolver) shippedName(name string) bool {
-	return slices.ContainsFunc(r.featured, func(f Featured) bool { return f.Name == name })
+	return slices.ContainsFunc(r.featured, func(f shippedServer) bool { return f.Name == name })
 }
 
 // resolved is the connector of a server, and whether it is checked: of the list shipped with Duq.
@@ -86,7 +86,7 @@ func (r *resolver) connector(ctx context.Context, server string) (resolved, erro
 // resolve returns the connector of the server: a name or an address of the shipped list, which is checked, another
 // https address, or a name of the registry.
 func (r *resolver) resolve(ctx context.Context, server string) (resolved, error) {
-	if i := slices.IndexFunc(r.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+	if i := slices.IndexFunc(r.featured, func(f shippedServer) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := r.featured[i]
 		return resolved{connector: Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, checked: true}, nil
 	}
@@ -195,7 +195,7 @@ func offered(e registry.Entry) (offer, bool) {
 		fit = fit && headerFits(h)
 		headers = append(headers, Header{Name: h.Name, Description: shown(h.Description), Value: h.Value, Required: h.Required})
 	}
-	if !fit || !Keepable(texts...) || !plain(e.Name) || len(remote.URL) > entryAddressLength {
+	if !fit || !Storable(texts...) || !plain(e.Name) || len(remote.URL) > entryAddressLength {
 		return offer{}, false
 	}
 	title := shown(e.Title)

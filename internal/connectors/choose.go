@@ -58,10 +58,10 @@ func choose(c Connector, listing mcp.Listing, limits Limits) ([]Tool, leftOut) {
 }
 
 // keepable reports whether the definition d, given to the model as model, can be kept: its name given to the model
-// is at most toolNameLength long, its description and schema at most limits.Text bytes, the store can keep it, its
+// is at most toolNameLength long, its description and schema at most limits.Text bytes, a Store keeps its texts, its
 // name is plain, and its schema is one every engine takes.
 func keepable(model string, d mcp.Definition, limits Limits) bool {
 	return len(model) <= toolNameLength && len(d.Description) <= limits.Text && len(d.InputSchema) <= limits.Text &&
-		Keepable(d.Name, d.Description, string(d.InputSchema)) && plain(d.Name) &&
+		Storable(d.Name, d.Description, string(d.InputSchema)) && plain(d.Name) &&
 		tools.ValidateSchema(d.InputSchema) == nil
 }

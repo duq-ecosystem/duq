@@ -71,7 +71,8 @@ type Tool struct {
 	State       State
 }
 
-// Store keeps the connectors and their tools.
+// Store keeps the connectors and their tools. It refuses, with an error, a connector or a tool one of whose texts
+// Storable refuses.
 type Store interface { //nolint:interfacebloat // The connectors and their tools are kept, read and changed by seven actions.
 	// Add keeps the connector, not connected; ErrExists when its name is taken.
 	Add(ctx context.Context, c Connector) error
@@ -91,7 +92,7 @@ type Store interface { //nolint:interfacebloat // The connectors and their tools
 	SetState(ctx context.Context, connector string, tools []string, s State) error
 }
 
-// Keepable reports whether a Store can keep every one of the texts: each is valid UTF-8 without a NUL character.
-func Keepable(texts ...string) bool {
+// Storable reports whether a Store keeps every one of the texts: each is valid UTF-8 without a NUL character.
+func Storable(texts ...string) bool {
 	return !slices.ContainsFunc(texts, func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) })
 }
