@@ -61,16 +61,28 @@ deleted.
 
 ### Requirement: Duq calls only public HTTPS addresses for a connector
 
-An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user
-information, query or fragment. Every connection made for a connector or for the registry SHALL be refused when
-its remote address is loopback, private, shared (100.64.0.0/10), link-local, unspecified, multicast, reserved,
-of benchmarking or of IETF assignments, or reaches IPv4 through NAT64, 6to4 or an IPv4-compatible address, whoever
-named it; the documentation ranges stay allowed.
+An address of a connector, given by hand or by the registry, SHALL be printable ASCII, `https` with a host without
+a zone, and without user information, query or fragment.
 
 #### Scenario: Pipeline: An address that is not one is refused
 - **WHEN** `https://user:pw@example.org/mcp`, `https://example.org/mcp?api_key=k` and a registry entry with the
   address `http://postgres:5432` are connected
 - **THEN** each text begins with `<server> is not an address Duq connects to: `, and nothing is kept or called
+
+#### Scenario: Pipeline: An address that is not ASCII is refused
+- **WHEN** `https://exa<U+202E>mple.org/mcp`, `https://例え.jp/mcp` and `https://example.org/café` are connected
+- **THEN** each text is `<server> is not an address Duq connects to: it has a character that is not ASCII`
+
+#### Scenario: Pipeline: An address with a zone is not one
+- **WHEN** `https://[fe80::1%25eth0]/mcp` is connected
+- **THEN** the text is `https://[fe80::1%25eth0]/mcp is not an address Duq connects to: it has a zone`
+
+### Requirement: Duq dials only public addresses for a connector
+
+Every connection made for a connector or for the registry SHALL be refused when its remote address has a zone, or
+is loopback, private, shared (100.64.0.0/10), link-local, unspecified, multicast, reserved, of benchmarking or of
+IETF assignments, or reaches IPv4 through NAT64, 6to4, Teredo or an IPv4-compatible address, whoever named it; the
+documentation ranges stay allowed.
 
 #### Scenario: Pipeline: A private address is refused at the dial
 - **WHEN** the dialer's check is given `127.0.0.1:80`, `10.0.0.5:443`, `169.254.169.254:80`, `[::1]:443` and
@@ -86,10 +98,6 @@ named it; the documentation ranges stay allowed.
 - **WHEN** the dialer's check is given `[::1%lo]:443`, `[2606:4700::1%eth0]:443` and the Teredo address
   `[2001:0:4136:e378::1]:443`
 - **THEN** it refuses each
-
-#### Scenario: Pipeline: An address with a zone is not one
-- **WHEN** `https://[fe80::1%25eth0]/mcp` is connected
-- **THEN** the text is `https://[fe80::1%25eth0]/mcp is not an address Duq connects to: it has a zone`
 
 #### Scenario: The core does not reach its own network for a server
 - **GIVEN** the production installation

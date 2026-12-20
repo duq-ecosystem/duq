@@ -6,9 +6,12 @@ import (
 	"strings"
 )
 
-// Address returns the address raw of a server Duq connects to: https, with a host without a zone, without user
-// information, query or fragment. Its error says what raw is not.
+// Address returns the address raw of a server Duq connects to: printable ASCII only, an internationalised host in its
+// punycode form; https, with a host without a zone, without user information, query or fragment. Its error says what raw is not.
 func Address(raw string) (*url.URL, error) {
+	if strings.ContainsFunc(raw, func(r rune) bool { return r < '!' || r > '~' }) {
+		return nil, errors.New("it has a character that is not ASCII")
+	}
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil:

@@ -994,3 +994,17 @@ func TestAnAddressWithAZoneIsNotOne(t *testing.T) {
 	}
 	f.expectNoConnectors(t)
 }
+
+func TestAnAddressThatIsNotASCIIIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	for _, server := range []string{"https://exa\u202emple.org/mcp", "https://例え.jp/mcp", "https://example.org/caf\u00e9"} {
+		got := must(t)(f.manager.Connect(t.Context(), server))
+
+		if want := server + " is not an address Duq connects to: it has a character that is not ASCII"; got != want {
+			t.Errorf("Connect returned %q, want %q", got, want)
+		}
+	}
+	f.expectNoConnectors(t)
+}

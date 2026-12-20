@@ -25,8 +25,9 @@ inside `data`.
 
 ### D-2. One rule for every address (defects 2, 3, 14)
 
-`connectors.Address(raw string) (*url.URL, error)` accepts `https`, a host without a zone (`it has a zone`), no user
-information, no query, no fragment; `resolve` applies it to an address given by hand and to a registry entry's. The refusal is
+`connectors.Address(raw string) (*url.URL, error)` accepts printable ASCII only (`it has a character that is not ASCII`; an
+internationalised host is given in its punycode form, so a card prints an address as it is), `https`, a host without
+a zone (`it has a zone`), no user information, no query, no fragment; `resolve` applies it to an address given by hand and to a registry entry's. The refusal is
 `<server> is not an address Duq connects to: <reason>`.
 
 `cmd/duq/outside.go` builds the HTTP transport of the connectors with a `net.Dialer` whose `Control` refuses a
