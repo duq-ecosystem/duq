@@ -33,6 +33,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_NODE_NAME":                     "server",
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
+		"DUQ_TELEGRAM_POLL_GRACE":           "10",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
 		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
