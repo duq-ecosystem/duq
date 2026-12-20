@@ -688,3 +688,25 @@ func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 		t.Fatalf("Connect returned\n%s\nwant good named and bad left out", got)
 	}
 }
+
+func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/db", `[{"type":"streamable-http","url":"http://postgres:5432"}]`))
+	for _, host := range []string{"example.org", "postgres:5432"} {
+		f.serve(host, sdkTool("find", "Finds"))
+	}
+
+	for _, server := range []string{"https://user:pw@example.org/mcp", "https://example.org/mcp?api_key=k", "io.example/db"} {
+		got := must(t)(f.manager.Connect(t.Context(), server))
+
+		if prefix := server + " is not an address Duq connects to: "; !strings.HasPrefix(got, prefix) {
+			t.Errorf("Connect(%q) returned %q, want it to begin with %q", server, got, prefix)
+		}
+	}
+	f.expectNoConnectors(t)
+	for _, host := range []string{"example.org", "postgres:5432"} {
+		if asked := f.hosts.requests(host); len(asked) != 0 {
+			t.Fatalf("%s was asked %d requests, want none", host, len(asked))
+		}
+	}
+}

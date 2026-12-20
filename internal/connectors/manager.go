@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -109,7 +108,11 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	c, err := m.store.Get(ctx, server)
 	if errors.Is(err, ErrNotFound) {
 		resolved, unknown := m.resolve(ctx, server)
-		if unknown != nil {
+		var refused notAddress
+		switch {
+		case errors.As(unknown, &refused):
+			return server + " " + refused.Error(), nil
+		case unknown != nil:
 			return server + " did not connect: " + unknown.Error(), nil
 		}
 		c, err = m.kept(ctx, resolved)
@@ -133,22 +136,25 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 }
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry.
+// a name of the registry. An address that is not one Duq connects to is a notAddress.
 func (m *Manager) resolve(ctx context.Context, server string) (Connector, error) {
 	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := m.featured[i]
 		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil
 	}
 	if strings.HasPrefix(server, "https://") {
-		u, err := url.Parse(server)
+		u, err := Address(server)
 		if err != nil {
-			return Connector{}, err
+			return Connector{}, notAddress{reason: err}
 		}
 		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
 	}
 	e, err := m.registry.Get(ctx, server)
 	if err != nil {
 		return Connector{}, err
+	}
+	if _, err := Address(e.URL); err != nil {
+		return Connector{}, notAddress{reason: err}
 	}
 	headers := make([]Header, 0, len(e.Headers))
 	for _, h := range e.Headers {
