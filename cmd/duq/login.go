@@ -83,8 +83,11 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
 	adapter, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)
-	if err != nil || !adapter.Credentials {
-		return adapter, engineCfg, func() {}, err
+	if err != nil {
+		return engine.Adapter{}, engine.Config{}, nil, err
+	}
+	if !adapter.Credentials {
+		return adapter, engineCfg, func() {}, nil
 	}
 	if adapter.Runtime {
 		engineCfg.Credentials = file.New(cfg.EngineDir)
