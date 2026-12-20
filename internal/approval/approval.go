@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -37,8 +36,11 @@ func NewGate(inner tools.Provider) *Gate {
 	return &Gate{inner: inner}
 }
 
-// ForTurn returns a per-step tools.Provider view backed by this gate.
+// ForTurn returns a per-step tools.Provider view backed by this gate. It panics without a recorder or an ID function.
 func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
+	if rec == nil || nextID == nil {
+		panic("approval: ForTurn needs a recorder and an ID function")
+	}
 	return &turnView{gate: g, rec: rec, nextID: nextID}
 }
 
@@ -87,9 +89,6 @@ func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMess
 }
 
 func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMessage) (tools.Result, error) {
-	if v.rec == nil || v.nextID == nil {
-		return tools.Result{}, errors.New("approval recorder is not configured")
-	}
 	pending := Pending{
 		ID:          v.nextID(),
 		Tool:        tool.Name,

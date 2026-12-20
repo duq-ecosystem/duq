@@ -208,14 +208,27 @@ func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 	if _, err := view.Call(t.Context(), "delete_note", json.RawMessage(`{}`)); !errors.Is(err, sentinel) {
 		t.Fatalf("Call returned %v, want %v", err, sentinel)
 	}
-	if _, err := approval.NewGate(mem).ForTurn(nil, func() string { return "1-1" }).Call(t.Context(), "delete_note", json.RawMessage(`{}`)); err == nil {
-		t.Fatal("Call with nil recorder returned nil error, want error")
-	}
-	if _, err := approval.NewGate(mem).ForTurn(&spyRecorder{}, nil).Call(t.Context(), "delete_note", json.RawMessage(`{}`)); err == nil {
-		t.Fatal("Call with nil nextID returned nil error, want error")
-	}
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Fatalf("underlying Calls = %+v, want zero calls", calls)
+	}
+}
+
+func TestForTurnRequiresRecorderAndID(t *testing.T) {
+	t.Parallel()
+	gate := approval.NewGate(toolstest.NewMemory())
+	for name, forTurn := range map[string]func(){
+		"nil recorder": func() { gate.ForTurn(nil, func() string { return "1-1" }) },
+		"nil nextID":   func() { gate.ForTurn(&spyRecorder{}, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			defer func() {
+				if recover() == nil {
+					t.Fatal("ForTurn did not panic")
+				}
+			}()
+			forTurn()
+		})
 	}
 }
 
