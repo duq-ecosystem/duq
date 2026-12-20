@@ -213,7 +213,7 @@ func noToolText(title, name string) string {
 }
 
 // toolsSetText is the answer about the n tools of the connector titled title set to the state.
-func toolsSetText(title string, n int, state string) string {
+func toolsSetText(title string, n int, state State) string {
 	return fmt.Sprintf("%s: %d tools set to %s.", title, n, state)
 }
 
@@ -364,8 +364,8 @@ func connectCardText(c Connector, asked []string, checked bool) string {
 }
 
 // setToolsCardText is the card of the setting of the tools names of the connector titled title to the state.
-func setToolsCardText(title string, names []string, state string) string {
-	return title + ": set " + strings.Join(names, ", ") + " to " + state
+func setToolsCardText(title string, names []string, state State) string {
+	return title + ": set " + strings.Join(names, ", ") + " to " + string(state)
 }
 
 // serverCardText is the card of a call of the tool t of the connector titled title at host: the connector, its host

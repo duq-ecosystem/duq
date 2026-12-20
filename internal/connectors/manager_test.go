@@ -680,17 +680,15 @@ func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Asks, "x", "y")
 	for _, c := range []struct {
-		connector string
-		tools     []string
-		state     string
-		want      string
+		words []string
+		want  string
 	}{
-		{"b", nil, "free", "No MCP server is connected as b."},
-		{"a", []string{"x", "w"}, "free", "Title of a has no tool w."},
-		{"a", []string{"x"}, "maybe", "There is no state maybe: a tool asks, is free or is off."},
+		{[]string{"b", "free"}, "No MCP server is connected as b."},
+		{[]string{"a", "w", "free"}, "Title of a has no tool w."},
+		{[]string{"a", "x", "maybe"}, "There is no state maybe: a tool asks, is free or is off."},
 	} {
-		if got := must(t)(f.manager.SetTools(t.Context(), c.connector, c.tools, c.state)); got != c.want {
-			t.Errorf("SetTools(%q, %q, %q) returned %q, want %q", c.connector, c.tools, c.state, got, c.want)
+		if got := must(t)(f.manager.Command(t.Context(), "connectors", c.words)); got != c.want {
+			t.Errorf("/connectors %q returned %q, want %q", c.words, got, c.want)
 		}
 	}
 	if want := map[string]connectors.State{"x": "asks", "y": "asks"}; !reflect.DeepEqual(f.states(t, "a"), want) {

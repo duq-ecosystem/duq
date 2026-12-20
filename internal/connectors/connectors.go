@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // ErrExists is the error of a connector whose name is taken.
@@ -50,6 +52,14 @@ const (
 	// Off is the state of a tool that is not given to the model.
 	Off State = "off"
 )
+
+// parseState returns the state named s; a name that is no state is a refusal.
+func parseState(s string) (State, error) {
+	if !slices.Contains([]State{Asks, Free, Off}, State(s)) {
+		return "", tools.RefusalError{Text: noStateText(s)}
+	}
+	return State(s), nil
+}
 
 // Tool is the kept definition of a tool of a server and its state.
 type Tool struct {

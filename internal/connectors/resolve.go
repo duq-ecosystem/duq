@@ -78,18 +78,8 @@ func (r *resolver) connector(ctx context.Context, server string) (Connector, boo
 }
 
 // resolve returns the connector of the server, and whether it is checked: a name or an address of the shipped list,
-// which is checked, another https address, or a name of the registry. A server whose connector's name would be
-// empty, which no command can name, is a refusal.
+// which is checked, another https address, or a name of the registry.
 func (r *resolver) resolve(ctx context.Context, server string) (Connector, bool, error) {
-	c, checked, err := r.found(ctx, server)
-	if err == nil && c.Name == "" {
-		return Connector{}, false, tools.RefusalError{Text: noNameText(server)}
-	}
-	return c, checked, err
-}
-
-// found returns what resolve does, whatever the connector's name is.
-func (r *resolver) found(ctx context.Context, server string) (Connector, bool, error) {
 	if i := slices.IndexFunc(r.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := r.featured[i]
 		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, true, nil
@@ -135,10 +125,13 @@ func (r *resolver) address(ctx context.Context, server string) (Connector, bool,
 
 // name returns the first of the candidate names of the server at url that is not taken: a name is taken when it is a
 // shipped server's or a kept connector's at another address. When every one is taken, it is the refusal that names
-// the last.
+// the last; an empty name, which no command can name, is a refusal too.
 func (r *resolver) name(ctx context.Context, server, url string, candidates ...string) (string, error) {
 	for _, name := range candidates {
-		if r.shippedName(name) {
+		switch {
+		case name == "":
+			return "", tools.RefusalError{Text: noNameText(server)}
+		case r.shippedName(name):
 			continue
 		}
 		kept, err := r.store.Get(ctx, name)

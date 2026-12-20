@@ -41,6 +41,15 @@ func (m *Manager) connectCommand(ctx context.Context, words []string) (string, e
 	return m.Search(ctx, strings.Join(words, " "))
 }
 
+// setTools sets the tools of the connector named in tools, or all its tools, to the state named state.
+func (m *Manager) setTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
+	s, err := parseState(state)
+	if err != nil {
+		return "", err
+	}
+	return m.SetTools(ctx, connector, tools, s)
+}
+
 // connectorsCommand lists, refreshes or removes the connectors, or sets the states of their tools.
 func (m *Manager) connectorsCommand(ctx context.Context, words []string) (string, error) {
 	switch {
@@ -51,9 +60,9 @@ func (m *Manager) connectorsCommand(ctx context.Context, words []string) (string
 	case len(words) == 2 && words[0] == "remove":
 		return m.Remove(ctx, words[1])
 	case len(words) == 2:
-		return m.SetTools(ctx, words[0], nil, words[1])
+		return m.setTools(ctx, words[0], nil, words[1])
 	case len(words) == 3:
-		return m.SetTools(ctx, words[0], words[1:2], words[2])
+		return m.setTools(ctx, words[0], words[1:2], words[2])
 	default:
 		return connectorsUsage, nil
 	}

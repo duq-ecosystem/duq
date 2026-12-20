@@ -263,15 +263,15 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 }
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
-func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
+func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state State) (string, error) {
 	var c Connector
 	var names []string
 	err := m.grants.under(connector, func() error {
 		var err error
-		if c, names, err = m.chosen(ctx, connector, tools, state); err != nil || len(names) == 0 {
+		if c, names, err = m.chosen(ctx, connector, tools); err != nil || len(names) == 0 {
 			return err
 		}
-		return vanished(m.store.SetState(ctx, connector, names, State(state)), connector)
+		return vanished(m.store.SetState(ctx, connector, names, state), connector)
 	})
 	if err != nil {
 		return "", err
@@ -279,15 +279,12 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	return toolsSetText(c.Title, len(names), state), nil
 }
 
-// chosen returns the connector named connector and the names of its tools to set to the state: the tools named, or
-// all its kept tools when none is named. A connector, a tool or a state that is not is a refusal.
-func (m *Manager) chosen(ctx context.Context, connector string, named []string, state string) (Connector, []string, error) {
+// chosen returns the connector named connector and the names of its tools to set: the tools named, or all its kept
+// tools when none is named. A connector or a tool that is not is a refusal.
+func (m *Manager) chosen(ctx context.Context, connector string, named []string) (Connector, []string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if err != nil {
 		return Connector{}, nil, vanished(err, connector)
-	}
-	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
-		return Connector{}, nil, tools.RefusalError{Text: noStateText(state)}
 	}
 	kept, err := m.store.Tools(ctx, connector)
 	if err != nil {

@@ -277,7 +277,11 @@ func (p *Provider) setTools(ctx context.Context, args setToolsArguments) (string
 	if len(args.Tools) == 0 {
 		return "", tools.RefusalError{Text: notPreparedText}
 	}
-	return p.manager.SetTools(ctx, args.Connector, args.Tools, args.State)
+	state, err := parseState(args.State)
+	if err != nil {
+		return "", err
+	}
+	return p.manager.SetTools(ctx, args.Connector, args.Tools, state)
 }
 
 // prepareConnect resolves the server of a call of connectors_connect into the call's arguments, with the card of the
@@ -294,7 +298,11 @@ func (p *Provider) prepareConnect(ctx context.Context, args connectArguments) (t
 // prepareSetTools writes the names of the tools a call of connectors_set_tools sets into the call's arguments, with
 // the card that names them; a connector, a tool or a state that is not, and a connector with no tools, is refused.
 func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) (tools.Prepared, error) {
-	c, names, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
+	state, err := parseState(args.State)
+	if err != nil {
+		return tools.Prepared{}, err
+	}
+	c, names, err := p.manager.chosen(ctx, args.Connector, args.Tools)
 	if err != nil {
 		return tools.Prepared{}, err
 	}
@@ -302,7 +310,7 @@ func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) 
 		return tools.Prepared{}, tools.RefusalError{Text: noToolsToSetText(c.Title)}
 	}
 	args.Tools = names
-	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, args.State)}, nil
+	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, state)}, nil
 }
 
 // setToolsArguments are the arguments of a call of connectors_set_tools.
