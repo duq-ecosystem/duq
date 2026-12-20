@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,7 +9,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
-	ta "github.com/mymmrac/telego/telegoapi"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -82,6 +80,7 @@ func approvalCard(card channel.ApprovalCard) formatted {
 	return formatted{Text: b.String(), Entities: entities}
 }
 
+// utf16Len returns the length of s in UTF-16 code units, the unit of Telegram's offsets and lengths.
 func utf16Len(s string) int {
 	return len(utf16.Encode([]rune(s)))
 }
@@ -102,24 +101,16 @@ func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string
 		MessageID:   msgID,
 		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{}},
 	})
-	if err == nil || notModified(err) {
+	if err == nil || badRequest(err, "message is not modified") {
 		return nil
 	}
 	return err
 }
 
-func notModified(err error) bool {
-	var apiErr *ta.Error
-	return errors.As(err, &apiErr) &&
-		apiErr.ErrorCode == http.StatusBadRequest &&
-		strings.Contains(strings.ToLower(apiErr.Description), "message is not modified")
-}
-
-func tooOld(err error) bool {
-	var apiErr *ta.Error
-	return errors.As(err, &apiErr) &&
-		apiErr.ErrorCode == http.StatusBadRequest &&
-		strings.Contains(strings.ToLower(apiErr.Description), "query is too old")
+// badRequest reports whether err is Telegram's 400 whose description holds text.
+func badRequest(err error, text string) bool {
+	apiErr := apiError(err)
+	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), text)
 }
 
 // takeCallback handles one callback query update: valid approval button presses and choice button presses in private
@@ -151,7 +142,7 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 		CallbackQueryID: cq.ID,
 	})
-	if err == nil || tooOld(err) {
+	if err == nil || badRequest(err, "query is too old") {
 		return nil
 	}
 	return err

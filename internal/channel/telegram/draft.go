@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -10,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/mymmrac/telego"
-	ta "github.com/mymmrac/telego/telegoapi"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -97,8 +95,8 @@ func cut(line string, length int) string {
 
 // retryAfter returns the wait a 429 of Telegram names.
 func retryAfter(err error) (time.Duration, bool) {
-	var apiErr *ta.Error
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode != http.StatusTooManyRequests || apiErr.Parameters == nil {
+	apiErr := apiError(err)
+	if apiErr.ErrorCode != http.StatusTooManyRequests || apiErr.Parameters == nil {
 		return 0, false
 	}
 	return time.Duration(apiErr.Parameters.RetryAfter) * time.Second, true

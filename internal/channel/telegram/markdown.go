@@ -74,9 +74,7 @@ func (w *writer) walk(node ast.Node) {
 // write appends s to the text.
 func (w *writer) write(s string) {
 	w.text.WriteString(s)
-	for _, r := range s {
-		w.units += utf16.RuneLen(r)
-	}
+	w.units += utf16Len(s)
 }
 
 // enter writes what comes before the children of n, or n whole, and returns whether its children are to be walked.

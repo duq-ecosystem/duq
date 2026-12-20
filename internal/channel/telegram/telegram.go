@@ -273,8 +273,16 @@ func (c *Channel) Name() string {
 
 // rejectsToken reports whether err is Telegram's answer for a token it does not know.
 func rejectsToken(err error) bool {
-	var apiErr *ta.Error
-	return errors.As(err, &apiErr) && (apiErr.ErrorCode == http.StatusUnauthorized || apiErr.ErrorCode == http.StatusNotFound)
+	code := apiError(err).ErrorCode
+	return code == http.StatusUnauthorized || code == http.StatusNotFound
+}
+
+// apiError returns the error Telegram answered a call with; the zero error for any other failure.
+func apiError(err error) ta.Error {
+	if apiErr, ok := errors.AsType[*ta.Error](err); ok {
+		return *apiErr
+	}
+	return ta.Error{}
 }
 
 // Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names the channel's
@@ -309,8 +317,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 				Timeout:        c.cfg.PollTimeout,
 				AllowedUpdates: []string{"message", "callback_query"},
 			})
-			var apiErr *ta.Error
-			if errors.As(err, &apiErr) && apiErr.ErrorCode == http.StatusUnauthorized {
+			if apiError(err).ErrorCode == http.StatusUnauthorized {
 				return nil, backoff.Permanent(err)
 			}
 			return updates, err
