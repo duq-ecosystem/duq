@@ -116,15 +116,18 @@ func TestTheRuntimesServiceIsGivenFiveVariablesAndOneNetwork(t *testing.T) {
 	}
 }
 
-func TestTheCoresNodePortIsPublishedOnTheLoopbackOnly(t *testing.T) {
+func TestTheCoresPortsArePublishedOnTheLoopbackOnly(t *testing.T) {
 	t.Parallel()
 	duq := parsedCompose(t).Services["duq"]
-	want := []string{"127.0.0.1:${DUQ_HTTP_PORT:?}:8080", "127.0.0.1:${DUQ_NODES_PORT:?}:9090"}
+	want := []string{"127.0.0.1:${DUQ_HTTP_PORT:?}:8080", "127.0.0.1:${DUQ_NODES_PORT:?}:9090",
+		"127.0.0.1:${DUQ_PUBLIC_PORT:?}:8081"}
 	if !slices.Equal(duq.Ports, want) {
 		t.Errorf("the service duq publishes %q, want %q", duq.Ports, want)
 	}
-	if addr := duq.Environment["DUQ_NODES_ADDR"]; addr != ":9090" {
-		t.Errorf("the service duq is given DUQ_NODES_ADDR %q, want :9090", addr)
+	for name, want := range map[string]string{"DUQ_NODES_ADDR": ":9090", "DUQ_PUBLIC_ADDR": ":8081"} {
+		if addr := duq.Environment[name]; addr != want {
+			t.Errorf("the service duq is given %s %q, want %s", name, addr, want)
+		}
 	}
 }
 
