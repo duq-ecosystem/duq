@@ -1,8 +1,8 @@
 ## 1. The workflow
 
-- [ ] 1.1 `.github/workflows/environment.yaml` (D-1): the trigger without `paths`, the step `Build and push` without
+- [x] 1.1 `.github/workflows/environment.yaml` (D-1): the trigger without `paths`, the step `Build and push` without
       the early end; the comments of the file say what it now does
-- [ ] 1.2 `AGENTS.md`: the row of `.github/workflows/environment.yaml`
+- [x] 1.2 `AGENTS.md`: the row of `.github/workflows/environment.yaml`
 
 ## 2. Checks
 
