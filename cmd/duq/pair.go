@@ -6,8 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"os/signal"
-	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -18,77 +16,73 @@ import (
 )
 
 // pairCommand declares the flags --status and --external-id of the command pair.
-func (p program) pairCommand(flags *flag.FlagSet) func() error {
+func (p program) pairCommand(flags *flag.FlagSet) func(context.Context) error {
 	status := flags.Bool("status", false, "exit with 0 when an owner is paired, with 1 when none is, and with 2 on an error")
 	externalID := flags.String("external-id", "", "pair the owner known in the channel by this identifier, without asking")
-	return func() error {
+	return func(ctx context.Context) error {
 		switch {
 		case *status:
-			return p.pairStatus()
+			return p.pairStatus(ctx)
 		case *externalID != "":
-			return p.pairByIdentifier(*externalID)
+			return interrupted(ctx, p.pairByIdentifier(ctx, *externalID))
 		default:
-			return p.pair()
+			return interrupted(ctx, p.pair(ctx))
 		}
 	}
 }
 
 // pair prints the link of a new pairing code in the default channel, waits for the person who sends the code there, makes that person
 // the owner and prints the person's name.
-func (p program) pair() error {
-	return untilInterrupted(func(ctx context.Context) error {
-		code, err := pairingCode()
+func (p program) pair(ctx context.Context) error {
+	code, err := pairingCode()
+	if err != nil {
+		return err
+	}
+	ids, ch, closeDatabase, err := p.pairing(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
+	link, err := ch.Link(ctx, code)
+	if err != nil {
+		return err
+	}
+	terminal := screen.ForPairing(p.in, p.out)
+	if err := terminal.Link(ctx, ch.texts.Link, link); err != nil {
+		return err
+	}
+	return terminal.Wait(ctx, ch.texts.Waiting, func(ctx context.Context) (string, error) {
+		peer, err := ch.Paired(ctx, code)
 		if err != nil {
-			return err
+			return "", err
 		}
-		ids, ch, closeDatabase, err := p.pairing(ctx)
-		if err != nil {
-			return err
+		account := identity.Account{Channel: ch.name, ExternalID: peer.ExternalID, Address: peer.Address}
+		if _, err := ids.PairOwner(ctx, account); err != nil {
+			return "", err
 		}
-		defer closeDatabase()
-		link, err := ch.Link(ctx, code)
-		if err != nil {
-			return err
-		}
-		terminal := screen.ForPairing(p.in, p.out)
-		if err := terminal.Link(ctx, ch.texts.Link, link); err != nil {
-			return err
-		}
-		return terminal.Wait(ctx, ch.texts.Waiting, func(ctx context.Context) (string, error) {
-			peer, err := ch.Paired(ctx, code)
-			if err != nil {
-				return "", err
-			}
-			account := identity.Account{Channel: ch.name, ExternalID: peer.ExternalID, Address: peer.Address}
-			if _, err := ids.PairOwner(ctx, account); err != nil {
-				return "", err
-			}
-			return "Owner: " + peer.Name, nil
-		})
+		return "Owner: " + peer.Name, nil
 	})
 }
 
 // pairByIdentifier makes the person known in the channel by the identifier id the owner, with id as the address, and
 // prints it. It asks nobody.
-func (p program) pairByIdentifier(id string) error {
-	return untilInterrupted(func(ctx context.Context) error {
-		ids, ch, closeDatabase, err := p.pairing(ctx)
-		if err != nil {
-			return err
-		}
-		defer closeDatabase()
-		if _, err := ids.PairOwner(ctx, identity.Account{Channel: ch.name, ExternalID: id, Address: id}); err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(p.out, "Owner: %s\n", id)
+func (p program) pairByIdentifier(ctx context.Context, id string) error {
+	ids, ch, closeDatabase, err := p.pairing(ctx)
+	if err != nil {
 		return err
-	})
+	}
+	defer closeDatabase()
+	if _, err := ids.PairOwner(ctx, identity.Account{Channel: ch.name, ExternalID: id, Address: id}); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(p.out, "Owner: %s\n", id)
+	return err
 }
 
 // pairStatus asks the database whether an owner is paired. It returns errStatus when none is, and an error that ends
 // the program with the exit status 2 when it cannot tell, so that the two are told apart.
-func (p program) pairStatus() error {
-	paired, err := p.paired()
+func (p program) pairStatus(ctx context.Context) error {
+	paired, err := p.paired(ctx)
 	switch {
 	case err != nil:
 		return &codedError{code: 2, err: err}
@@ -100,9 +94,7 @@ func (p program) pairStatus() error {
 }
 
 // paired reports whether an owner is paired.
-func (p program) paired() (bool, error) {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
+func (p program) paired(ctx context.Context) (bool, error) {
 	var cfg databaseConfig
 	if err := parse(p.env, &cfg); err != nil {
 		return false, err

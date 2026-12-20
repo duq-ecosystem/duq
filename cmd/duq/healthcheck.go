@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os/signal"
-	"syscall"
 )
 
 type healthcheckConfig struct {
@@ -14,10 +12,7 @@ type healthcheckConfig struct {
 }
 
 // healthcheck requests GET /health from the core at DUQ_HTTP_ADDR and returns an error unless the status is 200.
-func (p program) healthcheck() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-
+func (p program) healthcheck(ctx context.Context) error {
 	var cfg healthcheckConfig
 	if err := parse(p.env, &cfg); err != nil {
 		return err

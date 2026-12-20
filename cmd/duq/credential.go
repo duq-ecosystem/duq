@@ -16,49 +16,47 @@ import (
 var errEmptyCredential = errors.New("the credential is empty")
 
 // credentialCommand declares the flag --status of the command credential.
-func (p program) credentialCommand(flags *flag.FlagSet) func() error {
+func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) error {
 	status := flags.Bool("status", false, "exit with 0 when the credential is kept and the platform accepts it, with 1 when it is not, and with 2 on an error")
-	return func() error {
+	return func(ctx context.Context) error {
 		if *status {
-			return p.credentialStatus()
+			return interrupted(ctx, p.credentialStatus(ctx))
 		}
-		return p.keepCredential()
+		return interrupted(ctx, p.keepCredential(ctx))
 	}
 }
 
 // credentialStatus asks the store whether the credential of the default channel is kept. It returns errStatus when
 // it is not, and an error that ends the program with the exit status 2 when it cannot tell.
-func (p program) credentialStatus() error {
-	return untilInterrupted(func(ctx context.Context) error {
-		name, adapter, store, closeDatabase, err := p.channelStore(ctx)
-		if err != nil {
-			return &codedError{code: 2, err: err}
-		}
-		defer closeDatabase()
-		credential, err := store.Get(ctx, credentialName(name))
-		switch {
-		case errors.Is(err, secrets.ErrNotFound):
-			return errStatus
-		case err != nil:
-			return &codedError{code: 2, err: err}
-		}
-		if adapter.Pairing == nil {
-			return &codedError{code: 2, err: fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)}
-		}
-		refusal, err := adapter.Pairing.Credential.Check(ctx, credential, p.variable, p.open.transport)
-		switch {
-		case err != nil:
-			return &codedError{code: 2, err: err}
-		case refusal != "":
-			return errStatus
-		}
-		return nil
-	})
+func (p program) credentialStatus(ctx context.Context) error {
+	name, adapter, store, closeDatabase, err := p.channelStore(ctx)
+	if err != nil {
+		return &codedError{code: 2, err: err}
+	}
+	defer closeDatabase()
+	credential, err := store.Get(ctx, credentialName(name))
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		return errStatus
+	case err != nil:
+		return &codedError{code: 2, err: err}
+	}
+	if adapter.Pairing == nil {
+		return &codedError{code: 2, err: fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)}
+	}
+	refusal, err := adapter.Pairing.Credential.Check(ctx, credential, p.variable, p.open.transport)
+	switch {
+	case err != nil:
+		return &codedError{code: 2, err: err}
+	case refusal != "":
+		return errStatus
+	}
+	return nil
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing
 // line break, refuses an empty value and keeps it in the store of secrets.
-func (p program) keepCredential() error {
+func (p program) keepCredential(ctx context.Context) error {
 	input, err := io.ReadAll(p.in)
 	if err != nil {
 		return err
@@ -67,14 +65,12 @@ func (p program) keepCredential() error {
 	if credential == "" {
 		return errEmptyCredential
 	}
-	return untilInterrupted(func(ctx context.Context) error {
-		name, _, store, closeDatabase, err := p.channelStore(ctx)
-		if err != nil {
-			return err
-		}
-		defer closeDatabase()
-		return store.Put(ctx, credentialName(name), credential)
-	})
+	name, _, store, closeDatabase, err := p.channelStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
+	return store.Put(ctx, credentialName(name), credential)
 }
 
 // channelStore returns the name of the default channel, its adapter and the store of secrets in the core's database,
