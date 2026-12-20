@@ -19,17 +19,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	EngineService_Step_FullMethodName = "/duq.engine.v1.EngineService/Step"
-	EngineService_Run_FullMethodName  = "/duq.engine.v1.EngineService/Run"
+	EngineService_Run_FullMethodName = "/duq.engine.v1.EngineService/Run"
 )
 
 // EngineServiceClient is the client API for EngineService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// Engine is the engine port: one model call that reports what the model writes while it answers.
+// EngineService is the engine port: one model call that reports what the model writes while it answers.
 type EngineServiceClient interface {
-	Step(ctx context.Context, in *StepRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StepResponse], error)
+	// Run runs one model call: the client starts it with the request and answers each tool call of the served engine
+	// with its result; the server sends the message as it stands while the model answers, the tool calls, and last the
+	// reply or the failure.
 	Run(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunRequest, RunResponse], error)
 }
 
@@ -41,28 +42,9 @@ func NewEngineServiceClient(cc grpc.ClientConnInterface) EngineServiceClient {
 	return &engineServiceClient{cc}
 }
 
-func (c *engineServiceClient) Step(ctx context.Context, in *StepRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StepResponse], error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &EngineService_ServiceDesc.Streams[0], EngineService_Step_FullMethodName, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	x := &grpc.GenericClientStream[StepRequest, StepResponse]{ClientStream: stream}
-	if err := x.ClientStream.SendMsg(in); err != nil {
-		return nil, err
-	}
-	if err := x.ClientStream.CloseSend(); err != nil {
-		return nil, err
-	}
-	return x, nil
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type EngineService_StepClient = grpc.ServerStreamingClient[StepResponse]
-
 func (c *engineServiceClient) Run(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunRequest, RunResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &EngineService_ServiceDesc.Streams[1], EngineService_Run_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &EngineService_ServiceDesc.Streams[0], EngineService_Run_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +59,11 @@ type EngineService_RunClient = grpc.BidiStreamingClient[RunRequest, RunResponse]
 // All implementations must embed UnimplementedEngineServiceServer
 // for forward compatibility.
 //
-// Engine is the engine port: one model call that reports what the model writes while it answers.
+// EngineService is the engine port: one model call that reports what the model writes while it answers.
 type EngineServiceServer interface {
-	Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error
+	// Run runs one model call: the client starts it with the request and answers each tool call of the served engine
+	// with its result; the server sends the message as it stands while the model answers, the tool calls, and last the
+	// reply or the failure.
 	Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error
 	mustEmbedUnimplementedEngineServiceServer()
 }
@@ -91,9 +75,6 @@ type EngineServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedEngineServiceServer struct{}
 
-func (UnimplementedEngineServiceServer) Step(*StepRequest, grpc.ServerStreamingServer[StepResponse]) error {
-	return status.Error(codes.Unimplemented, "method Step not implemented")
-}
 func (UnimplementedEngineServiceServer) Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error {
 	return status.Error(codes.Unimplemented, "method Run not implemented")
 }
@@ -118,17 +99,6 @@ func RegisterEngineServiceServer(s grpc.ServiceRegistrar, srv EngineServiceServe
 	s.RegisterService(&EngineService_ServiceDesc, srv)
 }
 
-func _EngineService_Step_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(StepRequest)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(EngineServiceServer).Step(m, &grpc.GenericServerStream[StepRequest, StepResponse]{ServerStream: stream})
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type EngineService_StepServer = grpc.ServerStreamingServer[StepResponse]
-
 func _EngineService_Run_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(EngineServiceServer).Run(&grpc.GenericServerStream[RunRequest, RunResponse]{ServerStream: stream})
 }
@@ -144,11 +114,6 @@ var EngineService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*EngineServiceServer)(nil),
 	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
-		{
-			StreamName:    "Step",
-			Handler:       _EngineService_Step_Handler,
-			ServerStreams: true,
-		},
 		{
 			StreamName:    "Run",
 			Handler:       _EngineService_Run_Handler,

@@ -4,9 +4,11 @@ package duq.engine.v1;
 
 option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1";
 
-// Engine is the engine port: one model call that reports what the model writes while it answers.
+// EngineService is the engine port: one model call that reports what the model writes while it answers.
 service EngineService {
-  rpc Step(StepRequest) returns (stream StepResponse);
+  // Run runs one model call: the client starts it with the request and answers each tool call of the served engine
+  // with its result; the server sends the message as it stands while the model answers, the tool calls, and last the
+  // reply or the failure.
   rpc Run(stream RunRequest) returns (stream RunResponse);
 }
 
@@ -33,14 +35,6 @@ message Usage {
   int64 cache_read_input_tokens = 3;
 }
 
-// StepRequest is what a model call takes.
-message StepRequest {
-  string system = 1;
-  string summary = 2;
-  repeated Message messages = 3;
-  string session = 4;
-}
-
 // Reply is what a successful model call returns.
 message Reply {
   Message message = 1;
@@ -64,15 +58,6 @@ enum FailureKind {
 message Failure {
   FailureKind kind = 1;
   string text = 2;
-}
-
-// StepResponse is one event of a model call: the message as it stands, or the call's last event.
-message StepResponse {
-  oneof event {
-    Message watched = 1;
-    Reply reply = 2;
-    Failure failure = 3;
-  }
 }
 
 // Tool describes one tool offered to the served engine.
