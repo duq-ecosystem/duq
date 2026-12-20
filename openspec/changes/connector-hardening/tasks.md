@@ -59,7 +59,7 @@
       at a shipped address is not checked", "An address does not take a shipped name", "A fixed header is not asked
       for")
 - [x] 7.6 The owner's key stays at the server's origin (scenario "The key never leaves the server's origin")
-- [ ] 7.7 The table of refused prefixes, the named timeouts (scenario "A special address is refused at the dial")
+- [x] 7.7 The table of refused prefixes, the named timeouts (scenario "A special address is refused at the dial")
 - [ ] 7.8 A refresh keeps `off` (scenario "A refresh keeps an off tool off")
 - [ ] 7.9 The lock of `keeping` (scenario "Two calls read the kept token at once")
 - [ ] 7.10 No call prepared by an earlier version runs (scenario "A call not prepared is asked again")

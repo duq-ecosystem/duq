@@ -45,8 +45,9 @@ A tool whose input schema is not a JSON object of the type `object` SHALL be lef
 
 An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user
 information, query or fragment. Every connection made for a connector or for the registry SHALL be refused when
-its remote address is loopback, private, shared (100.64.0.0/10), link-local, unspecified or multicast, whoever
-named it.
+its remote address is loopback, private, shared (100.64.0.0/10), link-local, unspecified, multicast, reserved,
+of benchmarking or of IETF assignments, or reaches IPv4 through NAT64, 6to4 or an IPv4-compatible address, whoever
+named it; the documentation ranges stay allowed.
 
 #### Scenario: Pipeline: An address that is not one is refused
 - **WHEN** `https://user:pw@example.org/mcp`, `https://example.org/mcp?api_key=k` and a registry entry with the
@@ -57,6 +58,11 @@ named it.
 - **WHEN** the dialer's check is given `127.0.0.1:80`, `10.0.0.5:443`, `169.254.169.254:80`, `[::1]:443` and
   `93.184.216.34:443`
 - **THEN** it refuses the first four and allows the last
+
+#### Scenario: Pipeline: A special address is refused at the dial
+- **WHEN** the dialer's check is given `0.1.2.3`, `192.0.0.8`, `198.18.0.1`, `240.0.0.1`, `255.255.255.255`,
+  `64:ff9b::a00:1`, `64:ff9b:1::1`, `2002:a00:1::1` and `::a00:1`, and then `192.0.2.1` and `2001:db8::1`
+- **THEN** it refuses the first nine and allows the last two
 
 #### Scenario: The core does not reach its own network for a server
 - **GIVEN** the production installation

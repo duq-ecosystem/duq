@@ -18,7 +18,7 @@ to P-5 (gRPC, the call of a vendor's runtime). P-5 to its runtime (child process
 runtime to its vendor (HTTPS). P-4 to P-1 (gRPC, one stream that P-4 opens, with its key). P-4 and P-5 have no
 connection to P-2: P-5 is on a network of its own with P-1. P-1 to the MCP servers the owner connected, to their
 authorization servers and to the MCP Registry (HTTPS, through one transport without a proxy that dials only a public
-address: never a loopback, private, shared, link-local, unspecified or multicast one). The owner's browser and the authorization servers to P-1's public listener at
+address: never one of the table of prefixes that are not public: loopback, private, shared, link-local, unspecified, multicast, reserved, or reaching IPv4 through IPv6). The owner's browser and the authorization servers to P-1's public listener at
 `DUQ_PUBLIC_ADDR` (HTTPS at the public address `DUQ_PUBLIC_URL`, taken by the service `edge`, Caddy, or by the
 owner's own web server, and forwarded as HTTP to the public port on the loopback); it serves `GET /oauth/client.json`
 and `GET /oauth/callback` and nothing else. The stack has no message broker. Software outside this repository

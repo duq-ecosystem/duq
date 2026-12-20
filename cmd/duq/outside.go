@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 
@@ -81,22 +82,54 @@ func connectorsTransport() http.RoundTripper {
 	return t
 }
 
+// dialTimeout and keepAlive are the values of the dialer of net/http's default transport.
+const (
+	dialTimeout = 30 * time.Second
+	keepAlive   = 30 * time.Second
+)
+
 // connectorsDialer returns the dialer of net/http's default transport that refuses an address publicOnly refuses.
 func connectorsDialer() *net.Dialer {
-	return &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: publicOnly}
+	return &net.Dialer{Timeout: dialTimeout, KeepAlive: keepAlive, Control: publicOnly}
 }
 
-// publicOnly refuses a connection to a remote address that is loopback, private, shared, link-local, unspecified or
-// multicast.
+// notPublic returns the prefixes of the addresses a connector or the registry is never dialed at.
+func notPublic() []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range []string{
+		"0.0.0.0/8",      // this network, and the unspecified address (RFC 791)
+		"10.0.0.0/8",     // private (RFC 1918)
+		"100.64.0.0/10",  // shared address space, where some clouds serve their metadata (RFC 6598)
+		"127.0.0.0/8",    // loopback (RFC 1122)
+		"169.254.0.0/16", // link-local, where clouds serve their metadata (RFC 3927)
+		"172.16.0.0/12",  // private (RFC 1918)
+		"192.0.0.0/24",   // IETF protocol assignments (RFC 6890)
+		"192.168.0.0/16", // private (RFC 1918)
+		"198.18.0.0/15",  // benchmarking (RFC 2544)
+		"224.0.0.0/4",    // multicast (RFC 5771)
+		"240.0.0.0/4",    // reserved, and the limited broadcast 255.255.255.255 (RFC 1112, RFC 919)
+		"::/96",          // the unspecified address, loopback and IPv4-compatible addresses (RFC 4291)
+		"64:ff9b::/96",   // the well-known prefix of NAT64, which reaches an IPv4 address (RFC 6052)
+		"64:ff9b:1::/48", // local-use NAT64 (RFC 8215)
+		"2002::/16",      // 6to4, which reaches an IPv4 address (RFC 3056)
+		"fc00::/7",       // unique local (RFC 4193)
+		"fe80::/10",      // link-local (RFC 4291)
+		"ff00::/8",       // multicast (RFC 4291)
+	} {
+		out = append(out, netip.MustParsePrefix(p))
+	}
+	return out
+}
+
+// publicOnly refuses a connection to a remote address of a prefix of notPublic; an IPv4-mapped IPv6 address is
+// checked as its IPv4 address.
 func publicOnly(_, address string, _ syscall.RawConn) error {
 	addrPort, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return err
 	}
 	ip := addrPort.Addr().Unmap()
-	// The shared address space of RFC 6598, where some clouds serve their metadata.
-	shared := netip.MustParsePrefix("100.64.0.0/10")
-	if ip.IsLoopback() || ip.IsPrivate() || shared.Contains(ip) || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+	if slices.ContainsFunc(notPublic(), func(p netip.Prefix) bool { return p.Contains(ip) }) {
 		return errors.New(ip.String() + " is not a public address")
 	}
 	return nil
