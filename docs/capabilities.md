@@ -69,6 +69,7 @@ How to use this file:
 |---|---|---|
 | `stop-and-steer` | Can stop the current turn or add to it with a new message | planned |
 | `voice-messages` | Sends a voice message and is understood; can get a voice answer | planned |
+| `book-narration` | Puts a book into the Obsidian vault and gets it read aloud in Duq's voice: audio by chapter appears next to the book. Comes after `voice-messages` | planned |
 | `images-and-files` | Sends a photo or a file and asks about it; receives files and images | planned |
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
 | `rich-replies` | Buttons, polls, reactions, edits, pinned messages | planned |
