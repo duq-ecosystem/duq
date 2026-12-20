@@ -3,7 +3,6 @@
 package models
 
 import (
-	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -12,35 +11,32 @@ import (
 //go:embed models.json
 var file []byte
 
+// Level is a level of the table.
+type Level string
+
 // The levels of the table.
 const (
-	Default = "default"
-	Cheap   = "cheap"
-	Strong  = "strong"
+	Default Level = "default"
+	Cheap   Level = "cheap"
+	Strong  Level = "strong"
 )
 
 // Table names the model of every engine adapter by level.
 type Table struct {
-	levels map[string]map[string]string
+	levels map[Level]map[string]string
 }
 
-// Load reads the table from models.json and refuses a field other than the levels.
+// Load reads the table from models.json.
 func Load() (Table, error) {
-	var levels struct {
-		Default map[string]string `json:"default"`
-		Cheap   map[string]string `json:"cheap"`
-		Strong  map[string]string `json:"strong"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(file))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&levels); err != nil {
+	var table Table
+	if err := json.Unmarshal(file, &table.levels); err != nil {
 		return Table{}, fmt.Errorf("models.json: %w", err)
 	}
-	return Table{levels: map[string]map[string]string{Default: levels.Default, Cheap: levels.Cheap, Strong: levels.Strong}}, nil
+	return table, nil
 }
 
 // Model returns the model the table names for the level of the engine adapter.
-func (t Table) Model(level, engine string) (string, error) {
+func (t Table) Model(level Level, engine string) (string, error) {
 	model := t.levels[level][engine]
 	if model == "" {
 		return "", fmt.Errorf("models.json names no model of the level %q for the engine %q", level, engine)

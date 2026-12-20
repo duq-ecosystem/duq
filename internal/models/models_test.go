@@ -21,11 +21,11 @@ func TestTableNamesAModelOfEveryLevelForEveryAdapter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var raw map[string]map[string]string
+	var raw map[models.Level]map[string]string
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	levels := []string{models.Cheap, models.Default, models.Strong}
+	levels := []models.Level{models.Cheap, models.Default, models.Strong}
 	if got := slices.Sorted(maps.Keys(raw)); !slices.Equal(got, levels) {
 		t.Errorf("the table has the levels %q, want %q", got, levels)
 	}
