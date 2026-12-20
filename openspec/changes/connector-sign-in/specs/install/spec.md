@@ -2,10 +2,10 @@
 
 ### Requirement: The installer asks for the public address
 
-After the engine's questions the installer SHALL ask `Public address of Duq`, which may be left empty, and keep the
-answer as `DUQ_PUBLIC_URL`; it SHALL ask again for an answer that is neither empty nor `https://<host>` without a
-path. For an address it SHALL ask `Does Duq serve this address itself?` and keep the answer as `DUQ_PUBLIC_EDGE`.
-An installation that has the answers in `.env` SHALL be asked neither.
+After the engine's questions the installer SHALL ask `Public address of Duq` unless `.env` holds an address, and
+keep the answer as `DUQ_PUBLIC_URL`. The answer may be empty, and input that has ended SHALL be an empty answer; any
+other answer than `https://<host>` without a path SHALL be asked for again. For an address the installer SHALL ask
+`Does Duq serve this address itself?` and keep the answer as `DUQ_PUBLIC_EDGE`, `true` or `false`.
 
 #### Scenario: The owner gives the installation its address
 - **WHEN** the owner runs the install command on production and gives the installation's domain
@@ -14,6 +14,26 @@ An installation that has the answers in `.env` SHALL be asked neither.
 #### Scenario: Pipeline: An empty address asks nothing more
 - **WHEN** the owner leaves `Public address of Duq` empty
 - **THEN** `.env` holds `DUQ_PUBLIC_URL=` and `DUQ_PUBLIC_EDGE=false`, and the second question is not asked
+
+#### Scenario: Pipeline: A deployment asks nobody and keeps the installation without an address
+- **GIVEN** an installation whose `.env` has no `DUQ_PUBLIC_URL`
+- **WHEN** the installer runs with no input, as a deployment runs it
+- **THEN** it ends without an error, and `.env` holds `DUQ_PUBLIC_URL=` and `DUQ_PUBLIC_EDGE=false`
+
+#### Scenario: Pipeline: An installation without an address is asked at the next run
+- **GIVEN** an installation whose `.env` holds `DUQ_PUBLIC_URL=`
+- **WHEN** the owner runs the installer and answers `https://duq.example`, then that Duq does not serve it
+- **THEN** `.env` holds `DUQ_PUBLIC_URL=https://duq.example`, and no other question was asked
+
+#### Scenario: Pipeline: An installation with an address is not asked
+- **GIVEN** an installation whose `.env` holds `DUQ_PUBLIC_URL=https://duq.example` and `DUQ_PUBLIC_EDGE=true`
+- **WHEN** the installer runs
+- **THEN** neither question is asked
+
+#### Scenario: Pipeline: A choice that is neither true nor false stops the installer
+- **GIVEN** `.env` with `DUQ_PUBLIC_EDGE=yes`
+- **WHEN** the installer or `duq switch` runs
+- **THEN** it fails and names `DUQ_PUBLIC_EDGE`
 
 #### Scenario: Pipeline: An address that is not one is asked for again
 - **WHEN** the owner answers `duq.example`, then `https://duq.example/x`, then `https://duq.example`
