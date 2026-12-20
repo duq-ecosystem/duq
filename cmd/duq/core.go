@@ -8,10 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -171,10 +169,7 @@ func webAddress(s string) bool {
 
 // core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
 // standard output.
-func (p program) core() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-
+func (p program) core(ctx context.Context) error {
 	var cfg config
 	if err := parse(p.env, &cfg); err != nil {
 		return err

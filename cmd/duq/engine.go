@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -39,22 +37,20 @@ type EngineAddrConfig struct {
 
 // engine runs the command engine, which serves the engine port of the configured engine's runtime, or its health
 // check.
-func (p program) engine(args []string) error {
+func (p program) engine(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "healthcheck" {
-		return p.engineHealthcheck()
+		return p.engineHealthcheck(ctx)
 	}
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected argument: %s", args[0])
 	}
-	return p.serveEngine()
+	return p.serveEngine(ctx)
 }
 
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
 // runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM; then it
 // stops at once.
-func (p program) serveEngine() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
+func (p program) serveEngine(ctx context.Context) error {
 	var cfg engineConfig
 	if err := parse(p.env, &cfg); err != nil {
 		return err
@@ -96,9 +92,7 @@ func (p program) serveEngine() error {
 }
 
 // engineHealthcheck asks gRPC's health service at DUQ_ENGINE_GRPC_ADDR whether it serves; an error unless it does.
-func (p program) engineHealthcheck() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
+func (p program) engineHealthcheck(ctx context.Context) error {
 	var cfg EngineAddrConfig
 	if err := parse(p.env, &cfg); err != nil {
 		return err

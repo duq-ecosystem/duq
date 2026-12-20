@@ -8,8 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
-	"os/signal"
-	"syscall"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -17,32 +15,28 @@ import (
 )
 
 // loginCommand declares the flag --status of the command login.
-func (p program) loginCommand(flags *flag.FlagSet) func() error {
+func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
 	status := flags.Bool("status", false, "exit with 0 when the runtime is signed in, with 1 when it is not, and with 2 on an error")
-	return func() error {
+	return func(ctx context.Context) error {
 		if *status {
-			return p.loginStatus()
+			return p.loginStatus(ctx)
 		}
-		return p.login()
+		return p.login(ctx)
 	}
 }
 
 // login runs attempts of the sign-in of the configured engine's runtime, with what the core's engine later runs with,
 // on the terminal of the process, until one is not refused: a runtime's own sign-in on its own screen there, and Duq's
 // questions and checks on Duq's screen of a sign-in. Ctrl-C in a question of the sign-in ends it as an interrupt does.
-func (p program) login() error {
-	err := untilInterrupted(func(ctx context.Context) error {
-		adapter, engineCfg, closeDatabase, err := p.runtimeAdapter(ctx)
-		if err != nil {
-			return err
-		}
-		defer closeDatabase()
-		owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
-		err = signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out), func(ctx context.Context, d engine.Dialogue) error {
-			return adapter.Login(ctx, engineCfg, d, owner)
-		})
-		return runtimeError(err)
-	})
+func (p program) login(ctx context.Context) error {
+	adapter, engineCfg, closeDatabase, err := p.runtimeAdapter(ctx)
+	if err != nil {
+		return interrupted(ctx, err)
+	}
+	defer closeDatabase()
+	owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
+	err = interrupted(ctx, runtimeError(signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out),
+		func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d, owner) })))
 	if errors.Is(err, screen.ErrInterrupted) {
 		return errInterrupted
 	}
@@ -51,8 +45,8 @@ func (p program) login() error {
 
 // loginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and
 // an error that ends the program with the exit status 2 when it cannot tell, so that the two are told apart.
-func (p program) loginStatus() error {
-	signedIn, err := p.signedIn()
+func (p program) loginStatus(ctx context.Context) error {
+	signedIn, err := p.signedIn(ctx)
 	switch {
 	case err != nil:
 		return &codedError{code: 2, err: err}
@@ -64,9 +58,7 @@ func (p program) loginStatus() error {
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
-func (p program) signedIn() (bool, error) {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
+func (p program) signedIn(ctx context.Context) (bool, error) {
 	adapter, engineCfg, closeDatabase, err := p.runtimeAdapter(ctx)
 	if err != nil {
 		return false, err

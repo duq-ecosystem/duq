@@ -38,7 +38,9 @@ type program struct {
 
 // run runs the command of args and returns the exit status; an error is printed to the standard error.
 func run(p program, args []string) int {
-	err := p.run(args)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	err := p.run(ctx, args)
 	if err != nil && !errors.Is(err, errStatus) && !errors.Is(err, errInterruptedShown) {
 		fmt.Fprintf(p.err, "duq: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
 	}
@@ -72,13 +74,10 @@ var errInterrupted = &codedError{code: 130, err: errors.New("interrupted")}
 // stopped with Ctrl-C: that process has printed `duq: interrupted`, so nothing more is printed.
 var errInterruptedShown = &codedError{code: 130, err: errors.New("interrupted")}
 
-// untilInterrupted runs a command that waits for the owner with a context that SIGINT and SIGTERM cancel. A command
-// that fails once a signal has arrived was stopped by it, whatever the step it was at returned: it ends with
-// errInterrupted.
-func untilInterrupted(command func(context.Context) error) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	err := command(ctx)
+// interrupted returns the end of a command that waits for the owner, given the error it returned in ctx, which SIGINT
+// and SIGTERM cancel. A command that failed once a signal had arrived was stopped by it, whatever the step it was at
+// returned: it ends with errInterrupted.
+func interrupted(ctx context.Context, err error) error {
 	if err != nil && ctx.Err() != nil {
 		return errInterrupted
 	}
@@ -86,10 +85,10 @@ func untilInterrupted(command func(context.Context) error) error {
 }
 
 // commands returns the commands by name. Each declares its flags on the given set and returns the function that runs
-// it once the flags are parsed.
-func (p program) commands() map[string]func(*flag.FlagSet) func() error {
-	return map[string]func(*flag.FlagSet) func() error{
-		"healthcheck": func(*flag.FlagSet) func() error { return p.healthcheck },
+// it once the flags are parsed, in the context of the run.
+func (p program) commands() map[string]func(*flag.FlagSet) func(context.Context) error {
+	return map[string]func(*flag.FlagSet) func(context.Context) error{
+		"healthcheck": func(*flag.FlagSet) func(context.Context) error { return p.healthcheck },
 		"login":       p.loginCommand,
 		"install":     p.installCommand,
 		"pair":        p.pairCommand,
@@ -98,21 +97,21 @@ func (p program) commands() map[string]func(*flag.FlagSet) func() error {
 	}
 }
 
-func (p program) run(args []string) error {
+func (p program) run(ctx context.Context, args []string) error {
 	if p.revision == "" {
 		return errors.New("built without a revision")
 	}
 	if len(args) == 0 {
-		return p.core()
+		return p.core(ctx)
 	}
 	if args[0] == "deploy" {
-		return p.deploy(args[1:])
+		return p.deploy(ctx, args[1:])
 	}
 	if args[0] == "switch" {
-		return p.switchEngine(args[1:])
+		return p.switchEngine(ctx, args[1:])
 	}
 	if args[0] == "engine" {
-		return p.engine(args[1:])
+		return p.engine(ctx, args[1:])
 	}
 	command, ok := p.commands()[args[0]]
 	if !ok {
@@ -127,5 +126,5 @@ func (p program) run(args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return runCommand()
+	return runCommand(ctx)
 }

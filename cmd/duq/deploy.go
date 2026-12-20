@@ -16,7 +16,7 @@ var commitHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var errNotACommitHash = &codedError{code: 2, err: errors.New("not a commit hash")}
 
 // deploy deploys the commit of the one argument to the install directory, the directory of the running program.
-func (p program) deploy(args []string) error {
+func (p program) deploy(ctx context.Context, args []string) error {
 	if len(args) != 1 || !commitHash.MatchString(args[0]) {
 		return errNotACommitHash
 	}
@@ -28,13 +28,11 @@ func (p program) deploy(args []string) error {
 	if err != nil {
 		return err
 	}
-	return untilInterrupted(func(ctx context.Context) error {
-		return install.Deploy(ctx, install.DeployOptions{
-			Dir:     filepath.Dir(program),
-			Hash:    args[0],
-			Environ: p.environ,
-			Out:     p.out,
-			Err:     p.err,
-		})
-	})
+	return interrupted(ctx, install.Deploy(ctx, install.DeployOptions{
+		Dir:     filepath.Dir(program),
+		Hash:    args[0],
+		Environ: p.environ,
+		Out:     p.out,
+		Err:     p.err,
+	}))
 }

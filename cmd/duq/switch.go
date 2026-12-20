@@ -13,7 +13,7 @@ var errSwitchUsage = &codedError{code: 2, err: errors.New("usage: duq switch <en
 
 // switchEngine switches the installation in the install directory, the directory of the running program, to the engine
 // of the one argument.
-func (p program) switchEngine(args []string) error {
+func (p program) switchEngine(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errSwitchUsage
 	}
@@ -29,13 +29,11 @@ func (p program) switchEngine(args []string) error {
 	if !ok || home == "" {
 		return errors.New("$HOME is not defined")
 	}
-	return untilInterrupted(func(ctx context.Context) error {
-		return install.Switch(ctx, install.SwitchOptions{
-			Dir:    filepath.Dir(program),
-			Engine: args[0],
-			Home:   home,
-			Out:    p.out,
-			Err:    p.err,
-		})
-	})
+	return interrupted(ctx, install.Switch(ctx, install.SwitchOptions{
+		Dir:    filepath.Dir(program),
+		Engine: args[0],
+		Home:   home,
+		Out:    p.out,
+		Err:    p.err,
+	}))
 }
