@@ -52,14 +52,12 @@ type signIn struct {
 	failed error
 }
 
-// give sets the link or the answer of the sign-in once, and reports whether it did.
-func (p *signIn) give(link, answer string) bool {
-	given := false
+// give sets the link or the answer of the sign-in once.
+func (p *signIn) give(link, answer string) {
 	p.once.Do(func() {
-		p.link, p.answer, given = link, answer, true
+		p.link, p.answer = link, answer
 		close(p.ready)
 	})
-	return given
 }
 
 // ended reports whether the sign-in p ends before it gave a link.
