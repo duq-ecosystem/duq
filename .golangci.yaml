@@ -3,6 +3,7 @@ version: "2"
 formatters:
   enable:
     - gofmt
+    - goimports
 
 linters:
   default: none
@@ -24,6 +25,32 @@ linters:
     - gocognit
     - funlen
     - gochecknoglobals
+    - revive
+    - bodyclose
+    - noctx
+    - contextcheck
+    - containedctx
+    - nilerr
+    - nilnil
+    - unparam
+    - thelper
+    - tparallel
+    - paralleltest
+    - copyloopvar
+    - intrange
+    - usestdlibvars
+    - perfsprint
+    - sloglint
+    - musttag
+    - exhaustive
+    - errname
+    - rowserrcheck
+    - sqlclosecheck
+    - misspell
+    - unconvert
+    - wastedassign
+    - prealloc
+    - gochecknoinits
   settings:
     errcheck:
       check-blank: true
@@ -473,19 +500,11 @@ linters:
         - TODO
         - FIXME
     gocritic:
-      disable-all: true
       enabled-checks:
         - commentedOutCode
     nolintlint:
       require-explanation: true
       require-specific: true
-    gosec:
-      excludes:
-        - G204
-        - G304
-        - G702
-        - G703
-        - G704
   exclusions:
     rules:
       - path: (_test\.go$|^test/)
