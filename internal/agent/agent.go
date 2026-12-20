@@ -288,7 +288,7 @@ func (a *Agent) run(ctx context.Context) error {
 	for {
 		if err := a.advance(ctx); err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return nil //nolint:nilerr // the context ended: the core is stopping.
 			}
 			return err
 		}
@@ -303,7 +303,7 @@ func (a *Agent) run(ctx context.Context) error {
 		}
 		if err := a.refresh(ctx); err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return nil //nolint:nilerr // the context ended: the core is stopping.
 			}
 			return err
 		}
@@ -422,7 +422,7 @@ func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
 		Messages: append(a.state.messages(through), instruction),
 	})
 	if ctx.Err() != nil {
-		return false, nil
+		return false, nil //nolint:nilerr // the context ended: the core is stopping.
 	}
 	var draftErr errDraft
 	if failed := failure(call, err); errors.As(failed, &draftErr) {
@@ -466,7 +466,7 @@ func (a *Agent) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	if err := ch.Send(ctx, t.input.Address, text); err != nil {
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
 		return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 	}

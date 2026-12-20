@@ -97,7 +97,7 @@ func (d *drafter) run(call context.Context) error {
 		err := d.drafts.Draft(call, d.address, d.id, draftOf(m))
 		switch {
 		case call.Err() != nil:
-			return nil
+			return nil //nolint:nilerr // the call ended: the drafter stops without a failure.
 		case err != nil && !errors.Is(err, channel.ErrDraftLater):
 			return err
 		}
