@@ -158,10 +158,12 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 	defer cancel()
 	text, err := m.signedIn(signing, c, again, p)
 	var refused refusal
-	if errors.As(err, &refused) {
-		err = refused
-	}
-	if err != nil {
+	switch {
+	case errors.As(err, &refused):
+		text = c.Title + " did not sign in: " + refused.Error()
+	case err != nil && signing.Err() != nil && !p.ended():
+		text = c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
+	case err != nil:
 		text = c.Title + " did not sign in: " + err.Error()
 	}
 	m.signIns.end(c.Name, p)
