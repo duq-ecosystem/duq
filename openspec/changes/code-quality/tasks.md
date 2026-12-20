@@ -59,28 +59,28 @@
 
 ## 9. internal/approval
 
-- [ ] 9.1 approval.go:506: a nil recorder or ID function is only found at call time. Fix: require them in `ForTurn`.
+- [x] 9.1 approval.go:506: a nil recorder or ID function is only found at call time. Fix: require them in `ForTurn`.
 
 ## 10. internal/agent
 
 - [ ] 10.1 agent.go:145-158: Start's doc comment sits above `defaultApprovals`, so `Start` is undocumented. Fix: move the comment.
 - [ ] 10.2 agent_test.go:15 and :37-50 (and 4 more test files): the tests import the `telegram` adapter, which AGENTS.md "Never" and A-3 forbid. Fix: an in-memory channel in a `channeltest` package, which would also merge `plainChannel`, `approvalChannel` and `choiceChannel`.
-- [ ] 10.3 approval.go:247-253: this repeats `defaultApprovals` (agent.go:150). Fix: call `approvalsFor(a.defaultChannel)`.
+- [x] 10.3 approval.go:247-253: this repeats `defaultApprovals` (agent.go:150). Fix: call `approvalsFor(a.defaultChannel)`.
 - [ ] 10.4 approval.go:156-169: `foldApprovalEvent` returns `(bool, error)` only to dispatch. Fix: put its cases in the switch of `apply`.
 - [ ] 10.5 events.go:185-194: `fold` handles `unknownKind` separately only to change the message. Fix: drop that branch.
-- [ ] 10.6 events.go:171-182: `cut` indexes `turns[len-1]` on a slice that can be empty, relying on an unstated invariant. Fix: return an error for an empty context.
+- [x] 10.6 events.go:171-182: `cut` indexes `turns[len-1]` on a slice that can be empty, relying on an unstated invariant. Fix: return an error for an empty context.
 - [ ] 10.7 agent.go:416: `compact` takes two contexts. Fix: pass only `call`, plus a ctx-ended flag.
 - [ ] 10.8 live.go:324 and events.go:50: the error types `errDraft` and `unknownKind` are named like sentinels. Fix: `draftError` and `unknownKindError`.
-- [ ] 10.9 silence.go:475: a hand-written prefix check. Fix: `strings.Cut(answer, "\n")`.
-- [ ] 10.10 connect.go:517: `Tell` puts the whole text, which includes sign-in links, into the error that gets logged. Fix: leave the text out.
+- [x] 10.9 silence.go:475: a hand-written prefix check. Fix: `strings.Cut(answer, "\n")`.
+- [x] 10.10 connect.go:517: `Tell` puts the whole text, which includes sign-in links, into the error that gets logged. Fix: leave the text out.
 
 ## 11. internal/models
 
-- [ ] 11.1 models.go:559-582: each level name is written twice, as a constant and as a JSON tag, and `Model(level, engine string)` takes two strings that are easy to swap. Fix: decode into a map keyed by a `Level` type.
+- [x] 11.1 models.go:559-582: each level name is written twice, as a constant and as a JSON tag, and `Model(level, engine string)` takes two strings that are easy to swap. Fix: decode into a map keyed by a `Level` type.
 
 ## 12. internal/credentials/file
 
-- [ ] 12.1 file.go: the `write` helper is not needed. Fix: inline it. (The package keeps its name, D-3.)
+- [x] 12.1 file.go: the `write` helper is not needed. Fix: inline it. (The package keeps its name, D-3.)
 
 ## 13. Tests, all packages
 
