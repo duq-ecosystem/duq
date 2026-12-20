@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/connectors/public"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
 
@@ -102,7 +103,7 @@ func (r *resolver) found(ctx context.Context, server string) (Connector, bool, e
 	if !ok {
 		return Connector{}, false, refusal{notOfferedText(server)}
 	}
-	if _, err := Address(e.URL); err != nil {
+	if _, err := public.Address(e.URL); err != nil {
 		return Connector{}, false, refusal{notAddressText(server, err)}
 	}
 	name, err := r.name(ctx, server, e.URL, entryName(e.Name), qualifiedName(e.Name))
@@ -115,7 +116,7 @@ func (r *resolver) found(ctx context.Context, server string) (Connector, bool, e
 // address returns the connector of the https address server, named by its host, or <host>-address when that is a
 // shipped server's name.
 func (r *resolver) address(ctx context.Context, server string) (Connector, bool, error) {
-	u, err := Address(server)
+	u, err := public.Address(server)
 	if err != nil {
 		return Connector{}, false, refusal{notAddressText(server, err)}
 	}

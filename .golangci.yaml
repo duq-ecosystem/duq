@@ -218,9 +218,17 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors/mcp$
+            - github.com/duq-ecosystem/duq/internal/connectors/public$
             - github.com/duq-ecosystem/duq/internal/connectors/registry$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
+        connectors-public:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/public/**"
+            - "!$test"
+          allow:
+            - $gostd
         connectors-mcp:
           list-mode: strict
           files:
@@ -337,6 +345,15 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx/v5
               desc: pgx is used only in internal/journal/postgres, internal/secrets/postgres, internal/identity/postgres, internal/connectors/postgres, internal/migrations and cmd/duq (A-3)
+        public:
+          files:
+            - $all
+            - "!**/internal/connectors/*.go"
+            - "!**/internal/connectors/public/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/connectors/public
+              desc: the rule of the public outside the connectors reach is used only by internal/connectors and by cmd/duq, which dials by it
         migrations:
           files:
             - "**/internal/migrations/**"
