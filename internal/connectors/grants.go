@@ -30,6 +30,16 @@ func (g grants) kept(ctx context.Context, name string) (*mcp.Grant, error) {
 	return &kept, nil
 }
 
+// of returns the kept grant of the connector c when it was given for the address of c, or nil: a grant given for
+// another address, or kept without one by an earlier version of Duq, is not the connector's, and c is signed out.
+func (g grants) of(ctx context.Context, c Connector) (*mcp.Grant, error) {
+	kept, err := g.kept(ctx, c.Name)
+	if err != nil || kept == nil || kept.Address != c.URL {
+		return nil, err
+	}
+	return kept, nil
+}
+
 // put keeps the grant of the connector name.
 func (g grants) put(ctx context.Context, name string, grant mcp.Grant) error {
 	value, err := json.Marshal(grant) //nolint:gosec // G117: the grant goes into the store of secrets, sealed.
@@ -60,13 +70,17 @@ type grantOf struct {
 	name    string
 }
 
-// Keep keeps the grant a sign-in was given; a connector that is removed keeps none: the store's ErrNotFound is the
-// error.
+// Keep keeps the grant a sign-in was given; a connector that is removed, or kept at another address than the one the
+// grant was given for, keeps none: the store's ErrNotFound is the error.
 func (o grantOf) Keep(ctx context.Context, g mcp.Grant) error {
 	m := o.manager
 	return m.locks.under(ctx, o.name, func() error {
-		if _, err := m.store.Get(ctx, o.name); err != nil {
+		c, err := m.store.Get(ctx, o.name)
+		switch {
+		case err != nil:
 			return err
+		case c.URL != g.Address:
+			return ErrNotFound
 		}
 		return m.grants.put(ctx, o.name, g)
 	})
@@ -129,15 +143,15 @@ func (o grantOf) read(ctx context.Context) (Connector, mcp.Grant, error) {
 	return c, g, err
 }
 
-// current returns the connector and its kept grant, read under a lock its caller holds; a connector removed is the store's ErrNotFound, and one
-// without a grant errNotKept.
+// current returns the connector and its grant, read under a lock its caller holds; a connector removed is the
+// store's ErrNotFound, and one without a grant of its address errNotKept.
 func (o grantOf) current(ctx context.Context) (Connector, mcp.Grant, error) {
 	m := o.manager
 	c, err := m.store.Get(ctx, o.name)
 	if err != nil {
 		return Connector{}, mcp.Grant{}, err
 	}
-	g, err := m.grants.kept(ctx, o.name)
+	g, err := m.grants.of(ctx, c)
 	switch {
 	case err != nil:
 		return Connector{}, mcp.Grant{}, err

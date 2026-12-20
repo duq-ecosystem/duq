@@ -23,11 +23,11 @@ type Manager struct {
 	grants   grants
 	// locks holds the lock of each connector, under which every change of a connector, of its tools and of its
 	// secrets runs.
-	locks   keyedLock
+	locks keyedLock
 	// renewals holds the renewal of each connector's sign-in in flight.
 	renewals flights
 	signIns  *signIns
-	limits  Limits
+	limits   Limits
 }
 
 // Outside is what the connectors reach: the store of the connectors, the client of their servers, the registry, and
@@ -200,7 +200,7 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 	if err != nil {
 		return mcp.Server{}, err
 	}
-	g, err := m.grants.kept(ctx, c.Name)
+	g, err := m.grants.of(ctx, c)
 	if err != nil {
 		return mcp.Server{}, err
 	}

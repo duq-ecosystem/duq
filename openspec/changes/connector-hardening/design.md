@@ -288,6 +288,15 @@ first remote of a transport Duq speaks, is longer than `entryAddressLength`, 204
 `internal/connectors/resolve.go`, their one source: the name bounds the text of a search line and of a connector's
 title, and the address the card and the stored connector; no registry entry Duq connects is near them.
 
+### D-20. A grant belongs to the address it was given for
+
+`mcp.Grant` carries `Address`, the address of the server the sign-in was made for, written by the session that was
+given it. `Keep` refuses, with `ErrNotFound`, a grant whose address is not the kept connector's, so a sign-in that
+ends after its connector was removed and connected again at another address keeps nothing. A kept grant is used —
+by a session and by `Renew` — only when its address is the connector's (`grants.of`); otherwise the connector is
+signed out, and its server's 401 asks for a sign-in again, as for a server that signed Duq out. A grant kept by an
+earlier version has no address, and is treated the same: no migration, and no fallback that trusts it.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;

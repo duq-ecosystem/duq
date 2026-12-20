@@ -21,8 +21,10 @@ type ClientMetadata struct {
 	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
 }
 
-// Grant is a kept sign-in: the client the authorization server knows Duq as, its token endpoint, and the token.
+// Grant is a kept sign-in: the address of the server it was given for, the client the authorization server knows
+// Duq as, its token endpoint, and the token.
 type Grant struct {
+	Address      string           `json:"address"`
 	ClientID     string           `json:"client_id"`
 	ClientSecret string           `json:"client_secret"`
 	TokenURL     string           `json:"token_url"`
@@ -74,10 +76,11 @@ func refuse(context.Context, string) (Authorization, error) {
 	return Authorization{}, ErrUnauthorized
 }
 
-// handler returns the SDK's handler of the sign-in o of a session in ctx: it starts from the kept grant, signs in
-// by fetch, and keeps a grant it is given or renews. Every request of the sign-in, a renewal included, goes through
-// the client's transport in ctx, the session's context.
-func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.AuthorizationCodeHandler, error) {
+// handler returns the SDK's handler of the sign-in to the server s of a session in ctx: it starts from the kept
+// grant, signs in by fetch, and keeps a grant it is given, for the server's address, or renews. Every request of the
+// sign-in, a renewal included, goes through the client's transport in ctx, the session's context.
+func (c *Client) handler(ctx context.Context, s Server, fetch Fetch) (*auth.AuthorizationCodeHandler, error) {
+	o := s.OAuth
 	authClient := &http.Client{Transport: c.transport}
 	renewing := context.WithValue(ctx, oauth2.HTTPClient, authClient)
 	config := &auth.AuthorizationCodeHandlerConfig{
@@ -103,7 +106,7 @@ func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.Auth
 		// session's.
 		NewTokenSource: func(_ context.Context, cfg *oauth2.Config, token *oauth2.Token) (oauth2.TokenSource, error) {
 			g := Grant{
-				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
+				Address: s.URL, ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
 				AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
 			}
 			if err := o.Grants.Keep(ctx, g); err != nil {

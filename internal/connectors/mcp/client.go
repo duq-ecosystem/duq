@@ -144,7 +144,7 @@ func (c *Client) session(ctx context.Context, s Server, work func(context.Contex
 func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(context.Context, *sdk.ClientSession) error) (bool, error) {
 	var handler auth.OAuthHandler
 	if s.OAuth != nil {
-		h, err := c.handler(ctx, s.OAuth, fetch)
+		h, err := c.handler(ctx, s, fetch)
 		if err != nil {
 			return false, err
 		}

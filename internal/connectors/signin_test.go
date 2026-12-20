@@ -327,10 +327,18 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 	})
 }
 
-// grant keeps a sign-in of the connector name with the access token, the refresh token "r" and the expiry.
+// grant keeps a sign-in of the connector name kept by f.keep, given by its address, with the access token, the
+// refresh token "r" and the expiry.
 func (f *fixture) grant(t *testing.T, name, token, expiry string) {
 	t.Helper()
-	value := `{"client_id":"` + publicURL + `/oauth/client.json","client_secret":"","token_url":"https://` + authHost +
+	f.grantBy(t, name, `"address":"https://`+name+`.test/mcp",`, token, expiry)
+}
+
+// grantBy keeps a sign-in of the connector name with the JSON members of the address, which may be none, the access
+// token, the refresh token "r" and the expiry.
+func (f *fixture) grantBy(t *testing.T, name, address, token, expiry string) {
+	t.Helper()
+	value := `{` + address + `"client_id":"` + publicURL + `/oauth/client.json","client_secret":"","token_url":"https://` + authHost +
 		`/token","auth_style":0,"token":{"access_token":"` + token + `","token_type":"Bearer","refresh_token":"r","expiry":"` +
 		expiry + `"}}`
 	if err := f.secrets.Put(t.Context(), "oauth/"+name, value); err != nil {
@@ -834,5 +842,62 @@ func TestAWaitForAConnectorsLockEndsWithItsContext(t *testing.T) {
 			t.Fatalf("Key returned %v, want the end of its context", err)
 		}
 		close(store.gate)
+	})
+}
+
+func TestAGrantOfAnotherAddressIsNotUsed(t *testing.T) {
+	t.Parallel()
+	for name, address := range map[string]string{
+		"another address": `"address":"https://old.test/mcp",`,
+		"no address":      "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.authorize(t, &authServer{cimd: true, token: "t2"})
+				f.protect(t, "srv.test", []string{"t1", "t2"}, sdkTool("find", "Finds"))
+				f.keep(t, "srv", connectors.Free, "find")
+				f.grantBy(t, "srv", address, "t1", never)
+
+				got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+				if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of srv asks for a sign-in again. The owner opens: ") {
+					t.Fatalf("Call returned %+v, %v; want a sign-in asked again", got, err)
+				}
+				if bearers := f.bearers("srv.test"); slices.Contains(bearers, "Bearer t1") {
+					t.Fatalf("the server was sent %q, want no token of the kept grant", bearers)
+				}
+				f.expire()
+			})
+		})
+	}
+}
+
+func TestASignInOfAnotherAddressKeepsNoGrant(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+		if err := f.store.Remove(t.Context(), "srv-test"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.Add(t.Context(), connectors.Connector{
+			Name: "srv-test", Title: "Other", URL: "https://other.test/mcp", Transport: "streamable-http",
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		f.callback(url.Values{"state": {state}, "code": {"code"}})
+
+		if told, want := <-f.told, "srv.test was not signed in to: the link is no longer good. Ask Duq to connect it again."; told != want {
+			t.Fatalf("the owner was told %q, want %q", told, want)
+		}
+		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+		}
 	})
 }

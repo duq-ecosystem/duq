@@ -532,3 +532,21 @@ result `<tool> takes <its arguments>; <what is wrong>.`, and SHALL do nothing.
 - **WHEN** `connectors_connect` is called with `{"name":"context7"}`, `{"server":""}` and `["context7"]`
 - **THEN** the results are `connectors_connect takes server; json: unknown field "name".`, `connectors_connect takes
   server; server is missing or empty.` and `connectors_connect takes server; the arguments are not a JSON object.`
+
+### Requirement: A sign-in is kept for its server's address only
+
+A grant SHALL carry the address of the server it was given for. A grant SHALL NOT be kept when the connector is kept
+at another address, and a kept grant of another address, or of none, SHALL NOT be used: the connector asks for a
+sign-in again.
+
+#### Scenario: Pipeline: A grant of another address is not used
+- **GIVEN** a connector `srv` at `https://srv.test/mcp` whose kept grant was given for `https://old.test/mcp`, or
+  names no address
+- **WHEN** its tool is called
+- **THEN** the result begins with `Title of srv asks for a sign-in again. The owner opens: `, and the server is sent
+  no token of that grant
+
+#### Scenario: Pipeline: A sign-in of another address keeps no grant
+- **GIVEN** a sign-in of `srv-test` at `https://srv.test/mcp` under way
+- **WHEN** `srv-test` is kept again at `https://other.test/mcp`, and the callback then comes with a good code
+- **THEN** no secret `oauth/srv-test` is kept
