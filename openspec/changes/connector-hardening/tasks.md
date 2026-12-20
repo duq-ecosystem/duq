@@ -109,9 +109,24 @@
 - [x] 11.4 The bound of pages of a server's tools (scenario "The reading of a server's tools stops past the bound of
       pages")
 - [x] 11.5 A grant kept and used for its address only (scenarios "A grant of another address is not used", "A
-      sign-in of another address keeps no grant")
+      sign-in of a connector kept again keeps nothing for it")
 - [x] 11.6 The arguments of a managing tool read once (scenario "Wrong arguments are named")
 - [x] 11.7 One refusal type `tools.RefusalError`, told by `answer` at the command and at the end of a sign-in;
       `tools.ValidateSchema`; the flaw of an address told in `texts.go`
 - [x] 11.8 The connectors' files by concern: `managing.go`, `shown.go`, `lock.go`, `served.go`; `Manager` owns the
       locks and the sign-ins, built with `Outside` and `SignInConfig`
+
+## 12. Review 6
+
+- [x] 12.1 A connector's ID, by which its secrets, its lock, its sign-in, its renewal and an approved call of it act
+      (scenarios "A renewal renews only the connector it started for", "A call sends the keys of its connector only",
+      "A sign-in of a connector kept again keeps nothing for it", "An approved call runs only for the connector it was
+      approved for")
+- [x] 12.2 A renewal flies in a context of its own, bounded by the connectors' timeout (D-13)
+- [x] 12.3 The schema of a managing tool, the one source of its arguments' rules; a prepared call read only by
+      `CallPrepared` (scenarios "Wrong arguments are named", "What a preparation adds is not taken from the model")
+- [x] 12.4 `Left out:` and the line of a server that lists more tools than Duq reads (scenarios of "Duq reads a
+      server's tools only up to its bounds")
+- [x] 12.5 The bridge keeps its `Serve` error for `Close`; one rule of an input schema, in the port
+- [x] 12.6 Error types named `…Error`; the words of an address flaw once, in `texts.go`; `Storable` held by the
+      contract suite; the guidelines of tests and names; `answer` at the command's boundary
