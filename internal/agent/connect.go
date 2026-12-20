@@ -36,7 +36,7 @@ func (a *Agent) answerConnectors(ctx context.Context, ch channel.Channel, m chan
 // must have returned before.
 func (a *Agent) Tell(ctx context.Context, text string) error {
 	if err := a.channels[a.defaultChannel].Send(ctx, a.address, text); err != nil {
-		return fmt.Errorf("send the owner %q: %w", text, err)
+		return fmt.Errorf("send the owner a text: %w", err)
 	}
 	return nil
 }
