@@ -298,6 +298,24 @@ func TestNodeReadsNoVariableOfTheBus(t *testing.T) {
 	}
 }
 
+// TestNodeConnectsAgainAfterAFrameOfNoKnownKind runs on the fake clock of the bubble: the node ends the stream on a
+// frame it does not know and pauses before it connects again.
+func TestNodeConnectsAgainAfterAFrameOfNoKnownKind(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		core := newTestCore(t)
+		node := startNode(t, core, nodeEnvironment("alpha"))
+		core.stream(t).send(t, &nodev1.ConnectResponse{})
+		if line := node.line(t); line["msg"] != "disconnected" || line["error"] != "a frame of no known kind" {
+			t.Fatalf("line %v, want msg disconnected and the error of the unknown frame", line)
+		}
+		core.stream(t).send(t, welcome)
+		if line := node.line(t); line["msg"] != "ready" {
+			t.Errorf("line %v, want msg ready", line)
+		}
+	})
+}
+
 // TestNodePausesBeforeItConnectsAgain runs the node on the fake clock of the bubble against a core that ends every
 // stream at once with an error that is not a refused key.
 func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
