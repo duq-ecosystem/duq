@@ -505,8 +505,11 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
-// drop deletes the connector name, its tools, its secret and its sign-in.
+// drop deletes the connector name, its tools, its secret, its sign-in and its renewal mutex.
 func (m *Manager) drop(ctx context.Context, name string) error {
+	m.mu.Lock()
+	delete(m.renewing, name)
+	m.mu.Unlock()
 	if err := m.store.Remove(ctx, name); err != nil {
 		return err
 	}

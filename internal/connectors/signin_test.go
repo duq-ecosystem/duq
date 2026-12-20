@@ -637,3 +637,21 @@ func TestTwoCallsRenewOnce(t *testing.T) {
 		t.Fatalf("the token endpoint was asked to renew %d times, want once", a.renewals)
 	}
 }
+
+func TestARemovedConnectorKeepsNoRenewal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2"})
+	f.protect(t, "srv.test", []string{"t2"}, sdkTool("find", "Finds"))
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, "srv", "t1", "2000-01-01T00:00:00Z")
+	if got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil || got.Content != "done" {
+		t.Fatalf("the call returned %+v, %v; want the server's text", got, err)
+	}
+
+	must(t)(f.manager.Remove(t.Context(), "srv"))
+
+	if n := connectors.Renewals(f.manager); n != 0 {
+		t.Fatalf("the manager keeps the renewal of %d connectors, want none", n)
+	}
+}

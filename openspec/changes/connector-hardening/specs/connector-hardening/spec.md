@@ -9,7 +9,7 @@ keep an event whose text holds a NUL character.
 #### Scenario: Pipeline: A definition with a NUL character is left out
 - **GIVEN** a server that lists the tools `good` and `bad`, the description of `bad` holding a NUL character
 - **WHEN** it is connected by `/connect`
-- **THEN** the text names `good` and ends with `Left out: bad`, and the command returns no error
+- **THEN** the text names `good` and holds the line `Left out: bad`, and the command returns no error
 
 #### Scenario: Pipeline: The store keeps what the manager gives it
 - **GIVEN** the real Postgres and a server that lists a tool whose name holds a NUL character
@@ -63,7 +63,7 @@ is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes.
 #### Scenario: Pipeline: Tools past the bounds are left out
 - **GIVEN** the limits 2 and 100, and a server that lists `a`, `b` with a description of 200 bytes, `c` and `d`
 - **WHEN** it is connected
-- **THEN** `a` and `c` are kept, and the text ends with `Left out: b, d`
+- **THEN** `a` and `c` are kept, and the text holds the line `Left out: b, d`
 
 #### Scenario: Pipeline: A long result is cut
 - **GIVEN** the limit 10 and a tool whose result is 25 bytes
@@ -144,9 +144,10 @@ line, cut at 200 characters. A registry server SHALL NOT be kept under the name 
   `https://notes.example/mcp`
 
 #### Scenario: Pipeline: A registry server does not take a shipped name
-- **GIVEN** the shipped server `github` and a registry entry `io.github.someone/github`
+- **GIVEN** the shipped server `context7` and a registry entry `io.github.someone/context7`
 - **WHEN** the entry is connected
-- **THEN** it is kept as `github-io-github-someone`
+- **THEN** it is kept as `context7-io-github-someo`, its last segment, `-` and the segment before it, cut at 24
+  characters
 
 #### Scenario: Pipeline: All tools are named on the card
 - **GIVEN** a connector `srv` with the tools `a` and `b`

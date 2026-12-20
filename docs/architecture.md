@@ -102,7 +102,8 @@ connects to Duq by MCP or by A2A.
 - **A-17** Outward there are two protocols and no other: MCP for a tool that acts at once, A2A for a task handed to a
   system with its own agents, whose outcome returns as an input of the journal. A third-party MCP server is connected by its
   address, without code. Whatever a connected server or the registry sends is bounded before it reaches the model,
-  the journal or the owner, and the card of a call shows Duq's words, not the server's. Skills follow the Agent
+  the journal or the owner, and the card of a call shows Duq's words, not the server's: a tool prepares a call before
+  its confirmation, and the approved call runs exactly the prepared arguments. Skills follow the Agent
   Skills format. There is no plugin format of Duq's own.
 - **A-18** Nothing polls. A thing that happens later arrives as an event.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
