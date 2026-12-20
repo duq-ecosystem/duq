@@ -1,0 +1,80 @@
+## ADDED Requirements
+
+### Requirement: Duq has a client in Telegram
+
+The core SHALL serve the Mini App at its address and SHALL set it as the menu button `Duq` of the owner's chat at
+its start. The Mini App SHALL call the core only through `ClientService`, with the launch data Telegram gave it.
+
+#### Scenario: The owner opens Duq from the chat
+- **GIVEN** the production installation
+- **WHEN** the owner presses the menu button `Duq` in the bot's chat
+- **THEN** Telegram opens a page in the colours of the owner's theme that lists the connected servers
+
+#### Scenario: Pipeline: Every call carries the launch data
+- **GIVEN** the page with the launch data `d`
+- **WHEN** any screen calls a method
+- **THEN** the request has `Authorization: tma d`
+
+#### Scenario: Pipeline: The page is in the program
+- **WHEN** `GET /` is called on the public listener
+- **THEN** the answer is the page's `index.html`
+
+### Requirement: The owner manages the connected servers in the client
+
+The Mini App SHALL show the connected servers and, for one server, its tools with their states; it SHALL let the
+owner set a tool's state, refresh the server, and remove it after a confirmation.
+
+#### Scenario: The owner turns a tool off
+- **GIVEN** a connected server on production
+- **WHEN** the owner opens it in the Mini App and sets one of its tools to `off`
+- **THEN** the next answer of Duq in the chat cannot use that tool, and `/connectors` shows it `off`
+
+#### Scenario: Pipeline: A switch calls the method
+- **GIVEN** the screen of `srv` with the tool `x` in `asks`
+- **WHEN** `free` is pressed for `x`
+- **THEN** `SetTools` is called once with `srv`, `x`, `free`, and the screen shows `x` as `free`
+
+#### Scenario: Pipeline: Removing asks first
+- **WHEN** `Remove` is pressed on the screen of `srv`, and the confirmation is declined, then accepted
+- **THEN** `RemoveConnector` is called once, after the second press, and the list is shown
+
+### Requirement: The owner connects a server in the client
+
+The Mini App SHALL show the shipped servers and the catalogue's by a search and connect the one pressed. For a
+server that waits for a key it SHALL take the key in a field; for one that waits for a sign-in it SHALL open the
+sign-in in the browser and show the server connected when the owner returns.
+
+#### Scenario: The owner connects a server with a sign-in in the client
+- **GIVEN** the production installation
+- **WHEN** the owner opens `Add a server`, presses a server that asks for a sign-in, presses `Sign in`, allows the
+  access in the browser and returns to Telegram
+- **THEN** the screen shows the server connected with its tools, and the owner typed nothing
+
+#### Scenario: The owner gives a key in the client
+- **GIVEN** Duq's message that a server needs a key, with its button
+- **WHEN** the owner presses the button, types the key and presses `Save`
+- **THEN** the screen shows the server connected, and the journal holds no event with the key
+
+#### Scenario: Pipeline: The key goes by its method
+- **GIVEN** the screen of `srv`, which waits for a key
+- **WHEN** `abc` is typed and the main button is pressed
+- **THEN** `GiveKey` is called with `srv` and `abc`, and the field is emptied
+
+#### Scenario: Pipeline: The return from a sign-in reads the server again
+- **GIVEN** the screen of `srv`, which waits for a sign-in, after `Sign in` opened its link
+- **WHEN** Telegram reports `activated`
+- **THEN** `ListConnectors` is called, and the screen shows the state it returned
+
+### Requirement: The owner switches the engine in the client
+
+The Mini App SHALL show the engines with the present one marked and switch to the one pressed after a
+confirmation.
+
+#### Scenario: The owner switches the engine by a press
+- **GIVEN** the production installation on one engine, signed in to another
+- **WHEN** the owner opens `Engine` in the Mini App, presses the other engine and confirms
+- **THEN** Duq writes in the chat that it works on that engine
+
+#### Scenario: Pipeline: A press switches after the confirmation
+- **WHEN** an engine is pressed and the confirmation is accepted
+- **THEN** `SwitchEngine` is called once with its name
