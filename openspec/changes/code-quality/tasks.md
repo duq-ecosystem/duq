@@ -149,7 +149,7 @@
 - [ ] 19.1 `compose.yaml:165`: `${DUQ_PUBLIC_HOST?}` accepts an empty host under the `edge` profile. Fix: use `:?`.
 - [ ] 19.2 `compose.yaml`: no service drops capabilities. Fix: `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]` on every service that still passes `test/compose` with them, and for a service that does not, the capabilities it needs named one by one. (No `read_only`, no resource limits, D-3.)
 - [ ] 19.3 `/opt/duq/engine/runtime`, `/var/lib/duq/engine`, `:8080`, `:9091` are each repeated (one source). Fix: YAML anchors.
-- [ ] 19.4 `Dockerfile:10`: no `-trimpath`. Fix: add it.
+- [x] 19.4 `Dockerfile:10`: no `-trimpath`. Fix: add it.
 - [x] 19.5 `ci.yaml:135-136`: the ssh command lives in an unquoted string `$S` and relies on word splitting (shellcheck SC2086). Fix: a bash array.
 - [x] 19.6 `environment.yaml:208`: runs `go mod download` with the runner's unpinned Go. Fix: run it in the pinned image.
 

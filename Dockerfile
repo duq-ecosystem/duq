@@ -7,7 +7,7 @@ ARG REVISION
 WORKDIR /src
 COPY . .
 RUN : "${REVISION:?build argument REVISION is required}" \
- && CGO_ENABLED=0 go build \
+ && CGO_ENABLED=0 go build -trimpath \
       -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
       -o /out/ ./cmd/duq ./cmd/duq-node \
  && mkdir /out/engine
