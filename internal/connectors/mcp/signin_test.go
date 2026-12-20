@@ -306,3 +306,23 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 		t.Fatalf("the owner's key was sent to %v, want server.test only", transport.keyed)
 	}
 }
+
+func TestTwoCallsReadTheKeptTokenAtOnce(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("auth.test/token", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, map[string]any{"access_token": "t1", "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600})
+	})
+	o := expired("https://auth.test/token")
+	refresh := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: handlerTransport{t: t, handler: mux}})
+	source := o.source(refresh, t.Context(), *o.Grant)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if token, err := source.Token(); err != nil || token.AccessToken != "t1" {
+				t.Errorf("Token returned %+v, %v; want t1", token, err)
+			}
+		})
+	}
+	wg.Wait()
+}

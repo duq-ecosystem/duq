@@ -244,8 +244,13 @@ The part of a connection before its sign-in link, and every request to the regis
 ### Requirement: A sign-in ends cleanly
 
 Removing a connector SHALL end its sign-in under way. Only the authorization server's `invalid_grant` SHALL be
-told as a sign-in that ended. Renewals of one connector's token SHALL be made one at a time. The callback SHALL
-tell the owner only an error code of RFC 6749.
+told as a sign-in that ended. Renewals of one connector's token SHALL be made one at a time, and two calls SHALL
+read one session's token at once without a race. The callback SHALL tell the owner only an error code of RFC 6749.
+
+#### Scenario: Pipeline: Two calls read the kept token at once
+- **GIVEN** a session's token source whose token expired
+- **WHEN** two calls ask it for the token at once, under the race detector
+- **THEN** both get the renewed token, and no race is found
 
 #### Scenario: Pipeline: A removed connector keeps no token
 - **GIVEN** a sign-in under way for `srv`

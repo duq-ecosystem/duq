@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -121,15 +122,18 @@ func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource
 
 // keeping is a token source that renews the token of its grant one renewal of the server at a time, and keeps the
 // grant with every token it renewed. Under o.Renewing it reads the kept grant first, so that a token another session
-// renewed is taken, not renewed again.
+// renewed is taken, not renewed again. Its own mutex guards its grant against two calls of Token at once.
 type keeping struct {
 	refresh context.Context
 	ctx     context.Context
+	mu      sync.Mutex
 	grant   Grant
 	oauth   *OAuth
 }
 
 func (k *keeping) Token() (*oauth2.Token, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	if k.grant.Token.Valid() {
 		return k.grant.Token, nil
 	}

@@ -152,6 +152,9 @@ connector first and refuses, with `ErrNotFound`, one that is removed, so no `oau
 removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed is no
 error, so two removals of one connector both end with `<title> is removed.`.
 
+The token source `keeping` has its own mutex around `Token()`, which reads and writes its grant; the lock of the
+connector stays for the renewal (review 2, item 9).
+
 ### D-14. A server's text cannot forge a line (review 2, item 4)
 
 `registry.Shown` is the one function of a text of a server or of the registry shown to the owner: its first line,
