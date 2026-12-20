@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // SwitchOptions is what a switch of the engine runs with.
@@ -71,7 +72,8 @@ func switched(dir, engine, home string) (text string, changed bool, err error) {
 		}
 		env[keyRuntime] = path
 	}
-	o := Options{Dir: dir, Env: func(key string) (string, bool) {
+	// A switch has no input: the question of the public address, which may be left empty, is answered empty.
+	o := Options{Dir: dir, Screen: screen.Plain(strings.NewReader(""), io.Discard, io.Discard), Env: func(key string) (string, bool) {
 		value, ok := env[key]
 		return value, ok
 	}}

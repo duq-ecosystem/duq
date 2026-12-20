@@ -28,8 +28,10 @@ const (
 	// keyPublicURL names the public address of Duq, and keyPublicHost its host, which the installer derives.
 	keyPublicURL  = "DUQ_PUBLIC_URL"
 	keyPublicHost = "DUQ_PUBLIC_HOST"
-	// keyPublicEdge says whether Duq serves its public address itself.
+	// keyPublicEdge says whether Duq serves its public address itself, and keyPublicPort is the port on 127.0.0.1 a
+	// web server of the owner forwards it to.
 	keyPublicEdge = "DUQ_PUBLIC_EDGE"
+	keyPublicPort = "DUQ_PUBLIC_PORT"
 	// keyDefaultChannel names the channel the owner is paired and greeted in.
 	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
 )
@@ -93,6 +95,15 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 	if key == keyPublicHost {
 		return c.publicHost(ctx)
 	}
+	if key == keyPublicEdge {
+		return c.publicEdge(ctx)
+	}
+	return c.preferred(ctx, key)
+}
+
+// preferred returns the value of the variable key by the order of preference after the variables the installer
+// derives: the existing .env, the environment, what the installer finds out, .env.example.
+func (c *config) preferred(ctx context.Context, key string) (string, error) {
 	if value, ok := c.kept(key); ok {
 		return value, nil
 	}
@@ -106,13 +117,17 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 }
 
 // kept returns the value of the variable key in the existing .env, unless the environment switches the engine and key
-// is a variable of the engine: the provider's address or the runtime.
+// is a variable of the engine: the provider's address or the runtime. An empty public address is not kept: it is asked
+// for again.
 func (c *config) kept(key string) (string, bool) {
 	engine, named := c.o.Env(keyEngine)
 	if named && engine != c.existing[keyEngine] && slices.Contains([]string{keyURL, keyRuntime}, key) {
 		return "", false
 	}
 	value, ok := c.existing[key]
+	if key == keyPublicURL && value == "" {
+		return "", false
+	}
 	return value, ok
 }
 
@@ -125,6 +140,7 @@ func (c *config) finders() map[string]func(context.Context) (string, error) {
 		keyDefaultChannel: c.channel,
 		keyEngine:         c.engine,
 		keyURL:            c.url,
+		keyPublicURL:      c.publicURL,
 	}
 }
 

@@ -36,11 +36,17 @@ func offered(t *testing.T) ([]string, map[string]*channel.Install) {
 	return names, setups
 }
 
-// menu is a screen that records the options of its menus and chooses the first.
+// menu is a screen that records the options of its menus and chooses the first, and leaves a question that may be
+// left empty empty.
 type menu struct {
 	screen.Screen
 	questions []string
 	options   [][]screen.Option
+}
+
+func (m *menu) Ask(_ context.Context, question screen.Question, _ screen.Check) (string, error) {
+	m.questions = append(m.questions, question.Title)
+	return "", nil
 }
 
 func (m *menu) Choose(_ context.Context, question string, options []screen.Option) (string, error) {
