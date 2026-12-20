@@ -12,6 +12,7 @@ import (
 )
 
 func TestTableNamesAModelOfEveryLevelForEveryAdapter(t *testing.T) {
+	t.Parallel()
 	table, err := models.Load()
 	if err != nil {
 		t.Fatal(err)

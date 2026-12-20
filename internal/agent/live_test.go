@@ -24,6 +24,7 @@ func written(reasoning, text string) dialog.Message {
 }
 
 func TestTheDraftOfAMessage(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		message dialog.Message
@@ -41,6 +42,7 @@ func TestTheDraftOfAMessage(t *testing.T) {
 		{"white space alone is held back", written("", " \n"), channel.Draft{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			if got := draftOf(c.message); got != c.want {
 				t.Fatalf("draftOf(%v) = %+v, want %+v", c.message, got, c.want)
 			}
@@ -76,6 +78,7 @@ func recorded(answer func(n int) error) (drafts, *[]shownDraft) {
 func none(int) error { return nil }
 
 func TestTheFirstDraftIsTheThinking(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f, calls := recorded(none)
 		d := startDrafter(t.Context(), func(error) {}, f, "42", 7)
@@ -88,6 +91,7 @@ func TestTheFirstDraftIsTheThinking(t *testing.T) {
 }
 
 func TestOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		f, calls := recorded(func(n int) error {
@@ -112,6 +116,7 @@ func TestOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
 }
 
 func TestNoDraftAfterTheOutcome(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		f, calls := recorded(func(int) error {
@@ -136,6 +141,7 @@ func TestNoDraftAfterTheOutcome(t *testing.T) {
 }
 
 func TestADraftTheLimitsHoldEndsNothing(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f, calls := recorded(func(n int) error {
 			if n == 0 {
@@ -157,6 +163,7 @@ func TestADraftTheLimitsHoldEndsNothing(t *testing.T) {
 }
 
 func TestAFailedDraftEndsTheCall(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		refused := errors.New("refused")
 		f, calls := recorded(func(int) error { return refused })
@@ -177,6 +184,7 @@ func TestAFailedDraftEndsTheCall(t *testing.T) {
 }
 
 func TestARefusedDraftFailsTheTurn(t *testing.T) {
+	t.Parallel()
 	engineErr := errors.New("signal: killed")
 	call, cancel := context.WithCancelCause(t.Context())
 	if err := failure(call, engineErr); !errors.Is(err, engineErr) {

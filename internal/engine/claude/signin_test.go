@@ -26,6 +26,7 @@ func drawn(t *testing.T, written string, rows, cols int) []string {
 }
 
 func TestTheTokenIsReadOffTheScreenTheCLILeaves(t *testing.T) {
+	t.Parallel()
 	// What the CLI draws on a terminal 40 columns wide: an earlier frame, then over it the frame with the token
 	// broken into rows, the words of a sentence placed by column, and a cell it does not draw again.
 	frame := "\033[2GPaste code here if prompted >\r\n\033[1A\033[2K\033[1G" +
@@ -70,12 +71,14 @@ func TestTheOutputStopsReachingTheTerminalAtTheToken(t *testing.T) {
 }
 
 func TestNoTokenIsReadWhereTheCLIPrintedNone(t *testing.T) {
+	t.Parallel()
 	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
 		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
 	}
 }
 
 func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
+	t.Parallel()
 	in, out, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

@@ -107,6 +107,7 @@ func rowOf(t *testing.T, d *display, text string) int {
 }
 
 func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	if err := d.pairing().Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)
@@ -121,6 +122,7 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 }
 
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := StyledPairing(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
@@ -139,6 +141,7 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 }
 
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := StyledPairing(d.tty, d.tty, []string{"TERM=dumb"})
 	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
@@ -150,6 +153,7 @@ func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 }
 
 func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
+	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
 	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
@@ -202,6 +206,7 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 }
 
 func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
+	t.Parallel()
 	// The link is of version 3, 29 modules a side: 33 with the quiet zone, 17 rows of the terminal.
 	modules := qrModules(t, pairingLink)
 	const width, height = 33, 17 + 5
@@ -218,6 +223,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 		{"one row shorter", height - 1, width, false},
 	} {
 		t.Run(size.name, func(t *testing.T) {
+			t.Parallel()
 			d := newDisplayOf(t, size.rows, size.cols)
 			if err := d.pairing().Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 				t.Fatal(err)
@@ -232,6 +238,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 }
 
 func TestPlainLinkIsOneLine(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	if err := (&plain{out: &out}).Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
 		t.Fatal(err)

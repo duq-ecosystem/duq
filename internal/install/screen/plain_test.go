@@ -32,6 +32,7 @@ func refusing(_ context.Context, answer string) (string, error) {
 }
 
 func TestPlainQuestionIsAskedAgainAfterARefusedAnswer(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	s := Plain(strings.NewReader("bad\n good \n"), &out, io.Discard)
 	answer, err := s.Ask(t.Context(), tokenQuestion, refusing)
@@ -48,6 +49,7 @@ func TestPlainQuestionIsAskedAgainAfterARefusedAnswer(t *testing.T) {
 }
 
 func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
+	t.Parallel()
 	s := Plain(strings.NewReader(""), io.Discard, io.Discard)
 	_, err := s.Ask(t.Context(), tokenQuestion, refusing)
 	want := `no answer to the question "Telegram bot token (create a bot with @BotFather):"`
@@ -57,6 +59,7 @@ func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
 }
 
 func TestPlainQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
+	t.Parallel()
 	failed := errors.New("telegram unreachable")
 	s := Plain(strings.NewReader("token\n"), io.Discard, io.Discard)
 	_, err := s.Ask(t.Context(), tokenQuestion, func(context.Context, string) (string, error) { return "", failed })
@@ -66,6 +69,7 @@ func TestPlainQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
 }
 
 func TestInterruptEndsAQuestionNobodyAnswers(t *testing.T) {
+	t.Parallel()
 	answers, unanswered := io.Pipe()
 	t.Cleanup(func() {
 		if err := unanswered.Close(); err != nil {
@@ -81,6 +85,7 @@ func TestInterruptEndsAQuestionNobodyAnswers(t *testing.T) {
 }
 
 func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	s := Plain(strings.NewReader("7\n2\n"), &out, io.Discard)
 	name, err := s.Choose(t.Context(), "Engine", engines)
@@ -97,6 +102,7 @@ func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testin
 }
 
 func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
+	t.Parallel()
 	var out, errOut strings.Builder
 	s := Plain(strings.NewReader(""), &out, &errOut)
 	if err := s.Header(); err != nil {
@@ -124,6 +130,7 @@ func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
 }
 
 func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
+	t.Parallel()
 	failed := errors.New("exit status 1")
 	s := Plain(strings.NewReader(""), io.Discard, io.Discard)
 	err := s.Step(t.Context(), "Starting Duq", func(context.Context, io.Writer, io.Writer) error { return failed })
@@ -133,6 +140,7 @@ func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
 }
 
 func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	s := &plain{out: &out}
 	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
@@ -150,6 +158,7 @@ func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
 }
 
 func TestPlainWaitReturnsTheErrorAndPrintsNothing(t *testing.T) {
+	t.Parallel()
 	failed := errors.New("no connection")
 	var out strings.Builder
 	s := &plain{out: &out}

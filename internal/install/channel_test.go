@@ -62,6 +62,7 @@ func newConfig(s screen.Screen, existing map[string]string) *config {
 }
 
 func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
+	t.Parallel()
 	names, setups := offered(t)
 	m := &menu{}
 	chosen, err := newConfig(m, map[string]string{}).value(t.Context(), keyDefaultChannel)
@@ -84,6 +85,7 @@ func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
 }
 
 func TestTheChannelIsAskedAsALineWithoutATerminal(t *testing.T) {
+	t.Parallel()
 	names, _ := offered(t)
 	var out strings.Builder
 	s := screen.Plain(strings.NewReader("1\n"), &out, &out)
@@ -100,9 +102,11 @@ func TestTheChannelIsAskedAsALineWithoutATerminal(t *testing.T) {
 }
 
 func TestTheCredentialOfTheChosenChannelIsAskedWithItsOwnQuestion(t *testing.T) {
+	t.Parallel()
 	names, setups := offered(t)
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var out strings.Builder
 			o := Options{
 				Screen: screen.Plain(strings.NewReader(""), &out, &out),
@@ -122,6 +126,7 @@ func TestTheCredentialOfTheChosenChannelIsAskedWithItsOwnQuestion(t *testing.T) 
 }
 
 func TestTheClosingLineIsTheChosenChannels(t *testing.T) {
+	t.Parallel()
 	names, setups := offered(t)
 	for _, name := range names {
 		got, err := pairingOf(name)
@@ -135,6 +140,7 @@ func TestTheClosingLineIsTheChosenChannels(t *testing.T) {
 }
 
 func TestARunThatPairsNoOneClosesWithoutTheChannelsLine(t *testing.T) {
+	t.Parallel()
 	names, _ := offered(t)
 	for _, name := range names {
 		got, err := pairingOf(name)

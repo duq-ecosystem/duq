@@ -6,6 +6,7 @@ import (
 )
 
 func TestShown(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, answer, text string
 		sent               bool
@@ -24,6 +25,7 @@ func TestShown(t *testing.T) {
 		{"a normal answer is sent as written", "Four.\n", "Four.\n", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			text, sent := shown(c.answer)
 			if text != c.text || sent != c.sent {
 				t.Fatalf("shown(%q) = %q, %v, want %q, %v", c.answer, text, sent, c.text, c.sent)
@@ -33,12 +35,14 @@ func TestShown(t *testing.T) {
 }
 
 func TestTheSystemTextNamesTheMarker(t *testing.T) {
+	t.Parallel()
 	if !strings.Contains(system(), "exactly "+silence+" and nothing else") {
 		t.Fatalf("the system text does not tell the model to reply with exactly %s:\n%s", silence, system())
 	}
 }
 
 func TestTheSystemTextNamesTheMarkOfACommand(t *testing.T) {
+	t.Parallel()
 	if !strings.Contains(system(), "[command /") || !strings.Contains(system(), "sent as a command of the messenger") {
 		t.Fatalf("the system text does not tell the model what a message preceded by [command /<name>] is:\n%s", system())
 	}

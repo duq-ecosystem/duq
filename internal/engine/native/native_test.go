@@ -20,6 +20,7 @@ import (
 )
 
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
+	t.Parallel()
 	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
 	resp, err := readStream(strings.NewReader(stream), nil)
 	if err != nil {
@@ -31,6 +32,7 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 }
 
 func TestTheProvidersChunksBecomeReports(t *testing.T) {
+	t.Parallel()
 	stream := ": keep-alive\n\n" +
 		"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Think\"},\"finish_reason\":null}]}\n\n" +
 		"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n" +
@@ -66,6 +68,7 @@ func TestTheProvidersChunksBecomeReports(t *testing.T) {
 }
 
 func TestAProvidersStreamThatEndsEarlyFailsTheCall(t *testing.T) {
+	t.Parallel()
 	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n"
 	_, err := readStream(strings.NewReader(stream), nil)
 	if err == nil || err.Error() != "the model provider's stream ended early." {
@@ -142,6 +145,7 @@ func usageReply(t *testing.T, usage string) engine.Reply {
 }
 
 func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
+	t.Parallel()
 	got := usageReply(t, `{"prompt_tokens":1200,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":1000}}`).Usage
 	if want := (dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}); got != want {
 		t.Fatalf("the usage is %+v, want %+v", got, want)
@@ -149,6 +153,7 @@ func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
 }
 
 func TestAUsageWithoutCachedTokensReportsNone(t *testing.T) {
+	t.Parallel()
 	got := usageReply(t, `{"prompt_tokens":7,"completion_tokens":3}`).Usage
 	if want := (dialog.Usage{InputTokens: 7, OutputTokens: 3}); got != want {
 		t.Fatalf("the usage is %+v, want %+v", got, want)
@@ -161,6 +166,7 @@ func said(role dialog.Role, text string) dialog.Message {
 }
 
 func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T) {
+	t.Parallel()
 	first := engine.Request{System: "system", Summary: "summary", Messages: []dialog.Message{
 		said(dialog.User, "first"), said(dialog.Assistant, "one"), said(dialog.User, "second"),
 	}}

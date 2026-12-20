@@ -25,6 +25,7 @@ func pre(offset, length int, language string) telego.MessageEntity {
 }
 
 func TestFormat(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		markdown string
@@ -269,6 +270,7 @@ func TestFormat(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := format(tc.markdown); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("format(%q) =\n%#v\nwant\n%#v", tc.markdown, got, tc.want)
 			}
@@ -291,6 +293,7 @@ func texts(parts []formatted) []string {
 }
 
 func TestLongAnswerIsSplitAtALineBreak(t *testing.T) {
+	t.Parallel()
 	line := strings.Repeat("a", 1000)
 	answer := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
 	parts := split(format(answer), richLimit)
@@ -303,6 +306,7 @@ func TestLongAnswerIsSplitAtALineBreak(t *testing.T) {
 }
 
 func TestLongLineIsSplitAtTheLimit(t *testing.T) {
+	t.Parallel()
 	letters := strings.Repeat("a", richLimit-1)
 	got := texts(split(format(letters+"😀b"), richLimit))
 	if want := []string{letters, "😀b"}; !reflect.DeepEqual(got, want) {
@@ -311,6 +315,7 @@ func TestLongLineIsSplitAtTheLimit(t *testing.T) {
 }
 
 func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
+	t.Parallel()
 	line := strings.Repeat("a", 1000)
 	code := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
 	parts := split(format("```\n"+code+"\n```"), richLimit)
@@ -324,6 +329,7 @@ func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
 }
 
 func TestABoldLineCutByASplitIsBoldInBothMessages(t *testing.T) {
+	t.Parallel()
 	parts := split(format("**"+strings.Repeat("a", 40000)+"**"), richLimit)
 	want := []formatted{
 		{Text: strings.Repeat("a", richLimit), Entities: []telego.MessageEntity{entity(telego.EntityTypeBold, 0, richLimit)}},
@@ -335,6 +341,7 @@ func TestABoldLineCutByASplitIsBoldInBothMessages(t *testing.T) {
 }
 
 func TestAnEntityInTheSecondPartIsRebasedToIt(t *testing.T) {
+	t.Parallel()
 	parts := split(formatted{
 		Text:     "aaaa\nbb cc",
 		Entities: []telego.MessageEntity{entity(telego.EntityTypeItalic, 2, 1), entity(telego.EntityTypeBold, 8, 2)},
@@ -349,6 +356,7 @@ func TestAnEntityInTheSecondPartIsRebasedToIt(t *testing.T) {
 }
 
 func TestEveryPairOfEntitiesObeysTheNestingRulesOfTheBotAPI(t *testing.T) {
+	t.Parallel()
 	answer := "# Title with `code` and [a **link**](https://example.com)\n\n" +
 		"> **quoted `code` and [link `x`](https://example.com)**\n>\n> > inner *quote*\n\n" +
 		"- ***both `code`*** ~~[gone](https://example.com)~~\n\n" +

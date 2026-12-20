@@ -64,7 +64,7 @@ func run(t *testing.T, name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-func TestStackRefusesAMissingVariable(t *testing.T) {
+func TestStackRefusesAMissingVariable(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	env := exampleEnv()
 	lines := make([]string, 0, len(env))
 	for _, line := range env {
@@ -134,7 +134,7 @@ func builtImage(t *testing.T) string {
 	return image
 }
 
-func TestStackRefusesAMissingRuntime(t *testing.T) {
+func TestStackRefusesAMissingRuntime(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
 	env := exampleEnv()
 	lines := make([]string, 0, len(env))
@@ -201,7 +201,7 @@ func stackEnv(t *testing.T, image, profiles string) string {
 	return writeEnvFile(t, lines)
 }
 
-func TestWithoutTheProfileNoContainerOfTheEngineExists(t *testing.T) {
+func TestWithoutTheProfileNoContainerOfTheEngineExists(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	envFile := stackEnv(t, builtImage(t), "")
 	project := uniqueProject(t)
 	t.Cleanup(func() {
@@ -241,7 +241,7 @@ func postgresImage(t *testing.T) string {
 	return ""
 }
 
-func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testing.T) {
+func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	image := builtImage(t)
 	envFile := stackEnv(t, image, "runtime")
 	project := uniqueProject(t)
@@ -287,7 +287,7 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 	}
 }
 
-func TestTheStackHasNoContainerOfNATS(t *testing.T) {
+func TestTheStackHasNoContainerOfNATS(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	envFile := stackEnv(t, builtImage(t), "")
 	project := uniqueProject(t)
 	t.Cleanup(func() {
@@ -312,7 +312,7 @@ func TestTheStackHasNoContainerOfNATS(t *testing.T) {
 
 // TestTheEdgeServesThePublicAddress reads the stack of a configuration whose public address Duq serves itself:
 // caddy validate does not read the command reverse-proxy, so docker compose config is what checks it.
-func TestTheEdgeServesThePublicAddress(t *testing.T) {
+func TestTheEdgeServesThePublicAddress(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	env := exampleEnv()
 	lines := make([]string, 0, len(env))
 	for _, line := range env {
