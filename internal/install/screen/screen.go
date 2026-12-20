@@ -14,6 +14,9 @@ import (
 // ErrInterrupted is returned by a question of a screen in which the owner pressed Ctrl-C.
 var ErrInterrupted = errors.New("interrupted")
 
+// ErrNoAnswer is returned by a question of a plain screen whose input ended before an answer.
+var ErrNoAnswer = errors.New("no answer to the question")
+
 // Screen is the terminal of the installer: its dialogue and its steps.
 type Screen interface {
 	Dialogue

@@ -145,7 +145,7 @@ func (p *plain) ask(ctx context.Context, prompt string) (string, error) {
 		return "", ctx.Err()
 	case a := <-read:
 		if errors.Is(a.err, io.EOF) && a.line == "" {
-			return "", fmt.Errorf("no answer to the question %q", strings.TrimSpace(prompt))
+			return "", fmt.Errorf("%w %q", ErrNoAnswer, strings.TrimSpace(prompt))
 		}
 		if a.err != nil && !errors.Is(a.err, io.EOF) {
 			return "", a.err
