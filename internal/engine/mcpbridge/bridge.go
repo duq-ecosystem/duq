@@ -46,9 +46,11 @@ type Bridge struct {
 	mu         sync.Mutex
 	registered []string
 	step       *stepState
-	srv        *http.Server
-	url        string
-	done       chan struct{}
+	// err is the first error the provider returned since the last SetStep.
+	err  error
+	srv  *http.Server
+	url  string
+	done chan struct{}
 }
 
 // New creates a bridge protected by a fresh random 32-byte bearer token.
@@ -118,6 +120,7 @@ func (b *Bridge) SetStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	}
 	b.registered = next
 	b.step = &stepState{provider: p}
+	b.err = nil
 	b.mu.Unlock()
 
 	if len(prev) > 0 {
@@ -131,6 +134,14 @@ func (b *Bridge) SetStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 		}, b.toolHandler(tl.Name))
 	}
 	return listed, nil
+}
+
+// Err returns the first error the step's provider returned from Call since the last SetStep: a failure of the core,
+// which fails the step.
+func (b *Bridge) Err() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.err
 }
 
 // TakeParts returns the recorded tool parts of the finished step and clears the active step provider so stray calls
@@ -216,11 +227,14 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 			Content: res.Content,
 			IsError: res.IsError,
 		}
+		b.mu.Lock()
 		if err != nil {
 			resp.Content = err.Error()
 			resp.IsError = true
+			if b.err == nil {
+				b.err = err
+			}
 		}
-		b.mu.Lock()
 		st.parts = append(st.parts, dialog.Part{
 			Type:      dialog.ToolCall,
 			ID:        id,
@@ -228,12 +242,9 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 			Arguments: rawArgs,
 		}, resp)
 		b.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: res.Content}},
-			IsError: res.IsError,
+			Content: []mcp.Content{&mcp.TextContent{Text: resp.Content}},
+			IsError: resp.IsError,
 		}, nil
 	}
 }

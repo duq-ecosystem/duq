@@ -237,26 +237,37 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 	}
 }
 
-func TestCallToolReturnsProviderErrorAndRecordsErrorResponse(t *testing.T) {
+func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T) {
 	t.Parallel()
 	b, err := New()
 	if err != nil {
 		t.Fatal(err)
 	}
+	failed := errors.New("boom failed")
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
-		return tools.Result{}, errors.New("boom failed")
+		return tools.Result{}, failed
 	})
 	if _, err := b.SetStep(t.Context(), mem); err != nil {
 		t.Fatal(err)
 	}
 	session := connectClient(t, b)
-	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "boom"}); err == nil {
-		t.Fatal("expected error from failing provider")
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "boom"})
+	if err != nil || !res.IsError {
+		t.Fatalf("CallTool returned %+v, %v, want a tool error", res, err)
+	}
+	if !errors.Is(b.Err(), failed) {
+		t.Fatalf("Err returned %v, want %v", b.Err(), failed)
 	}
 	parts := b.TakeParts()
 	if len(parts) != 2 || parts[0].Type != dialog.ToolCall || parts[1].Type != dialog.ToolResponse || !parts[1].IsError || parts[1].Content != "boom failed" {
 		t.Fatalf("parts = %+v", parts)
+	}
+	if _, err := b.SetStep(t.Context(), mem); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Err(); err != nil {
+		t.Fatalf("Err returned %v after the next step's offer, want nil", err)
 	}
 }
 
