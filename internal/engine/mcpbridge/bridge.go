@@ -242,7 +242,7 @@ func normalizeSchema(name string, raw json.RawMessage) (json.RawMessage, error) 
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return json.RawMessage(emptyObjectSchema), nil
 	}
-	if err := tools.ObjectSchema(raw); err != nil {
+	if err := tools.ValidateSchema(raw); err != nil {
 		return nil, fmt.Errorf("the input schema of tool %q: %w", name, err)
 	}
 	return bytes.Clone(raw), nil

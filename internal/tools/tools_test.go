@@ -17,9 +17,9 @@ func TestASchemaNoEngineTakesIsRefusedWithWhatIsWrong(t *testing.T) {
 		`{"type":"object","x-mcp-header":"X"}`: "it holds x-mcp-header",
 		`{"type":"object","a":` + strings.Repeat("[", 1000) + strings.Repeat("]", 1000) + `}`: "it nests deeper than 1000 levels",
 	} {
-		err := tools.ObjectSchema(json.RawMessage(schema))
+		err := tools.ValidateSchema(json.RawMessage(schema))
 		if err == nil || !strings.HasPrefix(err.Error(), want) {
-			t.Errorf("ObjectSchema(%.40s) returned %v, want %q", schema, err, want)
+			t.Errorf("ValidateSchema(%.40s) returned %v, want %q", schema, err, want)
 		}
 	}
 }

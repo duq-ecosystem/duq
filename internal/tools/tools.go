@@ -12,24 +12,25 @@ import (
 type Tool struct {
 	Name        string
 	Description string
-	// InputSchema is a JSON Schema, as in MCP, that ObjectSchema takes: the contract of the port with every engine.
+	// InputSchema is a JSON Schema, as in MCP, that ValidateSchema accepts: the contract of the port with every engine.
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
 }
 
-// headerAnnotation is the keyword by which a schema maps an argument to an HTTP header; the bridge's SDK refuses a
-// schema that places it anywhere but on a primitive property, and Duq takes no schema that holds it.
+// headerAnnotation is the keyword by which a schema maps an argument to an HTTP header. An engine that serves a tool
+// over MCP refuses a schema that places it anywhere but on a primitive property, and Duq gives the model no header
+// mapping, so the port takes no schema that holds it.
 const headerAnnotation = "x-mcp-header"
 
-// maxDepth is the deepest JSON nesting the bridge's SDK parses: defaultMaxDepth of internal/json/json.go of
-// github.com/modelcontextprotocol/go-sdk v1.9.1, which Server.AddTool parses a schema with.
+// maxDepth is the deepest JSON nesting of a schema the port takes: an engine that serves a tool over MCP parses the
+// schema with a decoder that refuses a deeper one.
 const maxDepth = 1000
 
-// ObjectSchema returns nil for the input schema every engine takes, and otherwise an error that says what is wrong
-// with it. The rule is the bridge's SDK's and nothing more: a JSON object whose type is "object", that holds no
-// headerAnnotation key at any depth, and that nests no deeper than maxDepth.
-func ObjectSchema(schema json.RawMessage) error {
+// ValidateSchema returns nil for an input schema every engine takes, and otherwise an error that says what is wrong
+// with it. That is the contract of the port: a JSON object whose type is "object", that holds no headerAnnotation key
+// at any depth, and that nests no deeper than maxDepth.
+func ValidateSchema(schema json.RawMessage) error {
 	var v any
 	if err := json.Unmarshal(schema, &v); err != nil {
 		return fmt.Errorf("it is not JSON: %w", err)

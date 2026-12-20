@@ -45,7 +45,7 @@ deleted.
 #### Scenario: Pipeline: A schema the bridge's SDK refuses is left out
 - **GIVEN** the schemas on which go-sdk's `AddTool` panics, a schema nested 1001 levels deep, and the schemas of a
   zod email `pattern` with lookahead, of draft-04's `"exclusiveMinimum":true` and nested 1000 levels deep
-- **WHEN** `tools.ObjectSchema` is asked of each
+- **WHEN** `tools.ValidateSchema` is asked of each
 - **THEN** it refuses the first ones and keeps the last three, and every schema it accepts registers in the bridge
 
 #### Scenario: Pipeline: A kept tool no engine takes is deleted

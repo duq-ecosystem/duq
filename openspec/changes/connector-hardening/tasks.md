@@ -50,7 +50,7 @@
 
 ## 7. Review 2
 
-- [x] 7.1 `tools.ObjectSchema` in `choose` and the bridge (scenario "A schema that is not an object is left out")
+- [x] 7.1 `tools.ValidateSchema` in `choose` and the bridge (scenario "A schema that is not an object is left out")
 - [x] 7.2 `DUQ_CONNECTORS_DEFINITIONS_LIMIT` (scenario "The definitions of a server are bounded together")
 - [x] 7.3 Removal serialized with a renewal; `drop` deletes the secrets whatever the store answered (scenarios "A
       renewal in flight when the connector is removed keeps no secret", "Two removals of one connector end cleanly")
@@ -68,7 +68,7 @@
 
 ## 8. Review 3
 
-- [x] 8.1 `tools.ObjectSchema` by the bridge's SDK; `0004_connector_tools_schema.sql` (scenarios
+- [x] 8.1 `tools.ValidateSchema` by the bridge's SDK; `0004_connector_tools_schema.sql` (scenarios
       "A schema the bridge's SDK refuses is left out", "A kept tool no engine takes is deleted")
 - [x] 8.2 A zone, Teredo (scenarios "A zoned address is refused", "An address with a zone is not one")
 - [x] 8.3 `told` by `Shown` (scenario "An error is told on one line")
@@ -83,7 +83,7 @@
 
 ## 9. Review 4
 
-- [x] 9.1 `tools.ObjectSchema` by the bridge's SDK alone, its depth bound (scenario "A schema the bridge's SDK
+- [x] 9.1 `tools.ValidateSchema` by the bridge's SDK alone, its depth bound (scenario "A schema the bridge's SDK
       refuses is left out")
 - [x] 9.2 The Go migration `0004_connector_tools_schema.go` (scenario "A kept tool no engine takes is deleted")
 - [x] 9.3 A server without a usable name (scenario "A server without a name is refused")

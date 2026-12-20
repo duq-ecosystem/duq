@@ -37,8 +37,8 @@ func nested(levels int) string {
 func TestEveryHostileSchemaIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, schema := range hostile {
-		if tools.ObjectSchema(json.RawMessage(schema)) == nil {
-			t.Errorf("ObjectSchema accepts %s: %s", name, schema)
+		if tools.ValidateSchema(json.RawMessage(schema)) == nil {
+			t.Errorf("ValidateSchema accepts %s: %s", name, schema)
 		}
 	}
 }
@@ -58,8 +58,8 @@ func TestEverySchemaAConnectorKeepsRegistersInTheBridge(t *testing.T) {
 		`{"type":"object","description":"Maps nothing by x-mcp-header."}`,
 		nested(1000),
 	} {
-		if err := tools.ObjectSchema(json.RawMessage(schema)); err != nil {
-			t.Fatalf("ObjectSchema refuses %s: %v", schema, err)
+		if err := tools.ValidateSchema(json.RawMessage(schema)); err != nil {
+			t.Fatalf("ValidateSchema refuses %s: %v", schema, err)
 		}
 		provider.Add(tools.Tool{Name: string(rune('a' + i)), InputSchema: json.RawMessage(schema)}, nil)
 	}

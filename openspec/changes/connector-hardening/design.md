@@ -172,7 +172,7 @@ replacement of the tools with their states as given.
 
 ### D-11. A kept schema is taken by every engine
 
-`tools.ObjectSchema` is the port's contract on an input schema every engine takes; its error says what is wrong with
+`tools.ValidateSchema` is the port's contract on an input schema every engine takes; its error says what is wrong with
 a schema, which it parses once. It is exactly the rule of the bridge's SDK, go-sdk v1.9.1, and nothing more: a JSON object whose `type` is `"object"` (`Server.AddTool`
 panics otherwise, `mcp/server.go:347`, `:359`, `:362`), that holds the keyword `x-mcp-header` nowhere (`AddTool`
 panics on it in every place but a primitive property, `mcp/streamable_headers.go`, and Duq gives the model no
@@ -278,7 +278,7 @@ title, and the address the card and the stored connector; no registry entry Duq 
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;
   such a server is the subject of `local-connectors`.
-- Open, to verify on production: that every engine takes every schema `tools.ObjectSchema` accepts is proven only for
+- Open, to verify on production: that every engine takes every schema `tools.ValidateSchema` accepts is proven only for
   the bridge. A kept schema that is not a valid JSON Schema, such as `{"type":"object","properties":"x"}` or
   `{"type":"object","required":"a"}`, passes `choose` and the bridge; the native engine sends it as `parameters`, and
   the Claude CLI to an API that checks `input_schema` against JSON Schema draft 2020-12. Whether the live providers
