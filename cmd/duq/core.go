@@ -99,11 +99,13 @@ func (c ConnectorsConfig) check() error {
 	return nil
 }
 
-// manager returns the manager of the connectors in store, with their keys in keys, that reaches the servers and the
-// registry through transport.
-func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper) (*connectors.Manager, error) {
+// manager returns the manager of the connectors in store, with their keys and sign-ins in keys, signed in to by
+// signIns, that reaches the servers and the registry through transport.
+func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
+	signIns *connectors.SignIns,
+) (*connectors.Manager, error) {
 	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys)
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns)
 }
 
 // limits returns the limits of the context the configuration names.
@@ -214,12 +216,13 @@ func (p program) core() error {
 	if err != nil {
 		return err
 	}
-	manager, err := cfg.manager(db.connectors, store, p.open.transport)
+	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), limits: limits,
+		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName, publicURL: cfg.URL}
+	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
+	s.connectors, err = cfg.manager(db.connectors, store, p.open.transport, s.signIns)
 	if err != nil {
 		return errors.Join(err, eng.Close())
 	}
-	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), connectors: manager, limits: limits,
-		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName, publicURL: cfg.URL}
 	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
 		eng.Close())
 }
@@ -255,9 +258,13 @@ type server struct {
 	ch channel.Channel
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
-	// connectors gives the model the tools of the connectors through the approval gate and answers their commands.
+	// connectors gives the model the tools of the connectors through the approval gate and answers their commands,
+	// and signIns are the sign-ins to their servers.
 	connectors *connectors.Manager
-	limits     agent.Limits
+	signIns    *connectors.SignIns
+	// agent is Duq, which run starts.
+	agent  *agent.Agent
+	limits agent.Limits
 	// revision is the build revision the core reports.
 	revision string
 	// engine is the name of the engine adapter the core runs on, and nodeName the name of the server's node, which
@@ -286,9 +293,9 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 			return s.nodes.SwitchEngine(ctx, s.nodeName, requestID, engine)
 		},
 	}
-	duq := agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines,
+	s.agent = agent.New(s.log, s.eng, s.db.journal, s.db.identity, s.limits, ver, s.ch.Name(), engines,
 		s.connectors.Command, approval.NewGate(connectors.NewProvider(s.connectors)), s.ch)
-	if err := duq.Start(ctx); err != nil {
+	if err := s.agent.Start(ctx); err != nil {
 		return err
 	}
 	listener, nodesListener, publicListener, err := listen(addrs)
@@ -301,7 +308,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, revision: s.revision})
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nodes: s.nodes})
 	httpServer := s.httpServer(ctx, mux)
-	publicServer := s.httpServer(ctx, publicRoutes(s.log, s.publicURL))
+	publicServer := s.httpServer(ctx, publicRoutes(s.log, s.publicURL, s.signIns))
 	s.log.Info("listening", "addr", listener.Addr().String())
 
 	work, stopWork := context.WithCancel(ctx)
@@ -313,7 +320,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	linked := make(chan error, 1)
 	go func() { linked <- linkServer.Serve(nodesListener) }()
 	agentStopped := make(chan error, 1)
-	go func() { agentStopped <- duq.Run(work) }()
+	go func() { agentStopped <- s.agent.Run(work) }()
 	var failure error
 	select {
 	case failure = <-served:
@@ -329,6 +336,14 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	stopWork()
 	linkServer.Stop()
 	return errors.Join(failure, httpServer.Shutdown(context.Background()), publicServer.Shutdown(context.Background()))
+}
+
+// tell sends the owner the text in the default channel, and logs a text it could not send: a sign-in that ends
+// has nobody else to tell.
+func (s *server) tell(ctx context.Context, text string) {
+	if err := s.agent.Tell(ctx, text); err != nil {
+		s.log.Error("tell the owner", "error", err)
+	}
 }
 
 // httpServer returns the HTTP server of the routes of mux, whose requests live in ctx.
