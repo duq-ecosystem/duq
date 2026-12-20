@@ -162,12 +162,21 @@ func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]me
 	})
 	parts := make([]dialog.Part, 0, 2*len(w.ToolCalls))
 	for _, tc := range w.ToolCalls {
-		res, err := provider.Call(ctx, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
+		args := toolCallArgs(tc.Function.Arguments)
+		var res tools.Result
+		var err error
+		if json.Valid(args) {
+			res, err = provider.Call(ctx, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
+		} else {
+			res = tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: not JSON", tc.Function.Name), IsError: true}
+			// The part keeps the text the model sent as a JSON string, so that the message stays JSON.
+			args, err = json.Marshal(tc.Function.Arguments)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
 		parts = append(parts,
-			dialog.Part{Type: dialog.ToolCall, ID: tc.ID, Name: tc.Function.Name, Arguments: toolCallArgs(tc.Function.Arguments)},
+			dialog.Part{Type: dialog.ToolCall, ID: tc.ID, Name: tc.Function.Name, Arguments: args},
 			dialog.Part{Type: dialog.ToolResponse, ID: tc.ID, Name: tc.Function.Name, Content: res.Content, IsError: res.IsError},
 		)
 		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})

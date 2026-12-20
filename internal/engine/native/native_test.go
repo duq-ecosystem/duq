@@ -335,6 +335,44 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}
 }
 
+func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
+	t.Parallel()
+	tr := &streamTransport{
+		streams: []string{
+			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"read_note\",\"arguments\":\"{\\\"path\\\":\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\n" +
+				"data: [DONE]\n\n",
+			"data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":3}}\n\n" +
+				"data: [DONE]\n\n",
+		},
+	}
+	mem := toolstest.NewMemory()
+	mem.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: "hello note"}, nil
+	})
+	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+		System:   "sys",
+		Messages: []dialog.Message{said(dialog.User, "open a.md")},
+		Tools:    mem,
+	})
+	if err != nil {
+		t.Fatalf("Step returned error %v", err)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("tool calls = %+v, want none", calls)
+	}
+	if len(tr.requests) != 2 || !bytes.Contains(tr.requests[1], []byte(`{"role":"tool","content":"invalid arguments for tool \"read_note\": not JSON","tool_call_id":"call_1"}`)) {
+		t.Fatalf("requests = %s, want a second one with the tool message of arguments that are not JSON", tr.requests)
+	}
+	if got := string(reply.Message.Parts[0].Arguments); got != `"{\"path\":"` {
+		t.Fatalf("the reply holds the arguments %s", got)
+	}
+	if _, err := json.Marshal(reply.Message); err != nil {
+		t.Fatalf("the reply is not marshalled: %v", err)
+	}
+}
+
 func TestNativeEngineReplaysToolHistory(t *testing.T) {
 	t.Parallel()
 	req := engine.Request{
