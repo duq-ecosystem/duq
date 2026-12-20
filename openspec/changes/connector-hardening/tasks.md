@@ -63,7 +63,7 @@
 - [x] 7.8 A refresh keeps `off` (scenario "A refresh keeps an off tool off")
 - [x] 7.9 The lock of `keeping` (scenario "Two calls read the kept token at once")
 - [x] 7.10 No call prepared by an earlier version runs (scenario "A call not prepared is asked again")
-- [x] 7.11 `test/integration`: a schema 8000 levels deep (scenario "The store keeps a deeply nested schema")
+- [x] 7.11 `test/integration`: a schema 8000 levels deep (scenario "The store keeps the deepest schema Go decodes")
 - [x] 7.12 A tool gone before its approved call (scenario "An approved call of a tool that is gone is a result")
 
 ## 8. Review 3
@@ -79,4 +79,4 @@
 - [x] 8.7 A header name that is not a token (scenario "A header name that is not a token is not offered")
 - [x] 8.8 The key under the lock, a vanished connector, `origin` (scenarios "A removal leaves no key", "A connector
       that vanishes is told", "An origin is compared as a host")
-- [ ] 8.9 `test/integration`: a schema 10000 levels deep (scenario "The store keeps the deepest schema Go decodes")
+- [x] 8.9 `test/integration`: a schema 10000 levels deep (scenario "The store keeps the deepest schema Go decodes")

@@ -64,19 +64,25 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	}
 }
 
-func TestTheStoreKeepsASchemaNestedEightThousandLevelsDeep(t *testing.T) {
+func TestTheStoreKeepsTheDeepestSchemaGoDecodes(t *testing.T) {
 	t.Parallel()
 	store := connectorspg.New(migratedPool(t))
 	if err := store.Add(t.Context(), connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http"}); err != nil {
 		t.Fatal(err)
 	}
-	schema := json.RawMessage(`{"type":"object","a":` + strings.Repeat("[", 8000) + strings.Repeat("]", 8000) + `}`)
-	if !json.Valid(schema) || len(schema) > 16384 {
-		t.Fatalf("the schema is not valid JSON of at most 16 KiB (%d bytes)", len(schema))
+	nested := func(levels int) json.RawMessage {
+		return json.RawMessage(`{"type":"object","a":` + strings.Repeat("[", levels-1) + strings.Repeat("]", levels-1) + `}`)
 	}
+	var v any
+	if err := json.Unmarshal(nested(10000), &v); err != nil {
+		t.Fatalf("Go's decoder refuses 10000 levels: %v", err)
+	}
+	if err := json.Unmarshal(nested(10001), &v); err == nil {
+		t.Fatal("Go's decoder takes 10001 levels, want its bound to be 10000")
+	}
+	schema := nested(10000)
 
-	err := store.SetTools(t.Context(), "srv", []connectors.Tool{{Name: "deep", InputSchema: schema, State: connectors.Asks}})
-	if err != nil {
+	if err := store.SetTools(t.Context(), "srv", []connectors.Tool{{Name: "deep", InputSchema: schema, State: connectors.Asks}}); err != nil {
 		t.Fatalf("SetTools returned %v", err)
 	}
 	tools, err := store.Tools(t.Context(), "srv")

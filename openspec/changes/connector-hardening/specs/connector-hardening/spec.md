@@ -16,8 +16,8 @@ keep an event whose text holds a NUL character.
 - **WHEN** it is connected
 - **THEN** the connector is kept without that tool
 
-#### Scenario: Pipeline: The store keeps a deeply nested schema
-- **GIVEN** the real Postgres and a tool whose schema is an object nested 8000 levels deep, within 16 KiB
+#### Scenario: Pipeline: The store keeps the deepest schema Go decodes
+- **GIVEN** the real Postgres and a tool whose schema is nested 10000 levels deep, the most Go's decoder takes
 - **WHEN** its connector's tools are kept
 - **THEN** the schema is read back whole
 

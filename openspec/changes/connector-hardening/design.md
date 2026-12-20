@@ -157,9 +157,9 @@ not an object of the type `object`. There is no `recover`. `0004_connector_tools
 earlier versions that no engine takes, by the type and by the text `x-mcp-header`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
 rule, so a kept tool never fails a step of an engine that uses the bridge.
 
-The depth of a schema is not bounded (review 2, item 11): the real Postgres keeps a schema nested 8000 levels deep
-within `DUQ_CONNECTORS_TEXT_LIMIT`, as `test/integration` shows, and Go's `encoding/json`, which `tools.ObjectSchema`
-parses with, takes 10000 levels.
+The depth of a schema is not bounded (review 2, item 11; review 3, item 9): Go's `encoding/json`, which
+`tools.ObjectSchema` parses with, takes 10000 levels and refuses 10001, and the real Postgres keeps a schema nested
+10000 levels deep, as `test/integration` shows, whatever `DUQ_CONNECTORS_TEXT_LIMIT` is.
 
 ### D-12. The definitions of a server are bounded together (review 2, item 2)
 
