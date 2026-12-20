@@ -20,11 +20,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// The texts of these errors are shown to the owner as sentences, so they end with a period.
-var (
-	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errBalance      = errors.New("the model provider's balance is used up.")                    //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-)
+// The text of this error is shown to the owner as sentences, so it ends with a period.
+var errBalance = errors.New("the model provider's balance is used up.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
 func Adapter() engine.Adapter {
@@ -95,7 +92,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 			return finishReply(resp, total, toolParts)
 		}
 		if len(offered) == 0 {
-			return engine.Reply{}, errToolRejected
+			return engine.Reply{}, engine.ErrToolRejected
 		}
 		if resp.Usage == nil {
 			return engine.Reply{}, engine.ErrNoUsage
@@ -411,7 +408,7 @@ func (r completionResponse) reply() (engine.Reply, error) {
 	case "content_filter":
 		return engine.Reply{}, engine.ErrRefused
 	case "tool_calls":
-		return engine.Reply{}, errToolRejected
+		return engine.Reply{}, engine.ErrToolRejected
 	default:
 		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	}

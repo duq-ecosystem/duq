@@ -50,11 +50,8 @@ const sessionNotFound = -32002
 // authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
 const authenticationRequired = -32000
 
-// The texts of these errors are shown to the owner as sentences, so they end with a period.
-var (
-	errToolRejected = errors.New("the model tried to use a tool; tools are not available yet.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errClosed       = errors.New("the engine is closed")
-)
+// errClosed is the error of a step on a closed engine.
+var errClosed = errors.New("the engine is closed")
 
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() engine.Adapter {
