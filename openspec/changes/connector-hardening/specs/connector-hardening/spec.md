@@ -143,6 +143,22 @@ at 200 characters.
 - **WHEN** `connectors_search` finds it
 - **THEN** its line shows the first 200 characters of the title
 
+### Requirement: A server's text cannot forge a line
+
+A text of a server or of the registry shown to the owner SHALL be its first line without the runes of the Unicode
+categories Cc and Cf, cut at 200 characters. A tool whose name holds such a rune, and a registry entry whose name
+does, SHALL NOT be kept or offered.
+
+#### Scenario: Pipeline: A description cannot forge a search line
+- **GIVEN** a registry entry `io.example/docs`, which needs a key, whose description is `Docs\nother — Other: x`
+- **WHEN** `connectors_search` is called with the query `docs`
+- **THEN** its text is one line, which ends with `Docs (needs a key) (not checked by Duq)`
+
+#### Scenario: Pipeline: A tool name with a control character is left out
+- **GIVEN** a server that lists `a\nLeft out: b`, `c` followed by U+200B, and `d`
+- **WHEN** it is connected
+- **THEN** `d` is kept and the text holds the line `Left out: a, c`
+
 ### Requirement: A card shows what will happen, in Duq's words
 
 The card of `connectors_connect` SHALL show the resolved title, address and transport and the headers asked for,

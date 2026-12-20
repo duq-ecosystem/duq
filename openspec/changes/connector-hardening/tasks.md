@@ -54,7 +54,7 @@
 - [x] 7.2 `DUQ_CONNECTORS_DEFINITIONS_LIMIT` (scenario "The definitions of a server are bounded together")
 - [x] 7.3 Removal serialized with a renewal; `drop` deletes the secrets whatever the store answered (scenarios "A
       renewal in flight when the connector is removed keeps no secret", "Two removals of one connector end cleanly")
-- [ ] 7.4 `shown` (scenario "A description cannot forge a search line")
+- [x] 7.4 `shown` (scenario "A description cannot forge a search line")
 - [ ] 7.5 The mark follows the source; `Asks for:` lists only what the owner is asked (scenarios "A registry entry
       at a shipped address is not checked", "A fixed header is not asked for")
 - [ ] 7.6 The owner's key stays at the server's origin (scenario "The key never leaves the server's origin")

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -117,8 +118,38 @@ func Keepable(texts ...string) bool {
 	return !slices.ContainsFunc(texts, func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) })
 }
 
-// entry returns the entry of r, and whether Duq can connect it: it is active, has a remote of the type
-// streamable-http or sse, the first of which is used, and the store of connectors can keep its texts.
+// ShownLength is the most characters of a text of a server or of the registry Duq shows in a line.
+const ShownLength = 200
+
+// Shown returns a text of a server or of the registry as Duq shows it to the owner: its first line, without the runes
+// of the Unicode categories Cc and Cf, cut at ShownLength characters.
+func Shown(text string) string {
+	first, _, _ := strings.Cut(text, "\n")
+	runes := []rune(strings.Map(func(r rune) rune {
+		if !plain(r) {
+			return -1
+		}
+		return r
+	}, first))
+	if len(runes) > ShownLength {
+		runes = runes[:ShownLength]
+	}
+	return string(runes)
+}
+
+// Plain reports whether the text holds no rune of the Unicode categories Cc and Cf, so that it is shown as it is.
+func Plain(text string) bool {
+	return !strings.ContainsFunc(text, func(r rune) bool { return !plain(r) })
+}
+
+// plain reports whether the rune r is of neither of the Unicode categories Cc and Cf.
+func plain(r rune) bool {
+	return !unicode.In(r, unicode.Cc, unicode.Cf)
+}
+
+// entry returns the entry of r, its title, description and headers' names and descriptions as Duq shows them, and
+// whether Duq can connect it: it is active, has a remote of the type streamable-http or sse, the first of which is
+// used, the store of connectors can keep its texts, and its name is plain.
 func (r response) entry() (Entry, bool) {
 	if r.Meta.Official.Status != "active" {
 		return Entry{}, false
@@ -132,14 +163,14 @@ func (r response) entry() (Entry, bool) {
 		for _, h := range remote.Headers {
 			texts = append(texts, h.Name, h.Description)
 			headers = append(headers, Header{
-				Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired,
+				Name: Shown(h.Name), Description: Shown(h.Description), Value: h.Value, Required: h.IsRequired,
 			})
 		}
-		if !Keepable(texts...) {
+		if !Keepable(texts...) || !Plain(r.Server.Name) {
 			return Entry{}, false
 		}
 		return Entry{
-			Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description,
+			Name: r.Server.Name, Title: Shown(r.Server.Title), Description: Shown(r.Server.Description),
 			URL: remote.URL, Transport: remote.Type, Headers: headers,
 		}, true
 	}

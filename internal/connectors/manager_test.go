@@ -876,6 +876,33 @@ func TestARegistryEntrysLongTitleIsCut(t *testing.T) {
 	}
 }
 
+func TestADescriptionCannotForgeASearchLine(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, strings.Replace(registryEntry("io.example/docs",
+		`[{"type":"streamable-http","url":"https://docs.example/mcp","headers":[{"name":"Authorization","isRequired":true}]}]`),
+		`"description":"About io.example/docs"`, `"description":"Docs\nother — Other: x"`, 1))
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "docs"))
+
+	if want := "io.example/docs — Title of io.example/docs: Docs (needs a key) (not checked by Duq)"; got != want {
+		t.Fatalf("Search returned %q, want %q", got, want)
+	}
+}
+
+func TestTheTextsOfARegistryEntryAreShownWithoutControls(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, strings.Replace(registryEntry("io.example/docs",
+		`[{"type":"streamable-http","url":"https://docs.example/mcp","headers":[{"name":"Authorization","description":"The\u200b key\u0007","isRequired":true}]}]`),
+		`"title":"Title of io.example/docs"`, `"title":"Do\u202ecs\r"`, 1))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+
+	if want := "Docs needs a key: The key. The owner sends: /key docs <key>"; got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+}
+
 // interleaved is a store whose SetTools first runs between, as an action that lands between a refresh's read of the
 // tools and its write.
 type interleaved struct {

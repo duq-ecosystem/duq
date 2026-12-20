@@ -39,3 +39,20 @@ func TestTheDefinitionsOfAServerAreBoundedTogether(t *testing.T) {
 		t.Fatalf("choose kept %+v and left out %v; want a and c kept within 50 bytes and b left out", kept, left)
 	}
 }
+
+func TestAToolNameWithAControlCharacterIsLeftOut(t *testing.T) {
+	t.Parallel()
+	schema := json.RawMessage(`{"type":"object"}`)
+	definitions := []mcp.Definition{
+		{Name: "a\nLeft out: b", InputSchema: schema}, {Name: "c\u200b", InputSchema: schema}, {Name: "d", InputSchema: schema},
+	}
+
+	kept, left := choose(Connector{Name: "srv"}, definitions, Limits{Tools: 10, Text: 100, Definitions: 1000})
+
+	if len(kept) != 1 || kept[0].Name != "d" || len(left) != 2 {
+		t.Fatalf("choose kept %+v and left out %q; want d kept and the two others left out", kept, left)
+	}
+	if got := leftOutLine(left); got != "Left out: a, c" {
+		t.Fatalf("the line of the tools left out is %q, want %q", got, "Left out: a, c")
+	}
+}

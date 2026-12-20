@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -124,10 +125,6 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	return list, errors.Join(err, wrong)
 }
 
-// cardLength is the most characters of a server's text Duq shows in a line: the first line of a description, a
-// title.
-const cardLength = 200
-
 // leftOutNames is the most names of tools left out that a text names; past it the text counts them.
 const leftOutNames = 10
 
@@ -139,12 +136,6 @@ func chars(s string, n int) string {
 	return s
 }
 
-// firstLine returns the first line of a server's description, cut at cardLength characters.
-func firstLine(description string) string {
-	first, _, _ := strings.Cut(description, "\n")
-	return chars(first, cardLength)
-}
-
 // leftOutLine returns the line that names the tools left out, each cut at toolNameLength characters, or counts them
 // when there are more than leftOutNames.
 func leftOutLine(left []string) string {
@@ -153,6 +144,7 @@ func leftOutLine(left []string) string {
 	}
 	shown := make([]string, 0, len(left))
 	for _, name := range left {
+		name = registry.Shown(name)
 		if cut := chars(name, toolNameLength); cut != name {
 			name = cut + "…"
 		}
@@ -163,10 +155,10 @@ func leftOutLine(left []string) string {
 
 // serverCard returns the preparation of a call of the tool t of the connector titled title at host: the arguments
 // unchanged, and the card of the connector, its host and the tool, then the first line of the server's description,
-// cut at cardLength characters.
+// as Duq shows it (registry.Shown).
 func serverCard(title, host string, t Tool) func(context.Context, json.RawMessage) (tools.Prepared, error) {
 	return func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
-		return tools.Prepared{Arguments: arguments, Card: title + " (" + host + "): " + t.Name + "\n" + firstLine(t.Description)}, nil
+		return tools.Prepared{Arguments: arguments, Card: title + " (" + host + "): " + t.Name + "\n" + registry.Shown(t.Description)}, nil
 	}
 }
 

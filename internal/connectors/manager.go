@@ -90,7 +90,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 			lines = append(lines, "The registry did not answer: "+m.told(err))
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, chars(title(e), cardLength), chars(e.Description, cardLength),
+			lines = append(lines, serverLine(e.Name, title(e), e.Description,
 				needsKey(e.Headers), false))
 		}
 	}
@@ -226,7 +226,7 @@ func (m *Manager) resolve(ctx context.Context, server string) (c Connector, unkn
 		if err != nil {
 			return Connector{}, notAddress{reason: err}, nil
 		}
-		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil, nil
+		return Connector{Name: hostName(u.Host), Title: registry.Shown(u.Host), URL: server, Transport: streamableHTTP}, nil, nil
 	}
 	e, err := m.registry.Get(ctx, server)
 	if err != nil {
@@ -315,7 +315,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 	kept, left := choose(c, definitions, m.limits)
 	lines := make([]string, 0, len(kept))
 	for _, t := range kept {
-		lines = append(lines, t.Name+": "+firstLine(t.Description))
+		lines = append(lines, t.Name+": "+registry.Shown(t.Description))
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
 		return "", err
@@ -370,11 +370,12 @@ func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, [
 }
 
 // keepable reports whether the definition d, given to the model as model, can be kept: its name given to the model
-// is at most toolNameLength long, its description and schema at most limits.Text bytes, the store can keep it, and
-// its schema is one every engine takes.
+// is at most toolNameLength long, its description and schema at most limits.Text bytes, the store can keep it, its
+// name is plain, and its schema is one every engine takes.
 func keepable(model string, d mcp.Definition, limits Limits) bool {
 	return len(model) <= toolNameLength && len(d.Description) <= limits.Text && len(d.InputSchema) <= limits.Text &&
-		registry.Keepable(d.Name, d.Description, string(d.InputSchema)) && tools.ObjectSchema(d.InputSchema)
+		registry.Keepable(d.Name, d.Description, string(d.InputSchema)) && registry.Plain(d.Name) &&
+		tools.ObjectSchema(d.InputSchema)
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.

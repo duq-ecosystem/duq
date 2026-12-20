@@ -144,6 +144,16 @@ connector first and refuses, with `ErrNotFound`, one that is removed, so no `oau
 removal. `drop` deletes both secrets whatever the store's `Remove` answered, and a connector already removed is no
 error, so two removals of one connector both end with `<title> is removed.`.
 
+### D-14. A server's text cannot forge a line (review 2, item 4)
+
+`registry.Shown` is the one function of a text of a server or of the registry shown to the owner: its first line,
+without the runes of the Unicode categories Cc and Cf, cut at `registry.ShownLength`, 200, characters. It is applied
+where the text enters: `registry` keeps an entry's title, description and headers' names and descriptions shown, and
+offers no entry whose name is not plain (`registry.Plain`); `resolve` shows the host it titles an address by; `choose`
+leaves out a tool whose name is not plain, since a name cannot be altered. A tool's description is kept whole for the
+model, and every text of the owner that holds it — a card, the text of a connection — shows it by `Shown`; the names
+of `Left out:` too.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;
