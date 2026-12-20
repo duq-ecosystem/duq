@@ -24,14 +24,14 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	if err != nil {
 		return err
 	}
-	params, err := richDraft(chatID, id, d)
+	params, ok, err := richDraft(chatID, id, d)
 	if err != nil {
 		return err
 	}
 	if !c.pace.allow(chatID, time.Now()) {
 		return channel.ErrDraftLater
 	}
-	if params == nil {
+	if !ok {
 		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{ChatID: chatID, DraftID: int(id)})
 	} else {
 		err = c.bot.SendRichMessageDraft(ctx, params)
@@ -46,15 +46,15 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 
 // richDraft returns the rich draft id of the chat that shows d: Telegram's thinking block with the latest paragraph of
 // the thinking, given as a block so that Telegram parses nothing of it, then the rich form of the first message of the
-// final answer. It returns nil when there is nothing to show.
-func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftParams, error) {
+// final answer. It reports false when there is nothing to show.
+func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftParams, bool, error) {
 	var answer formatted
 	var blocks []telego.InputRichBlock
 	if d.Text != "" {
 		answer = split(format(d.Text), richLimit)[0]
 		var err error
 		if blocks, err = rich(answer); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if line := cut(thinkingLine(d.Thinking), richLimit-utf8.RuneCountInString(answer.Text)); line != "" {
@@ -63,11 +63,11 @@ func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftP
 		blocks = append([]telego.InputRichBlock{thinking}, blocks...)
 	}
 	if len(blocks) == 0 {
-		return nil, nil //nolint:nilnil // a draft without blocks is nothing to show, not a failure.
+		return nil, false, nil
 	}
 	return &telego.SendRichMessageDraftParams{
 		ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Blocks: blocks},
-	}, nil
+	}, true, nil
 }
 
 // thinkingLine returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
