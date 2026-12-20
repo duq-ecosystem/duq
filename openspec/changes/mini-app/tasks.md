@@ -3,7 +3,7 @@
 - [ ] 1.1 `web/`: the Vite project, the generated client, `api.ts` (scenario "Every call carries the launch data");
       `proto/buf.gen.yaml`; the pipeline's Node.js, `npm test` and the check of the generated client
 - [ ] 1.2 The list and the server's screen (scenarios "A switch calls the method", "Removing asks first")
-- [ ] 1.3 Adding, the key and the sign-in (scenarios "The key goes by its method", "The return from a sign-in reads
+- [ ] 1.3 Adding, the key and the sign-in (scenarios "A server of the catalogue is labelled", "The key goes by its method", "The return from a sign-in reads
       the server again")
 - [ ] 1.4 The engine (scenario "A press switches after the confirmation")
 

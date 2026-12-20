@@ -40,7 +40,8 @@ owner set a tool's state, refresh the server, and remove it after a confirmation
 
 ### Requirement: The owner connects a server in the client
 
-The Mini App SHALL show the shipped servers and the catalogue's by a search and connect the one pressed. For a
+The Mini App SHALL show the shipped servers and the catalogue's by a search and connect the one pressed; a
+server that is not shipped with Duq SHALL carry the label `Not checked by Duq`. For a
 server that waits for a key it SHALL take the key in a field; for one that waits for a sign-in it SHALL open the
 sign-in in the browser and show the server connected when the owner returns.
 
@@ -49,6 +50,11 @@ sign-in in the browser and show the server connected when the owner returns.
 - **WHEN** the owner opens `Add a server`, presses a server that asks for a sign-in, presses `Sign in`, allows the
   access in the browser and returns to Telegram
 - **THEN** the screen shows the server connected with its tools, and the owner typed nothing
+
+#### Scenario: Pipeline: A server of the catalogue is labelled
+- **GIVEN** a search that returns `context7` with `checked` and `io.example/docs` without it
+- **WHEN** the screen `Add a server` shows them
+- **THEN** the row of `io.example/docs` holds `Not checked by Duq`, and the row of `context7` does not
 
 #### Scenario: The owner gives a key in the client
 - **GIVEN** Duq's message that a server needs a key, with its button

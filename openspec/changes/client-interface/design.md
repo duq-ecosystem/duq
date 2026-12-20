@@ -23,7 +23,7 @@ the core.
 ### D-1. The actions return values
 
 `Manager`'s actions return values of the package `connectors`: `Search` → `[]Offer{Name, Title, Description,
-Package, NeedsKey}`; `Connect`, `Key`, `Refresh` → `Outcome{Connector, State, Asks}` where `State` is `connected`,
+Package, NeedsKey, Checked}`, `Checked` true only for a server of the list shipped with Duq; `Connect`, `Key`, `Refresh` → `Outcome{Connector, State, Asks}` where `State` is `connected`,
 `waits for a key`, `waits for a sign-in` and `Asks` holds the description of the key or the link of the sign-in;
 `SetTools`, `Remove` → the changed `Connector`; `List` → `[]Connector` with their tools. A refusal the owner is told
 (`No connector <name>.` and the like) is an error of the type `connectors.Refusal`.

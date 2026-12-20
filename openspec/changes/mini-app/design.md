@@ -38,7 +38,7 @@ Routing is by the fragment of the address, so the buttons Duq sends open a scree
 |---|---|---|
 | `#/` | The connected servers with their state; the entries `Add a server` and `Engine` | `ListConnectors` |
 | `#/connectors/<name>` | The server: its title and what runs it; its tools, each with a three-way switch `asks`, `free`, `off`; when it waits for a key, the field of the key and the main button `Save`; when it waits for a sign-in, the main button `Sign in`; `Refresh`; `Remove`, after Telegram's confirmation | `ListConnectors`, `SetTools`, `GiveKey`, `Connect`, `RefreshConnector`, `RemoveConnector` |
-| `#/add` | A search field; the shipped servers first, then the catalogue's; a press connects and opens the server's screen | `SearchConnectors`, `Connect` |
+| `#/add` | A search field; the shipped servers first, then the catalogue's, each of those with the label `Not checked by Duq`; a press connects and opens the server's screen | `SearchConnectors`, `Connect` |
 | `#/engine` | The engines, the present one marked; a press switches, after Telegram's confirmation, and the screen says that Duq restarts | `GetEngine`, `SwitchEngine` |
 
 `Sign in` opens the link of the outcome by `openLink`; on `activated` the screen reads the server again. The back
