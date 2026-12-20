@@ -111,19 +111,19 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	return m.finish(ctx, c)
 }
 
-// resolve returns the connector of the server: an https address, a name of the shipped list, or a name of the
-// registry.
+// resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
+// a name of the registry.
 func (m *Manager) resolve(ctx context.Context, server string) (Connector, error) {
+	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+		f := m.featured[i]
+		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil
+	}
 	if strings.HasPrefix(server, "https://") {
 		u, err := url.Parse(server)
 		if err != nil {
 			return Connector{}, err
 		}
 		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
-	}
-	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server }); i >= 0 {
-		f := m.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil
 	}
 	e, err := m.registry.Get(ctx, server)
 	if err != nil {

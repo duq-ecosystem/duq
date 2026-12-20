@@ -257,6 +257,19 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	}
 }
 
+func TestAShippedServersAddressConnectsTheShippedServer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("mcp.deepwiki.com", sdkTool("ask", "Asks"))
+
+	must(t)(f.manager.Connect(t.Context(), "https://mcp.deepwiki.com/mcp"))
+
+	c, err := f.store.Get(t.Context(), "deepwiki")
+	if err != nil || c.Title != "DeepWiki" || c.URL != "https://mcp.deepwiki.com/mcp" || c.Transport != "streamable-http" {
+		t.Fatalf("the store holds %+v, %v; want deepwiki titled DeepWiki", c, err)
+	}
+}
+
 // expectNoConnectors fails the test when the store holds a connector.
 func (f *fixture) expectNoConnectors(t *testing.T) {
 	t.Helper()
