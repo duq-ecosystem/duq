@@ -35,7 +35,7 @@ func body(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
 
 func TestLookupOfAConnectedNode(t *testing.T) {
 	t.Parallel()
-	nodes := nodestest.NewMemory()
+	nodes := nodestest.New()
 	nodes.Hold("alpha", "R")
 
 	rec := lookUp(t, nodes, "alpha")
@@ -68,7 +68,7 @@ func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, want 
 
 func TestLookupWithAnInvalidName(t *testing.T) {
 	t.Parallel()
-	nodes := nodestest.NewMemory()
+	nodes := nodestest.New()
 
 	assertError(t, lookUp(t, nodes, "Alpha.1"), http.StatusBadRequest, "invalid node name")
 	if asked := nodes.Asked("Alpha.1"); len(asked) != 0 {
@@ -78,12 +78,12 @@ func TestLookupWithAnInvalidName(t *testing.T) {
 
 func TestLookupOfAnAbsentNode(t *testing.T) {
 	t.Parallel()
-	assertError(t, lookUp(t, nodestest.NewMemory(), "beta"), http.StatusNotFound, "node not found")
+	assertError(t, lookUp(t, nodestest.New(), "beta"), http.StatusNotFound, "node not found")
 }
 
 func TestLookupOfANodeThatRepliesWithAnError(t *testing.T) {
 	t.Parallel()
-	nodes := nodestest.NewMemory()
+	nodes := nodestest.New()
 	nodes.Fail("gamma", "boom")
 
 	rec := lookUp(t, nodes, "gamma")
@@ -98,7 +98,7 @@ func TestLookupOfANodeThatRepliesWithAnError(t *testing.T) {
 
 func TestLookupWhoseRequestEndedIsNotAnswered200(t *testing.T) {
 	t.Parallel()
-	nodes := nodestest.NewMemory()
+	nodes := nodestest.New()
 	nodes.Hold("alpha", "R")
 	log := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()

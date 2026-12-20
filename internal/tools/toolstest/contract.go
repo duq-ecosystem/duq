@@ -8,8 +8,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// Run runs the contract of tools.Provider on providers that newProvider returns.
-func Run(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
+// Contract runs the contract of tools.Provider on providers that newProvider returns.
+func Contract(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 	t.Helper()
 	t.Run("list returns tools with unique non-empty names", func(t *testing.T) {
 		t.Parallel()

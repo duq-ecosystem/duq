@@ -23,8 +23,8 @@ type Memory struct {
 
 var _ nodes.Nodes = (*Memory)(nil)
 
-// NewMemory returns nodes with no node connected.
-func NewMemory() *Memory {
+// New returns nodes with no node connected.
+func New() *Memory {
 	return &Memory{
 		versions: map[string]string{}, causes: map[string]string{}, asked: map[string][]string{},
 		switched: map[string][]string{},

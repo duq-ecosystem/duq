@@ -116,7 +116,7 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(env["DUQ_ENGINE_DIR"], "credential"), []byte("key"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", env, "login", "--status")
+			r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env, "login", "--status")
 			if r.code != 1 || r.stderr != "" {
 				t.Errorf("exit code %d, stderr %q; want 1 and nothing", r.code, r.stderr)
 			}

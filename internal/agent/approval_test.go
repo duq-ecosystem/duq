@@ -152,7 +152,7 @@ func pairAccounts(t *testing.T, accounts ...identity.Account) *identitytest.Iden
 
 // deleteNoteProvider returns an in-memory tools provider offering delete_note with Consequences true.
 func deleteNoteProvider(content string, isError bool, goErr error) *toolstest.Memory {
-	mem := toolstest.NewMemory()
+	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:         "delete_note",
 		Description:  "Deletes a note.",

@@ -34,8 +34,8 @@ type Memory struct {
 
 var _ tools.Provider = (*Memory)(nil)
 
-// NewMemory returns an empty in-memory tools provider.
-func NewMemory() *Memory {
+// New returns an empty in-memory tools provider.
+func New() *Memory {
 	return &Memory{}
 }
 

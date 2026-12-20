@@ -9,5 +9,5 @@ import (
 
 func TestMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	nodestest.Run(t, func(*testing.T) nodes.Nodes { return nodestest.NewMemory() })
+	nodestest.Contract(t, func(*testing.T) nodes.Nodes { return nodestest.New() })
 }

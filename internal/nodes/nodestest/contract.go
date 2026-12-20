@@ -7,8 +7,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-// Run runs the contract of nodes.Nodes on nodes that newNodes returns with no node connected.
-func Run(t *testing.T, newNodes func(t *testing.T) nodes.Nodes) {
+// Contract runs the contract of nodes.Nodes on nodes that newNodes returns with no node connected.
+func Contract(t *testing.T, newNodes func(t *testing.T) nodes.Nodes) {
 	t.Helper()
 	t.Run("a name without a node is not connected", func(t *testing.T) {
 		t.Parallel()

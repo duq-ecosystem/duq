@@ -27,7 +27,7 @@ func newSecrets(t *testing.T, pool *pgxpool.Pool) *secretspg.Store {
 
 func TestTheSecretsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
-	secretstest.Run(t, func(t *testing.T) secrets.Store {
+	secretstest.Contract(t, func(t *testing.T) secrets.Store {
 		t.Helper()
 		return newSecrets(t, migratedPool(t))
 	})

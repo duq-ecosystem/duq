@@ -17,7 +17,7 @@ import (
 
 func TestTheCredentialOfTheStandardInputIsKept(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "abc\n", "rev", coreEnvironment(t), "credential")
 	if r.code != 0 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("duq credential exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
@@ -29,7 +29,7 @@ func TestTheCredentialOfTheStandardInputIsKept(t *testing.T) {
 
 func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "", "rev", coreEnvironment(t), "credential")
 	assertExit(t, r, 1, "duq: the credential is empty")
 	if value, err := store.Get(t.Context(), "channel/telegram"); !errors.Is(err, secrets.ErrNotFound) {
@@ -39,7 +39,7 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 
 func TestTheCredentialStatusWithoutACredential(t *testing.T) {
 	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.NewMemory()), "rev", coreEnvironment(t), "credential", "--status")
+	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "credential", "--status")
 	if r.code != 1 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("duq credential --status exited with %d, stdout %q, stderr %q; want 1 and nothing printed", r.code, r.stdout, r.stderr)
 	}
@@ -64,7 +64,7 @@ func checkedChannel(store secrets.Store) outside {
 
 func TestAKeptCredentialThePlatformRefusesIsAskedAgain(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 	if err := store.Put(t.Context(), "channel/telegram", "xyz"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestAKeptCredentialThePlatformRefusesIsAskedAgain(t *testing.T) {
 
 func TestTheCredentialStatusAndKeeping(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 	env := coreEnvironment(t)
 	if r := runCoreWith(t, checkedChannel(store), "rev", env, "credential", "--status"); r.code != 1 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("the first status exited with %d, stdout %q, stderr %q; want 1 and nothing printed", r.code, r.stdout, r.stderr)
@@ -94,7 +94,7 @@ func TestTheCredentialStatusAndKeeping(t *testing.T) {
 
 func TestTheCredentialStatusOfAStoreThatFails(t *testing.T) {
 	t.Parallel()
-	open := inMemory(identitytest.New(), secretstest.NewMemory())
+	open := inMemory(identitytest.New(), secretstest.New())
 	open.database = func(context.Context, *pgxpool.Config) (database, error) {
 		return database{}, errors.New("database unreachable")
 	}

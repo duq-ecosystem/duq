@@ -60,7 +60,7 @@ func sentTexts(sent []sentText) []string {
 
 func TestAChannelWithoutButtonsGetsTheCommandsAsText(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &plainChannel{name: "telegram"}
 	a, _ := newEngineCore(t, n, ch)
 
@@ -102,7 +102,7 @@ func (c *choiceChannel) Shown() []shownChoices {
 
 func TestAChannelWithButtonsGetsAButtonForEveryOtherEngine(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &choiceChannel{plainChannel: plainChannel{name: "telegram"}}
 	a, _ := newEngineCore(t, n, ch)
 
@@ -130,7 +130,7 @@ func assertNodeNotAsked(t *testing.T, n *switchingNode) {
 
 func TestTheEngineTheCoreRunsOnIsAnsweredWithoutTheNode(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &plainChannel{name: "telegram"}
 	a, _ := newEngineCore(t, n, ch)
 
@@ -156,7 +156,7 @@ func switchToClaude(ctx context.Context, a *Agent, ch channel.Channel) error {
 
 func TestTheNodesErrorIsTold(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	n.Fail(serverNode, "boom")
 	ch := &plainChannel{name: "telegram"}
 	a, _ := newEngineCore(t, n, ch)
@@ -176,7 +176,7 @@ func TestTheNodesErrorIsTold(t *testing.T) {
 
 func TestANodeThatIsNotConnectedIsTold(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &plainChannel{name: "telegram"}
 	a, _ := newEngineCore(t, n, ch)
 
@@ -191,7 +191,7 @@ func TestANodeThatIsNotConnectedIsTold(t *testing.T) {
 
 func TestASwitchThatDidNotRestartTheCoreIsTold(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	n.Hold(serverNode, "R")
 	ch := &plainChannel{name: "telegram"}
 	a, _ := newEngineCore(t, n, ch)
@@ -233,7 +233,7 @@ func TestASwitchCutShortByTheEndOfTheCoreStaysUnconfirmed(t *testing.T) {
 
 func TestTheEngineCommandLeavesTheJournalAsItWas(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &plainChannel{name: "telegram"}
 	a, j := newEngineCore(t, n, ch)
 
@@ -252,7 +252,7 @@ func TestTheEngineCommandLeavesTheJournalAsItWas(t *testing.T) {
 
 func TestAStrangersEngineCommandGetsTheStrangersReply(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &plainChannel{name: "telegram"}
 	a, _ := newEngineCore(t, n, ch)
 
@@ -267,7 +267,7 @@ func TestAStrangersEngineCommandGetsTheStrangersReply(t *testing.T) {
 
 func TestAStrangersPressAndAnUnknownChoiceAreIgnored(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.NewMemory()}
+	n := &switchingNode{Memory: nodestest.New()}
 	ch := &plainChannel{name: "telegram"}
 	a, j := newEngineCore(t, n, ch)
 

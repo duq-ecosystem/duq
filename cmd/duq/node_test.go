@@ -17,7 +17,7 @@ var nodeKey = strings.Repeat("0123456789abcdef", 4)
 
 func TestTheCoreKeepsTheHashOfANodesKey(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 
 	r := runCoreOn(t, inMemory(identitytest.New(), store), nodeKey+"\n", "rev", coreEnvironment(t), "node", "--name", "alpha")
 
@@ -32,7 +32,7 @@ func TestTheCoreKeepsTheHashOfANodesKey(t *testing.T) {
 
 func TestANodeKeyOfAWrongFormIsRefused(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "abc", "rev", coreEnvironment(t), "node", "--name", "alpha")
 
@@ -44,7 +44,7 @@ func TestANodeKeyOfAWrongFormIsRefused(t *testing.T) {
 
 func TestANodeNameOfAWrongFormIsRefused(t *testing.T) {
 	t.Parallel()
-	store := secretstest.NewMemory()
+	store := secretstest.New()
 
 	r := runCoreOn(t, inMemory(identitytest.New(), store), nodeKey, "rev", coreEnvironment(t), "node", "--name", "Alpha.1")
 
