@@ -28,9 +28,8 @@ const ServerName = "duq"
 const ToolPrefix = "mcp__" + ServerName + "__"
 
 const (
-	tokenBytes        = 32
-	emptyObjectSchema = `{"type":"object"}`
-	emptyObjectArgs   = `{}`
+	tokenBytes      = 32
+	emptyObjectArgs = `{}`
 )
 
 var errNoActiveStep = errors.New("no active step")
@@ -251,7 +250,7 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 
 func normalizeSchema(name string, raw json.RawMessage) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return json.RawMessage(emptyObjectSchema), nil
+		return json.RawMessage(tools.EmptySchema), nil
 	}
 	var obj map[string]any
 	if err := json.Unmarshal(raw, &obj); err != nil {

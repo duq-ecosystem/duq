@@ -477,7 +477,7 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step returned error %v", err)
 	}
-	if !bytes.Contains(tr.requests[0], []byte(`"parameters":{}`)) {
+	if !bytes.Contains(tr.requests[0], []byte(`"parameters":{"type":"object"}`)) {
 		t.Fatalf("first request missing empty object parameters schema: %s", tr.requests[0])
 	}
 	wantCalls := []toolstest.Call{
