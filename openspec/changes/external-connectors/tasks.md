@@ -36,7 +36,7 @@ code that makes it pass. One commit per task.
 - [x] 3.5 `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.golangci.yaml` (D-5): the three variables, the
       provider behind the gate, the commands bound to `Manager.Command`, the import rules of the new packages.
       Verified by `go test -short -race -count=1 ./cmd/duq/ ./deploy/`
-- [ ] 3.6 `AGENTS.md`: the rows of the new packages and of the changed ones
+- [x] 3.6 `AGENTS.md`: the rows of the new packages and of the changed ones
 
 ## 4. Checks and production
 
