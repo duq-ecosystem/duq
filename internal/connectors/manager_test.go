@@ -131,7 +131,7 @@ func newFixtureWith(t *testing.T, public string, limits connectors.Limits, calls
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
 	f.outside = connectors.Outside{
 		Store: f.store, Client: mcp.New(h, connectorsTimeout, calls),
-		Registry: registry.New(h, "https://"+registryHost, 10, connectorsTimeout, calls.Body), Secrets: f.secrets,
+		Registry: registry.New(h, registry.Config{Base: "https://" + registryHost, Limit: 10, Timeout: connectorsTimeout, Body: calls.Body}), Secrets: f.secrets,
 	}
 	f.limits = limits
 	f.signIn = connectors.SignInConfig{
@@ -1383,7 +1383,9 @@ func TestARegistryEntryTooLongIsNotOffered(t *testing.T) {
 
 func TestARegistryEntryWhoseHeadersPassTheirBoundsIsNotOffered(t *testing.T) {
 	t.Parallel()
-	header := func(name, value string) string { return `{"name":"` + name + `","value":"` + value + `","isRequired":true}` }
+	header := func(name, value string) string {
+		return `{"name":"` + name + `","value":"` + value + `","isRequired":true}`
+	}
 	entry := func(name string, headers ...string) string {
 		return registryEntry(name, `[{"type":"streamable-http","url":"https://`+name[len("io.example/"):]+
 			`.example/mcp","headers":[`+strings.Join(headers, ",")+`]}]`)

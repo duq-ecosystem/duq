@@ -121,10 +121,12 @@ func (c config) manager(store connectors.Store, keys secrets.Store, transport ht
 ) (*connectors.Manager, error) {
 	timeout := time.Duration(c.Timeout) * time.Second
 	return connectors.NewManager(connectors.Outside{
-		Store:    store,
-		Client:   mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
-		Registry: connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout, c.BodyLimit),
-		Secrets:  keys,
+		Store:  store,
+		Client: mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
+		Registry: connectorsregistry.New(transport, connectorsregistry.Config{
+			Base: c.RegistryURL, Limit: c.SearchLimit, Timeout: timeout, Body: c.BodyLimit,
+		}),
+		Secrets: keys,
 	}, connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit, Definitions: c.DefinitionsLimit}, connectors.SignInConfig{
 		PublicURL: c.URL, Timeout: time.Duration(c.SignInTimeout) * time.Second, Start: timeout, Tell: tell,
 	})

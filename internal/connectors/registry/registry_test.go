@@ -46,7 +46,7 @@ func TestSearchGivesTheEntriesAsTheRegistryAnswersThem(t *testing.T) {
 		entry("io.example/packages", "active", `null`) + `,` +
 		entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`) +
 		`],"metadata":{"count":3}}`
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute, 1<<20)
+	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, Config{Base: "https://registry.test", Limit: 7, Timeout: time.Minute, Body: 1 << 20})
 
 	got, err := client.Search(t.Context(), "docs and more")
 
@@ -78,7 +78,7 @@ func TestSearchGivesTheEntriesAsTheRegistryAnswersThem(t *testing.T) {
 func TestAnAnswerOtherThan200IsAnErrorWithTheStatus(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
-	client := New(answer{status: http.StatusBadRequest, body: `{"title":"Bad Request"}`, requests: &requests}, "https://registry.test", 7, time.Minute, 1<<20)
+	client := New(answer{status: http.StatusBadRequest, body: `{"title":"Bad Request"}`, requests: &requests}, Config{Base: "https://registry.test", Limit: 7, Timeout: time.Minute, Body: 1 << 20})
 
 	_, err := client.Search(t.Context(), "zz")
 
@@ -91,7 +91,7 @@ func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
 	body := entry("io.example/docs", "active", `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`)
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute, 1<<20)
+	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, Config{Base: "https://registry.test", Limit: 7, Timeout: time.Minute, Body: 1 << 20})
 
 	got, err := client.Get(t.Context(), "io.example/docs")
 
@@ -111,7 +111,7 @@ func TestARegistryResponsePastTheBoundFailsTheSearch(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
 	body := `{"servers":[` + entry("io.example/docs", "active", `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`) + `]}`
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute, 100)
+	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, Config{Base: "https://registry.test", Limit: 7, Timeout: time.Minute, Body: 100})
 
 	_, err := client.Search(t.Context(), "docs")
 

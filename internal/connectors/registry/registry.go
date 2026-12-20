@@ -39,24 +39,29 @@ type Entry struct {
 	Remotes []Remote
 }
 
+// Config is the registry a client reads: its address Base, the most servers Limit a search asks for, the Timeout of
+// every request, and the most bytes Body of a response read.
+type Config struct {
+	Base    string
+	Limit   int
+	Timeout time.Duration
+	Body    int64
+}
+
 // Client reads the registry.
 type Client struct {
 	transport http.RoundTripper
-	base      string
-	limit     int
-	timeout   time.Duration
-	body      int64
+	config    Config
 }
 
-// New returns the client of the registry at base, reached through transport, that asks a search for at most limit
-// servers, bounds every request by timeout, and reads at most body bytes of a response.
-func New(transport http.RoundTripper, base string, limit int, timeout time.Duration, body int64) *Client {
-	return &Client{transport: transport, base: base, limit: limit, timeout: timeout, body: body}
+// New returns the client of the registry of config, reached through transport.
+func New(transport http.RoundTripper, config Config) *Client {
+	return &Client{transport: transport, config: config}
 }
 
 // Search returns the servers of the registry whose name has the words.
 func (c *Client) Search(ctx context.Context, words string) ([]Entry, error) {
-	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
+	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.config.Limit)}}
 	var list struct {
 		Servers []response `json:"servers"`
 	}
@@ -72,9 +77,9 @@ func (c *Client) Search(ctx context.Context, words string) ([]Entry, error) {
 
 // get reads the JSON the registry answers to a GET of path into v, within the client's timeout.
 func (c *Client) get(ctx context.Context, path string, v any) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.config.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.config.Base+path, nil)
 	if err != nil {
 		return err
 	}
@@ -86,7 +91,7 @@ func (c *Client) get(ctx context.Context, path string, v any) (err error) {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("the registry answered %s", resp.Status)
 	}
-	return json.NewDecoder(http.MaxBytesReader(nil, resp.Body, c.body)).Decode(v)
+	return json.NewDecoder(http.MaxBytesReader(nil, resp.Body, c.config.Body)).Decode(v)
 }
 
 // response is an entry of the registry as its API answers it.
