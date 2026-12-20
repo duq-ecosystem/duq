@@ -171,3 +171,16 @@ func TestTheEmbeddedStackNamesNoBroker(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCoreIsGivenTheVariablesOfTheConnectors(t *testing.T) {
+	t.Parallel()
+	duq := parsedCompose(t).Services["duq"]
+	for _, name := range []string{"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT"} {
+		if got := duq.Environment[name]; got != "${"+name+":?}" {
+			t.Errorf("the service duq is given %s %q, want ${%s:?}", name, got, name)
+		}
+		if value, ok := exampleValue(name); !ok || value == "" {
+			t.Errorf("deploy/.env.example has %s=%q, %v; want a value", name, value, ok)
+		}
+	}
+}

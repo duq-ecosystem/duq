@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
@@ -45,6 +46,9 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONTEXT_KEEP_TURNS":            "10",
 		"DUQ_DEFAULT_CHANNEL":               "telegram",
 		"DUQ_STORE_KEY":                     strings.Repeat("0123456789abcdef", 4),
+		"DUQ_MCP_REGISTRY_URL":              "http://registry.invalid",
+		"DUQ_CONNECTORS_SEARCH_LIMIT":       "10",
+		"DUQ_CONNECTORS_TIMEOUT":            "30",
 	}
 }
 
@@ -100,12 +104,13 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 	return outside{
 		database: func(context.Context, *pgxpool.Config) (database, error) {
 			return database{
-				identity: ids,
-				journal:  journaltest.New(),
-				secrets:  func(*secretspg.Sealer) secrets.Store { return store },
-				prepare:  func(context.Context) error { return nil },
-				ping:     func(context.Context) error { return nil },
-				close:    func() {},
+				identity:   ids,
+				journal:    journaltest.New(),
+				connectors: connectorstest.New(),
+				secrets:    func(*secretspg.Sealer) secrets.Store { return store },
+				prepare:    func(context.Context) error { return nil },
+				ping:       func(context.Context) error { return nil },
+				close:      func() {},
 			}, nil
 		},
 		transport: unreachableTransport{},
@@ -255,6 +260,24 @@ func TestCoreRefusesTheNativeEngineWithoutAnAddress(t *testing.T) {
 	t.Parallel()
 	env := with(with(coreEnvironment(t), "DUQ_ENGINE", "native"), "DUQ_ENGINE_URL", "")
 	assertOneLineError(t, runCore(t, "rev", env), "DUQ_ENGINE_URL")
+}
+
+func TestCoreRefusesToStartWithoutTheVariablesOfTheConnectors(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT"} {
+		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
+	}
+}
+
+func TestCoreRefusesWrongValuesOfTheVariablesOfTheConnectors(t *testing.T) {
+	t.Parallel()
+	for name, value := range map[string]string{
+		"DUQ_MCP_REGISTRY_URL":        "registry",
+		"DUQ_CONNECTORS_SEARCH_LIMIT": "0",
+		"DUQ_CONNECTORS_TIMEOUT":      "0",
+	} {
+		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), name, value)), name)
+	}
 }
 
 func TestUnparseableDatabaseAddress(t *testing.T) {

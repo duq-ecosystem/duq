@@ -210,6 +210,52 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
+        connectors:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors/mcp$
+            - github.com/duq-ecosystem/duq/internal/connectors/registry$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/tools$
+        connectors-mcp:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/mcp/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/version$
+            - github.com/modelcontextprotocol/go-sdk
+        connectors-registry:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/registry/**"
+            - "!$test"
+          allow:
+            - $gostd
+        connectors-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/postgres/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/jackc/pgx/v5
+        connectors-store:
+          files:
+            - $all
+            - "!**/internal/connectors/postgres/**"
+            - "!**/cmd/duq/**"
+            - "!**/test/integration/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres
+              desc: the store of connectors in Postgres is imported only by cmd/duq, the composition root (D-1)
         journal-postgres:
           list-mode: strict
           files:
@@ -284,11 +330,12 @@ linters:
             - "!**/internal/journal/postgres/**"
             - "!**/internal/secrets/postgres/**"
             - "!**/internal/identity/postgres/**"
+            - "!**/internal/connectors/postgres/**"
             - "!**/internal/migrations/**"
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/jackc/pgx/v5
-              desc: pgx is used only in internal/journal/postgres, internal/secrets/postgres, internal/identity/postgres, internal/migrations and cmd/duq (A-3)
+              desc: pgx is used only in internal/journal/postgres, internal/secrets/postgres, internal/identity/postgres, internal/connectors/postgres, internal/migrations and cmd/duq (A-3)
         secrets-store:
           files:
             - $all
@@ -361,9 +408,10 @@ linters:
             - "!$test"
             - "!**/test/**"
             - "!**/internal/engine/mcpbridge/**"
+            - "!**/internal/connectors/mcp/**"
           deny:
             - pkg: github.com/modelcontextprotocol/go-sdk
-              desc: the MCP Go SDK is used only in internal/engine/mcpbridge until external MCP connectors exist (A-3)
+              desc: the MCP Go SDK is used only in internal/engine/mcpbridge and internal/connectors/mcp (A-3)
         mcpbridge:
           files:
             - $all
@@ -407,6 +455,8 @@ linters:
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest
+              desc: a <port>test package is imported by test files only (D-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest
               desc: a <port>test package is imported by test files only (D-3)
     interfacebloat:
       max: 5

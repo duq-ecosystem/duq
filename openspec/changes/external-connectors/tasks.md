@@ -33,7 +33,7 @@ code that makes it pass. One commit per task.
 - [x] 3.4 `internal/connectors`, `internal/agent/connect.go` (D-4a): `Manager.Command` and the three commands of the
       core, covering the `Pipeline:` scenarios of `The same actions are commands of the core for debugging` and the
       two of `/key`. Verified by `go test -short -race -count=1 ./internal/connectors/... ./internal/agent/`
-- [ ] 3.5 `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.golangci.yaml` (D-5): the three variables, the
+- [x] 3.5 `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.golangci.yaml` (D-5): the three variables, the
       provider behind the gate, the commands bound to `Manager.Command`, the import rules of the new packages.
       Verified by `go test -short -race -count=1 ./cmd/duq/ ./deploy/`
 - [ ] 3.6 `AGENTS.md`: the rows of the new packages and of the changed ones

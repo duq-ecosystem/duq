@@ -1,9 +1,11 @@
 package registry
 
 import (
+	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -16,10 +18,12 @@ type answer struct {
 
 func (a answer) RoundTrip(req *http.Request) (*http.Response, error) {
 	*a.requests = append(*a.requests, req)
-	rec := httptest.NewRecorder()
-	rec.WriteHeader(a.status)
-	_, _ = rec.WriteString(a.body)
-	return rec.Result(), nil
+	return &http.Response{
+		StatusCode: a.status,
+		Status:     fmt.Sprintf("%d %s", a.status, http.StatusText(a.status)),
+		Body:       io.NopCloser(strings.NewReader(a.body)),
+		Request:    req,
+	}, nil
 }
 
 // entry is a registry entry with the status and the remotes, as JSON.

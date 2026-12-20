@@ -10,6 +10,8 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -36,8 +38,9 @@ type outside struct {
 
 // database is the core's database as the core uses it.
 type database struct {
-	identity identity.Identity
-	journal  journal.Journal
+	identity   identity.Identity
+	journal    journal.Journal
+	connectors connectors.Store
 	// secrets returns the store of secrets, sealed by sealer.
 	secrets func(sealer *secretspg.Sealer) secrets.Store
 	// prepare checks that the database answers and applies the migrations it does not have yet.
@@ -66,11 +69,12 @@ func openPostgres(ctx context.Context, cfg *pgxpool.Config) (database, error) {
 		return database{}, err
 	}
 	return database{
-		identity: identitypg.New(pool),
-		journal:  postgres.New(pool),
-		secrets:  func(sealer *secretspg.Sealer) secrets.Store { return secretspg.New(pool, sealer) },
-		prepare:  func(ctx context.Context) error { return prepare(ctx, pool) },
-		ping:     pool.Ping,
-		close:    pool.Close,
+		identity:   identitypg.New(pool),
+		journal:    postgres.New(pool),
+		connectors: connectorspg.New(pool),
+		secrets:    func(sealer *secretspg.Sealer) secrets.Store { return secretspg.New(pool, sealer) },
+		prepare:    func(ctx context.Context) error { return prepare(ctx, pool) },
+		ping:       pool.Ping,
+		close:      pool.Close,
 	}, nil
 }
