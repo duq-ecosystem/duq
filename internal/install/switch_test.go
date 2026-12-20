@@ -149,3 +149,14 @@ func TestASwitchOfTheEngineKeepsTheEdge(t *testing.T) {
 		t.Errorf("COMPOSE_PROFILES is %q, want runtime,edge", got)
 	}
 }
+
+func TestAChoiceThatIsNeitherTrueNorFalseStopsTheSwitch(t *testing.T) {
+	t.Parallel()
+	existing := installation("native", "https://api.deepseek.com", noRuntime)
+	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
+	existing["DUQ_PUBLIC_EDGE"] = "yes"
+	_, _, err := switched(installedAt(t, existing), "antigravity", withExecutable(t, ".local/bin/agy"))
+	if err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
+		t.Errorf("the switch ends with %v, want an error that names DUQ_PUBLIC_EDGE", err)
+	}
+}
