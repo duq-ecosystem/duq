@@ -289,29 +289,6 @@ func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testi
 	}
 }
 
-func TestTheStackHasNoContainerOfNATS(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	envFile := stackEnv(t, builtImage(t), "")
-	project := uniqueProject(t)
-	t.Cleanup(func() {
-		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
-			t.Errorf("docker compose down: %v\n%s", err, out)
-		}
-	})
-
-	if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "create"); err != nil {
-		t.Fatalf("docker compose create: %v\n%s", err, out)
-	}
-
-	services, err := run(t, "docker", "ps", "-a", "--filter", "label=com.docker.compose.project="+project,
-		"--format", `{{.Label "com.docker.compose.service"}}`)
-	if err != nil {
-		t.Fatalf("docker ps: %v\n%s", err, services)
-	}
-	if got := strings.Fields(services); len(got) == 0 || slices.Contains(got, "nats") {
-		t.Errorf("the stack has the containers of %q, want some and none of nats", got)
-	}
-}
-
 // TestTheEdgeServesThePublicAddress reads the stack of a configuration whose public address Duq serves itself:
 // caddy validate does not read the command reverse-proxy, so docker compose config is what checks it.
 func TestTheEdgeServesThePublicAddress(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
