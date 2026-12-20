@@ -76,8 +76,8 @@ renders it.
 `tools.Tool` is pure data. A provider may also be a `tools.Preparer`:
 `Prepare(ctx context.Context, name string, arguments json.RawMessage) (tools.Prepared, error)` with
 `type Prepared struct { Arguments json.RawMessage; Card string }`; a refusal is the typed error
-`tools.Refusal{Text}`. The approval gate, for a tool with consequences of a provider that is a `Preparer`, calls it
-before it records the pending approval: a `Refusal` is `tools.Result{Content: Text, IsError: true}` and records
+`tools.RefusalError{Text}`. The approval gate, for a tool with consequences of a provider that is a `Preparer`, calls it
+before it records the pending approval: a `RefusalError` is `tools.Result{Content: Text, IsError: true}` and records
 nothing; otherwise it records the pending approval with `Prepared.Arguments`, the frozen arguments `ExecuteApproved`
 later runs, and `Prepared.Card` as its description. Any other error of `Prepare` is an error of the core. A provider
 that is not a `Preparer` is gated as before; a wrapper of a provider forwards `Prepare`.
@@ -90,7 +90,7 @@ error result, `IsError: true`, as every refusal of a call is.
 
 - `connectors_connect`: `Prepare` resolves the server as `Connect` does (a kept connector, the shipped list, an
   address, the registry, within `DUQ_CONNECTORS_TIMEOUT`). A server that does not resolve, whose address is refused
-  or whose header cannot be filled is a `Refusal` with the text `Connect` gives for it. Otherwise the arguments are
+  or whose header cannot be filled is a `RefusalError` with the text `Connect` gives for it. Otherwise the arguments are
   `{"server": <as given>, "resolved": <the connector>}` and the card is `Connect <title> — <address> (<transport>)`,
   then `Asks for: <the names of the headers asked of the owner, comma-separated>` when there are some, then
   `Not checked by Duq.` for a server not of the shipped list. A call whose arguments hold `resolved` connects
@@ -98,7 +98,7 @@ error result, `IsError: true`, as every refusal of a call is.
   overwrites whatever the model put there. `/connect` of the owner calls `Manager.Connect` directly.
 - `connectors_set_tools`: `Prepare` writes the names of the connector's kept tools into the arguments when none are
   named; the card is `<title>: set <tools> to <state>`; the approved call sets exactly those. An unknown connector
-  is a `Refusal` with the text `SetTools` gives for it. When the prepared list of names is empty, the call is the `Refusal`
+  is a `RefusalError` with the text `SetTools` gives for it. When the prepared list of names is empty, the call is the `RefusalError`
   `<title> has no tools to set.`, so no approved call is left to set tools a later refresh adds.
 - No legacy path: a call of `connectors_connect` without `resolved`, or of
   `connectors_set_tools` without tools, is one the gate of an earlier version recorded; `Provider.Call` answers it

@@ -261,7 +261,7 @@ func TestARefusedPreparationRecordsNothing(t *testing.T) {
 	mem := toolstest.NewMemory()
 	mem.Add(tools.Tool{Name: "srv_x", Consequences: true}, nil)
 	mem.SetPreparation("srv_x", func(context.Context, json.RawMessage) (tools.Prepared, error) {
-		return tools.Prepared{}, tools.Refusal{Text: "srv is not an address Duq connects to: it has a query"}
+		return tools.Prepared{}, tools.RefusalError{Text: "srv is not an address Duq connects to: it has a query"}
 	})
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })

@@ -87,18 +87,18 @@ type Prepared struct {
 	Card      string
 }
 
-// Refusal is the error of a call refused before the owner's confirmation: its text is the call's result, and nothing
+// RefusalError is the error of a call refused before the owner's confirmation: its text is the call's result, and nothing
 // is confirmed.
-type Refusal struct {
+type RefusalError struct {
 	Text string
 }
 
-func (r Refusal) Error() string {
+func (r RefusalError) Error() string {
 	return r.Text
 }
 
 // Preparer is a Provider that prepares a call of a tool with consequences before the owner's confirmation. Any other
-// error than a Refusal is an error of the core.
+// error than a RefusalError is an error of the core.
 type Preparer interface {
 	Prepare(ctx context.Context, name string, arguments json.RawMessage) (Prepared, error)
 }

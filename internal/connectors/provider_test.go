@@ -284,7 +284,7 @@ type preparation struct {
 func prepare(t *testing.T, p *connectors.Provider, name, arguments string) preparation {
 	t.Helper()
 	got, err := p.Prepare(t.Context(), name, json.RawMessage(arguments))
-	var refused tools.Refusal
+	var refused tools.RefusalError
 	if errors.As(err, &refused) {
 		return preparation{Refusal: refused.Text}
 	}

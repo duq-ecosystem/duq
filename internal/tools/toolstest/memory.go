@@ -83,7 +83,7 @@ func (m *Memory) Prepare(ctx context.Context, name string, arguments json.RawMes
 	m.mu.Unlock()
 	switch {
 	case i < 0:
-		return tools.Prepared{}, tools.Refusal{Text: fmt.Sprintf("unknown tool %q", name)}
+		return tools.Prepared{}, tools.RefusalError{Text: fmt.Sprintf("unknown tool %q", name)}
 	case e.prepare == nil:
 		return tools.Prepared{Arguments: bytes.Clone(arguments), Card: e.tool.Description}, nil
 	}

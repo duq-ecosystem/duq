@@ -61,7 +61,7 @@ func preparingUnknown(t *testing.T, p tools.Provider) {
 	}
 	const missing = "duq_unknown_tool"
 	prepared, err := preparer.Prepare(t.Context(), missing, json.RawMessage(`{}`))
-	var refused tools.Refusal
+	var refused tools.RefusalError
 	if !errors.As(err, &refused) {
 		t.Fatalf("Prepare(%q) returned %+v, %v; want a refusal", missing, prepared, err)
 	}

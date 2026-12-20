@@ -93,7 +93,7 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 	description := tool.Description
 	if preparer, ok := v.gate.inner.(tools.Preparer); ok {
 		prepared, err := preparer.Prepare(ctx, tool.Name, arguments)
-		var refused tools.Refusal
+		var refused tools.RefusalError
 		switch {
 		case errors.As(err, &refused):
 			return tools.Result{Content: refused.Text, IsError: true}, nil

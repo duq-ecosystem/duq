@@ -138,12 +138,12 @@ func handlerOf(name string) (handler, bool) {
 func decode[T any](t takes, arguments json.RawMessage) (T, error) {
 	var args T
 	if wrong := t.wrong(arguments); wrong != "" {
-		return args, tools.Refusal{Text: wrong}
+		return args, tools.RefusalError{Text: wrong}
 	}
 	d := json.NewDecoder(bytes.NewReader(arguments))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&args); err != nil {
-		return args, tools.Refusal{Text: invalidArgumentsText(err)}
+		return args, tools.RefusalError{Text: invalidArgumentsText(err)}
 	}
 	return args, nil
 }
@@ -274,7 +274,7 @@ type connectArguments struct {
 // the gate of an earlier version of Duq recorded, is refused.
 func (p *Provider) connect(ctx context.Context, args connectArguments) (string, error) {
 	if args.Resolved == nil {
-		return "", tools.Refusal{Text: notPreparedText}
+		return "", tools.RefusalError{Text: notPreparedText}
 	}
 	return answer(p.manager.connectTo(ctx, args.Server, *args.Resolved))
 }
@@ -282,7 +282,7 @@ func (p *Provider) connect(ctx context.Context, args connectArguments) (string, 
 // setTools sets the tools the preparation of the call named; a call its preparation did not write is refused.
 func (p *Provider) setTools(ctx context.Context, args setToolsArguments) (string, error) {
 	if len(args.Tools) == 0 {
-		return "", tools.Refusal{Text: notPreparedText}
+		return "", tools.RefusalError{Text: notPreparedText}
 	}
 	return p.manager.SetTools(ctx, args.Connector, args.Tools, args.State)
 }
@@ -306,7 +306,7 @@ func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) 
 		return refused(err)
 	}
 	if len(names) == 0 {
-		return tools.Prepared{}, tools.Refusal{Text: noToolsToSetText(c.Title)}
+		return tools.Prepared{}, tools.RefusalError{Text: noToolsToSetText(c.Title)}
 	}
 	args.Tools = names
 	return tools.Prepared{Arguments: mustJSON(args), Card: setToolsCardText(c.Title, names, args.State)}, nil
@@ -317,7 +317,7 @@ func (p *Provider) prepareSetTools(ctx context.Context, args setToolsArguments) 
 func refused(err error) (tools.Prepared, error) {
 	var r refusal
 	if errors.As(err, &r) {
-		return tools.Prepared{}, tools.Refusal{Text: r.text}
+		return tools.Prepared{}, tools.RefusalError{Text: r.text}
 	}
 	return tools.Prepared{}, err
 }
@@ -325,7 +325,7 @@ func refused(err error) (tools.Prepared, error) {
 // refusedOnly returns the refusal of the text when refuse, or nil.
 func refusedOnly(refuse bool, text string) error {
 	if refuse {
-		return tools.Refusal{Text: text}
+		return tools.RefusalError{Text: text}
 	}
 	return nil
 }
@@ -375,7 +375,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		return p.serverCall(ctx, name, arguments)
 	}
 	text, err := h.call(ctx, p, h.takes, arguments)
-	var refused tools.Refusal
+	var refused tools.RefusalError
 	if errors.As(err, &refused) {
 		return tools.Result{Content: refused.Text, IsError: true}, nil
 	}
