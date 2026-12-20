@@ -53,7 +53,7 @@ func TestAToolNameWithAControlCharacterIsLeftOut(t *testing.T) {
 	if len(kept) != 1 || kept[0].Name != "d" || len(left.names) != 4 {
 		t.Fatalf("choose kept %+v and left out %q; want d kept and the four others left out", kept, left.names)
 	}
-	if got := leftOutLine(left); got != "Left out: a, c, e, f" {
-		t.Fatalf("the line of the tools left out is %q, want %q", got, "Left out: a, c, e, f")
+	if got := leftOutLines(left); len(got) != 1 || got[0] != "Left out: a, c, e, f" {
+		t.Fatalf("the lines of the tools left out are %q, want %q", got, "Left out: a, c, e, f")
 	}
 }

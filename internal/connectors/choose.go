@@ -26,11 +26,6 @@ type leftOut struct {
 	unread bool
 }
 
-// any reports whether anything is left out.
-func (l leftOut) any() bool {
-	return len(l.names) > 0 || l.unread
-}
-
 // choose returns the tools of the listing of the server of c, in the server's order, each asking the owner, at
 // most limits.Tools of them. It leaves out, and names, a tool whose name given to the model is longer than
 // toolNameLength or equals an earlier one's, whose description or schema is longer than limits.Text bytes, a tool

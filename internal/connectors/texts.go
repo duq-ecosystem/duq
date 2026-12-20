@@ -151,9 +151,7 @@ func connectedText(c Connector, kept []Tool, left leftOut) string {
 	for _, t := range kept {
 		text = append(text, t.Name+": "+shown(t.Description))
 	}
-	if left.any() {
-		text = append(text, leftOutLine(left))
-	}
+	text = append(text, leftOutLines(left)...)
 	text = append(text, "Every tool asks the owner before it runs.")
 	return strings.Join(text, "\n")
 }
@@ -161,26 +159,33 @@ func connectedText(c Connector, kept []Tool, left leftOut) string {
 // leftOutNames is the most names of tools left out that a text names; past it the text counts them.
 const leftOutNames = 10
 
-// leftOutLine returns the line that names the tools left out, each as Duq shows it, cut at toolNameLength characters,
-// or counts them when there are more than leftOutNames; when the server lists more that were not read, it counts
-// those read and left out, and says there are more.
-func leftOutLine(left leftOut) string {
+// leftOutLines returns the lines of what is left out of the tools of a server: the tools read and left out, each as
+// Duq shows it, cut at toolNameLength characters, or their count when there are more than leftOutNames; and, when the
+// reading stopped before the server's list ended, unreadLine.
+func leftOutLines(left leftOut) []string {
+	var lines []string
 	switch {
-	case left.unread:
-		return fmt.Sprintf("Left out: more than %d tools", len(left.names))
 	case len(left.names) > leftOutNames:
-		return fmt.Sprintf("Left out: %d tools", len(left.names))
-	}
-	listed := make([]string, 0, len(left.names))
-	for _, name := range left.names {
-		name = shown(name)
-		if short := cut(name, toolNameLength); short != name {
-			name = short + "…"
+		lines = append(lines, fmt.Sprintf("Left out: %d tools", len(left.names)))
+	case len(left.names) > 0:
+		listed := make([]string, 0, len(left.names))
+		for _, name := range left.names {
+			name = shown(name)
+			if short := cut(name, toolNameLength); short != name {
+				name = short + "…"
+			}
+			listed = append(listed, name)
 		}
-		listed = append(listed, name)
+		lines = append(lines, "Left out: "+strings.Join(listed, ", "))
 	}
-	return "Left out: " + strings.Join(listed, ", ")
+	if left.unread {
+		lines = append(lines, unreadLine)
+	}
+	return lines
 }
+
+// unreadLine is the line of a server whose tools Duq stopped reading before its list ended.
+const unreadLine = "The server lists more tools than Duq reads."
 
 // notConnectedText is the answer about the connector name that is not kept.
 func notConnectedText(name string) string {
@@ -210,10 +215,7 @@ func didNotAnswerText(title string, err error) string {
 // refreshedText is the answer about the connector titled title whose tools read made made, leaving out left.
 func refreshedText(title string, made merged, left leftOut) string {
 	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", title, names(made.added), names(made.changed), names(made.gone))
-	if left.any() {
-		text += "\n" + leftOutLine(left)
-	}
-	return text
+	return strings.Join(append([]string{text}, leftOutLines(left)...), "\n")
 }
 
 // removedText is the answer about the connector titled title that is removed.

@@ -1337,7 +1337,8 @@ func TestTheReadingOfAServersToolsStopsPastTheBoundOfTools(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
-	want := "srv.test is connected as srv-test.\na: Does a\nb: Does b\nLeft out: more than 1 tools\nEvery tool asks the owner before it runs."
+	want := "srv.test is connected as srv-test.\na: Does a\nb: Does b\nLeft out: c\nThe server lists more tools than Duq reads.\n" +
+		"Every tool asks the owner before it runs."
 	if got != want {
 		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
 	}
@@ -1355,11 +1356,34 @@ func TestTheReadingOfAServersToolsStopsPastTheBoundOfBytes(t *testing.T) {
 
 	got := must(t)(f.manager.Refresh(t.Context(), "srv"))
 
-	if want := "Title of srv: new none; changed a; gone none.\nLeft out: more than 1 tools"; got != want {
+	if want := "Title of srv: new none; changed a; gone none.\nLeft out: b\nThe server lists more tools than Duq reads."; got != want {
 		t.Fatalf("Refresh returned %q, want %q", got, want)
 	}
 	if n := listings(methods()); n != 2 {
 		t.Fatalf("the server was asked for %d pages of tools, want 2", n)
+	}
+}
+
+func TestAServerOfEndlessEmptyPagesConnectsWithTheSentenceAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 3, Text: 100, Definitions: 262144}, callBounds)
+	server := f.serve("srv.test")
+	var pages atomic.Int32
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method != "tools/list" {
+				return next(ctx, method, req)
+			}
+			pages.Add(1)
+			return &sdk.ListToolsResult{Tools: []*sdk.Tool{}, NextCursor: "more"}, nil
+		}
+	})
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := "srv.test is connected as srv-test.\nThe server lists more tools than Duq reads.\nEvery tool asks the owner before it runs."
+	if got != want || pages.Load() != 4 {
+		t.Fatalf("Connect returned\n%s\nafter %d pages; want\n%s\nafter 4 pages", got, pages.Load(), want)
 	}
 }
 
