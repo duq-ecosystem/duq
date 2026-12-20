@@ -896,8 +896,8 @@ func TestADescriptionCannotForgeASearchLine(t *testing.T) {
 func TestTheTextsOfARegistryEntryAreShownWithoutControls(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, strings.Replace(registryEntry("io.example/docs",
-		`[{"type":"streamable-http","url":"https://docs.example/mcp","headers":[{"name":"Authorization","description":"The\u200b key\u0007","isRequired":true}]}]`),
-		`"title":"Title of io.example/docs"`, `"title":"Do\u202ecs\r"`, 1))
+		`[{"type":"streamable-http","url":"https://docs.example/mcp","headers":[{"name":"Authorization","description":"The\u200b key\u2029\u0007","isRequired":true}]}]`),
+		`"title":"Title of io.example/docs"`, `"title":"Do\u202ecs\u2028\u2029\r"`, 1))
 
 	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
 

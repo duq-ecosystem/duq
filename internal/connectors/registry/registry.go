@@ -122,7 +122,7 @@ func Keepable(texts ...string) bool {
 const ShownLength = 200
 
 // Shown returns a text of a server or of the registry as Duq shows it to the owner: its first line, without the runes
-// of the Unicode categories Cc and Cf, cut at ShownLength characters.
+// of the Unicode categories Cc, Cf, Zl and Zp, cut at ShownLength characters.
 func Shown(text string) string {
 	first, _, _ := strings.Cut(text, "\n")
 	runes := []rune(strings.Map(func(r rune) rune {
@@ -137,14 +137,16 @@ func Shown(text string) string {
 	return string(runes)
 }
 
-// Plain reports whether the text holds no rune of the Unicode categories Cc and Cf, so that it is shown as it is.
+// Plain reports whether the text holds no rune of the Unicode categories Cc, Cf, Zl and Zp, so that it is shown as it
+// is.
 func Plain(text string) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return !plain(r) })
 }
 
-// plain reports whether the rune r is of neither of the Unicode categories Cc and Cf.
+// plain reports whether the rune r is of none of the Unicode categories Cc, Cf, Zl and Zp: a control, a format
+// character, a line separator or a paragraph separator.
 func plain(r rune) bool {
-	return !unicode.In(r, unicode.Cc, unicode.Cf)
+	return !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
 // token reports whether name is a token of RFC 9110, section 5.6.2, the form of the name of an HTTP header.

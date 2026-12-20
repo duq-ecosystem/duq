@@ -190,7 +190,7 @@ the first line cut at 200 characters.
 ### Requirement: What Duq tells of a server's error and of the registry is bounded
 
 An error of a server, of the registry or of an authorization server SHALL be told as its first line without the
-runes of the Unicode categories Cc and Cf, cut at 200 characters. A response of the registry SHALL be read
+runes of the Unicode categories Cc, Cf, Zl and Zp, cut at 200 characters. A response of the registry SHALL be read
 within `DUQ_CONNECTORS_BODY_LIMIT` bytes, and a search line SHALL show a registry entry's title and description cut
 at 200 characters.
 
@@ -214,7 +214,7 @@ at 200 characters.
 ### Requirement: A server's text cannot forge a line
 
 A text of a server or of the registry shown to the owner SHALL be its first line without the runes of the Unicode
-categories Cc and Cf, cut at 200 characters. A tool whose name holds such a rune, a registry entry whose name does,
+categories Cc, Cf, Zl and Zp, cut at 200 characters. A tool whose name holds such a rune, a registry entry whose name does,
 and one with a header name that is not an RFC 9110 token SHALL NOT be kept or offered.
 
 #### Scenario: Pipeline: A description cannot forge a search line
@@ -231,6 +231,12 @@ and one with a header name that is not an RFC 9110 token SHALL NOT be kept or of
 - **GIVEN** a server that lists `a\nLeft out: b`, `c` followed by U+200B, and `d`
 - **WHEN** it is connected
 - **THEN** `d` is kept and the text holds the line `Left out: a, c`
+
+#### Scenario: Pipeline: A line or paragraph separator is not shown
+- **GIVEN** a registry entry whose title holds U+2028 and U+2029 and whose header's description holds U+2029, and a
+  server that lists the tools `e` followed by U+2028, `f` followed by U+2029, and `d`
+- **WHEN** each is connected
+- **THEN** the entry's texts are shown without the separators, `d` is kept, and `e` and `f` are left out
 
 ### Requirement: A card shows what will happen, in Duq's words
 

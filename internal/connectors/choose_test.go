@@ -45,14 +45,15 @@ func TestAToolNameWithAControlCharacterIsLeftOut(t *testing.T) {
 	schema := json.RawMessage(`{"type":"object"}`)
 	definitions := []mcp.Definition{
 		{Name: "a\nLeft out: b", InputSchema: schema}, {Name: "c\u200b", InputSchema: schema}, {Name: "d", InputSchema: schema},
+		{Name: "e\u2028", InputSchema: schema}, {Name: "f\u2029", InputSchema: schema},
 	}
 
 	kept, left := choose(Connector{Name: "srv"}, definitions, Limits{Tools: 10, Text: 100, Definitions: 1000})
 
-	if len(kept) != 1 || kept[0].Name != "d" || len(left) != 2 {
-		t.Fatalf("choose kept %+v and left out %q; want d kept and the two others left out", kept, left)
+	if len(kept) != 1 || kept[0].Name != "d" || len(left) != 4 {
+		t.Fatalf("choose kept %+v and left out %q; want d kept and the four others left out", kept, left)
 	}
-	if got := leftOutLine(left); got != "Left out: a, c" {
-		t.Fatalf("the line of the tools left out is %q, want %q", got, "Left out: a, c")
+	if got := leftOutLine(left); got != "Left out: a, c, e, f" {
+		t.Fatalf("the line of the tools left out is %q, want %q", got, "Left out: a, c, e, f")
 	}
 }
