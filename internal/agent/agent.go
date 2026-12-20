@@ -424,7 +424,7 @@ func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
 	if ctx.Err() != nil {
 		return false, nil //nolint:nilerr // the context ended: the core is stopping.
 	}
-	var draftErr errDraft
+	var draftErr draftError
 	if failed := failure(call, err); errors.As(failed, &draftErr) {
 		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: failed.Error()})
 	}

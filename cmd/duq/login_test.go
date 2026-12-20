@@ -36,7 +36,7 @@ func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
 	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
 		attempts++
 		if attempts < 3 {
-			return engine.Refusal{Err: errors.New("the provider refused this key")}
+			return engine.RefusalError{Err: errors.New("the provider refused this key")}
 		}
 		return nil
 	})

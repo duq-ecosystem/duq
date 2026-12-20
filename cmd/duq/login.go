@@ -129,7 +129,7 @@ func runtimeError(err error) error {
 func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engine.Dialogue) error) error {
 	for {
 		err := login(ctx, s)
-		var refusal engine.Refusal
+		var refusal engine.RefusalError
 		if !errors.As(err, &refusal) {
 			return err
 		}

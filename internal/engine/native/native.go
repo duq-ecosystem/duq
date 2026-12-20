@@ -577,7 +577,7 @@ const keyQuestion = "API key of the model provider"
 var errKeyRefused = errors.New("the provider refused this key")
 
 // Login asks the owner for the API key in the dialogue, checks it with GET <URL>/models, and keeps a key the provider
-// accepts, within the dialogue's check. A refused key ends the attempt with errKeyRefused as an engine.Refusal. The
+// accepts, within the dialogue's check. A refused key ends the attempt with errKeyRefused as an engine.RefusalError. The
 // provider has no sign-in of its own, so the owner's terminal is not used.
 func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, _ engine.Terminal) error {
 	key, err := d.Ask(ctx, keyQuestion)
@@ -588,7 +588,7 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, _ engine.T
 		err := models(ctx, cfg, key)
 		switch {
 		case errors.Is(err, engine.ErrSignedOut):
-			return engine.Refusal{Err: errKeyRefused}
+			return engine.RefusalError{Err: errKeyRefused}
 		case err != nil:
 			return err
 		}
