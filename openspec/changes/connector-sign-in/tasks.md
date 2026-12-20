@@ -37,7 +37,7 @@
 
 ## 4. Checks
 
-- [ ] 4.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,
+- [x] 4.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,
       `go test -short -race -count=1 ./...`, `go test -race -count=1 -p 1 ./test/...`,
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
 - [ ] 4.2 Pull request, CI green, merged by rebase, deployed. On production the owner's web server forwards
