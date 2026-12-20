@@ -65,8 +65,9 @@ func run(t *testing.T, name string, args ...string) (string, error) {
 }
 
 func TestStackRefusesAMissingVariable(t *testing.T) {
-	var lines []string
-	for _, line := range exampleEnv() {
+	env := exampleEnv()
+	lines := make([]string, 0, len(env))
+	for _, line := range env {
 		if !strings.HasPrefix(line, "DUQ_POSTGRES_PASSWORD=") {
 			lines = append(lines, line)
 		}
@@ -135,8 +136,9 @@ func builtImage(t *testing.T) string {
 
 func TestStackRefusesAMissingRuntime(t *testing.T) {
 	image := builtImage(t)
-	var lines []string
-	for _, line := range exampleEnv() {
+	env := exampleEnv()
+	lines := make([]string, 0, len(env))
+	for _, line := range env {
 		key, _, _ := strings.Cut(line, "=")
 		switch key {
 		case "DUQ_IMAGE":
@@ -180,8 +182,9 @@ func stackEnv(t *testing.T, image, profiles string) string {
 	if err := os.WriteFile(runtime, nil, 0o755); err != nil { //nolint:gosec // G306: the runtime's executable is executable.
 		t.Fatal(err)
 	}
-	var lines []string
-	for _, line := range exampleEnv() {
+	env := exampleEnv()
+	lines := make([]string, 0, len(env))
+	for _, line := range env {
 		key, _, _ := strings.Cut(line, "=")
 		switch key {
 		case "DUQ_IMAGE":
@@ -310,8 +313,9 @@ func TestTheStackHasNoContainerOfNATS(t *testing.T) {
 // TestTheEdgeServesThePublicAddress reads the stack of a configuration whose public address Duq serves itself:
 // caddy validate does not read the command reverse-proxy, so docker compose config is what checks it.
 func TestTheEdgeServesThePublicAddress(t *testing.T) {
-	var lines []string
-	for _, line := range exampleEnv() {
+	env := exampleEnv()
+	lines := make([]string, 0, len(env))
+	for _, line := range env {
 		key, _, _ := strings.Cut(line, "=")
 		switch key {
 		case "DUQ_ENGINE":
@@ -353,7 +357,7 @@ func TestTheEdgeServesThePublicAddress(t *testing.T) {
 	if want := []string{"caddy", "reverse-proxy", "--from", "duq.example", "--to", "duq:8081"}; !slices.Equal(edge.Command, want) {
 		t.Errorf("the command of edge is %q, want %q", edge.Command, want)
 	}
-	var ports []string
+	ports := make([]string, 0, len(edge.Ports))
 	for _, p := range edge.Ports {
 		ports = append(ports, fmt.Sprintf("%s:%d", p.Published, p.Target))
 	}

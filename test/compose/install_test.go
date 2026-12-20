@@ -245,8 +245,9 @@ func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty, keyboard *os.File, 
 func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
-	var lines []string
-	for _, line := range exampleEnv() {
+	env := exampleEnv()
+	lines := make([]string, 0, len(env))
+	for _, line := range env {
 		key, _, _ := strings.Cut(line, "=")
 		switch key {
 		case "COMPOSE_PROJECT_NAME":

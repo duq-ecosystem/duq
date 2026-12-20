@@ -71,7 +71,7 @@ func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
 	if len(m.questions) != 1 || m.questions[0] != "Channel" {
 		t.Fatalf("the installer asked %q, want the one question Channel", m.questions)
 	}
-	var want []screen.Option
+	want := make([]screen.Option, 0, len(names))
 	for _, name := range names {
 		want = append(want, screen.Option{Name: name, Description: setups[name].Description})
 	}

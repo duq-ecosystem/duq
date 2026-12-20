@@ -283,7 +283,7 @@ func units(s string) int {
 
 // texts returns the texts of parts.
 func texts(parts []formatted) []string {
-	var out []string
+	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		out = append(out, p.Text)
 	}
@@ -382,7 +382,7 @@ func exclusive(kind string) bool {
 
 // entitiesOf returns the entities of parts.
 func entitiesOf(parts []formatted) [][]telego.MessageEntity {
-	var out [][]telego.MessageEntity
+	out := make([][]telego.MessageEntity, 0, len(parts))
 	for _, p := range parts {
 		out = append(out, p.Entities)
 	}
