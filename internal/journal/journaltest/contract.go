@@ -14,6 +14,7 @@ import (
 
 // Contract runs the contract of the journal port against the journals open returns, a new empty one for each test.
 func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
+	t.Helper()
 	tests := []struct {
 		name string
 		run  func(t *testing.T, j journal.Journal)
@@ -31,6 +32,7 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 
 // appendedInOrder checks that appended events are read in order.
 func appendedInOrder(t *testing.T, j journal.Journal) {
+	t.Helper()
 	first := journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{"n":1}`)}
 	if err := j.Append(t.Context(), first); err != nil {
 		t.Fatal(err)
@@ -68,6 +70,7 @@ func appendedInOrder(t *testing.T, j journal.Journal) {
 
 // duplicateOrigin checks that an origin appended again is a duplicate and appends nothing.
 func duplicateOrigin(t *testing.T, j journal.Journal) {
+	t.Helper()
 	if err := j.Append(t.Context(), journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}

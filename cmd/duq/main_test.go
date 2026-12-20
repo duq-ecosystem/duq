@@ -84,6 +84,7 @@ func runCore(t *testing.T, revision string, env map[string]string, args ...strin
 
 // closedOutside is what the core opens outside its process when a test fails at any attempt to open it.
 func closedOutside(t *testing.T) outside {
+	t.Helper()
 	return outside{
 		database: func(context.Context, *pgxpool.Config) (database, error) {
 			t.Error("the run opened the database")

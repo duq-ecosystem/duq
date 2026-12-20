@@ -326,16 +326,19 @@ var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
 func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
 	for name, run := range map[string]func(t *testing.T, d *display) error{
 		"step": func(t *testing.T, d *display) error {
+			t.Helper()
 			return d.styled().Step(t.Context(), "Database", func(context.Context, io.Writer, io.Writer) error {
 				return nil
 			})
 		},
 		"wait": func(t *testing.T, d *display) error {
+			t.Helper()
 			return d.pairing().Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
 				return "Owner: Ann", nil
 			})
 		},
 		"check": func(t *testing.T, d *display) error {
+			t.Helper()
 			return d.signIn().Check(t.Context(), func(context.Context) error { return nil })
 		},
 	} {

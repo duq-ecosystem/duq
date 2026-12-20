@@ -10,5 +10,8 @@ import (
 
 func TestTheJournalInPostgresKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	journaltest.Contract(t, func(t *testing.T) journal.Journal { return postgres.New(migratedPool(t)) })
+	journaltest.Contract(t, func(t *testing.T) journal.Journal {
+		t.Helper()
+		return postgres.New(migratedPool(t))
+	})
 }

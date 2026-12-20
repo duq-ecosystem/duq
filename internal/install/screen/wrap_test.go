@@ -44,6 +44,7 @@ const linkPrompt = "Open this link"
 // link and returns the title it then shows, and a function that ends the wait.
 var flows = map[string]func(t *testing.T, d *display, link string) (title string, end func()){
 	"pairing": func(t *testing.T, d *display, link string) (string, func()) {
+		t.Helper()
 		p := d.pairing()
 		if err := p.Link(t.Context(), linkPrompt, link); err != nil {
 			t.Fatal(err)

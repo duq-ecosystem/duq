@@ -11,6 +11,7 @@ import (
 
 // Contract runs the contract of the identity port against the identities open returns, a new empty one for each test.
 func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
+	t.Helper()
 	tests := []struct {
 		name string
 		run  func(t *testing.T, ids identity.Identity)
@@ -31,6 +32,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 
 // firstPairing checks that the first pairing creates the one owner.
 func firstPairing(t *testing.T, ids identity.Identity) {
+	t.Helper()
 	if _, _, ok, err := ids.Owner(t.Context()); err != nil || ok {
 		t.Fatalf("Owner of an empty identity returned ok %v and %v, want no owner", ok, err)
 	}
@@ -52,6 +54,7 @@ func firstPairing(t *testing.T, ids identity.Identity) {
 
 // pairingReplaces checks that pairing again in a channel replaces the owner's account.
 func pairingReplaces(t *testing.T, ids identity.Identity) {
+	t.Helper()
 	first := pair(t, ids, identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"})
 
 	again := pair(t, ids, identity.Account{Channel: "telegram", ExternalID: "43", Address: "43"})
@@ -72,6 +75,7 @@ func pairingReplaces(t *testing.T, ids identity.Identity) {
 
 // pairingSameAccount checks that pairing the same account again keeps one account.
 func pairingSameAccount(t *testing.T, ids identity.Identity) {
+	t.Helper()
 	first := pair(t, ids, identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"})
 
 	again := pair(t, ids, identity.Account{Channel: "telegram", ExternalID: "42", Address: "420"})
@@ -88,6 +92,7 @@ func pairingSameAccount(t *testing.T, ids identity.Identity) {
 
 // unknownAccount checks that an unknown account resolves to nobody.
 func unknownAccount(t *testing.T, ids identity.Identity) {
+	t.Helper()
 	pair(t, ids, identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"})
 
 	if got, ok := resolve(t, ids, "telegram", "41"); ok {
@@ -100,6 +105,7 @@ func unknownAccount(t *testing.T, ids identity.Identity) {
 
 // noSecondOwner checks that pairing in another channel makes no second owner.
 func noSecondOwner(t *testing.T, ids identity.Identity) {
+	t.Helper()
 	first := pair(t, ids, identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"})
 
 	second := pair(t, ids, identity.Account{Channel: "slack", ExternalID: "U42", Address: "D42"})
