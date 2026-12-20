@@ -60,7 +60,7 @@
       for")
 - [x] 7.6 The owner's key stays at the server's origin (scenario "The key never leaves the server's origin")
 - [x] 7.7 The table of refused prefixes, the named timeouts (scenario "A special address is refused at the dial")
-- [ ] 7.8 A refresh keeps `off` (scenario "A refresh keeps an off tool off")
+- [x] 7.8 A refresh keeps `off` (scenario "A refresh keeps an off tool off")
 - [ ] 7.9 The lock of `keeping` (scenario "Two calls read the kept token at once")
 - [ ] 7.10 No call prepared by an earlier version runs (scenario "A call not prepared is asked again")
 - [ ] 7.11 `test/integration`: a schema 8000 levels deep (scenario "The store keeps a deeply nested schema")

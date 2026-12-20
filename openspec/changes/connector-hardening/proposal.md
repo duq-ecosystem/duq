@@ -59,8 +59,9 @@ of `events.data` changes to `json`.
 
 ### Modified Capabilities
 
-None: the requirements of `external-connectors` and `connector-sign-in` stay as they are; this change adds what
-they did not say.
+- `external-connectors`: the requirement "Duq lists, refreshes and removes what is connected" narrows "a changed
+  tool asks": a changed tool the owner turned `off` stays `off`, so a refresh does not undo the owner's word. The
+  requirements of `connector-sign-in` stay as they are.
 
 ## Impact
 

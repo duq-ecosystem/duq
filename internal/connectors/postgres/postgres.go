@@ -102,11 +102,11 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 	})
 }
 
-// setTool updates the row of the tool t of the connector name in tx, keeping its state when its description and
-// schema are unchanged, or inserts it.
+// setTool updates the row of the tool t of the connector name in tx, keeping its state when it is off or its
+// description and schema are unchanged, or inserts it.
 func setTool(ctx context.Context, tx pgx.Tx, name string, t connectors.Tool) error {
 	tag, err := tx.Exec(ctx, `UPDATE connector_tools SET position = $3,
-		state = CASE WHEN description = $4 AND input_schema::text = $5 THEN state ELSE $6 END,
+		state = CASE WHEN state = 'off' OR description = $4 AND input_schema::text = $5 THEN state ELSE $6 END,
 		description = $4, input_schema = $5::json
 		WHERE connector = $1 AND name = $2`, name, t.Name, t.Position, t.Description, string(t.InputSchema), t.State)
 	if err != nil || tag.RowsAffected() > 0 {

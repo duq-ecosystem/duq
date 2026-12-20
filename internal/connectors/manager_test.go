@@ -965,3 +965,18 @@ func TestTwoPlaceholdersAreRefused(t *testing.T) {
 	}
 	f.expectNoConnectors(t)
 }
+
+func TestARefreshKeepsAnOffToolOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a", "b")
+	must(t)(f.manager.SetTools(t.Context(), "srv", []string{"a"}, "off"))
+	must(t)(f.manager.SetTools(t.Context(), "srv", []string{"b"}, "free"))
+	f.serve("srv.test", sdkTool("a", "Does a better"), sdkTool("b", "Does b better"))
+
+	got := must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if want := map[string]connectors.State{"a": "off", "b": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("after %q the states are %v, want %v", got, f.states(t, "srv"), want)
+	}
+}

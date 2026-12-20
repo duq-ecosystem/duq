@@ -90,7 +90,8 @@ func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool
 	kept := cloneTools(tools)
 	for i, t := range kept {
 		j := slices.IndexFunc(e.tools, func(present connectors.Tool) bool { return present.Name == t.Name })
-		if j >= 0 && e.tools[j].Description == t.Description && bytes.Equal(e.tools[j].InputSchema, t.InputSchema) {
+		if j >= 0 && (e.tools[j].State == connectors.Off ||
+			e.tools[j].Description == t.Description && bytes.Equal(e.tools[j].InputSchema, t.InputSchema)) {
 			kept[i].State = e.tools[j].State
 		}
 	}

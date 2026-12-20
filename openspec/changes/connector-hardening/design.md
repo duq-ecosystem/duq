@@ -107,7 +107,8 @@ removed`. `Remove` and `drop` forget the connector's renewal lock (D-13).
 ### D-7. States by name (defect 9)
 
 `Store.SetState(ctx, connector string, tools []string, state string)` writes by the tools' names in one statement;
-`Store.SetTools` of a refresh runs in one transaction that reads the present states and writes the new list.
+`Store.SetTools` of a refresh runs in one transaction that reads the present states and writes the new list. A
+changed tool that is `off` stays `off`; a changed tool that is `free` becomes `asks` (review 2, item 8).
 
 ### D-8. Placeholders (defect 13)
 

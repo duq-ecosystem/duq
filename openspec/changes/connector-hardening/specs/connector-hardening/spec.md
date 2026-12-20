@@ -284,7 +284,12 @@ one connector at once SHALL both end without an error.
 ### Requirement: A tool's state follows the tool
 
 A state SHALL be written by the tool's name, and a refresh SHALL keep the state of every tool it does not change,
-whatever is written at the same time.
+whatever is written at the same time, and SHALL keep `off` a changed tool that is `off`.
+
+#### Scenario: Pipeline: A refresh keeps an off tool off
+- **GIVEN** a connector with the tool `a` `off` and the tool `b` `free`, whose server now describes both otherwise
+- **WHEN** it is refreshed
+- **THEN** `a` is `off` and `b` is `asks`
 
 #### Scenario: Pipeline: A state set during a refresh lands on its tool
 - **GIVEN** a connector with the tools `a` and `b`, and a refresh that reorders them to `b`, `a`
