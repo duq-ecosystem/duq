@@ -20,7 +20,7 @@ func lookUp(t *testing.T, nodes *nodestest.Memory, name string) *httptest.Respon
 	mux := http.NewServeMux()
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: log, nodes: nodes})
 	rec := httptest.NewRecorder()
-	withRequestID(log, mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nodes/"+name, nil))
+	withRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nodes/"+name, nil))
 	return rec
 }
 
@@ -108,7 +108,7 @@ func TestLookupWhoseRequestEndedIsNotAnswered200(t *testing.T) {
 	cancel()
 	rec := httptest.NewRecorder()
 
-	withRequestID(log, mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nodes/alpha", nil).WithContext(ctx))
+	withRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/alpha", nil))
 
 	assertError(t, rec, http.StatusInternalServerError, context.Canceled.Error())
 }

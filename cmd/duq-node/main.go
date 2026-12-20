@@ -67,5 +67,5 @@ func (p program) run(ctx context.Context, args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return Install(*envFile, *unitDir, p.err)
+	return Install(ctx, *envFile, *unitDir, p.err)
 }

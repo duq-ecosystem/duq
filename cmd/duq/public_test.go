@@ -20,7 +20,7 @@ func askPublic(publicURL, path string) *httptest.ResponseRecorder {
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	rec := httptest.NewRecorder()
 	signIns := connectors.NewSignIns(publicURL, time.Minute, func(context.Context, string) {})
-	withRequestID(log, publicRoutes(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	withRequestID(log, publicRoutes(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	return rec
 }
 

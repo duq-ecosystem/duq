@@ -30,7 +30,7 @@ func TestDeploymentRefusesACommitThatIsNotOnMaster(t *testing.T) {
 	}
 	hash := strings.Repeat("0", 40)
 	var stderr bytes.Buffer
-	cmd := exec.Command(program, "deploy", hash) //nolint:gosec // G204: the installer the test took out of the image.
+	cmd := exec.CommandContext(t.Context(), program, "deploy", hash) //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Stderr = &stderr
 	err = cmd.Run()
 	var exitErr *exec.ExitError

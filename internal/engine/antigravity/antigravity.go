@@ -177,7 +177,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcp
 	if len(listed) == 0 {
 		return mcpConfig{}, nil
 	}
-	url, err := e.bridge.Listen()
+	url, err := e.bridge.Listen(ctx)
 	if err != nil {
 		return mcpConfig{}, err
 	}

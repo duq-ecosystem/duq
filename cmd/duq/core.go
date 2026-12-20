@@ -298,7 +298,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err := s.agent.Start(ctx); err != nil {
 		return err
 	}
-	listener, nodesListener, publicListener, err := listen(addrs)
+	listener, nodesListener, publicListener, err := listen(ctx, addrs)
 	if err != nil {
 		return err
 	}
@@ -355,16 +355,16 @@ func (s *server) httpServer(ctx context.Context, mux *http.ServeMux) *http.Serve
 }
 
 // listen listens at the addresses for HTTP, for nodes and for the public address.
-func listen(addrs addresses) (listener, nodesListener, publicListener net.Listener, err error) {
-	listener, err = net.Listen("tcp", addrs.http)
+func listen(ctx context.Context, addrs addresses) (listener, nodesListener, publicListener net.Listener, err error) {
+	listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addrs.http)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
 	}
-	nodesListener, err = net.Listen("tcp", addrs.nodes)
+	nodesListener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addrs.nodes)
 	if err != nil {
 		return nil, nil, nil, errors.Join(fmt.Errorf("DUQ_NODES_ADDR: %w", err), listener.Close())
 	}
-	publicListener, err = net.Listen("tcp", addrs.public)
+	publicListener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addrs.public)
 	if err != nil {
 		return nil, nil, nil, errors.Join(fmt.Errorf("DUQ_PUBLIC_ADDR: %w", err), listener.Close(), nodesListener.Close())
 	}

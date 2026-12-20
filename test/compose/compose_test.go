@@ -58,7 +58,7 @@ func uniqueProject(t *testing.T) string {
 // run executes a command in the directory of compose.yaml and returns its combined output and its error.
 func run(t *testing.T, name string, args ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command(name, args...) //nolint:gosec // G204: the test's own commands.
+	cmd := exec.CommandContext(t.Context(), name, args...) //nolint:gosec // G204: the test's own commands.
 	cmd.Dir = deployDir(t)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -93,7 +93,7 @@ func TestStackRefusesAMissingVariable(t *testing.T) {
 
 func freePort(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

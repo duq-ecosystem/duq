@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +31,7 @@ WantedBy=multi-user.target
 
 // Install writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
 // reloads systemd, enables the unit, and restarts it; each systemctl call writes its standard error to stderr.
-func Install(envFile, unitDir string, stderr io.Writer) error {
+func Install(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
 	if envFile == "" {
 		return errors.New("--env-file is required")
 	}
@@ -48,7 +49,7 @@ func Install(envFile, unitDir string, stderr io.Writer) error {
 		return err
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", "duq-node"}, {"restart", "duq-node"}} {
-		cmd := exec.Command("systemctl", args...) //nolint:gosec // G204: systemctl with this program's fixed arguments.
+		cmd := exec.CommandContext(ctx, "systemctl", args...) //nolint:gosec // G204: systemctl with this program's fixed arguments.
 		cmd.Stderr = stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("systemctl %s: %w", strings.Join(args, " "), err)

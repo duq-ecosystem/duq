@@ -148,13 +148,13 @@ func (b *Bridge) TakeParts() []dialog.Part {
 
 // Listen starts the loopback HTTP server once and returns its MCP endpoint URL. Subsequent calls return the same URL so
 // a kept CLI process does not restart between turns.
-func (b *Bridge) Listen() (string, error) {
+func (b *Bridge) Listen(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.url != "" {
 		return b.url, nil
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", err
 	}

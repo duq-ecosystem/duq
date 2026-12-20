@@ -122,7 +122,7 @@ func (p program) link(ctx context.Context, log *slog.Logger, client nodev1.LinkS
 		switch {
 		case frame.GetWelcome() != nil:
 			if *notify {
-				if err := notifyReady(notifySocket); err != nil {
+				if err := notifyReady(ctx, notifySocket); err != nil {
 					return accepted, fmt.Errorf("%w: %w", errNotify, err)
 				}
 				*notify = false

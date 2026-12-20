@@ -165,7 +165,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (str
 	if len(listed) == 0 {
 		return "", false, nil
 	}
-	url, err := e.bridge.Listen()
+	url, err := e.bridge.Listen(ctx)
 	if err != nil {
 		return "", false, err
 	}

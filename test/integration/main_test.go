@@ -52,11 +52,11 @@ func setUp(m *testing.M) (int, error) {
 	}
 	repoRoot = root
 	defer removeBuilds()
-	postgresImage, err := composeImage("postgres")
+	ctx := context.Background()
+	postgresImage, err := composeImage(ctx, "postgres")
 	if err != nil {
 		return 0, err
 	}
-	ctx := context.Background()
 	database, err := testcontainers.Run(ctx, postgresImage,
 		testcontainers.WithEnv(map[string]string{"POSTGRES_USER": "duq", "POSTGRES_PASSWORD": "duq", "POSTGRES_DB": "duq"}),
 		testcontainers.WithExposedPorts("5432/tcp"),
@@ -84,8 +84,8 @@ func terminate(c testcontainers.Container) {
 }
 
 // composeImage reads the image of the service from compose.yaml, its single source.
-func composeImage(service string) (string, error) {
-	cmd := exec.Command("docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
+func composeImage(ctx context.Context, service string) (string, error) {
+	cmd := exec.CommandContext(ctx, "docker", "compose", "--env-file", ".env.example", "config", "--format", "json")
 	cmd.Dir = filepath.Join(repoRoot, "deploy")
 	out, err := cmd.Output()
 	if err != nil {
