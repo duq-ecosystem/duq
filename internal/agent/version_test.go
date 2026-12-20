@@ -81,7 +81,7 @@ func answered(t *testing.T, j journal.Journal, k kind, origin string) {
 func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	ids := paired(t)
 	user, _, _, err := ids.Owner(context.Background())
 	if err != nil {
@@ -118,7 +118,7 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	greeted(t, j, "1.2.3.4")
 	var asked []string
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), Engines{}, nil, nil, ch)
@@ -135,7 +135,7 @@ func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
 func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	greeted(t, j, "1.1.0.0")
 	greeted(t, j, "1.0.0.0")
 	var asked []string
@@ -153,7 +153,7 @@ func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
 func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	ver := Version{Name: "1.2.0.0", Notes: func(string) ([]Note, error) {
 		return []Note{{Version: "1.1.0.0", Text: "b"}, {Version: "1.2.0.0", Text: "c"}}, nil
 	}}
@@ -175,7 +175,7 @@ func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	ids := identitytest.New()
 	ctx := context.Background()
 	for _, account := range []identity.Account{
@@ -205,7 +205,7 @@ func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	ids := identitytest.New()
 	if _, err := ids.PairOwner(context.Background(), identity.Account{Channel: "other", ExternalID: "9", Address: "9"}); err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
 func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	var asked []string
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), Engines{}, nil, nil, ch)
@@ -243,7 +243,7 @@ func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
 func TestNotesThatCannotBeReadStopTheStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	ver := Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) { return nil, errors.New("version 1.2.3.4 has no notes") }}
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, ver, ch.Name(), Engines{}, nil, nil, ch)
 
@@ -260,7 +260,7 @@ func TestNotesThatCannotBeReadStopTheStart(t *testing.T) {
 func TestTheGreetedVersionIsReadByTheKind(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	answered(t, j, kindMessage, "version:9.9.9.9")
 	var asked []string
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, versionOf("1.2.3.4", "n", &asked), ch.Name(), Engines{}, nil, nil, ch)
@@ -280,7 +280,7 @@ func TestTheGreetedVersionIsReadByTheKind(t *testing.T) {
 func TestAnInputOfAnUnknownKindStopsTheStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	for range 6 {
 		appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	}

@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/channel/telegram"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
@@ -25,26 +23,26 @@ var discard = slog.New(slog.DiscardHandler)
 // owner is the Telegram identifier and chat of the owner in these tests.
 const owner = "4242"
 
-// unreachableTransport is an HTTP transport through which no request reaches a server.
-type unreachableTransport struct{}
+// errUnreachable is the failure of every call of a refusingChannel.
+var errUnreachable = errors.New("no route to the platform")
 
-func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("no route to the platform")
+// refusingChannel is a channel with approval cards whose every call to the platform fails.
+type refusingChannel struct{ plainChannel }
+
+func newRefusingChannel() *refusingChannel {
+	return &refusingChannel{plainChannel{name: "telegram"}}
 }
 
-// refusingChannel returns a Telegram channel whose every call fails before it reaches Telegram.
-func refusingChannel(t *testing.T) *telegram.Channel {
-	t.Helper()
-	ch, err := telegram.New(telegram.Config{
-		Token:       "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
-		APIURL:      "http://bot-api.invalid",
-		PollTimeout: 50,
-		Transport:   unreachableTransport{},
-	}, discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ch
+func (*refusingChannel) Send(context.Context, string, string) error { return errUnreachable }
+
+func (*refusingChannel) Check(context.Context) error { return errUnreachable }
+
+func (*refusingChannel) SendApproval(context.Context, string, channel.ApprovalCard) (string, error) {
+	return "", errUnreachable
+}
+
+func (*refusingChannel) ResolveApproval(context.Context, string, string, channel.ApprovalStatus) error {
+	return errUnreachable
 }
 
 // paired returns an identity in memory with the owner paired in Telegram.
@@ -103,7 +101,7 @@ func types(t *testing.T, j journal.Journal) []string {
 func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, identitytest.New(), Limits{Tokens: 1}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	err := a.Start(context.Background())
@@ -118,7 +116,7 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	input := mustEvent(t, 0, inputReceived, inputData{
 		Kind:    kindMessage,
 		Channel: ch.Name(),
@@ -150,7 +148,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	input := mustEvent(t, 0, inputReceived, inputData{
 		Kind:    kindMessage,
 		Channel: ch.Name(),
@@ -187,12 +185,12 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
-	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") || !strings.Contains(err.Error(), "sendRichMessage") {
+	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") || !errors.Is(err, errUnreachable) {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
 	}
 	if got := types(t, j); len(got) != 0 {
@@ -203,7 +201,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}); err != nil {
@@ -229,7 +227,7 @@ func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"})
@@ -245,7 +243,7 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
@@ -259,7 +257,7 @@ func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
 func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	ids := paired(t)
 	user, _, _, err := ids.Owner(context.Background())
 	if err != nil {
@@ -297,7 +295,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 	m := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}
 
@@ -329,7 +327,7 @@ func (failingJournal) Append(context.Context, ...journal.Event) error { return e
 
 func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	t.Parallel()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, failingJournal{journaltest.New()}, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
@@ -342,7 +340,7 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	input := mustEvent(t, 0, inputReceived, inputData{
 		Kind:    kindMessage,
 		Channel: ch.Name(),
@@ -386,7 +384,7 @@ func interrupted(t *testing.T, j journal.Journal, channelName string) int64 {
 func TestATurnTheCoreStoppedInStaysOpenAfterTheStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	seq := interrupted(t, j, ch.Name())
 	before := types(t, j)
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
@@ -406,7 +404,7 @@ func TestATurnTheCoreStoppedInStaysOpenAfterTheStart(t *testing.T) {
 func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	interrupted(t, j, ch.Name())
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
@@ -422,7 +420,7 @@ func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 func TestAMessagesInputHasTheKindMessage(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
-	ch := refusingChannel(t)
+	ch := newRefusingChannel()
 	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
