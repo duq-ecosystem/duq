@@ -214,7 +214,7 @@ func (p *Provider) prepareConnect(ctx context.Context, arguments json.RawMessage
 }
 
 // prepareSetTools writes the names of the tools a call of connectors_set_tools sets into the call's arguments, with
-// the card that names them; a connector, a tool or a state that is not is refused.
+// the card that names them; a connector, a tool or a state that is not, and a connector with no tools, is refused.
 func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessage) (tools.Prepared, error) {
 	if wrong := wrongArguments(managingTool(toolSetTools), arguments); wrong != "" {
 		return tools.Prepared{Refusal: wrong}, nil
@@ -226,6 +226,9 @@ func (p *Provider) prepareSetTools(ctx context.Context, arguments json.RawMessag
 	c, names, refusal, err := p.manager.chosen(ctx, args.Connector, args.Tools, args.State)
 	if refusal != "" || err != nil {
 		return tools.Prepared{Refusal: refusal}, err
+	}
+	if len(names) == 0 {
+		return tools.Prepared{Refusal: c.Title + " has no tools to set."}, nil
 	}
 	args.Tools = names
 	return tools.Prepared{

@@ -75,7 +75,8 @@ runs, and `Prepared.Card` as its description. An error of `Prepare` is an error 
   overwrites whatever the model put there. `/connect` of the owner calls `Manager.Connect` directly.
 - `connectors_set_tools`: `Prepare` writes the names of the connector's kept tools into the arguments when none are
   named; the card is `<title>: set <tools> to <state>`; the approved call sets exactly those. An unknown connector
-  is a `Refusal` with the text `SetTools` gives for it.
+  is a `Refusal` with the text `SetTools` gives for it. When the prepared list of names is empty, the call is the `Refusal`
+  `<title> has no tools to set.`, so no approved call is left to set tools a later refresh adds.
 - A server's tool: `Prepare` returns the arguments unchanged and the card `<connector title> (<host>): <tool>`, then
   the first line of the server's description cut at 200 characters.
 

@@ -378,3 +378,19 @@ func TestTheCardOfAShippedServerHasNoMark(t *testing.T) {
 		t.Fatalf("the cards are %q and %q; want the mark only on the second", shipped.Card, address.Card)
 	}
 }
+
+func TestAConnectorWithoutToolsHasNothingToSet(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := prepare(t, connectors.NewProvider(f.manager), "connectors_set_tools", `{"connector":"srv","state":"free"}`)
+
+	if want := (tools.Prepared{Refusal: "Notes has no tools to set."}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the preparation is %+v, want %+v", got, want)
+	}
+}

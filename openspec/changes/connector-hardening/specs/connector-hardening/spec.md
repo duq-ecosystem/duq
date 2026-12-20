@@ -155,6 +155,11 @@ line, cut at 200 characters. A registry server SHALL NOT be kept under the name 
   the owner approves
 - **THEN** the card names `a` and `b`, and `c` stays `asks`
 
+#### Scenario: Pipeline: A connector without tools has nothing to set
+- **GIVEN** a connector `srv` titled `Notes` with no kept tools
+- **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools
+- **THEN** the result is `Notes has no tools to set.`, and no approval is pending
+
 #### Scenario: Pipeline: A server's description does not fill the card
 - **GIVEN** a tool `x` of `srv` at `notes.example` whose description is three lines, the first of 300 characters
 - **WHEN** the model calls it
