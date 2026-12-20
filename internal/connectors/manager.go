@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // placeholder matches the {variable} of the declared value of a header.
@@ -349,9 +350,7 @@ func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, [
 	seen := map[string]bool{}
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
-		if len(model) > toolNameLength || seen[model] || len(kept) == limits.Tools ||
-			len(d.Description) > limits.Text || len(d.InputSchema) > limits.Text ||
-			!registry.Keepable(d.Name, d.Description, string(d.InputSchema)) {
+		if seen[model] || len(kept) == limits.Tools || !keepable(model, d, limits) {
 			left = append(left, d.Name)
 			continue
 		}
@@ -361,6 +360,14 @@ func choose(c Connector, definitions []mcp.Definition, limits Limits) ([]Tool, [
 		})
 	}
 	return kept, left
+}
+
+// keepable reports whether the definition d, given to the model as model, can be kept: its name given to the model
+// is at most toolNameLength long, its description and schema at most limits.Text bytes, the store can keep it, and
+// its schema is one every engine takes.
+func keepable(model string, d mcp.Definition, limits Limits) bool {
+	return len(model) <= toolNameLength && len(d.Description) <= limits.Text && len(d.InputSchema) <= limits.Text &&
+		registry.Keepable(d.Name, d.Description, string(d.InputSchema)) && tools.ObjectSchema(d.InputSchema)
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.

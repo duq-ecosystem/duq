@@ -242,11 +242,10 @@ func normalizeSchema(name string, raw json.RawMessage) (json.RawMessage, error) 
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return json.RawMessage(emptyObjectSchema), nil
 	}
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, fmt.Errorf("tool %q has invalid input schema: %w", name, err)
+	if !json.Valid(raw) {
+		return nil, fmt.Errorf("tool %q has invalid input schema", name)
 	}
-	if obj["type"] != "object" {
+	if !tools.ObjectSchema(raw) {
 		return nil, fmt.Errorf("tool %q input schema must have type \"object\"", name)
 	}
 	return bytes.Clone(raw), nil

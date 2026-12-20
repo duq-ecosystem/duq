@@ -31,6 +31,16 @@ keep an event whose text holds a NUL character.
 - **WHEN** `connectors_search` is called
 - **THEN** its text has the line of `io.example/a` and no line of `io.example/b`
 
+### Requirement: Every kept tool can be given to every engine
+
+A tool whose input schema is not a JSON object of the type `object` SHALL be left out and named in `Left out:`.
+
+#### Scenario: Pipeline: A schema that is not an object is left out
+- **GIVEN** a server that lists tools whose schemas are empty, `null`, `[]`, `{}`, `{"type":"string"}` and not
+  JSON, and a tool `good` whose schema is `{"type":"object"}`
+- **WHEN** it is connected
+- **THEN** `good` is kept, the six others are left out, and every kept schema is taken by the bridge of the engines
+
 ### Requirement: Duq calls only public HTTPS addresses for a connector
 
 An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user

@@ -18,6 +18,13 @@ type Tool struct {
 	Prepare func(ctx context.Context, arguments json.RawMessage) (Prepared, error)
 }
 
+// ObjectSchema reports whether the schema is a JSON object whose type is "object", the input schema every engine
+// takes.
+func ObjectSchema(schema json.RawMessage) bool {
+	var object map[string]any
+	return json.Unmarshal(schema, &object) == nil && object["type"] == "object"
+}
+
 // Prepared is a call prepared for the owner's confirmation: the arguments the approved call runs with and the card
 // shown in place of the description, or the refusal that is the call's result, with nothing to confirm.
 type Prepared struct {

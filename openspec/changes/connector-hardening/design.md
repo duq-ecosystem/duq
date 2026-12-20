@@ -122,6 +122,12 @@ connector is checked when its name is a name of `featured.json` (D-4 keeps a reg
 A unit test per scenario, with the in-memory stores and a `http.RoundTripper` of the test; the dialer's rule is
 tested by calling its `Control` with addresses; the contract suite of the store gains the states by name.
 
+### D-11. A kept schema is taken by every engine (review 2, item 1)
+
+`tools.ObjectSchema` is the one rule of an input schema every engine takes: a JSON object whose `type` is
+`"object"`. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
+rule, so a kept tool never fails a step of an engine that uses the bridge.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;
@@ -129,4 +135,4 @@ tested by calling its `Control` with addresses; the contract suite of the store 
 
 ## Migration Plan
 
-None: no table changes.
+`0003_events_json.sql` turns `events.data` into `json`, applied at start; no other table changes.

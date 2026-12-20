@@ -47,3 +47,20 @@
 - [ ] 6.3 After the deployment: scenarios "The owner sees where a connection goes", "Duq tells that a server of the registry is not
       checked" and "The core does not reach its
       own network for a server" in the real Telegram
+
+## 7. Review 2
+
+- [x] 7.1 `tools.ObjectSchema` in `choose` and the bridge (scenario "A schema that is not an object is left out")
+- [ ] 7.2 `DUQ_CONNECTORS_DEFINITIONS_LIMIT` (scenario "The definitions of a server are bounded together")
+- [ ] 7.3 Removal serialized with a renewal; `drop` deletes the secrets whatever the store answered (scenarios "A
+      renewal in flight when the connector is removed keeps no secret", "Two removals of one connector end cleanly")
+- [ ] 7.4 `shown` (scenario "A description cannot forge a search line")
+- [ ] 7.5 The mark follows the source; `Asks for:` lists only what the owner is asked (scenarios "A registry entry
+      at a shipped address is not checked", "A fixed header is not asked for")
+- [ ] 7.6 The owner's key stays at the server's origin (scenario "The key never leaves the server's origin")
+- [ ] 7.7 The table of refused prefixes, the named timeouts (scenario "A special address is refused at the dial")
+- [ ] 7.8 A refresh keeps `off` (scenario "A refresh keeps an off tool off")
+- [ ] 7.9 The lock of `keeping` (scenario "Two calls read the kept token at once")
+- [ ] 7.10 No call prepared by an earlier version runs (scenario "A call not prepared is asked again")
+- [ ] 7.11 `test/integration`: a schema 8000 levels deep (scenario "The store keeps a deeply nested schema")
+- [ ] 7.12 A tool gone before its approved call (scenario "An approved call of a tool that is gone is a result")
