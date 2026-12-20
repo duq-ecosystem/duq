@@ -12,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
@@ -118,23 +119,15 @@ type pairer struct {
 // pairing returns the identity in the core's database and the default channel, which must implement the pairing; the
 // returned function closes the database.
 func (p program) pairing(ctx context.Context) (identity.Identity, pairer, func(), error) {
-	var cfg databaseConfig
-	if err := parse(p.env, &cfg); err != nil {
-		return nil, pairer{}, nil, err
-	}
-	sealer, err := p.sealer()
-	if err != nil {
-		return nil, pairer{}, nil, err
-	}
 	name, adapter, err := p.channelAdapter()
 	if err != nil {
 		return nil, pairer{}, nil, err
 	}
-	db, err := p.openDatabase(ctx, cfg)
+	db, store, err := p.openStore(ctx)
 	if err != nil {
 		return nil, pairer{}, nil, err
 	}
-	ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets(sealer), p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
+	ch, err := defaultChannel(ctx, name, adapter, p.env, store, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
 	if err != nil {
 		db.close()
 		return nil, pairer{}, nil, err
@@ -152,13 +145,26 @@ type StoreConfig struct {
 	StoreKey string `env:"DUQ_STORE_KEY,required,notEmpty"`
 }
 
-// sealer returns the sealer of the store of secrets under DUQ_STORE_KEY.
-func (p program) sealer() (*secretspg.Sealer, error) {
-	var cfg StoreConfig
+// openStore opens the core's database and applies its migrations, and returns it with the store of secrets in it,
+// sealed under DUQ_STORE_KEY.
+func (p program) openStore(ctx context.Context) (database, secrets.Store, error) {
+	var cfg databaseConfig
 	if err := parse(p.env, &cfg); err != nil {
-		return nil, err
+		return database{}, nil, err
 	}
-	return secretspg.NewSealer(cfg.StoreKey)
+	var key StoreConfig
+	if err := parse(p.env, &key); err != nil {
+		return database{}, nil, err
+	}
+	sealer, err := secretspg.NewSealer(key.StoreKey)
+	if err != nil {
+		return database{}, nil, err
+	}
+	db, err := p.openDatabase(ctx, cfg)
+	if err != nil {
+		return database{}, nil, err
+	}
+	return db, db.secrets(sealer), nil
 }
 
 // openDatabase opens the core's database and applies its migrations, as the core does at its start.

@@ -35,18 +35,10 @@ func (p program) keepNodeKey(ctx context.Context, name string) error {
 	if _, err := hex.DecodeString(key); len(key) != 64 || err != nil {
 		return errNodeKeyForm
 	}
-	var cfg databaseConfig
-	if err := parse(p.env, &cfg); err != nil {
-		return err
-	}
-	sealer, err := p.sealer()
-	if err != nil {
-		return err
-	}
-	db, err := p.openDatabase(ctx, cfg)
+	db, store, err := p.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	return db.secrets(sealer).Put(ctx, link.SecretName(name), link.Hash(key))
+	return store.Put(ctx, link.SecretName(name), link.Hash(key))
 }
