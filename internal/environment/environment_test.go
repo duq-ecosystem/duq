@@ -57,3 +57,17 @@ func TestParseNamesAMissingVariable(t *testing.T) {
 		t.Errorf("Parse = %v, want an error that names TEST_NAME", err)
 	}
 }
+
+func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
+	t.Parallel()
+	var cfg struct {
+		Port  int `env:"TEST_PORT"`
+		Limit int `env:"TEST_LIMIT"`
+	}
+
+	err := environment.Parse(lookup(map[string]string{"TEST_PORT": "seven", "TEST_LIMIT": "eight"}), &cfg)
+
+	if err == nil || !strings.Contains(err.Error(), "TEST_PORT: ") || !strings.Contains(err.Error(), "TEST_LIMIT: ") {
+		t.Errorf("Parse = %v, want an error that names TEST_PORT and TEST_LIMIT", err)
+	}
+}
