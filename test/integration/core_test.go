@@ -30,6 +30,9 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_MCP_REGISTRY_URL=http://127.0.0.1:" + closedPort(t),
 		"DUQ_CONNECTORS_SEARCH_LIMIT=10",
 		"DUQ_CONNECTORS_TIMEOUT=30",
+		"DUQ_CONNECTORS_SIGNIN_TIMEOUT=600",
+		"DUQ_PUBLIC_URL=",
+		"DUQ_PUBLIC_ADDR=127.0.0.1:0",
 	}
 }
 
