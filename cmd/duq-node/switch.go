@@ -24,7 +24,7 @@ func runSwitch(ctx context.Context, env func(key string) (string, bool), engine 
 		return err
 	}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(self), "duq"), "switch", engine)
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(self), "duq"), "switch", engine) //nolint:gosec // G204: the program duq beside this program's own executable.
 	cmd.Env = switchEnvironment(env)
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

@@ -42,7 +42,7 @@ func TestTheVersionHasItsNotes(t *testing.T) {
 	}
 	name := filepath.Join("notes", strings.TrimSuffix(string(content), "\n")+".md")
 
-	notes, err := os.ReadFile(name)
+	notes, err := os.ReadFile(name) //nolint:gosec // G304: the notes file of this package's VERSION.
 	if err != nil {
 		t.Fatalf("internal/version/%s: %v; every version has its notes", name, err)
 	}

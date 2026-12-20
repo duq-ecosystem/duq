@@ -62,7 +62,7 @@ func Deploy(ctx context.Context, o DeployOptions) error {
 
 // installed returns the variables of the .env of the install directory dir; a directory without one is no installation.
 func installed(dir string) (map[string]string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, ".env"))
+	data, err := os.ReadFile(filepath.Join(dir, ".env")) //nolint:gosec // G304: the .env of the install directory the owner named.
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func copyProgram(ctx context.Context, o DeployOptions, image, path string) error
 // deployCommand returns the command of name and args, on the deployment's writers and without a terminal, with environ
 // as its environment, or that of the deployment when environ is nil. Its Run fails with the command line.
 func deployCommand(ctx context.Context, o DeployOptions, environ []string, name string, args ...string) *commandLine {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the deployment's commands are named by this package.
 	cmd.Dir = o.Dir
 	cmd.Env = environ
 	cmd.Stdout, cmd.Stderr = o.Out, o.Err

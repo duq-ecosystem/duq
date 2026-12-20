@@ -144,7 +144,7 @@ func runCoreOn(t *testing.T, open outside, input, revision string, env map[strin
 	if err := os.WriteFile(filepath.Join(dir, "stdin"), []byte(input), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stdin, err := os.Open(filepath.Join(dir, "stdin"))
+	stdin, err := os.Open(filepath.Join(dir, "stdin")) //nolint:gosec // G304: a path in the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func runCoreOn(t *testing.T, open outside, input, revision string, env map[strin
 // create creates the file at path, which is closed when the test ends.
 func create(t *testing.T, path string) *os.File {
 	t.Helper()
-	f, err := os.Create(path)
+	f, err := os.Create(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func create(t *testing.T, path string) *os.File {
 // read returns the content of the file at path.
 func read(t *testing.T, path string) string {
 	t.Helper()
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}

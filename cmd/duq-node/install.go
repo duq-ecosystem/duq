@@ -48,7 +48,7 @@ func Install(envFile, unitDir string, stderr io.Writer) error {
 		return err
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", "duq-node"}, {"restart", "duq-node"}} {
-		cmd := exec.Command("systemctl", args...)
+		cmd := exec.Command("systemctl", args...) //nolint:gosec // G204: systemctl with this program's fixed arguments.
 		cmd.Stderr = stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("systemctl %s: %w", strings.Join(args, " "), err)
