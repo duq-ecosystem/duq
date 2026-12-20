@@ -32,6 +32,7 @@ func TestMemoryRecordsCallsAndArguments(t *testing.T) {
 		Name:         "delete_note",
 		Description:  "Delete a note",
 		Consequences: true,
+		InputSchema:  json.RawMessage(`{"type":"object"}`),
 	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "deleted"}, nil
 	})

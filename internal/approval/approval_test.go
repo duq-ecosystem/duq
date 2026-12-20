@@ -32,6 +32,7 @@ func TestToolWithoutConsequencesRunsFreely(t *testing.T) {
 		Name:         "read_note",
 		Description:  "Read a note",
 		Consequences: false,
+		InputSchema:  json.RawMessage(`{"type":"object"}`),
 	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "daily contents"}, nil
 	})
@@ -62,6 +63,7 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 		Name:         "delete_note",
 		Description:  "Delete a note",
 		Consequences: true,
+		InputSchema:  json.RawMessage(`{"type":"object"}`),
 	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "deleted"}, nil
 	})
@@ -94,7 +96,7 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "read_note", Consequences: false}, nil)
+	mem.Add(tools.Tool{Name: "read_note", Consequences: false, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
 
@@ -116,10 +118,10 @@ func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "list_notes", Consequences: false}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+	mem.Add(tools.Tool{Name: "list_notes", Consequences: false, InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "ok"}, nil
 	})
-	mem.Add(tools.Tool{Name: "delete_note", Description: "Delete a note", Consequences: true}, nil)
+	mem.Add(tools.Tool{Name: "delete_note", Description: "Delete a note", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "2-1" })
 
@@ -160,6 +162,7 @@ func TestExecuteApprovedAndNilProvider(t *testing.T) {
 		Name:         "delete_note",
 		Description:  "Delete a note",
 		Consequences: true,
+		InputSchema:  json.RawMessage(`{"type":"object"}`),
 	}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "deleted " + string(args)}, nil
 	})
@@ -201,7 +204,7 @@ func TestExecuteApprovedAndNilProvider(t *testing.T) {
 func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "delete_note", Consequences: true}, nil)
+	mem.Add(tools.Tool{Name: "delete_note", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 
 	sentinel := errors.New("record failed")
 	view := approval.NewGate(mem).ForTurn(&spyRecorder{err: sentinel}, func() string { return "1-1" })
@@ -223,8 +226,8 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Run(t, func(*testing.T) tools.Provider {
 		mem := toolstest.NewMemory()
-		mem.Add(tools.Tool{Name: "read_note", Consequences: false}, nil)
-		mem.Add(tools.Tool{Name: "delete_note", Consequences: true}, nil)
+		mem.Add(tools.Tool{Name: "read_note", Consequences: false, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
+		mem.Add(tools.Tool{Name: "delete_note", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 		return approval.NewGate(mem).ForTurn(&spyRecorder{}, func() string { return "1-1" })
 	})
 }
@@ -232,7 +235,7 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 func TestAPreparedCallIsRecordedAndRunWithItsPreparedArguments(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "srv_x", Description: "The server's own words", Consequences: true}, nil)
+	mem.Add(tools.Tool{Name: "srv_x", Description: "The server's own words", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	mem.SetPreparation("srv_x", func(_ context.Context, arguments json.RawMessage) (tools.Prepared, error) {
 		return tools.Prepared{Arguments: json.RawMessage(`{"q":2}`), Card: "Duq's words for " + string(arguments)}, nil
 	})
@@ -259,7 +262,7 @@ func TestAPreparedCallIsRecordedAndRunWithItsPreparedArguments(t *testing.T) {
 func TestARefusedPreparationRecordsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "srv_x", Consequences: true}, nil)
+	mem.Add(tools.Tool{Name: "srv_x", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	mem.SetPreparation("srv_x", func(context.Context, json.RawMessage) (tools.Prepared, error) {
 		return tools.Prepared{}, tools.RefusalError{Text: "srv is not an address Duq connects to: it has a query"}
 	})
@@ -278,7 +281,7 @@ func TestAFailedPreparationIsAnErrorOfTheCore(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.NewMemory()
 	failed := errors.New("the store failed")
-	mem.Add(tools.Tool{Name: "srv_x", Consequences: true}, nil)
+	mem.Add(tools.Tool{Name: "srv_x", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	mem.SetPreparation("srv_x", func(context.Context, json.RawMessage) (tools.Prepared, error) { return tools.Prepared{}, failed })
 	rec := &spyRecorder{}
 	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })

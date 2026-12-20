@@ -360,7 +360,7 @@ func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("journal append failed")
 	provider := toolstest.NewMemory()
-	provider.Add(tools.Tool{Name: "ping"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+	provider.Add(tools.Tool{Name: "ping", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, boom
 	})
 	serverErr := make(chan error, 1)
@@ -469,7 +469,7 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 	inTool := make(chan struct{})
 	toolErr := make(chan error, 1)
 	provider := toolstest.NewMemory()
-	provider.Add(tools.Tool{Name: "wait"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+	provider.Add(tools.Tool{Name: "wait", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
 		close(inTool)
 		<-ctx.Done()
 		toolErr <- ctx.Err()
@@ -505,7 +505,7 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 func TestWatchAndToolCallsInterleavedWithoutRace(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.NewMemory()
-	provider.Add(tools.Tool{Name: "ping"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+	provider.Add(tools.Tool{Name: "ping", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: string(args)}, nil
 	})
 	c := client(t, served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {

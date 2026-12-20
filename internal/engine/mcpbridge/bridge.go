@@ -24,11 +24,7 @@ import (
 // ServerName is the MCP server name registered with CLI runtimes.
 const ServerName = "duq"
 
-const (
-	tokenBytes        = 32
-	emptyObjectSchema = `{"type":"object"}`
-	emptyObjectArgs   = `{}`
-)
+const tokenBytes = 32
 
 var errNoActiveStep = errors.New("no active step")
 
@@ -111,11 +107,10 @@ func (b *Bridge) SetStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	}
 	schemas := make([]json.RawMessage, len(listed))
 	for i, tl := range listed {
-		schema, err := normalizeSchema(tl.Name, tl.InputSchema)
-		if err != nil {
-			return nil, err
+		if err := tools.ValidateSchema(tl.InputSchema); err != nil {
+			return nil, fmt.Errorf("the input schema of tool %q: %w", tl.Name, err)
 		}
-		schemas[i] = schema
+		schemas[i] = bytes.Clone(tl.InputSchema)
 	}
 	b.mu.Lock()
 	prev := b.registered
@@ -211,9 +206,6 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 			return nil, errNoActiveStep
 		}
 		rawArgs := bytes.Clone(req.Params.Arguments)
-		if len(bytes.TrimSpace(rawArgs)) == 0 {
-			rawArgs = json.RawMessage(emptyObjectArgs)
-		}
 		var id string
 		if req.ID.IsValid() {
 			id = fmt.Sprint(req.ID.Raw())
@@ -246,14 +238,4 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 			IsError: res.IsError,
 		}, nil
 	}
-}
-
-func normalizeSchema(name string, raw json.RawMessage) (json.RawMessage, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return json.RawMessage(emptyObjectSchema), nil
-	}
-	if err := tools.ValidateSchema(raw); err != nil {
-		return nil, fmt.Errorf("the input schema of tool %q: %w", name, err)
-	}
-	return bytes.Clone(raw), nil
 }

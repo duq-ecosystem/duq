@@ -188,9 +188,11 @@ lookahead (zod's `z.email()`) or draft-04's `"exclusiveMinimum":true`. There is 
 `0004_connector_tools_schema.go` deletes, by their primary key, the kept rows of earlier versions whose schema the
 rule as of this migration refuses, by its own copy of the rule frozen with it, so that a later rule does not change
 what it deleted; `internal/migrations` does not import `internal/tools`. SQL cannot apply the rule, it deleted a schema that only mentions `x-mcp-header` in a description and missed
-an escaped key. `choose` leaves out, and names, a tool whose schema is not one; `mcpbridge.normalizeSchema` uses the same
-rule, so a kept tool never fails a step of an engine that uses the bridge; a test of `mcpbridge` registers in the
-SDK every schema the contract accepts.
+an escaped key. `choose` leaves out, and names, a tool whose schema is not one. The bridge's
+`SetStep` and the native adapter refuse, as an error of the step, a tool whose schema `tools.ValidateSchema` refuses,
+an empty one included: neither puts a schema of its own in place of one, and the bridge passes a call's arguments to
+the gate as they came, which alone makes empty arguments `{}`. A kept tool therefore never fails a step; a test of
+`mcpbridge` registers in the SDK every schema the contract accepts.
 
 The store needs no bound of its own on depth: the real Postgres keeps a schema
 nested 10000 levels deep, the most Go's `encoding/json` takes, as `test/integration` shows, whatever

@@ -418,10 +418,10 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 		},
 	}
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "first", Description: "First tool"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+	mem.Add(tools.Tool{Name: "first", Description: "First tool", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "one"}, nil
 	})
-	mem.Add(tools.Tool{Name: "second", Description: "Second tool"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+	mem.Add(tools.Tool{Name: "second", Description: "Second tool", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "two", IsError: true}, nil
 	})
 	eng := newTestEngine(tr)
@@ -433,8 +433,8 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step returned error %v", err)
 	}
-	if !bytes.Contains(tr.requests[0], []byte(`"parameters":{}`)) {
-		t.Fatalf("first request missing empty object parameters schema: %s", tr.requests[0])
+	if !bytes.Contains(tr.requests[0], []byte(`"parameters":{"type":"object"}`)) {
+		t.Fatalf("first request missing the object parameters schema: %s", tr.requests[0])
 	}
 	wantCalls := []toolstest.Call{
 		{Name: "first", Arguments: json.RawMessage(`{"n":1}`)},
@@ -475,7 +475,7 @@ func TestNativeEngineReturnsToolCallError(t *testing.T) {
 		},
 	}
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "fail"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+	mem.Add(tools.Tool{Name: "fail", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, boom
 	})
 	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
@@ -563,7 +563,7 @@ func TestNativeEngineReportsMissingUsageOnToolCallRound(t *testing.T) {
 		},
 	}
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "read"}, nil)
+	mem.Add(tools.Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "go")},
@@ -587,7 +587,7 @@ func TestNativeEngineRejectsEmptyToolCallsResponse(t *testing.T) {
 		},
 	}
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "read"}, nil)
+	mem.Add(tools.Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}, nil)
 	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "go")},
@@ -606,5 +606,23 @@ func TestReadStreamRejectsNegativeToolCallIndex(t *testing.T) {
 	stream := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c0\",\"function\":{\"name\":\"read\"}}]}}]}\n\ndata: [DONE]\n\n"
 	if _, err := readStream(strings.NewReader(stream), nil); err == nil {
 		t.Fatal("readStream accepted negative tool call index, want error")
+	}
+}
+
+func TestNativeEngineRefusesAToolWhoseSchemaThePortRefuses(t *testing.T) {
+	t.Parallel()
+	tr := &streamTransport{}
+	mem := toolstest.NewMemory()
+	mem.Add(tools.Tool{Name: "read"}, nil)
+	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+		System:   "sys",
+		Messages: []dialog.Message{said(dialog.User, "go")},
+		Tools:    mem,
+	})
+	if err == nil || !strings.Contains(err.Error(), `the input schema of tool "read"`) {
+		t.Fatalf("Step returned %v, want the refusal of the schema of read", err)
+	}
+	if len(tr.requests) != 0 {
+		t.Fatalf("got %d provider requests, want none", len(tr.requests))
 	}
 }

@@ -85,7 +85,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 	}
 }
 
-func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
+func TestSetStepListsOfferedTools(t *testing.T) {
 	t.Parallel()
 	b, err := New()
 	if err != nil {
@@ -100,6 +100,7 @@ func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 	mem.Add(tools.Tool{
 		Name:        "list_notes",
 		Description: "List notes",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
 	}, nil)
 
 	listed, err := b.SetStep(t.Context(), mem)
@@ -140,17 +141,19 @@ func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 
 func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 	t.Parallel()
-	b, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{
-		Name:        "bad",
-		InputSchema: json.RawMessage(`{"type":"string"}`),
-	}, nil)
-	if _, err := b.SetStep(t.Context(), mem); err == nil {
-		t.Fatal("SetStep returned nil error for non-object schema")
+	for _, schema := range []string{`{"type":"string"}`, ``} {
+		b, err := New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		mem := toolstest.NewMemory()
+		mem.Add(tools.Tool{
+			Name:        "bad",
+			InputSchema: json.RawMessage(schema),
+		}, nil)
+		if _, err := b.SetStep(t.Context(), mem); err == nil {
+			t.Fatalf("SetStep returned nil error for the schema %q", schema)
+		}
 	}
 }
 
@@ -171,6 +174,7 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 	mem.Add(tools.Tool{
 		Name:        "fail_soft",
 		Description: "Return error result",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
 	}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "not found", IsError: true}, nil
 	})
@@ -243,7 +247,7 @@ func TestCallToolReturnsProviderErrorAndRecordsErrorResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	mem := toolstest.NewMemory()
-	mem.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+	mem.Add(tools.Tool{Name: "boom", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, errors.New("boom failed")
 	})
 	if _, err := b.SetStep(t.Context(), mem); err != nil {
@@ -266,7 +270,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := toolstest.NewMemory()
-	first.Add(tools.Tool{Name: "old_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+	first.Add(tools.Tool{Name: "old_tool", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "old"}, nil
 	})
 	if _, err := b.SetStep(t.Context(), first); err != nil {
@@ -278,7 +282,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	}
 
 	second := toolstest.NewMemory()
-	second.Add(tools.Tool{Name: "new_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+	second.Add(tools.Tool{Name: "new_tool", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "new"}, nil
 	})
 	if _, err := b.SetStep(t.Context(), second); err != nil {
