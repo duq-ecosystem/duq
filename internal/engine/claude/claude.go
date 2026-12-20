@@ -52,7 +52,7 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, cfg.Command, args...)
+	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
 	cmd.Dir = work
 	cmd.Env = []string{
 		"HOME=" + cfg.Dir,

@@ -261,7 +261,7 @@ func quiet(o Options, args ...string) []string {
 
 // command returns the command of args, run in the install directory on the installer's streams.
 func command(ctx context.Context, o Options, args []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // G204: the installer's commands are named by this package.
 	cmd.Dir = o.Dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.In, o.Out, o.Err
 	return cmd

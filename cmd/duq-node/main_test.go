@@ -39,7 +39,7 @@ func runNode(t *testing.T, revision string, env map[string]string, args ...strin
 // create creates the file at path, which is closed when the test ends.
 func create(t *testing.T, path string) *os.File {
 	t.Helper()
-	f, err := os.Create(path)
+	f, err := os.Create(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func create(t *testing.T, path string) *os.File {
 // read returns the content of the file at path.
 func read(t *testing.T, path string) string {
 	t.Helper()
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}

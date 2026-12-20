@@ -92,7 +92,7 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 		return current, nil
 	}
 	err = c.o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {
-		cmd := exec.CommandContext(ctx, "sh", "-c", adapter.Setup.Install)
+		cmd := exec.CommandContext(ctx, "sh", "-c", adapter.Setup.Install) //nolint:gosec // G204: the runtime's install script is the adapter's own.
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = c.o.In, stdout, stderr
 		cmd.Env = append(os.Environ(), "HOME="+c.o.Home)
 		if err := cmd.Run(); err != nil {

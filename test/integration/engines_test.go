@@ -46,7 +46,7 @@ func ownersTerminal(t *testing.T) (owner, terminal *os.File) {
 func installed(t *testing.T, setup engine.Setup) string {
 	t.Helper()
 	home := t.TempDir()
-	install := exec.CommandContext(t.Context(), "sh", "-c", setup.Install)
+	install := exec.CommandContext(t.Context(), "sh", "-c", setup.Install) //nolint:gosec // G204: the runtime's install script is the adapter's own.
 	install.Env = append(os.Environ(), "HOME="+home)
 	if out, err := install.CombinedOutput(); err != nil {
 		t.Fatalf("sh -c %q: %v\n%s", setup.Install, err, out)

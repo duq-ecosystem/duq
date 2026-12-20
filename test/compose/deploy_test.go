@@ -24,13 +24,13 @@ func TestDeploymentRefusesACommitThatIsNotOnMaster(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".env"), env, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := os.ReadFile(program)
+	installed, err := os.ReadFile(program) //nolint:gosec // G304: the installer the test took out of the image.
 	if err != nil {
 		t.Fatal(err)
 	}
 	hash := strings.Repeat("0", 40)
 	var stderr bytes.Buffer
-	cmd := exec.Command(program, "deploy", hash)
+	cmd := exec.Command(program, "deploy", hash) //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Stderr = &stderr
 	err = cmd.Run()
 	var exitErr *exec.ExitError
@@ -41,10 +41,10 @@ func TestDeploymentRefusesACommitThatIsNotOnMaster(t *testing.T) {
 	if want := "duq: docker pull --quiet " + repository + ":" + hash + ": exit status 1"; lines[len(lines)-1] != want {
 		t.Errorf("the last line of stderr is %q, want %q", lines[len(lines)-1], want)
 	}
-	if after, err := os.ReadFile(filepath.Join(dir, ".env")); err != nil || !bytes.Equal(after, env) {
+	if after, err := os.ReadFile(filepath.Join(dir, ".env")); err != nil || !bytes.Equal(after, env) { //nolint:gosec // G304: a path in the test's temporary directory.
 		t.Errorf(".env changed (%v): %q", err, after)
 	}
-	if after, err := os.ReadFile(program); err != nil || !bytes.Equal(after, installed) {
+	if after, err := os.ReadFile(program); err != nil || !bytes.Equal(after, installed) { //nolint:gosec // G304: the installer the test took out of the image.
 		t.Errorf("duq changed (%v)", err)
 	}
 }

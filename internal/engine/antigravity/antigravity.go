@@ -110,7 +110,7 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 // command returns the runtime's command with args, in the engine's directory, with the engine's environment and
 // none of this process's.
 func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, cfg.Command, args...)
+	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
 	cmd.Dir = cfg.Dir
 	cmd.Env = []string{
 		"HOME=" + cfg.Dir,

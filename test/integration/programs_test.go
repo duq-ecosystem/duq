@@ -32,7 +32,7 @@ func buildPrograms() error {
 		return err
 	}
 	binDir = dir
-	cmd := exec.Command("go", "build", "-race", "-buildvcs=false", "-o", dir+string(filepath.Separator),
+	cmd := exec.Command("go", "build", "-race", "-buildvcs=false", "-o", dir+string(filepath.Separator), //nolint:gosec // G204: the Go toolchain building this repository's programs.
 		"-ldflags", "-X github.com/duq-ecosystem/duq/internal/version.Revision="+revision, "./cmd/duq", "./cmd/duq-node")
 	cmd.Dir = repoRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -74,7 +74,7 @@ type proc struct {
 // still running at the end of the test receives SIGTERM and must exit with code 0.
 func start(t *testing.T, path string, env []string, args ...string) *proc {
 	t.Helper()
-	cmd := exec.Command(path, args...)
+	cmd := exec.Command(path, args...) //nolint:gosec // G204: a program the test built.
 	if options, ok := os.LookupEnv("GORACE"); ok {
 		env = append(env, "GORACE="+options)
 	}

@@ -117,7 +117,7 @@ func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) {
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
 	// The credential of the environment is kept without a question, so the installer reaches the key question.
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native",
 		defaultCredential(t).Variable+"=123456:"+strings.Repeat("A", 35))
@@ -143,7 +143,7 @@ func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	// The terminal is the installer's controlling terminal, as a login's is: Ctrl-C there is the SIGINT of its line
@@ -170,7 +170,7 @@ func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir)
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	if err := cmd.Start(); err != nil {
@@ -292,7 +292,7 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", t.TempDir())
+	cmd := exec.Command(installer(t, image, t.TempDir()), "install", "--dir", t.TempDir()) //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = []string{"HOME=" + t.TempDir()}
 	cmd.Stdin = answers
 	var stderr bytes.Buffer

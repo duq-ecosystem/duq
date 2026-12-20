@@ -232,7 +232,7 @@ func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
 	if mode := info.Mode().Perm(); mode != 0o600 {
 		t.Fatalf("mode = %o, want 600", mode)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}

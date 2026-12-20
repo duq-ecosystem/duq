@@ -158,7 +158,7 @@ func random(n int) func(context.Context) (string, error) {
 
 // readEnv returns the variables of the .env file at path, or none when there is no such file.
 func readEnv(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: the .env of the install directory the owner named.
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]string{}, nil
 	}
