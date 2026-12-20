@@ -86,6 +86,8 @@ func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
 		{"slash without an entity", "/notacommand", nil, ""},
 		{"command not at offset 0", "hi /start", commandEntity(3, 6), ""},
 		{"plain text", "hello", nil, ""},
+		{"entity longer than the text", "/start", commandEntity(0, 9), ""},
+		{"entity of no length", "/start", commandEntity(0, 0), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
