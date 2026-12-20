@@ -42,7 +42,7 @@
 ## 6. Documents and checks
 
 - [x] 6.1 `docs/architecture.md`, `AGENTS.md`
-- [ ] 6.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
+- [x] 6.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
       `go test -race -count=1 -p 1 ./test/integration/...`, `openspec validate --all --strict`
 - [ ] 6.3 After the deployment: scenarios "The owner sees where a connection goes", "Duq tells that a server of the registry is not
       checked" and "The core does not reach its

@@ -58,12 +58,7 @@ named it.
 Duq SHALL keep at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and leave out a tool whose description or
 schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out; SHALL cut a call's result at a
 character's boundary, at most `DUQ_CONNECTORS_RESULT_LIMIT` bytes, and say so; and SHALL fail a call whose response
-is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes. `Left out:` SHALL name each tool cut at 64 characters with `…`
-when longer, and SHALL count the tools instead, `Left out: <n> tools`, when more than 10 are left out. The text of a
-connection SHALL show of each tool's description the first line cut at 200 characters. The error of a server or of
-the registry SHALL be told cut as a result is. A response of the registry SHALL be read within
-`DUQ_CONNECTORS_BODY_LIMIT` bytes, and a search line SHALL show a registry entry's title and description cut at 200
-characters.
+is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes.
 
 #### Scenario: Pipeline: Tools past the bounds are left out
 - **GIVEN** the limits 2 and 100, and a server that lists `a`, `b` with a description of 200 bytes, `c` and `d`
@@ -80,6 +75,17 @@ characters.
 - **WHEN** a tool is called
 - **THEN** the result is the error `<title> answered with more than 1000 bytes`
 
+#### Scenario: Pipeline: A result is cut at a character's boundary
+- **GIVEN** the limit 3 and a tool whose result is `ééé`, 6 bytes
+- **WHEN** it is called
+- **THEN** the result is `é… (cut: the result was 6 bytes)`
+
+### Requirement: What Duq tells of a server's tools is bounded
+
+`Left out:` SHALL name each tool cut at 64 characters with `…` when longer, and SHALL count the tools instead,
+`Left out: <n> tools`, when more than 10 are left out. The text of a connection SHALL show of each tool's description
+the first line cut at 200 characters.
+
 #### Scenario: Pipeline: Many tools left out are counted
 - **GIVEN** the limit of tools 1 and a server that lists 12 tools
 - **WHEN** it is connected
@@ -95,15 +101,16 @@ characters.
 - **WHEN** it is connected
 - **THEN** the line of `a` shows the first 200 characters of that line
 
+### Requirement: What Duq tells of a server's error and of the registry is bounded
+
+The error of a server or of the registry SHALL be told cut as a result is. A response of the registry SHALL be read
+within `DUQ_CONNECTORS_BODY_LIMIT` bytes, and a search line SHALL show a registry entry's title and description cut
+at 200 characters.
+
 #### Scenario: Pipeline: A server's error is cut
 - **GIVEN** the limit of a result 40 and a server whose tools cannot be read, with an error of 1000 bytes
 - **WHEN** it is connected
 - **THEN** the text is `<title> did not connect: ` and that error cut as a result is
-
-#### Scenario: Pipeline: A result is cut at a character's boundary
-- **GIVEN** the limit 3 and a tool whose result is `ééé`, 6 bytes
-- **WHEN** it is called
-- **THEN** the result is `é… (cut: the result was 6 bytes)`
 
 #### Scenario: Pipeline: A registry response past the bound fails the search
 - **GIVEN** the limit 100 and a registry whose answer is longer
