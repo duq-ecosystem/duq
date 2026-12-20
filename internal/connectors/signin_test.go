@@ -374,3 +374,32 @@ func TestRemovingTheConnectorDeletesItsSignIn(t *testing.T) {
 		t.Fatalf("the secret oauth/srv is kept (%v), want none", err)
 	}
 }
+
+func TestACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, "srv", "t0", "1999-01-01T00:00:00Z")
+
+		got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := link(t, got.Content, "Title of srv asks for a sign-in again. The owner opens: ").Query().Get("state")
+		if states := f.states(t, "srv"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Free}) {
+			t.Fatalf("the connector has the tools %v, want find free", states)
+		}
+		expectPage(t, f.callback(url.Values{"state": {state}, "code": {"code"}}), http.StatusOK,
+			"Signed in. Return to the chat with Duq.")
+		if told := <-f.told; told != "Title of srv is signed in." {
+			t.Fatalf("the owner was told %q, want that the server is signed in", told)
+		}
+		if states := f.states(t, "srv"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Free}) {
+			t.Fatalf("after the sign-in the connector has the tools %v, want find free", states)
+		}
+	})
+}

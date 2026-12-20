@@ -185,10 +185,14 @@ func (m *Manager) signedIn(ctx context.Context, c Connector, again bool, p *sign
 	}
 	s.OAuth = &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Keep: m.keep(c.Name)}
 	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
-	if err != nil {
+	switch {
+	case err != nil:
 		return "", err
+	case again:
+		return c.Title + " is signed in.", nil
+	default:
+		return m.connected(ctx, c, definitions)
 	}
-	return m.connected(ctx, c, definitions)
 }
 
 // ServeHTTP serves the callback of the sign-ins: it gives the sign-in of the state, once, what the authorization
