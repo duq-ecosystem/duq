@@ -56,10 +56,10 @@ func (e *Engine) Close() error {
 
 // Step sends the context to the provider within the time limit and returns the model's message.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	call, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
+	limited, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
 	defer cancel()
-	reply, err := e.step(call, req)
-	if err != nil && call.Err() != nil && ctx.Err() == nil {
+	reply, err := e.step(limited, req)
+	if err != nil && limited.Err() != nil && ctx.Err() == nil {
 		return engine.Reply{}, engine.ErrTimeout
 	}
 	return reply, err
@@ -89,7 +89,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 			return engine.Reply{}, err
 		}
 		if len(resp.Choices) == 0 || resp.Choices[0].FinishReason != "tool_calls" {
-			return finishReply(resp, total, toolParts)
+			return resp.reply(total, toolParts)
 		}
 		if len(offered) == 0 {
 			return engine.Reply{}, engine.ErrToolRejected
@@ -113,9 +113,10 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 		return completionResponse{}, err
 	}
 	var resp completionResponse
-	err = call(ctx, e.client, http.MethodPost, e.cfg.URL+"/chat/completions", key, bytes.NewReader(body), func(body io.Reader) error {
-		resp, err = readStream(body, watch)
-		return err
+	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
+		var read error
+		resp, read = readStream(body, watch)
+		return read
 	})
 	return resp, err
 }
@@ -192,29 +193,11 @@ func toolCallArgs(raw string) json.RawMessage {
 }
 
 func addUsage(total dialog.Usage, u *usage) dialog.Usage {
-	if u == nil {
-		return total
-	}
 	return dialog.Usage{
 		InputTokens:          total.InputTokens + u.PromptTokens,
 		OutputTokens:         total.OutputTokens + u.CompletionTokens,
 		CacheReadInputTokens: total.CacheReadInputTokens + u.PromptTokensDetails.CachedTokens,
 	}
-}
-
-func finishReply(resp completionResponse, total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
-	reply, err := resp.reply()
-	if err != nil {
-		return engine.Reply{}, err
-	}
-	reply.Usage = addUsage(total, resp.Usage)
-	if len(toolParts) > 0 {
-		parts := make([]dialog.Part, 0, len(toolParts)+len(reply.Message.Parts))
-		parts = append(parts, toolParts...)
-		parts = append(parts, reply.Message.Parts...)
-		reply.Message.Parts = parts
-	}
-	return reply, nil
 }
 
 // message is one message of the chat completion protocol.
@@ -289,6 +272,7 @@ var errStreamEnded = errors.New("the model provider's stream ended early.") //no
 // every other line is ignored.
 func readStream(body io.Reader, watch func(dialog.Message)) (completionResponse, error) {
 	var resp completionResponse
+	var content, reasoning strings.Builder
 	lines := bufio.NewReader(body)
 	for {
 		data, err := nextData(lines)
@@ -312,8 +296,9 @@ func readStream(body io.Reader, watch func(dialog.Message)) (completionResponse,
 			resp.Choices = make([]choice, 1)
 		}
 		got, delta := &resp.Choices[0], c.Choices[0].Delta
-		got.Message.Content += delta.Content
-		got.Message.ReasoningContent += delta.ReasoningContent
+		content.WriteString(delta.Content)
+		reasoning.WriteString(delta.ReasoningContent)
+		got.Message.Content, got.Message.ReasoningContent = content.String(), reasoning.String()
 		if err := mergeToolCalls(&got.Message.ToolCalls, delta.ToolCalls); err != nil {
 			return completionResponse{}, err
 		}
@@ -404,8 +389,9 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// reply returns the model's message, or the error its finish reason, its empty text or its missing usage names.
-func (r completionResponse) reply() (engine.Reply, error) {
+// reply returns the model's message after toolParts, with its usage added to total, or the error its finish reason, its
+// empty text or its missing usage names.
+func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
 	if len(r.Choices) == 0 {
 		return engine.Reply{}, engine.ErrNoText
 	}
@@ -416,8 +402,6 @@ func (r completionResponse) reply() (engine.Reply, error) {
 		return engine.Reply{}, engine.ErrCutOff
 	case "content_filter":
 		return engine.Reply{}, engine.ErrRefused
-	case "tool_calls":
-		return engine.Reply{}, engine.ErrToolRejected
 	default:
 		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	}
@@ -427,14 +411,9 @@ func (r completionResponse) reply() (engine.Reply, error) {
 	if r.Usage == nil {
 		return engine.Reply{}, engine.ErrNoUsage
 	}
-	return engine.Reply{
-		Message: choice.Message.message(),
-		Usage: dialog.Usage{
-			InputTokens:          r.Usage.PromptTokens,
-			OutputTokens:         r.Usage.CompletionTokens,
-			CacheReadInputTokens: r.Usage.PromptTokensDetails.CachedTokens,
-		},
-	}, nil
+	message := choice.Message.message()
+	message.Parts = slices.Concat(toolParts, message.Parts)
+	return engine.Reply{Message: message, Usage: addUsage(total, r.Usage)}, nil
 }
 
 // messages returns the messages of a call: the system text, the summary as a user message when there is one, and the
@@ -516,14 +495,20 @@ type providerError struct {
 	} `json:"error"`
 }
 
-// call sends a request with the key as the bearer token and gives the body of a 200 response to read. The status 401
-// is engine.ErrSignedOut, 402 errBalance, and any other but 200 an error with the provider's message.
-func call(ctx context.Context, client *http.Client, method, url, key string, body io.Reader, read func(io.Reader) error) (err error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+// request is one request to the provider, made with the key as the bearer token.
+type request struct {
+	method, url, key string
+	body             io.Reader
+}
+
+// do sends r and gives the body of a 200 response to read. The status 401 is engine.ErrSignedOut, 402 errBalance, and
+// any other but 200 an error with the provider's message.
+func do(ctx context.Context, client *http.Client, r request, read func(io.Reader) error) (err error) {
+	req, err := http.NewRequestWithContext(ctx, r.method, r.url, r.body)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Authorization", "Bearer "+r.key)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -545,11 +530,11 @@ func call(ctx context.Context, client *http.Client, method, url, key string, bod
 	return fmt.Errorf("the model provider answered %d: %s", resp.StatusCode, failure.Error.Message)
 }
 
-// models asks the provider for its models with the key, within the time limit; it is how a key is checked.
-func models(ctx context.Context, cfg engine.Config, key string) error {
+// checkKey asks the provider for its models with the key, within the time limit; it is how a key is checked.
+func checkKey(ctx context.Context, cfg engine.Config, key string) error {
 	check, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
-	err := call(check, &http.Client{Transport: cfg.Transport}, http.MethodGet, cfg.URL+"/models", key, http.NoBody, func(body io.Reader) error {
+	err := do(check, &http.Client{Transport: cfg.Transport}, request{method: http.MethodGet, url: cfg.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
 		var list struct{}
 		return json.NewDecoder(body).Decode(&list)
 	})
@@ -565,7 +550,7 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 	if err != nil || !ok {
 		return false, err
 	}
-	err = models(ctx, cfg, key)
+	err = checkKey(ctx, cfg, key)
 	switch {
 	case err == nil:
 		return true, nil
@@ -591,7 +576,7 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, _ engine.T
 		return err
 	}
 	return d.Check(ctx, func(ctx context.Context) error {
-		err := models(ctx, cfg, key)
+		err := checkKey(ctx, cfg, key)
 		switch {
 		case errors.Is(err, engine.ErrSignedOut):
 			return engine.RefusalError{Err: errKeyRefused}
