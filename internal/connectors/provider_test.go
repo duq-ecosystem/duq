@@ -204,7 +204,7 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 		{"connectors_list", `{"server":"context7"}`, "connectors_list takes no arguments; it does not take server."},
 	} {
 		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
-		if err != nil || got != (tools.Result{Content: c.want}) {
+		if err != nil || got != (tools.Result{Content: c.want, IsError: true}) {
 			t.Errorf("%s with %s returned %+v, %v; want %q", c.tool, c.arguments, got, err, c.want)
 		}
 	}
@@ -223,7 +223,7 @@ func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
 		json.RawMessage(`{"connector":"a","tools":["x"]}`))
 
 	want := "connectors_set_tools takes connector, state, tools; state is missing or empty."
-	if err != nil || got != (tools.Result{Content: want}) {
+	if err != nil || got != (tools.Result{Content: want, IsError: true}) {
 		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
 	}
 	if states := f.states(t, "a"); states["x"] != connectors.Asks {
