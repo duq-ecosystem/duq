@@ -15,19 +15,8 @@ import (
 // Contract runs the contract of the journal port against the journals open returns, a new empty one for each test.
 func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 	t.Helper()
-	tests := []struct {
-		name string
-		run  func(t *testing.T, j journal.Journal)
-	}{
-		{"appended events are read in order", appendedInOrder},
-		{"an origin appended again is a duplicate and appends nothing", duplicateOrigin},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			test.run(t, open(t))
-		})
-	}
+	t.Run("appended events are read in order", func(t *testing.T) { t.Parallel(); appendedInOrder(t, open(t)) })
+	t.Run("an origin appended again is a duplicate and appends nothing", func(t *testing.T) { t.Parallel(); duplicateOrigin(t, open(t)) })
 }
 
 // appendedInOrder checks that appended events are read in order.

@@ -12,22 +12,11 @@ import (
 // Contract runs the contract of the identity port against the identities open returns, a new empty one for each test.
 func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 	t.Helper()
-	tests := []struct {
-		name string
-		run  func(t *testing.T, ids identity.Identity)
-	}{
-		{"the first pairing creates the one owner", firstPairing},
-		{"pairing again in a channel replaces the owner's account", pairingReplaces},
-		{"pairing the same account again keeps one account", pairingSameAccount},
-		{"an unknown account resolves to nobody", unknownAccount},
-		{"pairing in another channel makes no second owner", noSecondOwner},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			test.run(t, open(t))
-		})
-	}
+	t.Run("the first pairing creates the one owner", func(t *testing.T) { t.Parallel(); firstPairing(t, open(t)) })
+	t.Run("pairing again in a channel replaces the owner's account", func(t *testing.T) { t.Parallel(); pairingReplaces(t, open(t)) })
+	t.Run("pairing the same account again keeps one account", func(t *testing.T) { t.Parallel(); pairingSameAccount(t, open(t)) })
+	t.Run("an unknown account resolves to nobody", func(t *testing.T) { t.Parallel(); unknownAccount(t, open(t)) })
+	t.Run("pairing in another channel makes no second owner", func(t *testing.T) { t.Parallel(); noSecondOwner(t, open(t)) })
 }
 
 // firstPairing checks that the first pairing creates the one owner.
