@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -210,12 +209,11 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 	if !found {
 		return tools.Result{}, fmt.Errorf("unknown tool %q", name)
 	}
-	headers, err := p.manager.headers(ctx, connector)
+	server, err := p.manager.server(ctx, connector)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	res, err := p.manager.client.Call(ctx, mcp.Server{URL: connector.URL, Transport: connector.Transport, Headers: headers},
-		tool.Name, arguments)
+	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
 	if err != nil {
 		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil
 	}
