@@ -26,7 +26,7 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resp.reply(); !errors.Is(err, engine.ErrNoUsage) {
+	if _, err := resp.reply(dialog.Usage{}, nil); !errors.Is(err, engine.ErrNoUsage) {
 		t.Fatalf("reply returned %v, want %v", err, engine.ErrNoUsage)
 	}
 }
@@ -54,7 +54,7 @@ func TestTheProvidersChunksBecomeReports(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the chunks were reported as %v, want %v", got, want)
 	}
-	reply, err := resp.reply()
+	reply, err := resp.reply(dialog.Usage{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func usageReply(t *testing.T, usage string) engine.Reply {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := resp.reply()
+	reply, err := resp.reply(dialog.Usage{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
