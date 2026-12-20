@@ -1,14 +1,14 @@
 ## 1. The public address
 
-- [ ] 1.1 Configuration of the core: `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_ADDR`, `DUQ_CONNECTORS_SIGNIN_TIMEOUT`; the
+- [x] 1.1 Configuration of the core: `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_ADDR`, `DUQ_CONNECTORS_SIGNIN_TIMEOUT`; the
       check of `DUQ_PUBLIC_URL` (scenario "A public address with a path stops the core")
-- [ ] 1.2 The public listener with `GET /oauth/client.json` (D-1; scenarios "The document names the client", "The
+- [x] 1.2 The public listener with `GET /oauth/client.json` (D-1; scenarios "The document names the client", "The
       public listener serves nothing else", the 404 of an empty address)
-- [ ] 1.3 `deploy/.env.example` and `deploy/compose.yaml`: the new variables, the port `DUQ_PUBLIC_PORT`, the
+- [x] 1.3 `deploy/.env.example` and `deploy/compose.yaml`: the new variables, the port `DUQ_PUBLIC_PORT`, the
       service `edge` in the profile `edge` with its volume (D-2); the copy of the Caddy image named with its digest
 - [ ] 1.4 The installer's two questions, `DUQ_PUBLIC_HOST`, `DUQ_PUBLIC_EDGE`, `COMPOSE_PROFILES` by one function
       used by the installer and `duq switch` (D-2; the scenarios of the delta `install`)
-- [ ] 1.5 `test/compose`: `docker compose config` with the profile `edge` (D-6)
+- [x] 1.5 `test/compose`: `docker compose config` with the profile `edge` (D-6)
 
 ## 2. The sign-in
 
