@@ -17,8 +17,9 @@
 
 ## 3. The address
 
-- [ ] 3.1 `internal/install`: the one question, the ports, the dropped variables (scenarios of `install`)
-- [ ] 3.2 `deploy/compose.yaml`, `deploy/.env.example`, `test/compose`, `test/integration`
+- [ ] 3.1 `internal/install`: the one question with its offered address (`Options.Outbound`), the ports, the dropped
+      variables (scenarios of `install`)
+- [ ] 3.2 `deploy/compose.yaml` (the inline Caddyfile of `edge`), `deploy/.env.example`, `test/compose`, `test/integration`
 
 ## 4. Documents
 

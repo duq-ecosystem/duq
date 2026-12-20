@@ -77,9 +77,22 @@ declares, so `internal/client` names no channel. `DUQ_CLIENT_LAUNCH_AGE` is in s
 
 ### D-5. The address, one way
 
-`publicURL` of the installer asks `Address of Duq` until it is `https://<host>` without a path; an empty answer is
-asked again; with no input and no kept address the installer fails with
-`Duq needs its address: run the install command and give it.`. `DUQ_PUBLIC_EDGE`, its question, the printed line
+`publicURL` of the installer asks `Address of Duq` until it is `https://<host>` without a path. The host is a
+name or an IP address: an installation needs no domain. `Options.Outbound`, given by `cmd/duq`, returns the
+machine's address to the internet — the local address of a UDP socket connected to a public address, which sends
+nothing; when it is a public address (not private, shared, loopback or link-local), `https://<it>` is the
+question's default, taken by Enter and by a run with no input. Without such a default an empty answer is asked
+again, and a run with no input and no kept address fails with
+`Duq needs its address: run the install command and give it.`.
+
+The service `edge` is configured by a Caddyfile given inline in `compose.yaml` (`configs` with `content`): the site
+`{$DUQ_PUBLIC_HOST}` with `reverse_proxy duq:8081` and
+`tls { issuer acme https://acme-v02.api.letsencrypt.org/directory { profile shortlived } }`. Let's Encrypt gives a
+certificate of an IP address only under the profile `shortlived` (valid 160 hours, renewed by Caddy), and Caddy asks
+for one only with this explicit issuer; the same configuration serves a name, so there is one path. Verified on
+20.12.2026 on the production server: Caddy 2.11.9 of the project's mirror obtained the certificate of the server's
+IP address by http-01, Telegram for Android opened a Mini App at `https://<IP>/` with its launch data, and the
+authorization servers of Linear, Notion and Sentry registered a client with a redirect address on an IP address. `DUQ_PUBLIC_EDGE`, its question, the printed line
 and `DUQ_PUBLIC_PORT` are deleted; the service `edge` has no profile and reaches the core as `duq:8081`.
 
 When `docker compose ps` shows no running `edge`, the installer opens a listener on `:80` and `:443` and closes it;
@@ -100,8 +113,11 @@ same of a sign-in.
 
 ## Risks / Trade-offs
 
-- An installation needs a domain and the ports 80 and 443 → the price of a client in Telegram; stated in
-  `README.md` before the install command.
+- An installation needs a public IP address and the ports 80 and 443 → the price of a client in Telegram; stated
+  in `README.md` before the install command. A domain is optional.
+- Caddy marks the option `profile` experimental → the pinned image is the one verified; a new Caddy is verified by
+  the scenario "Duq obtains the certificate of its address" before its digest is taken.
+- An authorization server may refuse a redirect address on an IP address → the owner gives a domain as the address.
 - The launch data is good for `DUQ_CLIENT_LAUNCH_AGE` → a copy of it acts as the owner for that time; it travels
   only over HTTPS to Duq's own address.
 

@@ -37,8 +37,8 @@ Nothing new. `.env` loses `DUQ_PUBLIC_EDGE` and `DUQ_PUBLIC_PORT` and gains `DUQ
 
 - A session, a token or a password of a client: every request is checked by its launch data.
 - Any way to serve the address by another web server, a tunnel or another port.
-- An address without a domain (a certificate for the server's IP address): Telegram's documents do not say a Mini
-  App may have such an address, and it was not verified.
+- A hostname of a third party's service for an installation without a domain (`sslip.io`, a tunnel): the
+  certificate is given to the IP address itself.
 - The conversation itself in the client: the chat is the place of the conversation.
 - Any other client than the Mini App.
 

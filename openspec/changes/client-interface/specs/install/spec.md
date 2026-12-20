@@ -14,13 +14,24 @@ has an address now, and Duq serves it.
 ### Requirement: The installer asks for the address of Duq
 
 After the engine's questions the installer SHALL ask `Address of Duq` unless `.env` holds one, and keep the answer
-as `DUQ_PUBLIC_URL`. Any answer other than `https://<host>` without a path, an empty one included, SHALL be asked
-for again. With no input and no kept address the installer SHALL fail with
-`Duq needs its address: run the install command and give it.`. It SHALL ask nothing else about the address.
+as `DUQ_PUBLIC_URL`. An installation needs no domain: on a machine with a public IP address the question SHALL
+offer `https://<that address>`, which Enter accepts. Any other answer than `https://<host>` without a path SHALL be
+asked for again. With no input and no kept address the installer SHALL take the offered address, and fail with
+`Duq needs its address: run the install command and give it.` when there is none to offer.
 
 #### Scenario: The owner gives the installation its address
 - **WHEN** the owner runs the install command on production and gives the installation's domain
 - **THEN** `.env` holds `DUQ_PUBLIC_URL` with that address, and the stack is up
+
+#### Scenario: Pipeline: A machine with a public address needs no domain
+- **GIVEN** a machine whose address to the internet is `203.0.113.7`
+- **WHEN** the owner presses Enter at `Address of Duq`, and, on another run, the installer runs with no input
+- **THEN** `.env` holds `DUQ_PUBLIC_URL=https://203.0.113.7` in both
+
+#### Scenario: Pipeline: A machine without a public address is asked for one
+- **GIVEN** a machine whose address to the internet is `10.0.0.5`
+- **WHEN** the owner presses Enter, then answers `https://duq.example`
+- **THEN** the question is asked twice with nothing offered, and `.env` holds `DUQ_PUBLIC_URL=https://duq.example`
 
 #### Scenario: Pipeline: An address that is not one is asked for again
 - **WHEN** the owner answers nothing, then `duq.example`, then `https://duq.example/x`, then `https://duq.example`
@@ -32,7 +43,7 @@ for again. With no input and no kept address the installer SHALL fail with
 - **THEN** the question is not asked, and the installer ends without an error
 
 #### Scenario: Pipeline: A deployment of an installation without an address fails
-- **GIVEN** an installation whose `.env` holds `DUQ_PUBLIC_URL=`
+- **GIVEN** an installation whose `.env` holds `DUQ_PUBLIC_URL=`, on a machine without a public address
 - **WHEN** the installer runs with no input
 - **THEN** it fails with `Duq needs its address: run the install command and give it.` and starts nothing
 
@@ -44,7 +55,8 @@ for again. With no input and no kept address the installer SHALL fail with
 ### Requirement: Duq serves its address itself
 
 The stack SHALL always run the service `edge`, Caddy, which listens on the ports 80 and 443, obtains the
-certificate of the address's host and forwards every request to the core's public port. There SHALL be no other
+certificate of the address's host, a name or an IP address alike, and forwards every request to the core's public
+port. There SHALL be no other
 way to serve the address, and the core's public port SHALL NOT be published on the machine.
 
 #### Scenario: Duq obtains the certificate of its address
@@ -56,9 +68,9 @@ way to serve the address, and the core's public port SHALL NOT be published on t
 #### Scenario: Pipeline: The edge is in every stack
 - **GIVEN** `.env` with `DUQ_PUBLIC_URL=https://duq.example`, for each engine
 - **WHEN** `docker compose config` is read
-- **THEN** it names the service `edge` with the ports 80 and 443, the command
-  `caddy reverse-proxy --from duq.example --to duq:8081` and a health check that requests
-  `https://duq.example/oauth/client.json`, and publishes no port 8081
+- **THEN** it names the service `edge` with the ports 80 and 443, a Caddy configuration of the site `duq.example`
+  that forwards to `duq:8081` and asks Let's Encrypt for a certificate of the profile `shortlived`, and a health
+  check that requests `https://duq.example/oauth/client.json`, and publishes no port 8081
 
 ### Requirement: The installer says when the address cannot be served
 
