@@ -24,9 +24,6 @@ var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
 // nothingAsks is the answer to a key no connector waits for.
 const nothingAsks = "Nothing asks for a key."
 
-// streamableHTTP is the transport of a server connected by its address.
-const streamableHTTP = "streamable-http"
-
 // Limits are the bounds of what is kept of a server: its tools, and the bytes of a tool's description and of its
 // schema.
 type Limits struct {
@@ -255,7 +252,7 @@ func (m *Manager) found(ctx context.Context, server string) (c Connector, checke
 		if m.shippedName(name) {
 			name = addressName(name)
 		}
-		c := Connector{Name: name, Title: registry.Shown(u.Host), URL: server, Transport: streamableHTTP}
+		c := Connector{Name: name, Title: registry.Shown(u.Host), URL: server, Transport: mcp.StreamableHTTP}
 		unknown, err := m.taken(ctx, c)
 		return c, false, unknown, err
 	}
@@ -358,7 +355,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 	case m.signIns.publicURL == "":
 		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
 			"run the install command again and give one."
-	case c.Transport != streamableHTTP:
+	case c.Transport != mcp.StreamableHTTP:
 		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
 	default:
 		return m.begin(ctx, c, again)

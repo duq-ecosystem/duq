@@ -23,11 +23,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// streamableHTTP is the transport of a server that speaks the streamable HTTP transport of MCP.
-const streamableHTTP = "streamable-http"
-
-// sse is the transport of a server that speaks the SSE transport of the 2024-11-05 version of MCP.
-const sse = "sse"
+// The transports of MCP the client speaks, by the names the MCP Registry gives them.
+const (
+	// StreamableHTTP is the streamable HTTP transport of MCP.
+	StreamableHTTP = "streamable-http"
+	// SSE is the SSE transport of the 2024-11-05 version of MCP.
+	SSE = "sse"
+)
 
 // ErrUnauthorized is the error of a server that answered with the status 401.
 var ErrUnauthorized = errors.New("the server asks for a sign-in")
@@ -35,7 +37,7 @@ var ErrUnauthorized = errors.New("the server asks for a sign-in")
 // Server is where an MCP server is and what it is sent.
 type Server struct {
 	URL string
-	// Transport is "streamable-http" or "sse".
+	// Transport is StreamableHTTP or SSE.
 	Transport string
 	Headers   map[string]string
 	// OAuth is how the sessions sign in to the server, or nil for a server Duq has not signed in to.
@@ -149,11 +151,11 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 // HTTP transport; the SDK signs in over no other.
 func connection(s Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
 	switch s.Transport {
-	case streamableHTTP:
+	case StreamableHTTP:
 		return &sdk.StreamableClientTransport{
 			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
 		}, nil
-	case sse:
+	case SSE:
 		return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}, nil
 	default:
 		return nil, fmt.Errorf("unknown transport %q", s.Transport)

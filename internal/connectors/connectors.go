@@ -29,7 +29,7 @@ type Connector struct {
 	Name  string
 	Title string
 	URL   string
-	// Transport is "streamable-http" or "sse".
+	// Transport is mcp.StreamableHTTP or mcp.SSE.
 	Transport string
 	Headers   []Header
 	// Connected reports whether the server's tools were read.
