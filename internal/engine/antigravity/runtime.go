@@ -358,7 +358,7 @@ func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
 		return in.ServerName == mcpbridge.ServerName && offered[in.ToolName]
 	}
 	for _, prefix := range []string{
-		"mcp__" + mcpbridge.ServerName + "__",
+		mcpbridge.ToolPrefix,
 		"mcp_" + mcpbridge.ServerName + "_",
 		mcpbridge.ServerName + "/",
 	} {

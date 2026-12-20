@@ -24,6 +24,9 @@ import (
 // ServerName is the MCP server name registered with CLI runtimes.
 const ServerName = "duq"
 
+// ToolPrefix is the prefix a runtime gives the name of each of Duq's tools: mcp__<server>__<tool>.
+const ToolPrefix = "mcp__" + ServerName + "__"
+
 const (
 	tokenBytes        = 32
 	emptyObjectSchema = `{"type":"object"}`
@@ -40,28 +43,27 @@ type stepState struct {
 // Bridge serves the active step's tools over MCP and records every tool call and response in order.
 type Bridge struct {
 	token      string
-	server     *mcp.Server
+	mcpServer  *mcp.Server
 	mcpHandler *mcp.StreamableHTTPHandler
 
 	mu         sync.Mutex
 	registered []string
 	step       *stepState
 	// err is the first error the provider returned since the last SetStep.
-	err  error
-	srv  *http.Server
-	url  string
-	done chan struct{}
+	err        error
+	httpServer *http.Server
+	url        string
+	// served receives the error the HTTP server's Serve returned.
+	served chan error
 }
 
 // New creates a bridge protected by a fresh random 32-byte bearer token.
-func New() (*Bridge, error) {
+func New() *Bridge {
 	raw := make([]byte, tokenBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return nil, err
-	}
+	_, _ = rand.Read(raw) // It never returns an error.
 	b := &Bridge{
 		token: hex.EncodeToString(raw),
-		server: mcp.NewServer(
+		mcpServer: mcp.NewServer(
 			&mcp.Implementation{Name: ServerName, Version: "1.0.0"},
 			&mcp.ServerOptions{
 				Capabilities: &mcp.ServerCapabilities{
@@ -71,18 +73,18 @@ func New() (*Bridge, error) {
 		),
 	}
 	b.mcpHandler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return b.server
+		return b.mcpServer
 	}, &mcp.StreamableHTTPOptions{JSONResponse: true})
-	return b, nil
+	return b
 }
 
-// Token returns the bearer token required by Handler.
+// Token returns the bearer token required by handler.
 func (b *Bridge) Token() string {
 	return b.token
 }
 
-// Handler returns the bearer-checked MCP HTTP handler.
-func (b *Bridge) Handler() http.Handler {
+// handler returns the bearer-checked MCP HTTP handler.
+func (b *Bridge) handler() http.Handler {
 	want := []byte("Bearer " + b.token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := []byte(r.Header.Get("Authorization"))
@@ -124,10 +126,10 @@ func (b *Bridge) SetStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	b.mu.Unlock()
 
 	if len(prev) > 0 {
-		b.server.RemoveTools(prev...)
+		b.mcpServer.RemoveTools(prev...)
 	}
 	for i, tl := range listed {
-		b.server.AddTool(&mcp.Tool{
+		b.mcpServer.AddTool(&mcp.Tool{
 			Name:        tl.Name,
 			Description: tl.Description,
 			InputSchema: schemas[i],
@@ -170,36 +172,34 @@ func (b *Bridge) Listen(ctx context.Context) (string, error) {
 		return "", err
 	}
 	srv := &http.Server{ //nolint:gosec // G112: the listener is bound to loopback only.
-		Handler: b.Handler(),
+		Handler: b.handler(),
 	}
-	done := make(chan struct{})
-	b.srv = srv
+	served := make(chan error, 1)
+	b.httpServer = srv
 	b.url = "http://" + ln.Addr().String() + "/mcp"
-	b.done = done
-	go func() {
-		defer close(done)
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return
-		}
-	}()
+	b.served = served
+	go func() { served <- srv.Serve(ln) }()
 	return b.url, nil
 }
 
-// Close stops the HTTP server if listening and clears the active step provider.
+// Close stops the HTTP server if listening, returning what ended it other than Close, and clears the active step
+// provider.
 func (b *Bridge) Close() error {
 	b.mu.Lock()
 	b.step = nil
-	srv := b.srv
-	done := b.done
-	b.srv = nil
+	srv := b.httpServer
+	served := b.served
+	b.httpServer = nil
 	b.url = ""
-	b.done = nil
+	b.served = nil
 	b.mu.Unlock()
 	if srv == nil {
 		return nil
 	}
 	err := srv.Close()
-	<-done
+	if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+		err = errors.Join(err, serveErr)
+	}
 	return err
 }
 

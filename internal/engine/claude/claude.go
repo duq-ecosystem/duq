@@ -151,11 +151,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (str
 		return "", false, nil
 	}
 	if e.bridge == nil {
-		b, err := mcpbridge.New()
-		if err != nil {
-			return "", false, err
-		}
-		e.bridge = b
+		e.bridge = mcpbridge.New()
 	}
 	listed, err := e.bridge.SetStep(ctx, provider)
 	if err != nil {
@@ -197,10 +193,7 @@ func (e *Engine) process(system, session, token, mcpConfig string) (*process, bo
 	}
 	fresh := session == ""
 	if fresh {
-		var err error
-		if session, err = newSession(); err != nil {
-			return nil, false, err
-		}
+		session = newSession()
 	}
 	p, err := start(e.cfg, token, system, session, fresh, mcpConfig)
 	if err != nil {
@@ -249,7 +242,7 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string, watch fun
 			case "thinking":
 				reasoning.WriteString(block.Thinking)
 			case "tool_use":
-				if hasTools && strings.HasPrefix(block.Name, mcpToolPrefix) {
+				if hasTools && strings.HasPrefix(block.Name, mcpbridge.ToolPrefix) {
 					continue
 				}
 				return engine.Reply{}, errors.Join(engine.ErrToolRejected, e.stop())
