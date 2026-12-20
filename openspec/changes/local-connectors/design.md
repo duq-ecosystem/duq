@@ -70,6 +70,12 @@ the session and kept, as for any server.
 A search line of a package server ends with `(runs beside Duq: <type> <identifier> <version>)`; `/connectors` shows
 the same after the connector's title.
 
+The card of `connectors_connect` for a package server, by `tools.Tool.Card` of `connector-hardening`, is
+`Connect <title> — runs beside Duq: <type> <identifier> <version>`, then `Asks for: <variables>` when the package
+declares required variables, then `Not checked by Duq.` for a server that is not shipped with Duq; the approval
+runs exactly the package the card named. The search line carries the mark `(not checked by Duq)` after its other
+marks. This change is implemented after `connector-hardening`.
+
 ### D-8. Tests
 
 Unit: the choice of a package, the command of each type, the environment, the variables and their questions, one

@@ -14,7 +14,7 @@
 - [ ] 2.3 `mcp.Client`: the kept session of a package server, its environment, its start and its end (scenarios of
       the second and the third requirement)
 - [ ] 2.4 `Manager`: the variables and their questions, removing (scenarios of the fourth and the fifth
-      requirement); the search line and `/connectors`; `cmd/duq`
+      requirement); the search line, the card (scenario "The card of a package server names what will run") and `/connectors`; `cmd/duq`
 
 ## 3. The stack
 
