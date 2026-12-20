@@ -253,7 +253,7 @@ func installation(t *testing.T, image string) string {
 			line = key + "=" + uniqueProject(t)
 		case "DUQ_IMAGE":
 			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT":
+		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT", "DUQ_PUBLIC_PORT":
 			line = key + "=" + freePort(t)
 		case "DUQ_ENGINE":
 			line = key + "=native"

@@ -49,6 +49,9 @@ services:
       DUQ_MCP_REGISTRY_URL: ${DUQ_MCP_REGISTRY_URL:?}
       DUQ_CONNECTORS_SEARCH_LIMIT: ${DUQ_CONNECTORS_SEARCH_LIMIT:?}
       DUQ_CONNECTORS_TIMEOUT: ${DUQ_CONNECTORS_TIMEOUT:?}
+      DUQ_CONNECTORS_SIGNIN_TIMEOUT: ${DUQ_CONNECTORS_SIGNIN_TIMEOUT:?}
+      DUQ_PUBLIC_URL: ${DUQ_PUBLIC_URL?}
+      DUQ_PUBLIC_ADDR: ":8081"
       DUQ_ENGINE_COMMAND: /opt/duq/engine/runtime
       DUQ_ENGINE_DIR: /var/lib/duq/engine
       DUQ_ENGINE_ADDR: engine:9091
@@ -58,6 +61,7 @@ services:
     ports:
       - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
       - 127.0.0.1:${DUQ_NODES_PORT:?}:9090
+      - 127.0.0.1:${DUQ_PUBLIC_PORT:?}:8081
     depends_on:
       postgres:
         condition: service_healthy
@@ -97,6 +101,20 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # The public address when Duq serves it itself: Caddy obtains and renews its certificate and forwards every request
+  # to the core's public port.
+  edge:
+    image: ghcr.io/duq-ecosystem/mirror/caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    command: ["caddy", "reverse-proxy", "--from", "${DUQ_PUBLIC_HOST?}", "--to", "duq:8081"]
+    profiles: ["edge"]
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - edge-data:/data
+    restart: unless-stopped
+    logging: *logging
+
 networks:
   # The core and the runtime's service only: no route from the runtime to Postgres.
   runtime:
@@ -104,3 +122,4 @@ networks:
 volumes:
   postgres-data:
   engine-data:
+  edge-data:

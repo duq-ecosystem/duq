@@ -3,6 +3,8 @@ package compose
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -139,7 +141,7 @@ func TestStackRefusesAMissingRuntime(t *testing.T) {
 		switch key {
 		case "DUQ_IMAGE":
 			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT":
+		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT", "DUQ_PUBLIC_PORT":
 			line = key + "=" + freePort(t)
 		case "DUQ_ENGINE_RUNTIME":
 			line = key + "=" + filepath.Join(t.TempDir(), "missing")
@@ -184,7 +186,7 @@ func stackEnv(t *testing.T, image, profiles string) string {
 		switch key {
 		case "DUQ_IMAGE":
 			line = key + "=" + image
-		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT":
+		case "DUQ_HTTP_PORT", "DUQ_NODES_PORT", "DUQ_PUBLIC_PORT":
 			line = key + "=" + freePort(t)
 		case "DUQ_ENGINE_RUNTIME":
 			line = key + "=" + runtime
@@ -302,5 +304,60 @@ func TestTheStackHasNoContainerOfNATS(t *testing.T) {
 	}
 	if got := strings.Fields(services); len(got) == 0 || slices.Contains(got, "nats") {
 		t.Errorf("the stack has the containers of %q, want some and none of nats", got)
+	}
+}
+
+// TestTheEdgeServesThePublicAddress reads the stack of a configuration whose public address Duq serves itself:
+// caddy validate does not read the command reverse-proxy, so docker compose config is what checks it.
+func TestTheEdgeServesThePublicAddress(t *testing.T) {
+	var lines []string
+	for _, line := range exampleEnv() {
+		key, _, _ := strings.Cut(line, "=")
+		switch key {
+		case "DUQ_ENGINE":
+			line = key + "=antigravity"
+		case "COMPOSE_PROFILES":
+			line = key + "=runtime,edge"
+		case "DUQ_PUBLIC_URL":
+			line = key + "=https://duq.example"
+		case "DUQ_PUBLIC_HOST":
+			line = key + "=duq.example"
+		case "DUQ_PUBLIC_EDGE":
+			line = key + "=true"
+		}
+		lines = append(lines, line)
+	}
+	envFile := writeEnvFile(t, lines)
+
+	out, err := run(t, "docker", "compose", "--project-name", uniqueProject(t), "--env-file", envFile, "config",
+		"--format", "json")
+	if err != nil {
+		t.Fatalf("docker compose config: %v\n%s", err, out)
+	}
+	var stack struct {
+		Services map[string]struct {
+			Command []string `json:"command"`
+			Ports   []struct {
+				Target    int    `json:"target"`
+				Published string `json:"published"`
+			} `json:"ports"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal([]byte(out), &stack); err != nil {
+		t.Fatalf("docker compose config is not JSON: %v\n%s", err, out)
+	}
+	edge, ok := stack.Services["edge"]
+	if !ok {
+		t.Fatalf("the stack has no service edge:\n%s", out)
+	}
+	if want := []string{"caddy", "reverse-proxy", "--from", "duq.example", "--to", "duq:8081"}; !slices.Equal(edge.Command, want) {
+		t.Errorf("the command of edge is %q, want %q", edge.Command, want)
+	}
+	var ports []string
+	for _, p := range edge.Ports {
+		ports = append(ports, fmt.Sprintf("%s:%d", p.Published, p.Target))
+	}
+	if want := []string{"80:80", "443:443"}; !slices.Equal(ports, want) {
+		t.Errorf("the ports of edge are %q, want %q", ports, want)
 	}
 }
