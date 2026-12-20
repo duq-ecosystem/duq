@@ -142,11 +142,6 @@ func (a *Agent) Run(ctx context.Context) error {
 	return first
 }
 
-// Start finds the owner, reads the journal, and has the runner greet the owner on the version once Run runs. A turn
-// that was running when the core stopped stays open, and Run runs it again in a new engine session: the runtime's
-// session may hold its message unanswered. Without an owner it fails with errNoOwner, and without an account of the
-// owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
-// open: Run delivers it before it runs the next turn.
 func (a *Agent) defaultApprovals() (channel.Approvals, error) {
 	ap, ok := a.channels[a.defaultChannel].(channel.Approvals)
 	if !ok {
@@ -155,6 +150,11 @@ func (a *Agent) defaultApprovals() (channel.Approvals, error) {
 	return ap, nil
 }
 
+// Start finds the owner, reads the journal, and has the runner greet the owner on the version once Run runs. A turn
+// that was running when the core stopped stays open, and Run runs it again in a new engine session: the runtime's
+// session may hold its message unanswered. Without an owner it fails with errNoOwner, and without an account of the
+// owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
+// open: Run delivers it before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
 	if _, err := a.defaultApprovals(); err != nil {
 		return err

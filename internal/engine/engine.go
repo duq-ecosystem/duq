@@ -23,19 +23,19 @@ import (
 // period.
 var (
 	// ErrSignedOut is the error of a step on an engine that is not signed in.
-	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrNoText is the error of a step whose answer has no text.
-	ErrNoText = errors.New("the engine returned no text.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrNoText = errors.New("the engine returned no text.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrCutOff is the error of a step whose answer the model did not finish.
-	ErrCutOff = errors.New("the model's answer was cut off at its length limit.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrCutOff = errors.New("the model's answer was cut off at its length limit.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrRefused is the error of a step the model refused to answer.
-	ErrRefused = errors.New("the model refused to answer.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrRefused = errors.New("the model refused to answer.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrTimeout is the error of a step that took longer than Config.Timeout.
-	ErrTimeout = errors.New("the model did not answer in time.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrTimeout = errors.New("the model did not answer in time.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrNoUsage is the error of a step whose answer does not report its token counts.
-	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrUnreachable is the error of a step on an engine the core cannot reach.
-	ErrUnreachable = errors.New("the engine is not reachable.") //nolint:staticcheck // ST1005: a sentence for the owner.
+	ErrUnreachable = errors.New("the engine is not reachable.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 )
 
 // Request is one call of the model.
