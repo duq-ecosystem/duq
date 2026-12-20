@@ -20,32 +20,30 @@ code that makes it pass. One commit per task.
       entries, the connector's name, the form of the shipped list. Verified by
       `go test -short -race -count=1 ./internal/connectors/...`
 
-## 3. The channel
+## 3. The core
 
-- [ ] 3.1 `internal/channel`, `internal/channel/telegram`, `internal/agent/engine.go` (D-6), covering the four
-      scenarios of `A channel sends messages with choices`. Verified by
-      `go test -short -race -count=1 ./internal/channel/... ./internal/agent/`
-
-## 4. The core
-
-- [ ] 4.1 `internal/connectors` (D-5): `Provider`, covering
+- [ ] 3.1 `internal/connectors` (D-4): `Manager` — the search, the connection, `Key`, covering the `Pipeline:`
+      scenarios of the first two requirements of the delta but those of the command `/key`
+- [ ] 3.2 `internal/connectors` (D-4): `Manager` — the states, the list, the refresh, the removal, covering the
+      `Pipeline:` scenarios of `The owner tells Duq how each tool runs` and
+      `Duq lists, refreshes and removes what is connected`
+- [ ] 3.3 `internal/connectors` (D-5): `Provider`, covering `Pipeline: The managing tools carry their marks`,
       `Pipeline: The list holds what is kept, without the tools that are off` and
       `Pipeline: A call goes to the server under the tool's own name`
-- [ ] 4.2 `internal/agent/connect.go` (D-4): `/connect`, the connection and `/key`, covering every `Pipeline:`
-      scenario of the first three requirements of the delta
-- [ ] 4.3 `internal/agent/connect.go` (D-4): the tools' message and its presses, `/connectors`, refresh, removal,
-      the commands without buttons, covering the remaining `Pipeline:` scenarios of the delta but the Postgres one
-- [ ] 4.4 `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.golangci.yaml` (D-5): the three variables, the
-      provider behind the gate, the import rules of the new packages. Verified by
-      `go test -short -race -count=1 ./cmd/duq/ ./deploy/`
-- [ ] 4.5 `AGENTS.md`: the rows of the new packages and of the changed ones
+- [ ] 3.4 `internal/connectors`, `internal/agent/connect.go` (D-4a): `Manager.Command` and the three commands of the
+      core, covering the `Pipeline:` scenarios of `The same actions are commands of the core for debugging` and the
+      two of `/key`. Verified by `go test -short -race -count=1 ./internal/connectors/... ./internal/agent/`
+- [ ] 3.5 `cmd/duq`, `deploy/.env.example`, `deploy/compose.yaml`, `.golangci.yaml` (D-5): the three variables, the
+      provider behind the gate, the commands bound to `Manager.Command`, the import rules of the new packages.
+      Verified by `go test -short -race -count=1 ./cmd/duq/ ./deploy/`
+- [ ] 3.6 `AGENTS.md`: the rows of the new packages and of the changed ones
 
-## 5. Checks and production
+## 4. Checks and production
 
-- [ ] 5.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,
+- [ ] 4.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`,
       `go test -short -race -count=1 ./...`, `go test -race -count=1 -p 1 ./test/integration/`,
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
-- [ ] 5.2 Pull request, CI green, merged by rebase, deployed; every scenario of the delta without `Pipeline:` is
+- [ ] 4.2 Pull request, CI green, merged by rebase, deployed; every scenario of the delta without `Pipeline:` is
       verified on production in the real Telegram, on the engines `antigravity`, `claude` and `native`; every
       server of `featured.json` is connected once, and one that does not connect is removed from the file
 

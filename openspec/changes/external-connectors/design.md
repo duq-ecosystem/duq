@@ -4,9 +4,10 @@
 
 See `proposal.md`. Today `cmd/duq` builds `approval.NewGate(nil)`: no provider of tools. `tools.Provider` is
 `List` and `Call`; a `tools.Tool` has `Name`, `Description`, `InputSchema`, `Consequences`. The engines get the gated
-provider of a turn; A-11 switches the vendors' own tool search off, so every engine is given every tool. The core
-answers `/engine` itself in `agent.accept` and sends choice buttons through `channel.Choices`. The store of secrets
-keeps `<kind>/<name>`.
+provider of a turn; A-11 switches the vendors' own tool search off, so every engine is given every tool. A tool
+with `Consequences` runs only after the owner pressed `Approve` on its card, which shows the tool's name,
+description and arguments. The core answers `/engine` itself in `agent.accept`. The store of secrets keeps
+`<kind>/<name>`.
 
 The standard (researched 2026-12-20): the MCP Registry API v0.1 (`GET /v0.1/servers?search=&version=latest&limit=`,
 `GET /v0.1/servers/{name}/versions/latest`, no sign-in), whose entries are `server.json`: `remotes[]` with `type`
@@ -15,8 +16,8 @@ with `{variable}` placeholders). The Go SDK gives `StreamableClientTransport` an
 
 ## Goals / Non-Goals
 
-**Goals:** a server without a sign-in connects with one press; a server with a key with one press and one message;
-what the model is told about a tool is what the owner saw.
+**Goals:** the owner asks in words and presses `Approve` once; a server with a key needs one message more; what the
+model is told about a tool is what was kept at the connection.
 
 **Non-Goals:** OAuth, packages, tool search (the next three changes).
 
@@ -84,7 +85,7 @@ Rejected: a kept session per server — state in memory that a restart loses and
 `context7` (`https://mcp.context7.com/mcp`), `deepwiki` (`https://mcp.deepwiki.com/mcp`), `microsoft-learn`
 (`https://learn.microsoft.com/api/mcp`), `huggingface` (`https://huggingface.co/mcp`), `cloudflare-docs`
 (`https://docs.mcp.cloudflare.com/mcp`), `gitmcp` (`https://gitmcp.io/docs`), all `streamable-http`. A unit test
-checks the file's form; task 5.2 connects each on production and removes one that does not connect.
+checks the file's form; task 4.2 connects each on production and removes one that does not connect.
 
 `internal/connectors/registry`: `Search(ctx, words) ([]Entry, error)` calls
 `GET <DUQ_MCP_REGISTRY_URL>/v0.1/servers?search=<words>&version=latest&limit=<DUQ_CONNECTORS_SEARCH_LIMIT>`;
@@ -96,82 +97,87 @@ The connector's name of a registry entry: the part of its name after the last `/
 characters outside `[a-z0-9]` turned into `-`, the `-` at the ends cut, at most 24 characters. Of an address: its
 host, by the same rule.
 
-### D-4. The commands
+### D-4. The tools that manage the connections
 
-`internal/agent/connect.go`; `agent.New` is given `Connectors` (the store, the client, the registry, the featured
-list, the store of secrets) after `Engines`. All texts go to the address of the command or the press.
+`connectors.Manager` (in `internal/connectors`) holds the actions over the store, the client, the registry, the
+featured list and the store of secrets. Each action returns text; a failure of the outside is text that says so,
+never an error of the turn.
 
-`/connect`:
-- no word: `Connect an MCP server:` with one button per featured server not connected yet (`featured:<name>`, label
-  its title), one per row, and the lines `Search: /connect <words>` and `By address: /connect https://…`.
-- one word that begins with `https://`: connect the address (the title is the host, transport `streamable-http`).
-- one word that contains `/`: `registry.Get`, then connect the entry.
-- otherwise: `registry.Search` of the words. No entry: `Nothing found for "<words>".` Else `Found for "<words>":`,
-  one line per entry `<title or name> — <description>`, and one button per entry (`server:<registry name>`, label the
-  title or name); an entry whose choice identifier is longer than 48 bytes gets no button and its line ends with
-  `/connect <registry name>`.
+| Tool | Consequences | Arguments | Action |
+|---|---|---|---|
+| `connectors_search` | no | `query` (may be empty) | The featured servers not connected yet, then, for a non-empty query, `registry.Search`. One line per server: `<name> — <title>: <description>`, with `(needs a key)` when it declares a required secret header. The name is the featured name or the registry name. Nothing: `Nothing found for "<query>".` |
+| `connectors_list` | no | — | Every connector: its name, title, address, `waits for a key` when it does, and its tools with their states; none: `No MCP server is connected.` |
+| `connectors_connect` | yes | `server`: a name `connectors_search` returned, or an `https://` address | Connects the server, as below |
+| `connectors_set_tools` | yes | `connector`, `tools` (names; empty for all), `state` (`asks`, `free`, `off`) | `Store.SetState` for each, then `<title>: <n> tools set to <state>.`; an unknown connector, tool or state is named |
+| `connectors_refresh` | no | `connector` | Reads the tools again: one with the same name, description and schema keeps its state, a new or changed one is `asks`; `<title>: new <names>; changed <names>; gone <names>.`, each part `none` when empty |
+| `connectors_remove` | yes | `connector` | Deletes the connector, its tools and its secret: `<title> is removed.` |
 
-A press on `featured:<name>` or `server:<name>` connects that server.
+The tools' descriptions tell the model what each is for, that a tool of a server asks the owner before every call
+until the owner says it may run freely, and that a key is never taken from the conversation: the owner sends
+`/key <connector> <key>`.
 
-Connecting a server:
-1. A connector of its name exists: `<title> is already connected: /connectors`.
-2. `Store.Add`. For each declared header that is required and secret, without a kept value: send
-   `<title> needs a key: <header's description>. Send /key <name> <key>` and stop.
-3. `Client.Tools`. `ErrUnauthorized`: the connector is removed and `<title> asks for a sign-in Duq cannot do yet.`
-   is sent. Another error: removed, `<title> did not connect: <error>`.
+Connecting (`server` that begins with `https://`: that address, title its host, transport `streamable-http`; a
+featured name: that entry; otherwise `registry.Get`):
+1. A connector of its name exists: `<title> is already connected.`
+2. `Store.Add`. A declared header that is required and secret has no kept value:
+   `<title> needs a key: <the header's description>. The owner sends: /key <name> <key>`, and the connector waits.
+3. `Client.Tools`. `ErrUnauthorized`: the connector is removed, `<title> asks for a sign-in Duq cannot do yet.`
+   Another error: removed, `<title> did not connect: <error>`.
 4. Each tool becomes a `Tool` in the server's order with the state `asks`; a tool whose model name (D-5) is longer
-   than 64 characters or equals an earlier one's is left out and named in the line `Left out: …`. `Store.SetTools`.
-5. The tools' message is sent (below).
+   than 64 characters or equals an earlier one's is left out. `Store.SetTools`.
+5. `<title> is connected as <name>.`, one line per tool with the first line of its description, `Left out: <names>`
+   when any, and `Every tool asks the owner before it runs.`
 
-`/key <name> <key>`: no such connector, or nothing to ask: `Nothing asks for a key.` Otherwise the key becomes the
-value of the first required secret header without one — the key itself, or the header's `value` with its one
-placeholder replaced by the key — kept in `connector/<name>`; then connecting continues at step 2.
+`Manager.Key(name, key)`: no such connector, or no required secret header without a value:
+`Nothing asks for a key.` Otherwise the key becomes the value of the first such header — the key itself, or the
+header's declared `value` with its one placeholder replaced by the key — kept in `connector/<name>`; when another
+header still waits, its question is returned; otherwise connecting continues at step 3.
 
-The tools' message: `<title>: <n> tools. ● asks first, ○ runs freely, ✕ off. Press a tool to change it.` with one
-button per tool, one per row: `<mark> <tool name>`, identifier `tool:<connector>:<position>`; more than 90 tools go
-into further messages of 90. A press moves the tool `asks` → `free` → `off` → `asks` (`Store.SetState`) and updates
-that message's buttons (`UpdateChoices`).
+Rejected: a tool that takes the key from the model — the key would pass through the model's provider and stay in the
+journal.
+Rejected: buttons and menus for the catalogue and the tools' states — the owner asked to talk to Duq, and Duq has
+the tools to do it.
 
-`/connectors`: none connected: `No MCP server is connected: /connect`. Else `Connected:` with a row of three buttons
-per connector: `<title>` (`tools:<name>`, sends the tools' message), `Refresh` (`refresh:<name>`), `Remove`
-(`remove:<name>`). Refresh reads the tools again: a tool with the same name, description and schema keeps its state;
-a new or changed one is `asks`; it sends `<title>: <a> new, <b> changed, <c> gone.` and the tools' message. Remove
-deletes the connector and its secret and sends `<title> is removed.`
+### D-4a. The commands of the core
 
-In a channel without choices every button is a line with its command instead: `/connect <name>`,
-`/connectors tools|refresh|remove <name>`, `/connectors <name> <tool> asks|free|off`; these commands work in every
-channel.
+`internal/agent/connect.go`; `agent.New` is given, after `Engines`,
+`Connectors func(ctx context.Context, command string, words []string) (string, error)`, which `cmd/duq` binds to
+`Manager.Command`. A message of the owner whose command is `connect`, `connectors` or `key` is not appended to the
+journal: the core calls `Connectors` with the command and the words after it and sends the returned text to the
+address the command came from. A stranger's gets the stranger's reply.
 
-A stranger's command gets the stranger's reply; a stranger's press is ignored.
+`Manager.Command` maps, and answers a form it does not know with the usage of that command, one line per form:
+
+| Command | Action |
+|---|---|
+| `/connect` | `connectors_search` with an empty query |
+| `/connect <server>` (one word with `/` or `https://`, or a featured name) | connecting |
+| `/connect <words>` | `connectors_search` of the words |
+| `/connectors` | `connectors_list` |
+| `/connectors refresh <name>`, `/connectors remove <name>` | the refresh, the removal |
+| `/connectors <name> <state>`, `/connectors <name> <tool> <state>` | `connectors_set_tools` for all, for one |
+| `/key <name> <key>` | `Manager.Key` |
+
+A command is the owner's own word, so it runs at once, without a card.
 
 ### D-5. The tools for the model
 
-`connectors.Provider` (in `internal/connectors`) is a `tools.Provider` over the store, the client and the secrets.
-`List`: the tools of every connected connector by connector name and position, without the `off` ones; `Name`
-`<connector>_<tool>` with every character outside `[a-zA-Z0-9_-]` of the tool's name turned into `_`;
-`Consequences` true for `asks`. `Call` finds the tool by that name, reads the secret headers and calls
-`Client.Call` with the server's own tool name. An unknown name is an error. The list changes only when the owner
-changes it, so a prompt cache holds between the steps.
+`connectors.Provider` (in `internal/connectors`) is a `tools.Provider` over `Manager`, the store, the client and the
+secrets. `List`: the six tools of D-4, then the tools of every connected connector by connector name and position,
+without the `off` ones; `Name` `<connector>_<tool>` with every character outside `[a-zA-Z0-9_-]` of the tool's name
+turned into `_`; `Consequences` true for `asks`. `Call` routes a name of D-4 to `Manager`; any other name is found
+among the kept tools, the secret headers are read, and `Client.Call` is called with the server's own tool name. An
+unknown name is an error. No connector may be named `connectors`: such a server is connected as `connectors-mcp`.
+The list changes only when a connection changes, so a prompt cache holds between the steps.
 
 `cmd/duq` builds `approval.NewGate(provider)`.
-
-### D-6. Choices in rows
-
-`channel.Choices` becomes
-
-```go
-SendChoices(ctx, address, text string, rows [][]Choice) (messageID string, err error)
-UpdateChoices(ctx, address, messageID, text string, rows [][]Choice) error
-```
-
-`ChoicePress` gains `MessageID`; an identifier is at most 48 bytes. Telegram: one keyboard row per row,
-`editMessageText` with the keyboard for the update, `message is not modified` counting as success. The engine menu
-sends its buttons as one row.
 
 ## Risks / Trade-offs
 
 - A key typed into the chat stays in the chat's history → named in `proposal.md`; the owner deletes the message.
-- A server with many tools fills the context → the owner turns tools `off`; `tool-discovery` follows.
+- A server with many tools fills the context → the owner has Duq turn tools `off`; `tool-discovery` follows.
+- The model connects a server the owner did not mean → connecting is a tool with consequences: the card shows the
+  server before anything is connected.
 - The registry lists servers nobody checked → every tool asks first until the owner frees it, and its definition is
   the one the owner saw.
 - A featured server stops answering → the owner is told `did not connect`; the list is corrected in a release.
