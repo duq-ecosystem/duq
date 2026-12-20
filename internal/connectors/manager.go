@@ -119,9 +119,13 @@ func asked(value string) bool {
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	c, err := m.store.Get(ctx, server)
 	if errors.Is(err, ErrNotFound) {
-		resolved, unknown := m.resolve(ctx, server)
+		var resolved Connector
+		var unknown error
+		resolved, unknown, err = m.resolve(ctx, server)
 		var refused notAddress
 		switch {
+		case err != nil:
+			return "", err
 		case errors.As(unknown, &refused):
 			return server + " " + refused.Error(), nil
 		case unknown != nil:
@@ -148,33 +152,55 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 }
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry. An address that is not one Duq connects to is a notAddress.
-func (m *Manager) resolve(ctx context.Context, server string) (Connector, error) {
+// a name of the registry; or unknown, why the server is not one Duq connects, which is a notAddress for an address
+// that is not one Duq connects to; or the error of the core.
+func (m *Manager) resolve(ctx context.Context, server string) (c Connector, unknown, err error) {
 	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := m.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil
+		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil, nil
 	}
 	if strings.HasPrefix(server, "https://") {
 		u, err := Address(server)
 		if err != nil {
-			return Connector{}, notAddress{reason: err}
+			return Connector{}, notAddress{reason: err}, nil
 		}
-		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
+		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil, nil
 	}
 	e, err := m.registry.Get(ctx, server)
 	if err != nil {
-		return Connector{}, err
+		return Connector{}, err, nil
 	}
 	if _, err := Address(e.URL); err != nil {
-		return Connector{}, notAddress{reason: err}
+		return Connector{}, notAddress{reason: err}, nil
+	}
+	name, err := m.registryName(ctx, e)
+	if err != nil {
+		return Connector{}, nil, err
 	}
 	headers := make([]Header, 0, len(e.Headers))
 	for _, h := range e.Headers {
 		headers = append(headers, Header(h))
 	}
-	return Connector{
-		Name: entryName(e.Name), Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers,
-	}, nil
+	return Connector{Name: name, Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers}, nil, nil
+}
+
+// registryName returns the name of the connector of the registry entry e: the name of its last segment, or its
+// qualified name when a shipped server, or a kept connector at another address, has that name.
+func (m *Manager) registryName(ctx context.Context, e registry.Entry) (string, error) {
+	name := entryName(e.Name)
+	if slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == name }) {
+		return qualifiedName(e.Name), nil
+	}
+	kept, err := m.store.Get(ctx, name)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return name, nil
+	case err != nil:
+		return "", err
+	case kept.URL != e.URL:
+		return qualifiedName(e.Name), nil
+	}
+	return name, nil
 }
 
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c

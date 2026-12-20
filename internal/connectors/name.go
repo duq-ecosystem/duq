@@ -22,6 +22,14 @@ func entryName(name string) string {
 	return connectorName(name[strings.LastIndex(name, "/")+1:])
 }
 
+// qualifiedName returns the name of the connector of the registry entry name whose own name is taken: its last
+// segment, then the segment before it.
+func qualifiedName(name string) string {
+	at := strings.LastIndex(name, "/")
+	before := name[:max(at, 0)]
+	return connectorName(name[at+1:] + "-" + before[strings.LastIndex(before, "/")+1:])
+}
+
 // hostName returns the name of the connector of an address whose host is host.
 func hostName(host string) string {
 	return connectorName(host)

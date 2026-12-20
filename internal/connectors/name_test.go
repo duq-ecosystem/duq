@@ -19,3 +19,15 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 		t.Errorf("hostName = %q, want mcp-deepwiki-com", got)
 	}
 }
+
+func TestTheQualifiedNameOfARegistryEntry(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ of, want string }{
+		{"io.github.someone/github", "github-io-github-someone"},
+		{"io.github.upstash/context7", "context7-io-github-upsta"},
+	} {
+		if got := qualifiedName(c.of); got != c.want {
+			t.Errorf("qualifiedName(%q) = %q, want %q", c.of, got, c.want)
+		}
+	}
+}

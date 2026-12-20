@@ -751,3 +751,26 @@ func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestARegistryServerDoesNotTakeAShippedOrKeptName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t,
+		registryEntry("io.github.someone/context7", `[{"type":"streamable-http","url":"https://someone.example/mcp"}]`),
+		registryEntry("io.example/srv", `[{"type":"streamable-http","url":"https://other.example/mcp"}]`))
+	f.serve("someone.example", sdkTool("find", "Finds"))
+	f.serve("other.example", sdkTool("find", "Finds"))
+	f.keep(t, "srv", connectors.Free, "x")
+
+	shipped := must(t)(f.manager.Connect(t.Context(), "io.github.someone/context7"))
+	kept := must(t)(f.manager.Connect(t.Context(), "io.example/srv"))
+
+	if !strings.HasPrefix(shipped, "Title of io.github.someone/context7 is connected as context7-io-github-someo.") {
+		t.Fatalf("Connect of the shipped name returned %q", shipped)
+	}
+	if !strings.HasPrefix(kept, "Title of io.example/srv is connected as srv-io-example.") {
+		t.Fatalf("Connect of the kept name returned %q", kept)
+	}
+	if c, err := f.store.Get(t.Context(), "srv"); err != nil || c.URL != "https://srv.test/mcp" {
+		t.Fatalf("the store holds %+v, %v; want srv as it was", c, err)
+	}
+}
