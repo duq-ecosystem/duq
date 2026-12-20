@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 
@@ -30,15 +31,20 @@ type Grant struct {
 	Token        *oauth2.Token    `json:"token"`
 }
 
-// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, Keep, which
-// keeps a grant the authorization server gave or renewed, Load, which reads the kept grant, and Renewing, a lock of
-// one slot held by one renewal of the server's token at a time and by every Keep.
+// Grants keeps the grant of the sign-in to one server.
+type Grants interface {
+	// Update calls change with the kept grant, or nil when none is kept, and keeps the grant change returns; a nil
+	// grant keeps nothing new, and an error of change is Update's. The grant is read, changed and kept under one lock
+	// of the server's grant, so that one change of it runs at a time.
+	Update(ctx context.Context, change func(kept *Grant) (*Grant, error)) error
+}
+
+// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant the sessions start
+// from, or nil for a sign-in, and the grants, which keep a grant the authorization server gave or renewed.
 type OAuth struct {
-	Client   ClientMetadata
-	Grant    *Grant
-	Keep     func(context.Context, Grant) error
-	Load     func(context.Context) (Grant, error)
-	Renewing chan struct{}
+	Client ClientMetadata
+	Grant  *Grant
+	Grants Grants
 }
 
 // Authorization is what the authorization server sent to the redirect address.
@@ -52,8 +58,8 @@ type Authorization struct {
 // address.
 type Fetch func(ctx context.Context, link string) (Authorization, error)
 
-// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and returns
-// the tools the server lists. The session is bounded by ctx alone.
+// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Grants, and
+// returns the tools the server lists. The session is bounded by ctx alone.
 func (c *Client) SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error) {
 	var out []Definition
 	if _, err := c.open(ctx, s, fetch, list(&out)); err != nil {
@@ -95,10 +101,7 @@ func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.Auth
 				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
 				AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
 			}
-			o.Renewing <- struct{}{}
-			err := o.Keep(ctx, g)
-			<-o.Renewing
-			if err != nil {
+			if err := o.Grants.Update(ctx, func(*Grant) (*Grant, error) { return &g, nil }); err != nil {
 				return nil, err
 			}
 			return o.source(refresh, ctx, g), nil
@@ -111,24 +114,27 @@ func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.Auth
 }
 
 // source returns the token source of the grant g, renewed through the HTTP client of refresh, which keeps a token it
-// renewed by o.Keep in ctx. A grant without a refresh token gives its token as it is, as the SDK's own source does,
+// renewed by o.Grants in ctx. A grant without a refresh token gives its token as it is, as the SDK's own source does,
 // so that the server's 401 asks for a sign-in.
 func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource {
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
 	}
-	return &keeping{refresh: refresh, ctx: ctx, grant: g, oauth: o}
+	return &keeping{refresh: refresh, ctx: ctx, grant: g, grants: o.Grants}
 }
 
-// keeping is a token source that renews the token of its grant one renewal of the server at a time, and keeps the
-// grant with every token it renewed. Under o.Renewing it reads the kept grant first, so that a token another session
-// renewed is taken, not renewed again. Its own mutex guards its grant against two calls of Token at once.
+// errNotKept is the error of a renewal of a grant that is no longer kept.
+var errNotKept = errors.New("the sign-in is no longer kept")
+
+// keeping is a token source that renews the token of its grant by one update of the kept grant, and keeps the grant
+// with every token it renewed. It reads the kept grant first, so that a token another session renewed is taken, not
+// renewed again. Its own mutex guards its grant against two calls of Token at once.
 type keeping struct {
 	refresh context.Context
 	ctx     context.Context
 	mu      sync.Mutex
 	grant   Grant
-	oauth   *OAuth
+	grants  Grants
 }
 
 func (k *keeping) Token() (*oauth2.Token, error) {
@@ -137,24 +143,28 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 	if k.grant.Token.Valid() {
 		return k.grant.Token, nil
 	}
-	k.oauth.Renewing <- struct{}{}
-	defer func() { <-k.oauth.Renewing }()
-	kept, err := k.oauth.Load(k.ctx)
+	err := k.grants.Update(k.ctx, func(kept *Grant) (*Grant, error) {
+		if kept == nil {
+			return nil, errNotKept
+		}
+		k.grant = *kept
+		if k.grant.Token.Valid() {
+			return nil, nil
+		}
+		cfg := &oauth2.Config{
+			ClientID: k.grant.ClientID, ClientSecret: k.grant.ClientSecret,
+			Endpoint: oauth2.Endpoint{TokenURL: k.grant.TokenURL, AuthStyle: k.grant.AuthStyle},
+		}
+		token, err := cfg.TokenSource(k.refresh, k.grant.Token).Token()
+		if err != nil {
+			return nil, err
+		}
+		k.grant.Token = token
+		renewed := k.grant
+		return &renewed, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	k.grant = kept
-	if k.grant.Token.Valid() {
-		return k.grant.Token, nil
-	}
-	cfg := &oauth2.Config{
-		ClientID: k.grant.ClientID, ClientSecret: k.grant.ClientSecret,
-		Endpoint: oauth2.Endpoint{TokenURL: k.grant.TokenURL, AuthStyle: k.grant.AuthStyle},
-	}
-	token, err := cfg.TokenSource(k.refresh, k.grant.Token).Token()
-	if err != nil {
-		return nil, err
-	}
-	k.grant.Token = token
-	return token, k.oauth.Keep(k.ctx, k.grant)
+	return k.grant.Token, nil
 }

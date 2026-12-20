@@ -61,6 +61,31 @@ func protected(t *testing.T, token string, tools ...*sdk.Tool) http.Handler {
 	return mux
 }
 
+// memory is the grant of one server kept in memory: it keeps the grants it is given, in order, under a lock of one
+// slot.
+type memory struct {
+	lock  chan struct{}
+	grant *Grant
+	kept  []Grant
+}
+
+// newMemory returns the grant of a server that keeps g, or nothing when g is nil.
+func newMemory(g *Grant) *memory {
+	return &memory{lock: make(chan struct{}, 1), grant: g}
+}
+
+func (m *memory) Update(_ context.Context, change func(*Grant) (*Grant, error)) error {
+	m.lock <- struct{}{}
+	defer func() { <-m.lock }()
+	next, err := change(m.grant)
+	if err != nil || next == nil {
+		return err
+	}
+	m.grant = next
+	m.kept = append(m.kept, *next)
+	return nil
+}
+
 // writeJSON writes body as JSON.
 func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -73,7 +98,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
 	c := New(handlerTransport{t: t, handler: protected(t, "t1", &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout, limits)
 	var link string
-	var kept []Grant
+	grants := newMemory(nil)
 	fetch := func(_ context.Context, l string) (Authorization, error) {
 		link = l
 		u, err := url.Parse(l)
@@ -85,10 +110,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 
 	got, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &OAuth{Client: client, Renewing: make(chan struct{}, 1), Keep: func(_ context.Context, g Grant) error {
-			kept = append(kept, g)
-			return nil
-		}},
+		OAuth: &OAuth{Client: client, Grants: grants},
 	}, fetch)
 
 	if err != nil || len(got) != 1 || got[0].Name != "c" {
@@ -98,7 +120,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	if err != nil || u.Host != "auth.test" || u.Query().Get("client_id") != client.ClientID {
 		t.Fatalf("the fetcher was given %q, want the authorization link of auth.test for the client", link)
 	}
-	if len(kept) != 1 || kept[0].ClientID != client.ClientID || kept[0].TokenURL != "https://auth.test/token" ||
+	if kept := grants.kept; len(kept) != 1 || kept[0].ClientID != client.ClientID || kept[0].TokenURL != "https://auth.test/token" ||
 		kept[0].Token.AccessToken != "t1" || kept[0].Token.RefreshToken != "r" {
 		t.Fatalf("SignIn kept %+v, want the grant of t1", kept)
 	}
@@ -121,7 +143,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 
 		got, err := c.SignIn(t.Context(), Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
-			OAuth: &OAuth{Client: client, Renewing: make(chan struct{}, 1), Keep: func(context.Context, Grant) error { return nil }},
+			OAuth: &OAuth{Client: client, Grants: newMemory(nil)},
 		}, fetch)
 
 		if err != nil || !reflect.DeepEqual(got, []Definition(nil)) {
@@ -137,7 +159,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 
 	_, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &OAuth{Client: client, Renewing: make(chan struct{}, 1), Keep: func(context.Context, Grant) error { return nil }},
+		OAuth: &OAuth{Client: client, Grants: newMemory(nil)},
 	}, func(context.Context, string) (Authorization, error) { return Authorization{}, refused })
 
 	if !errors.Is(err, refused) {
@@ -163,10 +185,7 @@ func expired(tokenURL string) *OAuth {
 		ClientID: client.ClientID, TokenURL: tokenURL,
 		Token: &oauth2.Token{AccessToken: "t0", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)},
 	}
-	return &OAuth{
-		Client: client, Keep: func(context.Context, Grant) error { return nil }, Grant: &g,
-		Load: func(context.Context) (Grant, error) { return g, nil }, Renewing: make(chan struct{}, 1),
-	}
+	return &OAuth{Client: client, Grant: &g, Grants: newMemory(&g)}
 }
 
 func TestOnlyARenewalRefusedAsInvalidGrantIsUnauthorized(t *testing.T) {
@@ -265,11 +284,7 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 	})
 	transport := &recording{handlerTransport: handlerTransport{t: t, handler: mux}}
 	c := New(transport, timeout, limits)
-	var kept Grant
-	keep := func(_ context.Context, g Grant) error {
-		kept = g
-		return nil
-	}
+	kept := newMemory(nil)
 	fetch := func(_ context.Context, l string) (Authorization, error) {
 		u, err := url.Parse(l)
 		if err != nil {
@@ -279,16 +294,17 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 	}
 	s := Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
-		OAuth: &OAuth{Client: client, Keep: keep, Renewing: make(chan struct{}, 1)},
+		OAuth: &OAuth{Client: client, Grants: kept},
 	}
 	if _, err := c.SignIn(t.Context(), s, fetch); err != nil {
 		t.Fatalf("SignIn returned %v", err)
 	}
-	kept.Token.Expiry = time.Now().Add(-time.Hour)
-	s.OAuth = &OAuth{
-		Client: client, Keep: keep, Grant: &kept, Renewing: make(chan struct{}, 1),
-		Load: func(context.Context) (Grant, error) { return kept, nil },
-	}
+	expired := *kept.grant
+	token := *expired.Token
+	token.Expiry = time.Now().Add(-time.Hour)
+	expired.Token = &token
+	kept.grant = &expired
+	s.OAuth = &OAuth{Client: client, Grant: &expired, Grants: kept}
 
 	if _, err := c.Tools(t.Context(), s); err != nil {
 		t.Fatalf("Tools with an expired token returned %v", err)

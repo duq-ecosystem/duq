@@ -79,7 +79,7 @@ func (s *Store) Remove(_ context.Context, name string) error {
 	return nil
 }
 
-// SetTools replaces the tools of the connector name, keeping the state of an unchanged tool, and marks it connected.
+// SetTools replaces the tools of the connector name with tools and marks it connected.
 func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -88,20 +88,7 @@ func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool
 		return connectors.ErrNotFound
 	}
 	kept := cloneTools(tools)
-	for i, t := range kept {
-		j := slices.IndexFunc(e.tools, func(present connectors.Tool) bool { return present.Name == t.Name })
-		if j >= 0 && (e.tools[j].State == connectors.Off ||
-			e.tools[j].Description == t.Description && bytes.Equal(e.tools[j].InputSchema, t.InputSchema)) {
-			kept[i].State = e.tools[j].State
-		}
-	}
 	slices.SortFunc(kept, func(a, b connectors.Tool) int { return a.Position - b.Position })
-	for _, present := range e.tools {
-		if present.State == connectors.Off && !slices.ContainsFunc(kept, func(t connectors.Tool) bool { return t.Name == present.Name }) {
-			present.Position = len(kept)
-			kept = append(kept, present)
-		}
-	}
 	e.tools = kept
 	e.connector.Connected = true
 	return nil

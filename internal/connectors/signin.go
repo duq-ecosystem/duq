@@ -208,7 +208,7 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 		return
 	}
 	if err != nil && !again {
-		if err := m.drop(ctx, c.Name); err != nil {
+		if err := m.grants.drop(ctx, c.Name); err != nil {
 			text = c.Title + " did not sign in: " + err.Error()
 		}
 	}

@@ -985,8 +985,10 @@ type interleaved struct {
 	between func()
 }
 
-func (s interleaved) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
-	s.between()
+func (s *interleaved) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+	if s.between != nil {
+		s.between()
+	}
 	return s.Store.SetTools(ctx, name, tools)
 }
 
@@ -995,35 +997,38 @@ func TestAStateSetDuringARefreshLandsOnItsTool(t *testing.T) {
 	for _, order := range []string{"set, then refresh", "refresh, then set", "set within the refresh"} {
 		t.Run(order, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
-			f.keep(t, "srv", connectors.Asks, "b", "a")
-			f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"))
-			set := func() { must(t)(f.manager.SetTools(t.Context(), "srv", []string{"a"}, "free")) }
-			manager := f.manager
-			if order == "set within the refresh" {
-				m, err := connectors.NewManager(interleaved{Store: f.store, between: set}, mcp.New(f.hosts, connectorsTimeout, callBounds),
-					registry.New(f.hosts, "https://"+registryHost, 10, connectorsTimeout, callBounds.Body), f.secrets, f.signIns,
-					bounds, connectorsTimeout)
-				if err != nil {
-					t.Fatal(err)
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.keep(t, "srv", connectors.Asks, "b", "a")
+				f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"))
+				store := &interleaved{Store: f.store}
+				m := f.over(t, store)
+				set := func() { must(t)(m.SetTools(context.Background(), "srv", []string{"a"}, "free")) }
+
+				switch order {
+				case "set, then refresh":
+					set()
+					must(t)(m.Refresh(t.Context(), "srv"))
+				case "refresh, then set":
+					must(t)(m.Refresh(t.Context(), "srv"))
+					set()
+				default:
+					done := make(chan struct{})
+					store.between = func() {
+						go func() {
+							defer close(done)
+							set()
+						}()
+						synctest.Wait()
+					}
+					must(t)(m.Refresh(t.Context(), "srv"))
+					<-done
 				}
-				manager = m
-			}
 
-			switch order {
-			case "set, then refresh":
-				set()
-				must(t)(manager.Refresh(t.Context(), "srv"))
-			case "refresh, then set":
-				must(t)(manager.Refresh(t.Context(), "srv"))
-				set()
-			default:
-				must(t)(manager.Refresh(t.Context(), "srv"))
-			}
-
-			if want := map[string]connectors.State{"a": "free", "b": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
-				t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
-			}
+				if want := map[string]connectors.State{"a": "free", "b": "asks"}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+					t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+				}
+			})
 		})
 	}
 }
