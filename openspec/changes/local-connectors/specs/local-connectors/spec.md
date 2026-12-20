@@ -40,117 +40,109 @@ its tools as it keeps any server's.
 - **WHEN** it is connected
 - **THEN** the kept connector has the address and no package
 
-### Requirement: The server runs in a container of its own on the server
+### Requirement: The server runs in a container of its own, started by the runner
 
-Duq SHALL run a connected package through the server's node as one container: an npm package by `npx` in the image
-`DUQ_CONNECTORS_NODE_IMAGE`, a PyPI package by `uvx` in `DUQ_CONNECTORS_UV_IMAGE`, an image as itself. The
-container SHALL have no capability, the bounds of the node's configuration, no file of the host and no route to
-the stack. The publisher's runtime arguments SHALL NOT be obeyed.
+The stack SHALL run the service `runner`, ToolHive, reachable by the core only. Duq SHALL have it run a connected
+package as a workload named `duq-<connector>`: an npm package as `npx://<identifier>@<version>`, a PyPI package as
+`uvx://<identifier>@<version>`, an image as itself, and SHALL talk to the server at the address the runner gives
+it. The publisher's runtime arguments SHALL NOT be obeyed.
 
 #### Scenario: A tool of a package server answers
 - **GIVEN** the package server connected on production
 - **WHEN** the owner asks Duq for something its tools answer, on each engine
 - **THEN** the journal holds the call of its tool and the result, and `docker ps` on the server shows one container
-  with the label `duq.connector` of that server
+  of the workload `duq-<connector>`
 
-#### Scenario: Pipeline: The command of a container
-- **GIVEN** the bounds `1`, `2g` and `256`, and a program of the connector `notes` with the image `img`, the command
-  `npx --yes @example/notes@1.2.0 serve` and the variable `NOTES_KEY=k`
-- **WHEN** the node builds its command
-- **THEN** the arguments are `run --rm -i --init --security-opt no-new-privileges --cap-drop ALL --cpus 1 --memory
-  2g --pids-limit 256 --label duq.connector=notes --volume duq-connector-notes:/cache --env npm_config_cache=/cache
-  --env UV_CACHE_DIR=/cache --env NOTES_KEY img npx --yes @example/notes@1.2.0 serve`, and `NOTES_KEY=k` is in the
-  environment of the command and in no argument
-
-#### Scenario: Pipeline: The program of each package type
+#### Scenario: Pipeline: The workload of each package type
 - **GIVEN** the packages npm `@example/notes` `1.2.0` with the positional argument `serve`, PyPI `notes-mcp` `0.3.1`
   with the named argument `--mode fast`, and the image `ghcr.io/example/notes` `2.0.0`
-- **WHEN** their programs are made
-- **THEN** the commands are `npx --yes @example/notes@1.2.0 serve` in the node image,
-  `uvx --from notes-mcp==0.3.1 notes-mcp --mode fast` in the uv image, and no command in `ghcr.io/example/notes:2.0.0`
+- **WHEN** their workloads are made
+- **THEN** the images are `npx://@example/notes@1.2.0` with the arguments `serve`, `uvx://notes-mcp@0.3.1` with
+  `--mode fast`, and `ghcr.io/example/notes:2.0.0` with none
 
-#### Scenario: Pipeline: The input and the output pass the link
-- **GIVEN** a node connected to the core whose program repeats what it reads
-- **WHEN** the core runs the program on it, writes `ping`, and closes it
-- **THEN** the core reads `ping`, the node's program is stopped, and a read returns the end
+#### Scenario: Pipeline: The connector is kept at the workload's address
+- **GIVEN** a runner that answers the creation of `duq-notes` with the port `18001` and then the status `running`
+- **WHEN** `notes` is connected
+- **THEN** the kept connector has the address `http://runner:18001/mcp`, and its tools are read from it
 
-#### Scenario: Pipeline: The node runs a container
-- **GIVEN** the real Docker and the node image
-- **WHEN** the node is asked for a program that repeats its input, is written a line, and is stopped
-- **THEN** the line comes back, and no container with the label is left
+#### Scenario: Pipeline: The runner of the stack runs a package
+- **GIVEN** the stack on the real Docker Compose
+- **WHEN** a workload of an npm server is created through the client, and its tools are listed
+- **THEN** the service `runner` is healthy, the list holds the server's tools, and no port of the runner is
+  published on the machine
 
-#### Scenario: Pipeline: A name that is not a connector's is refused
-- **WHEN** the node is asked for a program of the connector `--privileged`
-- **THEN** it answers with an error and runs nothing
+#### Scenario: Pipeline: A server that does not start in time is told
+- **GIVEN** a runner whose workload stays `starting` past `DUQ_CONNECTORS_START_TIMEOUT`
+- **WHEN** it is connected
+- **THEN** the text names the server and that it did not start, and no tool is kept
 
-### Requirement: The container is started when needed and again after a restart
+### Requirement: A package server is brought back when it does not run
 
-The container of a server SHALL be started when its tools are first read or called, within
-`DUQ_CONNECTORS_START_TIMEOUT`, and kept for the calls that follow. After the core restarts, or the container ends,
-the next call SHALL start it again from what Postgres keeps. A node that is not connected SHALL be told as
-`<title> runs on the server, and the server's node is not connected.`.
+Before it talks to a package server Duq SHALL ask the runner for the workload's status, SHALL have it restarted when
+it does not run, and SHALL have it created again from what Postgres keeps when the runner does not know it. A runner
+that does not answer SHALL be told as `<title> runs on the server, and the runner does not answer.`.
 
 #### Scenario: A package server answers after a restart
 - **GIVEN** the package server connected on production
-- **WHEN** the core is restarted and the owner asks again
+- **WHEN** the stack is restarted and the owner asks again
 - **THEN** its tool answers, with no new connection
 
-#### Scenario: Pipeline: The calls of a server share one program
-- **GIVEN** a connected package server
-- **WHEN** two of its tools are called one after another
-- **THEN** the node was asked for one program
-
-#### Scenario: Pipeline: A program that ended is started again
-- **GIVEN** a connected package server whose program has ended after a call
+#### Scenario: Pipeline: A workload that does not run is restarted
+- **GIVEN** a connected package server whose workload has the status `unhealthy`
 - **WHEN** a tool is called
-- **THEN** the node is asked for a new program, and the call returns the tool's result
+- **THEN** the runner is asked to restart it, and the call returns the tool's result
 
-#### Scenario: Pipeline: A node that is not connected is told
-- **GIVEN** a kept package server titled `Notes` and no node connected
+#### Scenario: Pipeline: A workload the runner lost is created again
+- **GIVEN** a connected package server `notes` with the kept value `k` of `NOTES_KEY`, and a runner that does not
+  know `duq-notes`
+- **WHEN** a tool is called
+- **THEN** the runner is asked to create `duq-notes` with the package and `NOTES_KEY=k`
+
+#### Scenario: Pipeline: The restart of the runner is survived
+- **GIVEN** the stack on the real Docker Compose with a workload created and its tools listed
+- **WHEN** the service `runner` is restarted, and the workload is restarted through the client
+- **THEN** its tools are listed again at the same address
+
+#### Scenario: Pipeline: A runner that does not answer is told
+- **GIVEN** a kept package server titled `Notes` and a runner that does not answer
 - **WHEN** one of its tools is called
-- **THEN** the result is the error `Notes runs on the server, and the server's node is not connected.`
+- **THEN** the result is the error `Notes runs on the server, and the runner does not answer.`
 
 ### Requirement: The values a package asks for come from the owner past the model
 
-A required environment variable without a declared value SHALL be asked from the owner by `/key`, as a server's key
-is, kept in the secret `connector/<name>`, and given to the container only. A variable with a declared value SHALL
-be given with it. No value SHALL appear in the journal, the table `connectors` or the arguments of a command.
+A required environment variable without a declared value SHALL be asked from the owner by Duq's question, as a
+server's key is, kept in the secret `connector/<name>`, and given to the runner with the workload. A variable with
+a declared value SHALL be given with it. No value SHALL appear in the journal or the table `connectors`.
 
 #### Scenario: A package server that needs a key is connected after the key
 - **GIVEN** the production installation and a server of the registry published as a package with one required
   secret variable
-- **WHEN** the owner has Duq connect it, sends `/key <name> <key>` with a real key, and asks for something its tools
+- **WHEN** the owner has Duq connect it, answers Duq's question with a real key, and asks for something its tools
   answer
-- **THEN** Duq first answers that it needs a key, then that it is connected, and its tool answers
+- **THEN** Duq first asks for the key, then answers that the server is connected, and its tool answers
 
-#### Scenario: Pipeline: The variables of a program
+#### Scenario: Pipeline: The variables of a workload
 - **GIVEN** a package with the required variable `A` without a value, `B` with the value `1`, and `C`, neither
   required nor valued, and the owner's value `k` kept for `A`
-- **WHEN** its program is made
+- **WHEN** its workload is made
 - **THEN** the variables are `A=k` and `B=1`
 
 #### Scenario: Pipeline: A package waits for every value it requires
 - **GIVEN** a package with the required variables `A` and `B` without values
-- **WHEN** it is connected, and `/key` is sent twice
-- **THEN** the first two answers name `A`, then `B`, as needed, the node is asked for no program before the second
-  key, and the third answer says it is connected
+- **WHEN** it is connected, and the owner answers two questions
+- **THEN** the questions name `A`, then `B`, the runner is asked for no workload before the second answer, and the
+  last text says it is connected
 
 ### Requirement: Removing the connector removes what ran it
 
-Removing a package server SHALL stop its container, remove its cache volume, and delete its secret.
+Removing a package server SHALL delete its workload and its secret.
 
-#### Scenario: A removed package server leaves nothing on the server
+#### Scenario: A removed package server leaves no container
 - **GIVEN** the package server connected on production, with its container running
-- **WHEN** the owner sends `/connectors remove <name>`
-- **THEN** `docker ps --all` shows no container with its label, and `docker volume ls` no volume
-  `duq-connector-<name>`
+- **WHEN** the owner asks Duq to remove it and approves
+- **THEN** `docker ps --all` on the server shows no container of the workload `duq-<connector>`
 
-#### Scenario: Pipeline: Removing asks the node to forget
-- **GIVEN** a connected package server `notes` with an open program
+#### Scenario: Pipeline: Removing deletes the workload
+- **GIVEN** a connected package server `notes`
 - **WHEN** it is removed
-- **THEN** the program is closed, the node is asked to forget `notes`, and the secret `connector/notes` is gone
-
-#### Scenario: Pipeline: A node that starts removes what an earlier one left
-- **GIVEN** the real Docker and a running container with the label `duq.connector=old`
-- **WHEN** the node starts
-- **THEN** that container is gone
+- **THEN** the runner is asked to delete `duq-notes`, and the secret `connector/notes` is gone
