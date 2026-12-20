@@ -132,8 +132,8 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          S="ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -i $RUNNER_TEMP/key $DEPLOY_USER@$DEPLOY_HOST"
-          $S "$GITHUB_SHA"
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
   # A green push to master of this repository releases the version of its commit, read from internal/version/VERSION,
   # when that version has no tag yet: the image the job check published gets the tags of the version and latest, and
