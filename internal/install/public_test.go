@@ -7,9 +7,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
-// withoutAddress returns the variables of an installation on the engine native whose .env holds no public address.
-func withoutAddress() map[string]string {
-	existing := installation("native", "https://api.deepseek.com", noRuntime)
+// withoutAddress returns the variables of an installation on an engine without a runtime whose .env holds no public
+// address.
+func withoutAddress(t *testing.T) map[string]string {
+	t.Helper()
+	_, _, without := engines(t)
+	existing := installation(without, providerURL, noRuntime)
 	existing["DUQ_PUBLIC_URL"] = ""
 	existing["DUQ_PUBLIC_EDGE"] = "false"
 	return existing
@@ -34,7 +37,7 @@ const edgePrompt = "Does Duq serve this address itself? [1-2]: "
 
 func TestAnEmptyAddressAsksNothingMore(t *testing.T) {
 	t.Parallel()
-	existing := withoutAddress()
+	existing := withoutAddress(t)
 	existing["DUQ_PUBLIC_EDGE"] = "true"
 	values, printed, err := configuredOn(t, existing, "\n")
 	if err != nil {
@@ -51,7 +54,7 @@ func TestAnEmptyAddressAsksNothingMore(t *testing.T) {
 
 func TestADeploymentAsksNobodyAndKeepsTheInstallationWithoutAnAddress(t *testing.T) {
 	t.Parallel()
-	existing := withoutAddress()
+	existing := withoutAddress(t)
 	delete(existing, "DUQ_PUBLIC_URL")
 	delete(existing, "DUQ_PUBLIC_EDGE")
 	values, _, err := configuredOn(t, existing, "")
@@ -65,7 +68,7 @@ func TestADeploymentAsksNobodyAndKeepsTheInstallationWithoutAnAddress(t *testing
 
 func TestAnInstallationWithoutAnAddressIsAskedAtTheNextRun(t *testing.T) {
 	t.Parallel()
-	values, printed, err := configuredOn(t, withoutAddress(), "https://duq.example\n2\n")
+	values, printed, err := configuredOn(t, withoutAddress(t), "https://duq.example\n2\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +83,7 @@ func TestAnInstallationWithoutAnAddressIsAskedAtTheNextRun(t *testing.T) {
 
 func TestAnInstallationWithAnAddressIsNotAsked(t *testing.T) {
 	t.Parallel()
-	existing := withoutAddress()
+	existing := withoutAddress(t)
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_EDGE"] = "true"
 	values, printed, err := configuredOn(t, existing, "")
@@ -95,7 +98,7 @@ func TestAnInstallationWithAnAddressIsNotAsked(t *testing.T) {
 
 func TestAChoiceThatIsNeitherTrueNorFalseStopsTheInstaller(t *testing.T) {
 	t.Parallel()
-	existing := withoutAddress()
+	existing := withoutAddress(t)
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_EDGE"] = "yes"
 	if _, _, err := configuredOn(t, existing, ""); err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
@@ -105,7 +108,7 @@ func TestAChoiceThatIsNeitherTrueNorFalseStopsTheInstaller(t *testing.T) {
 
 func TestAnAddressThatIsNotOneIsAskedForAgain(t *testing.T) {
 	t.Parallel()
-	values, printed, err := configuredOn(t, withoutAddress(), "duq.example\nhttps://duq.example/x\nhttps://duq.example\n1\n")
+	values, printed, err := configuredOn(t, withoutAddress(t), "duq.example\nhttps://duq.example/x\nhttps://duq.example\n1\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +122,7 @@ func TestAnAddressThatIsNotOneIsAskedForAgain(t *testing.T) {
 
 func TestTheOwnersWebServerIsToldWhereToForward(t *testing.T) {
 	t.Parallel()
-	values, printed, err := configuredOn(t, withoutAddress(), "https://duq.example\n2\n")
+	values, printed, err := configuredOn(t, withoutAddress(t), "https://duq.example\n2\n")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ func TestAnExistingStoreKeyIsKept(t *testing.T) {
 func TestTheWrittenConfigurationHoldsNoCredential(t *testing.T) {
 	t.Parallel()
 	existing := parseEnv(deploy.EnvExample)
-	existing["DUQ_ENGINE"] = "native"
+	_, _, existing["DUQ_ENGINE"] = engines(t)
 	token := "1:" + strings.Repeat("a", 35)
 	o := Options{Screen: &menu{}, Env: func(key string) (string, bool) { return token, key == "DUQ_TELEGRAM_BOT_TOKEN" }}
 	text, err := configure(t.Context(), o, existing)
@@ -46,7 +46,8 @@ func TestTheWrittenConfigurationHoldsNoCredential(t *testing.T) {
 
 func TestTheNodesKeyIsGeneratedOnce(t *testing.T) {
 	t.Parallel()
-	o := Options{Screen: &menu{}, Env: func(key string) (string, bool) { return "native", key == "DUQ_ENGINE" }}
+	_, _, without := engines(t)
+	o := Options{Screen: &menu{}, Env: func(key string) (string, bool) { return without, key == "DUQ_ENGINE" }}
 	existing := parseEnv(deploy.EnvExample)
 	delete(existing, "DUQ_NODE_KEY")
 	first, err := configure(t.Context(), o, existing)
@@ -68,7 +69,8 @@ func TestTheNodesKeyIsGeneratedOnce(t *testing.T) {
 
 func TestTheEdgeIsInTheStackWhenDuqServesTheAddress(t *testing.T) {
 	t.Parallel()
-	existing := installation("antigravity", "", filepath.Join(withExecutable(t, ".local/bin/agy"), ".local/bin/agy"))
+	runtime, executable, _ := engines(t)
+	existing := installation(runtime, "", filepath.Join(withExecutable(t, executable), executable))
 	existing["DUQ_PUBLIC_URL"] = "https://duq.example"
 	existing["DUQ_PUBLIC_HOST"] = ""
 	existing["DUQ_PUBLIC_EDGE"] = "true"
