@@ -14,24 +14,14 @@ import (
 // Contract runs the contract of the store of connectors against the stores open returns, a new empty one for each
 // test.
 func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
-	tests := []struct {
-		name string
-		run  func(t *testing.T, s connectors.Store)
-	}{
-		{"an added connector is read back, not connected", addedReadBack},
-		{"a connector without headers is read back without headers", noHeaders},
-		{"a taken name is refused and keeps the first connector", takenName},
-		{"the connectors are listed by name", listedByName},
-		{"set tools are read back by position and mark the connector connected", toolsReadBack},
-		{"a state set is read back for that tool only", stateSet},
-		{"a removed connector is gone with its tools, and a new one of its name has none", removed},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			test.run(t, open(t))
-		})
-	}
+	t.Helper()
+	t.Run("an added connector is read back, not connected", func(t *testing.T) { t.Parallel(); addedReadBack(t, open(t)) })
+	t.Run("a connector without headers is read back without headers", func(t *testing.T) { t.Parallel(); noHeaders(t, open(t)) })
+	t.Run("a taken name is refused and keeps the first connector", func(t *testing.T) { t.Parallel(); takenName(t, open(t)) })
+	t.Run("the connectors are listed by name", func(t *testing.T) { t.Parallel(); listedByName(t, open(t)) })
+	t.Run("set tools are read back by position and mark the connector connected", func(t *testing.T) { t.Parallel(); toolsReadBack(t, open(t)) })
+	t.Run("a state set is read back for that tool only", func(t *testing.T) { t.Parallel(); stateSet(t, open(t)) })
+	t.Run("a removed connector is gone with its tools, and a new one of its name has none", func(t *testing.T) { t.Parallel(); removed(t, open(t)) })
 }
 
 // sample returns a connector named name with two headers.
@@ -55,6 +45,7 @@ func add(t *testing.T, s connectors.Store, c connectors.Connector) {
 
 // addedReadBack checks that an added connector is read back as it was given, not connected.
 func addedReadBack(t *testing.T, s connectors.Store) {
+	t.Helper()
 	want := sample("a")
 	want.Connected = true
 	add(t, s, want)
@@ -72,6 +63,7 @@ func addedReadBack(t *testing.T, s connectors.Store) {
 
 // takenName checks that adding a connector of a taken name fails with ErrExists and changes nothing.
 func takenName(t *testing.T, s connectors.Store) {
+	t.Helper()
 	first := sample("a")
 	add(t, s, first)
 	second := sample("a")
@@ -89,6 +81,7 @@ func takenName(t *testing.T, s connectors.Store) {
 
 // listedByName checks that List returns every connector ordered by name.
 func listedByName(t *testing.T, s connectors.Store) {
+	t.Helper()
 	if got, err := s.List(t.Context()); err != nil || len(got) != 0 {
 		t.Fatalf("List of an empty store returned %+v, %v; want none", got, err)
 	}
@@ -133,6 +126,7 @@ func readTools(t *testing.T, s connectors.Store, name string) []connectors.Tool 
 // toolsReadBack checks that the set tools are read back by position, replace the earlier ones, and mark the
 // connector connected.
 func toolsReadBack(t *testing.T, s connectors.Store) {
+	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "old", connectors.Free))
@@ -159,6 +153,7 @@ func toolsReadBack(t *testing.T, s connectors.Store) {
 
 // stateSet checks that SetState changes the state of the one tool it names.
 func stateSet(t *testing.T, s connectors.Store) {
+	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks))
@@ -185,6 +180,7 @@ func stateSet(t *testing.T, s connectors.Store) {
 
 // removed checks that Remove deletes the connector and its tools and leaves the others.
 func removed(t *testing.T, s connectors.Store) {
+	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "x", connectors.Free))
@@ -210,6 +206,7 @@ func removed(t *testing.T, s connectors.Store) {
 
 // noHeaders checks that a connector that declares no header is read back with none.
 func noHeaders(t *testing.T, s connectors.Store) {
+	t.Helper()
 	want := sample("a")
 	want.Headers = nil
 	add(t, s, want)
