@@ -200,7 +200,7 @@ func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) 
 	got := must(t)(f.manager.Search(t.Context(), "docs"))
 
 	want := "context7 — Context7: Up-to-date documentation and code examples of programming libraries\n" +
-		"io.example/docs — Title of io.example/docs: About io.example/docs (needs a key)"
+		"io.example/docs — Title of io.example/docs: About io.example/docs (needs a key) (not checked by Duq)"
 	if got != want {
 		t.Fatalf("Search returned\n%s\nwant\n%s", got, want)
 	}
@@ -241,7 +241,7 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 
 	got := must(t)(f.manager.Search(t.Context(), "docs"))
 
-	if got != "io.example/docs — io.example/docs: About io.example/docs" {
+	if got != "io.example/docs — io.example/docs: About io.example/docs (not checked by Duq)" {
 		t.Fatalf("Search returned %q", got)
 	}
 }
@@ -733,7 +733,7 @@ func TestARegistryEntryWithANULCharacterIsNotOffered(t *testing.T) {
 
 	got := must(t)(f.manager.Search(t.Context(), "example"))
 
-	if got != "io.example/a — Title of io.example/a: About io.example/a" {
+	if got != "io.example/a — Title of io.example/a: About io.example/a (not checked by Duq)" {
 		t.Fatalf("Search returned\n%s\nwant the line of io.example/a alone", got)
 	}
 }

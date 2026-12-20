@@ -66,7 +66,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 		_, err := m.store.Get(ctx, f.Name)
 		switch {
 		case errors.Is(err, ErrNotFound):
-			lines = append(lines, serverLine(f.Name, f.Title, f.Description, false))
+			lines = append(lines, serverLine(f.Name, f.Title, f.Description, false, true))
 		case err != nil:
 			return "", err
 		}
@@ -77,7 +77,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 			lines = append(lines, "The registry did not answer: "+err.Error())
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(e.Headers)))
+			lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(e.Headers), false))
 		}
 	}
 	if len(lines) == 0 {
@@ -86,11 +86,17 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// serverLine returns the line of a server in a search.
-func serverLine(name, title, description string, key bool) string {
+// notCheckedLine is the mark of the line of a server in a search that is not of the list shipped with Duq.
+const notCheckedLine = " (not checked by Duq)"
+
+// serverLine returns the line of a server in a search, marked when it needs a key and when it is not checked.
+func serverLine(name, title, description string, key, checked bool) string {
 	line := name + " — " + title + ": " + description
 	if key {
 		line += " (needs a key)"
+	}
+	if !checked {
+		line += notCheckedLine
 	}
 	return line
 }
