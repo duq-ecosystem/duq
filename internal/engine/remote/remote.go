@@ -131,16 +131,12 @@ func handleToolCall(
 }
 
 func runToolCall(ctx context.Context, provider tools.Provider, tc *enginev1.ToolCall) (*enginev1.ToolResult, error) {
-	if provider == nil {
-		return &enginev1.ToolResult{
-			Id:      tc.GetId(),
-			Content: fmt.Sprintf("unknown tool %q", tc.GetName()),
-			IsError: true,
-		}, nil
-	}
-	res, err := provider.Call(ctx, tc.GetName(), json.RawMessage(tc.GetArguments()))
-	if err != nil {
-		return nil, err
+	res := tools.UnknownTool(tc.GetName())
+	if provider != nil {
+		var err error
+		if res, err = provider.Call(ctx, tc.GetName(), json.RawMessage(tc.GetArguments())); err != nil {
+			return nil, err
+		}
 	}
 	return &enginev1.ToolResult{
 		Id:      tc.GetId(),

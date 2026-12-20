@@ -55,7 +55,7 @@
 
 - [ ] 8.1 tools.go: the rule of a schema cites an SDK's file and version inside the port. Fix: state it as the port's contract with its own constant; `mcpbridge`'s test proves its SDK takes everything the contract takes (D-3).
 - [ ] 8.2 tools.go:330 and :356-366: `ObjectSchema` is a noun naming a check, and `fits` copies the map values into a slice. Fix: `ValidateSchema`, and iterate the map directly.
-- [ ] 8.3 approval.go:465, :485, :493, remote.go:138, toolstest/memory.go:86, :122: the `"unknown tool %q"` text has six sources. Fix: one constructor.
+- [x] 8.3 approval.go:465, :485, :493, remote.go:138, toolstest/memory.go:86, :122: the `"unknown tool %q"` text has six sources. Fix: one constructor.
 
 ## 9. internal/approval
 
