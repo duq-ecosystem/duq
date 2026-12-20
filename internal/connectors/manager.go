@@ -168,15 +168,11 @@ func (m *Manager) connector(ctx context.Context, server string) (c Connector, ch
 		return c, m.shippedName(c.Name), "", err
 	}
 	c, checked, unknown, err := m.resolve(ctx, server)
-	var refused notAddress
-	var taken takenName
 	switch {
 	case err != nil:
 		return Connector{}, false, "", err
-	case errors.As(unknown, &refused):
-		return Connector{}, false, server + " " + refused.Error(), nil
-	case errors.As(unknown, &taken):
-		return Connector{}, false, server + " " + taken.Error(), nil
+	case errors.As(unknown, new(notAddress)), errors.As(unknown, new(takenName)), errors.As(unknown, new(noName)):
+		return Connector{}, false, server + " " + unknown.Error(), nil
 	case unknown != nil:
 		return Connector{}, false, server + " did not connect: " + told(unknown), nil
 	}
@@ -226,8 +222,25 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 
 // resolve returns the connector of the server, and whether it is checked: a name or an address of the shipped list,
 // which is checked, another https address, or a name of the registry; or unknown, why the server is not one Duq
-// connects, which is a notAddress for an address that is not one Duq connects to; or the error of the core.
+// connects, which is a notAddress for an address that is not one Duq connects to, a takenName, or a noName for a
+// server whose connector's name would be empty; or the error of the core.
 func (m *Manager) resolve(ctx context.Context, server string) (c Connector, checked bool, unknown, err error) {
+	c, checked, unknown, err = m.found(ctx, server)
+	if err == nil && unknown == nil && c.Name == "" {
+		return Connector{}, false, noName{}, nil
+	}
+	return c, checked, unknown, err
+}
+
+// noName is the error of a server whose connector's name would be empty, which no command can name.
+type noName struct{}
+
+func (noName) Error() string {
+	return "cannot be kept: it has no name Duq can use."
+}
+
+// found returns what resolve does, whatever the connector's name is.
+func (m *Manager) found(ctx context.Context, server string) (c Connector, checked bool, unknown, err error) {
 	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		f := m.featured[i]
 		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, true, nil, nil

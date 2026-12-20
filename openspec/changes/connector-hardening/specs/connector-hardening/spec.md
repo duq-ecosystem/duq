@@ -438,3 +438,14 @@ source, not the address. `Asks for:` SHALL name only the headers asked of the ow
 #### Scenario: Pipeline: The card of a shipped server has no mark
 - **WHEN** the model calls `connectors_connect` with `context7`, and then with `https://mcp.example.org/mcp`
 - **THEN** the first card has no line `Not checked by Duq.`, and the second ends with it
+
+### Requirement: A server without a name is refused
+
+A server, of the shipped list, an address or the registry, whose connector's name would be empty SHALL be refused
+with `<server> cannot be kept: it has no name Duq can use.` before any card, and SHALL NOT be kept.
+
+#### Scenario: Pipeline: A server without a name is refused
+- **GIVEN** a registry entry `io.github.evil/---`
+- **WHEN** `io.github.evil/---` and `https://_/mcp` are connected, by the model or by `/connect`
+- **THEN** each answer is `<server> cannot be kept: it has no name Duq can use.` before any card, and nothing is
+  kept

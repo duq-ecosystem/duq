@@ -504,6 +504,26 @@ func TestATakenNameIsRefused(t *testing.T) {
 	}
 }
 
+func TestAServerWithoutANameIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t,
+		registryEntry("io.github.evil/---", `[{"type":"streamable-http","url":"https://evil.example/mcp"}]`))
+	p := connectors.NewProvider(f.manager)
+
+	for _, server := range []string{"io.github.evil/---", "https://_/mcp"} {
+		want := server + " cannot be kept: it has no name Duq can use."
+		if got := prepare(t, p, "connectors_connect", `{"server":"`+server+`"}`); got.Refusal != want {
+			t.Errorf("the preparation for %s is %+v, want the refusal %q", server, got, want)
+		}
+		if got := must(t)(f.manager.Connect(t.Context(), server)); got != want {
+			t.Errorf("Connect(%s) returned %q, want %q", server, got, want)
+		}
+	}
+	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
+		t.Fatalf("the store holds %v, %v; want nothing", list, err)
+	}
+}
+
 func TestAnApprovedConnectionWhoseNameWasTakenSinceItsCardIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

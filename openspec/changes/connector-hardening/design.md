@@ -98,6 +98,9 @@ address, is kept as `<last segment>-<the segment before it>`, cut to the name's 
 entry or of an address is computed, `taken` refuses it when it is still a shipped server's name or a kept
 connector's at another address: `<server> cannot be kept: the name <name> is taken.` (review 3, item 6). The approved
 call refuses the same when the name was taken since the card, so no other server than the card's is connected.
+`resolve` refuses a server, of any of its three branches, whose computed name is empty, which no command could name
+or remove (`io.github.evil/---`, `https://_/mcp`): `<server> cannot be kept: it has no name Duq can use.` (review 4,
+item 3).
 
 ### D-5. Time (defect 7)
 
