@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 
@@ -245,16 +246,9 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 	return nil
 }
 
-// prompt sends the blocks into the session and returns the model's message and the usage of the call; watch, when set,
-// gets the message as it is written.
-func (rt *runtime) prompt(
-	ctx context.Context,
-	session string,
-	blocks []acp.ContentBlock,
-	watch func(dialog.Message),
-	toolNames map[string]bool,
-	takeParts func() []dialog.Part,
-) (engine.Reply, error) {
+// prompt sends the blocks into the session and returns the call, with what the runtime sent during it, and the
+// runtime's response that ended it; watch, when set, gets the message as it is written.
+func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, watch func(dialog.Message), toolNames map[string]bool) (*call, acp.PromptResponse, error) {
 	c := &call{session: acp.SessionId(session), watch: watch, tools: toolNames}
 	rt.mu.Lock()
 	rt.call = c
@@ -264,13 +258,9 @@ func (rt *runtime) prompt(
 		rt.call = nil
 		rt.mu.Unlock()
 	}()
+	// Once the call is no longer the running prompt, no update reaches it.
 	resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: blocks})
-	if err != nil {
-		return engine.Reply{}, err
-	}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return c.reply(resp, takeParts())
+	return c, resp, err
 }
 
 // reply returns the outcome of the call that the runtime ended with resp, inserting toolParts between reasoning and text.
@@ -287,14 +277,9 @@ func (c *call) reply(resp acp.PromptResponse, toolParts []dialog.Part) (engine.R
 	case resp.Usage == nil:
 		return engine.Reply{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}
-	m := dialog.Message{Role: dialog.Assistant}
-	if c.thought.Len() > 0 {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: c.thought.String()})
-	}
-	m.Parts = append(m.Parts, toolParts...)
-	if c.text.Len() > 0 {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: c.text.String()})
-	}
+	m := c.message()
+	// The text is the last part.
+	m.Parts = slices.Insert(m.Parts, len(m.Parts)-1, toolParts...)
 	return engine.Reply{Message: m, Usage: usage(resp.Usage)}, nil
 }
 
@@ -345,9 +330,9 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	}
 	rt.mu.Unlock()
 	if allowed {
-		return selectOption(params.Options, acp.PermissionOptionKindAllowOnce, "no option of kind allow_once")
+		return selectOption(params.Options, acp.PermissionOptionKindAllowOnce)
 	}
-	return selectOption(params.Options, acp.PermissionOptionKindRejectOnce, "no option of kind reject_once")
+	return selectOption(params.Options, acp.PermissionOptionKindRejectOnce)
 }
 
 func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
@@ -384,13 +369,13 @@ func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
 	return false
 }
 
-func selectOption(options []acp.PermissionOption, kind acp.PermissionOptionKind, missing string) (acp.RequestPermissionResponse, error) {
+func selectOption(options []acp.PermissionOption, kind acp.PermissionOptionKind) (acp.RequestPermissionResponse, error) {
 	for _, option := range options {
 		if option.Kind == kind {
 			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, nil
 		}
 	}
-	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": missing})
+	return acp.RequestPermissionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no option of kind " + string(kind)})
 }
 
 // errNoCapability answers the client methods this adapter declares no capability for.

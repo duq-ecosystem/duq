@@ -148,7 +148,15 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	reply, err := rt.prompt(ctx, session, blocks(engine.Prompt(req, fresh)), req.Watch, mcp.tools, e.takeParts)
+	c, resp, err := rt.prompt(ctx, session, blocks(engine.Prompt(req, fresh)), req.Watch, mcp.tools)
+	if err != nil {
+		return engine.Reply{}, rt.cause(err)
+	}
+	parts := e.takeParts()
+	if e.bridge != nil && e.bridge.Err() != nil {
+		return engine.Reply{}, e.bridge.Err()
+	}
+	reply, err := c.reply(resp, parts)
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}

@@ -258,8 +258,8 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string, watch fun
 	}
 }
 
-// result returns the answer of the result line, or the error it or an assistant line named. A refused token stops the
-// process.
+// result returns the answer of the result line, or the error the core failed the step's tool calls with, or the error
+// the line or an assistant line named. A refused token stops the process.
 func (e *Engine) result(p *process, line outputLine, reasoning, failure string) (engine.Reply, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
@@ -269,7 +269,11 @@ func (e *Engine) result(p *process, line outputLine, reasoning, failure string) 
 	case failure == "rate_limit":
 		return engine.Reply{}, errLimit
 	}
-	reply, err := line.outcome(reasoning, e.takeParts())
+	parts := e.takeParts()
+	if e.bridge != nil && e.bridge.Err() != nil {
+		return engine.Reply{}, e.bridge.Err()
+	}
+	reply, err := line.outcome(reasoning, parts)
 	if err == nil {
 		p.session = reply.Session
 	}
