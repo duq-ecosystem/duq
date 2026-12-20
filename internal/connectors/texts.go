@@ -168,12 +168,12 @@ func noSignInTransportText(title string) string {
 }
 
 // connectedText is the answer about the connector c connected with the tools kept, leaving out the tools left.
-func connectedText(c Connector, kept []Tool, left []string) string {
+func connectedText(c Connector, kept []Tool, left leftOut) string {
 	text := []string{c.Title + " is connected as " + c.Name + "."}
 	for _, t := range kept {
 		text = append(text, t.Name+": "+shown(t.Description))
 	}
-	if len(left) > 0 {
+	if left.any() {
 		text = append(text, leftOutLine(left))
 	}
 	text = append(text, "Every tool asks the owner before it runs.")
@@ -184,13 +184,17 @@ func connectedText(c Connector, kept []Tool, left []string) string {
 const leftOutNames = 10
 
 // leftOutLine returns the line that names the tools left out, each as Duq shows it, cut at toolNameLength characters,
-// or counts them when there are more than leftOutNames.
-func leftOutLine(left []string) string {
-	if len(left) > leftOutNames {
-		return fmt.Sprintf("Left out: %d tools", len(left))
+// or counts them when there are more than leftOutNames; when the server lists more that were not read, it counts
+// those read and left out, and says there are more.
+func leftOutLine(left leftOut) string {
+	switch {
+	case left.unread:
+		return fmt.Sprintf("Left out: more than %d tools", len(left.names))
+	case len(left.names) > leftOutNames:
+		return fmt.Sprintf("Left out: %d tools", len(left.names))
 	}
-	listed := make([]string, 0, len(left))
-	for _, name := range left {
+	listed := make([]string, 0, len(left.names))
+	for _, name := range left.names {
 		name = shown(name)
 		if short := cut(name, toolNameLength); short != name {
 			name = short + "…"
@@ -226,9 +230,9 @@ func didNotAnswerText(title string, err error) string {
 }
 
 // refreshedText is the answer about the connector titled title whose tools read made tools, leaving out left.
-func refreshedText(title string, tools merged, left []string) string {
+func refreshedText(title string, tools merged, left leftOut) string {
 	text := fmt.Sprintf("%s: new %s; changed %s; gone %s.", title, names(tools.added), names(tools.changed), names(tools.gone))
-	if len(left) > 0 {
+	if left.any() {
 		text += "\n" + leftOutLine(left)
 	}
 	return text

@@ -59,11 +59,11 @@ type Authorization struct {
 type Fetch func(ctx context.Context, link string) (Authorization, error)
 
 // SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Grants, and
-// returns the tools the server lists. The session is bounded by ctx alone.
-func (c *Client) SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error) {
-	var out []Definition
-	if _, err := c.open(ctx, s, fetch, list(&out)); err != nil {
-		return nil, err
+// returns the tools the server lists within the bound. The session is bounded by ctx alone.
+func (c *Client) SignIn(ctx context.Context, s Server, fetch Fetch, b Bound) (Listing, error) {
+	var out Listing
+	if _, err := c.open(ctx, s, fetch, list(b, &out)); err != nil {
+		return Listing{}, err
 	}
 	return out, nil
 }

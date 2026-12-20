@@ -111,9 +111,9 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	got, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &OAuth{Client: client, Grants: grants},
-	}, fetch)
+	}, fetch, wide)
 
-	if err != nil || len(got) != 1 || got[0].Name != "c" {
+	if err != nil || len(got.Definitions) != 1 || got.Definitions[0].Name != "c" {
 		t.Fatalf("SignIn returned %+v, %v; want the tool c", got, err)
 	}
 	u, err := url.Parse(link)
@@ -144,9 +144,9 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 		got, err := c.SignIn(t.Context(), Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
 			OAuth: &OAuth{Client: client, Grants: newMemory(nil)},
-		}, fetch)
+		}, fetch, wide)
 
-		if err != nil || !reflect.DeepEqual(got, []Definition(nil)) {
+		if err != nil || !reflect.DeepEqual(got, Listing{}) {
 			t.Fatalf("SignIn returned %+v, %v; want no tools and no error", got, err)
 		}
 	})
@@ -160,7 +160,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 	_, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &OAuth{Client: client, Grants: newMemory(nil)},
-	}, func(context.Context, string) (Authorization, error) { return Authorization{}, refused })
+	}, func(context.Context, string) (Authorization, error) { return Authorization{}, refused }, wide)
 
 	if !errors.Is(err, refused) {
 		t.Fatalf("SignIn returned %v, want the error of the fetch", err)
@@ -205,7 +205,7 @@ func TestOnlyARenewalRefusedAsInvalidGrantIsUnauthorized(t *testing.T) {
 			c := New(handlerTransport{t: t, handler: mux}, timeout, limits)
 
 			_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
-				OAuth: expired("https://refusing.test/token")})
+				OAuth: expired("https://refusing.test/token")}, wide)
 
 			if err == nil || errors.Is(err, ErrUnauthorized) != unauthorized {
 				t.Fatalf("Tools returned %v, want ErrUnauthorized %v", err, unauthorized)
@@ -219,7 +219,7 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	c := New(downTransport{handlerTransport{t: t, handler: protected(t, "t1")}}, timeout, limits)
 
 	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: expired("https://down.test/token")})
+		OAuth: expired("https://down.test/token")}, wide)
 
 	if err == nil || errors.Is(err, ErrUnauthorized) || !strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("Tools returned %v, want the error of the token endpoint", err)
@@ -296,7 +296,7 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 		URL: "https://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 		OAuth: &OAuth{Client: client, Grants: kept},
 	}
-	if _, err := c.SignIn(t.Context(), s, fetch); err != nil {
+	if _, err := c.SignIn(t.Context(), s, fetch, wide); err != nil {
 		t.Fatalf("SignIn returned %v", err)
 	}
 	expired := *kept.grant
@@ -306,7 +306,7 @@ func TestEveryRequestOfTheSignInGoesThroughTheGivenTransport(t *testing.T) {
 	kept.grant = &expired
 	s.OAuth = &OAuth{Client: client, Grant: &expired, Grants: kept}
 
-	if _, err := c.Tools(t.Context(), s); err != nil {
+	if _, err := c.Tools(t.Context(), s, wide); err != nil {
 		t.Fatalf("Tools with an expired token returned %v", err)
 	}
 

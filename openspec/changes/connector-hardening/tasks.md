@@ -90,3 +90,8 @@
 - [x] 9.4 Zl and Zp (scenario "A line or paragraph separator is not shown")
 - [x] 9.5 `Key` under the lock; the locks are kept (scenario "Two keys at once keep both headers")
 - [x] 9.6 An off tool is not gone (scenario "A refresh does not name an off tool gone")
+
+## 10. Bounds of what Duq reads and offers
+
+- [x] 10.1 The reading of a server's tools stops past its bounds (scenarios "The reading of a server's tools stops
+      past the bound of tools", "The reading of a server's tools stops past the bound of bytes")

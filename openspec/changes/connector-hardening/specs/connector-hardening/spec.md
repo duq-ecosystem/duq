@@ -166,6 +166,25 @@ schemas of its tools together; a tool that would pass them SHALL be left out and
 - **WHEN** it is connected
 - **THEN** `a` and `c` are kept and `b` is left out
 
+### Requirement: Duq reads a server's tools only up to its bounds
+
+Duq SHALL read a server's tools page by page, at a connection, a refresh and a sign-in, and SHALL request no further
+page once the tools read are more than `DUQ_CONNECTORS_TOOLS_LIMIT`, or their names, descriptions and schemas more
+than `DUQ_CONNECTORS_DEFINITIONS_LIMIT` bytes. The tools read SHALL be kept as before; the line of what is left out
+SHALL then be `Left out: more than <n> tools`, n counting the tools read and not kept.
+
+#### Scenario: Pipeline: The reading of a server's tools stops past the bound of tools
+- **GIVEN** the limit of tools 2 and a server that lists `a` to `e`, one tool a page
+- **WHEN** it is connected
+- **THEN** `a` and `b` are kept, the text has the line `Left out: more than 1 tools`, and the server was asked for 3
+  pages
+
+#### Scenario: Pipeline: The reading of a server's tools stops past the bound of bytes
+- **GIVEN** the limit of definitions 50 and a kept connector whose server lists `a` to `d`, each with a description of
+  10 bytes, one tool a page
+- **WHEN** it is refreshed
+- **THEN** the text has the line `Left out: more than 1 tools`, and the server was asked for 2 pages
+
 ### Requirement: What Duq tells of a server's tools is bounded
 
 `Left out:` SHALL name each tool cut at 64 characters with `…` when longer, and SHALL count the tools instead,

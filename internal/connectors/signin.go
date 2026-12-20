@@ -55,8 +55,8 @@ func (s *SignIns) client() mcp.ClientMetadata {
 // signer is what a sign-in needs of the connectors: the session that signs in to the server of a connector, and the
 // removal of a connection that did not sign in.
 type signer interface {
-	// signIn signs in to the server of c by fetch and returns the tools the server lists.
-	signIn(ctx context.Context, c Connector, fetch mcp.Fetch) ([]mcp.Definition, error)
+	// signIn signs in to the server of c by fetch and returns the tools the server lists, read within the bound.
+	signIn(ctx context.Context, c Connector, fetch mcp.Fetch) (mcp.Listing, error)
 	// drop removes the connector name.
 	drop(ctx context.Context, name string) error
 }
@@ -66,7 +66,7 @@ type purpose struct {
 	// link returns the answer that gives the owner the link of the sign-in to the server titled title.
 	link func(title, link string) string
 	// done keeps what the sign-in to the server of c read and returns the text of its end.
-	done func(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error)
+	done func(ctx context.Context, c Connector, listing mcp.Listing) (string, error)
 	// drops reports whether the connection of a server that cannot be signed in, or did not sign in before its
 	// link, is removed.
 	drops bool
@@ -247,11 +247,11 @@ func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, 
 
 // signedIn signs in to the server of c by fetch and returns the text of its end for the purpose.
 func (s *SignIns) signedIn(ctx context.Context, c Connector, why purpose, by signer, fetch mcp.Fetch) (string, error) {
-	definitions, err := by.signIn(ctx, c, fetch)
+	listing, err := by.signIn(ctx, c, fetch)
 	if err != nil {
 		return "", err
 	}
-	return why.done(ctx, c, definitions)
+	return why.done(ctx, c, listing)
 }
 
 // ServeHTTP serves the callback of the sign-ins: it gives the sign-in of the state, once, what the authorization

@@ -1,13 +1,16 @@
 package connectors_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1260,4 +1263,92 @@ func TestARemovalLeavesNoKey(t *testing.T) {
 			t.Fatalf("the secret connector/srv is kept (%v), want none", err)
 		}
 	})
+}
+
+// servePaged serves at host an MCP server of the tools that lists them pageSize at a time, and returns the methods
+// the host was asked, as the requests come.
+func (f *fixture) servePaged(host string, pageSize int, tools ...*sdk.Tool) func() []string {
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, &sdk.ServerOptions{PageSize: pageSize})
+	for _, tool := range tools {
+		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{}, nil
+		})
+	}
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})
+	var mu sync.Mutex
+	var methods []string
+	f.hosts.mu.Lock()
+	defer f.hosts.mu.Unlock()
+	f.hosts.handlers[host] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil {
+			handler.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var message struct {
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(body, &message) == nil && message.Method != "" {
+			mu.Lock()
+			methods = append(methods, message.Method)
+			mu.Unlock()
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		handler.ServeHTTP(w, r)
+	})
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(methods)
+	}
+}
+
+// listings returns how many of the methods are tools/list.
+func listings(methods []string) int {
+	n := 0
+	for _, m := range methods {
+		if m == "tools/list" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTheReadingOfAServersToolsStopsPastTheBoundOfTools(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 2, Text: 100, Definitions: 262144}, callBounds)
+	methods := f.servePaged("srv.test", 1, sdkTool("a", "Does a"), sdkTool("b", "Does b"), sdkTool("c", "Does c"),
+		sdkTool("d", "Does d"), sdkTool("e", "Does e"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := "srv.test is connected as srv-test.\na: Does a\nb: Does b\nLeft out: more than 1 tools\nEvery tool asks the owner before it runs."
+	if got != want {
+		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
+	}
+	if n := listings(methods()); n != 3 {
+		t.Fatalf("the server was asked for %d pages of tools, want 3", n)
+	}
+}
+
+func TestTheReadingOfAServersToolsStopsPastTheBoundOfBytes(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 200, Text: 100, Definitions: 50}, callBounds)
+	f.keep(t, "srv", connectors.Free, "a")
+	methods := f.servePaged("srv.test", 1, sdkTool("a", "0123456789"), sdkTool("b", "0123456789"),
+		sdkTool("c", "0123456789"), sdkTool("d", "0123456789"))
+
+	got := must(t)(f.manager.Refresh(t.Context(), "srv"))
+
+	if want := "Title of srv: new none; changed a; gone none.\nLeft out: more than 1 tools"; got != want {
+		t.Fatalf("Refresh returned %q, want %q", got, want)
+	}
+	if n := listings(methods()); n != 2 {
+		t.Fatalf("the server was asked for %d pages of tools, want 2", n)
+	}
 }

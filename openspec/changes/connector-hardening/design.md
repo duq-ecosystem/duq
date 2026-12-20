@@ -247,6 +247,17 @@ of the server.
 `Provider.Call` of a server's tool that is off or gone by the time the approved call runs answers
 `tools.Result{Content: "<name> is not a tool of Duq any more.", IsError: true}`, not an error of the core.
 
+### D-17. The reading of a server's tools is bounded
+
+`mcp.Client.Tools` and `SignIn` read the tools by `ClientSession.ListTools`, page by page, within an `mcp.Bound` of
+`Tools` tools and `Bytes` bytes of names, descriptions and schemas, which the connectors take from
+`DUQ_CONNECTORS_TOOLS_LIMIT` and `DUQ_CONNECTORS_DEFINITIONS_LIMIT` (`Limits.bound`). After a page that has a next
+cursor, when what was read passes the bound, the next page is not requested and the `mcp.Listing` says a page was
+left unread. A page is bounded by `DUQ_CONNECTORS_BODY_LIMIT`. One function, `list`, reads for a connection, a
+refresh and a sign-in, and `choose` keeps of what was read as before. When a page was left unread, `Left out:`
+names no tool and reads `Left out: more than <n> tools`, n the tools read and not kept, at least one, since what was
+read passed a bound no kept set passes; the tools of the unread pages are more.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;

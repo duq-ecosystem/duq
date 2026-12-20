@@ -70,29 +70,56 @@ func New(transport http.RoundTripper, timeout time.Duration, limits Limits) *Cli
 	return &Client{transport: transport, timeout: timeout, limits: limits}
 }
 
-// Tools returns the tools the server lists, every page.
-func (c *Client) Tools(ctx context.Context, s Server) ([]Definition, error) {
-	var out []Definition
-	if err := c.session(ctx, s, list(&out)); err != nil {
-		return nil, err
+// Bound is how much of the tools of a server is read: once the tools read are more than Tools, or their names,
+// descriptions and schemas more than Bytes bytes, the next page is not requested.
+type Bound struct {
+	Tools int
+	Bytes int
+}
+
+// Listing is the tools a server lists, as far as they were read within a Bound, and whether a page was left unread.
+type Listing struct {
+	Definitions []Definition
+	Unread      bool
+}
+
+// Tools returns the tools the server lists, page by page within the bound.
+func (c *Client) Tools(ctx context.Context, s Server, b Bound) (Listing, error) {
+	var out Listing
+	if err := c.session(ctx, s, list(b, &out)); err != nil {
+		return Listing{}, err
 	}
 	return out, nil
 }
 
-// list returns the work that appends to out the tools the server of a session lists, every page.
-func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
+// list returns the work that reads into out the tools the server of a session lists, page by page, until the tools
+// read pass the bound b; a page after that is left unread.
+func list(b Bound, out *Listing) func(context.Context, *sdk.ClientSession) error {
 	return func(ctx context.Context, session *sdk.ClientSession) error {
-		for tool, err := range session.Tools(ctx, nil) {
+		size := 0
+		params := &sdk.ListToolsParams{}
+		for {
+			page, err := session.ListTools(ctx, params)
 			if err != nil {
 				return err
 			}
-			schema, err := json.Marshal(tool.InputSchema)
-			if err != nil {
-				return err
+			for _, tool := range page.Tools {
+				schema, err := json.Marshal(tool.InputSchema)
+				if err != nil {
+					return err
+				}
+				size += len(tool.Name) + len(tool.Description) + len(schema)
+				out.Definitions = append(out.Definitions, Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
 			}
-			*out = append(*out, Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+			if page.NextCursor == "" {
+				return nil
+			}
+			if len(out.Definitions) > b.Tools || size > b.Bytes {
+				out.Unread = true
+				return nil
+			}
+			params.Cursor = page.NextCursor
 		}
-		return nil
 	}
 }
 

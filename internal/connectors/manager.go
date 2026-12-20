@@ -101,14 +101,14 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	definitions, err := m.client.Tools(ctx, s)
+	listing, err := m.client.Tools(ctx, s, m.limits.bound())
 	if errors.Is(err, mcp.ErrUnauthorized) {
 		return m.unauthorized(ctx, c, m.connecting())
 	}
 	if err != nil {
 		return didNotConnectText(c.Title, err), m.drop(ctx, c.Name)
 	}
-	return m.connected(ctx, c, definitions)
+	return m.connected(ctx, c, listing)
 }
 
 // unauthorized answers a server of c that asks for a sign-in, for the purpose: it starts a sign-in, or says why Duq
@@ -139,25 +139,25 @@ func (m *Manager) connecting() purpose {
 // server is signed in, and keeps the connection whatever the sign-in's end.
 var signingAgain = purpose{ //nolint:gochecknoglobals // A value of functions, read only.
 	link: signInAgainLinkText,
-	done: func(_ context.Context, c Connector, _ []mcp.Definition) (string, error) {
+	done: func(_ context.Context, c Connector, _ mcp.Listing) (string, error) {
 		return signedInText(c.Title), nil
 	},
 }
 
-// signIn signs in to the server of c by fetch and returns the tools the server lists.
-func (m *Manager) signIn(ctx context.Context, c Connector, fetch mcp.Fetch) ([]mcp.Definition, error) {
+// signIn signs in to the server of c by fetch and returns the tools the server lists, read within the bound.
+func (m *Manager) signIn(ctx context.Context, c Connector, fetch mcp.Fetch) (mcp.Listing, error) {
 	s, err := m.server(ctx, c)
 	if err != nil {
-		return nil, err
+		return mcp.Listing{}, err
 	}
 	s.OAuth = m.oauth(c.Name, nil)
-	return m.client.SignIn(ctx, s, fetch)
+	return m.client.SignIn(ctx, s, fetch, m.limits.bound())
 }
 
-// connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
-// the connection.
-func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
-	kept, left := choose(c, definitions, m.limits)
+// connected keeps the tools of the listing of the server of c, each asking the owner, and returns the text of the
+// connection.
+func (m *Manager) connected(ctx context.Context, c Connector, listing mcp.Listing) (string, error) {
+	kept, left := choose(c, listing, m.limits)
 	if _, err := m.replace(ctx, c.Name, kept); err != nil {
 		return answer("", err)
 	}
@@ -191,17 +191,17 @@ func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
 	return &mcp.OAuth{Client: m.signIns.client(), Grant: g, Grants: m.grants.of(name)}
 }
 
-// read reads the tools of the server of c, chosen.
-func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
+// read reads the tools of the server of c within the bound, chosen.
+func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, leftOut, error) {
 	s, err := m.server(ctx, c)
 	if err != nil {
-		return nil, nil, err
+		return nil, leftOut{}, err
 	}
-	definitions, err := m.client.Tools(ctx, s)
+	listing, err := m.client.Tools(ctx, s, m.limits.bound())
 	if err != nil {
-		return nil, nil, err
+		return nil, leftOut{}, err
 	}
-	kept, left := choose(c, definitions, m.limits)
+	kept, left := choose(c, listing, m.limits)
 	return kept, left, nil
 }
 

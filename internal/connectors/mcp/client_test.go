@@ -74,14 +74,14 @@ func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 
 	got, err := client.Tools(t.Context(), Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
-	})
+	}, wide)
 
 	want := []Definition{
 		{Name: "a.b", Description: "Does a", InputSchema: json.RawMessage(`{"properties":{"q":{"type":"string"}},"type":"object"}`)},
 		{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Tools returned %s, %v; want %s", got, err, want)
+	if err != nil || !reflect.DeepEqual(got.Definitions, want) {
+		t.Fatalf("Tools returned %s, %v; want %s", got.Definitions, err, want)
 	}
 	for _, h := range rec.all() {
 		if h.Get("X-Key") != "k" {
@@ -96,11 +96,11 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	client := New(handlerTransport{t: t, handler: handler}, timeout, limits)
 
-	got, err := client.Tools(t.Context(), Server{URL: "http://server.test/sse", Transport: "sse"})
+	got, err := client.Tools(t.Context(), Server{URL: "http://server.test/sse", Transport: "sse"}, wide)
 
 	want := []Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Tools returned %s, %v; want %s", got, err, want)
+	if err != nil || !reflect.DeepEqual(got.Definitions, want) {
+		t.Fatalf("Tools returned %s, %v; want %s", got.Definitions, err, want)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestAnUnknownTransportIsAnError(t *testing.T) {
 	t.Parallel()
 	client, rec := streamable(t, newServer())
 
-	_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: "websocket"})
+	_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: "websocket"}, wide)
 
 	if err == nil || err.Error() != `unknown transport "websocket"` {
 		t.Fatalf("Tools returned %v, want the unknown transport named", err)
@@ -128,7 +128,7 @@ func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 			})
 			client := New(handlerTransport{t: t, handler: handler}, timeout, limits)
 
-			_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: transport})
+			_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: transport}, wide)
 
 			if !errors.Is(err, ErrUnauthorized) {
 				t.Fatalf("Tools returned %v, want ErrUnauthorized", err)
@@ -242,7 +242,7 @@ func TestTheKeyNeverLeavesTheServersOrigin(t *testing.T) {
 	})
 	c := New(handlerTransport{t: t, handler: mux}, timeout, limits)
 
-	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}})
+	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}}, wide)
 
 	if err == nil || !strings.Contains(err.Error(), "https://other.test is not the server's address") {
 		t.Fatalf("Tools returned %v, want the other origin refused", err)
@@ -267,3 +267,6 @@ func TestAnOriginIsComparedAsAHost(t *testing.T) {
 		t.Fatalf("origin of https and of http are both %q, want them to differ", origin(a))
 	}
 }
+
+// wide is a bound of the reading of the tools of a server that the tests do not reach.
+var wide = Bound{Tools: 1000, Bytes: 1 << 20}
