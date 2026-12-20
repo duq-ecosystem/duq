@@ -24,8 +24,10 @@ type runtime struct {
 	system   string
 	mcpURL   string
 	mcpToken string
-	cmd      *exec.Cmd
-	conn     *acp.ClientSideConnection
+	// toolsDigest is the digest of the tools offered when the process started.
+	toolsDigest string
+	cmd         *exec.Cmd
+	conn        *acp.ClientSideConnection
 	// exited is closed once the process has exited; waitErr then holds its exit status.
 	exited  chan struct{}
 	waitErr error
@@ -68,7 +70,7 @@ func (c *call) message() dialog.Message {
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with stop.
-func start(ctx context.Context, cfg engine.Config, system, mcpURL, mcpToken string) (*runtime, error) {
+func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig) (*runtime, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -91,7 +93,7 @@ func start(ctx context.Context, cfg engine.Config, system, mcpURL, mcpToken stri
 		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
 	rt := &runtime{
-		cfg: cfg, system: system, mcpURL: mcpURL, mcpToken: mcpToken,
+		cfg: cfg, system: system, mcpURL: mcp.url, mcpToken: mcp.token, toolsDigest: mcp.digest,
 		cmd: cmd, exited: make(chan struct{}), sessions: map[string]bool{},
 	}
 	rt.conn = acp.NewClientSideConnection(rt, stdin, stdoutR)
@@ -116,6 +118,12 @@ func (rt *runtime) logStderr(stderr *os.File) {
 	if err := errors.Join(lines.Err(), stderr.Close()); err != nil {
 		rt.cfg.Log.Error("engine stderr", "error", err)
 	}
+}
+
+// serves reports whether the process was started for the system text and the MCP bridge's address and offered tools,
+// so that it is kept for a call of them.
+func (rt *runtime) serves(system string, mcp mcpConfig) bool {
+	return rt.system == system && rt.mcpURL == mcp.url && rt.toolsDigest == mcp.digest
 }
 
 // running reports whether the process has not exited.
@@ -179,6 +187,19 @@ func mcpServers(mcpURL, mcpToken string) []acp.McpServer {
 	}}
 }
 
+// sessionMeta returns the _meta of a session request: with Duq's MCP server at mcpURL, it asks the runtime to give
+// the model the server's tools whole, each with its description and schema, rather than their names only.
+func sessionMeta(mcpURL string) (acp.Meta, error) {
+	meta := acp.Meta{}
+	if mcpURL == "" {
+		return meta, nil
+	}
+	if err := meta.Set("antigravity", map[string][]string{"eagerMcpServers": {mcpbridge.ServerName}}); err != nil {
+		return nil, err
+	}
+	return meta, nil
+}
+
 // open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
 // named session when this process has it or can load it, otherwise a new one.
 func (rt *runtime) open(ctx context.Context, session string) (string, bool, error) {
@@ -186,8 +207,13 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 		return session, false, nil
 	}
 	servers := mcpServers(rt.mcpURL, rt.mcpToken)
+	meta, err := sessionMeta(rt.mcpURL)
+	if err != nil {
+		return "", false, err
+	}
 	if session != "" {
-		_, err := rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
+		_, err = rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
+			Meta:       meta,
 			SessionId:  acp.SessionId(session),
 			Cwd:        rt.cfg.Dir,
 			McpServers: servers,
@@ -199,7 +225,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			return "", false, err
 		}
 	}
-	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: rt.cfg.Dir, McpServers: servers})
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Dir, McpServers: servers})
 	if err != nil {
 		return "", false, err
 	}

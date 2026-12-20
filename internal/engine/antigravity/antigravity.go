@@ -5,6 +5,9 @@ package antigravity
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -80,6 +83,8 @@ type mcpConfig struct {
 	url   string
 	token string
 	tools map[string]bool
+	// digest is the toolsDigest of the offered tools.
+	digest string
 }
 
 // New returns the engine. The runtime starts with the first call.
@@ -180,7 +185,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcp
 	for _, tl := range listed {
 		names[tl.Name] = true
 	}
-	return mcpConfig{url: url, token: e.bridge.Token(), tools: names}, nil
+	return mcpConfig{url: url, token: e.bridge.Token(), tools: names, digest: toolsDigest(listed)}, nil
 }
 
 func (e *Engine) takeParts() []dialog.Part {
@@ -214,12 +219,12 @@ func (e *Engine) stop() error {
 }
 
 // runtime returns the running runtime process, starting one when there is none, the last one has exited, or it was
-// started with another system text or MCP bridge state.
+// started with another system text, MCP bridge address or offered tools.
 func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
 	if e.closed {
 		return nil, errClosed
 	}
-	if e.rt != nil && e.rt.running() && e.rt.system == system && e.rt.mcpURL == mcp.url {
+	if e.rt != nil && e.rt.running() && e.rt.serves(system, mcp) {
 		return e.rt, nil
 	}
 	if err := e.stop(); err != nil {
@@ -228,12 +233,25 @@ func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*ru
 	if err := writeFiles(e.cfg.Dir, system, mcp.url, mcp.token); err != nil {
 		return nil, err
 	}
-	rt, err := start(ctx, e.cfg, system, mcp.url, mcp.token)
+	rt, err := start(ctx, e.cfg, system, mcp)
 	if err != nil {
 		return nil, err
 	}
 	e.rt = rt
 	return rt, nil
+}
+
+// toolsDigest returns the hex SHA-256 over the name, description and input schema of each tool, in the order given.
+func toolsDigest(listed []tools.Tool) string {
+	h := sha256.New()
+	for _, tl := range listed {
+		for _, field := range []string{tl.Name, tl.Description, string(tl.InputSchema)} {
+			// Each field is preceded by its length, so that no two lists of tools give the same bytes.
+			h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(field))))
+			h.Write([]byte(field))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func agentFile(system, mcpURL, mcpToken string) string {
