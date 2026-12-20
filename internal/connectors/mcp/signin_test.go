@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
 )
 
 // client is the client Duq is known as in these tests.
@@ -138,5 +140,58 @@ func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 
 	if !errors.Is(err, refused) {
 		t.Fatalf("SignIn returned %v, want the error of the fetch", err)
+	}
+}
+
+// downTransport fails every request to the host down.test and serves the others with its handler.
+type downTransport struct {
+	handlerTransport
+}
+
+func (d downTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host == "down.test" {
+		return nil, errors.New("unreachable")
+	}
+	return d.handlerTransport.RoundTrip(req)
+}
+
+// expired returns the OAuth of a server with a kept expired token that has a refresh token, renewed at tokenURL.
+func expired(tokenURL string) *OAuth {
+	return &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }, Grant: &Grant{
+		ClientID: client.ClientID, TokenURL: tokenURL,
+		Token: &oauth2.Token{AccessToken: "t0", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)},
+	}}
+}
+
+func TestARefusedRenewalIsUnauthorized(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.Handle("server.test/", protected(t, "t1"))
+	mux.HandleFunc("refusing.test/token", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		if _, err := w.Write([]byte(`{"error":"invalid_client"}`)); err != nil {
+			t.Error(err)
+		}
+	})
+	c := New(handlerTransport{t: t, handler: mux}, timeout)
+
+	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+		OAuth: expired("https://refusing.test/token")})
+
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("Tools returned %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
+	t.Parallel()
+	c := New(downTransport{handlerTransport{t: t, handler: protected(t, "t1")}}, timeout)
+
+	_, err := c.Tools(t.Context(), Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+		OAuth: expired("https://down.test/token")})
+
+	if err == nil || errors.Is(err, ErrUnauthorized) || !strings.Contains(err.Error(), "unreachable") {
+		t.Fatalf("Tools returned %v, want the error of the token endpoint", err)
 	}
 }

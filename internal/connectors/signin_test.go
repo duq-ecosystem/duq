@@ -28,12 +28,14 @@ import (
 const authHost = "auth.test"
 
 // authServer is the authorization server of these tests at authHost. It gives the token for the code "code" and
-// for the refresh token "r", the renewed token.
+// for the refresh token "r", the renewed token; without one it refuses the renewal with the error refusal, or
+// invalid_grant.
 type authServer struct {
 	// cimd reports whether it knows a client by its Client ID Metadata Document; otherwise it registers clients.
 	cimd    bool
 	token   string
 	renewed string
+	refusal string
 
 	mu            sync.Mutex
 	registrations []oauthex.ClientRegistrationMetadata
@@ -76,6 +78,8 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 			writeJSON(t, w, http.StatusOK, map[string]any{
 				"access_token": a.renewed, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
 			})
+		case a.refusal != "":
+			writeJSON(t, w, http.StatusBadRequest, map[string]any{"error": a.refusal})
 		default:
 			writeJSON(t, w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
 		}
@@ -442,5 +446,45 @@ func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
 
 	if want := "Srv is connected as srv.\nfind: Finds\nEvery tool asks the owner before it runs."; got != want {
 		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+}
+
+func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
+	t.Parallel()
+	for _, refusal := range []string{"invalid_grant", "invalid_client"} {
+		t.Run(refusal, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.authorize(t, &authServer{cimd: true, token: "t1", refusal: refusal})
+				f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+				f.keep(t, "srv", connectors.Free, "find")
+				f.grant(t, "srv", "t0", "1999-01-01T00:00:00Z")
+
+				got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+				if err != nil {
+					t.Fatal(err)
+				}
+				state := link(t, got.Content, "Title of srv asks for a sign-in again. The owner opens: ").Query().Get("state")
+				expectPage(t, f.callback(url.Values{"state": {state}, "code": {"code"}}), http.StatusOK,
+					"Signed in. Return to the chat with Duq.")
+				if told := <-f.told; told != "Title of srv is signed in." {
+					t.Fatalf("the owner was told %q, want that the server is signed in", told)
+				}
+				if states := f.states(t, "srv"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Free}) {
+					t.Fatalf("the connector has the tools %v, want find free", states)
+				}
+				var kept struct {
+					Token struct {
+						AccessToken string `json:"access_token"`
+					} `json:"token"`
+				}
+				value, err := f.secrets.Get(t.Context(), "oauth/srv")
+				if err != nil || json.Unmarshal([]byte(value), &kept) != nil || kept.Token.AccessToken != "t1" {
+					t.Fatalf("the secret oauth/srv is %q, %v; want the new token t1", value, err)
+				}
+			})
+		})
 	}
 }
