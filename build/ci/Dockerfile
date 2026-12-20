@@ -62,7 +62,7 @@ RUN : "${WORKSPACE:?build argument WORKSPACE is required}" \
  && chmod -R u+w /go/pkg/mod \
  && find /go/pkg/mod -path /go/pkg/mod/cache -prune -o -type d -name testdata -prune -exec rm -r {} + \
  && go test -race -count=1 -exec /bin/true ./... \
- && CGO_ENABLED=0 go build -o /tmp/programs/ ./cmd/duq ./cmd/duq-node \
+ && CGO_ENABLED=0 go build -trimpath -o /tmp/programs/ ./cmd/duq ./cmd/duq-node \
  && go build -race -buildvcs=false -o /tmp/programs-race/ ./cmd/duq ./cmd/duq-node \
  && go tool protoc-gen-go --version \
  && golangci-lint run \
