@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -226,18 +227,23 @@ func (c *Client) Call(ctx context.Context, s Server, tool string, arguments json
 			}
 			lines = append(lines, line)
 		}
-		out = tools.Result{Content: c.cut(strings.Join(lines, "\n")), IsError: res.IsError}
+		out = tools.Result{Content: c.Cut(strings.Join(lines, "\n")), IsError: res.IsError}
 		return nil
 	})
 	return out, err
 }
 
-// cut returns the result, or its first limits.Result bytes and the note of its length when it is longer.
-func (c *Client) cut(result string) string {
-	if len(result) <= c.limits.Result {
-		return result
+// Cut returns a text of a server given to the model: the text, or, when it is longer than limits.Result bytes, its
+// part up to the last character's boundary within them and the note of its length.
+func (c *Client) Cut(text string) string {
+	if len(text) <= c.limits.Result {
+		return text
 	}
-	return result[:c.limits.Result] + fmt.Sprintf("… (cut: the result was %d bytes)", len(result))
+	end := c.limits.Result
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + fmt.Sprintf("… (cut: the result was %d bytes)", len(text))
 }
 
 // text returns the text of a text content, and the line [<type>] of a content of another type.

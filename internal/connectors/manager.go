@@ -78,10 +78,11 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	if query != "" {
 		entries, err := m.registry.Search(ctx, query)
 		if err != nil {
-			lines = append(lines, "The registry did not answer: "+err.Error())
+			lines = append(lines, "The registry did not answer: "+m.told(err))
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(e.Headers), false))
+			lines = append(lines, serverLine(e.Name, chars(title(e), cardLength), chars(e.Description, cardLength),
+				needsKey(e.Headers), false))
 		}
 	}
 	if len(lines) == 0 {
@@ -103,6 +104,11 @@ func serverLine(name, title, description string, key, checked bool) string {
 		line += notCheckedLine
 	}
 	return line
+}
+
+// told returns the error of a server or of the registry as the text told of it, cut as a result is.
+func (m *Manager) told(err error) string {
+	return m.client.Cut(err.Error())
 }
 
 // title returns the title of the registry entry e, or its name when it has none.
@@ -139,7 +145,7 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 		case errors.As(unknown, &refused):
 			return server + " " + refused.Error(), nil
 		case unknown != nil:
-			return server + " did not connect: " + unknown.Error(), nil
+			return server + " did not connect: " + m.told(unknown), nil
 		}
 		c, err = m.kept(ctx, resolved)
 	}
@@ -233,7 +239,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return m.unauthorized(ctx, c, false)
 	}
 	if err != nil {
-		return c.Title + " did not connect: " + err.Error(), m.drop(ctx, c.Name)
+		return c.Title + " did not connect: " + m.told(err), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, definitions)
 }
@@ -263,8 +269,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 	kept, left := choose(c, definitions, m.limits)
 	lines := make([]string, 0, len(kept))
 	for _, t := range kept {
-		first, _, _ := strings.Cut(t.Description, "\n")
-		lines = append(lines, t.Name+": "+first)
+		lines = append(lines, t.Name+": "+firstLine(t.Description))
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
 		return "", err
@@ -272,7 +277,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 	text := []string{c.Title + " is connected as " + c.Name + "."}
 	text = append(text, lines...)
 	if len(left) > 0 {
-		text = append(text, "Left out: "+strings.Join(left, ", "))
+		text = append(text, leftOutLine(left))
 	}
 	text = append(text, "Every tool asks the owner before it runs.")
 	return strings.Join(text, "\n"), nil
@@ -499,7 +504,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	after, _, err := m.read(ctx, c)
 	if err != nil {
-		return c.Title + " did not answer: " + err.Error(), nil
+		return c.Title + " did not answer: " + m.told(err), nil
 	}
 	added, changed, gone := compare(before, after)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {

@@ -124,7 +124,7 @@ func newFixtureWith(t *testing.T, public string, limits connectors.Limits, calls
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
 	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
 	m, err := connectors.NewManager(f.store, mcp.New(h, connectorsTimeout, calls),
-		registry.New(h, "https://"+registryHost, 10, connectorsTimeout), f.secrets, f.signIns, limits, connectorsTimeout)
+		registry.New(h, "https://"+registryHost, 10, connectorsTimeout, calls.Body), f.secrets, f.signIns, limits, connectorsTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,4 +799,79 @@ func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 			t.Fatalf("the search returned %q after %v, want the registry's error after %v", got.Content, time.Since(start), connectorsTimeout)
 		}
 	})
+}
+
+func TestManyToolsLeftOutAreCounted(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, connectors.Limits{Tools: 1, Text: 100}, callBounds)
+	var list []*sdk.Tool
+	for i := range 12 {
+		list = append(list, sdkTool(fmt.Sprintf("t%02d", i), "Does it"))
+	}
+	f.serve("srv.test", list...)
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	if !strings.Contains(got, "\nLeft out: 11 tools\n") {
+		t.Fatalf("Connect returned\n%s\nwant Left out: 11 tools", got)
+	}
+}
+
+func TestALongNameLeftOutIsCut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	long := strings.Repeat("n", 100)
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool(long, "Long"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	if want := "\nLeft out: " + strings.Repeat("n", 64) + "…\n"; !strings.Contains(got, want) {
+		t.Fatalf("Connect returned\n%s\nwant the name cut at 64 characters", got)
+	}
+}
+
+func TestTheTextOfAConnectionCutsADescription(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("a", strings.Repeat("é", 300)+"\nMore."))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	if want := "\na: " + strings.Repeat("é", 200) + "\n"; !strings.Contains(got, want) {
+		t.Fatalf("Connect returned\n%s\nwant the first line cut at 200 characters", got)
+	}
+}
+
+func TestAServersErrorIsCut(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, publicURL, bounds, mcp.Limits{Result: 40, Body: callBounds.Body})
+	server := f.serve("srv.test")
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "tools/list" {
+				return nil, errors.New(strings.Repeat("e", 1000))
+			}
+			return next(ctx, method, req)
+		}
+	})
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := `srv.test did not connect: calling "tools/list": eeeeeeeeeeeeeeeeee… (cut: the result was 1022 bytes)`
+	if got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+}
+
+func TestARegistryEntrysLongTitleIsCut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, strings.Replace(registryEntry("io.example/a", `[{"type":"streamable-http","url":"https://a.example/mcp"}]`),
+		`"title":"Title of io.example/a"`, `"title":"`+strings.Repeat("t", 300)+`"`, 1))
+	f.connectAllFeaturedBut(t)
+
+	got := must(t)(f.manager.Search(t.Context(), "a"))
+
+	if want := "io.example/a — " + strings.Repeat("t", 200) + ": About io.example/a (not checked by Duq)"; got != want {
+		t.Fatalf("Search returned %q, want %q", got, want)
+	}
 }

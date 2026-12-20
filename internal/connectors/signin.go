@@ -170,7 +170,7 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 	case err != nil && linked && signing.Err() != nil:
 		text = c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
 	case err != nil:
-		text = c.Title + " did not sign in: " + err.Error()
+		text = c.Title + " did not sign in: " + m.told(err)
 	}
 	if linked {
 		m.signIns.tell(ctx, text)

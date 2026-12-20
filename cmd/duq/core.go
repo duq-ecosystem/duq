@@ -121,7 +121,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, tr
 	timeout := time.Duration(c.Timeout) * time.Second
 	return connectors.NewManager(store,
 		mcp.New(transport, timeout, mcp.Limits{Result: c.ResultLimit, Body: c.BodyLimit}),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout), keys, signIns,
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, timeout, c.BodyLimit), keys, signIns,
 		connectors.Limits{Tools: c.ToolsLimit, Text: c.TextLimit}, timeout)
 }
 

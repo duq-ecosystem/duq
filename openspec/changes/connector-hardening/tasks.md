@@ -19,6 +19,8 @@
 
 - [x] 3.1 The four variables, `choose`, `Client.Call`, the bounded body (scenarios of "What a server sends is
       bounded"); `deploy/.env.example`
+- [x] 3.2 `Left out:`, the text of a connection, the errors of a server and the registry, the cut at a character's
+      boundary, the registry's body and search line (the further scenarios of "What a server sends is bounded")
 
 ## 4. Cards and names
 

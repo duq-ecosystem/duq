@@ -45,7 +45,15 @@ the registry. The refusal reads `<host> is not a public address`.
 | `DUQ_CONNECTORS_BODY_LIMIT` | 10485760 | bytes of one HTTP response of a server; a longer one fails the call with `<title> answered with more than <n> bytes` |
 
 The body is bounded by a `http.RoundTripper` of `internal/connectors/mcp` that wraps the response body in
-`http.MaxBytesReader`.
+`http.MaxBytesReader`; the SDK does not keep the error of a body it fails to read, so the round tripper notes the
+bound passed and the session's error is `mcp.TooLarge`. The registry client reads its response through
+`http.MaxBytesReader` within `DUQ_CONNECTORS_BODY_LIMIT` too.
+
+`mcp.Client.Cut` cuts a call's result at the last character's boundary (`utf8.RuneStart`) within
+`DUQ_CONNECTORS_RESULT_LIMIT` bytes; the error of a server or of the registry told to the owner or the model goes
+through the same `Cut`. `Left out:` names each tool cut at `toolNameLength` characters with `…`, or counts them,
+`Left out: <n> tools`, past `leftOutNames` (10). The text of a connection, a server tool's card and a search line
+cut a server's text at `cardLength` (200) characters by one function.
 
 ### D-4. The cards (defects 5, 6, 10)
 

@@ -56,9 +56,14 @@ named it.
 ### Requirement: What a server sends is bounded
 
 Duq SHALL keep at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and leave out a tool whose description or
-schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out; SHALL cut a call's result at
-`DUQ_CONNECTORS_RESULT_LIMIT` bytes and say so; and SHALL fail a call whose response is longer than
-`DUQ_CONNECTORS_BODY_LIMIT` bytes.
+schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out; SHALL cut a call's result at a
+character's boundary, at most `DUQ_CONNECTORS_RESULT_LIMIT` bytes, and say so; and SHALL fail a call whose response
+is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes. `Left out:` SHALL name each tool cut at 64 characters with `…`
+when longer, and SHALL count the tools instead, `Left out: <n> tools`, when more than 10 are left out. The text of a
+connection SHALL show of each tool's description the first line cut at 200 characters. The error of a server or of
+the registry SHALL be told cut as a result is. A response of the registry SHALL be read within
+`DUQ_CONNECTORS_BODY_LIMIT` bytes, and a search line SHALL show a registry entry's title and description cut at 200
+characters.
 
 #### Scenario: Pipeline: Tools past the bounds are left out
 - **GIVEN** the limits 2 and 100, and a server that lists `a`, `b` with a description of 200 bytes, `c` and `d`
@@ -74,6 +79,41 @@ schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out
 - **GIVEN** the limit 1000 and a server whose response is longer
 - **WHEN** a tool is called
 - **THEN** the result is the error `<title> answered with more than 1000 bytes`
+
+#### Scenario: Pipeline: Many tools left out are counted
+- **GIVEN** the limit of tools 1 and a server that lists 12 tools
+- **WHEN** it is connected
+- **THEN** the text has the line `Left out: 11 tools`
+
+#### Scenario: Pipeline: A long name left out is cut
+- **GIVEN** a server that lists a tool whose name is 100 characters
+- **WHEN** it is connected
+- **THEN** `Left out:` names its first 64 characters and `…`
+
+#### Scenario: Pipeline: The text of a connection cuts a description
+- **GIVEN** a server whose tool `a` has a description whose first line is 300 characters
+- **WHEN** it is connected
+- **THEN** the line of `a` shows the first 200 characters of that line
+
+#### Scenario: Pipeline: A server's error is cut
+- **GIVEN** the limit of a result 40 and a server whose tools cannot be read, with an error of 1000 bytes
+- **WHEN** it is connected
+- **THEN** the text is `<title> did not connect: ` and that error cut as a result is
+
+#### Scenario: Pipeline: A result is cut at a character's boundary
+- **GIVEN** the limit 3 and a tool whose result is `ééé`, 6 bytes
+- **WHEN** it is called
+- **THEN** the result is `é… (cut: the result was 6 bytes)`
+
+#### Scenario: Pipeline: A registry response past the bound fails the search
+- **GIVEN** the limit 100 and a registry whose answer is longer
+- **WHEN** the registry is searched
+- **THEN** the search fails with the bound passed
+
+#### Scenario: Pipeline: A registry entry's long title is cut
+- **GIVEN** a registry entry whose title is 300 characters
+- **WHEN** `connectors_search` finds it
+- **THEN** its line shows the first 200 characters of the title
 
 ### Requirement: A card shows what will happen, in Duq's words
 

@@ -205,3 +205,22 @@ func TestALongResultIsCut(t *testing.T) {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
 	}
 }
+
+func TestAResultIsCutAtACharactersBoundary(t *testing.T) {
+	t.Parallel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(&sdk.Tool{Name: "long", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ééé"}}}, nil
+		})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, Limits{Result: 3, Body: limits.Body})
+
+	got, err := client.Call(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"long", json.RawMessage(`{}`))
+
+	want := tools.Result{Content: "é… (cut: the result was 6 bytes)"}
+	if err != nil || got != want {
+		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
+	}
+}

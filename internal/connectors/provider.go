@@ -110,18 +110,48 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	return list, errors.Join(err, wrong)
 }
 
-// cardLength is the most characters of a server's description a card shows.
+// cardLength is the most characters of a server's text Duq shows in a line: the first line of a description, a
+// title.
 const cardLength = 200
+
+// leftOutNames is the most names of tools left out that a text names; past it the text counts them.
+const leftOutNames = 10
+
+// chars returns s cut at n characters.
+func chars(s string, n int) string {
+	if runes := []rune(s); len(runes) > n {
+		return string(runes[:n])
+	}
+	return s
+}
+
+// firstLine returns the first line of a server's description, cut at cardLength characters.
+func firstLine(description string) string {
+	first, _, _ := strings.Cut(description, "\n")
+	return chars(first, cardLength)
+}
+
+// leftOutLine returns the line that names the tools left out, each cut at toolNameLength characters, or counts them
+// when there are more than leftOutNames.
+func leftOutLine(left []string) string {
+	if len(left) > leftOutNames {
+		return fmt.Sprintf("Left out: %d tools", len(left))
+	}
+	shown := make([]string, 0, len(left))
+	for _, name := range left {
+		if cut := chars(name, toolNameLength); cut != name {
+			name = cut + "…"
+		}
+		shown = append(shown, name)
+	}
+	return "Left out: " + strings.Join(shown, ", ")
+}
 
 // serverCard returns the card of a call of the tool t of the connector titled title at host: the connector, its host
 // and the tool, then the first line of the server's description, cut at cardLength characters.
 func serverCard(title, host string, t Tool) func(json.RawMessage) string {
 	return func(json.RawMessage) string {
-		first, _, _ := strings.Cut(t.Description, "\n")
-		if runes := []rune(first); len(runes) > cardLength {
-			first = string(runes[:cardLength])
-		}
-		return title + " (" + host + "): " + t.Name + "\n" + first
+		return title + " (" + host + "): " + t.Name + "\n" + firstLine(t.Description)
 	}
 }
 
@@ -248,7 +278,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 	case errors.As(err, &past):
 		return tools.Result{Content: connector.Title + " " + past.Error(), IsError: true}, nil
 	case err != nil:
-		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil
+		return tools.Result{Content: connector.Title + " did not answer: " + p.manager.told(err), IsError: true}, nil
 	}
 	return res, nil
 }

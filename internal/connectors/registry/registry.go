@@ -41,12 +41,13 @@ type Client struct {
 	base      string
 	limit     int
 	timeout   time.Duration
+	body      int64
 }
 
 // New returns the client of the registry at base, reached through transport, that asks a search for at most limit
-// servers and bounds every request by timeout.
-func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
-	return &Client{transport: transport, base: base, limit: limit, timeout: timeout}
+// servers, bounds every request by timeout, and reads at most body bytes of a response.
+func New(transport http.RoundTripper, base string, limit int, timeout time.Duration, body int64) *Client {
+	return &Client{transport: transport, base: base, limit: limit, timeout: timeout, body: body}
 }
 
 // Search returns the servers of the registry whose name has the words.
@@ -83,7 +84,7 @@ func (c *Client) get(ctx context.Context, path string, v any) (err error) {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("the registry answered %s", resp.Status)
 	}
-	return json.NewDecoder(resp.Body).Decode(v)
+	return json.NewDecoder(http.MaxBytesReader(nil, resp.Body, c.body)).Decode(v)
 }
 
 // response is an entry of the registry as its API answers it.
