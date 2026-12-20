@@ -6,8 +6,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mymmrac/telego"
 
@@ -30,7 +32,8 @@ func unreachable(t *testing.T) *Channel {
 	c, err := New(Config{
 		Token:       "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
 		APIURL:      "http://bot-api.invalid",
-		PollTimeout: 50,
+		PollTimeout: 50 * time.Second,
+		PollGrace:   10 * time.Second,
 		DraftLimits: limits,
 		Transport:   unreachableTransport{},
 	}, slog.New(slog.DiscardHandler))
@@ -151,6 +154,7 @@ func validVariables() map[string]string {
 	return map[string]string{
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
+		"DUQ_TELEGRAM_POLL_GRACE":           "10",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
 		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
@@ -240,7 +244,7 @@ func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
 func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{
-		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_DRAFTS_SHORT",
+		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
@@ -258,7 +262,7 @@ func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{
-		"DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
+		"DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
 		"DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
@@ -270,6 +274,24 @@ func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
 				t.Fatalf("New returned %v, want the variable not above zero", err)
 			}
 		})
+	}
+}
+
+func TestTheAdapterReadsItsVariablesIntoItsConfiguration(t *testing.T) {
+	t.Parallel()
+	got, err := readVariables(func(key string) (string, bool) {
+		value, ok := validVariables()[key]
+		return value, ok
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Config{
+		APIURL: "http://bot-api.invalid", PollTimeout: 50 * time.Second, PollGrace: 10 * time.Second,
+		DraftLimits: []Limit{{Calls: 20, Within: 5 * time.Second}, {Calls: 40, Within: 30 * time.Second}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the configuration is %+v, want %+v", got, want)
 	}
 }
 

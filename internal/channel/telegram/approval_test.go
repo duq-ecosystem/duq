@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mymmrac/telego"
 
@@ -29,7 +30,8 @@ func newWithTransport(t *testing.T, rt http.RoundTripper) *Channel {
 	c, err := New(Config{
 		Token:       "1:" + strings.Repeat("a", 35),
 		APIURL:      "http://bot-api.invalid",
-		PollTimeout: 50,
+		PollTimeout: 50 * time.Second,
+		PollGrace:   10 * time.Second,
 		DraftLimits: limits,
 		Transport:   rt,
 	}, slog.New(slog.DiscardHandler))
