@@ -1,7 +1,8 @@
 ## 1. One way
 
 - [ ] 1.1 `internal/install`: the one question, the profile by the address, the removed variable, line and port
-      (scenarios of "The installer asks for the public address" and "Duq serves its public address…")
+      (scenarios of "The installer asks one question about the public address" and "Duq serves its public
+      address itself")
 - [ ] 1.2 The check of the ports (scenarios "A taken port stops the installer", "A running edge is not checked
       against itself"); `cmd/duq` gives the real check
 - [ ] 1.3 `deploy/compose.yaml`: no published public port of the core, the health check of `edge`;

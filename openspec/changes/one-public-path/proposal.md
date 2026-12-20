@@ -37,8 +37,9 @@ None.
 
 ### Modified Capabilities
 
-- `install`: the requirements "The installer asks for the public address" and "Duq serves its public address, or
-  the owner's web server does" (renamed "Duq serves its public address itself").
+- `install`: the requirements "The installer asks for the public address" and "Duq serves its public address,
+  or the owner's web server does" are replaced by "The installer asks one question about the public address",
+  "Duq serves its public address itself" and "The installer says when the address cannot be served".
 
 ## Impact
 

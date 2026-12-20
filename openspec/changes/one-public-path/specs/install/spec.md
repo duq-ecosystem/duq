@@ -1,6 +1,6 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: The installer asks for the public address
+### Requirement: The installer asks one question about the public address
 
 After the engine's questions the installer SHALL ask `Public address of Duq` unless `.env` holds an address, and
 keep the answer as `DUQ_PUBLIC_URL`. The answer may be empty, and input that has ended SHALL be an empty answer; any
@@ -68,13 +68,6 @@ address SHALL run no such service. There SHALL be no other way to serve the addr
 - **WHEN** `duq switch antigravity` runs
 - **THEN** `COMPOSE_PROFILES` is `runtime,edge`
 
-## RENAMED Requirements
-
-- FROM: `### Requirement: Duq serves its public address, or the owner's web server does`
-- TO: `### Requirement: Duq serves its public address itself`
-
-## ADDED Requirements
-
 ### Requirement: The installer says when the address cannot be served
 
 Before it starts a stack with an address whose `edge` does not run, the installer SHALL stop with
@@ -96,3 +89,13 @@ SHALL end with an error when it is not.
 #### Scenario: Pipeline: The edge is healthy by its own address
 - **WHEN** `docker compose config` of a configuration with `https://duq.example` is read
 - **THEN** the health check of `edge` requests `https://duq.example/oauth/client.json`
+
+## REMOVED Requirements
+
+### Requirement: The installer asks for the public address
+**Reason**: It asked a second question, whether Duq serves the address itself; there is one way now.
+**Migration**: "The installer asks one question about the public address".
+
+### Requirement: Duq serves its public address, or the owner's web server does
+**Reason**: Serving the address through another web server is removed.
+**Migration**: "Duq serves its public address itself"; the web server that holds the ports 80 and 443 leaves them.
