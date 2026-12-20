@@ -18,4 +18,4 @@ restart of the core.
 #### Scenario: Pipeline: A package and its variables are kept
 - **GIVEN** a connector with the package npm `@example/notes` `1.2.0`, the argument `serve` and the variable `A`
 - **WHEN** it is added to the store and read again
-- **THEN** it has the same package, argument and variable
+- **THEN** it has the same package, argument and variable, the transport `stdio` and no address
