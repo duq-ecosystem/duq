@@ -19,6 +19,7 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 		run  func(t *testing.T, s connectors.Store)
 	}{
 		{"an added connector is read back, not connected", addedReadBack},
+		{"a connector without headers is read back without headers", noHeaders},
 		{"a taken name is refused and keeps the first connector", takenName},
 		{"the connectors are listed by name", listedByName},
 		{"set tools are read back by position and mark the connector connected", toolsReadBack},
@@ -204,5 +205,18 @@ func removed(t *testing.T, s connectors.Store) {
 	}
 	if err := s.Remove(t.Context(), "c"); !errors.Is(err, connectors.ErrNotFound) {
 		t.Fatalf("Remove of an absent connector returned %v, want ErrNotFound", err)
+	}
+}
+
+// noHeaders checks that a connector that declares no header is read back with none.
+func noHeaders(t *testing.T, s connectors.Store) {
+	want := sample("a")
+	want.Headers = nil
+	add(t, s, want)
+
+	got, err := s.Get(t.Context(), "a")
+
+	if err != nil || len(got.Headers) != 0 {
+		t.Fatalf("Get returned %+v, %v; want no headers", got, err)
 	}
 }

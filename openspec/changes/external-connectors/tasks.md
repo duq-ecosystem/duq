@@ -7,7 +7,7 @@ code that makes it pass. One commit per task.
 
 - [x] 1.1 `internal/connectors`, `internal/connectors/connectorstest` (D-1): the types, `Store`, the contract suite
       and the store in memory. Verified by `go test -short -race -count=1 ./internal/connectors/...`
-- [ ] 1.2 `internal/migrations/0002_connectors.sql`, `internal/connectors/postgres`, `test/integration` (D-1),
+- [x] 1.2 `internal/migrations/0002_connectors.sql`, `internal/connectors/postgres`, `test/integration` (D-1),
       covering `Pipeline: The store of connectors keeps its contract on Postgres`. Verified by
       `go test -race -count=1 -p 1 ./test/integration/`
 
