@@ -62,7 +62,7 @@ type Tool struct {
 }
 
 // Store keeps the connectors and their tools.
-type Store interface { //nolint:interfacebloat // D-1 names the seven actions of the store of connectors.
+type Store interface { //nolint:interfacebloat // The connectors and their tools are kept, read and changed by seven actions.
 	// Add keeps the connector, not connected; ErrExists when its name is taken.
 	Add(ctx context.Context, c Connector) error
 	// Get returns the connector name, or ErrNotFound.
