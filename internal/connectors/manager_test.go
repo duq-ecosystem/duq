@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,17 +55,32 @@ func (h *hosts) requests(host string) []*http.Request {
 	return h.asked[host]
 }
 
-// fixture is a Manager over stores in memory, the hosts and their handlers.
+// publicURL is the public address of Duq in these tests.
+const publicURL = "https://duq.example"
+
+// signInTimeout is the time a sign-in may take in these tests.
+const signInTimeout = 10 * time.Minute
+
+// fixture is a Manager over stores in memory, the hosts and their handlers, and the texts its sign-ins told the
+// owner.
 type fixture struct {
 	manager *connectors.Manager
 	store   *connectorstest.Store
 	secrets *secretstest.Memory
 	hosts   *hosts
+	signIns *connectors.SignIns
+	told    chan string
 }
 
-// newFixture returns a Manager whose registry answers every search with the entries, and the latest version of a
-// server with the entry of its name.
+// newFixture returns a Manager of Duq at publicURL whose registry answers every search with the entries, and the
+// latest version of a server with the entry of its name.
 func newFixture(t *testing.T, entries ...string) *fixture {
+	t.Helper()
+	return newFixtureAt(t, publicURL, entries...)
+}
+
+// newFixtureAt returns the Manager of newFixture of Duq at the public address public.
+func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 	t.Helper()
 	h := &hosts{handlers: map[string]http.Handler{}, asked: map[string][]*http.Request{}}
 	h.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,8 +101,10 @@ func newFixture(t *testing.T, entries ...string) *fixture {
 		}
 		w.WriteHeader(http.StatusNotFound)
 	})
-	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h}
-	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute), registry.New(h, "https://"+registryHost, 10), f.secrets)
+	f := &fixture{store: connectorstest.New(), secrets: secretstest.NewMemory(), hosts: h, told: make(chan string, 1)}
+	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
+	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute), registry.New(h, "https://"+registryHost, 10),
+		f.secrets, f.signIns)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +263,9 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.connectAllFeaturedBut(t)
+	if err := f.store.SetTools(t.Context(), "context7", nil); err != nil {
+		t.Fatal(err)
+	}
 	f.serve("mcp.context7.com", sdkTool("docs", "Docs"))
 
 	got := must(t)(f.manager.Connect(t.Context(), "context7"))
@@ -280,17 +301,56 @@ func (f *fixture) expectNoConnectors(t *testing.T) {
 
 func TestAServerThatAsksForASignInIsRefused(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newFixture(t, registryEntry("io.example/sse", `[{"type":"sse","url":"https://srv.test/sse"}]`))
 	f.hosts.handlers["srv.test"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/sse"))
+
+	if got != "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over." {
+		t.Fatalf("Connect returned %q", got)
+	}
+	f.expectNoConnectors(t)
+}
+
+func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.hosts.handlers["srv.test"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+		})
+
+		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+		if !strings.HasPrefix(got, "srv.test did not sign in: ") {
+			t.Fatalf("Connect returned %q, want why it did not sign in", got)
+		}
+		f.expectNoConnectors(t)
+	})
+}
+
+func TestAnInstallationWithoutAPublicAddressSaysWhatItNeeds(t *testing.T) {
+	t.Parallel()
+	f := newFixtureAt(t, "")
+	f.hosts.handlers["srv.test"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="https://srv.test/.well-known/oauth-protected-resource/mcp"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
-	if got != "srv.test asks for a sign-in Duq cannot do yet." {
-		t.Fatalf("Connect returned %q", got)
+	want := "srv.test asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
+	if got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
 	}
 	f.expectNoConnectors(t)
+	for _, r := range f.hosts.requests("srv.test") {
+		if r.Method != http.MethodPost {
+			t.Fatalf("the server was asked %s %s, want its MCP endpoint only", r.Method, r.URL)
+		}
+	}
 }
 
 func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
@@ -438,7 +498,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 
 	got := must(t)(f.manager.Key(t.Context(), "docs", "wrong"))
 
-	if got != "Title of io.example/docs asks for a sign-in Duq cannot do yet." {
+	if !strings.HasPrefix(got, "Title of io.example/docs did not sign in: ") {
 		t.Fatalf("Key returned %q", got)
 	}
 	f.expectNoConnectors(t)

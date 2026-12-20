@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -8,6 +9,9 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
 // askPublic serves GET path by the routes of the public listener of the public address publicURL and returns the
@@ -15,7 +19,8 @@ import (
 func askPublic(publicURL, path string) *httptest.ResponseRecorder {
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	rec := httptest.NewRecorder()
-	withRequestID(log, publicRoutes(log, publicURL)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	signIns := connectors.NewSignIns(publicURL, time.Minute, func(context.Context, string) {})
+	withRequestID(log, publicRoutes(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec
 }
 
@@ -57,5 +62,15 @@ func TestWithoutAPublicAddressTheDocumentIsNotServed(t *testing.T) {
 	t.Parallel()
 	if rec := askPublic("", "/oauth/client.json"); rec.Code != http.StatusNotFound {
 		t.Errorf("GET /oauth/client.json answered %d %q, want 404", rec.Code, rec.Body.String())
+	}
+}
+
+func TestThePublicListenerServesTheCallback(t *testing.T) {
+	t.Parallel()
+	rec := askPublic("https://duq.example", "/oauth/callback?state=unknown&code=code")
+
+	want := "This sign-in link is no longer good. Ask Duq to connect the server again."
+	if rec.Code != http.StatusNotFound || rec.Body.String() != want {
+		t.Errorf("GET /oauth/callback answered %d %q, want 404 %q", rec.Code, rec.Body.String(), want)
 	}
 }

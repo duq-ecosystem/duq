@@ -33,16 +33,17 @@ type Manager struct {
 	registry *registry.Client
 	secrets  secrets.Store
 	featured []Featured
+	signIns  *SignIns
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
-// the registry, with their keys in the store of secrets.
-func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store) (*Manager, error) {
+// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns.
+func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns) (*Manager, error) {
 	featured, err := loadFeatured()
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{store: store, client: client, registry: reg, secrets: keys, featured: featured}, nil
+	return &Manager{store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns}, nil
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
@@ -101,17 +102,21 @@ func asked(value string) bool {
 	return value == "" || placeholder.MatchString(value)
 }
 
-// Connect connects the server: an https address, a name of the shipped list, or a name of the registry.
+// Connect connects the server: an https address, a name of the shipped list, or a name of the registry. A kept
+// connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	c, err := m.resolve(ctx, server)
 	if err != nil {
 		return server + " did not connect: " + err.Error(), nil
 	}
 	err = m.store.Add(ctx, c)
-	switch {
-	case errors.Is(err, ErrExists):
-		return c.Title + " is already connected.", nil
-	case err != nil:
+	if errors.Is(err, ErrExists) {
+		c, err = m.store.Get(ctx, c.Name)
+		if err == nil && c.Connected {
+			return c.Title + " is already connected.", nil
+		}
+	}
+	if err != nil {
 		return "", err
 	}
 	return m.finish(ctx, c)
@@ -155,13 +160,42 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
 			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
 	}
-	kept, left, err := m.read(ctx, c)
+	s, err := m.server(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	definitions, err := m.client.Tools(ctx, s)
 	if errors.Is(err, mcp.ErrUnauthorized) {
-		return c.Title + " asks for a sign-in Duq cannot do yet.", m.drop(ctx, c.Name)
+		return m.unauthorized(ctx, c, false)
 	}
 	if err != nil {
 		return c.Title + " did not connect: " + err.Error(), m.drop(ctx, c.Name)
 	}
+	return m.connected(ctx, c, definitions)
+}
+
+// unauthorized answers a server of c that asks for a sign-in, at its connection or, again, at a call of a tool: it
+// starts a sign-in, or says why Duq cannot sign in. A connection that cannot be signed in is dropped.
+func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (string, error) {
+	var text string
+	switch {
+	case m.signIns.publicURL == "":
+		text = c.Title + " asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
+	case c.Transport != streamableHTTP:
+		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
+	default:
+		return m.begin(ctx, c, again)
+	}
+	if again {
+		return text, nil
+	}
+	return text, m.drop(ctx, c.Name)
+}
+
+// connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
+// the connection.
+func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
+	kept, left := choose(c, definitions)
 	lines := make([]string, 0, len(kept))
 	for _, t := range kept {
 		first, _, _ := strings.Cut(t.Description, "\n")
@@ -179,17 +213,24 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	return strings.Join(text, "\n"), nil
 }
 
-// read reads the tools of the server of c with its headers, in the server's order, each asking the owner. It leaves
-// out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier one's.
+// read reads the tools of the server of c, chosen.
 func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
-	headers, err := m.headers(ctx, c)
+	s, err := m.server(ctx, c)
 	if err != nil {
 		return nil, nil, err
 	}
-	definitions, err := m.client.Tools(ctx, mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers})
+	definitions, err := m.client.Tools(ctx, s)
 	if err != nil {
 		return nil, nil, err
 	}
+	kept, left := choose(c, definitions)
+	return kept, left, nil
+}
+
+// choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
+// leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
+// one's.
+func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 	var kept []Tool
 	var left []string
 	seen := map[string]bool{}
@@ -204,7 +245,7 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, erro
 			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: Asks,
 		})
 	}
-	return kept, left, nil
+	return kept, left
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
@@ -233,6 +274,44 @@ func (m *Manager) headers(ctx context.Context, c Connector) (map[string]string, 
 		}
 	}
 	return headers, nil
+}
+
+// server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
+func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
+	headers, err := m.headers(ctx, c)
+	if err != nil {
+		return mcp.Server{}, err
+	}
+	s := mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
+	value, err := m.secrets.Get(ctx, grantName(c.Name))
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		return s, nil
+	case err != nil:
+		return mcp.Server{}, err
+	}
+	var g mcp.Grant
+	if err := json.Unmarshal([]byte(value), &g); err != nil {
+		return mcp.Server{}, err
+	}
+	s.OAuth = &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Grant: &g, Keep: m.keep(c.Name)}
+	return s, nil
+}
+
+// keep returns the function that keeps a grant of the connector name as its secret.
+func (m *Manager) keep(name string) func(context.Context, mcp.Grant) error {
+	return func(ctx context.Context, g mcp.Grant) error {
+		value, err := json.Marshal(g) //nolint:gosec // G117: the grant goes into the store of secrets, sealed.
+		if err != nil {
+			return err
+		}
+		return m.secrets.Put(ctx, grantName(name), string(value))
+	}
+}
+
+// grantName returns the name of the secret of the sign-in of the connector name in the store of secrets.
+func grantName(name string) string {
+	return "oauth/" + name
 }
 
 // secretName returns the name of the secret of the connector name in the store of secrets.

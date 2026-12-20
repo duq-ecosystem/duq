@@ -1,0 +1,286 @@
+package connectors_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+)
+
+// authHost is the host of the authorization server in these tests.
+const authHost = "auth.test"
+
+// authServer is the authorization server of these tests at authHost. It gives the token for the code "code" and
+// for the refresh token "r", the renewed token.
+type authServer struct {
+	// cimd reports whether it knows a client by its Client ID Metadata Document; otherwise it registers clients.
+	cimd    bool
+	token   string
+	renewed string
+
+	mu            sync.Mutex
+	registrations []oauthex.ClientRegistrationMetadata
+}
+
+// authorize has authHost answer as the authorization server a.
+func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		meta := oauthex.AuthServerMeta{
+			Issuer: "https://" + authHost, AuthorizationEndpoint: "https://" + authHost + "/authorize",
+			TokenEndpoint: "https://" + authHost + "/token", ResponseTypesSupported: []string{"code"},
+			CodeChallengeMethodsSupported: []string{"S256"}, ClientIDMetadataDocumentSupported: a.cimd,
+		}
+		if !a.cimd {
+			meta.RegistrationEndpoint = "https://" + authHost + "/register"
+		}
+		writeJSON(t, w, http.StatusOK, meta)
+	})
+	mux.HandleFunc("POST /register", func(w http.ResponseWriter, r *http.Request) {
+		var m oauthex.ClientRegistrationMetadata
+		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+			t.Error(err)
+		}
+		a.mu.Lock()
+		a.registrations = append(a.registrations, m)
+		a.mu.Unlock()
+		writeJSON(t, w, http.StatusCreated, map[string]any{
+			"client_id": "registered", "redirect_uris": m.RedirectURIs, "token_endpoint_auth_method": "none",
+		})
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.FormValue("grant_type") == "authorization_code" && r.FormValue("code") == "code":
+			writeJSON(t, w, http.StatusOK, map[string]any{
+				"access_token": a.token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
+			})
+		case r.FormValue("grant_type") == "refresh_token" && r.FormValue("refresh_token") == "r" && a.renewed != "":
+			writeJSON(t, w, http.StatusOK, map[string]any{
+				"access_token": a.renewed, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
+			})
+		default:
+			writeJSON(t, w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
+		}
+	})
+	f.hosts.mu.Lock()
+	defer f.hosts.mu.Unlock()
+	f.hosts.handlers[authHost] = mux
+	return a
+}
+
+// writeJSON writes body as JSON with the status.
+func writeJSON(t *testing.T, w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		t.Error(err)
+	}
+}
+
+// protect has host answer at /mcp as an MCP server of the SDK with the tools that lets in the bearer of one of the
+// tokens only, and names authHost in its resource metadata.
+func (f *fixture) protect(t *testing.T, host string, tokens []string, tools ...*sdk.Tool) *sdk.Server {
+	t.Helper()
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	for _, tool := range tools {
+		server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil
+		})
+	}
+	verify := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
+		if !slices.Contains(tokens, token) {
+			return nil, auth.ErrInvalidToken
+		}
+		return &auth.TokenInfo{Expiration: time.Now().Add(time.Hour)}, nil
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
+		ResourceMetadataURL: "https://" + host + "/.well-known/oauth-protected-resource/mcp",
+	})(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})))
+	mux.Handle("/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(
+		&oauthex.ProtectedResourceMetadata{Resource: "https://" + host + "/mcp", AuthorizationServers: []string{"https://" + authHost}}))
+	f.hosts.mu.Lock()
+	defer f.hosts.mu.Unlock()
+	f.hosts.handlers[host] = mux
+	return server
+}
+
+// link returns the link of the text of a sign-in that begins with prefix, parsed.
+func link(t *testing.T, text, prefix string) *url.URL {
+	t.Helper()
+	rest, ok := strings.CutPrefix(text, prefix)
+	if !ok {
+		t.Fatalf("the text is %q, want it to begin with %q", text, prefix)
+	}
+	u, err := url.Parse(rest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// expire waits until the sign-ins under way end at their time; a synctest bubble ends only with its goroutines.
+func (f *fixture) expire() {
+	<-f.told
+}
+
+func TestTheLinkCarriesWhatTheSpecificationAsks(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+
+		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+		u := link(t, got, "srv.test asks for a sign-in. The owner opens: ")
+		q := u.Query()
+		if u.Host != authHost || q.Get("client_id") != publicURL+"/oauth/client.json" ||
+			q.Get("redirect_uri") != publicURL+"/oauth/callback" || q.Get("code_challenge_method") != "S256" ||
+			q.Get("resource") != "https://srv.test/mcp" || q.Get("state") == "" {
+			t.Fatalf("the link is %s, want the authorization address of the specification", u)
+		}
+		f.expire()
+	})
+}
+
+// callback calls the callback of the sign-ins with the query and returns the response.
+func (f *fixture) callback(query url.Values) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	f.signIns.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+query.Encode(), nil))
+	return rec
+}
+
+// expectPage fails the test unless rec is the page of the status with the text.
+func expectPage(t *testing.T, rec *httptest.ResponseRecorder, status int, text string) {
+	t.Helper()
+	if rec.Code != status || rec.Body.String() != text {
+		t.Fatalf("the callback answered %d %q, want %d %q", rec.Code, rec.Body.String(), status, text)
+	}
+}
+
+func TestTheCallbackFinishesTheConnection(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+
+		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
+
+		expectPage(t, rec, http.StatusOK, "Signed in. Return to the chat with Duq.")
+		want := "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."
+		if told := <-f.told; told != want {
+			t.Fatalf("the owner was told %q, want %q", told, want)
+		}
+		c, err := f.store.Get(t.Context(), "srv-test")
+		if err != nil || !c.Connected {
+			t.Fatalf("the store holds %+v, %v; want srv-test connected", c, err)
+		}
+		if tools := f.states(t, "srv-test"); !reflect.DeepEqual(tools, map[string]connectors.State{"find": connectors.Asks}) {
+			t.Fatalf("the connector has the tools %v, want find asking", tools)
+		}
+	})
+}
+
+func TestAServerWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		a := f.authorize(t, &authServer{token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+
+		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+		u := link(t, got, "srv.test asks for a sign-in. The owner opens: ")
+		a.mu.Lock()
+		registrations := a.registrations
+		a.mu.Unlock()
+		if len(registrations) != 1 || registrations[0].ClientName != "Duq" ||
+			!slices.Equal(registrations[0].RedirectURIs, []string{publicURL + "/oauth/callback"}) {
+			t.Fatalf("the authorization server received the registrations %+v, want one of Duq", registrations)
+		}
+		if u.Query().Get("client_id") != "registered" {
+			t.Fatalf("the link is %s, want the client_id the registration returned", u)
+		}
+		f.expire()
+	})
+}
+
+func TestASecondRequestGetsTheSameLink(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		first := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+		asked := len(f.hosts.requests(authHost))
+
+		second := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+		if second != first {
+			t.Fatalf("the second request was answered %q, want %q", second, first)
+		}
+		if again := len(f.hosts.requests(authHost)); again != asked {
+			t.Fatalf("the authorization server was asked %d more requests, want none", again-asked)
+		}
+		f.expire()
+	})
+}
+
+func TestAnUnknownStateIsRefused(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+		gone := "This sign-in link is no longer good. Ask Duq to connect the server again."
+
+		unknown := f.callback(url.Values{"state": {"unknown"}, "code": {"code"}})
+		first := f.callback(url.Values{"state": {state}, "code": {"code"}})
+		second := f.callback(url.Values{"state": {state}, "code": {"code"}})
+
+		expectPage(t, unknown, http.StatusNotFound, gone)
+		expectPage(t, first, http.StatusOK, "Signed in. Return to the chat with Duq.")
+		expectPage(t, second, http.StatusNotFound, gone)
+		<-f.told
+	})
+}
+
+func TestARefusalOfTheServiceIsTold(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, "srv.test", []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+
+		rec := f.callback(url.Values{"state": {state}, "error": {"access_denied"}})
+
+		expectPage(t, rec, http.StatusOK, "Not signed in: the service refused: access_denied. Return to the chat with Duq.")
+		if told, want := <-f.told, "srv.test did not sign in: the service refused: access_denied"; told != want {
+			t.Fatalf("the owner was told %q, want %q", told, want)
+		}
+	})
+}
