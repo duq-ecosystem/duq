@@ -305,7 +305,7 @@ func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		core := newTestCore(t)
 		startNode(t, core, "R", nodeEnvironment("alpha"))
-		var opened []time.Time
+		opened := make([]time.Time, 0, 3)
 		for range 3 {
 			stream := core.stream(t)
 			opened = append(opened, time.Now())

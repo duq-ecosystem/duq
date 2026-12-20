@@ -151,7 +151,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	reply, err := rt.prompt(ctx, session, blocks(req, fresh), req.Watch, mcp.tools, e.takeParts)
+	reply, err := rt.prompt(ctx, session, blocks(engine.Prompt(req, fresh)), req.Watch, mcp.tools, e.takeParts)
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
@@ -294,9 +294,9 @@ func writeFiles(dir, system, mcpURL, mcpToken string) error {
 }
 
 // blocks returns the prompt of a call as text blocks.
-func blocks(req engine.Request, fresh bool) []acp.ContentBlock {
-	var out []acp.ContentBlock
-	for _, text := range engine.Prompt(req, fresh) {
+func blocks(prompt []string) []acp.ContentBlock {
+	out := make([]acp.ContentBlock, 0, len(prompt))
+	for _, text := range prompt {
 		out = append(out, acp.TextBlock(text))
 	}
 	return out

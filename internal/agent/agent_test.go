@@ -94,7 +94,7 @@ func types(t *testing.T, j journal.Journal) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []string
+	out := make([]string, 0, len(events))
 	for _, e := range events {
 		out = append(out, e.Type)
 	}

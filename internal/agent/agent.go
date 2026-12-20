@@ -124,7 +124,7 @@ func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Id
 func (a *Agent) Run(ctx context.Context) error {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
-	parts := []func(context.Context) error{a.run}
+	parts := append(make([]func(context.Context) error, 0, 1+len(a.channels)), a.run)
 	for _, ch := range a.channels {
 		parts = append(parts, func(ctx context.Context) error { return a.receive(ctx, ch) })
 	}

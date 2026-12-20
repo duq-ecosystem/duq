@@ -51,7 +51,7 @@ func newEngineCore(t *testing.T, n *switchingNode, ch channel.Channel) (*Agent, 
 
 // sentTexts returns the texts of sent, in order.
 func sentTexts(sent []sentText) []string {
-	var out []string
+	out := make([]string, 0, len(sent))
 	for _, s := range sent {
 		out = append(out, s.text)
 	}
