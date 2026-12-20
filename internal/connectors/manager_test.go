@@ -308,9 +308,8 @@ func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
-	// The SDK names the method the server failed: the text is "srv.test did not connect: calling "tools/list": boom".
-	if !strings.HasPrefix(got, "srv.test did not connect: ") || !strings.HasSuffix(got, ": boom") {
-		t.Fatalf("Connect returned %q, want the cause boom", got)
+	if want := `srv.test did not connect: calling "tools/list": boom`; got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
 	}
 	f.expectNoConnectors(t)
 }
