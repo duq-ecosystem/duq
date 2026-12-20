@@ -227,6 +227,11 @@ line, cut at 200 characters. A registry server SHALL NOT be kept under the name 
 - **THEN** its result is the error `Ask again: this call was prepared by an earlier version of Duq.`, and nothing
   is connected or set
 
+#### Scenario: Pipeline: An approved call of a tool that is gone is a result
+- **GIVEN** a tool `a` of `srv` turned `off`, and no tool `b`
+- **WHEN** an approved call of `srv_a` or of `srv_b` runs
+- **THEN** its result is the error `<name> is not a tool of Duq any more.`, and the core goes on
+
 #### Scenario: Pipeline: A connector without tools has nothing to set
 - **GIVEN** a connector `srv` titled `Notes` with no kept tools
 - **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools

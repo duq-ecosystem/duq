@@ -459,3 +459,19 @@ func TestACallNotPreparedIsAskedAgain(t *testing.T) {
 		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
 	}
 }
+
+func TestAnApprovedCallOfAToolThatIsGoneIsAResult(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a")
+	must(t)(f.manager.SetTools(t.Context(), "srv", []string{"a"}, "off"))
+	p := connectors.NewProvider(f.manager)
+
+	for _, name := range []string{"srv_a", "srv_b"} {
+		got, err := p.Call(t.Context(), name, json.RawMessage(`{}`))
+
+		if want := (tools.Result{Content: name + " is not a tool of Duq any more.", IsError: true}); err != nil || got != want {
+			t.Errorf("Call(%s) returned %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+}

@@ -182,10 +182,17 @@ SDK does not keep the error of a request it fails, so `headers` notes it and the
 `bounded` does for the body. The requests of a sign-in go through the client of the authorization handler, over the
 given transport and not through `headers`, so they carry no key of the server.
 
+### D-16. A tool gone before its approved call (review 2, item 12)
+
+`Provider.Call` of a server's tool that is off or gone by the time the approved call runs answers
+`tools.Result{Content: "<name> is not a tool of Duq any more.", IsError: true}`, not an error of the core.
+
 ## Risks / Trade-offs
 
 - A server on the owner's own network cannot be connected by address → the price of refusing private addresses;
   such a server is the subject of `local-connectors`.
+- A `connectors_set_tools` approved by its card sets the named tools even if a refresh changed one of them between
+  the card and the approval → the card names the tools, and every later change of a free tool makes it ask again.
 
 ## Migration Plan
 

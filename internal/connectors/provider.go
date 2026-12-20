@@ -286,7 +286,7 @@ func (p *Provider) each(ctx context.Context, visit func(Connector, Tool) bool) e
 	return nil
 }
 
-// Call runs the tool name with the arguments; an unknown name is an error.
+// Call runs the tool name with the arguments; a name that is no tool of Duq any more is an error result.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	list := managing()
 	i := slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })
@@ -363,7 +363,7 @@ func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
 }
 
 // serverCall calls the tool name of a connected server with the arguments; a server that fails, or asks for a
-// sign-in again, is an error result, and an unknown name is an error.
+// sign-in again, and a tool that is off or gone by the time its approved call runs, is an error result.
 func (p *Provider) serverCall(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	var found bool
 	var connector Connector
@@ -376,7 +376,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		return tools.Result{}, err
 	}
 	if !found {
-		return tools.Result{}, fmt.Errorf("unknown tool %q", name)
+		return tools.Result{Content: name + " is not a tool of Duq any more.", IsError: true}, nil
 	}
 	server, err := p.manager.server(ctx, connector)
 	if err != nil {
