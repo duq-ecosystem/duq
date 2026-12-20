@@ -90,20 +90,12 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 		engineCfg.Credentials = file.New(cfg.EngineDir)
 		return adapter, engineCfg, func() {}, nil
 	}
-	var db databaseConfig
-	if err := parse(p.env, &db); err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
-	}
-	sealer, err := p.sealer()
+	db, store, err := p.openStore(ctx)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	opened, err := p.openDatabase(ctx, db)
-	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
-	}
-	engineCfg.Credentials = engineCredentials(opened.secrets(sealer), cfg.Engine)
-	return adapter, engineCfg, opened.close, nil
+	engineCfg.Credentials = engineCredentials(store, cfg.Engine)
+	return adapter, engineCfg, db.close, nil
 }
 
 // runtimeError names the variable of the runtime's executable in the error of a runtime that could not be started.

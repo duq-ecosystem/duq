@@ -76,23 +76,15 @@ func (p program) keepCredential(ctx context.Context) error {
 // channelStore returns the name of the default channel, its adapter and the store of secrets in the core's database,
 // with the schema applied; the returned function closes the database.
 func (p program) channelStore(ctx context.Context) (string, channel.Adapter, secrets.Store, func(), error) {
-	var cfg databaseConfig
-	if err := parse(p.env, &cfg); err != nil {
-		return "", channel.Adapter{}, nil, nil, err
-	}
-	sealer, err := p.sealer()
-	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
-	}
 	name, adapter, err := p.channelAdapter()
 	if err != nil {
 		return "", channel.Adapter{}, nil, nil, err
 	}
-	db, err := p.openDatabase(ctx, cfg)
+	db, store, err := p.openStore(ctx)
 	if err != nil {
 		return "", channel.Adapter{}, nil, nil, err
 	}
-	return name, adapter, db.secrets(sealer), db.close, nil
+	return name, adapter, store, db.close, nil
 }
 
 // variable returns the variable key of the program's environment; an absent or empty one is an error that names it.
