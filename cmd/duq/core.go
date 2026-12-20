@@ -222,8 +222,9 @@ func (p program) core() error {
 		return errors.Join(err, eng.Close())
 	}
 	s := &server{log: log, db: db, eng: eng, ch: ch, nodes: link.New(store), connectors: manager, limits: limits,
-		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName}
-	return errors.Join(s.run(ctx, cfg.HTTPAddr, cfg.NodesAddr), eng.Close())
+		revision: p.revision, engine: cfg.Engine, nodeName: cfg.NodeName, publicURL: cfg.URL}
+	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
+		eng.Close())
 }
 
 // parts builds the default channel named name through its adapter, and the engine by newEngine, both with what they
@@ -266,11 +267,17 @@ type server struct {
 	// switches it.
 	engine   string
 	nodeName string
+	// publicURL is the address the owner's browser reaches Duq at, or empty.
+	publicURL string
 }
 
-// run checks the channel, listens for HTTP on addr and for nodes on nodesAddr, and serves until ctx ends or a part
-// fails.
-func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
+// addresses are where the core listens: for HTTP, for nodes, and for the public address.
+type addresses struct {
+	http, nodes, public string
+}
+
+// run checks the channel, listens at the addresses, and serves until ctx ends or a part fails.
+func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
@@ -287,7 +294,7 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	if err := duq.Start(ctx); err != nil {
 		return err
 	}
-	listener, nodesListener, err := listen(addr, nodesAddr)
+	listener, nodesListener, publicListener, err := listen(addrs)
 	if err != nil {
 		return err
 	}
@@ -296,16 +303,16 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", &healthHandler{log: s.log, ping: s.db.ping, revision: s.revision})
 	mux.Handle("GET /nodes/{name}", &lookupHandler{log: s.log, nodes: s.nodes})
-	httpServer := &http.Server{ //nolint:gosec // G112: the port is published on loopback only; the timeout arrives with the first public endpoint.
-		Handler:     withRequestID(s.log, mux),
-		BaseContext: func(net.Listener) context.Context { return ctx },
-	}
+	httpServer := s.httpServer(ctx, mux)
+	publicServer := s.httpServer(ctx, publicRoutes(s.log, s.publicURL))
 	s.log.Info("listening", "addr", listener.Addr().String())
 
 	work, stopWork := context.WithCancel(ctx)
 	defer stopWork()
-	served := make(chan error, 1)
+	// served receives the end of the HTTP server and of the public one.
+	served := make(chan error, 2)
 	go func() { served <- httpServer.Serve(listener) }()
+	go func() { served <- publicServer.Serve(publicListener) }()
 	linked := make(chan error, 1)
 	go func() { linked <- linkServer.Serve(nodesListener) }()
 	agentStopped := make(chan error, 1)
@@ -324,20 +331,32 @@ func (s *server) run(ctx context.Context, addr, nodesAddr string) error {
 	}
 	stopWork()
 	linkServer.Stop()
-	return errors.Join(failure, httpServer.Shutdown(context.Background()))
+	return errors.Join(failure, httpServer.Shutdown(context.Background()), publicServer.Shutdown(context.Background()))
 }
 
-// listen listens for HTTP on addr and for nodes on nodesAddr.
-func listen(addr, nodesAddr string) (net.Listener, net.Listener, error) {
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, nil, fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
+// httpServer returns the HTTP server of the routes of mux, whose requests live in ctx.
+func (s *server) httpServer(ctx context.Context, mux *http.ServeMux) *http.Server {
+	return &http.Server{ //nolint:gosec // G112: both ports are published on loopback only; the public requests are taken by the edge or the owner's web server in front of the public port.
+		Handler:     withRequestID(s.log, mux),
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	nodesListener, err := net.Listen("tcp", nodesAddr)
+}
+
+// listen listens at the addresses for HTTP, for nodes and for the public address.
+func listen(addrs addresses) (listener, nodesListener, publicListener net.Listener, err error) {
+	listener, err = net.Listen("tcp", addrs.http)
 	if err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("DUQ_NODES_ADDR: %w", err), listener.Close())
+		return nil, nil, nil, fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
 	}
-	return listener, nodesListener, nil
+	nodesListener, err = net.Listen("tcp", addrs.nodes)
+	if err != nil {
+		return nil, nil, nil, errors.Join(fmt.Errorf("DUQ_NODES_ADDR: %w", err), listener.Close())
+	}
+	publicListener, err = net.Listen("tcp", addrs.public)
+	if err != nil {
+		return nil, nil, nil, errors.Join(fmt.Errorf("DUQ_PUBLIC_ADDR: %w", err), listener.Close(), nodesListener.Close())
+	}
+	return listener, nodesListener, publicListener, nil
 }
 
 // notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.
