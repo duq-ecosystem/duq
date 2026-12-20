@@ -95,7 +95,7 @@ func TestInstallWhenTheUnitCannotReplaceItsTarget(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(in.unitPath(), "occupied"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	assertOneLineError(t, runNode(t, "rev", nil, "install", "--env-file", in.envFile, "--unit-dir", in.unitDir), "")
+	assertOneLineError(t, runNode(t, "rev", nil, "install", "--env-file", in.envFile, "--unit-dir", in.unitDir), in.unitPath()+": ")
 	entries, err := os.ReadDir(in.unitDir)
 	if err != nil {
 		t.Fatal(err)
