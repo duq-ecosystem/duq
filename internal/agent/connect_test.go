@@ -87,3 +87,19 @@ func TestAStrangerConnectsNothing(t *testing.T) {
 		t.Fatalf("the connectors were called with %q, want nothing", got)
 	}
 }
+
+func TestTheOwnerIsToldATextInTheDefaultChannel(t *testing.T) {
+	t.Parallel()
+	ch := &approvalChannel{plainChannel: plainChannel{name: "telegram"}}
+	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{},
+		(&connectorCalls{}).run, nil, ch)
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	err := a.Tell(t.Context(), "Srv is signed in.")
+
+	if want := []sentText{{owner, "Srv is signed in."}}; err != nil || !slices.Equal(ch.Sent(), want) {
+		t.Fatalf("Tell returned %v and sent %q, want %q", err, sentTexts(ch.Sent()), sentTexts(want))
+	}
+}
