@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -48,17 +49,25 @@ func (c *config) adapter(ctx context.Context) (engine.Adapter, error) {
 	return adapter, nil
 }
 
-// profiles returns the Compose profiles of the stack: runtime for an adapter with a runtime, which runs in the service
-// engine; empty otherwise.
+// profiles returns the Compose profiles of the stack, joined by a comma: runtime for an adapter with a runtime, which
+// runs in the service engine, and edge when Duq serves its public address itself.
 func (c *config) profiles(ctx context.Context) (string, error) {
 	adapter, err := c.adapter(ctx)
 	if err != nil {
 		return "", err
 	}
+	var profiles []string
 	if adapter.Runtime {
-		return "runtime", nil
+		profiles = append(profiles, "runtime")
 	}
-	return "", nil
+	edge, err := c.value(ctx, keyPublicEdge)
+	if err != nil {
+		return "", err
+	}
+	if edge == "true" {
+		profiles = append(profiles, "edge")
+	}
+	return strings.Join(profiles, ","), nil
 }
 
 // noRuntime is the path of the runtime's executable for an engine adapter without a runtime.

@@ -23,16 +23,22 @@ const (
 	keyEngine   = "DUQ_ENGINE"
 	keyURL      = "DUQ_ENGINE_URL"
 	keyRuntime  = "DUQ_ENGINE_RUNTIME"
-	// keyProfiles names the Compose profiles of the stack, which the chosen engine decides.
+	// keyProfiles names the Compose profiles of the stack, which the chosen engine and DUQ_PUBLIC_EDGE decide.
 	keyProfiles = "COMPOSE_PROFILES"
+	// keyPublicURL names the public address of Duq, and keyPublicHost its host, which the installer derives.
+	keyPublicURL  = "DUQ_PUBLIC_URL"
+	keyPublicHost = "DUQ_PUBLIC_HOST"
+	// keyPublicEdge says whether Duq serves its public address itself.
+	keyPublicEdge = "DUQ_PUBLIC_EDGE"
 	// keyDefaultChannel names the channel the owner is paired and greeted in.
 	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
 )
 
 // config resolves the value of every variable of .env.example by the order of preference: the existing .env, the
-// environment, what the installer finds out, .env.example. COMPOSE_PROFILES is always what the chosen engine decides. DUQ_IMAGE prefers the environment, so that a second run
-// upgrades; DUQ_ENGINE prefers it too, so that a run switches the engine, and then the existing values of the
-// variables of the engine are not used.
+// environment, what the installer finds out, .env.example. COMPOSE_PROFILES is always what the chosen engine and
+// DUQ_PUBLIC_EDGE decide, and DUQ_PUBLIC_HOST the host of DUQ_PUBLIC_URL. DUQ_IMAGE prefers the environment, so that a
+// second run upgrades; DUQ_ENGINE prefers it too, so that a run switches the engine, and then the existing values of
+// the variables of the engine are not used.
 type config struct {
 	o        Options
 	existing map[string]string
@@ -83,6 +89,9 @@ func (c *config) resolve(ctx context.Context, key string) (string, error) {
 	}
 	if key == keyProfiles {
 		return c.profiles(ctx)
+	}
+	if key == keyPublicHost {
+		return c.publicHost(ctx)
 	}
 	if value, ok := c.kept(key); ok {
 		return value, nil
