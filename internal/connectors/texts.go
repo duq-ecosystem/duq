@@ -304,6 +304,22 @@ func notSignedInText(title, reason string) string {
 	return title + " did not sign in: " + reason
 }
 
+// endedText is the end of the sign-in to the server titled title whose session ended with text and err for the
+// cause, after it gave its link or not: the refusal of the authorization server, a link whose time passed, the
+// error, or text.
+func endedText(title, text string, err, cause error, linked bool) string {
+	var refused denied
+	switch {
+	case errors.As(cause, &refused):
+		return notSignedInText(title, refused.Error())
+	case err != nil && linked && errors.Is(cause, errExpired):
+		return linkExpiredText(title)
+	case err != nil:
+		return notSignedInText(title, told(err))
+	}
+	return text
+}
+
 // linkExpiredText is the answer about the server titled title whose sign-in link passed its time.
 func linkExpiredText(title string) string {
 	return title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."

@@ -79,17 +79,23 @@ type signIn struct {
 	ready  chan struct{}
 	link   string
 	answer string
-	// states are the states of its links, and failed the error its fetch ended with, guarded by the SignIns' mu.
+	// states are the states of its links, guarded by the SignIns' mu.
 	states []string
-	failed error
 	// ctx is the context it runs in, which cancel ends; done is closed when it ended.
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	done   chan struct{}
 }
 
-// errRemoved is the cause of the end of a sign-in whose connector is removed.
-var errRemoved = errors.New(removedReason)
+// The causes of the end of a sign-in, each set on its context.
+var (
+	// errRemoved ends a sign-in whose connector is removed.
+	errRemoved = errors.New(removedReason)
+	// errNotStarted ends a sign-in that gave no link in time.
+	errNotStarted = errors.New(notStartedReason)
+	// errExpired ends a sign-in whose time passed.
+	errExpired = errors.New("the sign-in's time passed")
+)
 
 // give sets the link or the answer of the sign-in once, and reports whether it did.
 func (p *signIn) give(link, answer string) bool {
@@ -101,21 +107,25 @@ func (p *signIn) give(link, answer string) bool {
 	return given
 }
 
-// ended reports whether the sign-in p ends before it gave a link.
-func (p *signIn) ended() bool {
+// linked reports whether the sign-in p gave its link.
+func (p *signIn) linked() bool {
 	select {
 	case <-p.ready:
-		return false
+		return p.link != ""
 	default:
-		return true
+		return false
 	}
 }
 
-// fetch returns the fetch of the sign-in p: it keeps the state of the link, gives p the link, and waits for the
-// callback of the state or the end of ctx. The SDK asks again within the same session after a fetch that failed, as
-// it falls back from server/discover to initialize: a fetch after one that failed fails with its error at once.
-func (s *SignIns) fetch(p *signIn) mcp.Fetch {
+// fetch returns the fetch of the sign-in p in the session whose context ends by fail: it keeps the state of the
+// link, gives p the link, and waits for the callback of the state or the end of the session. A refusal the callback
+// gives ends the session with it as the cause. The SDK asks again within the same session after a fetch that failed,
+// as it falls back from server/discover to initialize: that fetch fails on the ended session at once.
+func (s *SignIns) fetch(p *signIn, fail context.CancelCauseFunc) mcp.Fetch {
 	return func(ctx context.Context, link string) (mcp.Authorization, error) {
+		if err := ctx.Err(); err != nil {
+			return mcp.Authorization{}, err
+		}
 		u, err := url.Parse(link)
 		if err != nil {
 			return mcp.Authorization{}, err
@@ -123,26 +133,19 @@ func (s *SignIns) fetch(p *signIn) mcp.Fetch {
 		state := u.Query().Get("state")
 		got := make(chan callback, 1)
 		s.mu.Lock()
-		failed := p.failed
-		if failed == nil {
-			s.states[state] = got
-			p.states = append(p.states, state)
-		}
+		s.states[state] = got
+		p.states = append(p.states, state)
 		s.mu.Unlock()
-		if failed != nil {
-			return mcp.Authorization{}, failed
-		}
 		p.give(link, "")
-		var c callback
 		select {
-		case c = <-got:
+		case c := <-got:
+			if c.err != nil {
+				fail(c.err)
+			}
+			return c.authorization, c.err
 		case <-ctx.Done():
-			c.err = ctx.Err()
+			return mcp.Authorization{}, ctx.Err()
 		}
-		s.mu.Lock()
-		p.failed = c.err
-		s.mu.Unlock()
-		return c.authorization, c.err
 	}
 }
 
@@ -207,29 +210,29 @@ func (s *SignIns) begin(ctx context.Context, c Connector, why purpose, by signer
 
 // run runs the sign-in p to the server of c within the sign-in's time, and ends it when it gave no link within
 // start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that started it,
-// dropping a connection that did not sign in. A sign-in ended by the removal of its connector tells nothing and drops
-// nothing.
+// dropping a connection that did not sign in when the purpose drops it. A sign-in ended by the removal of its
+// connector tells nothing and drops nothing. Why the sign-in ended is the cause of its session's context.
 func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, start time.Duration, p *signIn) {
-	signing, cancel := context.WithTimeout(ctx, s.timeout)
+	signing, cancel := context.WithTimeoutCause(ctx, s.timeout, errExpired)
 	defer cancel()
-	starting, stop := startBound(signing, c, start, p)
-	defer stop()
-	text, err := s.signedIn(starting, c, why, by, p)
+	session, fail := context.WithCancelCause(signing)
+	defer fail(nil)
+	starting, started := context.WithTimeout(signing, start)
+	defer started()
+	context.AfterFunc(starting, func() {
+		if errors.Is(starting.Err(), context.DeadlineExceeded) && p.give("", notSignedInText(c.Title, notStartedReason)) {
+			fail(errNotStarted)
+		}
+	})
+	text, err := s.signedIn(session, c, why, by, s.fetch(p, fail))
 	s.end(c.Name, p)
-	if errors.Is(context.Cause(ctx), errRemoved) {
-		p.give("", notSignedInText(c.Title, errRemoved.Error()))
+	cause := context.Cause(session)
+	if errors.Is(cause, errRemoved) {
+		p.give("", notSignedInText(c.Title, removedReason))
 		return
 	}
-	linked := !p.ended() && p.link != ""
-	var refused denied
-	switch {
-	case errors.As(err, &refused):
-		text = notSignedInText(c.Title, refused.Error())
-	case err != nil && linked && signing.Err() != nil:
-		text = linkExpiredText(c.Title)
-	case err != nil:
-		text = notSignedInText(c.Title, told(err))
-	}
+	linked := p.linked()
+	text = endedText(c.Title, text, err, cause, linked)
 	if linked {
 		s.tell(ctx, text)
 		return
@@ -242,25 +245,9 @@ func (s *SignIns) run(ctx context.Context, c Connector, why purpose, by signer, 
 	p.give("", text)
 }
 
-// startBound returns the context of the sign-in p to the server of c in ctx, ended, with the answer that it did not
-// start, when p gave no link within start; and the function that releases it.
-func startBound(ctx context.Context, c Connector, start time.Duration, p *signIn) (context.Context, func()) {
-	starting, stop := context.WithCancel(ctx)
-	bound, started := context.WithTimeout(ctx, start)
-	context.AfterFunc(bound, func() {
-		if errors.Is(bound.Err(), context.DeadlineExceeded) && p.give("", notSignedInText(c.Title, notStartedReason)) {
-			stop()
-		}
-	})
-	return starting, func() {
-		started()
-		stop()
-	}
-}
-
-// signedIn signs in to the server of c by p and returns the text of its end for the purpose.
-func (s *SignIns) signedIn(ctx context.Context, c Connector, why purpose, by signer, p *signIn) (string, error) {
-	definitions, err := by.signIn(ctx, c, s.fetch(p))
+// signedIn signs in to the server of c by fetch and returns the text of its end for the purpose.
+func (s *SignIns) signedIn(ctx context.Context, c Connector, why purpose, by signer, fetch mcp.Fetch) (string, error) {
+	definitions, err := by.signIn(ctx, c, fetch)
 	if err != nil {
 		return "", err
 	}
