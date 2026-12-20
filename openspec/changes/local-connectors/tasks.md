@@ -1,32 +1,28 @@
-## 1. The runner
+## 1. The image
 
-- [ ] 1.1 `.github/workflows/environment.yaml`: ToolHive's image in the mirror; `deploy/compose.yaml`: the service
-      `runner`, its network and volume (D-1); `deploy/.env.example`: `DUQ_RUNNER_URL`,
+- [ ] 1.1 `.github/workflows/environment.yaml`: the Node.js and uv images in the mirror; `Dockerfile`: the final
+      stage (D-1); `deploy/compose.yaml`: the volume `connectors`; `deploy/.env.example`: `DUQ_CONNECTORS_DIR`,
       `DUQ_CONNECTORS_START_TIMEOUT`
-- [ ] 1.2 `connectors.Runner` and its in-memory implementation in `connectorstest`; `internal/connectors/runner`,
-      the client (D-2)
 
 ## 2. The packages
 
-- [ ] 2.1 `registry`: the package of an entry (scenarios "The first package Duq can run is chosen", "A package Duq
-      cannot run is not offered", "A server with an address is connected by its address")
+- [ ] 2.1 `registry`: the package of an entry and its command (scenarios "The first package Duq can run is chosen",
+      "A package Duq cannot run is not offered", "A server with an address is connected by its address", "The
+      command of each package type")
 - [ ] 2.2 `Connector.Package`, `Connector.Env`: the store in memory, the contract suite, the migration, the adapter
       of Postgres
-- [ ] 2.3 `Manager`: the workload of each type, the variables and their questions, the wait, the address
-      (scenarios of the second and the fourth requirement)
-- [ ] 2.4 `Provider`: the status, the restart and the re-creation before a session (scenarios of the third
-      requirement); `Manager.Remove` (scenario "Removing deletes the workload")
-- [ ] 2.5 The search line and `/connectors` (scenario "The search names the package"); `cmd/duq`: the runner's
-      client given to the manager
+- [ ] 2.3 `mcp.Client`: the kept session of a package server, its environment, its start and its end (scenarios of
+      the second and the third requirement)
+- [ ] 2.4 `Manager`: the variables and their questions, removing (scenarios of the fourth and the fifth
+      requirement); the search line and `/connectors`; `cmd/duq`
 
 ## 3. The stack
 
-- [ ] 3.1 `test/compose`: scenarios "The runner of the stack runs a package" and "The restart of the runner is
-      survived"
+- [ ] 3.1 `test/compose`: scenario "The image runs both kinds of package"
 
 ## 4. Documents
 
-- [ ] 4.1 `docs/architecture.md` (the runner, `A-24`), `AGENTS.md`, `README.md`
+- [ ] 4.1 `docs/architecture.md`, `AGENTS.md`, `README.md`
 
 ## 5. Checks
 

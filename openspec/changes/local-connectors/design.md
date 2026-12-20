@@ -1,105 +1,90 @@
 ## Context
 
-`connector-sign-in` left the core with a client of MCP servers by address (`internal/connectors/mcp`), a manager
-that keeps each server's tools in Postgres, and secrets sealed in Postgres. The registry client
-(`internal/connectors/registry`) returns only servers with a remote address.
+`internal/connectors/mcp` opens one session per call to a server by its address, on
+`github.com/modelcontextprotocol/go-sdk`. The same SDK has `mcp.CommandTransport{Command *exec.Cmd}`, which starts a
+process and speaks MCP over its standard streams. The registry client returns only servers with a remote address.
+The image's final stage is `distroless/base-debian12:nonroot`, which has no shell and no Node.js.
 
-ToolHive v0.81.0 was run for this design in a container beside another container. `thv serve` is a REST API
-(`docs/server/swagger.json`, prefix `/api/v1beta`). `POST /workloads` with an `image` of the form `npx://<pkg>@<ver>`,
-`uvx://<pkg>@<ver>` or an OCI reference builds an image when needed, starts the server in a container with every
-capability dropped, and proxies its stdio as streamable HTTP on a port of the `thv` container; with
-`"host":"0.0.0.0"` that port answers other containers of the network. `tools/list` and `tools/call` through it were
-verified. After a restart of the `thv` container a workload's container lives and its proxy does not, until
-`POST /workloads/{name}/restart`, which brings it back on the same port.
+Read for this design, in their sources: Hermes (`tools/mcp/connection.py`, Node and uv in its `Dockerfile`),
+LibreChat (`packages/api/src/mcp/connection.ts`, uv copied into its Node image "for extended MCP support"),
+OpenClaw, Codex, OpenCode. All start a child process with the SDK's stdio transport; the protection they share is
+that the child is given a short list of variables instead of the assistant's environment.
 
 ## Goals / Non-Goals
 
-**Goals:** a package server is connected by the same words, card and tools as a server with an address; the code
-of Duq's own is a REST client and a mapping of the registry's packages.
+**Goals:** a package server is connected by the same words, card and tools as a server with an address, with the
+SDK's own transport and no program between.
 
 **Non-Goals:** see the proposal.
 
 ## Decisions
 
-### D-1. The service `runner`
+### D-1. The image
 
-`deploy/compose.yaml` gains the service `runner`: the image `ghcr.io/duq-ecosystem/mirror/toolhive:v0.81.0@sha256:…`,
-user `0:0`, the command `serve --host 0.0.0.0 --port 8080 --allowed-origins=http://runner:8080`, the volume
-`/var/run/docker.sock`, the named volume `runner-data` as its `HOME`, the health check `GET /health` of its API, and
-the network `runner`, which only it and the service `duq` join. It publishes no port. The service is in every
-installation, without a profile. `disable_usage_metrics` is set in its configuration.
+The final stage of `Dockerfile` becomes the mirror of `node:<version>-bookworm-slim`, pinned by digest, with `uv`
+and `uvx` copied from the mirror of `ghcr.io/astral-sh/uv`, pinned by digest. It keeps the user 65532 of the
+present image, so the volumes of an installation stay its own. Debian's C library serves the engine runtime as
+before.
 
-The API has no authentication, and the socket makes it root on the machine; the network `runner` is what bounds who
-reaches it, as the network of `engine` does.
+### D-2. The package of a registry entry
 
-### D-2. The client
+`registry` returns, for an entry without a remote, the first of its packages in the order `pypi`, `npm` whose
+transport is `stdio` and whose every required argument has a constant value; an entry without such a package is
+not returned. The command is `npx --yes <identifier>@<version> <arguments>` for npm and
+`uvx --from <identifier>==<version> <identifier> <arguments>` for PyPI, the arguments being the package's with
+values, in their order. The publisher's `runtimeArguments` are not read.
 
-`internal/connectors/runner` is an HTTP client of `DUQ_RUNNER_URL` (`http://runner:8080`):
+### D-3. What is kept
 
-- `Create(ctx, Workload) (port int, err)` — `POST /api/v1beta/workloads` with `name`, `image`, `cmd_arguments`,
-  `env_vars`, `transport: "stdio"`, `proxy_mode: "streamable-http"`, `host: "0.0.0.0"`, `network_isolation: false`;
-- `Status(ctx, name) (string, error)` — `GET /api/v1beta/workloads/{name}/status`;
-- `Restart(ctx, name) error` — `POST /api/v1beta/workloads/{name}/restart`;
-- `Delete(ctx, name) error` — `DELETE /api/v1beta/workloads/{name}`.
+`Connector` gains `Package{Type, Identifier, Version string; Arguments []string}` and `Env []string`; a connector
+with a package has the transport `stdio` and no address. Migration `000N_connector_packages.sql`: `package json`,
+`env json NOT NULL DEFAULT '[]'`.
 
-`connectors` declares the port `Runner` with these four; the unit tests give the manager a `Runner` of the package
-`connectorstest`, which is in-memory state of this repository's port, not an imitation of ToolHive. The client
-itself is tested with a `http.RoundTripper` of the test and verified against the real ToolHive in `test/compose`.
+### D-4. The process
 
-### D-3. The package of a registry entry
+`mcp.Client` keeps one session per connector with a package, opened at the first call over `CommandTransport` and
+used by the calls that follow; a call that finds the session ended opens a new one. Opening is bounded by
+`DUQ_CONNECTORS_START_TIMEOUT` (default 300: the first start downloads the package). The sessions are closed when
+the core stops, which ends the processes.
 
-`registry` returns, for an entry without a remote, the first of its packages in the order `oci`, `pypi`, `npm`
-whose transport is `stdio` and whose every required argument has a constant value; an entry without such a package
-is not returned. The workload's `image` is `npx://<identifier>@<version>` for npm, `uvx://<identifier>@<version>`
-for PyPI, `<identifier>:<version>` for an image; its `cmd_arguments` are the package's arguments with values, in
-their order. The publisher's `runtimeArguments` are not read.
+The process's environment is exactly: `PATH` and `HOME` of the core, `npm_config_cache` and `UV_CACHE_DIR` under
+`DUQ_CONNECTORS_DIR` (default `/var/lib/duq/connectors`, the volume `connectors`), the package's variables with
+declared values, and the owner's values of the secret `connector/<name>`. Its working directory is
+`DUQ_CONNECTORS_DIR`. Nothing else of the core's environment reaches it.
 
-### D-4. Connecting
+A server whose process does not start, or ends before it answers, is told as
+`<title> did not start: <the last line of its error output>`.
+
+### D-5. Connecting and the variables
 
 `Manager.finish` of a connector with a package: every required variable without a declared value is asked from the
-owner (the question of `key-by-reply`), one after another, and kept in the secret `connector/<name>`. Then
-`Runner.Create` with the name `duq-<connector>`, the declared and the asked variables. The manager then waits for
-`Status` to be `running`, asking once a second within `DUQ_CONNECTORS_START_TIMEOUT` (default 300; an image is
-built on the first run); this is the polling of an external API's readiness. The connector's `url` becomes
-`http://runner:<port>/mcp`, its transport `streamable-http`, and the connection goes on as any other: the tools are
-read and kept.
-
-A runner that does not answer is told as `<title> runs on the server, and the runner does not answer.`.
-
-### D-5. A session with a package server
-
-Before the `mcp` session of a connector with a package, the provider asks `Status`; when it is not `running` it
-calls `Restart` and waits as in D-4. A status that says the workload does not exist calls `Create` again from the
-connector's package and the secret. This is how a restart of the runner, of the machine or a lost volume is
-survived, from Postgres alone.
+owner by the question of `key-by-reply`, one after another, and kept in the secret. Then the tools are read through
+the session and kept, as for any server.
 
 ### D-6. Removing
 
-`Manager.Remove` of a connector with a package calls `Runner.Delete`, then removes the connector and its secret.
+`Manager.Remove` closes the connector's session, then removes the connector and its secret.
 
 ### D-7. What the owner reads
 
-A search line of a package server ends with `(runs on the server: <type> <identifier> <version>)`; `/connectors`
-shows the same after the connector's title.
+A search line of a package server ends with `(runs beside Duq: <type> <identifier> <version>)`; `/connectors` shows
+the same after the connector's title.
 
 ### D-8. Tests
 
-Unit: the choice of a package, the workload of each type, the variables, the wait, the restart and the re-creation,
-with `connectorstest`. `test/compose`: the stack's `runner` is healthy; a workload of a small npm server is created
-through the client, its tools are listed, the runner is restarted, the tools are listed again, the workload is
-deleted. Production: the scenarios without `Pipeline:`.
+Unit: the choice of a package, the command of each type, the environment, the variables and their questions, one
+session for many calls and a new one after its end — with a transport of the test in place of `CommandTransport`
+(`mcp.NewInMemoryTransports` of the SDK), so no process is started. `test/compose`: the image has `node`, `npx`,
+`uv` and `uvx`; the core of the stack connects a small npm server and a small PyPI server and lists their tools.
+Production: the scenarios without `Pipeline:`.
 
 ## Risks / Trade-offs
 
-- ToolHive's run configuration keeps the variables' values unsealed on `runner-data` → the volume is root's on the
-  machine, as the container's own environment in Docker is; named in the proposal.
-- The API is `v1beta` and ToolHive releases often → the image is pinned by digest; `test/compose` runs the whole
-  path against it, so an update that breaks it fails the pipeline.
-- ToolHive pulls the base images of its npm and PyPI builds by tag → they are ToolHive's choice, as the packages
-  themselves are the publisher's.
-- Built images are never removed → named in the proposal.
+- A package's code runs in the core's container, as the core's user → it is given none of the core's variables,
+  and the owner approves every connection by its card; this is the protection every assistant read here has.
+- The image grows by Node.js and uv → the price of running what the registry publishes.
+- An `oci` package cannot be run → named in the proposal; they are one in twenty of the registry's packages.
 
 ## Migration Plan
 
-`000N_connector_packages.sql` adds `package json` and `env json NOT NULL DEFAULT '[]'` to `connectors`. The
-deployment starts the new service with the stack.
+The migration adds the two columns. The deployment replaces the image; the new volume is created empty.
