@@ -66,7 +66,7 @@
 - [ ] 10.1 agent.go:145-158: Start's doc comment sits above `defaultApprovals`, so `Start` is undocumented. Fix: move the comment.
 - [x] 10.2 agent_test.go:15 and :37-50 (and 4 more test files): the tests import the `telegram` adapter, which AGENTS.md "Never" and A-3 forbid. Fix: an in-memory channel in a `channeltest` package, which would also merge `plainChannel`, `approvalChannel` and `choiceChannel`.
 - [x] 10.3 approval.go:247-253: this repeats `defaultApprovals` (agent.go:150). Fix: call `approvalsFor(a.defaultChannel)`.
-- [ ] 10.4 approval.go:156-169: `foldApprovalEvent` returns `(bool, error)` only to dispatch. Fix: put its cases in the switch of `apply`.
+- [x] 10.4 approval.go:156-169: `foldApprovalEvent` returns `(bool, error)` only to dispatch. Fix: put its cases in the switch of `apply`.
 - [ ] 10.5 events.go:185-194: `fold` handles `unknownKind` separately only to change the message. Fix: drop that branch.
 - [x] 10.6 events.go:171-182: `cut` indexes `turns[len-1]` on a slice that can be empty, relying on an unstated invariant. Fix: return an error for an empty context.
 - [ ] 10.7 agent.go:416: `compact` takes two contexts. Fix: pass only `call`, plus a ctx-ended flag.

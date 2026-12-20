@@ -153,21 +153,6 @@ func (s *state) addApprovalContext(t *turn) {
 	s.context = append(s.context, entry{turn: t.seq, message: t.seen()})
 }
 
-func (s *state) foldApprovalEvent(t *turn, e journal.Event) (bool, error) {
-	switch e.Type {
-	case approvalRequested:
-		return true, s.foldApprovalRequested(t, e)
-	case approvalShown:
-		return true, s.foldApprovalShown(t, e)
-	case approvalDecided:
-		return true, s.foldApprovalDecided(t, e)
-	case toolExecuted:
-		return true, s.foldToolExecuted(t, e)
-	default:
-		return false, nil
-	}
-}
-
 func (s *state) foldApprovalRequested(t *turn, e journal.Event) error {
 	var d approvalRequestedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
