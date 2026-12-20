@@ -52,7 +52,11 @@ func (i *Identity) Owner(ctx context.Context) (identity.User, []identity.Account
 	if err != nil {
 		return identity.User{}, nil, false, err
 	}
-	accounts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[identity.Account])
+	accounts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (identity.Account, error) {
+		var a identity.Account
+		err := row.Scan(&a.Channel, &a.ExternalID, &a.Address)
+		return a, err
+	})
 	if err != nil {
 		return identity.User{}, nil, false, err
 	}
