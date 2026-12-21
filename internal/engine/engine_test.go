@@ -24,18 +24,24 @@ func TestMessageHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
 		toolParts         []dialog.Part
 		want              []dialog.Part
 	}{
-		{"a thought and a text", true, "thinking", "Hello.", nil, []dialog.Part{reasoning, text}},
-		{"no thought", false, "", "Hello.", nil, []dialog.Part{text}},
-		{"no text", true, "thinking", "", nil, []dialog.Part{reasoning}},
-		{"a thought, tool parts and a text", true, "thinking", "Hello.", []dialog.Part{call, response}, []dialog.Part{reasoning, call, response, text}},
-		{"tool parts and a text", false, "", "Hello.", []dialog.Part{call, response}, []dialog.Part{call, response, text}},
+		{name: "thought_and_text", thought: true, reasoning: "thinking", answer: "Hello.", want: []dialog.Part{reasoning, text}},
+		{name: "no_thought", answer: "Hello.", want: []dialog.Part{text}},
+		{name: "no_text", thought: true, reasoning: "thinking", want: []dialog.Part{reasoning}},
+		{
+			name: "thought_tool_parts_and_text", thought: true, reasoning: "thinking", answer: "Hello.",
+			toolParts: []dialog.Part{call, response}, want: []dialog.Part{reasoning, call, response, text},
+		},
+		{
+			name: "tool_parts_and_text", answer: "Hello.",
+			toolParts: []dialog.Part{call, response}, want: []dialog.Part{call, response, text},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			got := engine.Message(c.thought, c.reasoning, c.answer, c.toolParts...)
 			want := dialog.Message{Role: dialog.Assistant, Parts: c.want}
 			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("Message(%v, %q, %q, %+v) = %+v, want %+v", c.thought, c.reasoning, c.answer, c.toolParts, got, want)
+				t.Errorf("Message(%v, %q, %q, %+v) = %+v, want %+v", c.thought, c.reasoning, c.answer, c.toolParts, got, want)
 			}
 		})
 	}
