@@ -16,7 +16,7 @@ func drawn(t *testing.T, written string, rows, cols int) [][]rune {
 	t.Helper()
 	screen := midterm.NewTerminal(rows, cols)
 	if _, err := screen.Write([]byte(written)); err != nil {
-		t.Fatal(err)
+		t.Fatalf("drawing on the screen: %v", err)
 	}
 	return screen.Content
 }
@@ -32,7 +32,7 @@ func TestTheTokenIsReadOffTheScreenTheCLILeaves(t *testing.T) {
 		"\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n"
 	token, ok := printedToken(drawn(t, frame, 24, 40))
 	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; !ok || token != want {
-		t.Fatalf("the token read off the screen is %q, want %q", token, want)
+		t.Errorf("printedToken(screen) = %q, %v; want %q, true", token, ok, want)
 	}
 }
 
@@ -50,22 +50,22 @@ func TestTheOutputStopsReachingTheTerminalAtTheToken(t *testing.T) {
 	w := &untilToken{out: &out, screen: screen}
 	for _, chunk := range chunks {
 		if n, err := w.Write([]byte(chunk)); err != nil || n != len(chunk) {
-			t.Fatalf("Write(%q) = %d, %v", chunk, n, err)
+			t.Fatalf("Write(%q) = %d, %v; want %d, nil", chunk, n, err, len(chunk))
 		}
 	}
 	want := chunks[0] + "\033[2J\033[H\033[33m\033[39m" + "\033[2G\033[8G\033]0;claude\007\0337\033]8;;\033\\\033[39m" + "\033[?25h"
 	if out.String() != want {
-		t.Errorf("the terminal received %q, want %q", out.String(), want)
+		t.Errorf("Write passed the terminal %q; want %q", out.String(), want)
 	}
 	if got, ok := printedToken(screen.Content); !ok || got != shown {
-		t.Errorf("the token taken off the screen is %q, want %q", got, shown)
+		t.Errorf("printedToken(screen) = %q, %v; want %q, true", got, ok, shown)
 	}
 }
 
 func TestNoTokenIsReadWhereTheCLIPrintedNone(t *testing.T) {
 	t.Parallel()
 	if token, ok := printedToken([][]rune{[]rune(" Paste code here if prompted >"), {}}); ok {
-		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
+		t.Errorf("printedToken(screen without a token) = %q, true; want false", token)
 	}
 }
 
@@ -81,7 +81,7 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 		t.Fatal(closeErr)
 	}
 	if !errors.Is(err, errNoTerminal) {
-		t.Fatalf("Login returned %v, want %v without starting the CLI", err, errNoTerminal)
+		t.Errorf("Login(ctx, cfg, nil, pipes) = %v; want %v without starting the CLI", err, errNoTerminal)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestATokenBrokenInsideItsPrefixIsReadWhole(t *testing.T) {
 		"\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n"
 	token, ok := printedToken(drawn(t, frame, 24, 40))
 	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC"; !ok || token != want {
-		t.Fatalf("the token read off the screen is %q, %v; want %q", token, ok, want)
+		t.Errorf("printedToken(screen) = %q, %v; want %q, true", token, ok, want)
 	}
 }
 
@@ -114,10 +114,10 @@ func TestATokenTheCLIClearsBeforeItExitsIsKept(t *testing.T) {
 	w := &untilToken{out: &out, screen: midterm.NewTerminal(24, 80)}
 	for _, chunk := range []string{"\033[2J\033[H" + shown + "\r\nStore this token securely.\r\n", "\033[2J\033[Hdone\r\n"} {
 		if _, err := w.Write([]byte(chunk)); err != nil {
-			t.Fatal(err)
+			t.Fatalf("Write(%q) = %v; want nil", chunk, err)
 		}
 	}
 	if w.token != shown {
-		t.Errorf("the token kept is %q, want %q", w.token, shown)
+		t.Errorf("after Write the token kept is %q; want %q", w.token, shown)
 	}
 }

@@ -20,6 +20,6 @@ func TestTheCLIRunsWithThePathOfItsConfiguration(t *testing.T) {
 		"DISABLE_AUTOUPDATER=1",
 	}
 	if err != nil || !slices.Equal(cmd.Env, want) {
-		t.Errorf("the CLI's environment = %q, %v; want %q", cmd.Env, err, want)
+		t.Errorf("command(ctx, cfg, \"\", \"-p\") = Env %q, %v; want %q, nil", cmd.Env, err, want)
 	}
 }
