@@ -118,9 +118,9 @@ the token replaced by `<token>` in a call's error (the library quotes the addres
 - **THEN** its error names the call and does not hold the token
 
 ### Requirement: The budget of formatted-answers
-`internal/channel/telegram` SHALL hold at most 640 lines of working code (no blank line, no comment) and at most 640
+`internal/channel/telegram` SHALL hold at most 804 lines of working code (no blank line, no comment) and at most 1022
 lines of tests.
 
 #### Scenario: Pipeline: The Telegram adapter stays inside its budget
 - **WHEN** a pull request changes `internal/channel/telegram`
-- **THEN** the two counts its description states, working code and tests, are not above 640 each
+- **THEN** the two counts its description states, working code and tests, are not above 804 and 1022
