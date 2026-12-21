@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -23,7 +24,7 @@ func (p program) pairCommand(flags *flag.FlagSet) func(context.Context) error {
 	return func(ctx context.Context) error {
 		switch {
 		case *status:
-			return p.pairStatus(ctx)
+			return exitStatus(p.paired(ctx))
 		case *externalID != "":
 			return interrupted(ctx, p.pairByIdentifier(ctx, *externalID))
 		default:
@@ -80,24 +81,10 @@ func (p program) pairByIdentifier(ctx context.Context, id string) error {
 	return err
 }
 
-// pairStatus asks the database whether an owner is paired. It returns errStatus when none is, and an error that ends
-// the program with the exit status 2 when it cannot tell, so that the two are told apart.
-func (p program) pairStatus(ctx context.Context) error {
-	paired, err := p.paired(ctx)
-	switch {
-	case err != nil:
-		return &codedError{code: 2, err: err}
-	case !paired:
-		return errStatus
-	default:
-		return nil
-	}
-}
-
 // paired reports whether an owner is paired.
 func (p program) paired(ctx context.Context) (bool, error) {
 	var cfg databaseConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return false, err
 	}
 	db, err := p.openDatabase(ctx, cfg)
@@ -149,11 +136,11 @@ type StoreConfig struct {
 // sealed under DUQ_STORE_KEY.
 func (p program) openStore(ctx context.Context) (database, secrets.Store, error) {
 	var cfg databaseConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return database{}, nil, err
 	}
 	var key StoreConfig
-	if err := parse(p.env, &key); err != nil {
+	if err := environment.Parse(p.env, &key); err != nil {
 		return database{}, nil, err
 	}
 	sealer, err := secretspg.NewSealer(key.StoreKey)

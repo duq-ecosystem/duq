@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"regexp"
 
 	"github.com/duq-ecosystem/duq/internal/install"
@@ -20,16 +19,12 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if len(args) != 1 || !commitHash.MatchString(args[0]) {
 		return errNotACommitHash
 	}
-	program, err := p.open.executable()
-	if err != nil {
-		return err
-	}
-	program, err = filepath.EvalSymlinks(program)
+	dir, err := p.installDir()
 	if err != nil {
 		return err
 	}
 	return interrupted(ctx, install.Deploy(ctx, install.DeployOptions{
-		Dir:     filepath.Dir(program),
+		Dir:     dir,
 		Hash:    args[0],
 		Environ: p.environ,
 		Out:     p.out,

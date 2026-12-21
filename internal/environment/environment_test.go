@@ -71,3 +71,36 @@ func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
 		t.Errorf("Parse = %v, want an error that names TEST_PORT and TEST_LIMIT", err)
 	}
 }
+
+// positives holds variables marked as above zero, one of them in an embedded struct.
+type positives struct {
+	X int `env:"DUQ_X,required,notEmpty" positive:"true"`
+	Positive
+}
+
+// Positive holds a variable marked as above zero in an embedded struct.
+type Positive struct {
+	Y int64 `env:"DUQ_Y,required,notEmpty" positive:"true"`
+}
+
+// Pipeline: A variable that must be above zero is refused where it is read.
+func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		values map[string]string
+		want   string
+	}{
+		{map[string]string{"DUQ_X": "0", "DUQ_Y": "1"}, "DUQ_X: not above zero: 0"},
+		{map[string]string{"DUQ_X": "-1", "DUQ_Y": "0"}, "DUQ_X: not above zero: -1"},
+		{map[string]string{"DUQ_X": "1", "DUQ_Y": "-3"}, "DUQ_Y: not above zero: -3"},
+	} {
+		var cfg positives
+		if err := environment.Parse(lookup(c.values), &cfg); err == nil || err.Error() != c.want {
+			t.Errorf("Parse(%v) = %v, want %s", c.values, err, c.want)
+		}
+	}
+	var cfg positives
+	if err := environment.Parse(lookup(map[string]string{"DUQ_X": "1", "DUQ_Y": "2"}), &cfg); err != nil {
+		t.Errorf("Parse of values above zero = %v, want nil", err)
+	}
+}

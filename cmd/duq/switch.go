@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"path/filepath"
 
 	"github.com/duq-ecosystem/duq/internal/install"
 )
@@ -17,20 +16,16 @@ func (p program) switchEngine(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errSwitchUsage
 	}
-	program, err := p.open.executable()
+	dir, err := p.installDir()
 	if err != nil {
 		return err
 	}
-	program, err = filepath.EvalSymlinks(program)
+	home, err := p.home()
 	if err != nil {
 		return err
-	}
-	home, ok := p.env("HOME")
-	if !ok || home == "" {
-		return errors.New("$HOME is not defined")
 	}
 	return interrupted(ctx, install.Switch(ctx, install.SwitchOptions{
-		Dir:    filepath.Dir(program),
+		Dir:    dir,
 		Engine: args[0],
 		Home:   home,
 		Out:    p.out,
