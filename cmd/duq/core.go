@@ -194,12 +194,15 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 		return nil, err
 	}
 	timeout := c.Timeout.Duration()
-	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
-		connectorsregistry.New(transport, string(c.RegistryURL), c.SearchLimit, timeout), shipped, keys, signIns,
-		manager.Config{
-			PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
-			Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
-		}, tell)
+	return manager.New(manager.Dependencies{
+		Store: store, ToolStore: toolStore,
+		Servers:  mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
+		Registry: connectorsregistry.New(transport, string(c.RegistryURL), c.SearchLimit, timeout),
+		Featured: shipped, Keys: keys, SignIns: signIns, Tell: tell,
+	}, manager.Config{
+		PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
+		Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
+	})
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration

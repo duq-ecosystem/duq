@@ -72,9 +72,12 @@ func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fix
 // at most tools tools of a server, each with a description and a schema of at most text bytes.
 func (f *fixture) built(t *testing.T, store connectors.Store, keys secrets.Store, tools, text int) *manager.Manager {
 	t.Helper()
-	m, err := manager.New(store, f.store, f.servers, f.registry, shipped, keys, f.signIns, manager.Config{
+	m, err := manager.New(manager.Dependencies{
+		Store: store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Featured: shipped, Keys: keys,
+		SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
+	}, manager.Config{
 		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
-	}, func(_ context.Context, text string) { f.told <- text })
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +174,7 @@ func TestAShippedServerDuqCannotConnectStopsTheManager(t *testing.T) {
 	} {
 		wrong := good
 		f(&wrong)
-		_, err := manager.New(nil, nil, nil, nil, []manager.Featured{shipped[1], wrong}, nil, nil, manager.Config{}, nil)
+		_, err := manager.New(manager.Dependencies{Featured: []manager.Featured{shipped[1], wrong}}, manager.Config{})
 		if err == nil || err.Error() != why {
 			t.Errorf("New returned %v, want %q", err, why)
 		}
