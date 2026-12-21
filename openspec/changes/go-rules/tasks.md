@@ -1,7 +1,7 @@
 ## 1. Lifetimes and failures
 
 - [x] 1.1 The tests of `The core's stop waits for a sign-in under way` and `A closed process logs nothing later`; D-1
-- [ ] 1.2 D-2, with the linter's rule seen refusing a panic written on purpose
+- [x] 1.2 D-2, with the linter's rule seen refusing a panic written on purpose
 - [x] 1.3 D-3, D-4
 - [x] 1.4 The test of `A refused credential is told apart from an accepted one`; D-5
 
