@@ -1,0 +1,47 @@
+## Context
+
+`caarlos0/env` reads only exported fields. A configuration struct that holds an unexported field tagged `env`, or an
+unexported struct field (named or embedded) whose fields are tagged, is read without an error and the variables stay
+at their zero values. A test of `Parse` confirmed it before this change.
+
+## Goals / Non-Goals
+
+Goals: a variable is never skipped; a function returns one value of its duty and does one duty. Non-goals: any change
+of a text, a timing, a question or an exit status; a new mechanism.
+
+## Decisions
+
+**D-1. The reader refuses what it cannot reach.** Before it reads, `Parse` walks the type of the struct: a field that
+is not exported and is tagged `env`, or is a struct (or embeds one) that holds a field tagged `env` at any depth, ends
+`Parse` with the error `<field>: not exported, so its variables are not read`, where `<field>` is the path of field
+names from the configuration struct, joined by dots. Exported struct fields are walked into; other types are not.
+
+**D-2. One resolution of a server.** `type resolution struct { connector connectors.Connector; kept bool; refused
+string }`; `func (m *Manager) connector(ctx, server) (resolution, error)`. `Connect` and `Provider.connectCard` read
+its fields; the texts and their order are those of today.
+
+**D-3. The dependencies of the manager.** `type Dependencies struct { Store connectors.Store; ToolStore
+connectors.ToolStore; Servers connectors.Servers; Registry connectors.Registry; Featured []Featured; Keys
+secrets.Store; SignIns *SignIns; Tell func(ctx context.Context, text string) }`; `func New(d Dependencies, config
+Config) (*Manager, error)`. `cmd/duq/core.go`, `cmd/duq/featured_test.go`, the manager's tests and
+`test/integration/connectors_test.go` build it so.
+
+**D-4. The sign-in bounded and told apart.** `signIn` releases its context, calls `bounded` and then `told`.
+`bounded(ctx, c, f, p) (string, error)` makes the start bound (`SignInStart`, ending with `errLate` when no link was
+given) and the whole bound (`SignInTimeout`), signs in, and returns the text of the end (`signInEnd`, read while the
+bounds are live) and the error the sign-in ended with. `signIn` forgets the sign-in, and when the core's run or
+`forget` ended it gives the request nothing and returns. `told(ctx, c, f, p, text, err)` tells the owner the text
+when the sign-in gave a link, and otherwise undoes what `f` undoes on a failure and gives the text to the request
+that started it.
+
+**D-5. The installer's configuration and statuses.** `type configured struct { values map[string]string; engine
+engineadapter.Adapter; channel *channeladapter.Install }`; `func configure(ctx, o) (configured, error)`. `type
+statuses struct { kept, owned, signedIn bool }`; `func readStatuses(ctx, o, p placement) (statuses, error)` is the
+step `Database` of today. The acts that follow are `handCredential` (asks the credential unless it is kept and hands
+it to the core), `giveNodeKey` (hands the node's key to the core) and `pairOwner` (pairs the owner unless one is
+paired), each called by `Run` in the order of today.
+
+## Risks / Trade-offs
+
+Items 2–5 change no behaviour; the existing unit tests are their net and pass with only the construction of the
+manager changed.
