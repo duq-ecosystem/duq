@@ -129,7 +129,8 @@ machine's side and the unit's installer; it imports `internal/node`, `internal/n
 
 `internal/nodes` SHALL declare `Nodes`. Both methods SHALL return `ErrNotConnected` for a name with no connected
 node, a `*RemoteError` for a node that answered with an error or went away while the request waited, and the
-context's error for a context that ended; `requestID` is what the node logs, and is no key of the request.
+context's error for a context that ended; `requestID` is what the node logs, and is no key of the request. The port
+SHALL declare the tunnel's metadata `NameHeader`, `KeyHeader`, `KeyScheme`: the node writes it, the link reads it.
 
 ```go
 type Nodes interface {
