@@ -192,6 +192,24 @@ func TestALongResultIsCut(t *testing.T) {
 	}
 }
 
+func TestPipelineAResultIsCutBetweenCharacters(t *testing.T) {
+	t.Parallel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(&sdk.Tool{Name: "long", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "012345678éabc"}}}, nil
+		})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit)
+
+	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"long", json.RawMessage(`{}`))
+
+	if want := "012345678… (cut: the result was 14 bytes)"; err != nil || got.Content != want {
+		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
+	}
+}
+
 func TestACallIsBoundedByTheTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
