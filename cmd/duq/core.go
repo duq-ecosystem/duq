@@ -254,13 +254,13 @@ func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store
 	if err != nil {
 		return err
 	}
-	engines := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
+	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Journal: s.db.journal,
 		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: s.ch.Name(), Commands: append(manager.Commands(), engines), Channels: []channel.Channel{s.ch},
+		DefaultChannel: s.ch.Name(), Commands: append(manager.Commands(), engineCommand), Channels: []channel.Channel{s.ch},
 	})
 	return err
 }
