@@ -24,6 +24,12 @@ import (
 // sender is a Telegram user who writes to the bot in these tests.
 const sender = 4242
 
+// bot is Telegram's answer to getMe of the bot of these tests.
+const bot = `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
+
+// acknowledged is Telegram's answer to an answerCallbackQuery it accepts.
+const acknowledged = `{"ok":true,"result":true}`
+
 // unreachableTransport is an HTTP transport through which no request reaches a server.
 type unreachableTransport struct{}
 
@@ -151,22 +157,11 @@ func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) 
 
 func TestATextlessPrivateMessageIsHandedOverWithAnEmptyText(t *testing.T) {
 	t.Parallel()
-	update := telego.Update{UpdateID: 7, Message: &telego.Message{
-		From: &telego.User{ID: sender},
-		Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
-	}}
-	var got []channel.Inbound
-	accept := func(_ context.Context, m channel.Inbound) error {
-		got = append(got, m)
-		return nil
+	got := receive(t, nil, nil, privateMessage(7, sender, "", nil))
+	if want := []channel.Inbound{{ID: "7", Sender: "4242", Address: "4242"}}; got.err != nil || !reflect.DeepEqual(got.accepted, want) {
+		t.Fatalf("Receive returned %v and accept got %+v, want %+v", got.err, got.accepted, want)
 	}
-	if err := unreachable(t).take(context.Background(), update, accept); err != nil {
-		t.Fatal(err)
-	}
-	want := []channel.Inbound{{ID: "7", Sender: "4242", Address: "4242"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("accept got %+v, want %+v", got, want)
-	}
+	got.confirmed(t, 8)
 }
 
 // commandEntity is the entity Telegram marks a command with, at offset and of length in UTF-16 code units.
@@ -198,21 +193,11 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			update := telego.Update{UpdateID: 7, Message: &telego.Message{
-				From:     &telego.User{ID: sender},
-				Chat:     telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
-				Text:     c.text,
-				Entities: c.entities,
-			}}
-			var got channel.Inbound
-			accept := func(_ context.Context, m channel.Inbound) error {
-				got = m
-				return nil
+			r := receive(t, nil, nil, privateMessage(7, sender, c.text, c.entities))
+			if r.err != nil || len(r.accepted) != 1 {
+				t.Fatalf("Receive returned %v and accept got %+v, want one message", r.err, r.accepted)
 			}
-			if err := unreachable(t).take(context.Background(), update, accept); err != nil {
-				t.Fatal(err)
-			}
-			if got.Text != c.text || got.Command != c.want || !slices.Equal(got.Words, c.words) {
+			if got := r.accepted[0]; got.Text != c.text || got.Command != c.want || !slices.Equal(got.Words, c.words) {
 				t.Fatalf("accept got the text %q with the command %q and the words %q, want %q with %q and %q", got.Text, got.Command, got.Words, c.text, c.want, c.words)
 			}
 		})
@@ -278,7 +263,7 @@ func TestAMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	t.Parallel()
 	ch, _ := recording(t, func(string) (int, string) {
-		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
+		return http.StatusOK, bot
 	})
 	link, err := ch.Link(t.Context(), "K7PQ2MXA")
 	if err != nil || link != "https://t.me/duq_bot?start=K7PQ2MXA" {
@@ -325,9 +310,7 @@ func lookupOf(vars map[string]string) func(string) (string, bool) {
 
 func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 	t.Parallel()
-	ch, r := recording(t, func(string) (int, string) {
-		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
-	})
+	ch, r := recording(t, func(string) (int, string) { return http.StatusOK, bot })
 	if err := ch.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -416,9 +399,7 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	t.Parallel()
 	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid"})
-	known := &recorder{answer: func(string) (int, string) {
-		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
-	}}
+	known := &recorder{answer: func(string) (int, string) { return http.StatusOK, bot }}
 	token := "123456:" + strings.Repeat("a", 35)
 
 	reason, err := Adapter().Install.Credential.Check(t.Context(), token, value, &recorder{answer: rejected(http.StatusUnauthorized)})
@@ -451,113 +432,117 @@ func TestTheCredentialCheckNamesAnAbsentAddressOnce(t *testing.T) {
 	}
 }
 
-// pressedUpdate is the update of the owner's press on Approve of the card 7-1, as getUpdates returns it.
-const pressedUpdate = `{"ok":true,"result":[{"update_id":55,"callback_query":{"id":"cq-55",` +
-	`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},"chat_instance":"ci","data":"ap:7-1:1",` +
-	`"message":{"message_id":99,"date":1,"chat":{"id":4242,"type":"private"}}}}]}`
+// received is what a run of Receive gave: the error it returned, what reached accept, the methods in their order with
+// accept among them, and the calls.
+type received struct {
+	err      error
+	accepted []channel.Inbound
+	events   []string
+	calls    []call
+}
 
-// receivePress runs Receive while Telegram delivers pressedUpdate once and answers its acknowledgement with ack, and
-// returns what reached accept, the methods in their order with accept among them, and the calls.
-func receivePress(t *testing.T, ack func() (int, string)) ([]channel.Inbound, []string, []call) {
+// confirmed fails the test unless the last call is a getUpdates from offset, which confirms every update before it.
+func (r received) confirmed(t *testing.T, offset int) {
 	t.Helper()
+	last := r.calls[len(r.calls)-1]
+	if last.method != "getUpdates" || last.body["offset"] != float64(offset) {
+		t.Errorf("the last call is %s from %v, want getUpdates from %d", last.method, last.body["offset"], offset)
+	}
+}
+
+// receive runs Receive while Telegram delivers updates by the first getUpdates and none by the second, which ends the
+// run, and answers every other call by answer, or as Telegram acknowledges a press when answer is nil; accept returns
+// refusal.
+func receive(t *testing.T, refusal error, answer func(method string) (int, string), updates ...telego.Update) received {
+	t.Helper()
+	if answer == nil {
+		answer = func(string) (int, string) { return http.StatusOK, acknowledged }
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	polls := updatesOf(t, updates...)
 	var mu sync.Mutex
-	var events []string
-	polls := 0
-	c, r := recording(t, func(method string) (int, string) {
+	var r received
+	asked := 0
+	c, rec := recording(t, func(method string) (int, string) {
 		mu.Lock()
 		defer mu.Unlock()
-		events = append(events, method)
+		r.events = append(r.events, method)
 		if method != "getUpdates" {
-			return ack()
+			return answer(method)
 		}
-		polls++
-		if polls == 1 {
-			return http.StatusOK, pressedUpdate
+		if asked++; asked == 2 {
+			cancel()
 		}
-		cancel()
-		return http.StatusOK, `{"ok":true,"result":[]}`
+		return polls(method)
 	})
-	var accepted []channel.Inbound
-	err := c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+	r.err = c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
 		mu.Lock()
 		defer mu.Unlock()
-		events = append(events, "accept")
-		accepted = append(accepted, m)
-		return nil
+		r.events = append(r.events, "accept")
+		r.accepted = append(r.accepted, m)
+		return refusal
 	})
-	if err != nil {
-		t.Fatalf("Receive returned %v, want nil", err)
-	}
-	return accepted, events, r.Calls()
+	r.calls = rec.Calls()
+	return r
 }
 
 func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 	t.Parallel()
-	accepted, events, calls := receivePress(t, func() (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+	r := receive(t, nil, nil, press(55, "ap:7-1:1"))
 	want := []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Approval: &channel.ApprovalPress{ID: "7-1", Approved: true}}}
-	if !reflect.DeepEqual(accepted, want) {
-		t.Errorf("accept got %+v, want %+v", accepted, want)
+	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
+		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
 	}
-	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(events, want) {
-		t.Errorf("the order is %v, want %v", events, want)
+	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
+		t.Errorf("the order is %v, want %v", r.events, want)
 	}
-	if got, want := calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
+	if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
 		t.Errorf("allowed_updates = %v, want %v", got, want)
 	}
-	if got := calls[1].body["callback_query_id"]; got != "cq-55" {
-		t.Errorf("callback_query_id = %v, want cq-55", got)
+	if got := r.calls[1].body["callback_query_id"]; got != "cq-ap:7-1:1" {
+		t.Errorf("callback_query_id = %v, want cq-ap:7-1:1", got)
 	}
-	if got := calls[2].body["offset"]; got != float64(56) {
-		t.Errorf("the next offset is %v, want 56", got)
-	}
+	r.confirmed(t, 56)
 }
 
 func TestReceiveTakesAPressAcknowledgedTooLate(t *testing.T) {
 	t.Parallel()
-	accepted, _, calls := receivePress(t, func() (int, string) {
+	r := receive(t, nil, func(string) (int, string) {
 		return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}`
-	})
-	if len(accepted) != 1 {
-		t.Errorf("accept called %d times, want 1", len(accepted))
+	}, press(55, "ap:7-1:1"))
+	if r.err != nil || len(r.accepted) != 1 {
+		t.Errorf("Receive returned %v and accept was called %d times, want nil and 1", r.err, len(r.accepted))
 	}
-	if got := calls[len(calls)-1].body["offset"]; got != float64(56) {
-		t.Errorf("the next offset is %v, want 56", got)
-	}
+	r.confirmed(t, 56)
 }
 
 func TestARejectPressIsHandedAsNotApproved(t *testing.T) {
 	t.Parallel()
-	c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
-	var got channel.Inbound
-	if err := c.take(t.Context(), press(56, "ap:7-2:0"), func(_ context.Context, m channel.Inbound) error {
-		got = m
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	r := receive(t, nil, nil, press(56, "ap:7-2:0"))
+	want := []channel.Inbound{{ID: "56", Sender: "4242", Address: "4242", Approval: &channel.ApprovalPress{ID: "7-2", Approved: false}}}
+	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
+		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
 	}
-	if want := (&channel.ApprovalPress{ID: "7-2", Approved: false}); !reflect.DeepEqual(got.Approval, want) {
-		t.Errorf("Approval = %+v, want %+v", got.Approval, want)
+	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
+		t.Errorf("the order is %v, want %v", r.events, want)
 	}
-	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "answerCallbackQuery" {
-		t.Errorf("the calls are %+v, want answerCallbackQuery", calls)
-	}
+	r.confirmed(t, 57)
 }
 
 func TestAPressTheCoreDidNotAcceptIsNotAcknowledged(t *testing.T) {
 	t.Parallel()
-	c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
 	boom := errors.New("journal down")
-	if err := c.take(t.Context(), press(56, "ap:7-2:0"), func(context.Context, channel.Inbound) error { return boom }); !errors.Is(err, boom) {
-		t.Fatalf("take returned %v, want %v", err, boom)
+	r := receive(t, boom, nil, press(56, "ap:7-2:0"))
+	if !errors.Is(r.err, boom) {
+		t.Fatalf("Receive returned %v, want %v", r.err, boom)
 	}
-	if calls := r.Calls(); len(calls) != 0 {
-		t.Fatalf("the calls are %+v, want none", calls)
+	if want := []string{"getUpdates", "accept"}; !reflect.DeepEqual(r.events, want) {
+		t.Fatalf("the order is %v, want %v: neither acknowledged nor confirmed", r.events, want)
 	}
 }
 
-func TestTakeIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
+func TestReceiveIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
 	t.Parallel()
 	privateMsg := &telego.Message{MessageID: 100, Date: 1, Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate}}
 	groupMsg := &telego.Message{MessageID: 101, Date: 1, Chat: telego.Chat{ID: -100, Type: telego.ChatTypeGroup}}
@@ -575,29 +560,25 @@ func TestTakeIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
-			err := c.take(t.Context(), telego.Update{UpdateID: 70, CallbackQuery: tc.cq}, func(context.Context, channel.Inbound) error {
-				t.Error("ignored callback query reached accept")
-				return nil
-			})
-			if err != nil {
-				t.Fatalf("take returned %v, want nil", err)
+			r := receive(t, nil, nil, telego.Update{UpdateID: 70, CallbackQuery: tc.cq})
+			if want := []string{"getUpdates", "getUpdates"}; r.err != nil || !reflect.DeepEqual(r.events, want) {
+				t.Fatalf("Receive returned %v after %v, want nil after %v", r.err, r.events, want)
 			}
-			if calls := r.Calls(); len(calls) != 0 {
-				t.Fatalf("the calls are %+v, want none", calls)
-			}
+			r.confirmed(t, 71)
 		})
 	}
 }
 
-func TestTakeCallbackFailsOnOtherAcknowledgementError(t *testing.T) {
+func TestReceiveEndsOnAnotherErrorOfTheAcknowledgement(t *testing.T) {
 	t.Parallel()
-	c, _ := recording(t, func(string) (int, string) {
+	r := receive(t, nil, func(string) (int, string) {
 		return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
-	})
-	err := c.take(t.Context(), press(57, "ap:7-1:1"), func(context.Context, channel.Inbound) error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "answerCallbackQuery") {
-		t.Fatalf("take returned %v, want the error of answerCallbackQuery", err)
+	}, press(57, "ap:7-1:1"))
+	if r.err == nil || !strings.Contains(r.err.Error(), "answerCallbackQuery") {
+		t.Fatalf("Receive returned %v, want the error of answerCallbackQuery", r.err)
+	}
+	if want := []string{"getUpdates", "accept", "answerCallbackQuery"}; !reflect.DeepEqual(r.events, want) {
+		t.Fatalf("the order is %v, want %v: the press not confirmed", r.events, want)
 	}
 }
 
