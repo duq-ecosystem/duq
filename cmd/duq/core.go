@@ -64,7 +64,7 @@ type RuntimePlace struct {
 func credentials(adapter engineadapter.Adapter, name, dir string, store func() (secrets.Store, error)) (engineadapter.Credentials, error) {
 	switch {
 	case !adapter.Credentials:
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil is the place of an adapter that keeps nothing of its sign-in.
 	case adapter.Runtime:
 		return file.New(dir), nil
 	}
