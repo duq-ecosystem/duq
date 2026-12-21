@@ -426,10 +426,10 @@ func (m *Manager) known(ctx context.Context, name, unknown string) (connectors.C
 	return c, "", err
 }
 
-// drop deletes the connector name, its tools, its secret and its sign-in.
+// drop deletes the secret and the sign-in of the connector name, then the connector and its tools.
 func (m *Manager) drop(ctx context.Context, name string) error {
-	if err := m.store.Remove(ctx, name); err != nil {
+	if err := m.vault.forget(ctx, name); err != nil {
 		return err
 	}
-	return m.vault.forget(ctx, name)
+	return m.store.Remove(ctx, name)
 }
