@@ -23,7 +23,7 @@
 
 - [x] 5.1 `begin` and the registry within the timeout (scenarios of "A connector command does not hold the
       conversation")
-- [ ] 5.2 `Remove`, `session`, the renewal, the callback (scenarios of "A sign-in ends cleanly")
+- [x] 5.2 `Remove`, `session`, the renewal, the callback (scenarios of "A sign-in ends cleanly")
 - [x] 5.3 `Store.SetState` by name, the refresh in one transaction: the stores, the contract suite (scenario "A
       state set during a refresh lands on its tool")
 - [x] 5.4 Two placeholders (scenario "Two placeholders are refused")
