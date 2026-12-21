@@ -188,7 +188,7 @@ func TestStartFailsWhenDefaultChannelDoesNotImplementApprovals(t *testing.T) {
 	j := journaltest.New()
 	ch := &plainChannel{name: "plain"}
 	ids := pairAccounts(t, identity.Account{Channel: "plain", ExternalID: "42", Address: "42"})
-	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, approval.NewGate(toolstest.New()), ch)
+	a := newAgent(t, Parts{Engine: &stepEngine{}, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Gate: approval.NewGate(toolstest.New()), Channels: []channel.Channel{ch}})
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "the default channel plain does not support approvals" {
@@ -222,7 +222,7 @@ func TestGatedToolTurnRecordsRequestAndDeliversCardInDefaultChannel(t *testing.T
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary, secondary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary, secondary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -294,7 +294,7 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 		return engine.Reply{Message: textOf(dialog.Assistant, "Waiting."), Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}, nil
 	}}
 	limits := Limits{Tokens: 100, ToolsSearch: 5, ToolsListing: 4096}
-	a := New(discard, eng, j, ids, limits, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: limits, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -356,7 +356,7 @@ func TestUnsentConfirmationCardIsSentAfterRestart(t *testing.T) {
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
 	appendEvent(t, j, mustEvent(t, seq, answerDelivered, struct{}{}))
 
-	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: &stepEngine{}, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -398,7 +398,7 @@ func TestGatedToolTurnWithSilentAnswerStillSendsCard(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -438,7 +438,7 @@ func TestGatedToolTurnWithEngineFailureRecordsNoApproval(t *testing.T) {
 		}
 		return engine.Reply{}, errors.New("boom")
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -468,7 +468,7 @@ func TestApprovalPressIsRecordedWithItsKind(t *testing.T) {
 	j := journaltest.New()
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
-	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolstest.New()), primary)
+	a := newAgent(t, Parts{Engine: &stepEngine{}, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolstest.New()), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -539,7 +539,7 @@ func TestStrangersButtonPressIsRefusedBeforeJournal(t *testing.T) {
 	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 	before := types(t, j)
 
-	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: &stepEngine{}, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -585,7 +585,7 @@ func TestPressingApproveExecutesFrozenArgumentsAndAnswers(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 2, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -649,12 +649,12 @@ func TestPendingApprovalNeverExpiresOverTime(t *testing.T) {
 		toolsMem := deleteNoteProvider("deleted", false, nil)
 		seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
-		a := New(discard, &stepEngine{run: func(_ context.Context, _ engine.Request) (engine.Reply, error) {
+		a := newAgent(t, Parts{Engine: &stepEngine{run: func(_ context.Context, _ engine.Request) (engine.Reply, error) {
 			return engine.Reply{
 				Message: textOf(dialog.Assistant, "Deleted after 30 days."),
 				Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 			}, nil
-		}}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+		}}, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 
 		runCtx, stopRun := context.WithCancel(t.Context())
 		defer stopRun()
@@ -737,7 +737,7 @@ func TestRestartAfterToolExecutionDoesNotRunToolTwice(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -791,7 +791,7 @@ func TestRestartAfterTurnStartedAndToolExecutedUsesStoredResult(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -829,7 +829,7 @@ func TestPressingRejectClearsCardAndNeverRunsTool(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -881,7 +881,7 @@ func TestSecondButtonPressOnDecidedApprovalDoesNothing(t *testing.T) {
 	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -921,7 +921,7 @@ func TestUnknownApprovalIDDoesNothing(t *testing.T) {
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
 	eng := &stepEngine{}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -971,7 +971,7 @@ func TestNewMessageClearsOldCardAndTellsModelOwnerDidNotAnswer(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -1018,7 +1018,7 @@ func TestPressingApproveOnCardClosedByLaterMessageNeverRunsTool(t *testing.T) {
 	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -1069,7 +1069,7 @@ func TestPressingApproveWhenToolReturnsGoErrorFailsTurn(t *testing.T) {
 	seedOpenApproval(t, j, "1-1", `{"path":"old.md"}`, "msg-1")
 
 	eng := &stepEngine{}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -1115,7 +1115,7 @@ func TestPressingApproveWhenToolReturnsIsErrorFormatsErrorNotice(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -1161,7 +1161,7 @@ func TestMultipleOpenApprovalsClosedInOrderBeforeCommandAndText(t *testing.T) {
 			Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 		}, nil
 	}}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -1198,7 +1198,7 @@ func TestCompactionPassesNilTools(t *testing.T) {
 	appendEvent(t, j, mustEvent(t, seq, answerDelivered, struct{}{}))
 
 	eng := &stepEngine{}
-	a := New(discard, eng, j, ids, Limits{Tokens: 100, KeepTurns: 0}, current, primary.Name(), Engines{}, nil, approval.NewGate(deleteNoteProvider("ok", false, nil)), primary)
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100, KeepTurns: 0}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(deleteNoteProvider("ok", false, nil)), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)

@@ -107,21 +107,50 @@ type Note struct {
 	Text    string
 }
 
-// New returns the agent of the version that serves the owner of the identity through the channels with the engine,
-// the approval gate and the journal, within the limits, greets the owner in the channel named defaultChannel,
-// switches among the engines, and answers the commands of the connectors by connectors. A nil gate defaults to approval.NewGate(nil).
-func New(log *slog.Logger, eng engine.Engine, j journal.Journal, ids identity.Identity, limits Limits, ver Version, defaultChannel string, engines Engines, connectors Connectors, gate *approval.Gate, channels ...channel.Channel) *Agent {
-	if gate == nil {
-		gate = approval.NewGate(nil)
+// Parts are what the agent is built from.
+type Parts struct {
+	Log      *slog.Logger
+	Engine   engine.Engine
+	Gate     *approval.Gate
+	Journal  journal.Journal
+	Identity identity.Identity
+	Limits   Limits
+	Version  Version
+	// DefaultChannel is the name of the channel of Channels the owner is greeted in.
+	DefaultChannel string
+	// Engines are the engines the agent switches among.
+	Engines Engines
+	// Connectors answers the commands of the connectors.
+	Connectors Connectors
+	Channels   []channel.Channel
+}
+
+// New returns the agent of the parts. It fails with an error that names what is wrong when a part is absent or the
+// default channel is not one of the channels.
+func New(p Parts) (*Agent, error) {
+	for _, part := range []struct {
+		name   string
+		absent bool
+	}{
+		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Journal", p.Journal == nil},
+		{"Identity", p.Identity == nil},
+	} {
+		if part.absent {
+			return nil, fmt.Errorf("agent: no %s", part.name)
+		}
 	}
 	byName := map[string]channel.Channel{}
-	for _, ch := range channels {
+	for _, ch := range p.Channels {
 		byName[ch.Name()] = ch
 	}
-	return &Agent{
-		log: log, engine: eng, gate: gate, journal: j, identity: ids, limits: limits, version: ver, channels: byName,
-		defaultChannel: defaultChannel, engines: engines, connectors: connectors, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+	if _, ok := byName[p.DefaultChannel]; !ok {
+		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
 	}
+	return &Agent{
+		log: p.Log, engine: p.Engine, gate: p.Gate, journal: p.Journal, identity: p.Identity, limits: p.Limits,
+		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel, engines: p.Engines,
+		connectors: p.Connectors, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+	}, nil
 }
 
 // Run serves until ctx ends and returns once everything it started has stopped. It returns the first error. Start
