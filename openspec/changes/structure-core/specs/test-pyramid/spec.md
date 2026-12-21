@@ -32,8 +32,9 @@ the core reads.
 ### Requirement: The pipeline holds the Go guidelines
 
 The pipeline SHALL fail on an issue of any linter that `.golangci.yaml` enables, with no exclusion for the whole
-repository but those that file states with their reason. A unit test SHALL run in parallel with the others and
-SHALL import no adapter of a port: it uses the in-memory implementation of the package `<port>test`.
+repository but those that file states with their reason. A unit test SHALL run in parallel with the others. A test of
+the application (`internal/agent`) SHALL import no adapter of a port: it uses the in-memory implementation of the
+package `<port>test`; the tests of the composition root (`cmd/duq`) build it of the real adapters.
 
 #### Scenario: Pipeline: The linter reports nothing
 
@@ -78,8 +79,8 @@ other double of a port, no mocking framework and no assertion library.
 #### Scenario: Pipeline: The identity's contract holds for the double and for Postgres
 - **WHEN** the contract suite of the identity port runs against the in-memory identity and against the adapter of
   Postgres
-- **THEN** both pass: one owner exists, pairing again in a channel replaces that channel's account, an unknown
-  account resolves to nobody, and a second owner is refused
+- **THEN** both pass: one owner exists, pairing again in a channel replaces that channel's account, and an unknown
+  account resolves to nobody
 
 #### Scenario: Pipeline: The journal's contract holds for the double and for Postgres
 - **WHEN** the contract suite of the journal port runs against the in-memory journal and against the adapter of

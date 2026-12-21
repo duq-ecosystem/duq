@@ -177,11 +177,10 @@ present, and empty or `https://<host>` without a path.
 - **THEN** it returns 1 and standard error is one line that starts with `duq: DUQ_NODES_ADDR: `
 
 ### Requirement: The core reads its channel, its engine and its node
-The core SHALL read `DUQ_DEFAULT_CHANNEL` and `DUQ_ENGINE`, each the name of a registered adapter;
-`DUQ_ENGINE_TIMEOUT`, seconds above zero; `DUQ_NODE_NAME`, a name of the nodes' pattern; for an engine with a
-runtime `DUQ_ENGINE_ADDR`, the `host:port` of the service `engine`; and for an engine without a runtime, which calls a model provider,
-`DUQ_ENGINE_URL`, an absolute `http` or `https` address. A core whose engine has a runtime SHALL read neither
-`DUQ_ENGINE_COMMAND` nor `DUQ_ENGINE_DIR`.
+The core SHALL read `DUQ_DEFAULT_CHANNEL` and `DUQ_ENGINE`, each the name of a registered adapter, and
+`DUQ_NODE_NAME`, a name of the nodes' pattern. For an engine with a runtime it SHALL read `DUQ_ENGINE_ADDR` alone,
+the `host:port` of the service `engine`; for one without, `DUQ_ENGINE_TIMEOUT`, seconds above zero, and
+`DUQ_ENGINE_URL`, an absolute `http` or `https` address.
 
 #### Scenario: Pipeline: An engine nobody registered stops the core
 - **GIVEN** a complete environment with `DUQ_ENGINE=nobody`
