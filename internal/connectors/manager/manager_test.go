@@ -116,7 +116,7 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 // with a description and a schema of at most text bytes, and reads at most body bytes of one response of a server.
 func (f *fixture) bounded(t *testing.T, tools, text int, body int64) *manager.Manager {
 	t.Helper()
-	m, err := manager.New(f.store, mcp.New(f.hosts, timeout, 100000, body),
+	m, err := manager.New(f.store, f.store, mcp.New(f.hosts, timeout, 100000, body),
 		registry.New(f.hosts, "https://"+registryHost, 10, timeout), f.secrets, f.signIns, tools, text)
 	if err != nil {
 		t.Fatal(err)

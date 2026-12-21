@@ -134,7 +134,7 @@ func (p *Provider) each(ctx context.Context, visit func(connectors.Connector, co
 		return err
 	}
 	for _, c := range list {
-		kept, err := p.manager.store.Tools(ctx, c.Name)
+		kept, err := p.manager.toolStore.Tools(ctx, c.Name)
 		if err != nil {
 			return err
 		}
@@ -244,7 +244,7 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 		return wrong, nil, nil
 	}
 	if len(args.Tools) == 0 {
-		kept, err := p.manager.store.Tools(ctx, args.Connector)
+		kept, err := p.manager.toolStore.Tools(ctx, args.Connector)
 		if errors.Is(err, connectors.ErrNotFound) {
 			return notConnected(args.Connector), nil, nil
 		}

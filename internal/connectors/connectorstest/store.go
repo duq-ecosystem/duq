@@ -22,7 +22,10 @@ type Store struct {
 	entries map[string]*entry
 }
 
-var _ connectors.Store = (*Store)(nil)
+var (
+	_ connectors.Store     = (*Store)(nil)
+	_ connectors.ToolStore = (*Store)(nil)
+)
 
 // New returns an empty store in memory.
 func New() *Store {

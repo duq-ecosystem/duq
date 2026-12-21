@@ -54,8 +54,8 @@ func (t Tool) Unchanged(o Tool) bool {
 	return t.Name == o.Name && t.Description == o.Description && bytes.Equal(t.InputSchema, o.InputSchema)
 }
 
-// Store keeps the connectors and their tools.
-type Store interface { //nolint:interfacebloat // D-1 names the seven actions of the store of connectors.
+// Store keeps the connectors.
+type Store interface {
 	// Add keeps the connector, not connected; ErrExists when its name is taken.
 	Add(ctx context.Context, c Connector) error
 	// Get returns the connector name, or ErrNotFound.
@@ -64,6 +64,10 @@ type Store interface { //nolint:interfacebloat // D-1 names the seven actions of
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
+}
+
+// ToolStore keeps the tools of the connectors.
+type ToolStore interface {
 	// SetTools replaces the tools of the connector name and marks it connected, in one transaction that keeps the
 	// present state of every tool unchanged; ErrNotFound when there is none.
 	SetTools(ctx context.Context, name string, tools []Tool) error

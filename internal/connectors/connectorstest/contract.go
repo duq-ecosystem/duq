@@ -11,9 +11,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// Contract runs the contract of the store of connectors against the stores open returns, a new empty one for each
-// test.
-func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
+// Stores is a store of the connectors and of their tools.
+type Stores interface {
+	connectors.Store
+	connectors.ToolStore
+}
+
+// Contract runs the contract of the store of connectors and of their tools against the stores open returns, a new
+// empty one for each test.
+func Contract(t *testing.T, open func(t *testing.T) Stores) {
 	t.Helper()
 	t.Run("an added connector is read back, not connected", func(t *testing.T) { t.Parallel(); addedReadBack(t, open(t)) })
 	t.Run("a connector without headers is read back without headers", func(t *testing.T) { t.Parallel(); noHeaders(t, open(t)) })
@@ -37,7 +43,7 @@ func sample(name string) connectors.Connector {
 }
 
 // add keeps c in s.
-func add(t *testing.T, s connectors.Store, c connectors.Connector) {
+func add(t *testing.T, s Stores, c connectors.Connector) {
 	t.Helper()
 	if err := s.Add(t.Context(), c); err != nil {
 		t.Fatalf("Add(%q) returned %v", c.Name, err)
@@ -45,7 +51,7 @@ func add(t *testing.T, s connectors.Store, c connectors.Connector) {
 }
 
 // addedReadBack checks that an added connector is read back as it was given, not connected.
-func addedReadBack(t *testing.T, s connectors.Store) {
+func addedReadBack(t *testing.T, s Stores) {
 	t.Helper()
 	want := sample("a")
 	want.Connected = true
@@ -63,7 +69,7 @@ func addedReadBack(t *testing.T, s connectors.Store) {
 }
 
 // takenName checks that adding a connector of a taken name fails with ErrExists and changes nothing.
-func takenName(t *testing.T, s connectors.Store) {
+func takenName(t *testing.T, s Stores) {
 	t.Helper()
 	first := sample("a")
 	add(t, s, first)
@@ -81,7 +87,7 @@ func takenName(t *testing.T, s connectors.Store) {
 }
 
 // listedByName checks that List returns every connector ordered by name.
-func listedByName(t *testing.T, s connectors.Store) {
+func listedByName(t *testing.T, s Stores) {
 	t.Helper()
 	if got, err := s.List(t.Context()); err != nil || len(got) != 0 {
 		t.Fatalf("List of an empty store returned %+v, %v; want none", got, err)
@@ -107,7 +113,7 @@ func tool(position int, name string, st connectors.State) connectors.Tool {
 }
 
 // setTools replaces the tools of the connector name in s.
-func setTools(t *testing.T, s connectors.Store, name string, tools ...connectors.Tool) {
+func setTools(t *testing.T, s Stores, name string, tools ...connectors.Tool) {
 	t.Helper()
 	if err := s.SetTools(t.Context(), name, tools); err != nil {
 		t.Fatalf("SetTools(%q) returned %v", name, err)
@@ -115,7 +121,7 @@ func setTools(t *testing.T, s connectors.Store, name string, tools ...connectors
 }
 
 // readTools returns the tools of the connector name in s.
-func readTools(t *testing.T, s connectors.Store, name string) []connectors.Tool {
+func readTools(t *testing.T, s Stores, name string) []connectors.Tool {
 	t.Helper()
 	got, err := s.Tools(t.Context(), name)
 	if err != nil {
@@ -126,7 +132,7 @@ func readTools(t *testing.T, s connectors.Store, name string) []connectors.Tool 
 
 // toolsReadBack checks that the set tools are read back by position, replace the earlier ones, and mark the
 // connector connected.
-func toolsReadBack(t *testing.T, s connectors.Store) {
+func toolsReadBack(t *testing.T, s Stores) {
 	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
@@ -153,7 +159,7 @@ func toolsReadBack(t *testing.T, s connectors.Store) {
 }
 
 // setState sets the state of the tools of the connector name in s.
-func setState(t *testing.T, s connectors.Store, name string, st connectors.State, tools ...string) {
+func setState(t *testing.T, s Stores, name string, st connectors.State, tools ...string) {
 	t.Helper()
 	if err := s.SetState(t.Context(), name, tools, st); err != nil {
 		t.Fatalf("SetState(%q) returned %v", name, err)
@@ -161,7 +167,7 @@ func setState(t *testing.T, s connectors.Store, name string, st connectors.State
 }
 
 // stateSet checks that SetState changes the state of the tools it names only.
-func stateSet(t *testing.T, s connectors.Store) {
+func stateSet(t *testing.T, s Stores) {
 	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
@@ -181,7 +187,7 @@ func stateSet(t *testing.T, s connectors.Store) {
 
 // stateDuringRefresh checks that a state set before or after a refresh that reorders the tools lands on its tool,
 // and that the refresh keeps the state of a tool it does not change.
-func stateDuringRefresh(t *testing.T, s connectors.Store) {
+func stateDuringRefresh(t *testing.T, s Stores) {
 	t.Helper()
 	add(t, s, sample("before"))
 	add(t, s, sample("after"))
@@ -203,7 +209,7 @@ func stateDuringRefresh(t *testing.T, s connectors.Store) {
 }
 
 // removed checks that Remove deletes the connector and its tools and leaves the others.
-func removed(t *testing.T, s connectors.Store) {
+func removed(t *testing.T, s Stores) {
 	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
@@ -229,7 +235,7 @@ func removed(t *testing.T, s connectors.Store) {
 }
 
 // noHeaders checks that a connector that declares no header is read back with none.
-func noHeaders(t *testing.T, s connectors.Store) {
+func noHeaders(t *testing.T, s Stores) {
 	t.Helper()
 	want := sample("a")
 	want.Headers = nil

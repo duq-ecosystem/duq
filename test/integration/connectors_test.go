@@ -10,7 +10,6 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -21,7 +20,7 @@ import (
 
 func TestTheConnectorsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
-	connectorstest.Contract(t, func(t *testing.T) connectors.Store {
+	connectorstest.Contract(t, func(t *testing.T) connectorstest.Stores {
 		t.Helper()
 		return connectorspg.New(migratedPool(t))
 	})
@@ -48,7 +47,7 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	}
 	transport := handled{sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
 		&sdk.StreamableHTTPOptions{JSONResponse: true})}
-	manager, err := manager.New(store, mcp.New(transport, time.Minute, 100000, 10485760),
+	manager, err := manager.New(store, store, mcp.New(transport, time.Minute, 100000, 10485760),
 		registry.New(transport, "https://registry.test", 1, time.Minute), secretstest.New(), manager.NewSignIns("", time.Minute, time.Minute, nil), 200, 16384)
 	if err != nil {
 		t.Fatal(err)
