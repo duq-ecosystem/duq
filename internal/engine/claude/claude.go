@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -88,7 +89,7 @@ func check(ctx context.Context, cfg engine.Config, token string) error {
 // Engine runs calls on the Claude Code CLI.
 type Engine struct {
 	cfg    engine.Config
-	proc   *process
+	proc   *cli
 	bridge *mcpbridge.Bridge
 	closed bool
 }
@@ -120,7 +121,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 // timed runs a call with the token within the time limit. A call that outlasts it stops the CLI, so that the next call
 // starts another.
 func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req, token) }, e.stop)
+	return process.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req, token) }, e.stop)
 }
 
 // step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
@@ -162,7 +163,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (str
 // process returns the running process of the system text, MCP config path, and session, and whether its session is
 // fresh, that is, holds none of the earlier messages. Otherwise it stops the process there is and starts another with
 // the token: in the session when one is named, in a new session when none is.
-func (e *Engine) process(system, session, token, mcpConfig string) (*process, bool, error) {
+func (e *Engine) process(system, session, token, mcpConfig string) (*cli, bool, error) {
 	if e.closed {
 		return nil, false, engine.ErrClosed
 	}
@@ -195,8 +196,8 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 
 // call gives the texts to the process as one user message and returns the answer the result of the CLI names; watch,
 // when set, gets the model's message as it is written.
-func (e *Engine) call(ctx context.Context, p *process, texts []string, watch func(dialog.Message), hasTools bool) (engine.Reply, error) {
-	defer context.AfterFunc(ctx, p.kill)()
+func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(dialog.Message), hasTools bool) (engine.Reply, error) {
+	defer context.AfterFunc(ctx, func() { e.kill(p) })()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
 	var reasoning strings.Builder
@@ -232,9 +233,16 @@ func (e *Engine) call(ctx context.Context, p *process, texts []string, watch fun
 	}
 }
 
+// kill kills the process of a call whose context has ended; an error of the kill is logged.
+func (e *Engine) kill(p *cli) {
+	if err := p.proc.Kill(); err != nil {
+		e.cfg.Log.Error("engine kill", "error", err)
+	}
+}
+
 // result returns the answer of the result line, or the error the core failed the step's tool calls with, or the error
 // the line or an assistant line named. A refused token stops the process.
-func (e *Engine) result(p *process, line outputLine, reasoning, failure string) (engine.Reply, error) {
+func (e *Engine) result(p *cli, line outputLine, reasoning, failure string) (engine.Reply, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
 		return engine.Reply{}, errSessionLost
@@ -261,7 +269,7 @@ func (e *Engine) Close() error {
 	if e.proc != nil {
 		p := e.proc
 		e.proc = nil
-		procErr = p.close()
+		procErr = p.proc.Close()
 	}
 	return errors.Join(procErr, e.bridge.Close())
 }
@@ -273,5 +281,5 @@ func (e *Engine) stop() error {
 	}
 	p := e.proc
 	e.proc = nil
-	return p.stop()
+	return p.proc.Stop()
 }

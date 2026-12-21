@@ -2,7 +2,6 @@ package claude
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,13 +10,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
@@ -31,25 +30,22 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	}
 }
 
-// exitLog returns a configuration whose log is written to the returned buffer.
-func exitLog() (engine.Config, *bytes.Buffer) {
-	var log bytes.Buffer
-	return engine.Config{Log: slog.New(slog.NewJSONHandler(&log, nil))}, &log
+// discarding returns a configuration whose log is discarded.
+func discarding() engine.Config {
+	return engine.Config{Log: slog.New(slog.DiscardHandler)}
 }
 
-// awaiting starts a process that runs until its input is closed or it is killed, and then closes its outputs.
-func awaiting() (started, error) {
+// awaiting returns a process of the CLI whose output is out and that runs until its input is closed or it is killed.
+func awaiting(cfg engine.Config, out io.ReadCloser) *cli {
 	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
 	killed := make(chan struct{})
 	var kill sync.Once
-	return started{
-		stdin: inW, stdout: outR,
-		kill: func() error {
+	proc := process.New(inW, out,
+		func() error {
 			kill.Do(func() { close(killed) })
 			return nil
 		},
-		wait: func() error {
+		func() error {
 			read := make(chan error, 1)
 			go func() {
 				_, err := io.Copy(io.Discard, inR)
@@ -57,61 +53,12 @@ func awaiting() (started, error) {
 			}()
 			select {
 			case err := <-read:
-				return errors.Join(err, outW.Close())
+				return err
 			case <-killed:
-				return errors.Join(inR.Close(), <-read, outW.Close(), errors.New("signal: killed"))
+				return errors.Join(inR.Close(), <-read, errors.New("signal: killed"))
 			}
-		},
-	}, nil
-}
-
-// exiting starts a process that exits at once.
-func exiting() (started, error) {
-	_, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	return started{
-		stdin: inW, stdout: outR,
-		kill: func() error { return nil },
-		wait: outW.Close,
-	}, nil
-}
-
-func TestEngineDoesNotReportAnExitItAskedFor(t *testing.T) {
-	t.Parallel()
-	cfg, log := exitLog()
-	closed, err := launch(cfg.Log, awaiting)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := closed.close(); err != nil {
-		t.Fatal(err)
-	}
-	stopped, err := launch(cfg.Log, awaiting)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := stopped.stop(); err != nil {
-		t.Fatal(err)
-	}
-	if log.Len() != 0 {
-		t.Fatalf("the log holds %q after a close and a stop", log.String())
-	}
-}
-
-func TestEngineReportsAnExitItDidNotAskFor(t *testing.T) {
-	t.Parallel()
-	cfg, log := exitLog()
-	p, err := launch(cfg.Log, exiting)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-p.exited
-	if err := p.stdout.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(log.String(), `"msg":"engine exited"`) {
-		t.Fatalf("the log holds %q, without the exit", log.String())
-	}
+		}, cfg.Log)
+	return &cli{proc: proc, out: bufio.NewReader(out)}
 }
 
 // reports feeds the literal output lines to a progress and returns the messages it reported.
@@ -260,13 +207,11 @@ func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
 
 func TestProcessServesChecksMCPConfig(t *testing.T) {
 	t.Parallel()
-	cfg, _ := exitLog()
-	p, err := launch(cfg.Log, awaiting)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := discarding()
+	out, _ := io.Pipe()
+	p := awaiting(cfg, out)
 	t.Cleanup(func() {
-		if err := p.close(); err != nil {
+		if err := p.proc.Close(); err != nil {
 			t.Errorf("close: %v", err)
 		}
 	})
@@ -281,16 +226,11 @@ func TestProcessServesChecksMCPConfig(t *testing.T) {
 	}
 }
 
-func pipedProcess(t *testing.T, lines ...string) (*Engine, *process) {
+func pipedProcess(t *testing.T, lines ...string) (*Engine, *cli) {
 	t.Helper()
-	cfg, _ := exitLog()
-	p, err := launch(cfg.Log, awaiting)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inR, outW := io.Pipe()
-	p.stdout = inR
-	p.out = bufio.NewReader(inR)
+	cfg := discarding()
+	outR, outW := io.Pipe()
+	p := awaiting(cfg, outR)
 	e := &Engine{cfg: cfg, proc: p, bridge: mcpbridge.New()}
 	go func() {
 		defer func() {

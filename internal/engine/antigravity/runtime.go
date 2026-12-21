@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 
@@ -16,6 +13,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
 // runtime is one process of the runtime and the connection to it.
@@ -26,12 +24,8 @@ type runtime struct {
 	mcpAuthorization string
 	// toolsDigest is the digest of the tools offered when the process started.
 	toolsDigest string
-	cmd         *exec.Cmd
-	stdout      io.ReadCloser
+	proc        *process.Process
 	conn        *acp.ClientSideConnection
-	// exited is closed once the process has exited; waitErr then holds its exit status.
-	exited  chan struct{}
-	waitErr error
 	// sessions holds the sessions this process has created or loaded.
 	sessions map[string]bool
 
@@ -67,22 +61,18 @@ func (c *call) message(toolParts ...dialog.Part) dialog.Message {
 func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig) (*runtime, error) {
 	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
-	stdin, stdout, err := engine.Start(cmd, cfg.Log)
+	proc, err := process.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
 	rt := &runtime{
 		cfg: cfg, system: system, mcpURL: mcp.url, mcpAuthorization: mcp.authorization, toolsDigest: mcp.digest,
-		cmd: cmd, stdout: stdout, exited: make(chan struct{}), sessions: map[string]bool{},
+		proc: proc, sessions: map[string]bool{},
 	}
-	rt.conn = acp.NewClientSideConnection(rt, stdin, stdout)
+	rt.conn = acp.NewClientSideConnection(rt, proc.Stdin, proc.Stdout)
 	rt.conn.SetLogger(cfg.Log)
-	go func() {
-		rt.waitErr = cmd.Wait()
-		close(rt.exited)
-	}()
 	if _, err := rt.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
-		return nil, errors.Join(rt.cause(err), rt.stop())
+		return nil, errors.Join(rt.cause(err), proc.Stop())
 	}
 	return rt, nil
 }
@@ -93,32 +83,12 @@ func (rt *runtime) serves(system string, mcp mcpConfig) bool {
 	return rt.system == system && rt.mcpURL == mcp.url && rt.toolsDigest == mcp.digest
 }
 
-// running reports whether the process has not exited.
-func (rt *runtime) running() bool {
-	select {
-	case <-rt.exited:
-		return false
-	default:
-		return true
-	}
-}
-
-// stop kills the process, waits until it has exited, and closes its output.
-func (rt *runtime) stop() error {
-	if err := rt.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return err
-	}
-	<-rt.exited
-	return rt.stdout.Close()
-}
-
 // cause turns an error of the connection into the error of the call: an error after the process exited carries its
 // exit status, and an error the runtime answered carries its text.
 func (rt *runtime) cause(err error) error {
 	select {
 	case <-rt.conn.Done():
-		<-rt.exited
-		return fmt.Errorf("the engine exited: %w", rt.waitErr)
+		return fmt.Errorf("the engine exited: %w", rt.proc.Err())
 	default:
 	}
 	var reqErr *acp.RequestError
