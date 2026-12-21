@@ -12,9 +12,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
-// poll asks Telegram for the updates params name, the call bounded by the long poll and its grace.
-func (c *Channel) poll(ctx context.Context, params *telego.GetUpdatesParams) ([]telego.Update, error) {
-	callCtx, cancel := context.WithTimeout(ctx, c.cfg.PollTimeout+c.cfg.PollGrace)
+// poll asks Telegram by a long poll for the updates of the kinds allowed from offset on.
+func (c *Channel) poll(ctx context.Context, offset int, allowed ...string) ([]telego.Update, error) {
+	return c.updates(ctx, &telego.GetUpdatesParams{Offset: offset, Timeout: int(c.vars.PollTimeout.Positive), AllowedUpdates: allowed})
+}
+
+// updates asks Telegram for the updates params name, the call bounded by the long poll and its grace.
+func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) ([]telego.Update, error) {
+	callCtx, cancel := context.WithTimeout(ctx, c.vars.PollTimeout.Duration()+c.vars.PollGrace.Duration())
 	defer cancel()
 	return c.bot.GetUpdates(callCtx, params)
 }
@@ -32,11 +37,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	offset := 0
 	for {
 		updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
-			updates, err := c.poll(ctx, &telego.GetUpdatesParams{
-				Offset:         offset,
-				Timeout:        int(c.cfg.PollTimeout / time.Second),
-				AllowedUpdates: []string{"message", "callback_query"},
-			})
+			updates, err := c.poll(ctx, offset, "message", "callback_query")
 			if rejectsToken(err) {
 				return nil, backoff.Permanent(refused(err))
 			}

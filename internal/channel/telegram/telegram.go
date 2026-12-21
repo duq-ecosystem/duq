@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
@@ -20,59 +19,23 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
-// Config is what the channel needs to talk to Telegram as the bot.
-type Config struct {
-	// Token is the token of the bot.
-	Token string
-	// APIURL is the address of the Bot API server.
-	APIURL string
-	// PollTimeout is how long Telegram holds a getUpdates call open when there is nothing to deliver, in whole seconds.
-	PollTimeout time.Duration
-	// PollGrace is how much longer than PollTimeout the channel waits for Telegram's answer to a getUpdates call.
-	PollGrace time.Duration
-	// DraftLimits are Telegram's limits of draft calls to one chat.
-	DraftLimits []Limit
-	// Transport carries the calls of the bot.
-	Transport http.RoundTripper
-}
-
-// Limit is at most Calls draft calls to one chat within any Within.
-type Limit struct {
-	Calls  int
-	Within time.Duration
-}
-
 // variables are the channel's variables of the environment.
 type variables struct {
 	API
-	PollTimeout        environment.Positive `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-	PollGrace          environment.Positive `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty"`
+	// PollTimeout is how long Telegram holds a getUpdates call open when there is nothing to deliver.
+	PollTimeout environment.Seconds `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	// PollGrace is how much longer than PollTimeout the channel waits for Telegram's answer to a getUpdates call.
+	PollGrace environment.Seconds `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty"`
+	// The drafts are Telegram's two limits of draft calls to one chat: at most so many calls within so many seconds.
 	DraftsShort        environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
-	DraftsShortSeconds environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
+	DraftsShortSeconds environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
 	DraftsLong         environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
-	DraftsLongSeconds  environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
+	DraftsLongSeconds  environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
 }
 
 // API is the variable of the Bot API's address, which the installer's check of a token reads too.
 type API struct {
 	APIURL url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
-}
-
-// readVariables reads the channel's variables from the environment lookup returns. An error names the variable.
-func readVariables(lookup func(string) (string, bool)) (Config, error) {
-	var v variables
-	if err := environment.Parse(lookup, &v); err != nil {
-		return Config{}, err
-	}
-	return Config{
-		APIURL:      v.APIURL.String(),
-		PollTimeout: time.Duration(v.PollTimeout) * time.Second,
-		PollGrace:   time.Duration(v.PollGrace) * time.Second,
-		DraftLimits: []Limit{
-			{Calls: int(v.DraftsShort), Within: time.Duration(v.DraftsShortSeconds) * time.Second},
-			{Calls: int(v.DraftsLong), Within: time.Duration(v.DraftsLongSeconds) * time.Second},
-		},
-	}, nil
 }
 
 // refused returns err, an error of the bot's token, naming the channel's kept credential and adapter.ErrRefused.
@@ -82,19 +45,23 @@ func refused(err error) error {
 
 // Channel talks to the Telegram Bot API as one bot.
 type Channel struct {
-	cfg  Config
+	vars variables
 	bot  *telego.Bot
 	log  *slog.Logger
 	pace *pace
 }
 
-// New returns the channel of the bot.
-func New(cfg Config, log *slog.Logger) (*Channel, error) {
-	bot, err := newBot(cfg.Token, cfg.APIURL, cfg.Transport)
+// newChannel returns the channel of the bot of token configured by vars, its calls going through transport.
+func newChannel(vars variables, token string, transport http.RoundTripper, log *slog.Logger) (*Channel, error) {
+	bot, err := newBot(token, vars.APIURL.String(), transport)
 	if err != nil {
 		return nil, refused(err)
 	}
-	return &Channel{cfg: cfg, bot: bot, log: log, pace: newPace(cfg.DraftLimits)}, nil
+	limits := []limit{
+		{calls: int(vars.DraftsShort), within: vars.DraftsShortSeconds.Duration()},
+		{calls: int(vars.DraftsLong), within: vars.DraftsLongSeconds.Duration()},
+	}
+	return &Channel{vars: vars, bot: bot, log: log, pace: newPace(limits)}, nil
 }
 
 // newBot returns the client of the bot of token at the Bot API server apiURL, whose calls go through transport. It
@@ -159,16 +126,22 @@ func badRequest(err error, text string) bool {
 	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), text)
 }
 
-// Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects is adapter.ErrRefused and names
-// the channel's credential, any other failure names the call.
+// Check asks Telegram who the bot is, as getMe does.
 func (c *Channel) Check(ctx context.Context) error {
-	_, err := c.bot.GetMe(ctx)
+	_, err := getMe(ctx, c.bot)
+	return err
+}
+
+// getMe asks Telegram who bot is. Any failure is an error: a token Telegram rejects is adapter.ErrRefused and names
+// the channel's credential, any other failure names the call.
+func getMe(ctx context.Context, bot *telego.Bot) (*telego.BotFullInfo, error) {
+	me, err := bot.GetMe(ctx)
 	switch {
 	case err == nil:
-		return nil
+		return me, nil
 	case rejectsToken(err):
-		return refused(err)
+		return nil, refused(err)
 	default:
-		return fmt.Errorf("telegram getMe: %w", err)
+		return nil, fmt.Errorf("telegram getMe: %w", err)
 	}
 }

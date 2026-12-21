@@ -44,11 +44,7 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 func (p program) check(ctx context.Context, c channeladapter.Credential, answer string,
 	value func(context.Context, string) (string, error),
 ) (string, error) {
-	reason, refused, err := c.Check(ctx, answer, value, p.open.transport)
-	if !refused {
-		return "", err
-	}
-	return reason, err
+	return c.Check(ctx, answer, value, p.open.transport)
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing

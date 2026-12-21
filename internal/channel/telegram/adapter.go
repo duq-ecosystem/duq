@@ -20,12 +20,11 @@ const tokenRefused = "Telegram refused this token."
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
 		New: func(lookup func(string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (adapter.Checked, error) {
-			cfg, err := readVariables(lookup)
-			if err != nil {
+			var v variables
+			if err := environment.Parse(lookup, &v); err != nil {
 				return nil, err
 			}
-			cfg.Token, cfg.Transport = credential, transport
-			return New(cfg, log)
+			return newChannel(v, credential, transport, log)
 		},
 		Install: &adapter.Install{
 			Description: "Telegram bot, a token from @BotFather",
@@ -47,7 +46,7 @@ func Adapter() adapter.Adapter {
 
 // checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
 // bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
-func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, bool, error) {
+func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
 	var asked error
 	var a API
 	if err := environment.Parse(func(key string) (string, bool) {
@@ -55,15 +54,15 @@ func checkToken(ctx context.Context, token string, value func(context.Context, s
 		asked = err
 		return v, err == nil
 	}, &a); err != nil {
-		return "", false, errors.Join(asked, err)
+		return "", errors.Join(asked, err)
 	}
 	bot, err := newBot(token, a.APIURL.String(), transport)
 	if err != nil {
-		return tokenRefused, true, nil //nolint:nilerr // a token without the form of a token is refused.
+		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
 	}
-	_, err = bot.GetMe(ctx)
-	if rejectsToken(err) {
-		return tokenRefused, true, nil
+	_, err = getMe(ctx, bot)
+	if errors.Is(err, adapter.ErrRefused) {
+		return tokenRefused, nil
 	}
-	return "", false, err
+	return "", err
 }

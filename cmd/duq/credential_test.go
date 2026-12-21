@@ -53,8 +53,11 @@ func checkedChannel(store secrets.Store) outside {
 	open := inMemory(identitytest.New(), store)
 	open.channels = func(string) (channeladapter.Adapter, error) {
 		return channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
-			Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, bool, error) {
-				return "refused", answer != "abc", nil
+			Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, error) {
+				if answer != "abc" {
+					return "refused", nil
+				}
+				return "", nil
 			},
 		}}}, nil
 	}

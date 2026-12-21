@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/mymmrac/telego"
 
@@ -38,25 +37,24 @@ func unreachable(t *testing.T) *Channel {
 	return through(t, unreachableTransport{})
 }
 
-// through returns a channel whose calls go through transport.
+// through returns the channel the adapter builds from validVariables and the credential, its calls going through
+// transport.
 func through(t *testing.T, transport http.RoundTripper) *Channel {
 	t.Helper()
-	c, err := New(Config{
-		Token:       "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
-		APIURL:      "http://bot-api.invalid",
-		PollTimeout: 50 * time.Second,
-		PollGrace:   10 * time.Second,
-		DraftLimits: limits,
-		Transport:   transport,
-	}, slog.New(slog.DiscardHandler))
+	c, err := newThrough(validVariables(), transport)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	ch, ok := c.(*Channel)
+	if !ok {
+		t.Fatalf("the adapter built %T, want *Channel", c)
+	}
+	return ch
 }
 
-// call is one call of the Bot API that reached a recorder: its method and its body.
+// call is one call of the Bot API that reached a recorder: its path, its method and its body.
 type call struct {
+	path   string
 	method string
 	body   map[string]any
 }
@@ -70,7 +68,7 @@ type recorder struct {
 }
 
 func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
-	c := call{method: path.Base(req.URL.Path)}
+	c := call{path: req.URL.Path, method: path.Base(req.URL.Path)}
 	raw, err := io.ReadAll(req.Body)
 	if err != nil {
 		return nil, err
@@ -221,26 +219,70 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 	}
 }
 
-func TestATelegramMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
+// privateMessage is an update of a message of the user from in a private chat, as getUpdates returns it.
+func privateMessage(updateID, from int, text string, entities []telego.MessageEntity) telego.Update {
+	return telego.Update{UpdateID: updateID, Message: &telego.Message{
+		MessageID: 1, Date: 1, Text: text, Entities: entities,
+		From: &telego.User{ID: int64(from), FirstName: "Owner"},
+		Chat: telego.Chat{ID: int64(from), Type: telego.ChatTypePrivate},
+	}}
+}
+
+// updatesOf answers the first getUpdates with updates and every later call with none.
+func updatesOf(t *testing.T, updates ...telego.Update) func(string) (int, string) {
+	t.Helper()
+	first, err := json.Marshal(updates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	asked := false
+	return func(string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if asked {
+			return http.StatusOK, `{"ok":true,"result":[]}`
+		}
+		asked = true
+		return http.StatusOK, `{"ok":true,"result":` + string(first) + `}`
+	}
+}
+
+func TestAMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 	t.Parallel()
-	const code = "K7PQ2MXA"
-	for text, want := range map[string]bool{
-		"/start K7PQ2MXA": true,
-		"K7PQ2MXA":        true,
-		"/start":          false,
-		"k7pq2mxa":        false,
-		"hello K7PQ2MXA":  false,
+	const code, other = "K7PQ2MXA", 7
+	for _, c := range []struct {
+		text     string
+		entities []telego.MessageEntity
+		carries  bool
+	}{
+		{"/start K7PQ2MXA", commandEntity(0, 6), true},
+		{"/start@duq_bot K7PQ2MXA", commandEntity(0, 14), true},
+		{"K7PQ2MXA", nil, true},
+		{"/start", commandEntity(0, 6), false},
+		{"/start K7PQ2MXA", nil, false},
+		{"k7pq2mxa", nil, false},
+		{"hello K7PQ2MXA", nil, false},
 	} {
-		if got := carries(text, code); got != want {
-			t.Errorf("carries(%q, %q) = %v, want %v", text, code, got, want)
+		ch, _ := recording(t, updatesOf(t, privateMessage(9, sender, c.text, c.entities), privateMessage(10, other, code, nil)))
+		peer, err := ch.Paired(t.Context(), code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := peer.ExternalID == strconv.Itoa(sender); got != c.carries {
+			t.Errorf("the message %q with %v carries the code: %v, want %v", c.text, c.entities, got, c.carries)
 		}
 	}
 }
 
 func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	t.Parallel()
-	if got, want := startLink("duq_bot", "K7PQ2MXA"), "https://t.me/duq_bot?start=K7PQ2MXA"; got != want {
-		t.Fatalf("startLink returned %q, want %q", got, want)
+	ch, _ := recording(t, func(string) (int, string) {
+		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
+	})
+	link, err := ch.Link(t.Context(), "K7PQ2MXA")
+	if err != nil || link != "https://t.me/duq_bot?start=K7PQ2MXA" {
+		t.Fatalf("Link returned %q, %v, want the start link of the bot for the code", link, err)
 	}
 }
 
@@ -270,35 +312,27 @@ func newFrom(vars map[string]string) error {
 // newThrough builds the channel through the adapter from the variables vars and the credential, its calls going
 // through transport.
 func newThrough(vars map[string]string, transport http.RoundTripper) (adapter.Checked, error) {
-	lookup := func(key string) (string, bool) {
+	return Adapter().New(lookupOf(vars), credential, transport, slog.New(slog.DiscardHandler))
+}
+
+// lookupOf returns the lookup of the variables vars.
+func lookupOf(vars map[string]string) func(string) (string, bool) {
+	return func(key string) (string, bool) {
 		value, ok := vars[key]
 		return value, ok
 	}
-	return Adapter().New(lookup, credential, transport, slog.New(slog.DiscardHandler))
-}
-
-// recordingTransport records the path of every request and lets none reach a server.
-type recordingTransport struct {
-	paths chan string
-}
-
-func (r recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	r.paths <- req.URL.Path
-	return nil, errors.New("no route to the Bot API")
 }
 
 func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 	t.Parallel()
-	transport := recordingTransport{paths: make(chan string, 1)}
-	ch, err := newThrough(validVariables(), transport)
-	if err != nil {
+	ch, r := recording(t, func(string) (int, string) {
+		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
+	})
+	if err := ch.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := ch.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "no route to the Bot API") {
-		t.Fatalf("Check returned %v, want the error of the transport the adapter was given", err)
-	}
-	if path := <-transport.paths; !strings.Contains(path, "/bot"+credential+"/") {
-		t.Errorf("the call went to %q, want the bot of the credential", path)
+	if calls := r.Calls(); len(calls) != 1 || calls[0].path != "/bot"+credential+"/getMe" {
+		t.Errorf("the calls are %+v, want getMe of the bot of the credential through the transport the adapter was given", calls)
 	}
 }
 
@@ -353,31 +387,9 @@ func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
 	}
 }
 
-func TestTheAdapterReadsItsVariablesIntoItsConfiguration(t *testing.T) {
-	t.Parallel()
-	got, err := readVariables(func(key string) (string, bool) {
-		value, ok := validVariables()[key]
-		return value, ok
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := Config{
-		APIURL: "http://bot-api.invalid", PollTimeout: 50 * time.Second, PollGrace: 10 * time.Second,
-		DraftLimits: []Limit{{Calls: 20, Within: 5 * time.Second}, {Calls: 40, Within: 30 * time.Second}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("the configuration is %+v, want %+v", got, want)
-	}
-}
-
 func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredential(t *testing.T) {
 	t.Parallel()
-	lookup := func(key string) (string, bool) {
-		value, ok := validVariables()[key]
-		return value, ok
-	}
-	_, err := Adapter().New(lookup, "abc", unreachableTransport{}, slog.New(slog.DiscardHandler))
+	_, err := Adapter().New(lookupOf(validVariables()), "abc", unreachableTransport{}, slog.New(slog.DiscardHandler))
 	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
 		t.Fatalf("New returned %v, want an error that names the credential of the channel telegram", err)
 	}
@@ -409,14 +421,14 @@ func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	}}
 	token := "123456:" + strings.Repeat("a", 35)
 
-	reason, refused, err := Adapter().Install.Credential.Check(t.Context(), token, value, &recorder{answer: rejected(http.StatusUnauthorized)})
-	_, accepted, acceptedErr := Adapter().Install.Credential.Check(t.Context(), token, value, known)
+	reason, err := Adapter().Install.Credential.Check(t.Context(), token, value, &recorder{answer: rejected(http.StatusUnauthorized)})
+	accepted, acceptedErr := Adapter().Install.Credential.Check(t.Context(), token, value, known)
 
-	if err != nil || !refused || reason != tokenRefused {
-		t.Errorf("the check of a token Telegram rejects = %q, %v, %v; want %q, refused, nil", reason, refused, err, tokenRefused)
+	if err != nil || reason != tokenRefused {
+		t.Errorf("the check of a token Telegram rejects = %q, %v; want %q, nil", reason, err, tokenRefused)
 	}
-	if acceptedErr != nil || accepted {
-		t.Errorf("the check of a token Telegram knows = refused %v, %v; want accepted, nil", accepted, acceptedErr)
+	if acceptedErr != nil || accepted != "" {
+		t.Errorf("the check of a token Telegram knows = %q, %v; want accepted, nil", accepted, acceptedErr)
 	}
 }
 
@@ -429,10 +441,10 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 		return "https://api.telegram.invalid", nil
 	}
 
-	_, refused, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
+	reason, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
 
-	if err == nil || refused {
-		t.Fatalf("Check = refused %v, %v; want an error", refused, err)
+	if err == nil || reason != "" {
+		t.Fatalf("Check = %q, %v; want an error", reason, err)
 	}
 }
 
@@ -602,15 +614,7 @@ func TestReceiveEndsWhenTelegramRejectsTheToken(t *testing.T) {
 
 func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 	t.Parallel()
-	polls := 0
-	c, r := recording(t, func(string) (int, string) {
-		polls++
-		if polls == 1 {
-			return http.StatusOK, `{"ok":true,"result":[{"update_id":9,"message":{"message_id":1,"date":1,` +
-				`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},"chat":{"id":4242,"type":"private"},"text":"/start K7PQ2MXA"}}]}`
-		}
-		return http.StatusOK, `{"ok":true,"result":[]}`
-	})
+	c, r := recording(t, updatesOf(t, privateMessage(9, sender, "/start K7PQ2MXA", commandEntity(0, 6))))
 	peer, err := c.Paired(t.Context(), "K7PQ2MXA")
 	if err != nil {
 		t.Fatal(err)
@@ -619,7 +623,8 @@ func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 		t.Errorf("Paired returned %+v, want %+v", peer, want)
 	}
 	calls := r.Calls()
-	if len(calls) != 2 || calls[1].body["offset"] != float64(10) || calls[1].body["limit"] != float64(1) || calls[1].body["timeout"] != nil {
-		t.Fatalf("the calls are %+v, want a confirming getUpdates from 10 for one update that does not wait", calls)
+	if len(calls) != 2 || calls[0].body["timeout"] != float64(50) ||
+		calls[1].body["offset"] != float64(10) || calls[1].body["limit"] != float64(1) || calls[1].body["timeout"] != nil {
+		t.Fatalf("the calls are %+v, want a long poll of DUQ_TELEGRAM_POLL_TIMEOUT, then a confirming getUpdates from 10 for one update that does not wait", calls)
 	}
 }

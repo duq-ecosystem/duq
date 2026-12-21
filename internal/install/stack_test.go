@@ -108,11 +108,11 @@ func channels() map[string]channeladapter.Adapter {
 	return map[string]channeladapter.Adapter{
 		chat: {Install: &channeladapter.Install{Description: "a chat", Texts: channeladapter.Texts{Written: written},
 			Credential: channeladapter.Credential{Variable: credential, Title: "Chat token", Prompt: "Chat token: ",
-				Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, bool, error) {
+				Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, error) {
 					if answer != "abc" {
-						return "refused", true, nil
+						return "refused", nil
 					}
-					return "", false, nil
+					return "", nil
 				}}}},
 		"mute": {},
 	}
@@ -132,8 +132,7 @@ func installer(t *testing.T, existing, env map[string]string, answers string, ou
 		Engines:  engines(),
 		Channels: channels(),
 		Check: func(ctx context.Context, c channeladapter.Credential, answer string, value func(context.Context, string) (string, error)) (string, error) {
-			reason, _, err := c.Check(ctx, answer, value, nil)
-			return reason, err
+			return c.Check(ctx, answer, value, nil)
 		},
 	}
 	s := &stack{runtimePath: filepath.Join(o.Home, engines()[withRuntime].Setup.Executable)}
