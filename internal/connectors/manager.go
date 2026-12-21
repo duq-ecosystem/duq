@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -239,14 +240,15 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, erro
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
-// one's.
+// one's, and a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8.
 func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 	var kept []Tool
 	var left []string
 	seen := map[string]bool{}
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
-		if len(model) > toolNameLength || seen[model] {
+		text := d.Name + d.Description + string(d.InputSchema)
+		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
 			left = append(left, d.Name)
 			continue
 		}

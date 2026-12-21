@@ -260,6 +260,25 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 	}
 }
 
+func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("good", "Does good"), sdkTool("bad", "Does\x00bad"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := "srv.test is connected as srv-test.\n" +
+		"good: Does good\n" +
+		"Left out: bad\n" +
+		"Every tool asks the owner before it runs."
+	if got != want {
+		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
+	}
+	if tools, err := f.store.Tools(t.Context(), "srv-test"); err != nil || len(tools) != 1 || tools[0].Name != "good" {
+		t.Fatalf("the store holds the tools %+v, %v; want good only", tools, err)
+	}
+}
+
 func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
