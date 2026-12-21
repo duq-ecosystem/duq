@@ -14,22 +14,42 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
+// pageMost is the most servers the registry returns in one page.
+const pageMost = 100
+
+// Limit is the number of servers a search asks the registry for, from 1 to pageMost: another value is refused when
+// it is read.
+type Limit int
+
+// UnmarshalText reads the limit, and refuses a value outside 1 to pageMost.
+func (l *Limit) UnmarshalText(text []byte) error {
+	n, err := strconv.Atoi(string(text))
+	if err != nil {
+		return err
+	}
+	if n < 1 || n > pageMost {
+		return fmt.Errorf("not from 1 to %d: %d", pageMost, n)
+	}
+	*l = Limit(n)
+	return nil
+}
+
 // Client reads the registry.
 type Client struct {
 	http  *http.Client
 	base  string
-	limit int
+	limit Limit
 }
 
 // New returns the client of the registry at base, reached through transport, that asks a search for at most limit
 // servers and bounds each request by timeout.
-func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
+func New(transport http.RoundTripper, base string, limit Limit, timeout time.Duration) *Client {
 	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit}
 }
 
 // Search returns the active servers of the registry whose name has the words.
 func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, error) {
-	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
+	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(int(c.limit))}}
 	var list struct {
 		Servers []response `json:"servers"`
 	}
