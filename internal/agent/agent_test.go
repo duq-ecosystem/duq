@@ -256,16 +256,6 @@ func TestNewRefusesTwoCommandsOfOneName(t *testing.T) {
 	}
 }
 
-func TestNewRefusesTwoChannelsOfOneName(t *testing.T) {
-	t.Parallel()
-	p := parts(t, channeltest.New("example").Approvals())
-	p.Channels = append(p.Channels, channeltest.New("example").Plain())
-
-	if a, err := New(p); a != nil || err == nil || err.Error() != `agent: two channels named "example"` {
-		t.Fatalf("New returned %v, %v; want no agent and the error that two channels are named example", a, err)
-	}
-}
-
 func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

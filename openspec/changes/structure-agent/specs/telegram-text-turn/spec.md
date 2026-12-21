@@ -125,12 +125,13 @@ read a field of the fold's state.
 
 ### Requirement: The application is built by agent.New
 `agent.New(p Parts) (*Agent, error)` SHALL return the application of its parts and reach nothing outside them. It
-SHALL fail with `agent: no <field>` for an absent `Log`, `Engine`, `Gate`, `Tools`, `Journal` or `Identity`, with
-`agent: the default channel "<name>" is not one of its channels`, with `agent: two commands named "<name>"`, and
-with `the default channel <name> does not support approvals`.
+SHALL fail with `agent: no <field>` for an absent `Log`, `Engine`, `Gate`, `Tools`, `Journal`, `Identity` or
+`Version.Notes`, with `agent: the default channel "<name>" is not one of its channels`, with
+`agent: two commands named "<name>"`, and with `the default channel <name> does not support approvals`.
 
 #### Scenario: Pipeline: The agent is not built without a required part
-- **GIVEN** the parts of an agent, each of `Log`, `Engine`, `Gate`, `Tools`, `Journal`, `Identity` absent in turn
+- **GIVEN** the parts of an agent, each of `Log`, `Engine`, `Gate`, `Tools`, `Journal`, `Identity`, `Version.Notes`
+  absent in turn
 - **WHEN** `agent.New` is called
 - **THEN** it fails each time with `agent: no ` followed by the name of the absent field
 
