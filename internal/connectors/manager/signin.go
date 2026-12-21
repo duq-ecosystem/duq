@@ -204,12 +204,22 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 // errLate is the end of a sign-in that gave no link within the sign-ins' start.
 var errLate = errors.New("its sign-in did not start in time")
 
-// signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
-// within the start, and releases its context ctx when it returns. A sign-in ended by forget or by the core's stop,
-// which cancel ctx, tells nothing. Otherwise it tells the owner its end when it gave a link, and gives its end to the
-// request that started it, undoing what f undoes when it failed.
+// signIn runs the sign-in p to the server of c within its bounds, tells its end, and releases its context ctx when it
+// returns. A sign-in ended by forget or by the core's stop, which cancel ctx, tells nothing.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	defer p.stop()
+	text, err := m.bounded(ctx, c, f, p)
+	m.signIns.end(c.Name, p)
+	if ctx.Err() != nil {
+		p.give("", "")
+		return
+	}
+	m.told(ctx, c, f, p, text, err)
+}
+
+// bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it with errLate when it gave
+// no link within the start, and returns the text of its end and the error it ended with.
+func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (string, error) {
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
 	starting, stop := context.WithTimeout(started, m.config.SignInStart)
@@ -222,15 +232,13 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 	signing, cancel := context.WithTimeout(started, m.config.SignInTimeout)
 	defer cancel()
 	text, err := m.signedIn(signing, c, f, p)
-	if ctx.Err() != nil {
-		m.signIns.end(c.Name, p)
-		p.give("", "")
-		return
-	}
-	m.signIns.end(c.Name, p)
-	linked := p.linked()
-	text = signInEnd(signing, c, linked, text, err)
-	if linked {
+	return signInEnd(signing, c, p.linked(), text, err), err
+}
+
+// told tells the owner text, the end of the sign-in p to the server of c, when it gave a link; otherwise it gives the
+// text to the request that started it, undoing what f undoes when the sign-in failed with err.
+func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, err error) {
+	if p.linked() {
 		m.tell(ctx, text)
 		return
 	}
