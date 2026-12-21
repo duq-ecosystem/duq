@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -215,19 +216,19 @@ func TestTheRuntimesChunksBecomeReports(t *testing.T) {
 
 func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 	t.Parallel()
-	offered := func(description string) mcpConfig {
-		return mcpConfig{url: "http://127.0.0.1:5000/mcp", digest: toolsDigest([]tools.Tool{
+	digest := func(description string) string {
+		return toolsDigest([]tools.Tool{
 			{Name: "a", Description: description, InputSchema: json.RawMessage(`{"type":"object"}`)},
 			{Name: "b", Description: "Does b", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		})}
+		})
 	}
-	first := offered("Does a")
-	rt := &runtime{system: "System text.", mcp: first}
+	const url = "http://127.0.0.1:5000/mcp"
+	rt := &runtime{system: "System text.", offer: mcpbridge.Offer{URL: url}, digest: digest("Does a")}
 
-	if !rt.serves("System text.", offered("Does a")) {
+	if !rt.serves("System text.", url, digest("Does a")) {
 		t.Fatal("the runtime is not kept for the same system text, address and tools")
 	}
-	if rt.serves("System text.", offered("Does a otherwise")) {
+	if rt.serves("System text.", url, digest("Does a otherwise")) {
 		t.Fatal("the runtime is kept for a tool of another description")
 	}
 }

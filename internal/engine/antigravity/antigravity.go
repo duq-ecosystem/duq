@@ -94,15 +94,6 @@ type Engine struct {
 	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
-// mcpConfig is where the runtime reaches Duq's tools.
-type mcpConfig struct {
-	url           string
-	authorization string
-	tools         map[string]bool
-	// digest is the toolsDigest of the offered tools.
-	digest string
-}
-
 // New returns the engine. The runtime starts with the first call.
 func New(cfg adapter.Config) (engine.Engine, error) {
 	return &Engine{Kept: process.NewKept[*runtime](cfg), cfg: cfg, spawn: process.Start}, nil
@@ -139,13 +130,13 @@ func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd 
 // Step gives the context to the runtime in the session of the request, or in a session built from the context.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	return e.Run(ctx, req.Tools, func(ctx context.Context, offer mcpbridge.Offer) (process.Answer, error) {
-		return e.step(ctx, req, offered(offer))
+		return e.step(ctx, req, offer)
 	})
 }
 
-// step runs a call with Duq's tools at mcp.
-func (e *Engine) step(ctx context.Context, req engine.Request, mcp mcpConfig) (process.Answer, error) {
-	rt, err := e.running(ctx, req.System, mcp)
+// step runs a call with the tools of the offer.
+func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.Offer) (process.Answer, error) {
+	rt, err := e.running(ctx, req.System, offer)
 	if err != nil {
 		return process.Answer{}, err
 	}
@@ -166,26 +157,15 @@ func (e *Engine) step(ctx context.Context, req engine.Request, mcp mcpConfig) (p
 	return answer, err
 }
 
-// offered returns where the runtime reaches the tools of the offer, their names and their digest.
-func offered(offer mcpbridge.Offer) mcpConfig {
-	if offer.URL == "" {
-		return mcpConfig{}
-	}
-	names := make(map[string]bool, len(offer.Tools))
-	for _, tl := range offer.Tools {
-		names[tl.Name] = true
-	}
-	return mcpConfig{url: offer.URL, authorization: offer.Authorization, tools: names, digest: toolsDigest(offer.Tools)}
-}
-
 // running returns the running runtime process, starting one when there is none, the last one has exited, or it was
 // started with another system text, MCP bridge address or offered tools.
-func (e *Engine) running(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
-	return e.Running(func(rt *runtime) bool { return rt.serves(system, mcp) }, func() (*runtime, error) {
-		if err := writeFiles(e.cfg.Place.Dir, system, mcp.url, mcp.authorization); err != nil {
+func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
+	digest := toolsDigest(offer.Tools)
+	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer.URL, digest) }, func() (*runtime, error) {
+		if err := writeFiles(e.cfg.Place.Dir, system, offer.URL, offer.Authorization); err != nil {
 			return nil, err
 		}
-		return e.start(ctx, system, mcp)
+		return e.start(ctx, system, offer, digest)
 	})
 }
 

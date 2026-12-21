@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -15,16 +16,18 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // runtime is one process of the runtime and the connection to it.
 type runtime struct {
 	cfg    adapter.Config
 	system string
-	// mcp is where the process reaches the tools offered when it started.
-	mcp  mcpConfig
-	proc *process.Process
-	conn *acp.ClientSideConnection
+	// offer is the offer of the tools when the process started, and digest their toolsDigest.
+	offer  mcpbridge.Offer
+	digest string
+	proc   *process.Process
+	conn   *acp.ClientSideConnection
 	// sessions holds the sessions this process has created or loaded.
 	sessions map[string]bool
 
@@ -58,7 +61,7 @@ func (rt *runtime) Process() *process.Process { return rt.proc }
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with the engine's Stop or Close.
-func (e *Engine) start(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
+func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer, digest string) (*runtime, error) {
 	cfg := e.cfg
 	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
@@ -66,7 +69,7 @@ func (e *Engine) start(ctx context.Context, system string, mcp mcpConfig) (*runt
 	if err != nil {
 		return nil, err
 	}
-	rt := &runtime{cfg: cfg, system: system, mcp: mcp, proc: proc, sessions: map[string]bool{}}
+	rt := &runtime{cfg: cfg, system: system, offer: offer, digest: digest, proc: proc, sessions: map[string]bool{}}
 	rt.conn = acp.NewClientSideConnection(rt, proc.Stdin, proc.Stdout)
 	rt.conn.SetLogger(cfg.Log)
 	if _, err := rt.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
@@ -75,10 +78,10 @@ func (e *Engine) start(ctx context.Context, system string, mcp mcpConfig) (*runt
 	return rt, nil
 }
 
-// serves reports whether the process was started for the system text and the MCP bridge's address and offered tools,
-// so that it is kept for a call of them.
-func (rt *runtime) serves(system string, mcp mcpConfig) bool {
-	return rt.system == system && rt.mcp.url == mcp.url && rt.mcp.digest == mcp.digest
+// serves reports whether the process was started for the system text and the MCP bridge's address and the digest of
+// the offered tools, so that it is kept for a call of them.
+func (rt *runtime) serves(system, url, digest string) bool {
+	return rt.system == system && rt.offer.URL == url && rt.digest == digest
 }
 
 // cause turns an error of the connection into the error of the call: an error after the process exited says so, with
@@ -108,22 +111,6 @@ func hasCode(err error, code int) bool {
 	return errors.As(err, &reqErr) && reqErr.Code == code
 }
 
-// mcpServers returns the MCP servers of a session request: Duq's at mcpURL, which the runtime presents authorization
-// to, or none without an address.
-func mcpServers(mcpURL, authorization string) []acp.McpServer {
-	if mcpURL == "" {
-		return []acp.McpServer{}
-	}
-	return []acp.McpServer{{
-		Http: &acp.McpServerHttpInline{
-			Name:    mcpbridge.ServerName,
-			Type:    "http",
-			Url:     mcpURL,
-			Headers: []acp.HttpHeader{{Name: "Authorization", Value: authorization}},
-		},
-	}}
-}
-
 // sessionMeta returns the _meta of a session request: with Duq's MCP server at mcpURL, it asks the runtime to give
 // the model the server's tools whole, each with its description and schema, rather than their names only.
 func sessionMeta(mcpURL string) (acp.Meta, error) {
@@ -138,13 +125,13 @@ func sessionMeta(mcpURL string) (acp.Meta, error) {
 }
 
 // open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
-// named session when this process has it or can load it, otherwise a new one.
+// named session when this process has it or can load it, otherwise a new one. A session request names no MCP server:
+// the agent file names Duq's.
 func (rt *runtime) open(ctx context.Context, session string) (string, bool, error) {
 	if session != "" && rt.sessions[session] {
 		return session, false, nil
 	}
-	servers := mcpServers(rt.mcp.url, rt.mcp.authorization)
-	meta, err := sessionMeta(rt.mcp.url)
+	meta, err := sessionMeta(rt.offer.URL)
 	if err != nil {
 		return "", false, err
 	}
@@ -153,7 +140,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			Meta:       meta,
 			SessionId:  acp.SessionId(session),
 			Cwd:        rt.cfg.Place.Dir,
-			McpServers: servers,
+			McpServers: []acp.McpServer{},
 		})
 		switch {
 		case err == nil:
@@ -162,7 +149,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			return "", false, err
 		}
 	}
-	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Place.Dir, McpServers: servers})
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Place.Dir, McpServers: []acp.McpServer{}})
 	if err != nil {
 		return "", false, err
 	}
@@ -254,7 +241,7 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	allowed := false
 	rt.mu.Lock()
 	if c := rt.call; c != nil && c.session == params.SessionId {
-		allowed = allowsTool(rt.mcp.tools, params.ToolCall)
+		allowed = allowsTool(rt.offer.Tools, params.ToolCall)
 		if !allowed {
 			c.rejected = true
 		}
@@ -268,7 +255,7 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 
 // allowsTool reports whether the tool call is of a tool offered by Duq's MCP server: the runtime's call_mcp_tool that
 // names the server and the tool in its input.
-func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
+func allowsTool(offered []tools.Tool, tc acp.ToolCallUpdate) bool {
 	name, ok := tc.Name.Value()
 	if !ok {
 		return false
@@ -287,7 +274,7 @@ func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return false
 	}
-	return in.ServerName == mcpbridge.ServerName && offered[in.ToolName]
+	return in.ServerName == mcpbridge.ServerName && slices.ContainsFunc(offered, func(t tools.Tool) bool { return t.Name == in.ToolName })
 }
 
 // selectOption answers a permission request with its option of the kind.

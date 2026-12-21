@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
+
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 func TestTheAgentFileNamesDuqsServerOnlyWhenItHasAnAddress(t *testing.T) {
@@ -33,7 +36,7 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 	}
 	cases := []struct {
 		name         string
-		offered      map[string]bool
+		offered      []tools.Tool
 		toolName     string
 		rawInput     string
 		wantOption   acp.PermissionOptionId
@@ -41,7 +44,7 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 	}{
 		{
 			name:       "call_mcp_tool duq offered",
-			offered:    map[string]bool{"read_note": true},
+			offered:    []tools.Tool{{Name: "read_note"}},
 			toolName:   "call_mcp_tool",
 			rawInput:   `{"ServerName":"duq","ToolName":"read_note"}`,
 			wantOption: "allow",
@@ -49,7 +52,7 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 
 		{
 			name:         "call_mcp_tool other server rejected",
-			offered:      map[string]bool{"read_note": true},
+			offered:      []tools.Tool{{Name: "read_note"}},
 			toolName:     "call_mcp_tool",
 			rawInput:     `{"ServerName":"other","ToolName":"read_note"}`,
 			wantOption:   "deny",
@@ -57,7 +60,7 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 		},
 		{
 			name:         "call_mcp_tool unoffered tool rejected",
-			offered:      map[string]bool{"read_note": true},
+			offered:      []tools.Tool{{Name: "read_note"}},
 			toolName:     "call_mcp_tool",
 			rawInput:     `{"ServerName":"duq","ToolName":"delete_note"}`,
 			wantOption:   "deny",
@@ -65,7 +68,7 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 		},
 		{
 			name:         "builtin tool rejected when tools offered",
-			offered:      map[string]bool{"read_note": true},
+			offered:      []tools.Tool{{Name: "read_note"}},
 			toolName:     "read_file",
 			wantOption:   "deny",
 			wantRejected: true,
@@ -82,7 +85,7 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rt := &runtime{mcp: mcpConfig{tools: tc.offered}, call: &call{session: "s"}}
+			rt := &runtime{offer: mcpbridge.Offer{Tools: tc.offered}, call: &call{session: "s"}}
 			update := acp.ToolCallUpdate{Name: acp.PatchSet(tc.toolName)}
 			if tc.rawInput != "" {
 				update.RawInput = acp.PatchSet(json.RawMessage(tc.rawInput))
