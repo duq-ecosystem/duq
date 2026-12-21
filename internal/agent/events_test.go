@@ -58,13 +58,17 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 
 		talk(t, ch, p, "first", "second", "third")
 
-		third := eng.Requests()[2]
+		requests := eng.Requests()
+		if len(requests) != 3 {
+			t.Fatalf("the engine was asked %d times; want 3", len(requests))
+		}
+		third := requests[2]
 		want := []dialog.Message{
 			user("first"), assistant("after first"), user("second"),
 			assistant("Turn failed: the model did not answer in time"), user("third"),
 		}
 		if !reflect.DeepEqual(third.Messages, want) || third.Session != "" {
-			t.Fatalf("the third turn was given %v in the session %q, want %v in a new session", third.Messages, third.Session, want)
+			t.Errorf("the third turn was given %v in the session %q; want %v in a new session", third.Messages, third.Session, want)
 		}
 	})
 }
@@ -83,11 +87,17 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 
 		talk(t, ch, p, "ok", "next")
 
-		next := eng.Requests()[1]
-		if want := []dialog.Message{user("ok"), assistant(silence), user("next")}; !reflect.DeepEqual(next.Messages, want) || next.Session != "kept" {
-			t.Errorf("the next turn was given %v in the session %q, want %v in the session kept", next.Messages, next.Session, want)
+		requests := eng.Requests()
+		if len(requests) != 2 {
+			t.Fatalf("the engine was asked %d times; want 2", len(requests))
 		}
-		sent(t, ch, "send 4242: after next")
+		next := requests[1]
+		if want := []dialog.Message{user("ok"), assistant(silence), user("next")}; !reflect.DeepEqual(next.Messages, want) || next.Session != "kept" {
+			t.Errorf("the next turn was given %v in the session %q; want %v in the session kept", next.Messages, next.Session, want)
+		}
+		if got, want := ch.Calls(), []string{"send 4242: after next"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 	})
 }
 
@@ -98,8 +108,8 @@ func TestTheContextIsCompactedWhenTheTokensOfTheLatestCallReachTheLimit(t *testi
 		limit int64
 		calls int
 	}{
-		{"the limit reached", 1250, 3},
-		{"Pipeline: The cache count does not change the size of the context", 1251, 2},
+		{name: "the_limit_reached", limit: 1250, calls: 3},
+		{name: "Pipeline_The_cache_count_does_not_change_the_size_of_the_context", limit: 1251, calls: 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -114,7 +124,7 @@ func TestTheContextIsCompactedWhenTheTokensOfTheLatestCallReachTheLimit(t *testi
 				talk(t, ch, p, "hi", "again")
 
 				if got := eng.Requests(); len(got) != c.calls {
-					t.Fatalf("the engine was given %d calls, want %d", len(got), c.calls)
+					t.Errorf("the engine was asked %d times at the limit %d; want %d", len(got), c.limit, c.calls)
 				}
 			})
 		})
@@ -126,7 +136,7 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 	for _, c := range []struct {
 		limit int64
 		calls int
-	}{{10, 2}, {11, 1}} {
+	}{{limit: 10, calls: 2}, {limit: 11, calls: 1}} {
 		t.Run(strconv.FormatInt(c.limit, 10), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -143,7 +153,7 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 				talk(t, ch, p, "again")
 
 				if got := eng.Requests(); len(got) != c.calls {
-					t.Fatalf("the engine was given %d calls at the limit %d, want %d", len(got), c.limit, c.calls)
+					t.Errorf("the engine was asked %d times at the limit %d; want %d", len(got), c.limit, c.calls)
 				}
 			})
 		})
@@ -170,7 +180,7 @@ func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testi
 
 		want := []dialog.Message{user("first"), assistant("after first"), user("second"), assistant("after second"), user(compaction)}
 		if got := eng.Requests(); len(got) != 4 || !reflect.DeepEqual(got[2].Messages, want) {
-			t.Fatalf("the engine was given %d calls, want the summarising call third with %v", len(got), want)
+			t.Errorf("the engine was asked %+v; want 4 requests, the third the summarising call with %v", got, want)
 		}
 		var second int64
 		for _, e := range read(t, p.Journal) {
@@ -179,7 +189,7 @@ func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testi
 			}
 		}
 		if got := data(t, p.Journal, contextCompacted); len(got) != 1 || !strings.Contains(got[0], fmt.Sprintf(`"through":%d,`, second)) {
-			t.Fatalf("the journal holds the compactions %s, want one through %d", got, second)
+			t.Errorf("the journal holds the compactions %s; want one through %d", got, second)
 		}
 	})
 }
@@ -204,17 +214,21 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 			message("second", "second"), message("third", "third"), message("fourth", "fourth"))
 
 		got := eng.Requests()
+		if len(got) != 5 || len(got[2].Messages) < 4 {
+			t.Fatalf("the engine was asked %+v; want 5 requests, the third of at least 4 messages", got)
+		}
 		third, summarising, fourth := got[2], got[3], got[4]
 		if want := append(slices.Clone(third.Messages[:4]), user(compaction)); !reflect.DeepEqual(summarising.Messages, want) || summarising.Tools != nil ||
 			summarising.Session != "" || summarising.Watch != nil || fourth.Watch == nil {
-			t.Errorf("the summarising call was given %v with the tools %v in the session %q, want %v without tools, session and watcher", summarising.Messages, summarising.Tools, summarising.Session, want)
+			t.Errorf("the summarising call was given %v with the tools %v in the session %q; want %v without tools, session and watcher",
+				summarising.Messages, summarising.Tools, summarising.Session, want)
 		}
 		if third.Messages[0].Text() != "[command /help]\n/help" {
-			t.Errorf("the turn of the command was given as %q, want it marked", third.Messages[0].Text())
+			t.Errorf("the turn of the command was given as %q; want %q", third.Messages[0].Text(), "[command /help]\n/help")
 		}
 		if want := []dialog.Message{user("third"), assistant("after third"), user("fourth")}; fourth.Summary != "<conversation_summary>\nsummary\n</conversation_summary>" ||
 			!reflect.DeepEqual(fourth.Messages, want) || fourth.Tools == nil {
-			t.Errorf("the turn after the summary was given %q and %v, want the summary and %v with the tools", fourth.Summary, fourth.Messages, want)
+			t.Errorf("the turn after the summary was given %q and %v; want the summary and %v with the tools", fourth.Summary, fourth.Messages, want)
 		}
 	})
 }

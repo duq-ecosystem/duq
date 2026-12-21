@@ -91,18 +91,22 @@ func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultCh
 		say(t, secondary, message("7", "delete old.md"))
 
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
 		if got := mem.Calls(); len(got) != 0 {
-			t.Errorf("delete_note was called %+v, want no call", got)
+			t.Errorf("delete_note was called %+v; want no call", got)
 		}
-		sent(t, secondary, "send 4242: Waiting.")
-		sent(t, primary, `card 4242: 4-1 delete_note {"path":"old.md"}`)
+		if got, want := secondary.Calls(), []string{"send 4242: Waiting."}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", secondary.Name(), got, want)
+		}
+		if got, want := primary.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", primary.Name(), got, want)
+		}
 		if got, want := data(t, p.Journal, approvalRequested), []string{requested("4-1", `{"path":"old.md"}`)}; !slices.Equal(got, want) {
-			t.Errorf("the journal stores the requests %s, want %s", got, want)
+			t.Errorf("the journal stores the requests %s; want %s", got, want)
 		}
 		if got, want := data(t, p.Journal, approvalShown), []string{`{"id":"4-1","message_id":"m1"}`}; !slices.Equal(got, want) {
-			t.Errorf("the journal stores the cards shown as %s, want %s", got, want)
+			t.Errorf("the journal stores the cards shown as %s; want %s", got, want)
 		}
 	})
 }
@@ -125,7 +129,7 @@ func TestPipelineTheApprovalsOfAStepAreNamedByTheTurnAndTheirOrder(t *testing.T)
 
 		want := []string{requested("4-1", `{"path":"old.md"}`), requested("4-2", `{"path":"new.md"}`)}
 		if got := data(t, p.Journal, approvalRequested); !slices.Equal(got, want) {
-			t.Errorf("the journal stores the requests %s, want %s", got, want)
+			t.Errorf("the journal stores the requests %s; want %s", got, want)
 		}
 	})
 }
@@ -139,11 +143,13 @@ func TestPipelineAnUnsentConfirmationCardIsSentAfterARestart(t *testing.T) {
 		asked(t, p.Journal, "1-1", `{"path":"old.md"}`, "")
 
 		if err := running(t, p)(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
-		sent(t, ch, `card 4242: 1-1 delete_note {"path":"old.md"}`)
+		if got, want := ch.Calls(), []string{`card 4242: 1-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		if got, want := data(t, p.Journal, approvalShown), []string{`{"id":"1-1","message_id":"m1"}`}; !slices.Equal(got, want) || len(mem.Calls()) != 0 {
-			t.Errorf("the journal stores the cards shown as %s and delete_note was called %+v, want %s and no call", got, mem.Calls(), want)
+			t.Errorf("the journal stores the cards shown as %s and delete_note was called %+v; want %s and no call", got, mem.Calls(), want)
 		}
 	})
 }
@@ -156,10 +162,12 @@ func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 
 		serve(t, p, ch, message("7", "delete"))
 
-		sent(t, ch, `card 4242: 4-1 delete_note {"path":"old.md"}`)
+		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		want := []string{inputReceived, turnStarted, modelReplied, approvalRequested, turnFinished, answerWithheld, approvalShown}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
-			t.Errorf("the journal holds %v, want %v", got, want)
+			t.Errorf("the journal holds %v; want %v", got, want)
 		}
 	})
 }
@@ -179,9 +187,11 @@ func TestAGatedToolTurnWhoseEngineFailsRecordsNoApproval(t *testing.T) {
 
 		serve(t, p, ch, message("7", "delete"))
 
-		sent(t, ch, "send 4242: Turn failed: boom")
+		if got, want := ch.Calls(), []string{"send 4242: Turn failed: boom"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		if got := data(t, p.Journal, approvalRequested); len(got) != 0 || len(mem.Calls()) != 0 {
-			t.Errorf("the journal stores the requests %s and delete_note was called %+v, want neither", got, mem.Calls())
+			t.Errorf("the journal stores the requests %s and delete_note was called %+v; want neither", got, mem.Calls())
 		}
 	})
 }
@@ -200,13 +210,13 @@ func TestPipelineARestartAfterToolExecutionDoesNotRunTheToolTwice(t *testing.T) 
 		add(t, p.Journal, stored(seq, toolExecuted, `{"id":"1-1","tool":"delete_note","content":"already deleted","is_error":false}`))
 
 		if err := running(t, p)(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
 		if got, want := ch.Calls(), []string{"send 4242: All set."}; !slices.Equal(got, want) || len(mem.Calls()) != 0 {
-			t.Errorf("the channel was called %q and delete_note %+v, want %q and no call", got, mem.Calls(), want)
+			t.Errorf("the channel was called %q and delete_note %+v; want %q and no call", got, mem.Calls(), want)
 		}
-		if got, want := lastSeen(eng), "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nalready deleted"; got != want {
-			t.Errorf("the model was given %q, want %q", got, want)
+		if got, want := lastSeen(t, eng), "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nalready deleted"; got != want {
+			t.Errorf("the model was given %q; want %q", got, want)
 		}
 	})
 }
@@ -222,7 +232,8 @@ func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 		serve(t, p, ch, channel.Inbound{ID: "10", Sender: "99", Address: "99", Press: channel.ApprovalPress{ID: "1-1", Approved: true}})
 
 		if after := len(read(t, p.Journal)); after != before || len(ch.Calls()) != 0 || len(mem.Calls()) != 0 {
-			t.Fatalf("the journal grew from %d to %d events, the channel was called %q and delete_note %+v, want nothing", before, after, ch.Calls(), mem.Calls())
+			t.Errorf("the journal grew from %d to %d events, the channel was called %q and delete_note %+v; want nothing",
+				before, after, ch.Calls(), mem.Calls())
 		}
 	})
 }
@@ -233,9 +244,17 @@ func TestPipelineATurnThatEndsWithoutAStepIsWrittenInOneAppend(t *testing.T) {
 		name, approval string
 		before         channel.Inbound
 	}{
-		{"Pipeline: A second button press on a decided approval does nothing", "1-1", press("10", "1-1", true)},
-		{"Pipeline: Pressing Approve on a card closed by a later message never runs the tool", "1-1", message("10", "never mind")},
-		{"an unknown approval", "999-1", channel.Inbound{}},
+		{
+			name:     "Pipeline_A_second_button_press_on_a_decided_approval_does_nothing",
+			approval: "1-1",
+			before:   press("10", "1-1", true),
+		},
+		{
+			name:     "Pipeline_Pressing_Approve_on_a_card_closed_by_a_later_message_never_runs_the_tool",
+			approval: "1-1",
+			before:   message("10", "never mind"),
+		},
+		{name: "an_unknown_approval", approval: "999-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -255,14 +274,15 @@ func TestPipelineATurnThatEndsWithoutAStepIsWrittenInOneAppend(t *testing.T) {
 				say(t, ch, press("11", c.approval, true))
 
 				if err := stop(); err != nil {
-					t.Fatal(err)
+					t.Errorf("Run() = %v; want nil", err)
 				}
 				if len(mem.Calls()) != calls || len(eng.Requests()) != steps || len(ch.Calls()) != sent {
-					t.Errorf("the press called delete_note %+v, the engine %d times and the channel %q, want nothing more", mem.Calls(), len(eng.Requests()), ch.Calls())
+					t.Errorf("the press called delete_note %+v, the engine %d times and the channel %q; want nothing more",
+						mem.Calls(), len(eng.Requests()), ch.Calls())
 				}
-				appends := j.Appends()
-				if got, want := appends[len(appends)-2:], [][]string{{turnStarted, turnFinished}, {answerWithheld}}; !slices.EqualFunc(got, want, slices.Equal) {
-					t.Errorf("the press ended with the appends %v, want %v", got, want)
+				want := [][]string{{turnStarted, turnFinished}, {answerWithheld}}
+				if appends := j.Appends(); len(appends) < len(want) || !slices.EqualFunc(appends[len(appends)-len(want):], want, slices.Equal) {
+					t.Errorf("the journal was appended %v; want it to end with %v", appends, want)
 				}
 			})
 		})
@@ -280,14 +300,14 @@ func TestPipelineSendingANewMessageClearsTheOldCardAndTellsTheModelTheOwnerDidNo
 		serve(t, p, ch, message("20", "actually wait, what is inside old.md?"))
 
 		if got, want := ch.Calls(), []string{"resolve 4242 m7", "send 4242: Let me check."}; !slices.Equal(got, want) || len(mem.Calls()) != 0 {
-			t.Errorf("the channel was called %q and delete_note %+v, want %q and no call", got, mem.Calls(), want)
+			t.Errorf("the channel was called %q and delete_note %+v; want %q and no call", got, mem.Calls(), want)
 		}
 		if got, want := data(t, p.Journal, approvalDecided), []string{`{"id":"1-1","status":"unanswered"}`}; !slices.Equal(got, want) {
-			t.Errorf("the journal stores the decisions %s, want %s", got, want)
+			t.Errorf("the journal stores the decisions %s; want %s", got, want)
 		}
 		want := "[unanswered approval for delete_note ({\"path\":\"old.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\nactually wait, what is inside old.md?"
-		if got := lastSeen(eng); got != want {
-			t.Errorf("the model was given %q, want %q", got, want)
+		if got := lastSeen(t, eng); got != want {
+			t.Errorf("the model was given %q; want %q", got, want)
 		}
 	})
 }
@@ -307,16 +327,41 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 		seen     string
 		stored   []string
 	}{
-		{"Pipeline: Pressing Approve executes the frozen arguments and answers", true, tools.Result{Content: "removed old.md"}, nil,
-			"send 4242: ok", "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nremoved old.md", []string{pressed(true),
-				`{"id":"1-1","status":"approved"}`, `{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`}},
-		{"Pipeline: Pressing Reject clears the card and never runs the tool", false, tools.Result{}, nil, "send 4242: ok",
-			`[rejected tool delete_note ({"path":"old.md"}): the owner declined this action]`, []string{pressed(false), `{"id":"1-1","status":"rejected"}`}},
-		{"an error result is told to the model", true, tools.Result{Content: "not found", IsError: true}, nil, "send 4242: ok",
-			"[approved tool delete_note ({\"path\":\"old.md\"}): error]\nnot found", []string{pressed(true),
-				`{"id":"1-1","status":"approved"}`, `{"id":"1-1","tool":"delete_note","content":"not found","is_error":true}`}},
-		{"Pipeline: An approved call whose provider fails is told as a failed turn", true, tools.Result{}, errors.New("disk offline"),
-			"send 4242: Turn failed: disk offline", "", []string{pressed(true), `{"id":"1-1","status":"approved"}`}},
+		{
+			name:     "Pipeline_Pressing_Approve_executes_the_frozen_arguments_and_answers",
+			approved: true,
+			result:   tools.Result{Content: "removed old.md"},
+			answer:   "send 4242: ok",
+			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nremoved old.md",
+			stored: []string{
+				pressed(true), `{"id":"1-1","status":"approved"}`,
+				`{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`,
+			},
+		},
+		{
+			name:   "Pipeline_Pressing_Reject_clears_the_card_and_never_runs_the_tool",
+			answer: "send 4242: ok",
+			seen:   `[rejected tool delete_note ({"path":"old.md"}): the owner declined this action]`,
+			stored: []string{pressed(false), `{"id":"1-1","status":"rejected"}`},
+		},
+		{
+			name:     "an_error_result_is_told_to_the_model",
+			approved: true,
+			result:   tools.Result{Content: "not found", IsError: true},
+			answer:   "send 4242: ok",
+			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): error]\nnot found",
+			stored: []string{
+				pressed(true), `{"id":"1-1","status":"approved"}`,
+				`{"id":"1-1","tool":"delete_note","content":"not found","is_error":true}`,
+			},
+		},
+		{
+			name:     "Pipeline_An_approved_call_whose_provider_fails_is_told_as_a_failed_turn",
+			approved: true,
+			err:      errors.New("disk offline"),
+			answer:   "send 4242: Turn failed: disk offline",
+			stored:   []string{pressed(true), `{"id":"1-1","status":"approved"}`},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -327,16 +372,18 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 
 				serve(t, p, ch, press("10", "1-1", c.approved))
 
-				sent(t, ch, "resolve 4242 m7", c.answer)
-				if calls := mem.Calls(); c.approved != (len(calls) == 1) || c.approved && string(calls[0].Arguments) != `{"path":"old.md"}` {
-					t.Errorf("delete_note was called %+v, want the frozen arguments once if approved", calls)
+				if got, want := ch.Calls(), []string{"resolve 4242 m7", c.answer}; !slices.Equal(got, want) {
+					t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 				}
-				if steps := eng.Requests(); c.seen == "" && len(steps) != 0 || c.seen != "" && lastSeen(eng) != c.seen {
-					t.Errorf("the engine was given %+v, want the last message %q", steps, c.seen)
+				if calls := mem.Calls(); c.approved != (len(calls) == 1) || c.approved && string(calls[0].Arguments) != `{"path":"old.md"}` {
+					t.Errorf("delete_note was called %+v; want the frozen arguments once if approved (%t)", calls, c.approved)
+				}
+				if steps := eng.Requests(); c.seen == "" && len(steps) != 0 || c.seen != "" && lastSeen(t, eng) != c.seen {
+					t.Errorf("the engine was given %+v; want the last message %q", steps, c.seen)
 				}
 				inputs := data(t, p.Journal, inputReceived)
 				if got := slices.Concat(inputs[len(inputs)-1:], data(t, p.Journal, approvalDecided), data(t, p.Journal, toolExecuted)); !slices.Equal(got, c.stored) {
-					t.Errorf("the journal stores the press, its decision and its call as %s, want %s", got, c.stored)
+					t.Errorf("the journal stores the press, its decision and its call as %s; want %s", got, c.stored)
 				}
 			})
 		})
@@ -356,13 +403,13 @@ func TestOpenApprovalsAreClosedInOrderBeforeACommandOfTheMessenger(t *testing.T)
 
 		want := []string{"resolve 4242 m1", "resolve 4242 m2", "send 4242: All quiet."}
 		if got := ch.Calls(); !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
+			t.Errorf("the channel was called %q; want %q", got, want)
 		}
 		seen := "[unanswered approval for delete_note ({\"path\":\"a.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\n" +
 			"[unanswered approval for delete_note ({\"path\":\"b.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\n" +
 			"[command /status]\n/status"
-		if got := lastSeen(eng); got != seen {
-			t.Errorf("the model was given %q, want %q", got, seen)
+		if got := lastSeen(t, eng); got != seen {
+			t.Errorf("the model was given %q; want %q", got, seen)
 		}
 	})
 }

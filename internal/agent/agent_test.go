@@ -135,14 +135,6 @@ func serve(t *testing.T, p Parts, ch *channeltest.Channel, messages ...channel.I
 	}
 }
 
-// sent reports an error unless the channel was called the calls, in order.
-func sent(t *testing.T, ch *channeltest.Channel, calls ...string) {
-	t.Helper()
-	if got := ch.Calls(); !slices.Equal(got, calls) {
-		t.Errorf("the channel %s was called %q, want %q", ch.Name(), got, calls)
-	}
-}
-
 // message is the message id of the owner with the text.
 func message(id, text string) channel.Inbound {
 	return channel.Inbound{ID: id, Sender: owner, Address: owner, Text: text}
@@ -228,9 +220,13 @@ func data(t *testing.T, j journal.Journal, eventType string) []string {
 	return out
 }
 
-// lastSeen returns the text of the last message of the last call of the engine.
-func lastSeen(eng *enginetest.Engine) string {
+// lastSeen returns the text of the last message of the last call of the engine, and fails the test when there is none.
+func lastSeen(t *testing.T, eng *enginetest.Engine) string {
+	t.Helper()
 	requests := eng.Requests()
+	if len(requests) == 0 || len(requests[len(requests)-1].Messages) == 0 {
+		t.Fatalf("Requests() of the engine = %+v; want a last call with a message", requests)
+	}
 	messages := requests[len(requests)-1].Messages
 	return messages[len(messages)-1].Text()
 }
@@ -249,7 +245,7 @@ func TestNewRefusesAnAbsentPart(t *testing.T) {
 			absent(&p)
 
 			if a, err := New(p); a != nil || err == nil || err.Error() != "agent: no "+name {
-				t.Fatalf("New returned %v, %v; want no agent and the error agent: no %s", a, err, name)
+				t.Errorf("New() without %s = %v, %v; want nil and the error agent: no %s", name, a, err, name)
 			}
 		})
 	}
@@ -261,15 +257,25 @@ func TestNewRefusesWhatTheAgentCannotRunOn(t *testing.T) {
 		name, want string
 		change     func(*Parts)
 	}{
-		{"a default channel that is not one of its channels", `agent: the default channel "signal" is not one of its channels`,
-			func(p *Parts) { p.DefaultChannel = "signal" }},
-		{"Pipeline: An agent is not built on a default channel without approvals", "the default channel plain does not support approvals",
-			func(p *Parts) {
+		{
+			name:   "a_default_channel_that_is_not_one_of_its_channels",
+			want:   `agent: the default channel "signal" is not one of its channels`,
+			change: func(p *Parts) { p.DefaultChannel = "signal" },
+		},
+		{
+			name: "Pipeline_An_agent_is_not_built_on_a_default_channel_without_approvals",
+			want: "the default channel plain does not support approvals",
+			change: func(p *Parts) {
 				p.DefaultChannel, p.Channels = "plain", []channel.Channel{channeltest.New("plain").Plain()}
-			}},
-		{"two commands of one name", `agent: two commands named "probe"`, func(p *Parts) {
-			p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil), commandtest.New("probe", command.Reply{}, nil)}
-		}},
+			},
+		},
+		{
+			name: "two_commands_of_one_name",
+			want: `agent: two commands named "probe"`,
+			change: func(p *Parts) {
+				p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil), commandtest.New("probe", command.Reply{}, nil)}
+			},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -277,7 +283,7 @@ func TestNewRefusesWhatTheAgentCannotRunOn(t *testing.T) {
 			c.change(&p)
 
 			if a, err := New(p); a != nil || err == nil || err.Error() != c.want {
-				t.Fatalf("New returned %v, %v; want no agent and the error %s", a, err, c.want)
+				t.Errorf("New() = %v, %v; want nil and the error %s", a, err, c.want)
 			}
 		})
 	}
@@ -290,8 +296,16 @@ func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 		identity identity.Identity
 		want     string
 	}{
-		{"Pipeline: A core without an owner does not start", paired(t), "no owner is paired; run the install command on the server"},
-		{"no account in the default channel", paired(t, "other"), "the owner has no account in the default channel example"},
+		{
+			name:     "Pipeline_A_core_without_an_owner_does_not_start",
+			identity: paired(t),
+			want:     "no owner is paired; run the install command on the server",
+		},
+		{
+			name:     "no_account_in_the_default_channel",
+			identity: paired(t, "other"),
+			want:     "the owner has no account in the default channel example",
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -303,10 +317,10 @@ func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 			}
 
 			if err := a.Start(t.Context()); err == nil || err.Error() != c.want {
-				t.Fatalf("Start returned %v, want %s", err, c.want)
+				t.Errorf("Start() = %v; want %s", err, c.want)
 			}
 			if got := typesAfter(t, p.Journal, greeting); len(got) != 0 {
-				t.Fatalf("the journal holds %v, want nothing", got)
+				t.Errorf("after Start() the journal holds %v; want nothing", got)
 			}
 		})
 	}
@@ -325,7 +339,7 @@ func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 			}
 
 			if err, want := a.Start(t.Context()), fmt.Sprintf("event %d: unknown input kind %q", seq, k); err == nil || err.Error() != want {
-				t.Fatalf("Start returned %v, want %s", err, want)
+				t.Errorf("Start() = %v; want %s", err, want)
 			}
 		})
 	}
@@ -341,25 +355,27 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 
 		serve(t, p, ch, message("7", "hello"), message("7", "hello"), start)
 
-		sent(t, ch, "send 4242: ok", "send 4242: ok")
+		if got, want := ch.Calls(), []string{"send 4242: ok", "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		if requests := eng.Requests(); len(requests) != 2 || requests[0].Watch != nil || len(engineCommand.Calls()) != 0 {
-			t.Errorf("the engine was called %d times, the first with a watcher %v, and the command engine %+v; want twice without a watcher and no command",
-				len(requests), requests[0].Watch != nil, engineCommand.Calls())
+			t.Errorf("the engine was asked %+v and the command engine called %+v; want two requests, the first without a watcher, and no command",
+				requests, engineCommand.Calls())
 		}
 		turn := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
 		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(turn, turn); !slices.Equal(got, want) {
-			t.Errorf("the journal holds %v, want %v", got, want)
+			t.Errorf("the journal holds %v; want %v", got, want)
 		}
 		reply := `{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":""}`
 		if got := data(t, p.Journal, modelReplied); !slices.Equal(got, []string{reply, reply}) {
-			t.Errorf("the journal stores the replies as %s, want %s twice", got, reply)
+			t.Errorf("the journal stores the replies as %s; want %s twice", got, reply)
 		}
 		want := []string{
 			`{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"hello"}]}}`,
 			`{"kind":"message","channel":"example","address":"4242","user":"owner","command":"start","message":{"role":"user","parts":[{"type":"text","content":"/start"}]}}`,
 		}
 		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, want) {
-			t.Errorf("the journal keeps the inputs %s, want each once with the owner and its command %s", got, want)
+			t.Errorf("the journal keeps the inputs %s; want each once with the owner and its command %s", got, want)
 		}
 	})
 }
@@ -376,12 +392,14 @@ func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 		say(t, ch, message("7", "hello"))
 
 		if err := stop(); err != nil {
-			t.Fatalf("Run returned %v, want nothing", err)
+			t.Errorf("Run() stopped during a turn = %v; want nil", err)
 		}
 		if got, want := typesAfter(t, p.Journal, greeting), []string{inputReceived, turnStarted}; !slices.Equal(got, want) {
-			t.Errorf("the journal holds %v, want %v", got, want)
+			t.Errorf("the journal holds %v; want %v", got, want)
 		}
-		sent(t, ch)
+		if got := ch.Calls(); len(got) != 0 {
+			t.Errorf("the channel %s was called %q; want no call", ch.Name(), got)
+		}
 	})
 }
 
@@ -397,10 +415,10 @@ func TestAnAnswerThatCannotBeSentStopsTheCore(t *testing.T) {
 		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 
 		if err := running(t, p)(); !errors.Is(err, errUnreachable) {
-			t.Fatalf("Run returned %v, want the failure of the send", err)
+			t.Errorf("Run() = %v; want the failure of the send %v", err, errUnreachable)
 		}
-		if got := typesAfter(t, p.Journal, seq); got[len(got)-1] != turnFinished {
-			t.Fatalf("the journal holds %v, want it to end with %s", got, turnFinished)
+		if got := typesAfter(t, p.Journal, seq); len(got) == 0 || got[len(got)-1] != turnFinished {
+			t.Errorf("after Run() the journal holds %v after the input; want it to end with %s", got, turnFinished)
 		}
 	})
 }
@@ -417,7 +435,8 @@ func TestASilentAnswerIsWithheldWithoutTheChannel(t *testing.T) {
 
 		events := read(t, p.Journal)
 		if last := events[len(events)-1]; last.Type != answerWithheld || string(last.Data) != "{}" || ch.Calls() != nil {
-			t.Fatalf("the journal ends with %s holding %s and the channel was called %q, want %s holding {} and no call", last.Type, last.Data, ch.Calls(), answerWithheld)
+			t.Errorf("the journal ends with %s holding %s and the channel was called %q; want %s holding {} and no call",
+				last.Type, last.Data, ch.Calls(), answerWithheld)
 		}
 	})
 }
@@ -429,11 +448,27 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 		m    channel.Inbound
 		want string
 	}{
-		{"a stranger's text", channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"}, "send 41: " + stranger},
-		{"a stranger's message without text", channel.Inbound{ID: "7", Sender: "41", Address: "41"}, "send 41: " + stranger},
-		{"a stranger's command of the messenger", channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"}, "send 41: " + stranger},
-		{"a stranger's command of the core", channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe", Words: []string{"one"}}, "send 41: " + stranger},
-		{"the owner's message without text", message("7", ""), "send 4242: " + onlyText},
+		{
+			name: "a_strangers_text",
+			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"},
+			want: "send 41: " + stranger,
+		},
+		{
+			name: "a_strangers_message_without_text",
+			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41"},
+			want: "send 41: " + stranger,
+		},
+		{
+			name: "a_strangers_command_of_the_messenger",
+			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"},
+			want: "send 41: " + stranger,
+		},
+		{
+			name: "a_strangers_command_of_the_core",
+			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe", Words: []string{"one"}},
+			want: "send 41: " + stranger,
+		},
+		{name: "the_owners_message_without_text", m: message("7", ""), want: "send 4242: " + onlyText},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -444,9 +479,11 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 
 				serve(t, p, ch, c.m)
 
-				sent(t, ch, c.want)
+				if got, want := ch.Calls(), []string{c.want}; !slices.Equal(got, want) {
+					t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+				}
 				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 || len(probe.Calls()) != 0 {
-					t.Errorf("the journal holds %v and the command ran %v, want nothing", got, probe.Calls())
+					t.Errorf("the journal holds %v and the command ran %v; want nothing", got, probe.Calls())
 				}
 			})
 		})
@@ -455,26 +492,29 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 
 func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
 	t.Parallel()
-	for name, m := range map[string]channel.Inbound{
-		"the stranger's reply": {ID: "7", Sender: "41", Address: "41", Text: "hello"},
-		"the fixed reply":      {ID: "7", Sender: owner, Address: owner},
+	for _, c := range []struct {
+		name, reply string
+		m           channel.Inbound
+	}{
+		{name: "a_strangers_message", reply: "the stranger's reply", m: channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"}},
+		{name: "the_owners_message_without_text", reply: "the fixed reply", m: channel.Inbound{ID: "7", Sender: owner, Address: owner}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ch, p := example(t)
 				stop := running(t, p)
 				ch.Fail(errUnreachable)
 
-				if err := ch.Hand(m); err == nil || !strings.Contains(err.Error(), "send "+name) || !errors.Is(err, errUnreachable) {
-					t.Fatalf("the message was confirmed with %v, want the failure of sending %s", err, name)
+				if err := ch.Hand(c.m); err == nil || !strings.Contains(err.Error(), "send "+c.reply) || !errors.Is(err, errUnreachable) {
+					t.Errorf("Hand(%+v) = %v; want the failure %v of sending %s", c.m, err, errUnreachable, c.reply)
 				}
 				synctest.Wait() // the failure ends Run by itself before the core is stopped.
 				if err := stop(); !errors.Is(err, errUnreachable) {
-					t.Fatalf("Run returned %v, want the failure of the send", err)
+					t.Errorf("Run() = %v; want the failure of the send %v", err, errUnreachable)
 				}
 				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 {
-					t.Errorf("the journal holds %v, want nothing", got)
+					t.Errorf("the journal holds %v; want nothing", got)
 				}
 			})
 		})
@@ -507,11 +547,11 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 		j.failing.Store(true)
 
 		if err := ch.Hand(message("7", "hello")); !errors.Is(err, errJournal) {
-			t.Fatalf("the message was confirmed with %v, want the journal's error", err)
+			t.Errorf("Hand(hello) with a failing journal = %v; want %v", err, errJournal)
 		}
 		synctest.Wait() // the failure ends Run by itself before the core is stopped.
 		if err := stop(); !errors.Is(err, errJournal) {
-			t.Fatalf("Run returned %v, want the journal's error", err)
+			t.Errorf("Run() with a failing journal = %v; want %v", err, errJournal)
 		}
 	})
 }
@@ -528,14 +568,16 @@ func TestPipelineAnInterruptedTurnIsGivenToTheEngineAgainWithoutASession(t *test
 		add(t, p.Journal, input(t, "example:3", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("third")}))
 
 		if err := running(t, p)(); err != nil {
-			t.Fatal(err)
+			t.Fatalf("Run() = %v; want nil", err)
 		}
 		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 2 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
-			t.Fatalf("the engine was asked %+v, want the interrupted turn first in a new session, then the input kept", got)
+			t.Errorf("the engine was asked %+v; want two requests, the first of %+v in a new session", got, want)
 		}
-		sent(t, ch, "send 4242: after second", "send 4242: after third")
+		if got, want := ch.Calls(), []string{"send 4242: after second", "send 4242: after third"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		if got := data(t, p.Journal, turnStarted); len(got) != 3 {
-			t.Errorf("the journal holds %d turn.started, want one for each of the three turns", len(got))
+			t.Errorf("the journal holds %d turn.started; want 3, one for each turn", len(got))
 		}
 	})
 }
