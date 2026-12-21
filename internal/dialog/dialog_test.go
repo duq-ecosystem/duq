@@ -53,3 +53,11 @@ func TestAMessageIsStoredWithoutItsEmptyFields(t *testing.T) {
 		t.Fatalf("the message is stored as %s, %v; want %s", raw, err, want)
 	}
 }
+
+func TestAToolCallIsFollowedByItsResponse(t *testing.T) {
+	t.Parallel()
+	got := dialog.ToolCalled("call-1", "read_note", json.RawMessage(`{"path":"daily.md"}`), "note missing", true)
+	if want := answer.Parts[1:3]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ToolCalled returned %+v, want %+v", got, want)
+	}
+}

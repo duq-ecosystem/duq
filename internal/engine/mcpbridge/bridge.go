@@ -208,21 +208,20 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 			id = fmt.Sprint(req.ID.Raw())
 		}
 		res, err := st.provider.Call(ctx, name, args)
-		resp := dialog.Part{Type: dialog.ToolResponse, ID: id, Name: name, Content: res.Content, IsError: res.IsError}
 		b.mu.Lock()
 		if err != nil {
-			resp.Content, resp.IsError = err.Error(), true
+			res = tools.Result{Content: err.Error(), IsError: true}
 			if st.failure == nil {
 				st.failure = err
 			}
 		}
-		st.parts = append(st.parts, dialog.Part{Type: dialog.ToolCall, ID: id, Name: name, Arguments: args}, resp)
+		st.parts = append(st.parts, dialog.ToolCalled(id, name, args, res.Content, res.IsError)...)
 		late := b.step != st
 		b.mu.Unlock()
 		if err != nil && late {
 			b.log.Error("tool of an ended step", "tool", name, "error", err)
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: resp.Content}}, IsError: resp.IsError}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res.Content}}, IsError: res.IsError}, nil
 	}
 }
 

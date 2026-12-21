@@ -60,6 +60,14 @@ func TextMessage(role Role, text string) Message {
 	return Message{Role: role, Parts: []Part{{Type: Text, Content: text}}}
 }
 
+// ToolCalled returns the parts of a tool call and of its response, the call first.
+func ToolCalled(id, name string, arguments json.RawMessage, content string, isError bool) []Part {
+	return []Part{
+		{Type: ToolCall, ID: id, Name: name, Arguments: arguments},
+		{Type: ToolResponse, ID: id, Name: name, Content: content, IsError: isError},
+	}
+}
+
 // HasToolParts reports whether the message holds a tool call or a tool response.
 func (m Message) HasToolParts() bool {
 	return slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Type == ToolCall || p.Type == ToolResponse })
