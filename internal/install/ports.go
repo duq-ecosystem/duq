@@ -3,7 +3,6 @@ package install
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 )
 
@@ -71,33 +70,36 @@ type Question struct {
 // Check checks an answer. A problem asks the question again and is shown with it; an error ends the question.
 type Check func(ctx context.Context, answer string) (problem string, err error)
 
-// Stack is the installation's stack on Docker Compose and the programs that set it up. A command runs in the install
-// directory with the environment the stack was given; a failure names its command line.
+// Stack is the installation's stack on Docker Compose. A command runs in the install directory with the environment
+// the stack was given; a failure names its command line.
 type Stack interface {
 	// Compose runs docker compose with args, the installer's input on its standard input and its output on stdout and
 	// stderr.
 	Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	// InCore runs duq with args in a new container of the core, stdin on its standard input.
 	InCore(ctx context.Context, stdin string, args ...string) error
-	// Shell runs the shell command, the vendor's installer of a runtime, in the installing user's home directory.
-	Shell(ctx context.Context, command string, stdout, stderr io.Writer) error
-	// Program runs the program at path with args and the variables extra besides the stack's environment.
-	Program(ctx context.Context, extra []string, stdout, stderr io.Writer, path string, args ...string) error
+	// Status runs duq <command> --status in a new container of the service, with its output on stdout and stderr, and
+	// returns true for the exit status 0 and false for 1; any other end is an error that names the command.
+	Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error)
+	// Dialogue runs duq <command> in a new container of the service on the installer's terminal; the exit status 130,
+	// of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
+	Dialogue(ctx context.Context, service, command string) error
 }
 
-// Release is what a deployment needs: the image of a commit, its program, and the version the running programs report.
-type Release interface {
-	// Program runs the program at path with args and the variables extra besides the stack's environment.
-	Program(ctx context.Context, extra []string, stdout, stderr io.Writer, path string, args ...string) error
+// Machine is the host's programs and Docker's images.
+type Machine interface {
+	// Run starts program with args in the install directory, with the installer's environment and the variables env;
+	// a failure names the command line.
+	Run(ctx context.Context, env []string, stdout, stderr io.Writer, program string, args ...string) error
 	// Pull pulls image.
 	Pull(ctx context.Context, image string) error
-	// CopyProgram replaces the file at path with the program duq of image.
+	// CopyProgram puts /usr/local/bin/duq of image at path and leaves no container.
 	CopyProgram(ctx context.Context, image, path string) error
-	// Version returns the version of the JSON object that GET url answers with 200.
-	Version(ctx context.Context, url string) (string, error)
 }
 
-// ExitError is the error of a command that ended with the status it holds, other than 0.
-type ExitError int
-
-func (e ExitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+// Core is the installed core.
+type Core interface {
+	// Version returns the version that GET of path at the port on 127.0.0.1 answers with the status 200, and an
+	// error that names path otherwise.
+	Version(ctx context.Context, port, path string) (string, error)
+}

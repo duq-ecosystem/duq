@@ -1,6 +1,7 @@
 // Package install is the application that sets Duq up on the machine it runs on, upgrades it, switches its engine and
 // deploys a commit: it writes the configuration into the install directory, signs the engine in, starts the stack and
-// installs the node. It reaches the terminal through Screen and Docker Compose through Stack.
+// installs the node. It reaches the terminal through Screen, Docker Compose through Stack, the host's programs and
+// Docker's images through Machine, and the installed core through Core.
 package install
 
 import (
@@ -31,11 +32,10 @@ type Options struct {
 	// Env looks a variable up in the environment.
 	Env func(string) (string, bool)
 	// Home is the home directory of the installing user.
-	Home string
-	// Terminal says whether the installer runs on a terminal, which a dialogue in the stack is then given.
-	Terminal bool
-	Screen   Screen
-	Stack    Stack
+	Home    string
+	Screen  Screen
+	Stack   Stack
+	Machine Machine
 	// Engines and Channels are the engine and channel adapters by name.
 	Engines  map[string]engineadapter.Adapter
 	Channels map[string]channeladapter.Adapter
@@ -52,9 +52,6 @@ const closing = "Duq is installed."
 // ErrDialogueInterrupted is the error of a dialogue in the stack that the owner stopped with Ctrl-C. The command in
 // the container has printed that it was interrupted.
 var ErrDialogueInterrupted = errors.New("the dialogue in the container was interrupted")
-
-// interrupted is the exit status of a command the owner stopped with Ctrl-C.
-const interrupted = 130
 
 // errNoPairing is the error of a default channel whose adapter does not implement the pairing.
 var errNoPairing = errors.New("the channel does not implement the pairing")
@@ -94,7 +91,7 @@ func Run(ctx context.Context, o Options) error {
 		if err := o.Stack.Compose(ctx, []string{"cp", "duq:/usr/local/bin/duq-node", node}, stdout, stderr); err != nil {
 			return err
 		}
-		return o.Stack.Program(ctx, nil, stdout, stderr, node, "install", "--env-file", filepath.Join(o.Dir, ".env"))
+		return o.Machine.Run(ctx, nil, stdout, stderr, node, "install", "--env-file", filepath.Join(o.Dir, ".env"))
 	})
 	if err != nil {
 		return err
@@ -135,10 +132,10 @@ func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.In
 		var err error
 		// Docker Compose starts the database for the container of the core, which is asked whether the store of
 		// secrets keeps a credential of the default channel the platform accepts, and whether an owner is paired.
-		if kept, err = answersYes(ctx, o.Stack, stdout, stderr, "run", "--rm", "-T", "duq", "credential", "--status"); err != nil {
+		if kept, err = o.Stack.Status(ctx, "duq", "credential", stdout, stderr); err != nil {
 			return err
 		}
-		paired, err = answersYes(ctx, o.Stack, stdout, stderr, "run", "--rm", "-T", "duq", "pair", "--status")
+		paired, err = o.Stack.Status(ctx, "duq", "pair", stdout, stderr)
 		return err
 	})
 	if err != nil {
@@ -159,18 +156,18 @@ func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.In
 	if paired {
 		return false, nil
 	}
-	return true, dialogue(ctx, o, "duq", "pair")
+	return true, o.Stack.Dialogue(ctx, "duq", "pair")
 }
 
 // signIn asks the engine, in the service of p that runs it, whether it is signed in and, when it answers that it is
 // not, runs its sign-in there on the installer's terminal: the runtime's own sign-in on its own screen, or Duq's
 // question. The database is up: the step Database started it.
 func signIn(ctx context.Context, o Options, p placement) error {
-	signedIn, err := answersYes(ctx, o.Stack, o.Out, o.Err, "--progress", "quiet", "run", "--rm", "-T", p.service, "login", "--status")
+	signedIn, err := o.Stack.Status(ctx, p.service, "login", o.Out, o.Err)
 	if err != nil || signedIn {
 		return err
 	}
-	return dialogue(ctx, o, p.service, "login")
+	return o.Stack.Dialogue(ctx, p.service, "login")
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among
@@ -243,33 +240,6 @@ func askCredential(ctx context.Context, o Options, credential channeladapter.Cre
 			return values[key], nil
 		})
 	})
-}
-
-// answersYes runs docker compose with the args of a status command, with its output on stdout and stderr, and reports
-// whether it answers yes (the exit status 0) or no (1); any other failure is an error.
-func answersYes(ctx context.Context, stack Stack, stdout, stderr io.Writer, args ...string) (bool, error) {
-	err := stack.Compose(ctx, args, stdout, stderr)
-	var exit ExitError
-	if errors.As(err, &exit) && exit == 1 {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-// dialogue runs the command step in a new container of the service of the stack it names first, on the installer's
-// terminal, with a terminal of its own of the installer's kind (TERM) when the installer has one, and without progress
-// lines of Docker Compose. A command the owner stopped with Ctrl-C ends the installer with ErrDialogueInterrupted.
-func dialogue(ctx context.Context, o Options, step ...string) error {
-	args := []string{"--progress", "quiet", "run", "--rm", "-T"}
-	if o.Terminal {
-		args = append(args[:len(args)-1], "-e", "TERM")
-	}
-	err := o.Stack.Compose(ctx, append(args, step...), o.Out, o.Err)
-	var exit ExitError
-	if errors.As(err, &exit) && exit == interrupted {
-		return ErrDialogueInterrupted
-	}
-	return err
 }
 
 // replace replaces the file at path whole with content, with the mode 0600 whatever the umask.

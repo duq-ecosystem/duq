@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,24 +27,34 @@ type call struct {
 	stdin string
 }
 
-// stack is the stack of an installation in memory: it records the commands, answers a status command with the exit
-// status of its words, and the runtime's installer leaves an executable file at the path of runtimePath.
+// stack is the stack of an installation in memory: it records the commands, answers a status with no for the
+// commands of no and with the errors of failed, ends a dialogue with the errors of failed, and the runtime's installer
+// leaves an executable file at the path of runtimePath.
 type stack struct {
 	calls []call
-	// status is the exit status of the command whose arguments end with the key; 0 for any other.
-	status      map[string]install.ExitError
+	// no are the commands whose status is no; failed are the errors of a status or a dialogue by its kind and command,
+	// as "status login" or "dialogue pair".
+	no          []string
+	failed      map[string]error
 	runtimePath string
 }
 
 func (s *stack) Compose(_ context.Context, args []string, _, _ io.Writer) error {
-	joined := strings.Join(args, " ")
-	s.calls = append(s.calls, call{kind: "compose", args: joined})
-	for words, status := range s.status {
-		if strings.HasSuffix(joined, words) {
-			return status
-		}
-	}
+	s.calls = append(s.calls, call{kind: "compose", args: strings.Join(args, " ")})
 	return nil
+}
+
+func (s *stack) Status(_ context.Context, service, command string, _, _ io.Writer) (bool, error) {
+	s.calls = append(s.calls, call{kind: "status", args: service + " " + command})
+	if err := s.failed["status "+command]; err != nil {
+		return false, err
+	}
+	return !slices.Contains(s.no, command), nil
+}
+
+func (s *stack) Dialogue(_ context.Context, service, command string) error {
+	s.calls = append(s.calls, call{kind: "dialogue", args: service + " " + command})
+	return s.failed["dialogue "+command]
 }
 
 func (s *stack) InCore(_ context.Context, stdin string, args ...string) error {
@@ -51,18 +62,22 @@ func (s *stack) InCore(_ context.Context, stdin string, args ...string) error {
 	return nil
 }
 
-func (s *stack) Shell(_ context.Context, command string, _, _ io.Writer) error {
-	s.calls = append(s.calls, call{kind: "shell", args: command})
+// Run records the program; sh -c is the runtime's installer, recorded as a shell command with HOME of env.
+func (s *stack) Run(_ context.Context, env []string, _, _ io.Writer, program string, args ...string) error {
+	if program != "sh" {
+		s.calls = append(s.calls, call{kind: "program", args: program + " " + strings.Join(args, " ")})
+		return nil
+	}
+	s.calls = append(s.calls, call{kind: "shell", args: args[1], stdin: strings.Join(env, " ")})
 	if err := os.MkdirAll(filepath.Dir(s.runtimePath), 0o700); err != nil {
 		return err
 	}
 	return os.WriteFile(s.runtimePath, nil, 0o700) //nolint:gosec // G306: the runtime is executable.
 }
 
-func (s *stack) Program(_ context.Context, _ []string, _, _ io.Writer, path string, args ...string) error {
-	s.calls = append(s.calls, call{kind: "program", args: path + " " + strings.Join(args, " ")})
-	return nil
-}
+func (s *stack) Pull(context.Context, string) error { return nil }
+
+func (s *stack) CopyProgram(context.Context, string, string) error { return nil }
 
 // The engine adapters of the tests: one with a runtime and one of a provider.
 const (
@@ -122,7 +137,7 @@ func installer(t *testing.T, existing, env map[string]string, answers string, ou
 		},
 	}
 	s := &stack{runtimePath: filepath.Join(o.Home, engines()[withRuntime].Setup.Executable)}
-	o.Stack = s
+	o.Stack, o.Machine = s, s
 	if existing != nil {
 		writeEnv(t, o.Dir, existing)
 	}

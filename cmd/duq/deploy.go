@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/compose"
 )
 
 // commitHash is the form of the one argument of duq deploy: a full commit hash in lowercase hexadecimal.
@@ -23,10 +24,9 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	release, err := p.stack(dir)
-	if err != nil {
-		return err
-	}
-	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Release: release}
+	machine := p.host(dir)
+	machine.In = nil
+	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Machine: compose.Machine{Host: machine},
+		Core: compose.Core{Transport: p.open.transport}}
 	return interrupted(ctx, install.Deploy(ctx, o, args[0]))
 }

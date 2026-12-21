@@ -16,11 +16,11 @@ const (
 	edgeQuestion  = "Does Duq serve this address itself?"
 )
 
-// loopback is the address of the machine's loopback interface, and local the start of an HTTP address on it, before
+// Loopback is the address of the machine's loopback interface, and local the start of an HTTP address on it, before
 // its port.
 const (
-	loopback = "127.0.0.1"
-	local    = "http://" + loopback + ":"
+	Loopback = "127.0.0.1"
+	local    = "http://" + Loopback + ":"
 )
 
 // public asks for the public address of Duq and, for an address, whether Duq serves it itself, and returns both;

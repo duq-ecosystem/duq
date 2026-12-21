@@ -39,27 +39,24 @@ func (p program) install(ctx context.Context, dir string) error {
 	return err
 }
 
-// stack returns the stack on Docker Compose of the install directory dir, run with the streams of the process.
-func (p program) stack(dir string) (compose.Stack, error) {
-	home, err := p.home()
-	if err != nil {
-		return compose.Stack{}, err
-	}
-	return compose.Stack{Dir: dir, Environ: p.environ, Home: home, In: p.in, Out: p.out, Err: p.err, Transport: p.open.transport}, nil
+// host returns the programs of the install directory dir, run with the streams of the process.
+func (p program) host(dir string) compose.Host {
+	return compose.Host{Dir: dir, Environ: p.environ, In: p.in, Out: p.out, Err: p.err}
 }
 
 // installation returns the options of the installer and of a switch in the install directory dir, on the terminal of
-// the process, with the stack of dir.
+// the process, with the stack and the machine of dir.
 func (p program) installation(dir string) (install.Options, error) {
-	stack, err := p.stack(dir)
+	home, err := p.home()
 	if err != nil {
 		return install.Options{}, err
 	}
 	terminal := screen.Terminal(p.in, p.out)
 	return install.Options{
-		Dir: dir, Out: p.out, Err: p.err, Env: p.env, Home: stack.Home, Terminal: terminal,
+		Dir: dir, Out: p.out, Err: p.err, Env: p.env, Home: home,
 		Screen:   screen.For(terminal, p.in, p.out, p.err, p.environ),
-		Stack:    stack,
+		Stack:    compose.Stack{Host: p.host(dir), Terminal: terminal},
+		Machine:  compose.Machine{Host: p.host(dir)},
 		Engines:  registry.Adapters(),
 		Channels: channelregistry.Adapters(),
 		Check:    p.check,

@@ -15,7 +15,8 @@ type DeployOptions struct {
 	Dir string
 	// Out and Err receive what the installation of the deployed program prints.
 	Out, Err io.Writer
-	Release  Release
+	Machine  Machine
+	Core     Core
 }
 
 // Deploy deploys the commit hash to the install directory: it pulls the commit's image, of the repository that
@@ -33,21 +34,21 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 		return fmt.Errorf("%s: does not end in :<tag>: %q", keyImage, env[keyImage])
 	}
 	image := path.Join(path.Dir(env[keyImage]), repository) + ":" + hash
-	if err := o.Release.Pull(ctx, image); err != nil {
+	if err := o.Machine.Pull(ctx, image); err != nil {
 		return err
 	}
 	program := filepath.Join(o.Dir, "duq")
-	if err := o.Release.CopyProgram(ctx, image, program); err != nil {
+	if err := o.Machine.CopyProgram(ctx, image, program); err != nil {
 		return err
 	}
-	if err := o.Release.Program(ctx, []string{keyImage + "=" + image}, o.Out, o.Err, program, "install", "--dir", o.Dir); err != nil {
+	if err := o.Machine.Run(ctx, []string{keyImage + "=" + image}, o.Out, o.Err, program, "install", "--dir", o.Dir); err != nil {
 		return err
 	}
 	if env, err = installed(o.Dir); err != nil {
 		return err
 	}
 	for _, path := range []string{"/health", "/nodes/" + env[keyNodeName]} {
-		version, err := o.Release.Version(ctx, local+env[keyHTTPPort]+path)
+		version, err := o.Core.Version(ctx, env[keyHTTPPort], path)
 		if err != nil {
 			return err
 		}

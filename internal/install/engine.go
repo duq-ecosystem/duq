@@ -92,7 +92,7 @@ func installRuntime(ctx context.Context, o Options, c configuration) error {
 		return nil
 	}
 	err = o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {
-		return o.Stack.Shell(ctx, adapter.Setup.Install, stdout, stderr)
+		return o.Machine.Run(ctx, []string{"HOME=" + o.Home}, stdout, stderr, "sh", "-c", adapter.Setup.Install)
 	})
 	if err != nil {
 		return err

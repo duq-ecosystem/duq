@@ -52,7 +52,7 @@ func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 func TestTheCredentialIsHandedOnTheStandardInputAndWrittenNowhere(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), map[string]string{credential: "xyz-secret"}, "", &strings.Builder{})
-	s.status = map[string]install.ExitError{"credential --status": 1}
+	s.no = []string{"credential"}
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestTheCredentialIsAskedUntilTheChannelAcceptsIt(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
 	o, s := installer(t, installation(provider), nil, "\nxyz\nabc\n", &out)
-	s.status = map[string]install.ExitError{"credential --status": 1}
+	s.no = []string{"credential"}
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -116,11 +116,11 @@ func TestAnInstallationWithoutAnOwnerPairsOneAndClosesWithTheChannelsLine(t *tes
 	t.Parallel()
 	var out strings.Builder
 	o, s := installer(t, installation(provider), nil, "", &out)
-	s.status = map[string]install.ExitError{"pair --status": 1}
+	s.no = []string{"pair"}
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(s.calls, call{kind: "compose", args: "--progress quiet run --rm -T duq pair"}) {
+	if !slices.Contains(s.calls, call{kind: "dialogue", args: "duq pair"}) {
 		t.Errorf("the owner was not paired: %v", s.calls)
 	}
 	if !strings.HasSuffix(out.String(), "Duq is installed.\n") {
@@ -134,40 +134,29 @@ func TestAPairedInstallationPairsNoOne(t *testing.T) {
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(s.calls, func(c call) bool { return strings.HasSuffix(c.args, "duq pair") }) {
+	if slices.Contains(s.calls, call{kind: "dialogue", args: "duq pair"}) {
 		t.Errorf("a paired installation was paired again: %v", s.calls)
-	}
-}
-
-func TestADialogueOnATerminalHasATerminalOfItsKind(t *testing.T) {
-	t.Parallel()
-	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
-	o.Terminal = true
-	s.status = map[string]install.ExitError{"login --status": 1}
-	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(s.calls, call{kind: "compose", args: "--progress quiet run --rm -e TERM duq login"}) {
-		t.Errorf("the sign-in did not run with the terminal's kind: %v", s.calls)
 	}
 }
 
 func TestADialogueTheOwnerInterruptedEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
-	s.status = map[string]install.ExitError{"pair --status": 1, "duq pair": 130}
-	if err := install.Run(t.Context(), o); !errors.Is(err, install.ErrDialogueInterrupted) {
-		t.Errorf("the installer ended with %v, want ErrDialogueInterrupted", err)
+	s.no, s.failed = []string{"pair"}, map[string]error{"dialogue pair": install.ErrDialogueInterrupted}
+	err := install.Run(t.Context(), o)
+	if !errors.Is(err, install.ErrDialogueInterrupted) || slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait" }) {
+		t.Errorf("the installer ended with %v after %v, want ErrDialogueInterrupted before the start", err, s.calls)
 	}
 }
 
 func TestAStatusThatIsNeitherYesNorNoEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
-	s.status = map[string]install.ExitError{"login --status": 2}
+	failure := errors.New("exit status 2")
+	s.failed = map[string]error{"status login": failure}
 	err := install.Run(t.Context(), o)
-	if !errors.Is(err, install.ExitError(2)) || slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait" }) {
-		t.Errorf("the installer ended with %v after %v, want the status 2 before the start", err, s.calls)
+	if !errors.Is(err, failure) || slices.ContainsFunc(s.calls, func(c call) bool { return c.kind == "dialogue" || c.args == "up -d --wait" }) {
+		t.Errorf("the installer ended with %v after %v, want the status's error before the sign-in and the start", err, s.calls)
 	}
 }
 
@@ -175,11 +164,11 @@ func TestTheEngineIsSignedInInTheServiceThatRunsIt(t *testing.T) {
 	t.Parallel()
 	for name, service := range map[string]string{provider: "duq", withRuntime: "engine"} {
 		o, s := installer(t, installation(name), nil, "", &strings.Builder{})
-		s.status = map[string]install.ExitError{"login --status": 1}
+		s.no = []string{"login"}
 		if err := install.Run(t.Context(), o); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(s.calls, call{kind: "compose", args: "--progress quiet run --rm -T " + service + " login"}) {
+		if !slices.Contains(s.calls, call{kind: "dialogue", args: service + " login"}) {
 			t.Errorf("the engine %s was not signed in in the service %s: %v", name, service, s.calls)
 		}
 	}
@@ -206,7 +195,7 @@ func TestTheRuntimeOfAnEngineIsInstalledWhereItIsMissing(t *testing.T) {
 	}
 	values := env(t, o.Dir)
 	if values["DUQ_ENGINE_RUNTIME"] != s.runtimePath || values["COMPOSE_PROFILES"] != "runtime" ||
-		!slices.Contains(s.calls, call{kind: "shell", args: "install the runtime"}) {
+		!slices.Contains(s.calls, call{kind: "shell", args: "install the runtime", stdin: "HOME=" + o.Home}) {
 		t.Errorf("DUQ_ENGINE_RUNTIME is %q, COMPOSE_PROFILES %q after %v; want the installed %q and runtime",
 			values["DUQ_ENGINE_RUNTIME"], values["COMPOSE_PROFILES"], s.calls, s.runtimePath)
 	}

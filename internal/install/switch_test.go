@@ -14,7 +14,7 @@ func switched(t *testing.T, existing map[string]string, name string, runtime boo
 	t.Helper()
 	o, s := installer(t, existing, nil, "", &strings.Builder{})
 	if runtime {
-		if err := s.Shell(t.Context(), "", nil, nil); err != nil {
+		if err := s.Run(t.Context(), nil, nil, nil, "sh", "-c", ""); err != nil {
 			t.Fatal(err)
 		}
 		s.calls = nil
