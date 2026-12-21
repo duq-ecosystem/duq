@@ -270,8 +270,8 @@ func (s *state) applyToTurn(t *turn, e journal.Event) error {
 // turn ends the engine session, which may hold that message unanswered, so that the next call builds one from the
 // context.
 func (s *state) finish(t *turn, e journal.Event) error {
-	var d finishedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[finishedData](e)
+	if err != nil {
 		return err
 	}
 	t.failure, t.finished = d.Error, true
@@ -281,17 +281,15 @@ func (s *state) finish(t *turn, e journal.Event) error {
 	s.session = ""
 	if t.started {
 		told, _ := t.text()
-		s.context = append(s.context, entry{turn: t.seq, message: dialog.Message{
-			Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: told}},
-		}})
+		s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.Assistant, told)})
 	}
 	return nil
 }
 
 // compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session and size.
 func (s *state) compact(e journal.Event) error {
-	var d compactedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[compactedData](e)
+	if err != nil {
 		return err
 	}
 	s.summary, s.session, s.size = d.Summary, "", 0
@@ -299,10 +297,17 @@ func (s *state) compact(e journal.Event) error {
 	return nil
 }
 
+// decode returns the data of the event e.
+func decode[T any](e journal.Event) (T, error) {
+	var d T
+	err := json.Unmarshal(e.Data, &d)
+	return d, err
+}
+
 // reply records the model.replied of the turn t: its answer, its message in the context, its session and its size.
 func (s *state) reply(t *turn, e journal.Event) error {
-	var d repliedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[repliedData](e)
+	if err != nil {
 		return err
 	}
 	t.answer = d.Message.Text()

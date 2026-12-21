@@ -80,7 +80,7 @@ func check(ctx context.Context, cfg engine.Config, token string) error {
 	e := newEngine(cfg)
 	_, err := e.timed(ctx, engine.Request{
 		System:   "Answer in one word.",
-		Messages: []dialog.Message{{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "Hello"}}}},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "Hello")},
 	}, token)
 	return errors.Join(err, e.Close())
 }

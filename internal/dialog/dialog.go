@@ -55,6 +55,11 @@ func (m Message) Text() string {
 	return b.String()
 }
 
+// TextMessage returns the message of role that holds one text part, the text.
+func TextMessage(role Role, text string) Message {
+	return Message{Role: role, Parts: []Part{{Type: Text, Content: text}}}
+}
+
 // HasToolParts reports whether the message holds a tool call or a tool response.
 func (m Message) HasToolParts() bool {
 	return slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Type == ToolCall || p.Type == ToolResponse })
