@@ -21,23 +21,10 @@ const (
 	toolExecuted      = "tool.executed"
 )
 
-// approvalRequestedData is the data of an approval.requested event.
-type approvalRequestedData struct {
-	approval.Pending
-	Channel string `json:"channel"`
-	Address string `json:"address"`
-}
-
 // approvalShownData is the data of an approval.shown event.
 type approvalShownData struct {
 	ID        string `json:"id"`
 	MessageID string `json:"message_id"`
-}
-
-// approvalDecidedData is the data of an approval.decided event.
-type approvalDecidedData struct {
-	ID     string                 `json:"id"`
-	Status channel.ApprovalStatus `json:"status"`
 }
 
 // toolExecutedData is the data of a tool.executed event.
@@ -199,7 +186,8 @@ func (s *state) foldApprovalDecided(t *turn, e journal.Event) error {
 	if err != nil {
 		return err
 	}
-	if d.Status != channel.ApprovalApproved && d.Status != channel.ApprovalRejected && d.Status != channel.ApprovalUnanswered {
+	status := channel.ApprovalStatus(d.Status)
+	if status != channel.ApprovalApproved && status != channel.ApprovalRejected && status != channel.ApprovalUnanswered {
 		return fmt.Errorf("unknown approval status %q", d.Status)
 	}
 	ap := s.approval(d.ID)
@@ -211,11 +199,11 @@ func (s *state) foldApprovalDecided(t *turn, e journal.Event) error {
 	if owner := s.turn(ap.turn); owner != nil {
 		s.closeIfComplete(owner)
 	}
-	if d.Status == channel.ApprovalUnanswered {
+	if status == channel.ApprovalUnanswered {
 		t.unanswered = append(t.unanswered, *ap)
 		return nil
 	}
-	t.decided = &decidedApproval{Pending: ap.Pending, status: d.Status}
+	t.decided = &decidedApproval{Pending: ap.pending(), status: status}
 	s.addApprovalContext(t)
 	return nil
 }
@@ -313,7 +301,7 @@ func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, sta
 	if err := r.resolve(ctx, ap, status); err != nil || ctx.Err() != nil {
 		return false, err
 	}
-	if err := r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
+	if err := r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: string(status)}); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -322,7 +310,7 @@ func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, sta
 func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
 	events := make([]journal.Event, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: r.place.channel, Address: r.place.address})
+		e, err := event(seq, approvalRequested, requestedData(p, r.place.channel, r.place.address))
 		if err != nil {
 			return nil, err
 		}

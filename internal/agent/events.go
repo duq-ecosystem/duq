@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
@@ -99,6 +100,35 @@ type compactedData struct {
 // finishedData is the data of a turn.finished; Error is empty when the model answered.
 type finishedData struct {
 	Error string `json:"error,omitempty"`
+}
+
+// approvalRequestedData is the data of an approval.requested event.
+type approvalRequestedData struct {
+	ID          string          `json:"id"`
+	Tool        string          `json:"tool"`
+	Description string          `json:"description"`
+	Arguments   json.RawMessage `json:"arguments"`
+	Channel     string          `json:"channel"`
+	Address     string          `json:"address"`
+}
+
+// requestedData returns the data of the approval.requested of the pending call p shown at the address of the channel.
+func requestedData(p approval.Pending, channel, address string) approvalRequestedData {
+	return approvalRequestedData{
+		ID: p.ID, Tool: p.Tool, Description: p.Description, Arguments: p.Arguments, Channel: channel, Address: address,
+	}
+}
+
+// pending returns the pending call the approval.requested d records.
+func (d approvalRequestedData) pending() approval.Pending {
+	return approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments}
+}
+
+// approvalDecidedData is the data of an approval.decided event.
+type approvalDecidedData struct {
+	ID string `json:"id"`
+	// Status is the channel.ApprovalStatus of the decision.
+	Status string `json:"status"`
 }
 
 // event returns an event of the turn with the data.
