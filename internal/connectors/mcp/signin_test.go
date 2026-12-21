@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -85,10 +86,10 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 
 	got, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &OAuth{Client: client, Keep: func(_ context.Context, g Grant) error {
+		OAuth: &OAuth{Client: client, Renewals: &sync.Mutex{}, Keep: func(_ context.Context, g Grant) error {
 			kept = append(kept, g)
 			return nil
-		}},
+		}, Kept: func(context.Context) (Grant, error) { return kept[len(kept)-1], nil }},
 	}, fetch)
 
 	if err != nil || len(got) != 1 || got[0].Name != "c" {
@@ -121,7 +122,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 
 		got, err := c.SignIn(t.Context(), Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
-			OAuth: &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }},
+			OAuth: unsigned(),
 		}, fetch)
 
 		if err != nil || !reflect.DeepEqual(got, []Definition(nil)) {
@@ -137,7 +138,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
 
 	_, err := c.SignIn(t.Context(), Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }},
+		OAuth: unsigned(),
 	}, func(context.Context, string) (Authorization, error) { return Authorization{}, refused })
 
 	if !errors.Is(err, refused) {
@@ -157,12 +158,28 @@ func (d downTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return d.handlerTransport.RoundTrip(req)
 }
 
+// unsigned returns the OAuth of a server Duq has not signed in to, which keeps its grant in memory.
+func unsigned() *OAuth {
+	var kept Grant
+	return &OAuth{
+		Client: client, Renewals: &sync.Mutex{}, Kept: func(context.Context) (Grant, error) { return kept, nil },
+		Keep: func(_ context.Context, g Grant) error {
+			kept = g
+			return nil
+		},
+	}
+}
+
 // expired returns the OAuth of a server with a kept expired token that has a refresh token, renewed at tokenURL.
 func expired(tokenURL string) *OAuth {
-	return &OAuth{Client: client, Keep: func(context.Context, Grant) error { return nil }, Grant: &Grant{
+	g := Grant{
 		ClientID: client.ClientID, TokenURL: tokenURL,
 		Token: &oauth2.Token{AccessToken: "t0", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)},
-	}}
+	}
+	return &OAuth{
+		Client: client, Grant: &g, Keep: func(context.Context, Grant) error { return nil },
+		Kept: func(context.Context) (Grant, error) { return g, nil }, Renewals: &sync.Mutex{},
+	}
 }
 
 func TestARefusedRenewalIsUnauthorized(t *testing.T) {

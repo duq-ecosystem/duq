@@ -222,7 +222,7 @@ func (m *Manager) signedIn(ctx context.Context, c Connector, again bool, p *sign
 	if err != nil {
 		return "", err
 	}
-	s.OAuth = &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Keep: m.keep(c.Name)}
+	s.OAuth = m.oauth(c.Name, nil)
 	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
 	switch {
 	case err != nil:

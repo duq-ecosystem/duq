@@ -39,6 +39,8 @@ type authServer struct {
 
 	mu            sync.Mutex
 	registrations []oauthex.ClientRegistrationMetadata
+	// renewals counts the renewals asked for; the refresh token renews once.
+	renewals int
 }
 
 // authorize has authHost answer as the authorization server a.
@@ -74,7 +76,7 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 			writeJSON(t, w, http.StatusOK, map[string]any{
 				"access_token": a.token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
 			})
-		case r.FormValue("grant_type") == "refresh_token" && r.FormValue("refresh_token") == "r" && a.renewed != "":
+		case r.FormValue("grant_type") == "refresh_token" && r.FormValue("refresh_token") == "r" && a.renewed != "" && a.renew():
 			writeJSON(t, w, http.StatusOK, map[string]any{
 				"access_token": a.renewed, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600,
 			})
@@ -88,6 +90,14 @@ func (f *fixture) authorize(t *testing.T, a *authServer) *authServer {
 	defer f.hosts.mu.Unlock()
 	f.hosts.handlers[authHost] = mux
 	return a
+}
+
+// renew counts a renewal and reports whether it is the first.
+func (a *authServer) renew() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.renewals++
+	return a.renewals == 1
 }
 
 // writeJSON writes body as JSON with the status.
@@ -428,6 +438,38 @@ func TestARenewedTokenIsKept(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(value), &kept) != nil || kept.Token.AccessToken != "t2" {
 		t.Fatalf("the secret oauth/srv is %q, %v; want the token t2", value, err)
 	}
+}
+
+func TestTwoCallsRenewOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		a := f.authorize(t, &authServer{cimd: true, token: "t1", renewed: "t2"})
+		f.protect(t, []string{"t2"}, sdkTool("find", "Finds"))
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, "t1", "1999-01-01T00:00:00Z")
+		p := connectors.NewProvider(f.manager)
+
+		var wg sync.WaitGroup
+		results := make([]string, 2)
+		for i := range results {
+			wg.Go(func() {
+				got, err := p.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+				if err != nil {
+					t.Error(err)
+				}
+				results[i] = got.Content
+			})
+		}
+		wg.Wait()
+
+		if !reflect.DeepEqual(results, []string{"done", "done"}) {
+			t.Fatalf("the calls returned %q, want both the server's text", results)
+		}
+		if a.renewals != 1 {
+			t.Fatalf("the token endpoint was asked to renew %d times, want once", a.renewals)
+		}
+	})
 }
 
 func TestRemovingTheConnectorDeletesItsSignIn(t *testing.T) {

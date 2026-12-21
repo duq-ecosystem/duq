@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -36,6 +37,9 @@ type Manager struct {
 	signIns  *SignIns
 	// tools is the most tools kept of a server, and text the most bytes of a tool's description and of its schema.
 	tools, text int
+	// renewals holds the mutex each connector's token is renewed under; mu guards it.
+	mu       sync.Mutex
+	renewals map[string]*sync.Mutex
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
@@ -50,6 +54,7 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 	}
 	return &Manager{
 		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, tools: tools, text: text,
+		renewals: map[string]*sync.Mutex{},
 	}, nil
 }
 
@@ -349,19 +354,40 @@ func (m *Manager) server(ctx context.Context, c Connector) (mcp.Server, error) {
 		return mcp.Server{}, err
 	}
 	s := mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
-	value, err := m.secrets.Get(ctx, grantName(c.Name))
+	g, err := m.grant(ctx, c.Name)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return s, nil
 	case err != nil:
 		return mcp.Server{}, err
 	}
-	var g mcp.Grant
-	if err := json.Unmarshal([]byte(value), &g); err != nil {
-		return mcp.Server{}, err
-	}
-	s.OAuth = &mcp.OAuth{Client: ClientDocument(m.signIns.publicURL), Grant: &g, Keep: m.keep(c.Name)}
+	s.OAuth = m.oauth(c.Name, &g)
 	return s, nil
+}
+
+// grant returns the kept sign-in of the connector name.
+func (m *Manager) grant(ctx context.Context, name string) (mcp.Grant, error) {
+	var g mcp.Grant
+	value, err := m.secrets.Get(ctx, grantName(name))
+	if err != nil {
+		return g, err
+	}
+	return g, json.Unmarshal([]byte(value), &g)
+}
+
+// oauth returns the sign-in of the sessions of the connector name, from the kept grant g or nil; the connector's
+// renewals are made one at a time, each from the grant kept last.
+func (m *Manager) oauth(name string, g *mcp.Grant) *mcp.OAuth {
+	m.mu.Lock()
+	if _, ok := m.renewals[name]; !ok {
+		m.renewals[name] = &sync.Mutex{}
+	}
+	renewals := m.renewals[name]
+	m.mu.Unlock()
+	return &mcp.OAuth{
+		Client: ClientDocument(m.signIns.publicURL), Grant: g, Keep: m.keep(name), Renewals: renewals,
+		Kept: func(ctx context.Context) (mcp.Grant, error) { return m.grant(ctx, name) },
+	}
 }
 
 // keep returns the function that keeps a grant of the connector name as its secret.

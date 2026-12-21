@@ -30,12 +30,15 @@ type Grant struct {
 	Token        *oauth2.Token    `json:"token"`
 }
 
-// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, and Keep,
-// which keeps a grant the authorization server gave or renewed.
+// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, Keep, which
+// keeps a grant the authorization server gave or renewed, Kept, which reads the kept grant again, and Renewals, held
+// while a token of the server is renewed.
 type OAuth struct {
-	Client ClientMetadata
-	Grant  *Grant
-	Keep   func(context.Context, Grant) error
+	Client   ClientMetadata
+	Grant    *Grant
+	Keep     func(context.Context, Grant) error
+	Kept     func(context.Context) (Grant, error)
+	Renewals *sync.Mutex
 }
 
 // Authorization is what the authorization server sent to the redirect address.
@@ -111,29 +114,37 @@ func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
 	}
+	return &keeping{ctx: ctx, refresh: refresh, oauth: o, token: g.Token}
+}
+
+// keeping is a token source that gives its token while it is valid; then, under the server's Renewals, it takes the
+// token of the grant kept last, or renews that one and keeps it, so that of two sessions only the first renews.
+type keeping struct {
+	ctx, refresh context.Context //nolint:containedctx // oauth2.TokenSource.Token takes no context: the grant is kept on the session's.
+	oauth        *OAuth
+	token        *oauth2.Token
+}
+
+func (k *keeping) Token() (*oauth2.Token, error) {
+	k.oauth.Renewals.Lock()
+	defer k.oauth.Renewals.Unlock()
+	if k.token.Valid() {
+		return k.token, nil
+	}
+	g, err := k.oauth.Kept(k.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if k.token = g.Token; k.token.Valid() {
+		return k.token, nil
+	}
 	cfg := &oauth2.Config{
 		ClientID: g.ClientID, ClientSecret: g.ClientSecret,
 		Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle},
 	}
-	return &keeping{ctx: ctx, source: cfg.TokenSource(refresh, g.Token), grant: g, keep: o.Keep}
-}
-
-// keeping is a token source that keeps the grant with every token its source renewed.
-type keeping struct {
-	mu     sync.Mutex
-	ctx    context.Context //nolint:containedctx // oauth2.TokenSource.Token takes no context: the grant is kept on the session's.
-	source oauth2.TokenSource
-	grant  Grant
-	keep   func(context.Context, Grant) error
-}
-
-func (k *keeping) Token() (*oauth2.Token, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	token, err := k.source.Token()
-	if err != nil || token.AccessToken == k.grant.Token.AccessToken {
-		return token, err
+	if g.Token, err = cfg.TokenSource(k.refresh, g.Token).Token(); err != nil {
+		return nil, err
 	}
-	k.grant.Token = token
-	return token, k.keep(k.ctx, k.grant)
+	k.token = g.Token
+	return k.token, k.oauth.Keep(k.ctx, g)
 }
