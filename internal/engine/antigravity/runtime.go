@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,11 +24,10 @@ import (
 type runtime struct {
 	cfg    adapter.Config
 	system string
-	// offer is the offer of the tools when the process started, and digest their toolsDigest.
-	offer  mcpbridge.Offer
-	digest string
-	proc   *process.Process
-	conn   *acp.ClientSideConnection
+	// offer is the offer of the tools when the process started.
+	offer mcpbridge.Offer
+	proc  *process.Process
+	conn  *acp.ClientSideConnection
 	// sessions holds the sessions this process has created or loaded.
 	sessions map[string]bool
 
@@ -61,7 +61,7 @@ func (rt *runtime) Process() *process.Process { return rt.proc }
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with the engine's Stop or Close.
-func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer, digest string) (*runtime, error) {
+func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
 	cfg := e.cfg
 	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
@@ -69,7 +69,7 @@ func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer
 	if err != nil {
 		return nil, err
 	}
-	rt := &runtime{cfg: cfg, system: system, offer: offer, digest: digest, proc: proc, sessions: map[string]bool{}}
+	rt := &runtime{cfg: cfg, system: system, offer: offer, proc: proc, sessions: map[string]bool{}}
 	rt.conn = acp.NewClientSideConnection(rt, proc.Stdin, proc.Stdout)
 	rt.conn.SetLogger(cfg.Log)
 	if _, err := rt.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
@@ -78,10 +78,12 @@ func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer
 	return rt, nil
 }
 
-// serves reports whether the process was started for the system text and the MCP bridge's address and the digest of
-// the offered tools, so that it is kept for a call of them.
-func (rt *runtime) serves(system, url, digest string) bool {
-	return rt.system == system && rt.offer.URL == url && rt.digest == digest
+// serves reports whether the process was started for the system text, the MCP bridge's address and the tools of
+// offer, each with its name, description and input schema, so that it is kept for a call of them.
+func (rt *runtime) serves(system string, offer mcpbridge.Offer) bool {
+	return rt.system == system && rt.offer.URL == offer.URL && slices.EqualFunc(rt.offer.Tools, offer.Tools, func(a, b tools.Tool) bool {
+		return a.Name == b.Name && a.Description == b.Description && bytes.Equal(a.InputSchema, b.InputSchema)
+	})
 }
 
 // cause turns an error of the connection into the error of the call: an error after the process exited says so, with
