@@ -21,9 +21,9 @@ type Servers interface {
 
 // Registry is where a server is found by its name.
 type Registry interface {
-	// Search returns the servers of the registry whose name has the words.
+	// Search returns the active servers of the registry whose name has the words.
 	Search(ctx context.Context, words string) ([]Entry, error)
-	// Get returns the latest version of the server name.
+	// Get returns the latest version of the server name, or an error when it is not active.
 	Get(ctx context.Context, name string) (Entry, error)
 }
 
@@ -85,9 +85,9 @@ type Authorization struct {
 	Iss   string
 }
 
-// Fetch gives the owner the authorization link and returns what the authorization server then sent to the redirect
-// address.
-type Fetch func(ctx context.Context, link string) (Authorization, error)
+// Fetch gives the owner the authorization link, whose state is state, and returns what the authorization server then
+// sent to the redirect address.
+type Fetch func(ctx context.Context, link, state string) (Authorization, error)
 
 // Header is a header a server declares.
 type Header struct {
@@ -99,14 +99,19 @@ type Header struct {
 	Required bool   `json:"required"`
 }
 
-// Entry is a server of the registry that Duq can connect: active, with a remote address.
+// Entry is an active server of the registry.
 type Entry struct {
 	// Name is the server's name in the registry, such as io.github.user/weather.
 	Name        string
 	Title       string
 	Description string
-	// URL and Transport are of the server's first remote of the transport StreamableHTTP or SSE.
-	URL       string
+	Remotes     []Remote
+}
+
+// Remote is an address a server of the registry is reached at, as the registry gives it.
+type Remote struct {
+	// Transport is the remote's type, such as StreamableHTTP or SSE.
 	Transport string
+	URL       string
 	Headers   []Header
 }

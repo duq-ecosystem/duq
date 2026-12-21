@@ -47,6 +47,11 @@ const (
 	Off State = "off"
 )
 
+// States returns the states of a tool, in their order.
+func States() []State {
+	return []State{Asks, Free, Off}
+}
+
 // Tool is the kept definition of a tool of a server and its state.
 type Tool struct {
 	// Position is the tool's place in the server's order.

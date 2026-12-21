@@ -36,19 +36,15 @@ type Manager struct {
 }
 
 // New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
-// shipped list and in the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns,
-// that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
+// shipped list featured and in the registry, with their keys and sign-ins in the store of secrets, signed in to by
+// signIns, that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
 func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
-	keys secrets.Store, signIns *SignIns, tools, text int,
-) (*Manager, error) {
-	found, err := newCatalogue(reg)
-	if err != nil {
-		return nil, err
-	}
+	featured []Featured, keys secrets.Store, signIns *SignIns, tools, text int,
+) *Manager {
 	return &Manager{
-		store: store, toolStore: toolStore, client: client, catalogue: found, vault: newVault(keys, signIns.publicURL),
-		signIns: signIns, tools: tools, text: text,
-	}, nil
+		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
+		vault: newVault(keys, signIns.publicURL), signIns: signIns, tools: tools, text: text,
+	}
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
@@ -70,7 +66,9 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 			lines = append(lines, "The registry did not answer: "+err.Error())
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(e.Headers)))
+			if r, ok := remote(e); ok {
+				lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(r.Headers)))
+			}
 		}
 	}
 	if len(lines) == 0 {
@@ -326,8 +324,8 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if told != "" || err != nil {
 		return told, err
 	}
-	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
-		return "There is no state " + state + ": a tool asks, is free or is off.", nil
+	if !slices.Contains(connectors.States(), connectors.State(state)) {
+		return "There is no state " + state + ": a state is " + states() + ".", nil
 	}
 	kept, tools, err := m.named(ctx, connector, tools)
 	if err != nil {

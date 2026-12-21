@@ -106,12 +106,18 @@ func (c ConnectorsConfig) check() error {
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns, that reaches the servers and the registry through transport and logs to log.
+// in keys, signed in to by signIns, that tells the shipped servers first, reaches the servers and the registry
+// through transport and logs to log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
 	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
 ) (*manager.Manager, error) {
+	shipped, err := featured()
+	if err != nil {
+		return nil, err
+	}
 	return manager.New(store, toolStore, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit, log),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), shipped, keys,
+		signIns, c.ToolsLimit, c.TextLimit), nil
 }
 
 // limits returns the limits of the context the configuration names.
