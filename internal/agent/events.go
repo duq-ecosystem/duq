@@ -232,36 +232,45 @@ func (s *state) apply(e journal.Event) error {
 	return s.applyToTurn(t, e)
 }
 
-// applyToTurn applies the event e of the open turn t.
+// turnEvents are the handlers of the events of an open turn by their type.
+var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:gochecknoglobals // the table of the fold: a map cannot be a constant.
+	turnStarted:       (*state).start,
+	contextCompacted:  func(s *state, _ *turn, e journal.Event) error { return s.compact(e) },
+	modelReplied:      (*state).reply,
+	turnFinished:      (*state).finish,
+	answerDelivered:   (*state).answered,
+	answerWithheld:    (*state).answered,
+	approvalRequested: (*state).foldApprovalRequested,
+	approvalShown:     (*state).foldApprovalShown,
+	approvalDecided:   (*state).foldApprovalDecided,
+	toolExecuted:      (*state).foldToolExecuted,
+}
+
+// applyToTurn applies the event e of the open turn t by the handler of its type.
 func (s *state) applyToTurn(t *turn, e journal.Event) error {
-	switch e.Type {
-	case turnStarted:
-		t.started = true
-		if t.input.Kind == kindApproval {
-			s.addApprovalContext(t)
-			return nil
-		}
-		s.context = append(s.context, entry{turn: t.seq, message: t.seen()})
-	case contextCompacted:
-		return s.compact(e)
-	case modelReplied:
-		return s.reply(t, e)
-	case turnFinished:
-		return s.finish(t, e)
-	case answerDelivered, answerWithheld:
-		t.answered = true
-		s.closeIfComplete(t)
-	case approvalRequested:
-		return s.foldApprovalRequested(t, e)
-	case approvalShown:
-		return s.foldApprovalShown(t, e)
-	case approvalDecided:
-		return s.foldApprovalDecided(t, e)
-	case toolExecuted:
-		return s.foldToolExecuted(t, e)
-	default:
+	handle, ok := turnEvents[e.Type]
+	if !ok {
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
+	return handle(s, t, e)
+}
+
+// start records the turn.started of the turn t: the message of its input in the context, or, for an approval, the
+// notice of its decision once it is known.
+func (s *state) start(t *turn, _ journal.Event) error {
+	t.started = true
+	if t.input.Kind == kindApproval {
+		s.addApprovalContext(t)
+		return nil
+	}
+	s.context = append(s.context, entry{turn: t.seq, message: t.seen()})
+	return nil
+}
+
+// answered records the answer.delivered or answer.withheld of the turn t.
+func (s *state) answered(t *turn, _ journal.Event) error {
+	t.answered = true
+	s.closeIfComplete(t)
 	return nil
 }
 
