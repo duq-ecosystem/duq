@@ -17,6 +17,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 )
 
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
@@ -290,7 +291,7 @@ func pipedProcess(t *testing.T, lines ...string) (*Engine, *process) {
 	inR, outW := io.Pipe()
 	p.stdout = inR
 	p.out = bufio.NewReader(inR)
-	e := &Engine{cfg: cfg, proc: p}
+	e := &Engine{cfg: cfg, proc: p, bridge: mcpbridge.New()}
 	go func() {
 		defer func() {
 			if err := outW.Close(); err != nil {

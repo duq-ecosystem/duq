@@ -78,7 +78,7 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 
 // check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
 func check(ctx context.Context, cfg engine.Config, token string) error {
-	e := &Engine{cfg: cfg}
+	e := newEngine(cfg)
 	_, err := e.timed(ctx, engine.Request{
 		System:   "Answer in one word.",
 		Messages: []dialog.Message{{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "Hello"}}}},
@@ -96,7 +96,12 @@ type Engine struct {
 
 // New returns the engine. The CLI starts with the first call.
 func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg}, nil
+	return newEngine(cfg), nil
+}
+
+// newEngine returns the engine of the configuration with its MCP bridge.
+func newEngine(cfg engine.Config) *Engine {
+	return &Engine{cfg: cfg, bridge: mcpbridge.New()}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
@@ -130,7 +135,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	defer e.takeParts()
+	defer e.bridge.TakeParts()
 	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig) //nolint:contextcheck // the process outlives the call: it stops with stop or close.
 	if err != nil {
 		return engine.Reply{}, err
@@ -145,36 +150,18 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch, hasTools)
 }
 
+// prepareTools offers the provider's tools through the bridge and returns the path of the MCP config that names it,
+// and whether there are tools.
 func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (string, bool, error) {
-	if provider == nil {
-		return "", false, nil
-	}
-	if e.bridge == nil {
-		e.bridge = mcpbridge.New()
-	}
-	listed, err := e.bridge.SetStep(ctx, provider)
-	if err != nil {
+	offer, err := e.bridge.Offer(ctx, provider)
+	if err != nil || offer.URL == "" {
 		return "", false, err
 	}
-	if len(listed) == 0 {
-		return "", false, nil
-	}
-	url, err := e.bridge.Listen(ctx)
-	if err != nil {
-		return "", false, err
-	}
-	path, err := writeMCPConfig(e.cfg.Dir, url, e.bridge.Token())
+	path, err := writeMCPConfig(e.cfg.Dir, offer.URL, offer.Token)
 	if err != nil {
 		return "", false, err
 	}
 	return path, true, nil
-}
-
-func (e *Engine) takeParts() []dialog.Part {
-	if e.bridge == nil {
-		return nil
-	}
-	return e.bridge.TakeParts()
 }
 
 // process returns the running process of the system text, MCP config path, and session, and whether its session is
@@ -261,9 +248,9 @@ func (e *Engine) result(p *process, line outputLine, reasoning, failure string) 
 	case failure == "rate_limit":
 		return engine.Reply{}, errLimit
 	}
-	parts := e.takeParts()
-	if e.bridge != nil && e.bridge.Err() != nil {
-		return engine.Reply{}, e.bridge.Err()
+	parts := e.bridge.TakeParts()
+	if err := e.bridge.Err(); err != nil {
+		return engine.Reply{}, err
 	}
 	reply, err := line.outcome(reasoning, parts)
 	if err == nil {
@@ -275,18 +262,13 @@ func (e *Engine) result(p *process, line outputLine, reasoning, failure string) 
 // Close closes the input of the process, if there is one, waits for it to exit, and stops the MCP bridge.
 func (e *Engine) Close() error {
 	e.closed = true
-	var procErr, bridgeErr error
+	var procErr error
 	if e.proc != nil {
 		p := e.proc
 		e.proc = nil
 		procErr = p.close()
 	}
-	if e.bridge != nil {
-		b := e.bridge
-		e.bridge = nil
-		bridgeErr = b.Close()
-	}
-	return errors.Join(procErr, bridgeErr)
+	return errors.Join(procErr, e.bridge.Close())
 }
 
 // stop kills the process, if there is one, and waits for it to exit.

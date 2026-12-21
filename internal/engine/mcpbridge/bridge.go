@@ -48,7 +48,7 @@ type Bridge struct {
 	mu         sync.Mutex
 	registered []string
 	step       *stepState
-	// err is the first error the provider returned since the last SetStep.
+	// err is the first error the provider returned since the last setStep.
 	err        error
 	httpServer *http.Server
 	url        string
@@ -77,11 +77,6 @@ func New() *Bridge {
 	return b
 }
 
-// Token returns the bearer token required by handler.
-func (b *Bridge) Token() string {
-	return b.token
-}
-
 // handler returns the bearer-checked MCP HTTP handler.
 func (b *Bridge) handler() http.Handler {
 	want := []byte("Bearer " + b.token)
@@ -95,8 +90,29 @@ func (b *Bridge) handler() http.Handler {
 	})
 }
 
-// SetStep syncs the MCP server's registered tools with p.List and resets the recorded trace for a new step.
-func (b *Bridge) SetStep(ctx context.Context, p tools.Provider) ([]tools.Tool, error) {
+// Offer is where a runtime reaches the tools of a step.
+type Offer struct {
+	URL   string
+	Token string
+	Tools []tools.Tool
+}
+
+// Offer makes the provider's tools the tools of the step and returns where the runtime reaches them; the zero Offer
+// when provider is nil or lists none.
+func (b *Bridge) Offer(ctx context.Context, provider tools.Provider) (Offer, error) {
+	listed, err := b.setStep(ctx, provider)
+	if err != nil || len(listed) == 0 {
+		return Offer{}, err
+	}
+	url, err := b.listen(ctx)
+	if err != nil {
+		return Offer{}, err
+	}
+	return Offer{URL: url, Token: b.token, Tools: listed}, nil
+}
+
+// setStep syncs the MCP server's registered tools with p.List and resets the recorded trace for a new step.
+func (b *Bridge) setStep(ctx context.Context, p tools.Provider) ([]tools.Tool, error) {
 	var listed []tools.Tool
 	if p != nil {
 		var err error
@@ -137,7 +153,7 @@ func (b *Bridge) SetStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	return listed, nil
 }
 
-// Err returns the first error the step's provider returned from Call since the last SetStep: a failure of the core,
+// Err returns the first error the step's provider returned from Call since the last setStep: a failure of the core,
 // which fails the step.
 func (b *Bridge) Err() error {
 	b.mu.Lock()
@@ -158,9 +174,9 @@ func (b *Bridge) TakeParts() []dialog.Part {
 	return parts
 }
 
-// Listen starts the loopback HTTP server once and returns its MCP endpoint URL. Subsequent calls return the same URL so
+// listen starts the loopback HTTP server once and returns its MCP endpoint URL. Subsequent calls return the same URL so
 // a kept CLI process does not restart between turns.
-func (b *Bridge) Listen(ctx context.Context) (string, error) {
+func (b *Bridge) listen(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.url != "" {
