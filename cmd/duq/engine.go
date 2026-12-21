@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
+	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
@@ -140,7 +141,7 @@ func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) 
 		return nil, fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
 	return func(store secrets.Store) (engine.Engine, error) {
-		engineCfg.Credentials = engineCredentials(store, name)
+		engineCfg.Credentials = credentialsstore.New(store, name)
 		return adapter.New(engineCfg)
 	}, nil
 }
