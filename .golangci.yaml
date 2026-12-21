@@ -163,7 +163,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
-            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
         api:
           list-mode: strict
@@ -276,10 +275,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
-            - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/charmbracelet/x/ansi
             - github.com/creack/pty
-            - github.com/google/uuid
             - github.com/muesli/cancelreader
             - github.com/vito/midterm
             - golang.org/x/term
@@ -313,8 +310,6 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/antigravity$
             - github.com/duq-ecosystem/duq/internal/engine/claude$
@@ -451,9 +446,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
-            - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
-            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/publicaddress$
@@ -484,7 +477,6 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/nodes$
@@ -571,7 +563,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/remote$
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1$
-            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/identity/postgres$
             - github.com/duq-ecosystem/duq/internal/install$
