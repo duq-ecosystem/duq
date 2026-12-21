@@ -130,6 +130,13 @@ func New(p Parts) (*Agent, error) {
 	owner := &place{channel: p.DefaultChannel}
 	l := &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)}
 	ap := &approvals{channels: cards, execute: p.Gate.ExecuteApproved, place: owner, ledger: l}
+	l.state.kinds = map[kind]inputKind{
+		kindMessage: {before: ap.closeUnanswered},
+		kindVersion: {received: (*state).greeted},
+		kindApproval: {
+			text: (*turn).approvalAnswer, start: (*state).addApprovalContext, seen: (*turn).approvalNotice, before: ap.prepare,
+		},
+	}
 	turnTools := func(rec approval.Recorder, nextID func() string) tools.Provider {
 		return p.Tools(p.Gate.ForTurn(rec, nextID))
 	}
@@ -140,7 +147,6 @@ func New(p Parts) (*Agent, error) {
 		approvals: ap,
 		turns: &turns{
 			engine: p.Engine, tools: turnTools, limits: p.Limits, channels: byName, ledger: l, approvals: ap,
-			before: map[kind]func(context.Context, *turn) (bool, error){kindApproval: ap.prepare, kindMessage: ap.closeUnanswered},
 		},
 	}, nil
 }

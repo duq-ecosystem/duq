@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,11 +46,26 @@ const (
 	kindApproval kind = "approval"
 )
 
-// unknownKindError is the error of an input.received of a kind that is not message, version or approval, an empty one
+// unknownKindError is the error of an input.received of a kind the table of kinds does not hold, an empty one
 // included.
 type unknownKindError kind
 
 func (k unknownKindError) Error() string { return fmt.Sprintf("unknown input kind %q", string(k)) }
+
+// inputKind is everything that differs between the kinds of input; a nil function leaves a turn of the kind as a turn
+// of a message is there.
+type inputKind struct {
+	// received takes what the input.received e tells the state beyond the turn it opens.
+	received func(s *state, e journal.Event)
+	// text returns the answer of the finished turn in place of the model's.
+	text func(t *turn) string
+	// start records the turn.started of the turn in place of putting its message into the context.
+	start func(s *state, t *turn)
+	// seen returns the message of the turn as the model sees it.
+	seen func(t *turn) dialog.Message
+	// before runs before the step of the turn and reports whether the step goes on.
+	before func(ctx context.Context, t *turn) (bool, error)
+}
 
 // inputData is the data of an input.received.
 type inputData struct {
@@ -96,9 +112,11 @@ func event(turn int64, eventType string, data any) (journal.Event, error) {
 
 // turn is what the journal says about one turn whose answer is not delivered or withheld yet.
 type turn struct {
-	seq     int64
-	origin  string
-	input   inputData
+	seq    int64
+	origin string
+	input  inputData
+	// kind is the entry of the kind of its input in the table of kinds.
+	kind    inputKind
 	started bool
 	// answer is the text of the model's message once it replied.
 	answer string
@@ -118,14 +136,16 @@ func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
 	}
-	if t.input.Kind == kindApproval && t.decided == nil {
-		return "", false
+	if t.kind.text != nil {
+		return shown(t.kind.text(t))
 	}
 	return shown(t.answer)
 }
 
 // state is the view of the journal the runner works from.
 type state struct {
+	// kinds is the table of the kinds of input.
+	kinds map[kind]inputKind
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, in seq order.
@@ -200,22 +220,27 @@ func (s *state) fold(events []journal.Event) error {
 	return nil
 }
 
-// received opens the turn of the input.received e, and takes the last greeted version from an input of the kind
-// version.
+// received opens the turn of the input.received e with the entry of its kind, and has the kind take the rest.
 func (s *state) received(e journal.Event) error {
 	t := &turn{seq: e.Seq, origin: e.Origin}
 	s.open = append(s.open, t)
 	if err := json.Unmarshal(e.Data, &t.input); err != nil {
 		return err
 	}
-	switch t.input.Kind {
-	case kindMessage, kindApproval:
-	case kindVersion:
-		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
-	default:
+	k, ok := s.kinds[t.input.Kind]
+	if !ok {
 		return unknownKindError(t.input.Kind)
 	}
+	t.kind = k
+	if k.received != nil {
+		k.received(s, e)
+	}
 	return nil
+}
+
+// greeted takes the last greeted version from the input.received e of a version.
+func (s *state) greeted(e journal.Event) {
+	s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
 }
 
 func (s *state) apply(e journal.Event) error {
@@ -255,12 +280,11 @@ func (s *state) applyToTurn(t *turn, e journal.Event) error {
 	return handle(s, t, e)
 }
 
-// start records the turn.started of the turn t: the message of its input in the context, or, for an approval, the
-// notice of its decision once it is known.
+// start records the turn.started of the turn t: the message of its input in the context, unless its kind starts it.
 func (s *state) start(t *turn, _ journal.Event) error {
 	t.started = true
-	if t.input.Kind == kindApproval {
-		s.addApprovalContext(t)
+	if t.kind.start != nil {
+		t.kind.start(s, t)
 		return nil
 	}
 	s.context = append(s.context, entry{turn: t.seq, message: t.seen()})

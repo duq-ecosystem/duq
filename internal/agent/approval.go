@@ -87,10 +87,11 @@ func (r *turnRecorder) Record(_ context.Context, p approval.Pending) error {
 	return nil
 }
 
-// seen returns the message of the turn as the model sees it, including approval notices and command marks.
+// seen returns the message of the turn as the model sees it, including unanswered approvals and command marks, unless
+// its kind sees it otherwise.
 func (t *turn) seen() dialog.Message {
-	if t.input.Kind == kindApproval && t.decided != nil {
-		return dialog.TextMessage(dialog.User, t.approvalNotice())
+	if t.kind.seen != nil {
+		return t.kind.seen(t)
 	}
 	if len(t.unanswered) == 0 && t.input.Command == "" {
 		return t.input.Message
@@ -106,16 +107,27 @@ func (t *turn) seen() dialog.Message {
 	return dialog.TextMessage(t.input.Message.Role, b.String())
 }
 
-func (t *turn) approvalNotice() string {
+// approvalNotice returns the message of a turn of an approval as the model sees it: the notice of its decision, which
+// the context receives once it is known.
+func (t *turn) approvalNotice() dialog.Message {
 	d := t.decided
 	if d.status == channel.ApprovalRejected {
-		return fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments))
+		return dialog.TextMessage(dialog.User, fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments)))
 	}
 	outcome := "executed"
 	if t.executed.IsError {
 		outcome = "error"
 	}
-	return fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, t.executed.Content)
+	return dialog.TextMessage(dialog.User, fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, t.executed.Content))
+}
+
+// approvalAnswer returns the answer of a finished turn of an approval: the silence marker when the approval was no
+// longer pending and the turn ended without a step, else the model's.
+func (t *turn) approvalAnswer() string {
+	if t.decided == nil {
+		return silence
+	}
+	return t.answer
 }
 
 // unshown returns the requested approvals of t that have neither been shown nor decided.
