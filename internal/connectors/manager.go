@@ -517,7 +517,8 @@ func names(list []string) string {
 	return strings.Join(list, ", ")
 }
 
-// Remove deletes the connector, its tools, its secret and its sign-in.
+// Remove ends the sign-in under way of the connector, and deletes the connector, its tools, its secret and its
+// sign-in.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if errors.Is(err, ErrNotFound) {
@@ -526,6 +527,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	m.signIns.forget(connector)
 	return c.Title + " is removed.", m.drop(ctx, connector)
 }
 

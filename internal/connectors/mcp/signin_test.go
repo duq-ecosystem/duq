@@ -172,7 +172,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	mux.HandleFunc("refusing.test/token", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		if _, err := w.Write([]byte(`{"error":"invalid_client"}`)); err != nil {
+		if _, err := w.Write([]byte(`{"error":"invalid_grant"}`)); err != nil {
 			t.Error(err)
 		}
 	})
