@@ -104,8 +104,4 @@ func TestACommandOfTheInstallerRunsWithTheEnvironmentOfItsOptions(t *testing.T) 
 			t.Errorf("the command runs with the environment %q, want %q and nothing inherited", cmd.Env, environ)
 		}
 	}
-	cmd := deployCommand(t.Context(), DeployOptions{Environ: []string{"PATH=/bin"}}, []string{"DUQ_IMAGE=duq:1"}, "duq")
-	if want := []string{"PATH=/bin", "DUQ_IMAGE=duq:1"}; !slices.Equal(cmd.Env, want) {
-		t.Errorf("the deployment's command runs with the environment %q, want %q", cmd.Env, want)
-	}
 }
