@@ -118,14 +118,16 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 func inMemory(ids identity.Identity, store secrets.Store) outside {
 	return outside{
 		database: func(context.Context, *pgxpool.Config) (database, error) {
+			connected := connectorstest.New()
 			return database{
-				identity:   ids,
-				journal:    journaltest.New(),
-				connectors: connectorstest.New(),
-				secrets:    func(*secretspg.Sealer) secrets.Store { return store },
-				prepare:    func(context.Context) error { return nil },
-				ping:       func(context.Context) error { return nil },
-				close:      func() {},
+				identity:       ids,
+				journal:        journaltest.New(),
+				connectors:     connected,
+				connectorTools: connected,
+				secrets:        func(*secretspg.Sealer) secrets.Store { return store },
+				prepare:        func(context.Context) error { return nil },
+				ping:           func(context.Context) error { return nil },
+				close:          func() {},
 			}, nil
 		},
 		transport:  unreachableTransport{},

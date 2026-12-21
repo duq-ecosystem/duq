@@ -6,7 +6,7 @@
 ## 2. The ports
 
 - [x] 2.1 The test of `Pipeline: The callback answers the browser as before` in `internal/api`; `Authorize`, `Refuse`; no HTTP in the sign-ins (D-2)
-- [ ] 2.2 `Store` and `ToolStore`; the `nolint` removed (D-3)
+- [x] 2.2 `Store` and `ToolStore`; the `nolint` removed (D-3)
 - [ ] 2.3 The test of `Pipeline: Of two sessions only the first renews a token`, green or adapted from the present one; `Grants` (D-4)
 
 ## 3. Written once

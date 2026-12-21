@@ -21,7 +21,10 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
-var _ connectors.Store = (*Store)(nil)
+var (
+	_ connectors.Store     = (*Store)(nil)
+	_ connectors.ToolStore = (*Store)(nil)
+)
 
 // New returns the store in the database of pool.
 func New(pool *pgxpool.Pool) *Store {

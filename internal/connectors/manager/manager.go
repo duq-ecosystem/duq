@@ -29,6 +29,7 @@ const streamableHTTP = "streamable-http"
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
 	store     connectors.Store
+	toolStore connectors.ToolStore
 	client    connectors.Servers
 	catalogue *catalogue
 	vault     *vault
@@ -37,19 +38,19 @@ type Manager struct {
 	tools, text int
 }
 
-// New returns the manager of the connectors in store, reached by client, found in the shipped list and in
-// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, that keeps at most
-// tools tools of a server, each with a description and a schema of at most text bytes.
-func New(store connectors.Store, client connectors.Servers, reg connectors.Registry, keys secrets.Store, signIns *SignIns,
-	tools, text int,
+// New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
+// shipped list and in the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns,
+// that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
+func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
+	keys secrets.Store, signIns *SignIns, tools, text int,
 ) (*Manager, error) {
 	found, err := newCatalogue(reg)
 	if err != nil {
 		return nil, err
 	}
 	return &Manager{
-		store: store, client: client, catalogue: found, vault: newVault(keys, signIns.publicURL), signIns: signIns,
-		tools: tools, text: text,
+		store: store, toolStore: toolStore, client: client, catalogue: found, vault: newVault(keys, signIns.publicURL),
+		signIns: signIns, tools: tools, text: text,
 	}, nil
 }
 
@@ -215,7 +216,7 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	for _, t := range kept {
 		names = append(names, t.Name)
 	}
-	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
+	if err := m.toolStore.SetTools(ctx, c.Name, kept); err != nil {
 		return "", err
 	}
 	text := []string{fmt.Sprintf("%s is connected as %s with %d tools: %s.", c.Title, c.Name, len(kept), strings.Join(names, ", "))}
@@ -300,7 +301,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
 		return "There is no state " + state + ": a tool asks, is free or is off.", nil
 	}
-	kept, err := m.store.Tools(ctx, connector)
+	kept, err := m.toolStore.Tools(ctx, connector)
 	if err != nil {
 		return "", err
 	}
@@ -314,7 +315,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 			return c.Title + " has no tool " + name + ".", nil
 		}
 	}
-	if err := m.store.SetState(ctx, connector, tools, connectors.State(state)); err != nil {
+	if err := m.toolStore.SetState(ctx, connector, tools, connectors.State(state)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(tools), state), nil
@@ -327,7 +328,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	if told != "" || err != nil {
 		return told, err
 	}
-	before, err := m.store.Tools(ctx, connector)
+	before, err := m.toolStore.Tools(ctx, connector)
 	if err != nil {
 		return "", err
 	}
@@ -337,7 +338,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	}
 	after, _ := m.choose(c, definitions)
 	added, changed, gone := compare(before, after)
-	if err := m.store.SetTools(ctx, connector, after); err != nil {
+	if err := m.toolStore.SetTools(ctx, connector, after); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
@@ -379,7 +380,7 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 			line += ", waits for a sign-in"
 		}
 		lines = append(lines, line)
-		tools, err := m.store.Tools(ctx, c.Name)
+		tools, err := m.toolStore.Tools(ctx, c.Name)
 		if err != nil {
 			return "", err
 		}

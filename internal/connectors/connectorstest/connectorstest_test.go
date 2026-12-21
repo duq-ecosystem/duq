@@ -1,12 +1,8 @@
 package connectorstest
 
-import (
-	"testing"
-
-	"github.com/duq-ecosystem/duq/internal/connectors"
-)
+import "testing"
 
 func TestTheStoreInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	Contract(t, func(*testing.T) connectors.Store { return New() })
+	Contract(t, func(*testing.T) Stores { return New() })
 }
