@@ -29,6 +29,6 @@
 
 ## 4. Checks
 
-- [ ] 4.1 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`
+- [x] 4.1 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`
 - [ ] 4.2 After the deployment: every scenario without `Pipeline:` in the real Telegram on `antigravity`, `claude`
       and `native`
