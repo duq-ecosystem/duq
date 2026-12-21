@@ -167,8 +167,8 @@ type caller struct {
 	token string
 }
 
-func (c caller) Call(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
-	resp, err := c.inner.Call(ctx, url, data)
+func (c caller) Call(ctx context.Context, address string, data *ta.RequestData) (*ta.Response, error) {
+	resp, err := c.inner.Call(ctx, address, data)
 	if err != nil {
 		return nil, &callError{text: strings.ReplaceAll(err.Error(), c.token, "<token>"), cause: err}
 	}

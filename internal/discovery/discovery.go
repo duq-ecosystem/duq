@@ -142,7 +142,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
 		InputSchema json.RawMessage `json:"input_schema"`
-	}{all[i].Name, all[i].Description, all[i].Schema()})
+	}{Name: all[i].Name, Description: all[i].Description, InputSchema: all[i].Schema()})
 	return tools.Result{Content: string(text)}, err
 }
 
@@ -211,7 +211,10 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		}
 		if score > 0 {
 			description := []rune(t.Description)
-			matches = append(matches, scored{found{t.Name, string(description[:min(len(description), cut)]), required}, score})
+			matches = append(matches, scored{
+				found: found{Name: t.Name, Description: string(description[:min(len(description), cut)]), Required: required},
+				score: score,
+			})
 		}
 	}
 	slices.SortStableFunc(matches, func(a, b scored) int { return b.score - a.score })
@@ -223,7 +226,7 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 	text, err := json.Marshal(struct {
 		Tools []found `json:"tools"`
 		More  int     `json:"more"`
-	}{records, len(matches) - shown})
+	}{Tools: records, More: len(matches) - shown})
 	return tools.Result{Content: string(text)}, err
 }
 
