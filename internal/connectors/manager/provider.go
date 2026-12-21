@@ -295,10 +295,11 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 	if err != nil || wrong != "" {
 		return "", nil, wrong, err
 	}
-	c, _, refused, err := p.manager.connector(ctx, args.Server)
-	if refused != "" || err != nil {
-		return "", nil, refused, err
+	r, err := p.manager.connector(ctx, args.Server)
+	if r.refused != "" || err != nil {
+		return "", nil, r.refused, err
 	}
+	c := r.connector
 	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
 	var asks []string
 	for _, h := range asked(c.Headers) {
