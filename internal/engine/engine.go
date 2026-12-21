@@ -59,7 +59,8 @@ type Reply struct {
 	// Message has the role assistant: a reasoning part when the model thought, then the tool parts of the step in the
 	// order they ran, each call followed by its response, then a text part.
 	Message dialog.Message
-	// Usage is as the runtime reports for this call.
+	// Usage is the token counts of this call: InputTokens is the whole input, its cache reads included, so that the
+	// input and output tokens together are the size of the context.
 	Usage dialog.Usage
 	// Session is the session to name in the next call; empty for an engine without sessions.
 	Session string
