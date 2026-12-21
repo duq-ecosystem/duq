@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"regexp"
 	"time"
 
 	"google.golang.org/grpc"
@@ -22,8 +21,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-var nodeName = regexp.MustCompile(nodes.NamePattern)
-
 type config struct {
 	Name     string `env:"DUQ_NODE_NAME,required,notEmpty"`
 	CoreAddr string `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
@@ -37,7 +34,7 @@ func (p program) node(ctx context.Context) (err error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
-	if !nodeName.MatchString(cfg.Name) {
+	if !nodes.ValidName(cfg.Name) {
 		return fmt.Errorf("DUQ_NODE_NAME: must match %s", nodes.NamePattern)
 	}
 	if _, err := hex.DecodeString(cfg.Key); len(cfg.Key) != nodes.KeyDigits || err != nil {

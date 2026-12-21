@@ -60,7 +60,7 @@ func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
 
 func TestPlainQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
 	t.Parallel()
-	failed := errors.New("telegram unreachable")
+	failed := errors.New("channel unreachable")
 	s := Plain(strings.NewReader("token\n"), io.Discard, io.Discard)
 	_, err := s.Ask(t.Context(), tokenQuestion, func(context.Context, string) (string, error) { return "", failed })
 	if !errors.Is(err, failed) {

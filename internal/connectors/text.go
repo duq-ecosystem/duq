@@ -1,0 +1,58 @@
+package connectors
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/connectors/registry"
+)
+
+// serverLine returns the line of a server in a search.
+func serverLine(name, title, description string, key bool) string {
+	line := name + " — " + title + ": " + description
+	if key {
+		line += " (needs a key)"
+	}
+	return line
+}
+
+// title returns the title of the registry entry e, or its name when it has none.
+func title(e registry.Entry) string {
+	if e.Title == "" {
+		return e.Name
+	}
+	return e.Title
+}
+
+// notConnected returns the answer about the connector name that is not kept.
+func notConnected(name string) string {
+	return "No MCP server is connected as " + name + "."
+}
+
+// compare returns the names of the tools of after that before has not, of those that changed, and of the tools of
+// before that after has not.
+func compare(before, after []Tool) (added, changed, gone []string) {
+	for _, t := range after {
+		j := slices.IndexFunc(before, func(b Tool) bool { return b.Name == t.Name })
+		switch {
+		case j < 0:
+			added = append(added, t.Name)
+		case !before[j].Unchanged(t):
+			changed = append(changed, t.Name)
+		}
+	}
+	for _, b := range before {
+		if !slices.ContainsFunc(after, func(t Tool) bool { return t.Name == b.Name }) {
+			gone = append(gone, b.Name)
+		}
+	}
+	return added, changed, gone
+}
+
+// names returns the names joined by commas, or none when there is none.
+func names(list []string) string {
+	if len(list) == 0 {
+		return "none"
+	}
+	return strings.Join(list, ", ")
+}
