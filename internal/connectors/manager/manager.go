@@ -215,18 +215,13 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 }
 
 // unauthorized answers a server of c that asks for a sign-in, at its connection or, again, at a call of a tool: it
-// starts a sign-in, or says why Duq cannot sign in. A connection that cannot be signed in is dropped.
+// starts a sign-in, or says that Duq needs a public address for one. A connection that cannot be signed in is
+// dropped.
 func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, again bool) (string, error) {
-	var text string
-	switch {
-	case m.config.PublicURL == "":
-		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
-			"run the install command again and give one."
-	case c.Transport != connectors.StreamableHTTP:
-		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
-	default:
+	if m.config.PublicURL != "" {
 		return m.begin(ctx, c, again)
 	}
+	text := c.Title + " asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
 	if again {
 		return text, nil
 	}

@@ -117,7 +117,7 @@ func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors
 }
 
 // connection returns the SDK's transport of the server over httpClient, signed in by handler over the streamable
-// HTTP transport; the SDK signs in over no other.
+// HTTP transport; the SDK signs in over no other, so a handler for another is connectors.ErrNoSignIn.
 func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
 	switch s.Transport {
 	case connectors.StreamableHTTP:
@@ -125,6 +125,9 @@ func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuth
 			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
 		}, nil
 	case connectors.SSE:
+		if handler != nil {
+			return nil, connectors.ErrNoSignIn
+		}
 		return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}, nil
 	default:
 		return nil, fmt.Errorf("unknown transport %q", s.Transport)

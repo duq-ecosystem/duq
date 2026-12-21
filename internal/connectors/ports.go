@@ -15,7 +15,8 @@ type Servers interface {
 	// Call calls the tool of the server with the arguments.
 	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
-	// returns the tools the server lists. The session is bounded by ctx alone.
+	// returns the tools the server lists. The session is bounded by ctx alone. Over a transport Duq does not sign in
+	// over, it returns ErrNoSignIn before any request.
 	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error)
 }
 
@@ -29,6 +30,9 @@ type Registry interface {
 
 // ErrUnauthorized is the error of a server that answered with the status 401.
 var ErrUnauthorized = errors.New("the server asks for a sign-in")
+
+// ErrNoSignIn is the error of a server sent a sign-in over a transport Duq does not sign in over.
+var ErrNoSignIn = errors.New("the transport of the server is not one Duq signs in over")
 
 // ErrTooLarge is the error of a server that answered with a response longer than the client's bound.
 var ErrTooLarge = errors.New("the answer is longer than Duq reads")

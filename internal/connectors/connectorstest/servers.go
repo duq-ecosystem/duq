@@ -101,6 +101,9 @@ func (s *Servers) Call(_ context.Context, srv connectors.Server, tool string, ar
 // SignIn gives fetch the link <address>/authorize?state=<n> of a new state n, keeps the grant {"code":<code>} of the
 // code it returns by the server's OAuth, and returns the tools of the server.
 func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
+	if srv.Transport != connectors.StreamableHTTP {
+		return nil, connectors.ErrNoSignIn
+	}
 	server, err := s.request(Request{Server: srv})
 	switch {
 	case err != nil:

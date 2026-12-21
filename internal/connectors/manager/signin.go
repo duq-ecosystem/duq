@@ -238,6 +238,8 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, tex
 	switch {
 	case errors.As(err, &refused):
 		return c.Title + " did not sign in: " + refused.Error()
+	case errors.Is(err, connectors.ErrNoSignIn):
+		return c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
 	case errors.Is(context.Cause(signing), errLate):
 		return c.Title + " did not sign in: " + errLate.Error()
 	case err != nil && linked && signing.Err() != nil:
