@@ -18,14 +18,11 @@ var outsideToolName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 // outsideName matches a run of characters a connector's name does not have.
 var outsideName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// entryName returns the name of the connector of the registry entry name: the part after its last slash, or, when
-// taken reports that name taken, that part, a dash and the part before it.
-func entryName(name string, taken func(string) bool) string {
+// entryNames returns the name of the connector of the registry entry name, the part after its last slash, and the
+// name it takes when that one is taken: that part, a dash and the part before it.
+func entryNames(name string) (first, second string) {
 	before, last := path.Split(name)
-	if n := connectorName(last); !taken(n) {
-		return n
-	}
-	return connectorName(last + "-" + path.Base(before))
+	return connectorName(last), connectorName(last + "-" + path.Base(before))
 }
 
 // connectorName returns s in lower case with every run of other characters than a-z and 0-9 turned into one dash,

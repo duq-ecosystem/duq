@@ -116,8 +116,21 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 // with a description and a schema of at most text bytes, and reads at most body bytes of one response of a server.
 func (f *fixture) bounded(t *testing.T, tools, text int, body int64) *manager.Manager {
 	t.Helper()
-	m, err := manager.New(f.store, f.store, mcp.New(f.hosts, timeout, 100000, body),
-		registry.New(f.hosts, "https://"+registryHost, 10, timeout), f.secrets, f.signIns, tools, text)
+	return f.built(t, f.store, f.secrets, tools, text, body)
+}
+
+// over returns the Manager of the fixture over the store of connectors store and the store of secrets keys.
+func (f *fixture) over(t *testing.T, store connectors.Store, keys secrets.Store) *manager.Manager {
+	t.Helper()
+	return f.built(t, store, keys, 200, 16384, 10485760)
+}
+
+// built returns a Manager over the store of connectors store, the fixture's store of tools, the store of secrets keys
+// and the fixture's hosts, with the bounds of bounded.
+func (f *fixture) built(t *testing.T, store connectors.Store, keys secrets.Store, tools, text int, body int64) *manager.Manager {
+	t.Helper()
+	m, err := manager.New(store, f.store, mcp.New(f.hosts, timeout, 100000, body),
+		registry.New(f.hosts, "https://"+registryHost, 10, timeout), keys, f.signIns, tools, text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -780,4 +793,77 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	if empty != "No MCP server is connected." || got != want {
 		t.Fatalf("List returned %q, then\n%s\nwant\n%s", empty, got, want)
 	}
+}
+
+// errBroken is the failure of a store in these tests.
+var errBroken = errors.New("the store is broken")
+
+// brokenGet is the store of connectors in memory whose Get of the name fails.
+type brokenGet struct {
+	*connectorstest.Store
+	name string
+}
+
+func (s brokenGet) Get(ctx context.Context, name string) (connectors.Connector, error) {
+	if name == s.name {
+		return connectors.Connector{}, errBroken
+	}
+	return s.Store.Get(ctx, name)
+}
+
+func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv-test", Title: "srv.test", URL: "https://srv.test/other", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetTools(t.Context(), "srv-test", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.serve("srv.test", sdkTool("find", "Finds"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+	if want := "srv.test is connected as srv-test-mcp with 1 tools: find."; !strings.HasPrefix(got, want) {
+		t.Fatalf("Connect returned %q, want it to begin %q", got, want)
+	}
+	if kept, err := f.store.Get(t.Context(), "srv-test"); err != nil || kept.URL != "https://srv.test/other" {
+		t.Fatalf("the store holds srv-test as %+v, %v; want it at https://srv.test/other", kept, err)
+	}
+}
+
+func TestPipelineAnApprovedConnectionDoesNotBecomeAnotherConnector(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+	p := manager.NewProvider(f.manager)
+	_, frozen := card(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
+	f.keep(t, "srv-test", connectors.Free, "x")
+
+	got, err := p.Call(t.Context(), "connectors_connect", frozen)
+
+	if want := "srv-test is connected at another address: https://srv-test.test/mcp."; err != nil || got.Content != want {
+		t.Fatalf("the approved call returned %+v, %v; want %q", got, err, want)
+	}
+	if want := map[string]connectors.State{"x": connectors.Free}; !reflect.DeepEqual(f.states(t, "srv-test"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv-test"), want)
+	}
+	if asked := f.hosts.requests("srv.test"); len(asked) != 0 {
+		t.Fatalf("the server was asked %d requests, want none", len(asked))
+	}
+}
+
+func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("find", "Finds"))
+
+	got, err := f.over(t, brokenGet{Store: f.store, name: "srv-test"}, f.secrets).Connect(t.Context(), "https://srv.test/mcp")
+
+	if !errors.Is(err, errBroken) {
+		t.Fatalf("Connect returned %q, %v; want the store's error", got, err)
+	}
+	f.expectNoConnectors(t)
 }
