@@ -55,7 +55,7 @@ difference; that is the owner's decision, and the numbers below are what each ne
 
 | Package or file | Target | What the lines are, and why not fewer |
 |---|---|---|
-| `internal/connectors` | 136 | Five interfaces, nine value types, three errors, `ClientDocument`. |
+| `internal/connectors` | 136 | Five interfaces, nine value types, five errors, `ClientDocument`. |
 | `manager/manager.go` | 374 | Seven actions (search, connect, key, set tools, refresh, remove, list), each with the texts the specs fix word for word; the rule of an address; the choice of the tools kept; the check of the shipped list. |
 | `manager/provider.go` | 287 | Six tool definitions whose descriptions and schemas are about 70 lines of text; three cards; the list and the call of the kept tools; a description cut between words. |
 | `manager/vault.go` | 120 | The keys and the grant of a connector as two secrets, the headers a server is sent, one renewal at a time. |
