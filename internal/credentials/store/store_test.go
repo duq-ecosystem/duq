@@ -44,7 +44,7 @@ func TestRemovedEngineCredentialsAreNoLongerKept(t *testing.T) {
 func TestTheEngineCredentialsAreOneRowOfTheStore(t *testing.T) {
 	t.Parallel()
 	secretStore := secretstest.New()
-	if err := secretStore.Put(t.Context(), "channel/example", "abc-secret"); err != nil {
+	if err := secretStore.Put(t.Context(), "channel/telegram", "abc-secret"); err != nil {
 		t.Fatal(err)
 	}
 	credentials := store.New(secretStore, "native")
@@ -60,7 +60,7 @@ func TestTheEngineCredentialsAreOneRowOfTheStore(t *testing.T) {
 	if secret, kept, err := credentials.Load(t.Context()); err != nil || kept {
 		t.Errorf("the second Load returns %q, %v, %v; want nothing kept", secret, kept, err)
 	}
-	if value, err := secretStore.Get(t.Context(), "channel/example"); err != nil || value != "abc-secret" {
-		t.Errorf("channel/example is %q, %v; want %q", value, err, "abc-secret")
+	if value, err := secretStore.Get(t.Context(), "channel/telegram"); err != nil || value != "abc-secret" {
+		t.Errorf("channel/telegram is %q, %v; want %q", value, err, "abc-secret")
 	}
 }

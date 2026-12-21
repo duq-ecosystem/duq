@@ -13,7 +13,7 @@ import (
 
 func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
 	t.Parallel()
-	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "example", Address: "1", Message: dialog.Message{
+	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "first"}},
 	}})
 	if err != nil {
@@ -45,7 +45,7 @@ func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
 
 func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
 	t.Parallel()
-	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "example", Address: "1", Message: dialog.Message{
+	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "ok"}},
 	}})
 	if err != nil {
@@ -83,7 +83,7 @@ func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
 
 func TestTheJournalKeepsTheCacheCountOfACall(t *testing.T) {
 	t.Parallel()
-	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "example", Address: "1", Message: dialog.Message{
+	input, err := json.Marshal(inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}},
 	}})
 	if err != nil {
@@ -140,7 +140,7 @@ func (c *conversation) add(turn int64, eventType string, data any) int64 {
 // start folds the input.received and turn.started of a turn whose input is the text, and returns the turn's seq.
 func (c *conversation) start(text string) int64 {
 	c.t.Helper()
-	turn := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "example", Address: "1", Message: textOf(dialog.User, text)})
+	turn := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Message: textOf(dialog.User, text)})
 	c.add(turn, turnStarted, struct{}{})
 	return turn
 }
@@ -219,7 +219,7 @@ func TestACutOfNoEarlierTurnFails(t *testing.T) {
 func TestTheModelSeesTheMarkOfACommand(t *testing.T) {
 	t.Parallel()
 	c := &conversation{t: t}
-	help := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "example", Address: "1", Command: "help", Message: textOf(dialog.User, "/help")})
+	help := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "telegram", Address: "1", Command: "help", Message: textOf(dialog.User, "/help")})
 	c.add(help, turnStarted, struct{}{})
 	c.answer(help, "Ask me anything.")
 	plain := c.start("/notacommand")

@@ -19,7 +19,7 @@ func TestTheIdentityInPostgresKeepsTheContract(t *testing.T) {
 func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
-	if _, err := identitypg.New(pool).PairOwner(t.Context(), identity.Account{Channel: "example", ExternalID: "42", Address: "42"}); err != nil {
+	if _, err := identitypg.New(pool).PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
 		t.Fatal(err)
 	}
 

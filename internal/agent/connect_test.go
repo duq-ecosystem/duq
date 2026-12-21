@@ -11,7 +11,7 @@ import (
 
 func TestTheOwnerIsToldATextInTheDefaultChannel(t *testing.T) {
 	t.Parallel()
-	ch := &approvalChannel{plainChannel: plainChannel{name: "example"}}
+	ch := &approvalChannel{plainChannel: plainChannel{name: "telegram"}}
 	a := newAgent(t, Parts{Journal: journaltest.New(), Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 	if err := a.Start(t.Context()); err != nil {
 		t.Fatal(err)
