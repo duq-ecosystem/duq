@@ -11,8 +11,7 @@ code and no test of this repository is its subject.
 The capability SHALL be built of `internal/engine` (the port of a model call), `internal/engine/adapter` (what an
 engine adapter declares), `internal/engine/registry` (the adapters by name), `internal/engine/native` (the adapter of
 a model provider), `internal/credentials/store` (the key in the store of secrets) and `internal/engine/enginetest`
-(the port's doubles), each with one strict depguard rule in `.golangci.yaml` but `enginetest`, which as a package of
-tests' doubles has none.
+(the port's doubles), each with one strict depguard rule in `.golangci.yaml`.
 
 #### Scenario: Pipeline: The linter holds the import rules of engine-native
 - **WHEN** the pipeline runs `golangci-lint run`
