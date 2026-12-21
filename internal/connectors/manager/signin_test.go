@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
@@ -312,7 +314,7 @@ func TestARemovedConnectorKeepsNoToken(t *testing.T) {
 		if f.code(state) {
 			t.Fatal("the state of a removed connector is known")
 		}
-		f.expire()
+		synctest.Wait()
 		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
 			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
 		}
@@ -600,4 +602,42 @@ func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 			})
 		})
 	}
+}
+
+// countedRemove is the store of connectors in memory that counts its removals.
+type countedRemove struct {
+	*connectorstest.Store
+	removals *atomic.Int32
+}
+
+func (s countedRemove) Remove(ctx context.Context, name string) error {
+	s.removals.Add(1)
+	return s.Store.Remove(ctx, name)
+}
+
+func TestPipelineARemovedConnectorEndsItsSignInSilently(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
+		removals := &atomic.Int32{}
+		m := f.over(t, countedRemove{Store: f.store, removals: removals}, f.secrets)
+		must(t)(m.Connect(t.Context(), "https://srv.test/mcp"))
+
+		got := must(t)(m.Remove(t.Context(), "srv-test"))
+		synctest.Wait()
+
+		if got != "srv.test is removed." {
+			t.Fatalf("Remove returned %q, want that it is removed", got)
+		}
+		select {
+		case told := <-f.told:
+			t.Fatalf("the owner was told %q, want nothing", told)
+		default:
+		}
+		if n := removals.Load(); n != 1 {
+			t.Fatalf("the connector was dropped %d times, want once", n)
+		}
+	})
 }
