@@ -232,7 +232,7 @@ func (a *Agent) greet(ctx context.Context) error {
 		Channel: a.defaultChannel,
 		Address: a.address,
 		User:    a.owner,
-		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}},
+		Message: dialog.TextMessage(dialog.User, text),
 	})
 }
 
@@ -281,7 +281,7 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 		Address: m.Address,
 		User:    user.ID,
 		Command: m.Command,
-		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: m.Text}}},
+		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
 }
 
@@ -439,7 +439,7 @@ func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	instruction := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: compaction}}}
+	instruction := dialog.TextMessage(dialog.User, compaction)
 	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),
 		Summary:  a.state.summary,

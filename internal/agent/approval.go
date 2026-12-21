@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -76,7 +75,7 @@ func (r *turnRecorder) Record(_ context.Context, p approval.Pending) error {
 // seen returns the message of the turn as the model sees it, including approval notices and command marks.
 func (t *turn) seen() dialog.Message {
 	if t.input.Kind == kindApproval && t.decided != nil {
-		return dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: t.approvalNotice()}}}
+		return dialog.TextMessage(dialog.User, t.approvalNotice())
 	}
 	if len(t.unanswered) == 0 && t.input.Command == "" {
 		return t.input.Message
@@ -89,7 +88,7 @@ func (t *turn) seen() dialog.Message {
 		fmt.Fprintf(&b, "[command /%s]\n", t.input.Command)
 	}
 	b.WriteString(t.input.Message.Text())
-	return dialog.Message{Role: t.input.Message.Role, Parts: []dialog.Part{{Type: dialog.Text, Content: b.String()}}}
+	return dialog.TextMessage(t.input.Message.Role, b.String())
 }
 
 func (t *turn) approvalNotice() string {
@@ -143,8 +142,8 @@ func (s *state) addApprovalContext(t *turn) {
 }
 
 func (s *state) foldApprovalRequested(t *turn, e journal.Event) error {
-	var d approvalRequestedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[approvalRequestedData](e)
+	if err != nil {
 		return err
 	}
 	ap := &openApproval{approvalRequestedData: d, turn: t.seq}
@@ -154,8 +153,8 @@ func (s *state) foldApprovalRequested(t *turn, e journal.Event) error {
 }
 
 func (s *state) foldApprovalShown(t *turn, e journal.Event) error {
-	var d approvalShownData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[approvalShownData](e)
+	if err != nil {
 		return err
 	}
 	ap := s.approval(d.ID)
@@ -169,8 +168,8 @@ func (s *state) foldApprovalShown(t *turn, e journal.Event) error {
 }
 
 func (s *state) foldApprovalDecided(t *turn, e journal.Event) error {
-	var d approvalDecidedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[approvalDecidedData](e)
+	if err != nil {
 		return err
 	}
 	if d.Status != channel.ApprovalApproved && d.Status != channel.ApprovalRejected && d.Status != channel.ApprovalUnanswered {
@@ -195,8 +194,8 @@ func (s *state) foldApprovalDecided(t *turn, e journal.Event) error {
 }
 
 func (s *state) foldToolExecuted(t *turn, e journal.Event) error {
-	var d toolExecutedData
-	if err := json.Unmarshal(e.Data, &d); err != nil {
+	d, err := decode[toolExecutedData](e)
+	if err != nil {
 		return err
 	}
 	t.executed = &d
