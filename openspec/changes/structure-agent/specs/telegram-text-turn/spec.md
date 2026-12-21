@@ -116,9 +116,7 @@ of `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`. Only `cmd/duq`
 fold; `intake.go`, the owner check of everything inbound; `turns.go`, the turn loop and the delivery; `events.go`,
 every event's stored form and fold; `context.go`, what the model is given; `tell.go`; `agent.go`, which builds,
 starts and runs them; and the files the other capabilities of this package state. No part but the ledger SHALL
-read a field of the fold's state or of the ledger: the parts ask the ledger for the open turn and the open approvals
-by its methods, and read those values, which the fold keeps up to date as the journal grows; each part logs by the
-logger `Start` gives it.
+read a field of `state` or `ledger`.
 
 #### Scenario: Pipeline: A repeated origin is kept once by the ledger
 - **GIVEN** an agent whose journal holds the `input.received` with the origin `telegram:7`
