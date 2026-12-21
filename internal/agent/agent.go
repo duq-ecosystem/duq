@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"golang.org/x/sync/errgroup"
 )
 
 // errNoOwner stops the start of a core whose database has no owner.
@@ -187,24 +188,12 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.started == nil {
 		return errNotStarted
 	}
-	work, stop := context.WithCancel(ctx)
-	defer stop()
-	parts := append(make([]func(context.Context) error, 0, 1+len(a.channels)), a.run)
+	parts, work := errgroup.WithContext(ctx)
+	parts.Go(func() error { return a.run(work) })
 	for _, ch := range a.channels {
-		parts = append(parts, func(ctx context.Context) error { return a.started.intake.receive(ctx, ch) })
+		parts.Go(func() error { return a.started.intake.receive(work, ch) })
 	}
-	stopped := make(chan error, len(parts))
-	for _, part := range parts {
-		go func() { stopped <- part(work) }()
-	}
-	var first error
-	for range parts {
-		if err := <-stopped; err != nil && first == nil {
-			first = err
-			stop()
-		}
-	}
-	return first
+	return parts.Wait()
 }
 
 // run is the runner: it greets the owner, advances the open turns, and waits for a wake-up when it cannot advance.

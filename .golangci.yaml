@@ -244,6 +244,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - golang.org/x/sync/errgroup$
           deny: *machine
         engine-antigravity:
           list-mode: strict
