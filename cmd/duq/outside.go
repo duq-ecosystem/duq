@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"syscall"
 
+	"code.dny.dev/ssrf"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -61,7 +61,7 @@ type database struct {
 func realOutside() outside {
 	return outside{
 		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
-		connectors:   &http.Transport{DialContext: (&net.Dialer{Control: public}).DialContext, ForceAttemptHTTP2: true},
+		connectors:   &http.Transport{DialContext: (&net.Dialer{Control: public()}).DialContext, ForceAttemptHTTP2: true},
 		executable:   os.Executable,
 		engineListen: (&net.ListenConfig{}).Listen,
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
@@ -70,17 +70,16 @@ func realOutside() outside {
 	}
 }
 
-// public refuses a connection to an address that is loopback, private, link-local, unspecified or multicast.
-func public(_, address string, _ syscall.RawConn) error {
-	addrPort, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
+// public returns the control of a dialer that refuses, on any port, an address of the IANA special-purpose
+// registries, in the words the owner reads.
+func public() func(network, address string, conn syscall.RawConn) error {
+	guardian := ssrf.New(ssrf.WithAnyPort())
+	return func(network, address string, conn syscall.RawConn) error {
+		if err := guardian.Safe(network, address, conn); err != nil {
+			return fmt.Errorf("%s is not a public address: %w", address, err)
+		}
+		return nil
 	}
-	a := addrPort.Addr().Unmap()
-	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast() {
-		return fmt.Errorf("%s is not a public address", a)
-	}
-	return nil
 }
 
 // openPostgres returns the core's database in Postgres of cfg.
