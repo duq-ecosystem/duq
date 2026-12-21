@@ -366,6 +366,8 @@ func kinds() []struct {
 		{enginev1.FailureKind_FAILURE_KIND_REFUSED, engine.ErrRefused},
 		{enginev1.FailureKind_FAILURE_KIND_TIMEOUT, engine.ErrTimeout},
 		{enginev1.FailureKind_FAILURE_KIND_NO_USAGE, engine.ErrNoUsage},
+		{enginev1.FailureKind_FAILURE_KIND_TOOL_REJECTED, engine.ErrToolRejected},
+		{enginev1.FailureKind_FAILURE_KIND_CLOSED, engine.ErrClosed},
 	}
 }
 

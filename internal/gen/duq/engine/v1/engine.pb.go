@@ -25,14 +25,16 @@ const (
 type FailureKind int32
 
 const (
-	FailureKind_FAILURE_KIND_UNSPECIFIED FailureKind = 0
-	FailureKind_FAILURE_KIND_OTHER       FailureKind = 1
-	FailureKind_FAILURE_KIND_SIGNED_OUT  FailureKind = 2
-	FailureKind_FAILURE_KIND_NO_TEXT     FailureKind = 3
-	FailureKind_FAILURE_KIND_CUT_OFF     FailureKind = 4
-	FailureKind_FAILURE_KIND_REFUSED     FailureKind = 5
-	FailureKind_FAILURE_KIND_TIMEOUT     FailureKind = 6
-	FailureKind_FAILURE_KIND_NO_USAGE    FailureKind = 7
+	FailureKind_FAILURE_KIND_UNSPECIFIED   FailureKind = 0
+	FailureKind_FAILURE_KIND_OTHER         FailureKind = 1
+	FailureKind_FAILURE_KIND_SIGNED_OUT    FailureKind = 2
+	FailureKind_FAILURE_KIND_NO_TEXT       FailureKind = 3
+	FailureKind_FAILURE_KIND_CUT_OFF       FailureKind = 4
+	FailureKind_FAILURE_KIND_REFUSED       FailureKind = 5
+	FailureKind_FAILURE_KIND_TIMEOUT       FailureKind = 6
+	FailureKind_FAILURE_KIND_NO_USAGE      FailureKind = 7
+	FailureKind_FAILURE_KIND_TOOL_REJECTED FailureKind = 8
+	FailureKind_FAILURE_KIND_CLOSED        FailureKind = 9
 )
 
 // Enum value maps for FailureKind.
@@ -46,16 +48,20 @@ var (
 		5: "FAILURE_KIND_REFUSED",
 		6: "FAILURE_KIND_TIMEOUT",
 		7: "FAILURE_KIND_NO_USAGE",
+		8: "FAILURE_KIND_TOOL_REJECTED",
+		9: "FAILURE_KIND_CLOSED",
 	}
 	FailureKind_value = map[string]int32{
-		"FAILURE_KIND_UNSPECIFIED": 0,
-		"FAILURE_KIND_OTHER":       1,
-		"FAILURE_KIND_SIGNED_OUT":  2,
-		"FAILURE_KIND_NO_TEXT":     3,
-		"FAILURE_KIND_CUT_OFF":     4,
-		"FAILURE_KIND_REFUSED":     5,
-		"FAILURE_KIND_TIMEOUT":     6,
-		"FAILURE_KIND_NO_USAGE":    7,
+		"FAILURE_KIND_UNSPECIFIED":   0,
+		"FAILURE_KIND_OTHER":         1,
+		"FAILURE_KIND_SIGNED_OUT":    2,
+		"FAILURE_KIND_NO_TEXT":       3,
+		"FAILURE_KIND_CUT_OFF":       4,
+		"FAILURE_KIND_REFUSED":       5,
+		"FAILURE_KIND_TIMEOUT":       6,
+		"FAILURE_KIND_NO_USAGE":      7,
+		"FAILURE_KIND_TOOL_REJECTED": 8,
+		"FAILURE_KIND_CLOSED":        9,
 	}
 )
 
@@ -913,7 +919,7 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\ttool_call\x18\x02 \x01(\v2\x17.duq.engine.v1.ToolCallH\x00R\btoolCall\x12,\n" +
 	"\x05reply\x18\x03 \x01(\v2\x14.duq.engine.v1.ReplyH\x00R\x05reply\x122\n" +
 	"\afailure\x18\x04 \x01(\v2\x16.duq.engine.v1.FailureH\x00R\afailureB\a\n" +
-	"\x05event*\xe3\x01\n" +
+	"\x05event*\x9c\x02\n" +
 	"\vFailureKind\x12\x1c\n" +
 	"\x18FAILURE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12FAILURE_KIND_OTHER\x10\x01\x12\x1b\n" +
@@ -922,7 +928,9 @@ const file_duq_engine_v1_engine_proto_rawDesc = "" +
 	"\x14FAILURE_KIND_CUT_OFF\x10\x04\x12\x18\n" +
 	"\x14FAILURE_KIND_REFUSED\x10\x05\x12\x18\n" +
 	"\x14FAILURE_KIND_TIMEOUT\x10\x06\x12\x19\n" +
-	"\x15FAILURE_KIND_NO_USAGE\x10\a2Q\n" +
+	"\x15FAILURE_KIND_NO_USAGE\x10\a\x12\x1e\n" +
+	"\x1aFAILURE_KIND_TOOL_REJECTED\x10\b\x12\x17\n" +
+	"\x13FAILURE_KIND_CLOSED\x10\t2Q\n" +
 	"\rEngineService\x12@\n" +
 	"\x03Run\x12\x19.duq.engine.v1.RunRequest\x1a\x1a.duq.engine.v1.RunResponse(\x010\x01BBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1b\x06proto3"
 
