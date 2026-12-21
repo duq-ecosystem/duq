@@ -103,8 +103,9 @@ func arguments(model, system, session string, fresh bool, mcpConfig string) []st
 	return args
 }
 
-// writeMCPConfig writes the CLI's MCP configuration file pointing to Duq's loopback bridge.
-func writeMCPConfig(dir, url, token string) (string, error) {
+// writeMCPConfig writes the CLI's MCP configuration file pointing to Duq's loopback bridge, which the CLI presents
+// authorization to.
+func writeMCPConfig(dir, url, authorization string) (string, error) {
 	type server struct {
 		Type    string            `json:"type"`
 		URL     string            `json:"url"`
@@ -117,7 +118,7 @@ func writeMCPConfig(dir, url, token string) (string, error) {
 			mcpbridge.ServerName: {
 				Type:    "http",
 				URL:     url,
-				Headers: map[string]string{"Authorization": "Bearer " + token},
+				Headers: map[string]string{"Authorization": authorization},
 			},
 		},
 	}

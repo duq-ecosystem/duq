@@ -223,7 +223,7 @@ func TestTheClaudeCLIAllowsOnlyDuqMCPWhenToolsArePresent(t *testing.T) {
 func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	path, err := writeMCPConfig(dir, "http://127.0.0.1:4321/mcp", "secret-token")
+	path, err := writeMCPConfig(dir, "http://127.0.0.1:4321/mcp", "Bearer secret-token")
 	if err != nil {
 		t.Fatal(err)
 	}

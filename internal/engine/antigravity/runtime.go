@@ -20,10 +20,10 @@ import (
 
 // runtime is one process of the runtime and the connection to it.
 type runtime struct {
-	cfg      engine.Config
-	system   string
-	mcpURL   string
-	mcpToken string
+	cfg              engine.Config
+	system           string
+	mcpURL           string
+	mcpAuthorization string
 	// toolsDigest is the digest of the tools offered when the process started.
 	toolsDigest string
 	cmd         *exec.Cmd
@@ -72,7 +72,7 @@ func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig)
 		return nil, err
 	}
 	rt := &runtime{
-		cfg: cfg, system: system, mcpURL: mcp.url, mcpToken: mcp.token, toolsDigest: mcp.digest,
+		cfg: cfg, system: system, mcpURL: mcp.url, mcpAuthorization: mcp.authorization, toolsDigest: mcp.digest,
 		cmd: cmd, stdout: stdout, exited: make(chan struct{}), sessions: map[string]bool{},
 	}
 	rt.conn = acp.NewClientSideConnection(rt, stdin, stdout)
@@ -137,7 +137,7 @@ func hasCode(err error, code int) bool {
 	return errors.As(err, &reqErr) && reqErr.Code == code
 }
 
-func mcpServers(mcpURL, mcpToken string) []acp.McpServer {
+func mcpServers(mcpURL, authorization string) []acp.McpServer {
 	if mcpURL == "" {
 		return []acp.McpServer{}
 	}
@@ -146,7 +146,7 @@ func mcpServers(mcpURL, mcpToken string) []acp.McpServer {
 			Name:    mcpbridge.ServerName,
 			Type:    "http",
 			Url:     mcpURL,
-			Headers: []acp.HttpHeader{{Name: "Authorization", Value: "Bearer " + mcpToken}},
+			Headers: []acp.HttpHeader{{Name: "Authorization", Value: authorization}},
 		},
 	}}
 }
@@ -170,7 +170,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 	if session != "" && rt.sessions[session] {
 		return session, false, nil
 	}
-	servers := mcpServers(rt.mcpURL, rt.mcpToken)
+	servers := mcpServers(rt.mcpURL, rt.mcpAuthorization)
 	meta, err := sessionMeta(rt.mcpURL)
 	if err != nil {
 		return "", false, err

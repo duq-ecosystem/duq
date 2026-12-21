@@ -41,9 +41,10 @@ type stepState struct {
 
 // Bridge serves the active step's tools over MCP and records every tool call and response in order.
 type Bridge struct {
-	token      string
-	mcpServer  *mcp.Server
-	mcpHandler *mcp.StreamableHTTPHandler
+	// authorization is the value of the Authorization header a runtime presents: the bearer token.
+	authorization string
+	mcpServer     *mcp.Server
+	mcpHandler    *mcp.StreamableHTTPHandler
 
 	mu         sync.Mutex
 	registered []string
@@ -61,7 +62,7 @@ func New() *Bridge {
 	raw := make([]byte, tokenBytes)
 	_, _ = rand.Read(raw) // It never returns an error.
 	b := &Bridge{
-		token: hex.EncodeToString(raw),
+		authorization: "Bearer " + hex.EncodeToString(raw),
 		mcpServer: mcp.NewServer(
 			&mcp.Implementation{Name: ServerName, Version: "1.0.0"},
 			&mcp.ServerOptions{
@@ -79,7 +80,7 @@ func New() *Bridge {
 
 // handler returns the bearer-checked MCP HTTP handler.
 func (b *Bridge) handler() http.Handler {
-	want := []byte("Bearer " + b.token)
+	want := []byte(b.authorization)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := []byte(r.Header.Get("Authorization"))
 		if subtle.ConstantTimeCompare(got, want) != 1 {
@@ -92,9 +93,10 @@ func (b *Bridge) handler() http.Handler {
 
 // Offer is where a runtime reaches the tools of a step.
 type Offer struct {
-	URL   string
-	Token string
-	Tools []tools.Tool
+	URL string
+	// Authorization is the whole value of the Authorization header the runtime presents.
+	Authorization string
+	Tools         []tools.Tool
 }
 
 // Offer makes the provider's tools the tools of the step and returns where the runtime reaches them; the zero Offer
@@ -108,7 +110,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider) (Offer, err
 	if err != nil {
 		return Offer{}, err
 	}
-	return Offer{URL: url, Token: b.token, Tools: listed}, nil
+	return Offer{URL: url, Authorization: b.authorization, Tools: listed}, nil
 }
 
 // setStep syncs the MCP server's registered tools with p.List and resets the recorded trace for a new step.
