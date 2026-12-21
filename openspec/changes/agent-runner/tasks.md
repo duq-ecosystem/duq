@@ -7,7 +7,7 @@
 
 - [x] 2.1 D-6 … D-11, the tests green after each
 - [x] 2.2 D-13, D-14, D-15
-- [ ] 2.3 `AGENTS.md`, `.golangci.yaml`; build, linter, unit tests, integration tests, `openspec validate --all --strict`; the counts of lines before and after
+- [x] 2.3 `AGENTS.md`, `.golangci.yaml`; build, linter, unit tests, integration tests, `openspec validate --all --strict`; the counts of lines before and after
 
 ## 3. Production
 

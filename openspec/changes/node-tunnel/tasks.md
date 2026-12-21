@@ -8,7 +8,7 @@
 ## 2. The rules
 
 - [x] 2.1 D-5
-- [ ] 2.2 Build, linter, buf lint, govulncheck, unit tests, integration tests, the stack tests of `test/compose`, `openspec validate --all --strict`; the count of working code before and after
+- [x] 2.2 Build, linter, buf lint, govulncheck, unit tests, integration tests, the stack tests of `test/compose`, `openspec validate --all --strict`; the count of working code before and after
 
 ## 3. Production
 
