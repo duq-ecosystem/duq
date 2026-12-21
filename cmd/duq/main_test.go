@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"google.golang.org/grpc/test/bufconn"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 
@@ -125,8 +128,8 @@ func closedOutside(t *testing.T) outside {
 		connectors: unreachableTransport{},
 		channels:   channels,
 		executable: func() (string, error) { return "", opened("the program's path") },
-		engineListen: func(context.Context, string) (net.Listener, error) {
-			return nil, opened("the engine's listener")
+		listen: func(context.Context, string) (net.Listener, error) {
+			return nil, opened("a listener")
 		},
 		engineDial: func(context.Context, string) (net.Conn, error) { return nil, opened("the engine's address") },
 	}
@@ -272,6 +275,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 	}{
 		{name: "Core refuses to start without the database", named: "DUQ_POSTGRES_DSN", env: without(core, "DUQ_POSTGRES_DSN"), open: closedOutside},
 		{name: "Core refuses an address of the database it cannot parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: withPostgres},
+		{name: "Core refuses to start without its HTTP address", named: "DUQ_HTTP_ADDR", env: without(core, "DUQ_HTTP_ADDR"), open: closedOutside},
 		{name: "Core refuses to start without the nodes' address", named: "DUQ_NODES_ADDR", env: without(core, "DUQ_NODES_ADDR"), open: closedOutside},
 		{name: "Pipeline: The core does not start without the node's name", named: "DUQ_NODE_NAME", env: without(core, "DUQ_NODE_NAME"), open: closedOutside},
 		{name: "Core refuses a node name outside the pattern", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "Alpha.1"), open: closedOutside},
@@ -328,6 +332,57 @@ func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
 		`DUQ_PUBLIC_URL: not empty or https://<host> without a path: "http://duq.example"` + "\n"}
 	if r != want {
 		t.Errorf("the core left %+v, want %+v", r, want)
+	}
+}
+
+// listening is inMemory with a kept credential, an owner paired in a channel in memory that accepts its check, and
+// listeners of the test: an address with a port is a listener in memory already closed, so that the core ends once it
+// serves; any other address is refused.
+func listening(t *testing.T) outside {
+	t.Helper()
+	ids := identitytest.New()
+	if err := ids.PairOwner(t.Context(), identity.Account{Channel: channelName, ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	open := inMemory(ids, keptCredential(t))
+	open.channels = func(string) (channeladapter.Adapter, error) {
+		return channeladapter.Adapter{New: func(func(string) (string, bool), string, http.RoundTripper, *slog.Logger) (channeladapter.Checked, error) {
+			return channeltest.New(channelName), nil
+		}}, nil
+	}
+	open.listen = func(_ context.Context, addr string) (net.Listener, error) {
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			return nil, err
+		}
+		lis := bufconn.Listen(1 << 10)
+		return lis, lis.Close()
+	}
+	return open
+}
+
+func TestANodeAddressThatIsNoAddressStopsTheCore(t *testing.T) {
+	t.Parallel()
+	r := runCoreWith(t, listening(t), "rev", with(coreEnvironment(t), "DUQ_NODES_ADDR", "nowhere"))
+	refusedNaming(t, r, 1, "duq: DUQ_NODES_ADDR: ")
+}
+
+func TestTheCoresLogIsLinesOfJSON(t *testing.T) {
+	t.Parallel()
+	r := runCoreWith(t, listening(t), "rev", coreEnvironment(t))
+	listened := false
+	for line := range strings.Lines(r.stdout) {
+		var entry struct {
+			Time  string `json:"time"`
+			Level string `json:"level"`
+			Msg   string `json:"msg"`
+		}
+		if err := json.Unmarshal([]byte(line), &entry); err != nil || entry.Time == "" || entry.Level == "" || entry.Msg == "" {
+			t.Errorf("the line %q is not one JSON object with time, level and msg: %v", line, err)
+		}
+		listened = listened || entry.Msg == "listening"
+	}
+	if !listened {
+		t.Errorf("the standard output %q has no line listening", r.stdout)
 	}
 }
 
