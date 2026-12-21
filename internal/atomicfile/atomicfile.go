@@ -9,7 +9,7 @@ import (
 )
 
 // Write replaces the file at path with data and the mode, whatever the umask: it writes a temporary file beside the
-// path and renames it over the path. A Write that fails leaves the path untouched and removes the temporary file.
+// path, syncs it to the disk and renames it over the path. A Write that fails leaves the path untouched and removes the temporary file.
 func Write(path string, data []byte, mode fs.FileMode) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
@@ -18,6 +18,9 @@ func Write(path string, data []byte, mode fs.FileMode) error {
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Chmod(mode)
+	}
+	if err == nil {
+		err = f.Sync()
 	}
 	err = errors.Join(err, f.Close())
 	if err == nil {

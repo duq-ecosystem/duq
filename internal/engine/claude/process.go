@@ -3,7 +3,6 @@ package claude
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"uuid"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -103,11 +103,7 @@ func writeMCPConfig(dir, url, authorization string) (string, error) {
 
 // newSession returns a new session identifier, a random UUID of version 4.
 func newSession() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b) // It never returns an error.
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	return uuid.NewV4().String()
 }
 
 // serves reports whether the process runs with the system text, MCP config path, and named session.
