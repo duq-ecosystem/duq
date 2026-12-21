@@ -86,7 +86,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `proto/` | Protobuf message declarations: the gRPC services of a vendor's runtime and of a node's link | Adding or changing a gRPC message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
 | `test/integration` | Integration tests that start one Postgres for the whole run: the migrations, the contract suites against the adapters of Postgres, the built programs at an address nothing listens at, the vendors' CLIs, the pass-through of a pseudo-terminal; nothing under `-short` | Changing a migration, an adapter of Postgres, or what a program does with a system outside it |
-| `test/compose` | Tests of the image and of the installer on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
+| `test/compose` | Tests of the installer of the image of the checkout on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
 
 ## Commands
 
@@ -143,7 +143,7 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
   with `httptest.NewRecorder`; an HTTP client is given a `http.RoundTripper` of the test; a gRPC pair is joined by
   `bufconn`; time passes by the fake clock of `testing/synctest`.
 - Write an integration test only for what a unit test cannot show, and only in two packages: `test/integration` (the
-  migrations, an adapter of Postgres by its port's contract suite; one Postgres for the whole run) and `test/compose` (the image and the installer on the real Docker Compose). Both
+  migrations, an adapter of Postgres by its port's contract suite; one Postgres for the whole run) and `test/compose` (the installer of the image of the checkout on the real Docker Compose). Both
   start nothing under `go test -short`.
 - Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
   files. A branch reaches `master` only by a pull request

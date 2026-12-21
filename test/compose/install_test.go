@@ -3,9 +3,13 @@ package compose
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +23,7 @@ import (
 	"github.com/vito/midterm"
 	"golang.org/x/sys/unix"
 
+	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 )
@@ -308,4 +313,98 @@ func offeredChannels(t *testing.T) []string {
 		t.Fatal("no channel adapter implements the pairing")
 	}
 	return names
+}
+
+// deployDir returns the directory of compose.yaml.
+func deployDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.Abs(filepath.Join("..", "..", "deploy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// exampleEnv returns the KEY=value lines of .env.example, in order.
+func exampleEnv() []string {
+	var lines []string
+	for line := range strings.Lines(deploy.EnvExample) {
+		if line = strings.TrimSuffix(line, "\n"); line != "" && !strings.HasPrefix(line, "#") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// exampleEnvWith returns the lines of exampleEnv with the value of every variable of values in place of its own.
+func exampleEnvWith(values map[string]string) []string {
+	env := exampleEnv()
+	for i, line := range env {
+		key, _, _ := strings.Cut(line, "=")
+		if value, ok := values[key]; ok {
+			env[i] = key + "=" + value
+		}
+	}
+	return env
+}
+
+func uniqueProject(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return "duqtest" + hex.EncodeToString(b)
+}
+
+// run executes a command in the directory of compose.yaml and returns its combined output and its error. A cleanup
+// runs it after the test's context has ended, so the command does not end with that context.
+func run(t *testing.T, name string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), name, args...) //nolint:gosec // G204: the test's own commands.
+	cmd.Dir = deployDir(t)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func freePort(t *testing.T) string {
+	t.Helper()
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+// builtImage returns the image of the checkout tagged with its commit hash, which the pipeline, or the developer,
+// built before the tests with
+// docker build --build-arg REVISION=<hash> -t ghcr.io/duq-ecosystem/duq:<hash> .
+func builtImage(t *testing.T) string {
+	t.Helper()
+	var repository string
+	for _, line := range exampleEnv() {
+		if value, ok := strings.CutPrefix(line, "DUQ_IMAGE="); ok {
+			repository = value[:strings.LastIndex(value, ":")]
+		}
+	}
+	if repository == "" {
+		t.Fatal(".env.example has no DUQ_IMAGE")
+	}
+	out, err := run(t, "git", "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD: %v\n%s", err, out)
+	}
+	commit := strings.TrimSpace(out)
+	image := repository + ":" + commit
+	if out, err := run(t, "docker", "image", "inspect", image); err != nil {
+		t.Fatalf("the image %s is not built: %v\n%s", image, err, out)
+	}
+	return image
 }

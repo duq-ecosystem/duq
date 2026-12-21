@@ -21,6 +21,9 @@ None.
 ### Modified Capabilities
 
 - `test-pyramid`: a test shows a behaviour of this repository's code.
+- `secrets`, `channel-choice`, `version-greeting`, `foundation`, `install`: the scenarios that demanded a test which
+  shows nothing are gone; a real fact among them is verified by the code that fails fast or on the production
+  installation.
 
 ## Impact
 
