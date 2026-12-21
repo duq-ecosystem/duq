@@ -19,6 +19,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 // Options is what an installation, a switch and a deployment run with.
@@ -207,7 +208,7 @@ func find(ctx context.Context, o Options, c configuration) error {
 	if err := installRuntime(ctx, o, c); err != nil {
 		return err
 	}
-	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: 32, keyNodeKey: 32} {
+	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: 32, keyNodeKey: nodes.KeyDigits / 2} {
 		if _, ok := c.current(key); !ok {
 			c.found[key] = random(n)
 		}

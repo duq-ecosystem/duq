@@ -120,7 +120,7 @@ connects to Duq by MCP or by A2A.
     - `internal/connectors/registry`: the standard library; `internal/connectors`.
     - `internal/install`: the standard library but `os/exec`, `net`, `net/http`; `deploy`, `internal/atomicfile`,
       `internal/channel`, `internal/channel/adapter`, `internal/engine`, `internal/engine/adapter`,
-      `internal/publicaddress`.
+      `internal/nodes`, `internal/publicaddress`.
     - `internal/install/compose`: the standard library; `internal/atomicfile`, `internal/install`.
     - `internal/provision`: the standard library; `internal/engine`, `internal/engine/adapter`, `internal/install`,
       `internal/nodes`, `internal/secrets`.

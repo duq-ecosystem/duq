@@ -45,7 +45,7 @@ func (m *Memory) Fail(name, cause string) {
 	m.causes[name] = cause
 }
 
-// Asked returns the request identifiers name was asked with, in order.
+// Asked returns the request identifiers name was asked with, for its information and its switches, in order.
 func (m *Memory) Asked(name string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -80,12 +80,13 @@ func (m *Memory) Switched(name string) []string {
 
 // SwitchEngine returns nil for a held node, the error of a failing one, and nodes.ErrNotConnected for any other name;
 // with ctx ended it returns the error of ctx.
-func (m *Memory) SwitchEngine(ctx context.Context, name, _, engine string) error {
+func (m *Memory) SwitchEngine(ctx context.Context, name, requestID, engine string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.asked[name] = append(m.asked[name], requestID)
 	m.switched[name] = append(m.switched[name], engine)
 	if cause, ok := m.causes[name]; ok {
 		return &nodes.RemoteError{Cause: cause}
