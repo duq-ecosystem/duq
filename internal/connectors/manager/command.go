@@ -36,12 +36,14 @@ func (c textCommand) Run(ctx context.Context, call command.Call) error {
 // keyUsage is the usage of the command key.
 const keyUsage = "/key <name> <key> — give a server the key it waits for"
 
-// connectorsUsage is the usage of the command connectors, one line per form.
-const connectorsUsage = "/connectors — list the connected servers with their tools\n" +
-	"/connectors refresh <name> — read the tools of a server again\n" +
-	"/connectors remove <name> — remove a server\n" +
-	"/connectors <name> <state> — set every tool of a server to asks, free or off\n" +
-	"/connectors <name> <tool> <state> — set one tool of a server to asks, free or off"
+// connectorsUsage returns the usage of the command connectors, one line per form.
+func connectorsUsage() string {
+	return "/connectors — list the connected servers with their tools\n" +
+		"/connectors refresh <name> — read the tools of a server again\n" +
+		"/connectors remove <name> — remove a server\n" +
+		"/connectors <name> <state> — set every tool of a server to " + states() + "\n" +
+		"/connectors <name> <tool> <state> — set one tool of a server to " + states()
+}
 
 // keyCommand gives the server of the first word the key of the second.
 func (m *Manager) keyCommand(ctx context.Context, words []string) (string, error) {
@@ -77,6 +79,6 @@ func (m *Manager) connectorsCommand(ctx context.Context, words []string) (string
 	case len(words) == 3:
 		return m.SetTools(ctx, words[0], words[1:2], words[2])
 	default:
-		return connectorsUsage, nil
+		return connectorsUsage(), nil
 	}
 }

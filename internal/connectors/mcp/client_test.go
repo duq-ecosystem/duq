@@ -180,6 +180,26 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 	}
 }
 
+func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
+	t.Parallel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(&sdk.Tool{Name: "long", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: strings.Repeat("z", 1000)}}}, nil
+		})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})
+	client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, 1000, discard)
+
+	_, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"long", json.RawMessage(`{}`))
+
+	want := "answered with more than 1000 bytes: the answer is longer than Duq reads"
+	if !errors.Is(err, connectors.ErrTooLarge) || err.Error() != want {
+		t.Fatalf("Call returned %v, want ErrTooLarge as %q", err, want)
+	}
+}
+
 func TestALongResultIsCut(t *testing.T) {
 	t.Parallel()
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)

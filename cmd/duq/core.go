@@ -129,14 +129,19 @@ func (c ConnectorsConfig) check() error {
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns, that reaches the servers and the registry through transport and logs to log.
+// in keys, signed in to by signIns, that tells the shipped servers first, reaches the servers and the registry
+// through transport and logs to log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
 	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
 ) (*manager.Manager, error) {
+	shipped, err := featured()
+	if err != nil {
+		return nil, err
+	}
 	timeout := time.Duration(c.Timeout) * time.Second
 	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
-		connectorsregistry.New(transport, c.RegistryURL, int(c.SearchLimit), timeout), keys, signIns,
-		int(c.ToolsLimit), int(c.TextLimit))
+		connectorsregistry.New(transport, c.RegistryURL, int(c.SearchLimit), timeout), shipped, keys, signIns,
+		int(c.ToolsLimit), int(c.TextLimit)), nil
 }
 
 // check returns an error that names the variable of the first wrong value.

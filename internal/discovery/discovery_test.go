@@ -279,3 +279,18 @@ func TestPipelineASearchPassesAToolWithAnUnreadableSchema(t *testing.T) {
 		t.Fatalf("tool_search returned %+v, want %s", res, want)
 	}
 }
+
+func TestArgumentsThatAreNotJSONAreNamedAndCallNothing(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+
+	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":`)
+
+	if !res.IsError || !strings.HasPrefix(res.Content, "The arguments of tool_call are not JSON: ") {
+		t.Fatalf("tool_call returned %+v, want an error that says its arguments are not JSON", res)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("the provider was called %+v, want no call", calls)
+	}
+}

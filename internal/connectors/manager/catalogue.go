@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -9,24 +10,33 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
+// Featured is a server shipped with Duq, told first.
+type Featured struct {
+	connectors.Connector
+	Description string `json:"description"`
+}
+
 // catalogue is where a server is found: the list shipped with Duq and the registry.
 type catalogue struct {
 	registry connectors.Registry
-	featured []featured
-}
-
-// newCatalogue returns the catalogue of the shipped list and of the registry reg.
-func newCatalogue(reg connectors.Registry) (*catalogue, error) {
-	list, err := loadFeatured()
-	if err != nil {
-		return nil, err
-	}
-	return &catalogue{registry: reg, featured: list}, nil
+	featured []Featured
 }
 
 // shipped reports whether the shipped list has a server of the name.
 func (c *catalogue) shipped(name string) bool {
-	return slices.ContainsFunc(c.featured, func(f featured) bool { return f.Name == name })
+	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
+}
+
+// remote returns the remote of the registry entry e that Duq connects: its first of the transport StreamableHTTP or
+// SSE, and whether it has one.
+func remote(e connectors.Entry) (connectors.Remote, bool) {
+	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool {
+		return r.Transport == connectors.StreamableHTTP || r.Transport == connectors.SSE
+	})
+	if i < 0 {
+		return connectors.Remote{}, false
+	}
+	return e.Remotes[i], true
 }
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
@@ -35,7 +45,7 @@ func (c *catalogue) shipped(name string) bool {
 func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(name, url string) (bool, error)) (
 	resolved connectors.Connector, failed, err error,
 ) {
-	if i := slices.IndexFunc(c.featured, func(f featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		return c.featured[i].Connector, nil, nil
 	}
 	if strings.HasPrefix(server, "https://") {
@@ -51,9 +61,13 @@ func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(n
 	if unknown != nil {
 		return connectors.Connector{}, unknown, nil
 	}
-	resolved = connectors.Connector{Title: title(e), URL: e.URL, Transport: e.Transport, Headers: e.Headers}
+	r, ok := remote(e)
+	if !ok {
+		return connectors.Connector{}, fmt.Errorf("%s has no remote address Duq connects to", server), nil
+	}
+	resolved = connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}
 	first, second := entryNames(e.Name)
-	resolved.Name, err = c.free(first, second, e.URL, elsewhere)
+	resolved.Name, err = c.free(first, second, r.URL, elsewhere)
 	return resolved, nil, err
 }
 

@@ -40,7 +40,7 @@ func entry(name, status, remotes string) string {
 		`"statusChangedAt":"2026-12-01T00:00:00Z","publishedAt":"2026-12-01T00:00:00Z","isLatest":true}}}`
 }
 
-func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
+func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
 	body := `{"servers":[` +
@@ -56,9 +56,14 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 
 	want := []connectors.Entry{{
 		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
-		URL: "https://docs.example/sse", Transport: "sse",
-		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
-	}}
+		Remotes: []connectors.Remote{
+			{Transport: "stdio"},
+			{Transport: "sse", URL: "https://docs.example/sse", Headers: []connectors.Header{
+				{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
+			}},
+			{Transport: "streamable-http", URL: "https://docs.example/mcp"},
+		},
+	}, {Name: "io.example/packages", Title: "Title of io.example/packages", Description: "About io.example/packages"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Search returned %+v, %v; want %+v", got, err, want)
 	}
@@ -111,7 +116,7 @@ func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 
 	want := connectors.Entry{
 		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
-		URL: "https://docs.example/mcp", Transport: "streamable-http",
+		Remotes: []connectors.Remote{{Transport: "streamable-http", URL: "https://docs.example/mcp"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get returned %+v, %v; want %+v", got, err, want)
@@ -121,22 +126,15 @@ func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 	}
 }
 
-func TestGetOfAServerDuqCannotConnectIsAnError(t *testing.T) {
+func TestGetOfAServerThatIsNotActiveIsAnError(t *testing.T) {
 	t.Parallel()
-	for name, body := range map[string]string{
-		"deprecated":    entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`),
-		"packages only": entry("io.example/old", "active", `null`),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var requests []*http.Request
-			client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
+	var requests []*http.Request
+	body := entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`)
+	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
 
-			_, err := client.Get(t.Context(), "io.example/old")
+	_, err := client.Get(t.Context(), "io.example/old")
 
-			if err == nil || err.Error() != "io.example/old is not an active server with a remote address" {
-				t.Fatalf("Get returned %v, want the server named", err)
-			}
-		})
+	if err == nil || err.Error() != "io.example/old is not an active server" {
+		t.Fatalf("Get returned %v, want the server named", err)
 	}
 }

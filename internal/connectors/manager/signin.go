@@ -3,7 +3,6 @@ package manager
 import (
 	"context"
 	"errors"
-	"net/url"
 	"sync"
 	"time"
 
@@ -80,12 +79,7 @@ func (s *signIn) linked() bool {
 // callback of the state or the end of ctx. The SDK asks again within the same session after a fetch that failed, as
 // it falls back from server/discover to initialize: a fetch after one that failed fails with its error at once.
 func (s *SignIns) fetch(p *signIn) connectors.Fetch {
-	return func(ctx context.Context, link string) (connectors.Authorization, error) {
-		u, err := url.Parse(link)
-		if err != nil {
-			return connectors.Authorization{}, err
-		}
-		state := u.Query().Get("state")
+	return func(ctx context.Context, link, state string) (connectors.Authorization, error) {
 		got := make(chan callback, 1)
 		s.mu.Lock()
 		failed := p.failed

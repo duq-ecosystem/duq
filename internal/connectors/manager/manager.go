@@ -36,19 +36,15 @@ type Manager struct {
 }
 
 // New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
-// shipped list and in the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns,
-// that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
+// shipped list featured and in the registry, with their keys and sign-ins in the store of secrets, signed in to by
+// signIns, that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
 func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
-	keys secrets.Store, signIns *SignIns, tools, text int,
-) (*Manager, error) {
-	found, err := newCatalogue(reg)
-	if err != nil {
-		return nil, err
-	}
+	featured []Featured, keys secrets.Store, signIns *SignIns, tools, text int,
+) *Manager {
 	return &Manager{
-		store: store, toolStore: toolStore, client: client, catalogue: found, vault: newVault(keys, signIns.publicURL),
-		signIns: signIns, tools: tools, text: text,
-	}, nil
+		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
+		vault: newVault(keys, signIns.publicURL), signIns: signIns, tools: tools, text: text,
+	}
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
@@ -70,7 +66,9 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 			lines = append(lines, "The registry did not answer: "+err.Error())
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(e.Headers)))
+			if r, ok := remote(e); ok {
+				lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(r.Headers)))
+			}
 		}
 	}
 	if len(lines) == 0 {
@@ -231,7 +229,7 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	for _, t := range kept {
 		names = append(names, t.Name)
 	}
-	if err := m.toolStore.SetTools(ctx, c.Name, kept); err != nil {
+	if err := m.toolStore.ReplaceTools(ctx, c.Name, keepStates(kept)); err != nil {
 		return "", err
 	}
 	text := []string{fmt.Sprintf("%s is connected as %s with %d tools: %s.", c.Title, c.Name, len(kept), strings.Join(names, ", "))}
@@ -326,8 +324,8 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if told != "" || err != nil {
 		return told, err
 	}
-	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
-		return "There is no state " + state + ": a tool asks, is free or is off.", nil
+	if !slices.Contains(connectors.States(), connectors.State(state)) {
+		return "There is no state " + state + ": a state is " + states() + ".", nil
 	}
 	kept, tools, err := m.named(ctx, connector, tools)
 	if err != nil {
@@ -344,16 +342,11 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(tools), state), nil
 }
 
-// Refresh reads the tools of the connector again: the store keeps the state of an unchanged tool, a new or changed
-// one asks.
+// Refresh reads the tools of the connector again: an unchanged tool keeps its state, a new or changed one asks.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	c, told, err := m.known(ctx, connector, notConnected(connector))
 	if told != "" || err != nil {
 		return told, err
-	}
-	before, err := m.toolStore.Tools(ctx, connector)
-	if err != nil {
-		return "", err
 	}
 	definitions, failed, err := m.definitions(ctx, c)
 	switch {
@@ -363,8 +356,11 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 		return c.Title + " did not answer: " + failed.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
 	after, _ := m.choose(c, definitions)
-	added, changed, gone := compare(before, after)
-	if err := m.toolStore.SetTools(ctx, connector, after); err != nil {
+	var added, changed, gone []string
+	if err := m.toolStore.ReplaceTools(ctx, connector, func(present []connectors.Tool) []connectors.Tool {
+		added, changed, gone = compare(present, after)
+		return keepStates(after)(present)
+	}); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
@@ -432,4 +428,17 @@ func (m *Manager) drop(ctx context.Context, name string) error {
 		return err
 	}
 	return m.store.Remove(ctx, name)
+}
+
+// keepStates returns the replacement of the kept tools by tools, in which a tool unchanged keeps its kept state.
+func keepStates(tools []connectors.Tool) func(present []connectors.Tool) []connectors.Tool {
+	return func(present []connectors.Tool) []connectors.Tool {
+		out := slices.Clone(tools)
+		for i, t := range out {
+			if j := slices.IndexFunc(present, t.Unchanged); j >= 0 {
+				out[i].State = present[j].State
+			}
+		}
+		return out
+	}
 }

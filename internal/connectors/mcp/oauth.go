@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -33,7 +34,7 @@ func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connecto
 }
 
 // refuse is the fetch of a session that does not sign in: it refuses at once.
-func refuse(context.Context, string) (connectors.Authorization, error) {
+func refuse(context.Context, string, string) (connectors.Authorization, error) {
 	return connectors.Authorization{}, connectors.ErrUnauthorized
 }
 
@@ -54,7 +55,11 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 		RequestRefreshToken: true,
 		Client:              authClient,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
-			a, err := fetch(ctx, args.URL)
+			link, err := url.Parse(args.URL)
+			if err != nil {
+				return nil, err
+			}
+			a, err := fetch(ctx, args.URL, link.Query().Get("state"))
 			if err != nil {
 				return nil, err
 			}
