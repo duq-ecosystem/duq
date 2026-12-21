@@ -86,7 +86,8 @@ and `Dialogue`. Only tests SHALL import it, and no test file SHALL declare anoth
 `engine.Engine` SHALL be `Step(ctx context.Context, req Request) (Reply, error)` and `Close() error`. The caller
 never runs two steps at once. `Step` SHALL end with the reply or an error; the errors it names are `ErrSignedOut`,
 `ErrNoText`, `ErrCutOff`, `ErrRefused`, `ErrTimeout`, `ErrNoUsage`, `ErrToolRejected` and `ErrClosed`, and, of a
-client that did not reach the engine, `ErrUnreachable`. A step after `Close` SHALL be `ErrClosed`.
+client that did not reach the engine, `ErrUnreachable`. A step after `Close` of an engine that keeps a runtime SHALL
+be `ErrClosed`.
 
 #### Scenario: Pipeline: A step that outlasts its time limit is the timeout
 - **GIVEN** an adapter with a time limit of one second on the fake clock, whose provider never answers
