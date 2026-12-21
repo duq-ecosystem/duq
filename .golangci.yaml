@@ -140,6 +140,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/gen/
@@ -153,6 +154,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/creack/pty

@@ -20,6 +20,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -156,7 +157,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	c, resp, err := rt.prompt(ctx, session, blocks(engine.Prompt(req, fresh)), req.Watch, mcp.tools)
+	c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), req.Watch, mcp.tools)
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}

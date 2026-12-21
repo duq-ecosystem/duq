@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -134,14 +135,14 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	reply, err := e.call(ctx, p, engine.Prompt(req, fresh), req.Watch, hasTools)
+	reply, err := e.call(ctx, p, transcript.Prompt(req, fresh), req.Watch, hasTools)
 	if !errors.Is(err, errSessionLost) {
 		return reply, err
 	}
 	if p, _, err = e.process(req.System, "", token, mcpConfig); err != nil { //nolint:contextcheck // the process outlives the call: it stops with stop or close.
 		return engine.Reply{}, err
 	}
-	return e.call(ctx, p, engine.Prompt(req, true), req.Watch, hasTools)
+	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch, hasTools)
 }
 
 func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (string, bool, error) {

@@ -13,7 +13,7 @@
 
 ## 3. The engine adapters
 
-- [ ] 3.1 `internal/engine/transcript`: `Prompt` and its helpers moved with their tests
+- [x] 3.1 `internal/engine/transcript`: `Prompt` and its helpers moved with their tests
 - [ ] 3.2 `mcpbridge.Bridge.Offer` with its test; the two adapters create the bridge in `New` and use `Offer`
 
 ## 4. What leaves `cmd/duq`
