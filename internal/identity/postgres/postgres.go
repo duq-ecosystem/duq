@@ -66,27 +66,23 @@ func (i *Identity) Owner(ctx context.Context) (identity.User, []identity.Account
 // PairOwner makes the account the owner's in one transaction. It locks the owner's row, or creates the owner when
 // there is none; a concurrent creation of a second owner fails on the index users_one_owner. It removes the owner's
 // other accounts of the channel, and inserts the account or gives an existing one its address and the owner.
-func (i *Identity) PairOwner(ctx context.Context, account identity.Account) (identity.User, error) {
-	owner := identity.User{Owner: true}
-	err := pgx.BeginFunc(ctx, i.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE owner FOR UPDATE`).Scan(&owner.ID)
+func (i *Identity) PairOwner(ctx context.Context, account identity.Account) error {
+	return pgx.BeginFunc(ctx, i.pool, func(tx pgx.Tx) error {
+		var ownerID string
+		err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE owner FOR UPDATE`).Scan(&ownerID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			err = tx.QueryRow(ctx, `INSERT INTO users (owner) VALUES (true) RETURNING id::text`).Scan(&owner.ID)
+			err = tx.QueryRow(ctx, `INSERT INTO users (owner) VALUES (true) RETURNING id::text`).Scan(&ownerID)
 		}
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM channel_accounts WHERE user_id = $1 AND channel = $2 AND external_id <> $3`,
-			owner.ID, account.Channel, account.ExternalID); err != nil {
+			ownerID, account.Channel, account.ExternalID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO channel_accounts (channel, external_id, address, user_id) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (channel, external_id) DO UPDATE SET address = EXCLUDED.address, user_id = EXCLUDED.user_id`,
-			account.Channel, account.ExternalID, account.Address, owner.ID)
+			account.Channel, account.ExternalID, account.Address, ownerID)
 		return err
 	})
-	if err != nil {
-		return identity.User{}, err
-	}
-	return owner, nil
 }

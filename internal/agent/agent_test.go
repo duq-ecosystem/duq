@@ -71,7 +71,7 @@ func paired(t *testing.T, channels ...string) identity.Identity {
 	t.Helper()
 	ids := identitytest.New()
 	for _, name := range channels {
-		if _, err := ids.PairOwner(t.Context(), identity.Account{Channel: name, ExternalID: owner, Address: owner}); err != nil {
+		if err := ids.PairOwner(t.Context(), identity.Account{Channel: name, ExternalID: owner, Address: owner}); err != nil {
 			t.Fatal(err)
 		}
 	}

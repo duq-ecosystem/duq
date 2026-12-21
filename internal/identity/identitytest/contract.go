@@ -22,11 +22,11 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 			}
 			account := identity.Account{Channel: "one", ExternalID: "42", Address: "42"}
 
-			paired := pair(t, ids, account)
+			user := pair(t, ids, account)
 
-			user, accounts := owner(t, ids)
-			if !paired.Owner || user != paired || paired.ID == "" {
-				t.Fatalf("PairOwner returned %+v and Owner %+v, want the same owner", paired, user)
+			_, accounts := owner(t, ids)
+			if !user.Owner || user.ID == "" {
+				t.Fatalf("Owner returned %+v, want an owner with an identifier", user)
 			}
 			if !slices.Equal(accounts, []identity.Account{account}) {
 				t.Fatalf("the owner's accounts are %+v, want %+v", accounts, account)
@@ -103,11 +103,11 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 // pair pairs the owner with the account and returns the owner.
 func pair(t *testing.T, ids identity.Identity, account identity.Account) identity.User {
 	t.Helper()
-	owner, err := ids.PairOwner(t.Context(), account)
-	if err != nil {
+	if err := ids.PairOwner(t.Context(), account); err != nil {
 		t.Fatal(err)
 	}
-	return owner
+	user, _ := owner(t, ids)
+	return user
 }
 
 // owner returns the owner and its accounts, failing the test when there is none.
