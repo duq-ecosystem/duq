@@ -30,6 +30,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `.github/workflows/ci.yaml` | The pipeline of every push: the checks, the image, the deployment of `master`, and the release of a version that has no tag yet | Changing a check, the deployment or how a version is released |
 | `.github/workflows/environment.yaml` | At every push to a branch: copies the upstream images the repository names into the project's mirror, and builds the CI environment image by `.github/actions/environment`, the one place of the image's inputs | Changing how the pipeline's environment is built, or the version of an upstream image |
 | `.github/actions/environment` | The CI environment image of the checked-out files, built, pushed or pulled; the one place of its inputs | Changing how the pipeline's environment is built |
+| `.github/ci/in-environment` | The shell of every step of the pipeline that runs in the CI environment image: the workspace, the runner's temporary directory, the Docker daemon and the network as on the runner, and the images a test library names on Docker Hub taken from the project's copies | Changing where a step of the pipeline runs or what it is given |
 | `.golangci.yaml` | The linter: formatting, the forbidden calls, the import rules of `A-3`, the bounds on code size | Changing a linter rule or an import rule |
 | `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a message or changing code generation |
 | `cmd/duq` | The core and its composition root, with its commands (`healthcheck`, `login`, `pair`, `credential`, `node`, `engine`, `install`, `switch`, `deploy`); `main` calls one function, given all the program takes of the machine: the environment is read in `main.go` alone and the real transports are built in `outside.go` alone; where an engine's sign-in is kept is decided in one function, `credentials` (`core.go`); `featured.json`, the servers shipped with Duq, told first, read by `featured.go` | Working on the core |
@@ -112,7 +113,7 @@ go tool -modfile=tools/deps/go.mod govulncheck ./...
 go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem/duq:$(git rev-parse HEAD) .  # the image the stack tests use
 go test -short -race -count=1 ./...                                # the unit tests; need only the Go toolchain and gcc
-go test -race -count=1 -p 1 ./...                                  # all tests; needs Docker, gcc, curl, the image above and the network to the Claude CLI's download
+go test -race -count=1 -v ./...                                    # all tests, as the pipeline runs them; needs Docker, gcc, curl, the image above and the network to the Claude CLI's download
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose --file deploy/compose.yaml --env-file .env up -d --wait  # run the stack from .env at the root
 docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDER=//p' Dockerfile) --build-arg WORKSPACE=$PWD -t duq-ci .  # the pipeline's environment; the pipeline builds it when its inputs change
