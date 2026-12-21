@@ -50,28 +50,35 @@ type fixture struct {
 }
 
 // newFixture returns the fixture of Duq at publicURL whose registry holds the entries.
-func newFixture(entries ...connectors.Entry) *fixture {
-	return newFixtureAt(publicURL, entries...)
+func newFixture(t *testing.T, entries ...connectors.Entry) *fixture {
+	t.Helper()
+	return newFixtureAt(t, publicURL, entries...)
 }
 
 // newFixtureAt returns the fixture of newFixture of Duq at the public address public.
-func newFixtureAt(public string, entries ...connectors.Entry) *fixture {
+func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fixture {
+	t.Helper()
 	f := &fixture{
 		store: connectorstest.New(), secrets: secretstest.New(), servers: connectorstest.NewServers(),
 		registry: &connectorstest.Registry{Entries: entries}, public: public, told: make(chan string, 1),
 	}
 	run, stop := context.WithCancel(context.Background())
 	f.signIns, f.stop = manager.NewSignIns(run), stop
-	f.manager = f.built(f.store, f.secrets, 200, 16384)
+	f.manager = f.built(t, f.store, f.secrets, 200, 16384)
 	return f
 }
 
 // built returns a Manager of the fixture over the store of connectors store and the store of secrets keys, that keeps
 // at most tools tools of a server, each with a description and a schema of at most text bytes.
-func (f *fixture) built(store connectors.Store, keys secrets.Store, tools, text int) *manager.Manager {
-	return manager.New(store, f.store, f.servers, f.registry, shipped, keys, f.signIns, manager.Config{
+func (f *fixture) built(t *testing.T, store connectors.Store, keys secrets.Store, tools, text int) *manager.Manager {
+	t.Helper()
+	m, err := manager.New(store, f.store, f.servers, f.registry, shipped, keys, f.signIns, manager.Config{
 		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
 	}, func(_ context.Context, text string) { f.told <- text })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
 // definitions returns the definitions of the tools of the names, each described as Does <name>.
@@ -148,9 +155,32 @@ func (f *fixture) expectNoConnectors(t *testing.T) {
 	}
 }
 
+func TestAShippedServerDuqCannotConnectStopsTheManager(t *testing.T) {
+	t.Parallel()
+	good := shipped[0]
+	for why, f := range map[string]func(*manager.Featured){
+		`the shipped server "Context7" has not the name of a connector`: func(f *manager.Featured) { f.Name = "Context7" },
+		`the shipped server "refresh" has not the name of a connector`:  func(f *manager.Featured) { f.Name = "refresh" },
+		`the shipped server "" has not the name of a connector`:         func(f *manager.Featured) { f.Name = "" },
+		`the shipped server "deepwiki" is shipped twice`:                func(f *manager.Featured) { f.Name = "deepwiki" },
+		`the shipped server "context7" has no title or no description`:  func(f *manager.Featured) { f.Description = "" },
+		`the shipped server "context7" is not at an address Duq connects to: it is not https with a host`: func(f *manager.Featured) {
+			f.URL = "http://c7.test/mcp"
+		},
+		`the shipped server "context7" has a transport Duq does not connect over: stdio`: func(f *manager.Featured) { f.Transport = "stdio" },
+	} {
+		wrong := good
+		f(&wrong)
+		_, err := manager.New(nil, nil, nil, nil, []manager.Featured{shipped[1], wrong}, nil, nil, manager.Config{}, nil)
+		if err == nil || err.Error() != why {
+			t.Errorf("New returned %v, want %q", err, why)
+		}
+	}
+}
+
 func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) {
 	t.Parallel()
-	f := newFixture(connectors.Entry{Name: "io.example/packages"},
+	f := newFixture(t, connectors.Entry{Name: "io.example/packages"},
 		entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "Authorization", Required: true}))
 	f.keep(t, "deepwiki", connectors.Asks)
 
@@ -163,7 +193,7 @@ func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) 
 
 func TestASearchThatFindsNothingSaysSo(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "context7", connectors.Asks)
 	f.keep(t, "deepwiki", connectors.Asks)
 
@@ -174,10 +204,10 @@ func TestASearchThatFindsNothingSaysSo(t *testing.T) {
 
 func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.registry = &connectorstest.Registry{Err: errors.New("the registry answered 503 Service Unavailable")}
 
-	got := must(t)(f.built(f.store, f.secrets, 200, 16384).Search(t.Context(), "docs"))
+	got := must(t)(f.built(t, f.store, f.secrets, 200, 16384).Search(t.Context(), "docs"))
 
 	if want := shippedLines + "\nThe registry did not answer: the registry answered 503 Service Unavailable"; got != want {
 		t.Fatalf("Search returned %q, want %q", got, want)
@@ -188,7 +218,7 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 	t.Parallel()
 	untitled := entry("io.example/docs", "https://docs.example/mcp")
 	untitled.Title = ""
-	f := newFixture(untitled)
+	f := newFixture(t, untitled)
 
 	if got := must(t)(f.manager.Search(t.Context(), "docs")); got != shippedLines+"\nio.example/docs — io.example/docs: About io.example/docs" {
 		t.Fatalf("Search returned %q", got)
@@ -197,7 +227,7 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 
 func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	long := strings.Repeat("x", 56)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append(definitions("a.b", "a_b"), connectors.Definition{Name: long})})
 
@@ -220,7 +250,7 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 
 func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append(definitions("good"), connectors.Definition{Name: "bad", Description: "Does\x00bad"})})
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
@@ -235,12 +265,12 @@ func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 
 func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	tools := definitions("a", "b", "c", "d")
 	tools[1].Description = strings.Repeat("b", 200)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: tools})
 
-	got := must(t)(f.built(f.store, f.secrets, 2, 100).Connect(t.Context(), "https://srv.test/mcp"))
+	got := must(t)(f.built(t, f.store, f.secrets, 2, 100).Connect(t.Context(), "https://srv.test/mcp"))
 
 	if want := "srv.test is connected as srv-test with 2 tools: a, c.\nLeft out: b, d\nEvery tool asks the owner before it runs."; got != want {
 		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
@@ -249,7 +279,7 @@ func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 
 func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 	t.Parallel()
-	f := newFixture(entry("io.example.someone/context7", "https://other.test/mcp"))
+	f := newFixture(t, entry("io.example.someone/context7", "https://other.test/mcp"))
 	f.servers.Serve("https://other.test/mcp", connectorstest.Server{Tools: definitions("a")})
 
 	got := must(t)(f.manager.Connect(t.Context(), "io.example.someone/context7"))
@@ -264,7 +294,7 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 
 func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.add(t, shipped[0].Connector)
 	if err := f.store.ReplaceTools(t.Context(), "context7", func([]connectors.Tool) []connectors.Tool { return nil }); err != nil {
 		t.Fatal(err)
@@ -280,7 +310,7 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 
 func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://deepwiki.test/mcp", connectorstest.Server{Tools: definitions("ask")})
 
 	must(t)(f.manager.Connect(t.Context(), "https://deepwiki.test/mcp"))
@@ -296,7 +326,7 @@ func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
 	t.Parallel()
 	sse := entry("io.example/sse", "https://srv.test/sse")
 	sse.Remotes[0].Transport = connectors.SSE
-	f := newFixture(sse)
+	f := newFixture(t, sse)
 	f.servers.Serve("https://srv.test/sse", connectorstest.Server{Err: connectors.ErrUnauthorized})
 
 	if got := must(t)(f.manager.Connect(t.Context(), "io.example/sse")); got != "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over." {
@@ -307,7 +337,7 @@ func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
 
 func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
 
 	if got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")); got != "srv.test did not sign in: no resource metadata" {
@@ -318,7 +348,7 @@ func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 
 func TestAnInstallationWithoutAPublicAddressSaysWhatItNeeds(t *testing.T) {
 	t.Parallel()
-	f := newFixtureAt("")
+	f := newFixtureAt(t, "")
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Err: connectors.ErrUnauthorized})
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
@@ -334,7 +364,7 @@ func TestAnInstallationWithoutAPublicAddressSaysWhatItNeeds(t *testing.T) {
 
 func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Err: errors.New(`calling "tools/list": boom`)})
 
 	if got, want := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")), `srv.test did not connect: calling "tools/list": boom`; got != want {
@@ -348,7 +378,7 @@ var token = connectors.Header{Name: "Authorization", Description: "The token.", 
 
 func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	t.Parallel()
-	f := newFixture(entry("io.example/docs", "https://docs.example/mcp", token))
+	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
 
 	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
 
@@ -371,7 +401,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 // TestTheKeyFillsTheDeclaredValue shows Pipeline: A server is reached with its kept key, too.
 func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Headers: []connectors.Header{token}})
 
@@ -390,7 +420,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 
 func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv", connectors.Asks, "find")
 
 	for _, name := range []string{"nothing", "srv"} {
@@ -405,7 +435,7 @@ func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 
 func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Headers: []connectors.Header{
 		{Name: "X-Key", Description: "The key", Required: true}, {Name: "X-Region", Description: "The region"}, token,
@@ -424,7 +454,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 
 func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *testing.T) {
 	t.Parallel()
-	f := newFixture(entry("io.example/docs", "https://docs.example/mcp", token))
+	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
 	f.servers.Serve("https://docs.example/mcp", connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
 	must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
 
@@ -439,7 +469,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 
 func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 	t.Parallel()
-	f := newFixture(connectors.Entry{Name: "io.example/packages", Remotes: []connectors.Remote{{Transport: "stdio"}}},
+	f := newFixture(t, connectors.Entry{Name: "io.example/packages", Remotes: []connectors.Remote{{Transport: "stdio"}}},
 		entry("_/-", "https://srv.test/mcp"))
 	for server, want := range map[string]string{
 		"io.example/missing":  "io.example/missing did not connect: the registry has no io.example/missing",
@@ -455,7 +485,7 @@ func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 
 func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 	t.Parallel()
-	f := newFixture(entry("io.example/db", "http://postgres:5432"))
+	f := newFixture(t, entry("io.example/db", "http://postgres:5432"))
 
 	for _, server := range []string{"https://user:pw@example.org/mcp", "https://example.org/mcp?api_key=k", "io.example/db"} {
 		if got := must(t)(f.manager.Connect(t.Context(), server)); !strings.HasPrefix(got, server+" is not an address Duq connects to: ") {
@@ -467,7 +497,7 @@ func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 
 func TestTwoPlaceholdersAreRefused(t *testing.T) {
 	t.Parallel()
-	f := newFixture(entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "Authorization", Value: "{user}:{token}", Required: true}))
+	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "Authorization", Value: "{user}:{token}", Required: true}))
 
 	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
 
@@ -479,7 +509,7 @@ func TestTwoPlaceholdersAreRefused(t *testing.T) {
 
 func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Asks, "x", "y", "z")
 
 	first := must(t)(f.manager.SetTools(t.Context(), "a", []string{"x"}, "off"))
@@ -499,7 +529,7 @@ func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 
 func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Asks, "x", "y")
 	for _, c := range []struct {
 		connector string
@@ -522,7 +552,7 @@ func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 
 func TestARefreshKeepsWhatDidNotChangeAndAsksForWhatDid(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "a", "b", "c")
 	tools := definitions("a", "b", "d")
 	tools[1].Description = "Does b better"
@@ -538,7 +568,7 @@ func TestARefreshKeepsWhatDidNotChangeAndAsksForWhatDid(t *testing.T) {
 
 func TestARefreshOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "a")
 
 	unknown := must(t)(f.manager.Refresh(t.Context(), "b"))
@@ -556,7 +586,7 @@ func TestARefreshOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
 // its grant, too.
 func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "x")
 	for name, value := range map[string]string{"connector/a": `{"X-Key":"k"}`, "oauth/a": `{"code":"c"}`} {
 		if err := f.secrets.Put(t.Context(), name, value); err != nil {
@@ -580,7 +610,7 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 
 func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	empty := must(t)(f.manager.List(t.Context()))
 	f.keep(t, "a", connectors.Free, "x", "y")
 	if err := f.store.SetState(t.Context(), "a", []string{"y"}, connectors.Off); err != nil {
@@ -599,7 +629,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 
 func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv-test", connectors.Free)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 
@@ -615,7 +645,7 @@ func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 
 func TestPipelineAnApprovedConnectionDoesNotBecomeAnotherConnector(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	p := manager.NewProvider(f.manager)
 	_, frozen, _ := card(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
 	f.keep(t, "srv-test", connectors.Free, "x")
@@ -651,9 +681,9 @@ func (s brokenGet) Get(ctx context.Context, name string) (connectors.Connector, 
 
 func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 
-	got, err := f.built(brokenGet{Store: f.store, name: "srv-test"}, f.secrets, 200, 16384).Connect(t.Context(), "https://srv.test/mcp")
+	got, err := f.built(t, brokenGet{Store: f.store, name: "srv-test"}, f.secrets, 200, 16384).Connect(t.Context(), "https://srv.test/mcp")
 
 	if !errors.Is(err, errBroken) {
 		t.Fatalf("Connect returned %q, %v; want the store's error", got, err)
@@ -683,10 +713,10 @@ func (s brokenSecrets) Delete(ctx context.Context, name string) error {
 
 func TestPipelineARefreshFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "a")
 
-	got, err := f.built(f.store, brokenSecrets{Memory: f.secrets, get: true}, 200, 16384).Refresh(t.Context(), "srv")
+	got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, get: true}, 200, 16384).Refresh(t.Context(), "srv")
 
 	if !errors.Is(err, errBroken) || got != "" {
 		t.Fatalf("Refresh returned %q, %v; want no text and the store's error", got, err)
@@ -695,10 +725,10 @@ func TestPipelineARefreshFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
 
 func TestPipelineARemovalThatFailsKeepsNoSecretWithoutItsConnector(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "x")
 
-	if _, err := f.built(f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Remove(t.Context(), "a"); !errors.Is(err, errBroken) {
+	if _, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Remove(t.Context(), "a"); !errors.Is(err, errBroken) {
 		t.Fatalf("Remove returned %v, want the store's error", err)
 	}
 	if _, err := f.store.Get(t.Context(), "a"); err != nil {
@@ -722,7 +752,7 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 	} {
 		t.Run(c.want, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(entry(c.server, "https://srv.test/mcp"))
+			f := newFixture(t, entry(c.server, "https://srv.test/mcp"))
 			f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a")})
 			f.servers.Serve(c.server, connectorstest.Server{Tools: definitions("a")})
 

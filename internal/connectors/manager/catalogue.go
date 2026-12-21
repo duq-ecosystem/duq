@@ -27,12 +27,35 @@ func (c *catalogue) shipped(name string) bool {
 	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
 }
 
-// remote returns the remote of the registry entry e that Duq connects: its first of the transport StreamableHTTP or
-// SSE, and whether it has one.
+// unshippable returns why the server f cannot be shipped after the servers before, or "": a name that is not the
+// name of a connector or is shipped before, no title or no description, an address or a transport Duq does not
+// connect.
+func unshippable(f Featured, before []Featured) string {
+	reason, at := address(f.URL)
+	switch {
+	case f.Name == "" || connectorName(f.Name) != f.Name:
+		return "has not the name of a connector"
+	case slices.ContainsFunc(before, func(b Featured) bool { return b.Name == f.Name }):
+		return "is shipped twice"
+	case f.Title == "" || f.Description == "":
+		return "has no title or no description"
+	case !at:
+		return "is not at an address Duq connects to: " + reason
+	case !connected(f.Transport):
+		return "has a transport Duq does not connect over: " + f.Transport
+	}
+	return ""
+}
+
+// connected reports whether Duq connects a server over the transport: StreamableHTTP or SSE.
+func connected(transport string) bool {
+	return transport == connectors.StreamableHTTP || transport == connectors.SSE
+}
+
+// remote returns the remote of the registry entry e that Duq connects: its first of a transport Duq connects over,
+// and whether it has one.
 func remote(e connectors.Entry) (connectors.Remote, bool) {
-	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool {
-		return r.Transport == connectors.StreamableHTTP || r.Transport == connectors.SSE
-	})
+	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool { return connected(r.Transport) })
 	if i < 0 {
 		return connectors.Remote{}, false
 	}

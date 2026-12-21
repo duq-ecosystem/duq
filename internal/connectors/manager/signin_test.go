@@ -41,7 +41,7 @@ func (f *fixture) endOfASignIn() {
 func TestTheCallbackFinishesTheConnection(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		if got := must(t)(f.manager.Connect(t.Context(), signing)); got != asking {
 			t.Fatalf("Connect returned %q, want %q", got, asking)
@@ -66,7 +66,7 @@ func TestTheCallbackFinishesTheConnection(t *testing.T) {
 func TestASecondRequestGetsTheSameLink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		first := must(t)(f.manager.Connect(t.Context(), signing))
 
@@ -88,7 +88,7 @@ func TestASecondRequestGetsTheSameLink(t *testing.T) {
 func TestAStateIsKnownOnceAndOnlyWhileItsSignInIsUnderWay(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		must(t)(f.manager.Connect(t.Context(), signing))
 
@@ -104,7 +104,7 @@ func TestAStateIsKnownOnceAndOnlyWhileItsSignInIsUnderWay(t *testing.T) {
 func TestARefusalOfTheServiceIsTold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		must(t)(f.manager.Connect(t.Context(), signing))
 
@@ -133,10 +133,10 @@ func (s countedRemove) Remove(ctx context.Context, name string) error {
 func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		removals := &atomic.Int32{}
-		m := f.built(countedRemove{Store: f.store, removals: removals}, f.secrets, 200, 16384)
+		m := f.built(t, countedRemove{Store: f.store, removals: removals}, f.secrets, 200, 16384)
 		must(t)(m.Connect(t.Context(), signing))
 
 		got := must(t)(m.Remove(t.Context(), "srv-test"))
@@ -160,7 +160,7 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		must(t)(f.manager.Connect(t.Context(), signing))
 
@@ -188,7 +188,7 @@ func (f *fixture) grant(t *testing.T, g string) {
 
 func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"code":"kept"}`)
@@ -204,7 +204,7 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 
 func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"token":"t1"}`)
@@ -232,7 +232,7 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, `{"code":"old"}`)
@@ -259,7 +259,7 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 func TestASignInNobodyFinishedIsTold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.signingServer()
 		must(t)(f.manager.Connect(t.Context(), signing))
 		start := time.Now()
@@ -281,7 +281,7 @@ func TestASignInNobodyFinishedIsTold(t *testing.T) {
 func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture()
+		f := newFixture(t)
 		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
 		start := time.Now()
 

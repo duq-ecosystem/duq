@@ -34,7 +34,7 @@ func run(t *testing.T, m *manager.Manager, name, words string) string {
 
 func TestTheCommandsMapToTheActions(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://example.org/mcp", connectorstest.Server{Tools: definitions("find")})
 	f.keep(t, "a", connectors.Asks, "x")
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x")})
@@ -61,7 +61,7 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 
 func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 
 	usage := run(t, f.manager, "connectors", "a b c d")
 	key := run(t, f.manager, "key", "a")

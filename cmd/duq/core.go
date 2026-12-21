@@ -133,7 +133,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 		manager.Config{
 			PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
 			Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
-		}, tell), nil
+		}, tell)
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration

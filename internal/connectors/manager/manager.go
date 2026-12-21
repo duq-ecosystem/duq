@@ -49,14 +49,20 @@ type Config struct {
 
 // New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
 // shipped list featured and in the registry, with their keys and sign-ins in the store of secrets, signed in to by
-// signIns, configured by config, that tells the owner the end of a sign-in by tell.
+// signIns, configured by config, that tells the owner the end of a sign-in by tell; or the error of the first shipped
+// server Duq cannot connect.
 func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
 	featured []Featured, keys secrets.Store, signIns *SignIns, config Config, tell func(ctx context.Context, text string),
-) *Manager {
+) (*Manager, error) {
+	for i, f := range featured {
+		if why := unshippable(f, featured[:i]); why != "" {
+			return nil, fmt.Errorf("the shipped server %q %s", f.Name, why)
+		}
+	}
 	return &Manager{
 		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
 		vault: newVault(keys, connectors.ClientDocument(config.PublicURL)), signIns: signIns, config: config, tell: tell,
-	}
+	}, nil
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry

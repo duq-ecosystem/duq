@@ -438,21 +438,27 @@ decided by the manager.
 
 ### Requirement: What the manager offers the composition root
 
-`internal/connectors/manager` SHALL offer `New`, which is given the two stores, the ports `Servers` and `Registry`,
-the shipped servers, the store of secrets, the sign-ins and the bounds of tools and of text; `NewProvider`, the
-`tools.Provider` of the managing tools and of the kept tools; and `Commands`, the values of the port `command` for
-`connect`, `connectors` and `key`. The shipped servers SHALL be loaded by `cmd/duq`, from `cmd/duq/featured.json`.
+`internal/connectors/manager` SHALL offer `New`, which is given its ports, the shipped servers, the sign-ins and
+its configuration, and refuses a shipped server Duq cannot connect; `NewProvider`, the `tools.Provider` of the
+managing tools and of the kept tools; and `Commands`, the values of the port `command` for `connect`, `connectors`
+and `key`. The shipped servers SHALL be loaded by `cmd/duq`, from `cmd/duq/featured.json`.
 
 #### Scenario: Pipeline: The provider of the connectors keeps the contract of a tools provider
 - **GIVEN** the constructors
   ```go
   func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers,
-      reg connectors.Registry, featured []Featured, keys secrets.Store, signIns *SignIns, tools, text int) *Manager
+      reg connectors.Registry, featured []Featured, keys secrets.Store, signIns *SignIns, config Config,
+      tell func(ctx context.Context, text string)) (*Manager, error)
   func NewProvider(manager *Manager) *Provider
   func (m *Manager) Commands() []command.Command
   ```
 - **WHEN** the contract suite of `toolstest` runs against the provider over the ports in memory
 - **THEN** every case passes
+
+#### Scenario: Pipeline: A shipped server Duq cannot connect stops the manager
+- **WHEN** `New` is given a shipped server whose name is not a connector's name or is shipped twice, that has no
+  title or no description, or whose address or transport Duq does not connect
+- **THEN** it returns the error `the shipped server "<name>" <why>`, and `cmd/duq/featured.json` builds the manager
 
 ### Requirement: What external-connectors stores
 

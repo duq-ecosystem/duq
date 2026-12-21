@@ -18,7 +18,7 @@ import (
 func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 	t.Parallel()
 
-	list, err := manager.NewProvider(newFixture().manager).List(t.Context())
+	list, err := manager.NewProvider(newFixture(t).manager).List(t.Context())
 
 	marked := make([]string, 0, len(list))
 	for _, tool := range list {
@@ -38,12 +38,15 @@ func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 
 func TestTheProviderKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	toolstest.Contract(t, func(*testing.T) tools.Provider { return manager.NewProvider(newFixture().manager) })
+	toolstest.Contract(t, func(t *testing.T) tools.Provider {
+		t.Helper()
+		return manager.NewProvider(newFixture(t).manager)
+	})
 }
 
 func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "b", connectors.Free, "x", "y")
 	if err := f.store.SetState(t.Context(), "b", []string{"y"}, connectors.Off); err != nil {
 		t.Fatal(err)
@@ -69,7 +72,7 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 
 func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z.1")
 	if err := f.secrets.Put(t.Context(), "connector/a", `{"X-Key":"k"}`); err != nil {
 		t.Fatal(err)
@@ -87,7 +90,7 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 
 func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 	t.Parallel()
-	f := newFixture(entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "X-Version", Value: "2", Required: true}))
+	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "X-Version", Value: "2", Required: true}))
 	f.servers.Serve("https://docs.example/mcp", connectorstest.Server{Tools: definitions("find")})
 
 	must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
@@ -101,7 +104,7 @@ func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 
 func TestPipelineANameThatIsNoToolIsAnErrorResult(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z")
 
 	got, err := manager.NewProvider(f.manager).Call(t.Context(), "a_y", json.RawMessage(`{}`))
@@ -113,7 +116,7 @@ func TestPipelineANameThatIsNoToolIsAnErrorResult(t *testing.T) {
 
 func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z")
 	f.keep(t, "b", connectors.Free, "z")
 	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Err: fmt.Errorf("answered with more than 1000 bytes: %w", connectors.ErrTooLarge)})
@@ -133,7 +136,7 @@ func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 
 func TestTheManagingToolsRunTheActions(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 	p := manager.NewProvider(f.manager)
 	for _, c := range []struct{ tool, arguments, want string }{
@@ -156,7 +159,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 
 func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	p := manager.NewProvider(f.manager)
 	for arguments, named := range map[string]string{
 		`{"name":"context7"}`: `"name"`,
@@ -176,7 +179,7 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 
 func TestAManagingToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "notion", connectors.Asks, "x")
 	p := manager.NewProvider(f.manager)
 	for _, c := range []struct{ name, arguments, named string }{
@@ -218,7 +221,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	t.Parallel()
 	notes := entry("io.example/notes", "https://notes.example/mcp", connectors.Header{Name: "Authorization", Description: "The token", Required: true})
 	notes.Title = "Notes"
-	f := newFixture(notes)
+	f := newFixture(t, notes)
 	p := manager.NewProvider(f.manager)
 
 	text, frozen, _ := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`)
@@ -239,7 +242,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 
 func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv", connectors.Asks, "find")
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 	p := manager.NewProvider(f.manager)
@@ -255,7 +258,7 @@ func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *tes
 
 func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.keep(t, "srv", connectors.Asks, "a", "b")
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a", "b", "c")})
 	p := manager.NewProvider(f.manager)
@@ -278,7 +281,7 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 func TestTheCardOfSettingTheToolsOfAServerThatIsNotConnectedRefuses(t *testing.T) {
 	t.Parallel()
 
-	text, frozen, refused := card(t, manager.NewProvider(newFixture().manager), "connectors_set_tools", `{"connector":"absent","state":"free"}`)
+	text, frozen, refused := card(t, manager.NewProvider(newFixture(t).manager), "connectors_set_tools", `{"connector":"absent","state":"free"}`)
 
 	if refused != "No MCP server is connected as absent." || text != "" || frozen != nil {
 		t.Fatalf("the card is %q with the arguments %s, refused %q; want the refusal without arguments", text, frozen, refused)
@@ -287,7 +290,7 @@ func TestTheCardOfSettingTheToolsOfAServerThatIsNotConnectedRefuses(t *testing.T
 
 func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 	t.Parallel()
-	f := newFixture()
+	f := newFixture(t)
 	f.add(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP})
 	first := strings.Repeat("é", 300)
 	if err := f.store.ReplaceTools(t.Context(), "srv", func([]connectors.Tool) []connectors.Tool {
