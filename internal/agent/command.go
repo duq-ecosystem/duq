@@ -24,7 +24,7 @@ func (in *intake) choose(ctx context.Context, ch channel.Channel, m channel.Inbo
 // address of m; its error names m and c.
 func (in *intake) runCommand(ctx context.Context, ch channel.Channel, m channel.Inbound, c command.Command, words []string) error {
 	err := c.Run(ctx, command.Call{
-		ID:    ch.Name() + ":" + m.ID,
+		ID:    origin(ch, m.ID),
 		Words: words,
 		Reply: func(ctx context.Context, r command.Reply) error { return reply(ctx, ch, m.Address, c.Name(), r) },
 	})
