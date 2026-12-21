@@ -83,7 +83,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `proto/` | Protobuf message declarations: the gRPC services of a vendor's runtime and of a node's link | Adding or changing a gRPC message |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
 | `test/integration` | Integration tests that start one Postgres for the whole run: the migrations, the contract suites against the adapters of Postgres, the built programs at an address nothing listens at, the vendors' CLIs, the pass-through of a pseudo-terminal; nothing under `-short` | Changing a migration, an adapter of Postgres, or what a program does with a system outside it |
-| `test/compose` | Tests of the image, of `deploy/compose.yaml` and of the installer and the deployment on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
+| `test/compose` | Tests of the image, of `deploy/compose.yaml` and of the installer on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
 
 ## Commands
 
@@ -179,6 +179,7 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Edit files under `openspec/specs/` directly; they change only when a change is archived.
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific adapter or is skipped for one.
+- Write a test of `duq deploy`. The deployment is verified by the pipeline run that deploys.
 - Write, outside `test/integration` and `test/compose`, a test that is not a unit test: one that starts a container,
   Docker or any other program (`os/exec`), talks to a database or a message broker, opens a network connection or a
   listener (the loopback address included), sleeps, writes a file outside `t.TempDir()`, reads the machine's

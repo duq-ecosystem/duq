@@ -418,25 +418,6 @@ func TestLoginStartsWithoutTimeLimitsAndReportsAMissingRuntime(t *testing.T) {
 	assertOneLineError(t, r, "DUQ_ENGINE_COMMAND")
 }
 
-func TestDeploymentRefusesAnArgumentThatIsNotAHash(t *testing.T) {
-	t.Parallel()
-	hash := strings.Repeat("0123456789", 4)
-	for name, args := range map[string][]string{
-		"a command":      {"id; reboot"},
-		"no argument":    nil,
-		"two hashes":     {hash, hash},
-		"39 characters":  {hash[:39]},
-		"uppercase":      {strings.ToUpper(strings.Repeat("abcdef0123", 4))},
-		"a flag of help": {"-h"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			r := runCore(t, "rev", coreEnvironment(t), append([]string{"deploy"}, args...)...)
-			assertExit(t, r, 2, "duq: not a commit hash")
-		})
-	}
-}
-
 func TestPairingStatusWithoutAnOwner(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), keptCredential(t)), "rev", coreEnvironment(t), "pair", "--status")
@@ -470,14 +451,6 @@ func TestPairingWithoutTheChannelsCredentialIsRefused(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
 	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
-}
-
-func TestDeploymentTakesTheInstallDirectoryFromTheProgramItWasGiven(t *testing.T) {
-	t.Parallel()
-	open := closedOutside(t)
-	open.executable = func() (string, error) { return "", errors.New("no path of the program") }
-	r := runCoreWith(t, open, "rev", coreEnvironment(t), "deploy", strings.Repeat("0123456789", 4))
-	assertExit(t, r, 1, "duq: no path of the program")
 }
 
 func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
