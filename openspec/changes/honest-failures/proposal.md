@@ -45,7 +45,7 @@ None.
 
 Code: `internal/connectors/manager`, `internal/connectors/mcp`, `internal/engine/mcpbridge`,
 `internal/engine/process`, `internal/engine/antigravity`, `internal/engine/native`, `internal/engine/claude`,
-`internal/discovery`. Stored: nothing new. Dependencies: none. Absent on purpose, each the subject of a later change:
+`internal/discovery`, the call of `mcp.New` in `cmd/duq/core.go`. Stored: nothing new. Dependencies: none. Absent on purpose, each the subject of a later change:
 the wait of the engine's server for its handlers and the locks of an adapter's close (`cmd/duq/engine.go`, which
 another change edits now); the address classes the dialer refuses; an answer that renders to nothing in Telegram; the
 one check of a tool's arguments; the flag of a 401 on the transport and the four names `allowsTool` accepts, which

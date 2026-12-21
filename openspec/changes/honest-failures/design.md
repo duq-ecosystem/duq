@@ -5,8 +5,11 @@ against the code. No mechanism is added: no timer, retry, limit, table or flag.
 
 ## Decisions
 
-- **D-1 Names.** `catalogue.resolve` names an https address by `entryName(connectorName(u.Host), taken)`, the rule of
-  the registry branch: taken is a shipped name or a kept connector at another address. `taken` returns
+- **D-1 Names.** `catalogue.resolve` names an https address `connectorName(u.Host)`, or, when that name is taken,
+  `connectorName(u.Host + "-" + u.Path)`; taken is a shipped name or a kept connector at another address, the rule
+  of the registry branch. When the second name is taken too, the connection is answered
+  `<name> is connected at another address: <url>.`.
+  `taken` returns
   `(bool, error)`; `resolve` returns its error. `Manager.connector` returns, beside the connector, whether it is the
   kept one; `Connect` calls `finish` for a kept one that is not connected and `Add` only for a resolved one.
   `connect`, called with the connector an approved card froze, adds it, and on `connectors.ErrExists` reads the kept
@@ -15,8 +18,8 @@ against the code. No mechanism is added: no timer, retry, limit, table or flag.
 - **D-2 The core's failures.** `Refresh` returns `err` of `definitions` as an error and tells only `failed`. Its
   `nolint` stays for `failed` alone.
 - **D-3 The close of a session.** `Client.open` returns the error of `work`; the error of `session.Close` is logged
-  by the client's logger at the level error with the server's URL host. If `Client` has no logger, it is given one by
-  its constructor from `cmd/duq`.
+  at the level error with the host of the server's URL, by a `*slog.Logger` that `mcp.New` takes as its last parameter
+  and `cmd/duq` gives; the line of `cmd/duq/core.go` that calls `mcp.New` is the only edit of `cmd/duq`.
 - **D-4 Removal.** `drop` calls `vault.forget`, then `store.Remove`.
 - **D-5 A forgotten sign-in.** In `Manager.signIn`, after `signedIn` returns, a cancelled `ctx` (the context of the
   sign-in, cancelled only by `forget`) ends the function after `p.give("", "")`: no `tell`, no `drop`.
