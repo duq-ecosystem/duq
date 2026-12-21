@@ -39,39 +39,39 @@ whose DDL the capability `secrets` states.
 Working code is lines of `*.go` outside `_test.go` that are neither blank nor a comment; counted on `master` at
 `797e74b` (for the node and the link, also on `origin/node-tunnel-work`, in brackets).
 
-| Package | Working now | Tests now | Working target | Tests target |
+| Package | Working now | Tests now | Working budget | Tests budget |
 |---|---|---|---|---|
-| `internal/install` | 828 | 761 | 520 | 520 |
-| `internal/install/screen` | 501 | 1 017 | 400 | 400 |
-| `internal/install/compose` | — (inside `internal/install`) | — | 110 | 0 (`test/compose`) |
-| `internal/provision` | — (115 in `cmd/duq`) | — | 60 | 60 |
+| `internal/install` | 828 | 761 | 601 | 630 |
+| `internal/install/screen` | 501 | 1 017 | 489 | 993 (85 of them `screentest`) |
+| `internal/install/compose` | — (inside `internal/install`) | — | 134 | 0 (`test/compose`) |
+| `internal/provision` | — (115 in `cmd/duq`) | — | 55 | 55 |
 | `internal/publicaddress` | — (5 in `internal/install`) | — | 6 | 6 |
 | `deploy` | 4 | 0 | 4 | 0 |
-| `internal/nodes` | 23 | 19 | 30 | 30 |
-| `internal/nodes/nodestest` | 0 | 103 | 0 | 50 |
-| `internal/nodes/link` | 210 (117) | 322 (218) | 100 | 100 |
-| `internal/node` | — (102) | — (257) | 80 | 80 |
-| `cmd/duq-node` | 308 (202) | 518 (177) | 160 | 110 |
-| **Group** | **1 874** | **2 740** | **1 470** | **1 356** |
+| `internal/nodes` | 23 | 19 | 32 | 32 |
+| `internal/nodes/nodestest` | 0 | 103 | 0 | 93 |
+| `internal/nodes/link` | 210 (117) | 322 (218) | 120 | 219 |
+| `internal/node` | — (102) | — (257) | 90 | 272 |
+| `cmd/duq-node` | 308 (202) | 518 (177) | 207 | 177 |
+| **Group** | **1 874** | **2 740** | **1 738** | **2 477** |
 
-The group's share of the repository's 5 000 lines is 600. It cannot hold the group: the smallest honest sum is
-1 470, which is 870 over. Where the lines are, and why they cannot go without a capability going with them:
+The budgets are the lines the code holds after review round 4, where the first targets (520, 400, 110, 60, 30, 50,
+100, 80, 160; 1 470 working and 1 356 of tests) did not hold. Why, package by package:
 
-- `internal/install/screen`, 400. Every line is something the owner sees and a spec requires: the menu and the field
-  of `huh` with the accent theme (60), the line with the duck written as a program without input, because `huh`'s
-  own spinner reads the terminal and leaves its reply to the next reader (90), the link as an OSC 8 hyperlink with
-  its QR code in half blocks (70), the sign-in's field, refusal and check (40), the whole plain screen for a
-  deployment without a terminal, with a read that an interrupt can leave (115), and the constructors (25).
-- `internal/install`, 520. Three use cases: the installation (credential, node's key, pairing, sign-in, start,
-  node: 115), the resolution of sixteen variables of `.env` with their order of preference and the two questions of
-  the public address (220), the engine's runtime (30), the switch (45), the deployment (60), and the declarations
-  of four ports with their values (50).
-- `internal/install/compose`, 110: seven calls of Docker and one HTTP request; each is a command line with its
-  streams and its exit status.
-- `cmd/duq-node`, 160: `main` and the flags (45), the configuration and the connection (35), `duq switch` with its
-  two-variable environment (35), the unit and three `systemctl` calls (35), the datagram (10).
-- `internal/nodes/link` 100 and `internal/node` 80 are what `grpctunnel` leaves: the check of the key, the kept
-  tunnel per name, three calls, the loop.
+- `internal/install`, 601: the use cases hold every scenario of the delta; round 4 removed the repeated lookups of
+  the engine and the channel and the dead branches, and what is left is the resolution of `.env`, the steps and the
+  four ports. Its tests, 630, show each scenario through `install.Run`, `Switch` and `Deploy` on a stack in memory.
+- `internal/install/screen`, 489: `Measure` and `Display`, which keep the kernel out of the screen so that its tests
+  run in the test's process, and the method sets `ForPairing` and `ForSignIn` return in place of interfaces of
+  `internal/install`, cost what the removed `*os.File` code saved. Its tests, 993, are the scenarios of the screen
+  read off a terminal emulator; `screentest`, 85, is the one reader of it, shared with `test/compose`.
+- `internal/install/compose`, 134: seven calls of Docker and one HTTP request, each with its streams, its exit
+  status and the command line its failure names.
+- `internal/provision` 55, `internal/nodes` 32 and `internal/nodes/nodestest` 93: what the code holds; the contract
+  suite of `Nodes` and its nodes in memory are not smaller than the port's three calls with their errors.
+- `internal/nodes/link` 120, `internal/node` 90 and `cmd/duq-node` 207: what `grpctunnel` and the node's composition
+  root leave; the tests of `link` (219) and `node` (272) each start the other side of the tunnel.
+
+The group's share of the repository's 5 000 lines is 600; the group holds 1 738.
 
 What would bring the group nearer its share is the owner's to decide, not this change's: the removal of the choice
 "who serves the public address" (`client-interface`, about 90 lines of the installer and the screen).
