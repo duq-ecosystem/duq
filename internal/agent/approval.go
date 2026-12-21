@@ -10,6 +10,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // The types of the events of an approval lifecycle, kept in the append-only journal (A-6).
@@ -45,6 +46,17 @@ type toolExecutedData struct {
 	Tool    string `json:"tool"`
 	Content string `json:"content"`
 	IsError bool   `json:"is_error"`
+}
+
+// approvals leads the approvals of the tools on the channels: it shows their cards, closes them when they are
+// decided or left unanswered, and runs an approved call.
+type approvals struct {
+	// channels are the channels with approval cards by name.
+	channels map[string]channel.Approvals
+	// execute runs an approved call: the gate's ExecuteApproved.
+	execute func(context.Context, approval.Pending) (tools.Result, error)
+	place   *place
+	ledger  *ledger
 }
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.
@@ -203,19 +215,19 @@ func (s *state) foldToolExecuted(t *turn, e journal.Event) error {
 	return nil
 }
 
-func (a *Agent) approvalsFor(name string) (channel.Approvals, error) {
-	ap, ok := a.channels[name].(channel.Approvals)
+func (r *approvals) approvalsFor(name string) (channel.Approvals, error) {
+	ap, ok := r.channels[name]
 	if !ok {
 		return nil, fmt.Errorf(noApprovalsText, name)
 	}
 	return ap, nil
 }
 
-func (a *Agent) resolveApproval(ctx context.Context, ap *openApproval, status channel.ApprovalStatus) error {
+func (r *approvals) resolve(ctx context.Context, ap *openApproval, status channel.ApprovalStatus) error {
 	if ap.messageID == "" {
 		return nil
 	}
-	apCh, err := a.approvalsFor(ap.Channel)
+	apCh, err := r.approvalsFor(ap.Channel)
 	if err != nil {
 		return err
 	}
@@ -228,43 +240,43 @@ func (a *Agent) resolveApproval(ctx context.Context, ap *openApproval, status ch
 	return nil
 }
 
-func (a *Agent) prepareApprovalTurn(ctx context.Context, t *turn) (bool, error) {
+func (r *approvals) prepare(ctx context.Context, t *turn) (bool, error) {
 	if t.decided == nil {
-		ap := a.ledger.state.approval(t.input.ApprovalID)
+		ap := r.ledger.state.approval(t.input.ApprovalID)
 		if ap == nil {
 			if !t.started {
-				if err := a.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
+				if err := r.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
 					return false, err
 				}
 			}
-			return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{})
+			return false, r.ledger.append(ctx, t.seq, turnFinished, finishedData{})
 		}
 		status := channel.ApprovalRejected
 		if t.input.Approved {
 			status = channel.ApprovalApproved
 		}
-		if err := a.resolveApproval(ctx, ap, status); err != nil || ctx.Err() != nil {
+		if err := r.resolve(ctx, ap, status); err != nil || ctx.Err() != nil {
 			return false, err
 		}
-		if err := a.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
+		if err := r.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
 			return false, err
 		}
 	}
 	if t.decided.status == channel.ApprovalApproved && t.executed == nil {
-		return a.executeApproved(ctx, t)
+		return r.executeApproved(ctx, t)
 	}
 	return true, nil
 }
 
-func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
-	res, err := a.gate.ExecuteApproved(ctx, t.decided.Pending)
+func (r *approvals) executeApproved(ctx context.Context, t *turn) (bool, error) {
+	res, err := r.execute(ctx, t.decided.Pending)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, nil //nolint:nilerr // the context ended: the core is stopping.
 		}
-		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
+		return false, r.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
-	err = a.ledger.append(ctx, t.seq, toolExecuted, toolExecutedData{
+	err = r.ledger.append(ctx, t.seq, toolExecuted, toolExecutedData{
 		ID:      t.decided.ID,
 		Tool:    t.decided.Tool,
 		Content: res.Content,
@@ -273,22 +285,22 @@ func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
 	return err == nil, err
 }
 
-func (a *Agent) closeUnanswered(ctx context.Context, t *turn) error {
-	for _, ap := range slices.Clone(a.ledger.state.approvals) {
-		if err := a.resolveApproval(ctx, ap, channel.ApprovalUnanswered); err != nil || ctx.Err() != nil {
+func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
+	for _, ap := range slices.Clone(r.ledger.state.approvals) {
+		if err := r.resolve(ctx, ap, channel.ApprovalUnanswered); err != nil || ctx.Err() != nil {
 			return err
 		}
-		if err := a.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
+		if err := r.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *Agent) approvalRequestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
+func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
 	events := make([]journal.Event, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: a.place.channel, Address: a.place.address})
+		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: r.place.channel, Address: r.place.address})
 		if err != nil {
 			return nil, err
 		}
@@ -297,9 +309,9 @@ func (a *Agent) approvalRequestEvents(seq int64, pending []approval.Pending) ([]
 	return events, nil
 }
 
-func (a *Agent) showApprovals(ctx context.Context, t *turn) error {
+func (r *approvals) show(ctx context.Context, t *turn) error {
 	for _, ap := range t.unshown() {
-		apCh, err := a.approvalsFor(ap.Channel)
+		apCh, err := r.approvalsFor(ap.Channel)
 		if err != nil {
 			return err
 		}
@@ -315,10 +327,10 @@ func (a *Agent) showApprovals(ctx context.Context, t *turn) error {
 			}
 			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
 		}
-		if err := a.ledger.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
+		if err := r.ledger.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
 			return err
 		}
-		a.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		r.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 	}
 	return nil
 }
