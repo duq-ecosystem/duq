@@ -56,18 +56,35 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 		called                []toolstest.Call
 		recorded              []approval.Pending
 	}{
-		{"a free tool runs", "read_note", `{"path":"daily.md"}`, tools.Result{Content: `read {"path":"daily.md"}`},
-			[]toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)}}, nil},
-		{"a tool with consequences never bypasses the gate", "delete_note", "{\n  \"path\": \"a.md\"\n}", asked,
-			nil, pending("delete_note", "Delete a note", `{"path":"a.md"}`)},
-		{"Pipeline: A call without arguments is frozen as an empty object", "delete_note", "", asked,
-			nil, pending("delete_note", "Delete a note", `{}`)},
-		{"the card is what the owner approves", "connect", `{"server":"notes"}`, asked,
-			nil, pending("connect", "Connect Notes", `{"server":"notes","connector":"resolved"}`)},
-		{"the card's refusal is told", "connect", `{"server":"unknown"}`, tools.Result{Content: "unknown is not known", IsError: true}, nil, nil},
-		{"an unknown tool is refused", "drop_db", `{}`, tools.UnknownTool("drop_db"), nil, nil},
-		{"Pipeline: Arguments that are not JSON are refused by the gate", "delete_note", `{bad`,
-			tools.Result{Content: `invalid arguments for tool "delete_note": invalid character 'b' looking for beginning of object key string`, IsError: true}, nil, nil},
+		{
+			name: "a_free_tool_runs", tool: "read_note", arguments: `{"path":"daily.md"}`,
+			want:   tools.Result{Content: `read {"path":"daily.md"}`},
+			called: []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)}},
+		},
+		{
+			name: "a_tool_with_consequences_never_bypasses_the_gate", tool: "delete_note", arguments: "{\n  \"path\": \"a.md\"\n}",
+			want: asked, recorded: pending("delete_note", "Delete a note", `{"path":"a.md"}`),
+		},
+		{
+			name: "Pipeline_A_call_without_arguments_is_frozen_as_an_empty_object", tool: "delete_note", arguments: "",
+			want: asked, recorded: pending("delete_note", "Delete a note", `{}`),
+		},
+		{
+			name: "the_card_is_what_the_owner_approves", tool: "connect", arguments: `{"server":"notes"}`,
+			want: asked, recorded: pending("connect", "Connect Notes", `{"server":"notes","connector":"resolved"}`),
+		},
+		{
+			name: "the_cards_refusal_is_told", tool: "connect", arguments: `{"server":"unknown"}`,
+			want: tools.Result{Content: "unknown is not known", IsError: true},
+		},
+		{name: "an_unknown_tool_is_refused", tool: "drop_db", arguments: `{}`, want: tools.UnknownTool("drop_db")},
+		{
+			name: "Pipeline_Arguments_that_are_not_JSON_are_refused_by_the_gate", tool: "delete_note", arguments: `{bad`,
+			want: tools.Result{
+				Content: `invalid arguments for tool "delete_note": invalid character 'b' looking for beginning of object key string`,
+				IsError: true,
+			},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -77,8 +94,8 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 			got, err := gate.ForTurn(rec, func() string { return "1-1" }).Call(t.Context(), c.tool, json.RawMessage(c.arguments))
 
 			if err != nil || got != c.want || !reflect.DeepEqual(mem.Calls(), append([]toolstest.Call{}, c.called...)) || !reflect.DeepEqual(rec.recorded, c.recorded) {
-				t.Fatalf("Call returned %+v, %v, called %+v and recorded %+v; want %+v, called %+v and recorded %+v",
-					got, err, mem.Calls(), rec.recorded, c.want, c.called, c.recorded)
+				t.Errorf("Call(%s, %s) = %+v, %v, called %+v and recorded %+v; want %+v, nil, called %+v and recorded %+v",
+					c.tool, c.arguments, got, err, mem.Calls(), rec.recorded, c.want, c.called, c.recorded)
 			}
 		})
 	}
@@ -90,7 +107,7 @@ func TestPipelineARecorderThatFailsFailsTheCall(t *testing.T) {
 	failed := errors.New("record failed")
 
 	if _, err := gate.ForTurn(&recorder{err: failed}, func() string { return "1-1" }).Call(t.Context(), "delete_note", nil); !errors.Is(err, failed) || len(mem.Calls()) != 0 {
-		t.Fatalf("Call returned %v and called %+v, want %v and no call", err, mem.Calls(), failed)
+		t.Errorf("Call(delete_note) with a failing recorder = %v and called %+v; want %v and no call", err, mem.Calls(), failed)
 	}
 }
 
@@ -100,9 +117,11 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 
 	got, err := gate.ExecuteApproved(t.Context(), approval.Pending{ID: "1-1", Tool: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)})
 
+	wantResult := tools.Result{Content: `deleted {"path":"old.md"}`}
 	want := []toolstest.Call{{Name: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
-	if err != nil || got.Content != `deleted {"path":"old.md"}` || !reflect.DeepEqual(mem.Calls(), want) {
-		t.Fatalf("ExecuteApproved returned %+v, %v and called %+v; want the frozen call once", got, err, mem.Calls())
+	if err != nil || got != wantResult || !reflect.DeepEqual(mem.Calls(), want) {
+		t.Errorf("ExecuteApproved(delete_note) = %+v, %v and called %+v; want %+v, nil and called %+v",
+			got, err, mem.Calls(), wantResult, want)
 	}
 }
 
