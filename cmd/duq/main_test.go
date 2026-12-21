@@ -331,6 +331,17 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 	}
 }
 
+func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
+	t.Parallel()
+	env := with(with(with(coreEnvironment(t), "DUQ_PUBLIC_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_CONTEXT_LIMIT", "0")
+	r := runCore(t, "rev", env)
+	want := ran{code: 1, stderr: `duq: DUQ_NODE_NAME: invalid node name DUQ_CONTEXT_LIMIT: not above zero: 0 ` +
+		`DUQ_PUBLIC_URL: not empty or https://<host> without a path: "http://duq.example"` + "\n"}
+	if r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
+	}
+}
+
 func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 	t.Parallel()
 	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")

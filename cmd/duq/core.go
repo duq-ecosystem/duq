@@ -99,7 +99,7 @@ func dirError(err error) error {
 type config struct {
 	healthcheckConfig
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
-	NodeName         string                  `env:"DUQ_NODE_NAME,required,notEmpty"`
+	NodeName         nodeName                `env:"DUQ_NODE_NAME,required,notEmpty"`
 	ContextLimit     environment.Positive    `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
@@ -112,15 +112,31 @@ type config struct {
 // PublicConfig is the address the owner's browser reaches Duq at, https://<host> or empty, and the address the core
 // serves it on.
 type PublicConfig struct {
-	URL  string `env:"DUQ_PUBLIC_URL,required"`
-	Addr string `env:"DUQ_PUBLIC_ADDR,required,notEmpty"`
+	URL  publicURL `env:"DUQ_PUBLIC_URL,required"`
+	Addr string    `env:"DUQ_PUBLIC_ADDR,required,notEmpty"`
 }
 
-// check returns an error that names the variable of a wrong value.
-func (c PublicConfig) check() error {
-	if c.URL != "" && !publicaddress.Valid(c.URL) {
-		return fmt.Errorf("DUQ_PUBLIC_URL: not empty or https://<host> without a path: %q", c.URL)
+// publicURL is a public address, https://<host> without a path; the empty value is never read into it.
+type publicURL string
+
+// UnmarshalText reads the address, and refuses one that is not https://<host> without a path.
+func (u *publicURL) UnmarshalText(text []byte) error {
+	if !publicaddress.Valid(string(text)) {
+		return fmt.Errorf("not empty or https://<host> without a path: %q", text)
 	}
+	*u = publicURL(text)
+	return nil
+}
+
+// nodeName is the name of a node, of the nodes' pattern.
+type nodeName string
+
+// UnmarshalText reads the name, and refuses one outside the nodes' pattern.
+func (n *nodeName) UnmarshalText(text []byte) error {
+	if !nodes.ValidName(string(text)) {
+		return nodes.ErrInvalidName
+	}
+	*n = nodeName(text)
 	return nil
 }
 
@@ -240,12 +256,6 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	if err := cfg.check(); err != nil {
-		return setup{}, err
-	}
-	if !nodes.ValidName(cfg.NodeName) {
-		return setup{}, fmt.Errorf("DUQ_NODE_NAME: %w", nodes.ErrInvalidName)
-	}
 	eng, err := p.readCoreEngine(cfg.Engine, log)
 	if err != nil {
 		return setup{}, err
@@ -267,14 +277,14 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
+	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: string(cfg.URL)}
 	s.signIns = manager.NewSignIns(ctx)
-	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, cfg.URL, s.tell, log)
+	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.tell, log)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
-		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
+		return s.nodes.SwitchEngine(ctx, string(cfg.NodeName), requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
