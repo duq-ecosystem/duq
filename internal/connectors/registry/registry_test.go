@@ -65,11 +65,11 @@ func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 		},
 	}, {Name: "io.example/packages", Title: "Title of io.example/packages", Description: "About io.example/packages"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Search returned %+v, %v; want %+v", got, err, want)
+		t.Errorf("Search(%q) = %+v, %v; want %+v, nil", "docs and more", got, err, want)
 	}
 	if len(requests) != 1 || requests[0].Method != http.MethodGet ||
 		requests[0].URL.String() != "https://registry.test/v0.1/servers?limit=7&search=docs+and+more&version=latest" {
-		t.Fatalf("the registry was asked %v, want one GET of the search", requests)
+		t.Errorf("Search asked the registry %v; want one GET of the search", requests)
 	}
 }
 
@@ -81,7 +81,7 @@ func TestAnAnswerOtherThan200IsAnErrorWithTheStatus(t *testing.T) {
 	_, err := client.Search(t.Context(), "zz")
 
 	if err == nil || err.Error() != "the registry answered 400 Bad Request" {
-		t.Fatalf("Search returned %v, want the status named", err)
+		t.Errorf("Search(%q) = %v; want the error %q", "zz", err, "the registry answered 400 Bad Request")
 	}
 }
 
@@ -101,7 +101,7 @@ func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 		_, err := New(silent{}, "https://registry.test", 7, time.Minute).Search(t.Context(), "docs")
 
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Minute {
-			t.Fatalf("Search returned %v after %v, want the deadline of a minute", err, time.Since(start))
+			t.Errorf("Search(%q) = %v after %v; want %v after %v", "docs", err, time.Since(start), context.DeadlineExceeded, time.Minute)
 		}
 	})
 }
@@ -119,10 +119,10 @@ func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 		Remotes: []connectors.Remote{{Transport: "streamable-http", URL: "https://docs.example/mcp"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Get returned %+v, %v; want %+v", got, err, want)
+		t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "io.example/docs", got, err, want)
 	}
 	if len(requests) != 1 || requests[0].URL.String() != "https://registry.test/v0.1/servers/io.example%2Fdocs/versions/latest" {
-		t.Fatalf("the registry was asked %v, want one GET of the latest version", requests)
+		t.Errorf("Get asked the registry %v; want one GET of the latest version", requests)
 	}
 }
 
@@ -135,6 +135,6 @@ func TestGetOfAServerThatIsNotActiveIsAnError(t *testing.T) {
 	_, err := client.Get(t.Context(), "io.example/old")
 
 	if err == nil || err.Error() != "io.example/old is not an active server" {
-		t.Fatalf("Get returned %v, want the server named", err)
+		t.Errorf("Get(%q) = %v; want the error %q", "io.example/old", err, "io.example/old is not an active server")
 	}
 }
