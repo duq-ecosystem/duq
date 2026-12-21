@@ -119,6 +119,9 @@ func (e *Engine) complete(ctx context.Context, key string, params openai.ChatCom
 	var c completion
 	for stream.Next() {
 		chunk := stream.Current()
+		if err := indexed(chunk); err != nil {
+			return completion{}, err
+		}
 		if !acc.AddChunk(chunk) {
 			return completion{}, fmt.Errorf("the model provider sent a chunk that does not continue its stream: %s", chunk.RawJSON())
 		}

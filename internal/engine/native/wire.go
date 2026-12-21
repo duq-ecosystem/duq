@@ -43,6 +43,18 @@ func reasoning(delta openai.ChatCompletionChunkChoiceDelta) (string, error) {
 	return piece, nil
 }
 
+// indexed returns the error of a tool call of the chunk at a negative index; the accumulator would read -1 as 0.
+func indexed(chunk openai.ChatCompletionChunk) error {
+	for _, choice := range chunk.Choices {
+		for _, tc := range choice.Delta.ToolCalls {
+			if tc.Index < 0 {
+				return fmt.Errorf("the model provider sent negative tool call index %d", tc.Index)
+			}
+		}
+	}
+	return nil
+}
+
 // add returns total with the usage of the completion added.
 func (c completion) add(total dialog.Usage) dialog.Usage {
 	return dialog.Usage{
@@ -76,7 +88,7 @@ func (c completion) reply(total dialog.Usage, toolParts []dialog.Part) (engine.R
 }
 
 // named returns the error of a failed request as the step names it: the status 401 is engine.ErrSignedOut, 402
-// errBalance, any other the provider's status and message.
+// errBalance, any other the provider's status and message, or the status text when the provider gives none.
 func named(err error) error {
 	var failure *openai.Error
 	if !errors.As(err, &failure) {
@@ -88,7 +100,11 @@ func named(err error) error {
 	case http.StatusPaymentRequired:
 		return errBalance
 	}
-	return fmt.Errorf("the model provider answered %d: %s", failure.StatusCode, failure.Message)
+	message := failure.Message
+	if message == "" {
+		message = http.StatusText(failure.StatusCode)
+	}
+	return fmt.Errorf("the model provider answered %d: %s", failure.StatusCode, message)
 }
 
 // round is one tool round of a step: the model's reasoning and text before its calls, then the calls and their

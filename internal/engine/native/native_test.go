@@ -377,8 +377,26 @@ func TestAFailedResponseWhoseBodyCannotBeReadNamesItsStatus(t *testing.T) {
 	t.Parallel()
 	tr := failingTransport{status: http.StatusBadGateway, body: "<html>Bad Gateway</html>", sent: new(int)}
 	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{said(dialog.User, "hi")}})
-	if err == nil || !strings.HasPrefix(err.Error(), "the model provider answered 502") {
-		t.Fatalf("Step returned %v, want the provider's status 502", err)
+	if want := "the model provider answered 502: Bad Gateway"; err == nil || err.Error() != want {
+		t.Fatalf("Step returned %v, want %q", err, want)
+	}
+}
+
+func TestANegativeToolCallIndexFailsTheStep(t *testing.T) {
+	t.Parallel()
+	tr := &streamTransport{streams: []string{
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c0\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n" +
+			"data: [DONE]\n\n",
+	}}
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "read"}, nil)
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{said(dialog.User, "go")}, Tools: mem})
+	if err == nil {
+		t.Fatal("Step accepted a tool call at the index -1")
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("tool calls = %+v, want none", calls)
 	}
 }
 
