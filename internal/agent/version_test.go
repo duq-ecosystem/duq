@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -278,23 +279,28 @@ func TestTheGreetedVersionIsReadByTheKind(t *testing.T) {
 	}
 }
 
-func TestAnInputOfAnUnknownKindStopsTheStart(t *testing.T) {
+func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 	t.Parallel()
-	j := journaltest.New()
-	ch := newRefusingChannel()
-	for range 6 {
-		appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
-	}
-	e := mustEvent(t, 0, inputReceived, inputData{Kind: "reminder", Channel: "example", Address: owner})
-	e.Origin = "example:7"
-	if seq := appendEvent(t, j, e); seq != 7 {
-		t.Fatalf("the input is event %d, want 7", seq)
-	}
-	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
+	for _, k := range []kind{"reminder", ""} {
+		t.Run(string(k), func(t *testing.T) {
+			t.Parallel()
+			j := journaltest.New()
+			ch := newRefusingChannel()
+			for range 6 {
+				appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
+			}
+			e := mustEvent(t, 0, inputReceived, inputData{Kind: k, Channel: "example", Address: owner})
+			e.Origin = "example:7"
+			if seq := appendEvent(t, j, e); seq != 7 {
+				t.Fatalf("the input is event %d, want 7", seq)
+			}
+			a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	err := a.Start(context.Background())
+			err := a.Start(context.Background())
 
-	if err == nil || err.Error() != `event 7: unknown input kind "reminder"` {
-		t.Fatalf("Start returned %v, want the error of the unknown kind of event 7", err)
+			if want := fmt.Sprintf("event 7: unknown input kind %q", k); err == nil || err.Error() != want {
+				t.Fatalf("Start returned %v, want %s", err, want)
+			}
+		})
 	}
 }
