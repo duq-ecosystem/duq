@@ -44,17 +44,12 @@ func Adapter() adapter.Adapter {
 	}
 }
 
-// checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
-// bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
-func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
-	var asked error
+// checkToken asks Telegram, at the Bot API address of the configuration lookup returns and through transport, whether
+// it knows the bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
+func checkToken(ctx context.Context, token string, lookup func(string) (string, bool), transport http.RoundTripper) (string, error) {
 	var a API
-	if err := environment.Parse(func(key string) (string, bool) {
-		v, err := value(ctx, key)
-		asked = err
-		return v, err == nil
-	}, &a); err != nil {
-		return "", errors.Join(asked, err)
+	if err := environment.Parse(lookup, &a); err != nil {
+		return "", err
 	}
 	bot, err := newBot(token, a.APIURL.String(), transport)
 	if err != nil {

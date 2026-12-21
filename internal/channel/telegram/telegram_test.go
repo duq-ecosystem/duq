@@ -415,7 +415,7 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 
 func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	t.Parallel()
-	value := func(context.Context, string) (string, error) { return "https://api.telegram.invalid", nil }
+	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid"})
 	known := &recorder{answer: func(string) (int, string) {
 		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
 	}}
@@ -434,17 +434,20 @@ func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 
 func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	t.Parallel()
-	value := func(_ context.Context, key string) (string, error) {
-		if key != "DUQ_TELEGRAM_API_URL" {
-			t.Errorf("the check asked for %s", key)
-		}
-		return "https://api.telegram.invalid", nil
-	}
+	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid"})
 
 	reason, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
 
 	if err == nil || reason != "" {
 		t.Fatalf("Check = %q, %v; want an error", reason, err)
+	}
+}
+
+func TestTheCredentialCheckNamesAnAbsentAddressOnce(t *testing.T) {
+	t.Parallel()
+	reason, err := Adapter().Install.Credential.Check(t.Context(), credential, lookupOf(nil), unreachableTransport{})
+	if err == nil || reason != "" || strings.Count(err.Error(), "DUQ_TELEGRAM_API_URL") != 1 {
+		t.Fatalf("Check = %q, %v; want an error that names DUQ_TELEGRAM_API_URL once", reason, err)
 	}
 }
 
