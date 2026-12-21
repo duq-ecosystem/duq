@@ -241,11 +241,10 @@ on a line of its own.
 
 ### Requirement: install is built of these packages
 
-The capability SHALL be built of: `internal/install`, the use cases install, switch and deploy;
-`internal/install/screen`, the installer's terminal; `internal/install/compose`, what the installer does outside
-its process; `internal/provision`, what `duq credential`, `duq node` and `duq login` do in a container;
-`internal/publicaddress`, the form of a public address; `deploy`, the two embedded files of an installation; and
-`scripts/install.sh`. `cmd/duq` wires them and holds no use case of them.
+The capability SHALL be built of: `internal/install`, the use cases; `internal/install/screen`, the terminal, and
+`screentest`, the emulated terminal its tests and `test/compose` read; `internal/install/compose`, what the
+installer does outside its process; `internal/provision`, what `duq credential`, `duq node` and `duq login` do;
+`internal/publicaddress`; `deploy`, the two embedded files; and `scripts/install.sh`. `cmd/duq` wires them.
 
 #### Scenario: Pipeline: The linter holds the imports of the packages of install
 - **WHEN** the linter runs over the repository
@@ -470,8 +469,8 @@ are `ghcr.io/duq-ecosystem/duq:latest` and `/opt/duq` when unset: the script is 
 The capability SHALL use: `charm.land/huh/v2` (menus and fields), `charm.land/bubbletea/v2` and
 `charm.land/bubbles/v2` (the line with the duck), `charm.land/lipgloss/v2` and
 `github.com/charmbracelet/colorprofile` (colours), `github.com/boombuler/barcode` (the QR code), `golang.org/x/term`
-(the terminal's size). By hand, on purpose: the reader of `.env` (ten lines; `compose-go` brings three libraries),
-the OSC 8 hyperlink (lipgloss ends it with BEL), the line with the duck (it has no input).
+(the size), `github.com/vito/midterm` (the tests' terminal). By hand: the reader of `.env`, the OSC 8 hyperlink
+(lipgloss ends it with BEL), the line with the duck (it has no input).
 
 #### Scenario: Pipeline: The line with the duck is a program without input
 - **GIVEN** a step on a terminal
