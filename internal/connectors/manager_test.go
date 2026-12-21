@@ -597,6 +597,20 @@ func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 	}
 }
 
+func TestTwoPlaceholdersAreRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
+		`"headers":[{"name":"Authorization","description":"The login","isRequired":true,"value":"{user}:{token}"}]}]`))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
+
+	want := "Title of io.example/docs declares the header Authorization with more than one value to fill; Duq does not connect it."
+	if got != want {
+		t.Fatalf("Connect returned %q, want %q", got, want)
+	}
+	f.expectNoConnectors(t)
+}
+
 // keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, with tools of the names in the
 // state.
 func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools ...string) {

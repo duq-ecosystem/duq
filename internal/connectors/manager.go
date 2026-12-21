@@ -121,6 +121,12 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 		if refused := address(resolved.URL); refused != "" {
 			return server + " is not an address Duq connects to: " + refused, nil
 		}
+		for _, h := range resolved.Headers {
+			if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
+				return resolved.Title + " declares the header " + h.Name +
+					" with more than one value to fill; Duq does not connect it.", nil
+			}
+		}
 		c, err = m.kept(ctx, resolved)
 	}
 	if err != nil {
