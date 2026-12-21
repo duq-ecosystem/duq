@@ -55,7 +55,7 @@ type Channel struct {
 func newChannel(vars variables, token string, transport http.RoundTripper, log *slog.Logger) (*Channel, error) {
 	bot, err := newBot(token, vars.APIURL.String(), transport)
 	if err != nil {
-		return nil, refused(err)
+		return nil, fmt.Errorf("the credential of the channel %s: %w", Name, err)
 	}
 	limits := []limit{
 		{calls: int(vars.DraftsShort), within: vars.DraftsShortSeconds.Duration()},
