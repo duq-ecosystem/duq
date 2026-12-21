@@ -469,6 +469,7 @@ func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
 				if err := ch.Hand(m); err == nil || !strings.Contains(err.Error(), "send "+name) || !errors.Is(err, errUnreachable) {
 					t.Fatalf("the message was confirmed with %v, want the failure of sending %s", err, name)
 				}
+				synctest.Wait() // the failure ends Run by itself before the core is stopped.
 				if err := stop(); !errors.Is(err, errUnreachable) {
 					t.Fatalf("Run returned %v, want the failure of the send", err)
 				}
@@ -508,6 +509,7 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 		if err := ch.Hand(message("7", "hello")); !errors.Is(err, errJournal) {
 			t.Fatalf("the message was confirmed with %v, want the journal's error", err)
 		}
+		synctest.Wait() // the failure ends Run by itself before the core is stopped.
 		if err := stop(); !errors.Is(err, errJournal) {
 			t.Fatalf("Run returned %v, want the journal's error", err)
 		}

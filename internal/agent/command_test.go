@@ -117,6 +117,7 @@ func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 		if err == nil || err.Error() != "message example:7: /probe: boom" {
 			t.Fatalf("the message was confirmed with %v, want message example:7: /probe: boom", err)
 		}
+		synctest.Wait() // the failure ends Run by itself before the core is stopped.
 		if err := stop(); err == nil {
 			t.Fatal("Run returned nil, want the error of the command")
 		}
