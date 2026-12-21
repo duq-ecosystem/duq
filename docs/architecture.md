@@ -64,8 +64,9 @@ connects to Duq by MCP or by A2A.
     what several adapters of one port share, by those adapters. What an adapter declares (`internal/engine/adapter`,
     `internal/channel/adapter`) is imported only by the adapters and what they share, their registries,
     `internal/credentials/*`, `internal/install`, `internal/provision` and `cmd/duq`. Nothing imports a `cmd` package.
-  - `internal/agent`, `internal/discovery` and `internal/node` reach nothing of the machine: none imports `net`,
-    `net/http`, `os`, `os/exec`, `database/sql` or `syscall`; their composition roots do.
+  - The ports, `internal/dialog`, `internal/approval`, `internal/agent`, `internal/connectors/manager`,
+    `internal/discovery` and `internal/node` reach nothing of the machine: none imports `net`, `net/http`, `os`,
+    `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
   - `internal/gen` and gRPC are imported only by the adapters of a gRPC service (`internal/engine/remote`,
     `internal/nodes/link`), by the node's application (`internal/node`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
