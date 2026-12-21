@@ -3,6 +3,7 @@
 package connectors
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,11 @@ type Tool struct {
 	State       State
 }
 
+// Unchanged reports whether t has the name, description and schema of o.
+func (t Tool) Unchanged(o Tool) bool {
+	return t.Name == o.Name && t.Description == o.Description && bytes.Equal(t.InputSchema, o.InputSchema)
+}
+
 // Store keeps the connectors and their tools.
 type Store interface { //nolint:interfacebloat // D-1 names the seven actions of the store of connectors.
 	// Add keeps the connector, not connected; ErrExists when its name is taken.
@@ -68,10 +74,11 @@ type Store interface { //nolint:interfacebloat // D-1 names the seven actions of
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
-	// SetTools replaces the tools of the connector name and marks it connected; ErrNotFound when there is none.
+	// SetTools replaces the tools of the connector name and marks it connected, in one transaction that keeps the
+	// present state of every tool unchanged; ErrNotFound when there is none.
 	SetTools(ctx context.Context, name string, tools []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)
-	// SetState sets the state of the tool at position of the connector name; ErrNotFound when there is none.
-	SetState(ctx context.Context, name string, position int, s State) error
+	// SetState sets the state of the tools of the connector name that tools names, in one statement.
+	SetState(ctx context.Context, name string, tools []string, s State) error
 }
