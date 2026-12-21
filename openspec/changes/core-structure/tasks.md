@@ -9,7 +9,7 @@
 - [x] 2.2 The agent runs the commands it is given (messages and presses), with the three `Pipeline:` scenarios of the first requirement; `accept` names no command
 - [x] 2.3 `internal/command/enginecommand`: the engine command moved, its tests moved with it; `internal/agent/engine.go` removed
 - [x] 2.4 `connectors.Manager.Commands()`; `agent.Connectors`, `isConnectorCommand` and `answerConnectors` removed
-- [ ] 2.5 `cmd/duq` builds the agent from `agent.Parts` with the commands
+- [x] 2.5 `cmd/duq` builds the agent from `agent.Parts` with the commands
 
 ## 3. The engine adapters
 
