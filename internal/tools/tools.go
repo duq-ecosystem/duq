@@ -22,6 +22,10 @@ type Tool struct {
 	// text and the frozen arguments the approved call runs with. A frozen of nil refuses the call with card as its
 	// error.
 	Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage, err error)
+	// Deferred reports whether the tool is found by a search instead of being listed to the model.
+	Deferred bool
+	// Group is the name of what the tool belongs to, such as its connector.
+	Group string
 }
 
 // Result is the outcome of one call of a tool.
