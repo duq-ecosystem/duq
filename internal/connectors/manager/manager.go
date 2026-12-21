@@ -129,8 +129,8 @@ func (m *Manager) connector(ctx context.Context, server string) (connectors.Conn
 	case unknown != nil:
 		return c, false, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
-	if refused := address(resolved.URL); refused != "" {
-		return c, false, server + " is not an address Duq connects to: " + refused, nil
+	if reason, ok := address(resolved.URL); !ok {
+		return c, false, server + " is not an address Duq connects to: " + reason, nil
 	}
 	for _, h := range resolved.Headers {
 		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
@@ -161,21 +161,21 @@ func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, 
 	return m.finish(ctx, kept)
 }
 
-// address returns why raw is not an address Duq connects to: one of https with a host, without user information, a
-// query or a fragment; or "".
-func address(raw string) string {
+// address reports whether raw is an address Duq connects to: one of https with a host, without user information, a
+// query or a fragment; and why not.
+func address(raw string) (reason string, ok bool) {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil:
-		return err.Error()
+		return err.Error(), false
 	case u.Scheme != "https" || u.Host == "":
-		return "it is not https with a host"
+		return "it is not https with a host", false
 	case u.User != nil:
-		return "it carries user information"
+		return "it carries user information", false
 	case u.RawQuery != "" || u.Fragment != "":
-		return "it carries a query or a fragment"
+		return "it carries a query or a fragment", false
 	}
-	return ""
+	return "", true
 }
 
 // finish says that the kept connector c is connected, or asks for the key of its first header that waits for one, or
