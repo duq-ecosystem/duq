@@ -4,7 +4,7 @@
 - [x] 1.2 The ledger (D-1.1)
 - [x] 1.3 The intake and the greeter (D-1.2, D-1.5)
 - [x] 1.4 The approvals (D-1.3)
-- [ ] 1.5 The turns and `Agent` (D-1.4, D-1.6)
+- [x] 1.5 The turns and `Agent` (D-1.4, D-1.6)
 
 ## 2. The tables
 

@@ -11,6 +11,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity"
 )
 
+// stranger is the reply to a message of anybody but the owner.
+const stranger = "This is a private assistant. It does not talk to strangers."
+
 // intake takes what arrives from the channels: it keeps the inputs of the owner in the journal, answers a stranger,
 // and runs the commands of the core.
 type intake struct {

@@ -235,7 +235,7 @@ func TestGatedToolTurnRecordsRequestAndDeliversCardInDefaultChannel(t *testing.T
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -309,7 +309,7 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -365,7 +365,7 @@ func TestUnsentConfirmationCardIsSentAfterRestart(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -413,7 +413,7 @@ func TestGatedToolTurnWithSilentAnswerStillSendsCard(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := eventsOfType(t, j, answerWithheld); len(got) != 1 {
@@ -453,7 +453,7 @@ func TestGatedToolTurnWithEngineFailureRecordsNoApproval(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := eventsOfType(t, j, approvalRequested); len(got) != 0 {
@@ -605,7 +605,7 @@ func TestPressingApproveExecutesFrozenArgumentsAndAnswers(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -746,7 +746,7 @@ func TestRestartAfterToolExecutionDoesNotRunToolTwice(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -800,7 +800,7 @@ func TestRestartAfterTurnStartedAndToolExecutedUsesStoredResult(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := toolsMem.Calls(); len(got) != 0 {
@@ -849,7 +849,7 @@ func TestPressingRejectClearsCardAndNeverRunsTool(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -902,7 +902,7 @@ func TestSecondButtonPressOnDecidedApprovalDoesNothing(t *testing.T) {
 		if err := a.ledger.refresh(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.advance(ctx); err != nil {
+		if err := a.turns.advance(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -941,7 +941,7 @@ func TestUnknownApprovalIDDoesNothing(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -986,7 +986,7 @@ func TestNewMessageClearsOldCardAndTellsModelOwnerDidNotAnswer(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1033,7 +1033,7 @@ func TestPressingApproveOnCardClosedByLaterMessageNeverRunsTool(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	beforeEngine := len(eng.Requests())
@@ -1049,7 +1049,7 @@ func TestPressingApproveOnCardClosedByLaterMessageNeverRunsTool(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1089,7 +1089,7 @@ func TestPressingApproveWhenToolReturnsGoErrorFailsTurn(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(eng.Requests()); got != 0 {
@@ -1135,7 +1135,7 @@ func TestPressingApproveWhenToolReturnsIsErrorFormatsErrorNotice(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := primary.Sent(); len(got) != 1 || got[0].text != "Could not delete it." {
@@ -1176,7 +1176,7 @@ func TestMultipleOpenApprovalsClosedInOrderBeforeCommandAndText(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	resolved := primary.Resolved()
@@ -1213,7 +1213,7 @@ func TestCompactionPassesNilTools(t *testing.T) {
 	if err := a.ledger.refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatal(err)
 	}
 	reqs := eng.Requests()

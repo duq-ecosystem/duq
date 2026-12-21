@@ -213,7 +213,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.advance(ctx); err == nil {
+	if err := a.turns.advance(ctx); err == nil {
 		t.Fatal("advance returned nil although the answer could not be sent")
 	}
 	if got := types(t, j); got[len(got)-1] != turnFinished {
@@ -245,7 +245,7 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.advance(ctx); err != nil {
+	if err := a.turns.advance(ctx); err != nil {
 		t.Fatalf("advance returned %v, want nothing sent and no error", err)
 	}
 	events, err := j.Read(ctx, 0)
