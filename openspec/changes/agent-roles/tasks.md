@@ -14,7 +14,7 @@
 ## 3. The rules
 
 - [x] 3.1 The rows of `AGENTS.md` of `internal/agent`, `internal/discovery`, `internal/approval` and `cmd/duq`
-- [ ] 3.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`
+- [x] 3.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`
 
 ## 4. Production
 
