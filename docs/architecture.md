@@ -31,48 +31,73 @@ connects to Duq by MCP or by A2A.
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
   `secrets`, `nodes`, `memory`, `tools`, `tasks`, `connectors`), holding interfaces, their value types and the
-  constructors of those values, and no logic of its adapters. Application: `internal/agent`, the use cases, and
-  `internal/connectors/manager`, the application of the connectors.
+  constructors of those values, and no logic of its adapters. Application: `internal/agent`, the use cases;
+  `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
-  one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an adapter of a store
-  that a port declares lies below the name of what it stores (`internal/secrets/postgres` implements
-  `secrets.Store`); `internal/api` is the inbound HTTP adapter of the core, and a command of the core is a value of
-  the port `command` the application is given (`internal/command/enginecommand`). The programs `cmd/duq` and
-  `cmd/duq-node` are composition roots: they read configuration,
-  build adapters and hand them to the application.
-- **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
-  and `internal/dialog`; `internal/engine` also imports `internal/tools`; `internal/connectors` imports the
-  standard library and `internal/tools`. `internal/approval` imports the standard
-  library and `internal/tools` only and is imported only by `cmd/duq` and `internal/agent`. `internal/discovery`
-  imports the standard library, `internal/tools` and `github.com/google/jsonschema-go/jsonschema` only and is imported
-  only by `cmd/duq`. `internal/agent` imports the standard library, `internal/dialog`, `internal/approval` and port
-  packages. `internal/connectors/manager` imports the standard library, `internal/connectors`, `internal/command`,
-  `internal/secrets` and `internal/tools`, and is imported only by `cmd/duq`, as `internal/connectors/mcp` and
-  `internal/connectors/registry`. An adapter imports its port,
-  `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other adapter and not
-  `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
-  `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
-  `internal/engine/antigravity`. `internal/engine/transcript` imports the standard library, `internal/dialog` and `internal/engine`, and is
-  imported only by `internal/engine/claude` and `internal/engine/antigravity`. `internal/engine/process` imports the
-  standard library and `internal/engine`, and is imported only by `internal/engine/native`, `internal/engine/claude`
-  and `internal/engine/antigravity`; `internal/engine/claude` and `internal/engine/antigravity` also import
-  `internal/atomicfile`. An engine adapter reads nothing of the machine's environment past its configuration. `internal/command` imports the standard
-  library only; `internal/command/enginecommand` imports the standard library and `internal/command`.
-  `internal/credentials/store` imports the standard library, `internal/engine` and `internal/secrets`;
-  `internal/api` imports the standard library, `internal/nodes` and `internal/connectors`; both are imported only by
-  `cmd/duq`. `internal/models` imports the standard library only. `cmd/duq-node` imports
-  `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and the digits of a node's key, and gRPC; `internal/nodes/link` is
-  imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
-  only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
-  `internal/connectors/postgres`, `internal/migrations`, `cmd/duq`; no client of a message broker; `telego` and `goldmark` only
-  in `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`;
-  `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` and `internal/connectors/mcp`.
-  The package `deploy` imports the standard library only. `internal/install`, a composition helper of `cmd/duq`, imports
-  `deploy`, `internal/engine`, `internal/engine/registry`, `internal/channel`, `internal/channel/registry`,
-  `internal/install/screen` and `golang.org/x/term`. A channel adapter is imported only by `internal/channel/registry`,
-  as an engine adapter only by `internal/engine/registry`. The Charm stack (`charm.land/...`, `github.com/charmbracelet/...`) only in
-  `internal/install/screen`, the installer's terminal. The `<port>test` packages (including `internal/tools/toolstest`)
-  are imported by test files only. Tests may import anything. The linter enforces this rule.
+  one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an
+  adapter of a store that a port declares lies below the name of what it stores (`internal/secrets/postgres`
+  implements `secrets.Store`); `internal/api` is the inbound HTTP adapter of the core, and a command of the core is a
+  value of the port `command` the application is given (`internal/command/enginecommand`). The programs `cmd/duq` and
+  `cmd/duq-node` are composition roots: they read configuration, build adapters and hand them to the application, and
+  hold no use case; where an engine's sign-in is kept is decided in one function of `cmd/duq`. `internal/install` is
+  a composition helper of `cmd/duq`: it reaches the environment and the network only through its options.
+- **A-3** Imports, as the linter enforces them. Tests may import anything but what the last sentence names.
+  - `internal/dialog`, `internal/models`, `internal/command` and the package `deploy` import the standard library only.
+    The ports `internal/channel`, `internal/identity`, `internal/journal`, `internal/memory`, `internal/nodes`,
+    `internal/secrets`, `internal/tools` and `internal/tasks` import the standard library and `internal/dialog`;
+    `internal/engine` also imports `internal/tools`; `internal/connectors` imports the standard library and
+    `internal/tools`.
+  - `internal/agent` imports the standard library, `internal/dialog`, `internal/approval` and the ports `engine`,
+    `channel`, `command`, `identity`, `journal`, `memory`, `tools` and `tasks`. `internal/approval` imports the
+    standard library and `internal/tools`, and is imported only by `cmd/duq` and `internal/agent`.
+    `internal/connectors/manager` imports the standard library, `internal/connectors`, `internal/command`,
+    `internal/secrets` and `internal/tools`. `internal/pairing` imports the standard library, `internal/channel` and
+    `internal/identity`. `internal/discovery` imports the standard library, `internal/tools` and
+    `github.com/google/jsonschema-go/jsonschema`. `internal/command/enginecommand` imports the standard library and
+    `internal/command`.
+  - Engine adapters, besides the standard library, `internal/engine`, `internal/dialog` and `internal/tools`:
+    `internal/engine/native` imports `internal/engine/process`; `internal/engine/claude` imports
+    `internal/engine/process`, `internal/engine/mcpbridge`, `internal/engine/transcript`, `internal/atomicfile`,
+    `github.com/creack/pty`, `github.com/muesli/cancelreader`, `github.com/vito/midterm` and `golang.org/x/term`;
+    `internal/engine/antigravity` imports `internal/engine/process`, `internal/engine/mcpbridge`,
+    `internal/engine/transcript`, `internal/atomicfile`, `internal/gen` and the ACP library;
+    `internal/engine/remote` imports `internal/gen` and gRPC. `internal/engine/mcpbridge` imports the standard
+    library, `internal/dialog`, `internal/tools` and `github.com/modelcontextprotocol/go-sdk`;
+    `internal/engine/transcript` the standard library, `internal/dialog` and `internal/engine`;
+    `internal/engine/process` the standard library and `internal/engine`. `internal/engine/mcpbridge` and
+    `internal/engine/transcript` are imported only by `internal/engine/claude` and `internal/engine/antigravity`;
+    `internal/engine/process` only by those two and `internal/engine/native`. An engine adapter is imported only by
+    `internal/engine/registry` and reads nothing of the machine's environment past its configuration.
+  - Other adapters: `internal/channel/telegram` imports the standard library, `internal/channel`, `internal/dialog`,
+    `internal/gen`, `internal/environment`, `telego`, `goldmark` and `github.com/cenkalti/backoff/v5`, and is
+    imported only by `internal/channel/registry`, which imports the standard library, `internal/channel` and it.
+    `internal/credentials/store` imports the standard library, `internal/engine` and `internal/secrets`.
+    `internal/secrets/postgres` imports the standard library, `internal/secrets`, `pgx` and
+    `golang.org/x/crypto/chacha20poly1305`; `internal/identity/postgres` the standard library, `internal/identity`
+    and `pgx`; `internal/journal/postgres` the standard library, `internal/journal`, `internal/dialog`,
+    `internal/gen` and `pgx`; `internal/connectors/postgres` the standard library, `internal/connectors` and `pgx`.
+    `internal/connectors/mcp` imports the standard library, `internal/connectors`, `internal/tools`,
+    `internal/version`, `github.com/modelcontextprotocol/go-sdk` and `golang.org/x/oauth2`;
+    `internal/connectors/registry` the standard library and `internal/connectors`. `internal/api` imports the
+    standard library, `internal/connectors` and `internal/nodes`.
+  - `internal/install` imports the standard library, `deploy`, `internal/atomicfile`, `internal/engine`,
+    `internal/engine/registry`, `internal/channel`, `internal/channel/registry`, `internal/install/screen` and
+    `golang.org/x/term`; it calls neither `os.Environ` nor `os.Getenv` and uses neither `http.DefaultTransport` nor
+    `http.DefaultClient`. `internal/install/screen` imports the standard library, the Charm stack (`charm.land/...`,
+    `github.com/charmbracelet/colorprofile`), `github.com/boombuler/barcode` and `golang.org/x/term`.
+    `cmd/duq-node` imports, of this repository, `internal/atomicfile`, `internal/gen`, `internal/version`,
+    `internal/environment` and `internal/nodes`.
+  - Imported only by `cmd/duq`: `internal/credentials/store`, `internal/credentials/file`, `internal/api`,
+    `internal/discovery`, `internal/pairing`, `internal/nodes/link`, `internal/connectors/manager`,
+    `internal/connectors/mcp` and `internal/connectors/registry`; also by `test/integration`:
+    `internal/secrets/postgres` and `internal/connectors/postgres`. Nothing imports a `cmd` package.
+  - Third-party libraries: `pgx` only in `internal/journal/postgres`, `internal/secrets/postgres`,
+    `internal/identity/postgres`, `internal/connectors/postgres`, `internal/migrations` and `cmd/duq`; no client of
+    a message broker; `telego` and `goldmark` only in `internal/channel/telegram`; the ACP library only in
+    `internal/engine/antigravity`; `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` and
+    `internal/connectors/mcp`; the Charm stack only in `internal/install/screen`.
+  - The `<port>test` packages are imported by test files only; `os/exec` and `testcontainers-go` only by the tests
+    of `test/integration` and `test/compose`.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, and the stream a

@@ -12,7 +12,7 @@
 
 ## 3. The rules
 
-- [ ] 3.1 `A-2` and `A-3` of `docs/architecture.md`; the rule `ports` of `.golangci.yaml`; the rows of `AGENTS.md` (D-6)
+- [x] 3.1 `A-2` and `A-3` of `docs/architecture.md`; the rule `ports` of `.golangci.yaml`; the rows of `AGENTS.md` (D-6)
 - [ ] 3.2 Build, linter, unit tests, integration tests, the stack tests of `test/compose`, `openspec validate --all --strict`; the count of working code before and after
 
 ## 4. Production
