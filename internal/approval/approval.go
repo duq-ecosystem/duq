@@ -15,10 +15,10 @@ const confirmationRequested = "Confirmation requested from the owner in the chat
 
 // Pending holds a frozen tool call waiting for the owner's explicit confirmation.
 type Pending struct {
-	ID          string
-	Tool        string
-	Description string
-	Arguments   json.RawMessage
+	ID          string          `json:"id"`
+	Tool        string          `json:"tool"`
+	Description string          `json:"description"`
+	Arguments   json.RawMessage `json:"arguments"`
 }
 
 // Recorder records a pending approval request for the current turn.

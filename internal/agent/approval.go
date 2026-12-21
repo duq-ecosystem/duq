@@ -23,12 +23,9 @@ const (
 
 // approvalRequestedData is the data of an approval.requested event.
 type approvalRequestedData struct {
-	ID          string          `json:"id"`
-	Channel     string          `json:"channel"`
-	Address     string          `json:"address"`
-	Tool        string          `json:"tool"`
-	Description string          `json:"description"`
-	Arguments   json.RawMessage `json:"arguments"`
+	approval.Pending
+	Channel string `json:"channel"`
+	Address string `json:"address"`
 }
 
 // approvalShownData is the data of an approval.shown event.
@@ -53,25 +50,17 @@ type toolExecutedData struct {
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.
 type openApproval struct {
-	id          string
-	turn        int64
-	channel     string
-	address     string
-	tool        string
-	description string
-	arguments   json.RawMessage
-	messageID   string
-	shown       bool
-	decided     bool
+	approvalRequestedData
+	turn      int64
+	messageID string
+	shown     bool
+	decided   bool
 }
 
 // decidedApproval records the approval decided on a kindApproval turn.
 type decidedApproval struct {
-	id          string
-	tool        string
-	description string
-	arguments   json.RawMessage
-	status      channel.ApprovalStatus
+	approval.Pending
+	status channel.ApprovalStatus
 }
 
 // turnRecorder collects approval requests recorded during one engine.Step call.
@@ -94,7 +83,7 @@ func (t *turn) seen() dialog.Message {
 	}
 	var b strings.Builder
 	for _, ap := range t.unanswered {
-		fmt.Fprintf(&b, "[unanswered approval for %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]\n", ap.tool, string(ap.arguments))
+		fmt.Fprintf(&b, "[unanswered approval for %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]\n", ap.Tool, string(ap.Arguments))
 	}
 	if t.input.Command != "" {
 		fmt.Fprintf(&b, "[command /%s]\n", t.input.Command)
@@ -106,13 +95,13 @@ func (t *turn) seen() dialog.Message {
 func (t *turn) approvalNotice() string {
 	d := t.decided
 	if d.status == channel.ApprovalRejected {
-		return fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.tool, string(d.arguments))
+		return fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments))
 	}
 	outcome := "executed"
 	if t.executed.IsError {
 		outcome = "error"
 	}
-	return fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.tool, string(d.arguments), outcome, t.executed.Content)
+	return fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, t.executed.Content)
 }
 
 // unshown returns the requested approvals of t that have neither been shown nor decided.
@@ -128,7 +117,7 @@ func (t *turn) unshown() []*openApproval {
 
 func (s *state) approval(id string) *openApproval {
 	for _, ap := range s.approvals {
-		if ap.id == id {
+		if ap.ID == id {
 			return ap
 		}
 	}
@@ -158,15 +147,7 @@ func (s *state) foldApprovalRequested(t *turn, e journal.Event) error {
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return err
 	}
-	ap := &openApproval{
-		id:          d.ID,
-		turn:        t.seq,
-		channel:     d.Channel,
-		address:     d.Address,
-		tool:        d.Tool,
-		description: d.Description,
-		arguments:   d.Arguments,
-	}
+	ap := &openApproval{approvalRequestedData: d, turn: t.seq}
 	s.approvals = append(s.approvals, ap)
 	t.requested = append(t.requested, ap)
 	return nil
@@ -208,13 +189,7 @@ func (s *state) foldApprovalDecided(t *turn, e journal.Event) error {
 		t.unanswered = append(t.unanswered, *ap)
 		return nil
 	}
-	t.decided = &decidedApproval{
-		id:          ap.id,
-		tool:        ap.tool,
-		description: ap.description,
-		arguments:   ap.arguments,
-		status:      d.Status,
-	}
+	t.decided = &decidedApproval{Pending: ap.Pending, status: d.Status}
 	s.addApprovalContext(t)
 	return nil
 }
@@ -241,15 +216,15 @@ func (a *Agent) resolveApproval(ctx context.Context, ap *openApproval, status ch
 	if ap.messageID == "" {
 		return nil
 	}
-	apCh, err := a.approvalsFor(ap.channel)
+	apCh, err := a.approvalsFor(ap.Channel)
 	if err != nil {
 		return err
 	}
-	if err := apCh.ResolveApproval(ctx, ap.address, ap.messageID, status); err != nil {
+	if err := apCh.ResolveApproval(ctx, ap.Address, ap.messageID, status); err != nil {
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
-		return fmt.Errorf("resolve approval %s: %w", ap.id, err)
+		return fmt.Errorf("resolve approval %s: %w", ap.ID, err)
 	}
 	return nil
 }
@@ -272,7 +247,7 @@ func (a *Agent) prepareApprovalTurn(ctx context.Context, t *turn) (bool, error) 
 		if err := a.resolveApproval(ctx, ap, status); err != nil || ctx.Err() != nil {
 			return false, err
 		}
-		if err := a.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.id, Status: status}); err != nil {
+		if err := a.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
 			return false, err
 		}
 	}
@@ -283,12 +258,7 @@ func (a *Agent) prepareApprovalTurn(ctx context.Context, t *turn) (bool, error) 
 }
 
 func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
-	res, err := a.gate.ExecuteApproved(ctx, approval.Pending{
-		ID:          t.decided.id,
-		Tool:        t.decided.tool,
-		Description: t.decided.description,
-		Arguments:   t.decided.arguments,
-	})
+	res, err := a.gate.ExecuteApproved(ctx, t.decided.Pending)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, nil //nolint:nilerr // the context ended: the core is stopping.
@@ -296,8 +266,8 @@ func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
 		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
 	err = a.append(ctx, t.seq, toolExecuted, toolExecutedData{
-		ID:      t.decided.id,
-		Tool:    t.decided.tool,
+		ID:      t.decided.ID,
+		Tool:    t.decided.Tool,
 		Content: res.Content,
 		IsError: res.IsError,
 	})
@@ -309,7 +279,7 @@ func (a *Agent) closeUnanswered(ctx context.Context, t *turn) error {
 		if err := a.resolveApproval(ctx, ap, channel.ApprovalUnanswered); err != nil || ctx.Err() != nil {
 			return err
 		}
-		if err := a.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.id, Status: channel.ApprovalUnanswered}); err != nil {
+		if err := a.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
 			return err
 		}
 	}
@@ -319,14 +289,7 @@ func (a *Agent) closeUnanswered(ctx context.Context, t *turn) error {
 func (a *Agent) approvalRequestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
 	events := make([]journal.Event, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, approvalRequestedData{
-			ID:          p.ID,
-			Channel:     a.defaultChannel,
-			Address:     a.address,
-			Tool:        p.Tool,
-			Description: p.Description,
-			Arguments:   p.Arguments,
-		})
+		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: a.defaultChannel, Address: a.address})
 		if err != nil {
 			return nil, err
 		}
@@ -337,26 +300,26 @@ func (a *Agent) approvalRequestEvents(seq int64, pending []approval.Pending) ([]
 
 func (a *Agent) showApprovals(ctx context.Context, t *turn) error {
 	for _, ap := range t.unshown() {
-		apCh, err := a.approvalsFor(ap.channel)
+		apCh, err := a.approvalsFor(ap.Channel)
 		if err != nil {
 			return err
 		}
-		msgID, err := apCh.SendApproval(ctx, ap.address, channel.ApprovalCard{
-			ID:          ap.id,
-			Tool:        ap.tool,
-			Description: ap.description,
-			Arguments:   string(ap.arguments),
+		msgID, err := apCh.SendApproval(ctx, ap.Address, channel.ApprovalCard{
+			ID:          ap.ID,
+			Tool:        ap.Tool,
+			Description: ap.Description,
+			Arguments:   string(ap.Arguments),
 		})
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil //nolint:nilerr // the context ended: the core is stopping.
 			}
-			return fmt.Errorf("send approval %s of %s: %w", ap.id, t.origin, err)
+			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
 		}
-		if err := a.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.id, MessageID: msgID}); err != nil {
+		if err := a.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
 			return err
 		}
-		a.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.id)
+		a.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 	}
 	return nil
 }

@@ -5,7 +5,7 @@
 
 ## 2. The agent and the connectors
 
-- [ ] 2.1 The fields of an approval, with the test of the scenario `Pipeline: A requested approval keeps its keys in the journal` (D-2.1)
+- [x] 2.1 The fields of an approval, with the test of the scenario `Pipeline: A requested approval keeps its keys in the journal` (D-2.1)
 - [ ] 2.2 The batch, the limits, the header, the shipped server, the tools of a server, `hostName` (D-2.2 to D-2.7)
 
 ## 3. The programs and Telegram

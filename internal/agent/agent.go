@@ -61,10 +61,7 @@ type Limits struct {
 	Tokens int64
 	// KeepTurns is the number of latest turns a compaction leaves word for word.
 	KeepTurns int
-	// ToolsSearch is the most tools one tool_search returns.
-	ToolsSearch int
-	// ToolsListing is the most bytes of the servers' tools listed in the description of tool_search.
-	ToolsListing int
+	discovery.Limits
 }
 
 // Agent is Duq.
@@ -405,7 +402,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 		Messages: a.state.messages(t.seq),
 		Session:  a.state.session,
 		Watch:    live.watcher(),
-		Tools:    discovery.New(a.gate.ForTurn(&rec, nextID), discovery.Limits{Search: a.limits.ToolsSearch, Listing: a.limits.ToolsListing}),
+		Tools:    discovery.New(a.gate.ForTurn(&rec, nextID), a.limits.Limits),
 	})
 	live.close()
 	err = failure(call, err)
@@ -427,11 +424,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 	if err != nil {
 		return err
 	}
-	batch := make([]journal.Event, 0, len(reqs)+2)
-	batch = append(batch, replied)
-	batch = append(batch, reqs...)
-	batch = append(batch, finished)
-	if err := a.journal.Append(ctx, batch...); err != nil {
+	if err := a.journal.Append(ctx, slices.Concat([]journal.Event{replied}, reqs, []journal.Event{finished})...); err != nil {
 		return err
 	}
 	return a.refresh(ctx)
