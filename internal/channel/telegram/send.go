@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/mymmrac/telego"
 )
@@ -50,12 +51,36 @@ func (c *Channel) send(ctx context.Context, chatID int64, messages []telego.Inpu
 	return sent, nil
 }
 
-// markdown returns the rich messages of text, Markdown that Telegram renders: one for each part of its cut.
+// markdown returns the rich messages of text, Markdown that Telegram renders: one for each of its parts.
 func markdown(text string) []telego.InputRichMessage {
-	parts := cutMarkdown(text)
+	parts := markdownParts(text)
 	messages := make([]telego.InputRichMessage, len(parts))
 	for i, part := range parts {
 		messages[i] = telego.InputRichMessage{Markdown: part}
 	}
 	return messages
+}
+
+// markdownParts returns the Markdown of the messages of text: its line breaks made hard, then cut.
+func markdownParts(text string) []string {
+	return cutMarkdown(hardBreaks(text))
+}
+
+// hardBreaks returns text, Markdown, with two spaces before each line break that ends a line of words outside a
+// fenced code block and is followed by another line of words. Telegram's Markdown, compatible with GitHub Flavored
+// Markdown, joins the lines of a paragraph by a space (a soft break); two spaces make the break a hard one, a line
+// break, and at the end of any other block they are nothing.
+func hardBreaks(text string) string {
+	lines := strings.Split(text, "\n")
+	inside := false
+	for i, line := range lines[:len(lines)-1] {
+		if strings.HasPrefix(line, fence) {
+			inside = !inside
+			continue
+		}
+		if !inside && strings.TrimSpace(line) != "" && strings.TrimSpace(lines[i+1]) != "" {
+			lines[i] = line + "  "
+		}
+	}
+	return strings.Join(lines, "\n")
 }

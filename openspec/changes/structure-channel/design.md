@@ -56,6 +56,13 @@ entity reference) and `Emphasis is shown as bold, italic and strikethrough` (`__
 production installation with the scenarios of this delta before it is archived; one that Telegram draws otherwise is
 corrected in the spec, not in the adapter.
 
+Seen on the production installation: Telegram joins the lines of a paragraph by a space. The owner ruled that a
+line break reaches Telegram as a line break, so the adapter makes it hard (`hardBreaks` in `send.go`: two spaces
+before the break, GitHub Flavored Markdown's hard break, which the Bot API's page names its Markdown compatible with;
+at the end of any other block two spaces are nothing). The page states no form of a gap between paragraphs: Telegram
+draws an empty line between two paragraphs as a new line only, and the adapter adds nothing for it until the owner
+names the form.
+
 ## Gaps the code must close
 
 In flight, named here so that the spec and the code meet:
