@@ -657,6 +657,39 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq
               desc: a package is given its own import rule in .golangci.yaml before it imports a package of this module (A-3)
+        application-tests:
+          list-mode: lax
+          files:
+            - "**/internal/agent/*_test.go"
+          allow:
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
+            - github.com/duq-ecosystem/duq/internal/command/commandtest$
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/identity/identitytest$
+            - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/channel/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/command/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/connectors/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/identity/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/journal/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/nodes/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/secrets/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/tools/
+              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
         unit-tests:
           files:
             - $test

@@ -72,7 +72,9 @@ connects to Duq by MCP or by A2A.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Test files may import anything, but `os/exec` and `testcontainers-go` only in `test/integration` and
-    `test/compose`.
+    `test/compose`, and a test of the application (`internal/agent`) no package below a port but the port's
+    `<port>test`: it runs the application on the ports in memory. The tests of a composition root build it of the
+    real adapters, as the program does.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, and the stream a
