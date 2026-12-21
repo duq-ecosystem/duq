@@ -503,3 +503,53 @@ reader of the variables.
 
 - **WHEN** the owner asks for a tool of a connected server that asks, and approves its card
 - **THEN** the card shows the tool, its description and its arguments, and the answer follows the approval
+
+### Requirement: The connectors' manager holds the owner's actions only
+
+Where a server is found and what Duq keeps of a server in the store of secrets SHALL each be a type of its own. The
+manager of the connectors SHALL call neither the registry nor the store of secrets itself.
+
+#### Scenario: Pipeline: A shipped server resolves without the registry
+
+- **WHEN** the catalogue resolves the name of a server of the shipped list
+- **THEN** it returns the server's name, title, address and transport, and the registry is not asked
+
+#### Scenario: Pipeline: A server is reached with its kept key
+
+- **WHEN** the keys of a connector are kept and the connector declares a required header that is asked of the owner
+- **THEN** the server the connector is reached by carries the header with the kept value
+
+#### Scenario: Pipeline: Forgetting a server removes its key and its grant
+
+- **WHEN** a connector with kept keys and a kept grant is forgotten
+- **THEN** the store of secrets holds neither
+
+#### Scenario: The owner uses and lists the connected servers as before
+
+- **WHEN** the owner sends `/connectors`, asks Duq a question a free tool of a connected server answers, and asks
+  one a tool that asks answers
+- **THEN** Duq lists the servers, answers the first with the tool's result, and shows a card for the second and
+  answers after the approval
+
+### Requirement: The application is made of parts with one duty each
+
+The application SHALL be made of parts with one duty each: one keeps the journal and its fold, one takes what
+arrives from the channels, one leads the approvals, one runs the turns, one greets a version. The application SHALL
+name the approval gate by an interface it declares and SHALL be given the wrapping of a turn's tools; it SHALL NOT
+import the discovery of tools.
+
+#### Scenario: Pipeline: The application is not built without the wrapping of a turn's tools
+
+- **WHEN** the application is built from parts without the wrapping of a turn's tools
+- **THEN** it is not built, with the error `agent: no Tools`
+
+#### Scenario: Pipeline: The application does not import the discovery of tools
+
+- **WHEN** the linter runs
+- **THEN** it refuses an import of `internal/discovery` anywhere but `cmd/duq`
+
+#### Scenario: The owner talks to Duq, approves an action and runs a command as before
+
+- **WHEN** the owner sends a message, asks for a tool of a connected server that asks and approves its card, and
+  sends `/connectors`
+- **THEN** the message is answered, the answer follows the approval, and the connectors are listed
