@@ -21,6 +21,6 @@ func TestTheRuntimesCommandHoldsThreeVariables(t *testing.T) {
 		"AGY_CLI_AUTO_COMPACT_OVERRIDE=100%",
 	}
 	if !reflect.DeepEqual(cmd.Env, want) {
-		t.Errorf("the runtime's environment = %q, want %q", cmd.Env, want)
+		t.Errorf("command(ctx, cfg, \"acp\").Env = %q; want %q", cmd.Env, want)
 	}
 }
