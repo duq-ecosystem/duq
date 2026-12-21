@@ -32,7 +32,7 @@ func NewSignIns(run context.Context) *SignIns {
 
 // signIn is one sign-in under way.
 type signIn struct {
-	// stop ends the sign-in.
+	// stop ends the sign-in and releases its context.
 	stop context.CancelFunc
 	once sync.Once
 	// ready is closed when the sign-in gave its link, or ended before one with the answer.
@@ -205,9 +205,11 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 var errLate = errors.New("its sign-in did not start in time")
 
 // signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
-// within the start. A sign-in ended by forget or by the core's stop, which cancel ctx, tells nothing. Otherwise it tells the owner its end
-// when it gave a link, and gives its end to the request that started it, undoing what f undoes when it failed.
+// within the start, and releases its context ctx when it returns. A sign-in ended by forget or by the core's stop,
+// which cancel ctx, tells nothing. Otherwise it tells the owner its end when it gave a link, and gives its end to the
+// request that started it, undoing what f undoes when it failed.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
+	defer p.stop()
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
 	starting, stop := context.WithTimeout(started, m.config.SignInStart)
