@@ -10,9 +10,9 @@ func TestTheShippedListBuildsTheManager(t *testing.T) {
 	t.Parallel()
 	list, err := featured()
 	if err != nil || len(list) == 0 {
-		t.Fatalf("featured returned %d servers, %v; want the shipped servers", len(list), err)
+		t.Fatalf("featured() = %d servers, %v; want the shipped servers, nil", len(list), err)
 	}
 	if _, err := manager.New(manager.Dependencies{Featured: list}, manager.Config{}); err != nil {
-		t.Fatalf("New refused the shipped list: %v", err)
+		t.Errorf("manager.New(the shipped list) = _, %v; want nil", err)
 	}
 }

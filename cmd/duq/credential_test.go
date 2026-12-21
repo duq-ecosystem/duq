@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
@@ -16,11 +17,11 @@ func TestTheCredentialOfTheStandardInputIsKept(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "abc\n", "rev", coreEnvironment(t), "credential")
-	if r.code != 0 || r.stdout != "" || r.stderr != "" {
-		t.Fatalf("duq credential exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
+	if r != (ran{}) {
+		t.Errorf("duq credential with abc on the standard input left %+v; want 0 and nothing printed", r)
 	}
 	if value, err := store.Get(t.Context(), secrets.Channel(channelName)); err != nil || value != "abc" {
-		t.Errorf("the store holds %q, %v under channel/%s; want %q", value, err, channelName, "abc")
+		t.Errorf("Get(channel/%s) after duq credential = %q, %v; want %q, nil", channelName, value, err, "abc")
 	}
 }
 
@@ -29,18 +30,18 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	store := secretstest.New()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "", "rev", coreEnvironment(t), "credential")
 	if want := (ran{code: 1, stderr: "duq: the credential is empty\n"}); r != want {
-		t.Errorf("duq credential left %+v, want %+v", r, want)
+		t.Errorf("duq credential with an empty standard input left %+v; want %+v", r, want)
 	}
 	if value, err := store.Get(t.Context(), secrets.Channel(channelName)); !errors.Is(err, secrets.ErrNotFound) {
-		t.Errorf("the store holds %q, %v under channel/%s; want ErrNotFound", value, err, channelName)
+		t.Errorf("Get(channel/%s) after duq credential = %q, %v; want %v", channelName, value, err, secrets.ErrNotFound)
 	}
 }
 
 func TestTheCredentialStatusWithoutACredentialIsOne(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "credential", "--status")
-	if r.code != 1 || r.stdout != "" || r.stderr != "" {
-		t.Fatalf("duq credential --status exited with %d, stdout %q, stderr %q; want 1 and nothing printed", r.code, r.stdout, r.stderr)
+	if r != (ran{code: 1}) {
+		t.Errorf("duq credential --status without a credential left %+v; want 1 and nothing printed", r)
 	}
 }
 
@@ -68,8 +69,8 @@ func TestTheCredentialStatusOfACredentialThePlatformRefusesIsOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
-	if r.code != 1 || r.stdout != "" || r.stderr != "" {
-		t.Fatalf("duq credential --status exited with %d, stdout %q, stderr %q; want 1 and nothing printed", r.code, r.stdout, r.stderr)
+	if r != (ran{code: 1}) {
+		t.Errorf("duq credential --status of a refused credential left %+v; want 1 and nothing printed", r)
 	}
 }
 
@@ -80,8 +81,8 @@ func TestTheCredentialStatusOfACredentialThePlatformAcceptsIsZero(t *testing.T) 
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
-	if r.code != 0 || r.stdout != "" || r.stderr != "" {
-		t.Fatalf("duq credential --status exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
+	if r != (ran{}) {
+		t.Errorf("duq credential --status of an accepted credential left %+v; want 0 and nothing printed", r)
 	}
 }
 
@@ -91,5 +92,9 @@ func TestTheCredentialStatusOfAStoreThatFailsIsTwo(t *testing.T) {
 	open.database = func(context.Context, string, string) (database, error) {
 		return database{}, errors.New("database unreachable")
 	}
-	refusedNaming(t, runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status"), 2, "database unreachable")
+	r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status")
+	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "database unreachable") {
+		t.Errorf("duq credential --status with a failing store left %+v; want 2 and one line of duq: naming database unreachable", r)
+	}
 }

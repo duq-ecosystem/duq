@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -38,7 +39,7 @@ func TestTheSignInOfARuntimeNeedsNoDatabase(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", runtimeEnvironment(t, name), "login", "--status")
 			if r.code != 1 || r.stderr != "" {
-				t.Errorf("exit code %d, stderr %q; want 1 and nothing", r.code, r.stderr)
+				t.Errorf("duq login --status of %s exited with %d, stderr %q; want 1 and nothing", name, r.code, r.stderr)
 			}
 		})
 	}
@@ -62,7 +63,11 @@ func TestAKeptSignInThatCannotBeReadNamesTheEnginesDirectory(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(env["DUQ_ENGINE_DIR"], "credential"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			refusedNaming(t, runCore(t, "rev", env, "login", "--status"), 2, "duq: DUQ_ENGINE_DIR: ")
+			r := runCore(t, "rev", env, "login", "--status")
+			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_DIR: ") || strings.Count(r.stderr, "\n") != 1 ||
+				!strings.HasSuffix(r.stderr, "\n") {
+				t.Errorf("duq login --status of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_DIR: ", name, r)
+			}
 		})
 	}
 }
@@ -88,7 +93,7 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 			}
 			r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env, "login", "--status")
 			if r.code != 1 || r.stderr != "" {
-				t.Errorf("exit code %d, stderr %q; want 1 and nothing", r.code, r.stderr)
+				t.Errorf("duq login --status of %s exited with %d, stderr %q; want 1 and nothing", name, r.code, r.stderr)
 			}
 		})
 	}

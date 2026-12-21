@@ -240,15 +240,6 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
-// refusedNaming fails the test unless the run r ended with code and one line of duq: that names named.
-func refusedNaming(t *testing.T, r ran, code int, named string) {
-	t.Helper()
-	if r.code != code || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, named) {
-		t.Errorf("the run left %+v; want %d and one line of duq: naming %s", r, code, named)
-	}
-}
-
 // withKeptCredential is inMemory with an empty identity and a kept credential of the channel the tests configure.
 func withKeptCredential(t *testing.T) outside {
 	t.Helper()
@@ -273,53 +264,57 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		env   map[string]string
 		open  func(t *testing.T) outside
 	}{
-		{name: "Core refuses to start without the database", named: "DUQ_POSTGRES_DSN", env: without(core, "DUQ_POSTGRES_DSN"), open: closedOutside},
-		{name: "Core refuses an address of the database it cannot parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: withPostgres},
-		{name: "Core refuses to start without its HTTP address", named: "DUQ_HTTP_ADDR", env: without(core, "DUQ_HTTP_ADDR"), open: closedOutside},
-		{name: "Core refuses to start without the nodes' address", named: "DUQ_NODES_ADDR", env: without(core, "DUQ_NODES_ADDR"), open: closedOutside},
-		{name: "Pipeline: The core does not start without the node's name", named: "DUQ_NODE_NAME", env: without(core, "DUQ_NODE_NAME"), open: closedOutside},
-		{name: "Core refuses a node name outside the pattern", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "Alpha.1"), open: closedOutside},
-		{name: "Core refuses to start without the store key", named: "DUQ_STORE_KEY", env: without(core, "DUQ_STORE_KEY"), open: closedOutside},
-		{name: "Pipeline: Store key of a wrong form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
-		{name: "Core refuses to start without the context limit", named: "DUQ_CONTEXT_LIMIT", env: without(core, "DUQ_CONTEXT_LIMIT"), open: closedOutside},
-		{name: "Core refuses a context limit of zero", named: "DUQ_CONTEXT_LIMIT", env: with(core, "DUQ_CONTEXT_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses a negative number of kept turns", named: "DUQ_CONTEXT_KEEP_TURNS", env: with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), open: closedOutside},
-		{name: "Core refuses to start without the search limit", named: "DUQ_TOOLS_SEARCH_LIMIT", env: without(core, "DUQ_TOOLS_SEARCH_LIMIT"), open: closedOutside},
-		{name: "Core refuses a search limit of zero", named: "DUQ_TOOLS_SEARCH_LIMIT", env: with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the listing limit", named: "DUQ_TOOLS_LISTING_LIMIT", env: without(core, "DUQ_TOOLS_LISTING_LIMIT"), open: closedOutside},
-		{name: "Core refuses a listing limit of zero", named: "DUQ_TOOLS_LISTING_LIMIT", env: with(core, "DUQ_TOOLS_LISTING_LIMIT", "0"), open: closedOutside},
-		{name: "Pipeline: A value that must be above zero is refused when it is read", named: "DUQ_ENGINE_TIMEOUT: not above zero: 0", env: with(provider, "DUQ_ENGINE_TIMEOUT", "0"), open: closedOutside},
-		{name: "Core refuses a provider's engine without an address", named: "DUQ_ENGINE_URL", env: with(provider, "DUQ_ENGINE_URL", ""), open: closedOutside},
-		{name: "Core refuses an unknown engine", named: "DUQ_ENGINE", env: with(core, "DUQ_ENGINE", "nothing"), open: closedOutside},
-		{name: "Core refuses to start without the registry's address", named: "DUQ_MCP_REGISTRY_URL", env: without(core, "DUQ_MCP_REGISTRY_URL"), open: closedOutside},
-		{name: "Core refuses a registry's address that is not one", named: "DUQ_MCP_REGISTRY_URL", env: with(core, "DUQ_MCP_REGISTRY_URL", "registry"), open: closedOutside},
-		{name: "Core refuses to start without the connectors' search limit", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: without(core, "DUQ_CONNECTORS_SEARCH_LIMIT"), open: closedOutside},
-		{name: "Core refuses a connectors' search limit of zero", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses a connectors' search limit above the registry's page", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "101"), open: closedOutside},
-		{name: "Core refuses to start without the connectors' time limit", named: "DUQ_CONNECTORS_TIMEOUT", env: without(core, "DUQ_CONNECTORS_TIMEOUT"), open: closedOutside},
-		{name: "Core refuses a connectors' time limit of zero", named: "DUQ_CONNECTORS_TIMEOUT", env: with(core, "DUQ_CONNECTORS_TIMEOUT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the sign-ins' time limit", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: without(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT"), open: closedOutside},
-		{name: "Core refuses a sign-ins' time limit of zero", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: with(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the bound of a server's tools", named: "DUQ_CONNECTORS_TOOLS_LIMIT", env: without(core, "DUQ_CONNECTORS_TOOLS_LIMIT"), open: closedOutside},
-		{name: "Core refuses a bound of a server's tools of zero", named: "DUQ_CONNECTORS_TOOLS_LIMIT", env: with(core, "DUQ_CONNECTORS_TOOLS_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the bound of a server's text", named: "DUQ_CONNECTORS_TEXT_LIMIT", env: without(core, "DUQ_CONNECTORS_TEXT_LIMIT"), open: closedOutside},
-		{name: "Core refuses a bound of a server's text of zero", named: "DUQ_CONNECTORS_TEXT_LIMIT", env: with(core, "DUQ_CONNECTORS_TEXT_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the bound of a call's result", named: "DUQ_CONNECTORS_RESULT_LIMIT", env: without(core, "DUQ_CONNECTORS_RESULT_LIMIT"), open: closedOutside},
-		{name: "Core refuses a bound of a call's result of zero", named: "DUQ_CONNECTORS_RESULT_LIMIT", env: with(core, "DUQ_CONNECTORS_RESULT_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the bound of a response", named: "DUQ_CONNECTORS_BODY_LIMIT", env: without(core, "DUQ_CONNECTORS_BODY_LIMIT"), open: closedOutside},
-		{name: "Core refuses a bound of a response of zero", named: "DUQ_CONNECTORS_BODY_LIMIT", env: with(core, "DUQ_CONNECTORS_BODY_LIMIT", "0"), open: closedOutside},
-		{name: "Core refuses to start without the public address", named: "DUQ_PUBLIC_URL", env: without(core, "DUQ_PUBLIC_URL"), open: closedOutside},
-		{name: "Core refuses a public address with a path", named: "DUQ_PUBLIC_URL", env: with(core, "DUQ_PUBLIC_URL", "https://duq.example/x"), open: closedOutside},
-		{name: "Core refuses a public address that is not HTTPS", named: "DUQ_PUBLIC_URL", env: with(core, "DUQ_PUBLIC_URL", "http://duq.example"), open: closedOutside},
-		{name: "Core refuses to start without the public listener's address", named: "DUQ_PUBLIC_ADDR", env: without(core, "DUQ_PUBLIC_ADDR"), open: closedOutside},
-		{name: "Core refuses to start without the engine's address", named: "DUQ_ENGINE_ADDR", env: without(core, "DUQ_ENGINE_ADDR"), open: closedOutside},
-		{name: "Core refuses to start without the default channel", named: "DUQ_DEFAULT_CHANNEL", env: without(core, "DUQ_DEFAULT_CHANNEL"), open: closedOutside},
-		{name: "A missing variable of the default channel stops the core", named: "DUQ_EXAMPLE_ADDRESS", env: without(core, "DUQ_EXAMPLE_ADDRESS"), open: withKeptCredential},
+		{name: "Core_refuses_to_start_without_the_database", named: "DUQ_POSTGRES_DSN", env: without(core, "DUQ_POSTGRES_DSN"), open: closedOutside},
+		{name: "Core_refuses_an_address_of_the_database_it_cannot_parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: withPostgres},
+		{name: "Core_refuses_to_start_without_its_HTTP_address", named: "DUQ_HTTP_ADDR", env: without(core, "DUQ_HTTP_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_nodes_address", named: "DUQ_NODES_ADDR", env: without(core, "DUQ_NODES_ADDR"), open: closedOutside},
+		{name: "Pipeline_The_core_does_not_start_without_the_nodes_name", named: "DUQ_NODE_NAME", env: without(core, "DUQ_NODE_NAME"), open: closedOutside},
+		{name: "Core_refuses_a_node_name_outside_the_pattern", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "Alpha.1"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_store_key", named: "DUQ_STORE_KEY", env: without(core, "DUQ_STORE_KEY"), open: closedOutside},
+		{name: "Pipeline_Store_key_of_a_wrong_form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
+		{name: "Core_refuses_to_start_without_the_context_limit", named: "DUQ_CONTEXT_LIMIT", env: without(core, "DUQ_CONTEXT_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_context_limit_of_zero", named: "DUQ_CONTEXT_LIMIT", env: with(core, "DUQ_CONTEXT_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_a_negative_number_of_kept_turns", named: "DUQ_CONTEXT_KEEP_TURNS", env: with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_search_limit", named: "DUQ_TOOLS_SEARCH_LIMIT", env: without(core, "DUQ_TOOLS_SEARCH_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_search_limit_of_zero", named: "DUQ_TOOLS_SEARCH_LIMIT", env: with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_listing_limit", named: "DUQ_TOOLS_LISTING_LIMIT", env: without(core, "DUQ_TOOLS_LISTING_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_listing_limit_of_zero", named: "DUQ_TOOLS_LISTING_LIMIT", env: with(core, "DUQ_TOOLS_LISTING_LIMIT", "0"), open: closedOutside},
+		{name: "Pipeline_A_value_that_must_be_above_zero_is_refused_when_it_is_read", named: "DUQ_ENGINE_TIMEOUT: not above zero: 0", env: with(provider, "DUQ_ENGINE_TIMEOUT", "0"), open: closedOutside},
+		{name: "Core_refuses_a_providers_engine_without_an_address", named: "DUQ_ENGINE_URL", env: with(provider, "DUQ_ENGINE_URL", ""), open: closedOutside},
+		{name: "Core_refuses_an_unknown_engine", named: "DUQ_ENGINE", env: with(core, "DUQ_ENGINE", "nothing"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_registrys_address", named: "DUQ_MCP_REGISTRY_URL", env: without(core, "DUQ_MCP_REGISTRY_URL"), open: closedOutside},
+		{name: "Core_refuses_a_registrys_address_that_is_not_one", named: "DUQ_MCP_REGISTRY_URL", env: with(core, "DUQ_MCP_REGISTRY_URL", "registry"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_connectors_search_limit", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: without(core, "DUQ_CONNECTORS_SEARCH_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_connectors_search_limit_of_zero", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_a_connectors_search_limit_above_the_registrys_page", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "101"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_connectors_time_limit", named: "DUQ_CONNECTORS_TIMEOUT", env: without(core, "DUQ_CONNECTORS_TIMEOUT"), open: closedOutside},
+		{name: "Core_refuses_a_connectors_time_limit_of_zero", named: "DUQ_CONNECTORS_TIMEOUT", env: with(core, "DUQ_CONNECTORS_TIMEOUT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_sign-ins_time_limit", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: without(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT"), open: closedOutside},
+		{name: "Core_refuses_a_sign-ins_time_limit_of_zero", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: with(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_bound_of_a_servers_tools", named: "DUQ_CONNECTORS_TOOLS_LIMIT", env: without(core, "DUQ_CONNECTORS_TOOLS_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_bound_of_a_servers_tools_of_zero", named: "DUQ_CONNECTORS_TOOLS_LIMIT", env: with(core, "DUQ_CONNECTORS_TOOLS_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_bound_of_a_servers_text", named: "DUQ_CONNECTORS_TEXT_LIMIT", env: without(core, "DUQ_CONNECTORS_TEXT_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_bound_of_a_servers_text_of_zero", named: "DUQ_CONNECTORS_TEXT_LIMIT", env: with(core, "DUQ_CONNECTORS_TEXT_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_bound_of_a_calls_result", named: "DUQ_CONNECTORS_RESULT_LIMIT", env: without(core, "DUQ_CONNECTORS_RESULT_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_bound_of_a_calls_result_of_zero", named: "DUQ_CONNECTORS_RESULT_LIMIT", env: with(core, "DUQ_CONNECTORS_RESULT_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_bound_of_a_response", named: "DUQ_CONNECTORS_BODY_LIMIT", env: without(core, "DUQ_CONNECTORS_BODY_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_bound_of_a_response_of_zero", named: "DUQ_CONNECTORS_BODY_LIMIT", env: with(core, "DUQ_CONNECTORS_BODY_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_public_address", named: "DUQ_PUBLIC_URL", env: without(core, "DUQ_PUBLIC_URL"), open: closedOutside},
+		{name: "Core_refuses_a_public_address_with_a_path", named: "DUQ_PUBLIC_URL", env: with(core, "DUQ_PUBLIC_URL", "https://duq.example/x"), open: closedOutside},
+		{name: "Core_refuses_a_public_address_that_is_not_HTTPS", named: "DUQ_PUBLIC_URL", env: with(core, "DUQ_PUBLIC_URL", "http://duq.example"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_public_listeners_address", named: "DUQ_PUBLIC_ADDR", env: without(core, "DUQ_PUBLIC_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_engines_address", named: "DUQ_ENGINE_ADDR", env: without(core, "DUQ_ENGINE_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_default_channel", named: "DUQ_DEFAULT_CHANNEL", env: without(core, "DUQ_DEFAULT_CHANNEL"), open: closedOutside},
+		{name: "A_missing_variable_of_the_default_channel_stops_the_core", named: "DUQ_EXAMPLE_ADDRESS", env: without(core, "DUQ_EXAMPLE_ADDRESS"), open: withKeptCredential},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
-			refusedNaming(t, runCoreWith(t, scenario.open(t), "rev", scenario.env), 1, scenario.named)
+			r := runCoreWith(t, scenario.open(t), "rev", scenario.env)
+			if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+				!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, scenario.named) {
+				t.Errorf("duq left %+v; want 1 and one line of duq: naming %s", r, scenario.named)
+			}
 		})
 	}
 }
@@ -331,7 +326,7 @@ func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
 	want := ran{code: 1, stderr: `duq: DUQ_NODE_NAME: invalid node name DUQ_CONTEXT_LIMIT: not above zero: 0 ` +
 		`DUQ_PUBLIC_URL: not empty or https://<host> without a path: "http://duq.example"` + "\n"}
 	if r != want {
-		t.Errorf("the core left %+v, want %+v", r, want)
+		t.Errorf("duq left %+v; want %+v", r, want)
 	}
 }
 
@@ -363,7 +358,10 @@ func listening(t *testing.T) outside {
 func TestANodeAddressThatIsNoAddressStopsTheCore(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, listening(t), "rev", with(coreEnvironment(t), "DUQ_NODES_ADDR", "nowhere"))
-	refusedNaming(t, r, 1, "duq: DUQ_NODES_ADDR: ")
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: DUQ_NODES_ADDR: ") || strings.Count(r.stderr, "\n") != 1 ||
+		!strings.HasSuffix(r.stderr, "\n") {
+		t.Errorf("duq with DUQ_NODES_ADDR=nowhere left %+v; want 1 and one line that begins with duq: DUQ_NODES_ADDR: ", r)
+	}
 }
 
 func TestTheCoresLogIsLinesOfJSON(t *testing.T) {
@@ -377,12 +375,12 @@ func TestTheCoresLogIsLinesOfJSON(t *testing.T) {
 			Msg   string `json:"msg"`
 		}
 		if err := json.Unmarshal([]byte(line), &entry); err != nil || entry.Time == "" || entry.Level == "" || entry.Msg == "" {
-			t.Errorf("the line %q is not one JSON object with time, level and msg: %v", line, err)
+			t.Errorf("duq logged the line %q (%v); want one JSON object with time, level and msg", line, err)
 		}
 		listened = listened || entry.Msg == "listening"
 	}
 	if !listened {
-		t.Errorf("the standard output %q has no line listening", r.stdout)
+		t.Errorf("duq logged %q; want a line listening", r.stdout)
 	}
 }
 
@@ -391,7 +389,7 @@ func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env)
 	if want := (ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}); r != want {
-		t.Errorf("the core left %+v, want %+v", r, want)
+		t.Errorf("duq with DUQ_PUBLIC_URL=https://duq.example left %+v; want %+v", r, want)
 	}
 }
 
@@ -403,7 +401,7 @@ func TestTheCoreAndThePairingRefuseAnUnknownDefaultChannel(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"), args...)
 			if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel adapter named \"nothing\"\n"}); r != want {
-				t.Errorf("the run left %+v, want %+v", r, want)
+				t.Errorf("duq %q with DUQ_DEFAULT_CHANNEL=nothing left %+v; want %+v", args, r, want)
 			}
 		})
 	}
@@ -413,7 +411,7 @@ func TestTheCoreAndThePairingRefuseAnUnknownDefaultChannel(t *testing.T) {
 func TestAFlagACommandDoesNotHaveIsRefused(t *testing.T) {
 	t.Parallel()
 	if r, want := runCore(t, "rev", coreEnvironment(t), "pair", "--bogus"), (ran{code: 1, stderr: "duq: flag provided but not defined: -bogus\n"}); r != want {
-		t.Errorf("duq pair --bogus left %+v, want %+v", r, want)
+		t.Errorf("duq pair --bogus left %+v; want %+v", r, want)
 	}
 }
 
@@ -421,9 +419,12 @@ func TestAFlagACommandDoesNotHaveIsRefused(t *testing.T) {
 func TestACommandThatOpensTheStoreRefusesAKeyOfAWrongForm(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, withPostgres(t), "rev", with(coreEnvironment(t), "DUQ_STORE_KEY", "abc"), "credential", "--status")
-	refusedNaming(t, r, 2, "DUQ_STORE_KEY")
+	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_STORE_KEY") {
+		t.Errorf("duq credential --status with DUQ_STORE_KEY=abc left %+v; want 2 and one line of duq: naming DUQ_STORE_KEY", r)
+	}
 	if strings.Contains(r.stderr, "abc") {
-		t.Errorf("the standard error %q holds the key", r.stderr)
+		t.Errorf("duq credential --status with DUQ_STORE_KEY=abc wrote %q; want the key absent from it", r.stderr)
 	}
 }
 
@@ -434,21 +435,21 @@ func TestAnErrorOfSeveralLinesIsPrintedOnOne(t *testing.T) {
 		return database{}, errors.New("no database\n\there:\n  refused")
 	}
 	if r, want := runCoreWith(t, open, "rev", coreEnvironment(t)), (ran{code: 1, stderr: "duq: no database here: refused\n"}); r != want {
-		t.Errorf("the core left %+v, want %+v", r, want)
+		t.Errorf("duq with a database error of several lines left %+v; want %+v", r, want)
 	}
 }
 
 func TestACoreBuiltWithoutARevisionDoesNotRun(t *testing.T) {
 	t.Parallel()
 	if r, want := runCore(t, "", coreEnvironment(t)), (ran{code: 1, stderr: "duq: built without a revision\n"}); r != want {
-		t.Errorf("the core left %+v, want %+v", r, want)
+		t.Errorf("duq built without a revision left %+v; want %+v", r, want)
 	}
 }
 
 func TestAnUnknownCommandIsRefused(t *testing.T) {
 	t.Parallel()
 	if r, want := runCore(t, "rev", coreEnvironment(t), "frobnicate"), (ran{code: 1, stderr: "duq: unknown command: frobnicate\n"}); r != want {
-		t.Errorf("the core left %+v, want %+v", r, want)
+		t.Errorf("duq frobnicate left %+v; want %+v", r, want)
 	}
 }
 
@@ -458,7 +459,7 @@ func TestAnArgumentAfterACommandWithoutArgumentsIsRefused(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			t.Parallel()
 			if r, want := runCore(t, "rev", coreEnvironment(t), command, "extra"), (ran{code: 1, stderr: "duq: unexpected argument: extra\n"}); r != want {
-				t.Errorf("duq %s extra left %+v, want %+v", command, r, want)
+				t.Errorf("duq %s extra left %+v; want %+v", command, r, want)
 			}
 		})
 	}
@@ -468,19 +469,23 @@ func TestTheLoginStatusOfAnUnknownEngineIsAnError(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login", "--status")
 	if want := (ran{code: 2, stderr: "duq: DUQ_ENGINE: no engine adapter named \"nothing\"\n"}); r != want {
-		t.Errorf("duq login --status left %+v, want %+v", r, want)
+		t.Errorf("duq login --status left %+v; want %+v", r, want)
 	}
 }
 
 func TestLoginNamesAMissingRuntime(t *testing.T) {
 	t.Parallel()
-	refusedNaming(t, runCore(t, "rev", coreEnvironment(t), "login"), 1, "DUQ_ENGINE_COMMAND")
+	r := runCore(t, "rev", coreEnvironment(t), "login")
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_ENGINE_COMMAND") {
+		t.Errorf("duq login left %+v; want 1 and one line of duq: naming DUQ_ENGINE_COMMAND", r)
+	}
 }
 
 func TestThePairingStatusWithoutAnOwnerIsOneAndSilent(t *testing.T) {
 	t.Parallel()
 	if r := runCoreWith(t, withKeptCredential(t), "rev", coreEnvironment(t), "pair", "--status"); r != (ran{code: 1}) {
-		t.Errorf("pair --status left %+v; want 1 and nothing printed", r)
+		t.Errorf("duq pair --status left %+v; want 1 and nothing printed", r)
 	}
 }
 
@@ -493,10 +498,10 @@ func TestAPairingByAnIdentifierMakesThatPersonTheOwnerWithoutTheChannel(t *testi
 	r := runCoreWith(t, inMemory(ids, secretstest.New()), "rev", env, "pair", "--external-id", "42")
 
 	if r != (ran{stdout: "Owner: 42\n"}) {
-		t.Fatalf("pair --external-id 42 left %+v; want 0 and Owner: 42", r)
+		t.Fatalf("duq pair --external-id 42 left %+v; want 0 and Owner: 42", r)
 	}
 	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r != (ran{}) {
-		t.Errorf("pair --status after the pairing left %+v; want 0 and nothing printed", r)
+		t.Errorf("duq pair --status after the pairing left %+v; want 0 and nothing printed", r)
 	}
 }
 
@@ -507,7 +512,7 @@ func TestWithoutTheChannelsCredentialTheCoreAndThePairingAreRefused(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), args...); r != want {
-				t.Errorf("the run left %+v, want %+v", r, want)
+				t.Errorf("duq %q without the channel's credential left %+v; want %+v", args, r, want)
 			}
 		})
 	}
@@ -516,14 +521,14 @@ func TestWithoutTheChannelsCredentialTheCoreAndThePairingAreRefused(t *testing.T
 func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
-		"no argument":   nil,
-		"two arguments": {"one", "two"},
+		"no_argument":   nil,
+		"two_arguments": {"one", "two"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", coreEnvironment(t), append([]string{"switch"}, args...)...)
 			if want := (ran{code: 2, stderr: "duq: usage: duq switch <engine>\n"}); r != want {
-				t.Errorf("duq switch left %+v, want %+v", r, want)
+				t.Errorf("duq switch %q left %+v; want %+v", args, r, want)
 			}
 		})
 	}

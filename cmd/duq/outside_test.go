@@ -19,12 +19,12 @@ func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
 		}
 		resp, err := connectors.RoundTrip(req)
 		if err == nil {
-			t.Errorf("a request to %s was answered %d, want it refused as not a public address", address, resp.StatusCode)
+			t.Errorf("RoundTrip(GET http://%s/) = %d, nil; want it refused as not a public address", address, resp.StatusCode)
 			if err := resp.Body.Close(); err != nil {
 				t.Error(err)
 			}
 		} else if !strings.Contains(err.Error(), " is not a public address") {
-			t.Errorf("a request to %s failed with %v, want it refused as not a public address", address, err)
+			t.Errorf("RoundTrip(GET http://%s/) = _, %v; want it refused as not a public address", address, err)
 		}
 	}
 }
@@ -33,6 +33,6 @@ func TestPipelineAPublicAddressOnAnotherPortIsDialed(t *testing.T) {
 	t.Parallel()
 	// A dial of a public address would leave the test's process; the control the dialer runs is asked alone.
 	if err := public()("tcp4", "93.184.216.34:8443", nil); err != nil {
-		t.Errorf("public(93.184.216.34:8443) returned %v, want it dialed", err)
+		t.Errorf("public()(tcp4, 93.184.216.34:8443) = %v; want nil", err)
 	}
 }
