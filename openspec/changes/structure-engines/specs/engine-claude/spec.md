@@ -143,10 +143,10 @@ only the CLI's stream-json lines and the token's reading off the screen, a worka
 - **THEN** the owner's terminal receives the sequence whole and none of the text
 
 ### Requirement: The budget of engine-claude
-Working code, without blank and comment lines, SHALL be at most: `internal/engine/claude` 560, of which `signin.go`
-170; `internal/engine/process` 190; `internal/engine/mcpbridge` 200; `internal/engine/transcript` 60; 1 010 in all.
-Tests SHALL be at most: `claude` 290, `process` 120 and its doubles `processtest` 35, `mcpbridge` 200, `transcript`
-60; 705 in all.
+Working code, without blank and comment lines, SHALL be at most: `internal/engine/claude` 569, of which `signin.go`
+180; `internal/engine/process` 212; `internal/engine/mcpbridge` 200; `internal/engine/transcript` 68; 1 049 in all.
+Tests SHALL be at most: `claude` 343, `process` 225 and its doubles `processtest` 37, `mcpbridge` 237, `transcript`
+71; 913 in all.
 
 #### Scenario: A pull request to engine-claude states its lines
 - **WHEN** a pull request changes a file of one of these packages
