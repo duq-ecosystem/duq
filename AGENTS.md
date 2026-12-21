@@ -44,7 +44,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/engine/process/processtest` | The process of the tests of the adapters of a vendor's runtime; imported by tests only | Testing an adapter that starts a runtime |
 | `internal/engine/antigravity` | The Antigravity CLI adapter, spoken to in ACP | Changing how the core talks to the Antigravity CLI |
 | `internal/engine/claude` | The Claude Code CLI adapter, spoken to in stream-json; `signin.go` is the one place that reads the CLI's screen, for the token only, a workaround | Changing how the core talks to the Claude Code CLI |
-| `internal/engine/mcpbridge` | The loopback MCP bridge that offers a step's gated tools to a vendor's runtime; imported only by `internal/engine/claude` and `internal/engine/antigravity` | Changing how runtime adapters expose Duq's tools over MCP |
+| `internal/engine/mcpbridge` | The loopback MCP bridge that offers a step's gated tools to a vendor's runtime; imported only by `internal/engine/process`, `internal/engine/claude` and `internal/engine/antigravity` | Changing how runtime adapters expose Duq's tools over MCP |
 | `internal/engine/transcript` | The text of a conversation's history that an adapter of a vendor's CLI gives its runtime; imported only by `internal/engine/claude` and `internal/engine/antigravity` | Changing what a CLI runtime is given of the context |
 | `internal/engine/native` | The native engine adapter: one chat completion call per step to the model provider | Changing how the core talks to a model provider |
 | `internal/engine/registry` | The engine adapters by name; the only importer of an engine adapter | Adding an engine adapter |
