@@ -134,21 +134,21 @@
 ## 18. internal/install, install/screen
 
 - [x] 18.1 `deploy.go:95-106`: the container is leaked when `docker cp` fails. The same leak is at `scripts/install.sh:41-43` and `test/compose/install_test.go:94-106`. Fix: remove it in a `defer` (in the script, a `trap`).
-- [ ] 18.2 `switch.go:80`: `context.Background()` is used instead of the caller's `ctx`. Fix: pass `ctx` through.
+- [x] 18.2 `switch.go:80`: `context.Background()` is used instead of the caller's `ctx`. Fix: pass `ctx` through.
 - [x] 18.3 `switch_test.go:64-161`, `config_test.go:35,49,71`, `public_test.go:12`: these tests name specific adapters, which AGENTS forbids. Fix: iterate `registry.Names()`.
-- [ ] 18.4 `public.go:35-60`: `publicURL` writes the edge choice as a side effect, and `publicEdge` depends on it having run. Fix: return the choice as a value.
+- [ ] 18.4 `public.go:35-60`: `publicURL` writes the edge choice as a side effect, and `publicEdge` depends on it having run. Fix: return the choice as a value. — dropped: the finders give one value per variable; returning the edge from publicURL needs a second kind of finder, more code
 - [x] 18.5 `deploy.go:55-56`: the variable names are literals although `keyNodeName` exists. Fix: use the constants.
-- [ ] 18.6 `deploy.go:137`: `http.DefaultClient` is hard-wired, so it cannot be unit-tested. Fix: inject a `RoundTripper`.
+- [ ] 18.6 `deploy.go:137`: `http.DefaultClient` is hard-wired, so it cannot be unit-tested. Fix: inject a `RoundTripper`. — dropped: injecting a RoundTripper adds an option and its wiring; the deployment is tested by test/compose
 - [x] 18.7 `config.go:152`: the `crypto/rand.Read` error check is dead since Go 1.24. Fix: drop the branch.
-- [ ] 18.8 `engine.go:97`, `screen.go:94,102,110`: these read `os.Environ()` directly. Fix: use `Options.Env`.
+- [ ] 18.8 `engine.go:97`, `screen.go:94,102,110`: these read `os.Environ()` directly. Fix: use `Options.Env`. — dropped: Options.Env is a lookup and cannot give the whole environment a child process and the colour profile take; a list beside it would be a second source
 - [x] 18.9 `plain.go:138-146`: after cancellation the reader goroutine stays blocked and can race the next `ask` on the shared reader. Fix: one long-lived reader goroutine.
 - [x] 18.10 `screen.go:27`: `Dialogue` and four constructors are exported needlessly. Fix: unexport them.
 
 ## 19. deploy, scripts, workflows
 
-- [ ] 19.1 `compose.yaml:165`: `${DUQ_PUBLIC_HOST?}` accepts an empty host under the `edge` profile. Fix: use `:?`.
+- [ ] 19.1 `compose.yaml:165`: `${DUQ_PUBLIC_HOST?}` accepts an empty host under the `edge` profile. Fix: use `:?`. — dropped: `:?` breaks every installation without the edge, where DUQ_PUBLIC_HOST is empty
 - [x] 19.2 `compose.yaml`: no service drops capabilities. Fix: `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]` on every service that still passes `test/compose` with them, and for a service that does not, the capabilities it needs named one by one. (No `read_only`, no resource limits, D-3.)
-- [ ] 19.3 `/opt/duq/engine/runtime`, `/var/lib/duq/engine`, `:8080`, `:9091` are each repeated (one source). Fix: YAML anchors.
+- [ ] 19.3 `/opt/duq/engine/runtime`, `/var/lib/duq/engine`, `:8080`, `:9091` are each repeated (one source). Fix: YAML anchors. — dropped: the two paths are anchored already; a port is part of a longer string, which a YAML anchor cannot hold
 - [x] 19.4 `Dockerfile:10`: no `-trimpath`. Fix: add it.
 - [x] 19.5 `ci.yaml:135-136`: the ssh command lives in an unquoted string `$S` and relies on word splitting (shellcheck SC2086). Fix: a bash array.
 - [x] 19.6 `environment.yaml:208`: runs `go mod download` with the runner's unpinned Go. Fix: run it in the pinned image.
