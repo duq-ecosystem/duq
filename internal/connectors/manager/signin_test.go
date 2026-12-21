@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 // signing is the server at https://srv.test/mcp that asks for a sign-in and lists the tool find, and asking the text
@@ -202,13 +203,26 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	}
 }
 
+// countedPut is the store of secrets in memory that counts its writes.
+type countedPut struct {
+	*secretstest.Memory
+	puts *atomic.Int32
+}
+
+func (s countedPut) Put(ctx context.Context, name, value string) error {
+	s.puts.Add(1)
+	return s.Memory.Put(ctx, name, value)
+}
+
 func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"token":"t1"}`)
-	if _, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+	puts := &atomic.Int32{}
+	m := f.built(t, f.store, countedPut{Memory: f.secrets, puts: puts}, 200, 16384)
+	if _, err := manager.NewProvider(m).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
@@ -226,6 +240,9 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 
 	if want := []string{`{"token":"t1"}`, `{"token":"t2"}`}; err != nil || kept != `{"token":"t2"}` || !reflect.DeepEqual(given, want) {
 		t.Fatalf("the renewals were given %q and the grant kept is %s, %v; want %q and the grant of t2", given, kept, err, want)
+	}
+	if puts.Load() != 1 {
+		t.Fatalf("the renewals wrote %d times, want once: the second returned the grant kept", puts.Load())
 	}
 }
 
