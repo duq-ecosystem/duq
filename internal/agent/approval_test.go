@@ -188,7 +188,7 @@ func TestStartFailsWhenDefaultChannelDoesNotImplementApprovals(t *testing.T) {
 	j := journaltest.New()
 	ch := &plainChannel{name: "plain"}
 	ids := pairAccounts(t, identity.Account{Channel: "plain", ExternalID: "42", Address: "42"})
-	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, approval.NewGate(nil), ch)
+	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, approval.NewGate(toolstest.New()), ch)
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "the default channel plain does not support approvals" {
@@ -468,7 +468,7 @@ func TestApprovalPressIsRecordedWithItsKind(t *testing.T) {
 	j := journaltest.New()
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
-	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(nil), primary)
+	a := New(discard, &stepEngine{}, j, ids, Limits{Tokens: 100}, current, primary.Name(), Engines{}, nil, approval.NewGate(toolstest.New()), primary)
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
