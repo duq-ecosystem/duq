@@ -1,4 +1,4 @@
-package main
+package api_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/api"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
@@ -17,9 +18,9 @@ func lookUp(t *testing.T, nodes *nodestest.Memory, name string) *httptest.Respon
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()
-	mux.Handle("GET /nodes/{name}", &lookupHandler{log: log, nodes: nodes})
+	mux.Handle("GET /nodes/{name}", api.NodeLookup(log, nodes))
 	rec := httptest.NewRecorder()
-	withRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nodes/"+name, nil))
+	api.WithRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nodes/"+name, nil))
 	return rec
 }
 
@@ -102,12 +103,12 @@ func TestLookupWhoseRequestEndedIsNotAnswered200(t *testing.T) {
 	nodes.Hold("alpha", "R")
 	log := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()
-	mux.Handle("GET /nodes/{name}", &lookupHandler{log: log, nodes: nodes})
+	mux.Handle("GET /nodes/{name}", api.NodeLookup(log, nodes))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	rec := httptest.NewRecorder()
 
-	withRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/alpha", nil))
+	api.WithRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/alpha", nil))
 
 	assertError(t, rec, http.StatusInternalServerError, context.Canceled.Error())
 }
