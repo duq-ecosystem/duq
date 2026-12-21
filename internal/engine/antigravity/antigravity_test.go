@@ -366,6 +366,7 @@ func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *t
 	}
 }
 
+// Pipeline: A session request names Duq's MCP server only when tools are offered.
 func TestASessionRequestNamesDuqsServerOnlyWhenToolsAreOffered(t *testing.T) {
 	t.Parallel()
 	a := &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
