@@ -1,6 +1,7 @@
 package discovery_test
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -189,6 +190,62 @@ func TestADescriptionIsTheKeptDefinition(t *testing.T) {
 	want := `{"name":"a_x","description":"` + description + `","input_schema":` + schema + `}`
 	if res.IsError || res.Content != want {
 		t.Fatalf("tool_describe returned %+v, want %s", res, want)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("the provider was called %+v, want no call", calls)
+	}
+}
+
+func TestACallReachesTheToolWithItsArguments(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, func(_ context.Context, arguments json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: "ran with " + string(arguments)}, nil
+	})
+	p := discovery.New(mem, limits)
+
+	if res := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`); res != (tools.Result{Content: `ran with {"q":1}`}) {
+		t.Fatalf("tool_call with arguments returned %+v, want the tool's own result", res)
+	}
+	if res := call(t, p, "tool_call", `{"name":"a_x"}`); res != (tools.Result{Content: `ran with {}`}) {
+		t.Fatalf("tool_call without arguments returned %+v, want the tool's own result", res)
+	}
+	calls := mem.Calls()
+	if len(calls) != 2 || calls[0].Name != "a_x" || string(calls[0].Arguments) != `{"q":1}` ||
+		calls[1].Name != "a_x" || string(calls[1].Arguments) != `{}` {
+		t.Fatalf("the provider was called %+v, want a_x with {\"q\":1}, then with {}", calls)
+	}
+}
+
+func TestArgumentsThatDoNotFitTheSchemaCallNothing(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`)}, nil)
+
+	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+	if !res.IsError || !strings.HasPrefix(res.Content, "a_x: ") {
+		t.Fatalf("tool_call returned %+v, want an error that begins with a_x: ", res)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("the provider was called %+v, want no call", calls)
+	}
+}
+
+func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "core"}, nil)
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+	p := discovery.New(mem, limits)
+
+	if res, want := call(t, p, "tool_call", `{"name":"core","arguments":{}}`),
+		(tools.Result{Content: "No tool core. Find tools with tool_search.", IsError: true}); res != want {
+		t.Fatalf("tool_call core returned %+v, want %+v", res, want)
+	}
+	if res, want := call(t, p, "tool_describe", `{"name":"zzz"}`),
+		(tools.Result{Content: "No tool zzz. Find tools with tool_search.", IsError: true}); res != want {
+		t.Fatalf("tool_describe zzz returned %+v, want %+v", res, want)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Fatalf("the provider was called %+v, want no call", calls)
