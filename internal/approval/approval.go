@@ -82,8 +82,11 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 	description := tool.Description
 	if tool.Card != nil {
 		card, frozen, refused, err := tool.Card(ctx, arguments)
-		if err != nil || refused != "" {
-			return tools.Result{Content: refused, IsError: true}, err
+		if err != nil {
+			return tools.Result{}, err
+		}
+		if refused != "" {
+			return tools.Result{Content: refused, IsError: true}, nil
 		}
 		description, arguments = card, frozen
 	}
@@ -99,13 +102,10 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 	return tools.Result{Content: confirmationRequested}, nil
 }
 
+// normalizeArguments returns the arguments of the call, as tools.Arguments gives them, compacted.
 func normalizeArguments(raw json.RawMessage) (json.RawMessage, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return json.RawMessage(`{}`), nil
-	}
 	var buf bytes.Buffer
-	if err := json.Compact(&buf, trimmed); err != nil {
+	if err := json.Compact(&buf, tools.Arguments(string(raw))); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(buf.Bytes()), nil
