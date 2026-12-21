@@ -336,6 +336,14 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 		{name: "tool_of_duq_not_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"delete_note"}`, offered: true, want: engine.ErrToolRejected},
 		{name: "built_in_tool_when_tools_offered", tool: "read_file", offered: true, want: engine.ErrToolRejected},
 		{name: "tool_of_duq_when_none_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, want: engine.ErrToolRejected},
+		{name: "double_underscore_prefix_offered", tool: "mcp__duq__read_note", offered: true},
+		{name: "single_underscore_prefix_offered", tool: "mcp_duq_read_note", offered: true},
+		{name: "slash_prefix_offered", tool: "duq/read_note", offered: true},
+		{name: "double_underscore_prefix_not_offered", tool: "mcp__duq__delete_note", offered: true, want: engine.ErrToolRejected},
+		{name: "single_underscore_prefix_not_offered", tool: "mcp_duq_delete_note", offered: true, want: engine.ErrToolRejected},
+		{name: "slash_prefix_not_offered", tool: "duq/delete_note", offered: true, want: engine.ErrToolRejected},
+		{name: "prefix_of_another_server", tool: "mcp__other__read_note", offered: true, want: engine.ErrToolRejected},
+		{name: "prefix_when_none_offered", tool: "mcp__duq__read_note", want: engine.ErrToolRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
