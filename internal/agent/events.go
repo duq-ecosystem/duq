@@ -10,28 +10,22 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
 
-// The types of the events of a turn, in the order a delivered answer leaves them.
+// The types of the events, kept in the append-only journal (A-6).
 const (
+	// The events of a turn, in the order a delivered answer leaves them.
 	inputReceived   = "input.received"
 	turnStarted     = "turn.started"
 	modelReplied    = "model.replied"
 	turnFinished    = "turn.finished"
 	answerDelivered = "answer.delivered"
-)
-
-// answerWithheld is the type of the event that closes a turn whose answer sends nothing: nothing was sent.
-const answerWithheld = "answer.withheld"
-
-// contextCompacted is the type of the event that records a summary of the conversation, made before the model call
-// of the turn it names.
-const contextCompacted = "context.compacted"
-
-// ownerGreeted is the type of the event that recorded the fixed greeting of the owner through a channel, which earlier
-// versions sent; journals written by them hold it, and it changes nothing.
-const ownerGreeted = "owner.greeted"
-
-// The types of the events of an approval lifecycle, kept in the append-only journal (A-6).
-const (
+	// answerWithheld closes a turn whose answer sends nothing: nothing was sent.
+	answerWithheld = "answer.withheld"
+	// contextCompacted records a summary of the conversation, made before the model call of the turn it names.
+	contextCompacted = "context.compacted"
+	// ownerGreeted recorded the fixed greeting of the owner through a channel, which earlier versions sent; journals
+	// written by them hold it, and it changes nothing.
+	ownerGreeted = "owner.greeted"
+	// The events of an approval lifecycle.
 	approvalRequested = "approval.requested"
 	approvalShown     = "approval.shown"
 	approvalDecided   = "approval.decided"
