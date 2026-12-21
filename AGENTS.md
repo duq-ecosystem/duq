@@ -183,6 +183,8 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Derive a requirement from an older codebase or from "common practice". Requirements come from the project owner.
 - Write a test that names a specific adapter or is skipped for one.
 - Write a test of `duq deploy`. The deployment is verified by the pipeline run that deploys.
+- Write a test that reads the text of `deploy/compose.yaml`, `deploy/.env.example` or `scripts/install.sh`. What they do
+  is verified on the real Docker Compose by `test/compose` and on the production installation.
 - Write, outside `test/integration` and `test/compose`, a test that is not a unit test: one that starts a container,
   Docker or any other program (`os/exec`), talks to a database or a message broker, opens a network connection or a
   listener (the loopback address included), sleeps, writes a file outside `t.TempDir()`, reads the machine's
