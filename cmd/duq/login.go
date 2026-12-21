@@ -57,7 +57,7 @@ func (p program) signedIn(ctx context.Context) (bool, error) {
 // of its sign-in, and the function that closes the core's database. When that place is the store of secrets, the
 // database is opened and its migrations applied, as the core does at its start.
 func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, engineadapter.Config, func(), error) {
-	var cfg RuntimeConfig
+	var cfg NamedRuntimeConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
@@ -65,16 +65,22 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	engineCfg, err := p.engineConfig(cfg, adapter, slog.New(slog.NewJSONHandler(p.err, nil)))
+	engineCfg, err := p.engineConfig(cfg.Engine, cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.err, nil)))
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	store, closeDatabase := p.lazyStore(ctx)
-	if engineCfg.Credentials, err = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, store); err != nil {
-		closeDatabase()
-		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
+	switch {
+	case adapter.Runtime:
+		engineCfg.Credentials = runtimeCredentials(adapter, engineCfg.Place.Dir)
+	case adapter.Credentials:
+		db, err := p.openStore(ctx)
+		if err != nil {
+			return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
+		}
+		engineCfg.Credentials = storeCredentials(adapter, cfg.Engine, db.secrets)
+		return adapter, engineCfg, db.close, nil
 	}
-	return adapter, engineCfg, closeDatabase, nil
+	return adapter, engineCfg, func() {}, nil
 }
 
 // runtimeError names the variable of the runtime's executable in the error of a runtime whose executable, command,
