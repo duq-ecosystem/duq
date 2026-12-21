@@ -594,14 +594,114 @@ linters:
             - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
             - google.golang.org/grpc
+        channel-double:
+          list-mode: strict
+          files:
+            - "**/internal/channel/channeltest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/channel$
+        command-double:
+          list-mode: strict
+          files:
+            - "**/internal/command/commandtest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/command$
+        connectors-double:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/connectorstest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/tools$
+        engine-double:
+          list-mode: strict
+          files:
+            - "**/internal/engine/enginetest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
+        process-double:
+          list-mode: strict
+          files:
+            - "**/internal/engine/process/processtest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine/process$
+        identity-double:
+          list-mode: strict
+          files:
+            - "**/internal/identity/identitytest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/identity$
+        screen-double:
+          list-mode: strict
+          files:
+            - "**/internal/install/screen/screentest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/vito/midterm$
+        journal-double:
+          list-mode: strict
+          files:
+            - "**/internal/journal/journaltest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/journal$
+        nodes-double:
+          list-mode: strict
+          files:
+            - "**/internal/nodes/nodestest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/nodes$
+        secrets-double:
+          list-mode: strict
+          files:
+            - "**/internal/secrets/secretstest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/secrets$
+        tools-double:
+          list-mode: strict
+          files:
+            - "**/internal/tools/toolstest/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/tools$
         unnamed:
           files:
             - "**/internal/**"
             - "**/cmd/**"
-            - "!**/internal/engine/process/processtest/*.go"
             - "!$test"
             - "!**/internal/gen/**"
-            - "!**/internal/*/*test/*.go"
+            - "!**/internal/channel/channeltest/*.go"
+            - "!**/internal/command/commandtest/*.go"
+            - "!**/internal/connectors/connectorstest/*.go"
+            - "!**/internal/engine/enginetest/*.go"
+            - "!**/internal/engine/process/processtest/*.go"
+            - "!**/internal/identity/identitytest/*.go"
+            - "!**/internal/install/screen/screentest/*.go"
+            - "!**/internal/journal/journaltest/*.go"
+            - "!**/internal/nodes/nodestest/*.go"
+            - "!**/internal/secrets/secretstest/*.go"
+            - "!**/internal/tools/toolstest/*.go"
             - "!**/internal/agent/*.go"
             - "!**/internal/api/*.go"
             - "!**/internal/approval/*.go"
