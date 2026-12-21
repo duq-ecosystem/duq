@@ -14,11 +14,11 @@ import (
 var wrapLinks = []string{
 	pairingLink,
 	"https://auth.test/oauth/authorize?IQG7wbt3qd8GY81vBYVfH7RGKCyU6q1h9TV-XEWNRTN0",
-	"https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=000000000000-" +
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.apps.googleusercontent.com&code_challenge=" +
+	"https://signin.auth.example/o/oauth2/auth?access_type=offline&client_id=000000000000-" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.clients.auth.example&code_challenge=" +
 		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=" +
-		"https%3A%2F%2Fantigravity.google%2Fauth%2Fcallback&response_type=code&scope=" +
-		"https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+openid+email&state=0000000000000000",
+		"https%3A%2F%2Fapp.auth.example%2Fauth%2Fcallback&response_type=code&scope=" +
+		"https%3A%2F%2Fapi.auth.example%2Fauth%2Fcloud-platform+openid+email&state=00000000000000000000000000",
 }
 
 // wrapWidths are the widths of the terminals the links are drawn on.

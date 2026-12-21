@@ -12,7 +12,7 @@ import (
 )
 
 // signInQuestion is the question of the sign-in tests.
-const signInQuestion = "API key of the model provider"
+const signInQuestion = "Secret of the test"
 
 func (d *display) signIn() install.SignIn {
 	return styledSignIn{d.colour()}
