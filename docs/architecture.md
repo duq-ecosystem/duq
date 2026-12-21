@@ -31,7 +31,10 @@ connects to Duq by MCP or by A2A.
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
   `secrets`, `nodes`, `memory`, `tools`, `tasks`, `connectors`), holding interfaces, their value types and the
-  constructors of those values, and no logic of its adapters. Application: `internal/agent`, the use cases;
+  constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
+  an adapter declares to the composition root and the installer, how it is built, configured, set up and signed in,
+  lies in a package below the port that the application does not import (`internal/engine/adapter`,
+  `internal/channel/adapter`). Application: `internal/agent`, the use cases;
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an

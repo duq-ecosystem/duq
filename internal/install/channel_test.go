@@ -10,16 +10,16 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/deploy"
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // offered returns the registered channel adapters that implement the pairing, by name, in the order of their names.
-func offered(t *testing.T) ([]string, map[string]*channel.Install) {
+func offered(t *testing.T) ([]string, map[string]*channeladapter.Install) {
 	t.Helper()
 	var names []string
-	setups := map[string]*channel.Install{}
+	setups := map[string]*channeladapter.Install{}
 	for _, name := range registry.Names() {
 		adapter, err := registry.Get(name)
 		if err != nil {
@@ -141,7 +141,7 @@ func TestARunThatPairsNoOneClosesWithoutTheChannelsLine(t *testing.T) {
 
 // testCredential is a credential of a channel of the test, in the variable DUQ_TEST_CREDENTIAL, whose check accepts
 // abc and refuses any other answer.
-var testCredential = channel.Credential{
+var testCredential = channeladapter.Credential{
 	Variable: "DUQ_TEST_CREDENTIAL",
 	Title:    "Test credential",
 	Prompt:   "Test credential: ",

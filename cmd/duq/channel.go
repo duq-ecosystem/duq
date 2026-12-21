@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
@@ -18,21 +19,21 @@ type channelConfig struct {
 }
 
 // channelAdapter returns the name of the channel DUQ_DEFAULT_CHANNEL names and its adapter.
-func (p program) channelAdapter() (string, channel.Adapter, error) {
+func (p program) channelAdapter() (string, channeladapter.Adapter, error) {
 	var cfg channelConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
-		return "", channel.Adapter{}, err
+		return "", channeladapter.Adapter{}, err
 	}
 	adapter, err := p.open.channels(cfg.DefaultChannel)
 	if err != nil {
-		return "", channel.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: %w", err)
+		return "", channeladapter.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: %w", err)
 	}
 	return cfg.DefaultChannel, adapter, nil
 }
 
 // defaultChannel builds the channel named name through its adapter, from the adapter's own variables of the
 // environment lookup returns and the credential kept in store, with its calls through transport.
-func defaultChannel(ctx context.Context, name string, adapter channel.Adapter, lookup func(string) (string, bool),
+func defaultChannel(ctx context.Context, name string, adapter channeladapter.Adapter, lookup func(string) (string, bool),
 	store secrets.Store, transport http.RoundTripper, log *slog.Logger,
 ) (channel.Channel, error) {
 	credential, err := store.Get(ctx, secrets.Channel(name))

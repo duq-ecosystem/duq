@@ -15,6 +15,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
@@ -31,12 +32,12 @@ func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 }
 
 // discarding returns a configuration whose log is discarded.
-func discarding() engine.Config {
-	return engine.Config{Log: slog.New(slog.DiscardHandler)}
+func discarding() adapter.Config {
+	return adapter.Config{Log: slog.New(slog.DiscardHandler)}
 }
 
 // awaiting returns a process of the CLI whose output is out and that runs until its input is closed or it is killed.
-func awaiting(cfg engine.Config, out io.ReadCloser) *cli {
+func awaiting(cfg adapter.Config, out io.ReadCloser) *cli {
 	inR, inW := io.Pipe()
 	killed := make(chan struct{})
 	var kill sync.Once

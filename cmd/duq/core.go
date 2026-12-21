@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/api"
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
@@ -25,6 +26,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
@@ -66,7 +68,7 @@ const (
 
 // credentials returns where the sign-in of adapter is kept: nowhere for an adapter that keeps nothing, the file of
 // the engine's directory for an adapter with a runtime, and the store of secrets otherwise.
-func credentials(adapter engine.Adapter) credentialsPlace {
+func credentials(adapter engineadapter.Adapter) credentialsPlace {
 	switch {
 	case !adapter.Credentials:
 		return keptNowhere
@@ -155,29 +157,29 @@ func (c config) discover(turn tools.Provider) tools.Provider {
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
-func engineAdapter(name string) (engine.Adapter, error) {
+func engineAdapter(name string) (engineadapter.Adapter, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
-		return engine.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
+		return engineadapter.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
 	}
 	return adapter, nil
 }
 
 // engineConfig returns the configuration the engine adapter of cfg, adapter, gets, with the model of the level
 // default; for an adapter with a runtime, it reads where the runtime is, which holds the file of its sign-in.
-func (p program) engineConfig(cfg RuntimeConfig, adapter engine.Adapter, log *slog.Logger) (engine.Config, error) {
+func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
-		return engine.Config{}, err
+		return engineadapter.Config{}, err
 	}
 	if err := table.Check(registry.Names()); err != nil {
-		return engine.Config{}, err
+		return engineadapter.Config{}, err
 	}
 	model := table[models.Default][cfg.Engine]
 	if adapter.Setup.URL != "" && !webAddress(cfg.EngineURL) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", cfg.EngineURL)
+		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", cfg.EngineURL)
 	}
-	engineCfg := engine.Config{
+	engineCfg := engineadapter.Config{
 		Model: model, URL: cfg.EngineURL, Transport: p.open.transport, Log: log,
 		Timeout: time.Duration(cfg.EngineTimeout) * time.Second,
 	}
@@ -186,13 +188,13 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engine.Adapter, log *sl
 	}
 	var place RuntimePlace
 	if err := environment.Parse(p.env, &place); err != nil {
-		return engine.Config{}, err
+		return engineadapter.Config{}, err
 	}
 	if !filepath.IsAbs(place.EngineCommand) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", place.EngineCommand)
+		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", place.EngineCommand)
 	}
 	if !filepath.IsAbs(place.EngineDir) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", place.EngineDir)
+		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", place.EngineDir)
 	}
 	engineCfg.Command, engineCfg.Dir, engineCfg.Path = place.EngineCommand, place.EngineDir, place.Path
 	if credentials(adapter) == keptInFile {
@@ -233,7 +235,7 @@ type setup struct {
 	config
 	engine         coreEngine
 	channel        string
-	channelAdapter channel.Adapter
+	channelAdapter channeladapter.Adapter
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.

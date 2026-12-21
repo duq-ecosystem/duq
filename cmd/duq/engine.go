@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	grpchealth "google.golang.org/grpc/health"
@@ -110,8 +112,8 @@ type remoteConfig struct {
 type coreEngine struct {
 	name    string
 	addr    string
-	adapter engine.Adapter
-	config  engine.Config
+	adapter engineadapter.Adapter
+	config  engineadapter.Config
 }
 
 // readCoreEngine reads from the environment the engine named name that the core calls.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
@@ -51,8 +51,8 @@ func TestTheCredentialStatusWithoutACredentialIsOne(t *testing.T) {
 // check accepts the credential abc and refuses any other.
 func checkedChannel(store secrets.Store) outside {
 	open := inMemory(identitytest.New(), store)
-	open.channels = func(string) (channel.Adapter, error) {
-		return channel.Adapter{Install: &channel.Install{Credential: channel.Credential{
+	open.channels = func(string) (channeladapter.Adapter, error) {
+		return channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
 			Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, bool, error) {
 				return "refused", answer != "abc", nil
 			},

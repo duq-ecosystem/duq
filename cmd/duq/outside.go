@@ -11,7 +11,7 @@ import (
 	"code.dny.dev/ssrf"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
@@ -34,7 +34,7 @@ type outside struct {
 	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
 	connectors http.RoundTripper
 	// channels returns the channel adapter registered under a name.
-	channels func(name string) (channel.Adapter, error)
+	channels func(name string) (channeladapter.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
 	// engineListen listens on the network at the address duq engine serves the engine port at.

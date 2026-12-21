@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -16,7 +16,7 @@ type credentials struct {
 }
 
 // New returns the credentials of the engine adapter named engine in store, under engine/<engine>.
-func New(store secrets.Store, engine string) engine.Credentials {
+func New(store secrets.Store, engine string) adapter.Credentials {
 	return &credentials{store: store, name: secrets.Engine(engine)}
 }
 

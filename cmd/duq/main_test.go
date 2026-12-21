@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -31,18 +33,18 @@ const channelName = "example"
 var errNoPlatform = errors.New("no platform")
 
 // channels returns exampleAdapter under channelName, and the registered channel adapter of any other name.
-func channels(name string) (channel.Adapter, error) {
+func channels(name string) (channeladapter.Adapter, error) {
 	if name != channelName {
 		return registry.Get(name)
 	}
-	return channel.Adapter{
+	return channeladapter.Adapter{
 		New: func(lookup func(string) (string, bool), _ string, _ http.RoundTripper, _ *slog.Logger) (channel.Channel, error) {
 			if _, ok := lookup("DUQ_EXAMPLE_ADDRESS"); !ok {
 				return nil, errors.New("DUQ_EXAMPLE_ADDRESS is not set")
 			}
 			return exampleChannel{}, nil
 		},
-		Install: &channel.Install{},
+		Install: &channeladapter.Install{},
 	}, nil
 }
 

@@ -8,7 +8,7 @@ import (
 
 	"github.com/vito/midterm"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
 // drawn returns the rows of a screen of rows × cols on which written was drawn.
@@ -83,8 +83,8 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := engine.Config{Command: "/nonexistent/claude", Dir: t.TempDir()}
-	err = Login(t.Context(), cfg, nil, engine.Terminal{In: in, Out: out, Err: out})
+	cfg := adapter.Config{Command: "/nonexistent/claude", Dir: t.TempDir()}
+	err = Login(t.Context(), cfg, nil, adapter.Terminal{In: in, Out: out, Err: out})
 	if closeErr := errors.Join(in.Close(), out.Close()); closeErr != nil {
 		t.Fatal(closeErr)
 	}

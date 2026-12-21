@@ -56,7 +56,7 @@ func TestPromptFormatsToolPartsInHistory(t *testing.T) {
 func TestPromptKeepsTextOnlyHistoryUnchanged(t *testing.T) {
 	t.Parallel()
 	req := engine.Request{
-		Summary: "earlier",
+		Summary: "<conversation_summary>\nearlier\n</conversation_summary>",
 		Messages: []dialog.Message{
 			{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}, {Type: dialog.Text, Content: "!"}}},
 			{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},

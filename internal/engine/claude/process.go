@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
@@ -37,7 +38,7 @@ type cli struct {
 
 // start starts the process with the token, in the session: a new one when fresh, else the one to resume. The process
 // outlives ctx: it stops with stop or close.
-func start(ctx context.Context, cfg engine.Config, token, system, session string, fresh bool, mcpConfig string) (*cli, error) {
+func start(ctx context.Context, cfg adapter.Config, token, system, session string, fresh bool, mcpConfig string) (*cli, error) {
 	cmd, err := command(context.WithoutCancel(ctx), cfg, token, arguments(cfg.Model, system, session, fresh, mcpConfig)...)
 	if err != nil {
 		return nil, err

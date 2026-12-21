@@ -10,7 +10,7 @@ import (
 	"os/exec"
 
 	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -35,9 +35,11 @@ func (p program) login(ctx context.Context) error {
 		return interrupted(ctx, err)
 	}
 	defer closeDatabase()
-	owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
+	owner := engineadapter.Terminal{In: p.in, Out: p.out, Err: p.err}
 	return interrupted(ctx, runtimeError(signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out, p.environ),
-		func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d, owner) })))
+		func(ctx context.Context, d engineadapter.Dialogue) error {
+			return adapter.Login(ctx, engineCfg, d, owner)
+		})))
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
@@ -54,25 +56,25 @@ func (p program) signedIn(ctx context.Context) (bool, error) {
 // configuredEngine returns the adapter of the configured engine and the configuration of its runtime, with the place
 // of its sign-in, and the function that closes the core's database. When that place is the store of secrets, the
 // database is opened and its migrations applied, as the core does at its start.
-func (p program) configuredEngine(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
+func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, engineadapter.Config, func(), error) {
 	var cfg RuntimeConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	adapter, err := engineAdapter(cfg.Engine)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	engineCfg, err := p.engineConfig(cfg, adapter, slog.New(slog.NewJSONHandler(p.err, nil)))
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	if credentials(adapter) != keptInStore {
 		return adapter, engineCfg, func() {}, nil
 	}
 	db, store, err := p.openStore(ctx)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	engineCfg.Credentials = credentialsstore.New(store, cfg.Engine)
 	return adapter, engineCfg, db.close, nil
@@ -90,10 +92,10 @@ func runtimeError(err error) error {
 
 // signInUntilAccepted runs attempts of login through s until one ends otherwise than refused. The text of a refused
 // attempt is shown on s, and the next attempt starts.
-func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engine.Dialogue) error) error {
+func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engineadapter.Dialogue) error) error {
 	for {
 		err := login(ctx, s)
-		var refusal engine.RefusalError
+		var refusal engineadapter.RefusalError
 		if !errors.As(err, &refusal) {
 			return err
 		}

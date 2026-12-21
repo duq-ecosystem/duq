@@ -14,6 +14,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
@@ -30,14 +31,14 @@ var (
 
 // Adapter returns the adapter of the Claude Code CLI. The vendor's installer puts the executable at
 // ~/.local/bin/claude.
-func Adapter() engine.Adapter {
-	return engine.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New:         New,
 		Login:       Login,
 		SignedIn:    SignedIn,
 		Credentials: true,
 		Runtime:     true,
-		Setup: engine.Setup{
+		Setup: adapter.Setup{
 			Description: "Claude Code CLI, your Claude subscription",
 			Install:     "curl -fsSL https://claude.ai/install.sh | bash",
 			Executable:  ".local/bin/claude",
@@ -47,7 +48,7 @@ func Adapter() engine.Adapter {
 
 // command returns the CLI's command with args, in the directory <Dir>/claude/work, with exactly the environment the
 // adapter gives the CLI; the token is part of it when it is not empty. The CLI's own directory is <Dir>/claude.
-func command(ctx context.Context, cfg engine.Config, token string, args ...string) (*exec.Cmd, error) {
+func command(ctx context.Context, cfg adapter.Config, token string, args ...string) (*exec.Cmd, error) {
 	work := filepath.Join(cfg.Dir, "claude", "work")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return nil, err
@@ -71,13 +72,13 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 }
 
 // SignedIn reports whether a token is kept.
-func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	_, ok, err := cfg.Credentials.Load(ctx)
 	return ok, err
 }
 
 // check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
-func check(ctx context.Context, cfg engine.Config, token string) error {
+func check(ctx context.Context, cfg adapter.Config, token string) error {
 	e := newEngine(cfg)
 	_, err := e.timed(ctx, engine.Request{
 		System:   "Answer in one word.",
@@ -88,19 +89,19 @@ func check(ctx context.Context, cfg engine.Config, token string) error {
 
 // Engine runs calls on the Claude Code CLI.
 type Engine struct {
-	cfg    engine.Config
+	cfg    adapter.Config
 	proc   *cli
 	bridge *mcpbridge.Bridge
 	closed bool
 }
 
 // New returns the engine. The CLI starts with the first call.
-func New(cfg engine.Config) (engine.Engine, error) {
+func New(cfg adapter.Config) (engine.Engine, error) {
 	return newEngine(cfg), nil
 }
 
 // newEngine returns the engine of the configuration with its MCP bridge.
-func newEngine(cfg engine.Config) *Engine {
+func newEngine(cfg adapter.Config) *Engine {
 	return &Engine{cfg: cfg, bridge: mcpbridge.New(cfg.Log)}
 }
 

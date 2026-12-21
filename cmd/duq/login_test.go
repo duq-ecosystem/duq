@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
@@ -34,10 +34,10 @@ func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
 	t.Parallel()
 	s := &shownRefusals{}
 	attempts := 0
-	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
+	err := signInUntilAccepted(t.Context(), s, func(context.Context, engineadapter.Dialogue) error {
 		attempts++
 		if attempts < 3 {
-			return engine.RefusalError{Err: errors.New("the provider refused this key")}
+			return engineadapter.RefusalError{Err: errors.New("the provider refused this key")}
 		}
 		return nil
 	})
@@ -54,7 +54,7 @@ func TestAFailureThatIsNotARefusalEndsTheSignIn(t *testing.T) {
 	s := &shownRefusals{}
 	failure := errors.New("the runtime showed no sign-in link within 30 seconds")
 	attempts := 0
-	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
+	err := signInUntilAccepted(t.Context(), s, func(context.Context, engineadapter.Dialogue) error {
 		attempts++
 		return failure
 	})
@@ -128,13 +128,13 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 // runtime, and without one: nowhere, the file of the engine's directory, and the store of secrets.
 func TestTheSignInOfAnEngineHasOnePlace(t *testing.T) {
 	t.Parallel()
-	if got := credentials(engine.Adapter{}); got != keptNowhere {
+	if got := credentials(engineadapter.Adapter{}); got != keptNowhere {
 		t.Errorf("without credentials the place is %d, want nowhere", got)
 	}
-	if got := credentials(engine.Adapter{Credentials: true, Runtime: true}); got != keptInFile {
+	if got := credentials(engineadapter.Adapter{Credentials: true, Runtime: true}); got != keptInFile {
 		t.Errorf("with a runtime the place is %d, want the file of the engine's directory", got)
 	}
-	if got := credentials(engine.Adapter{Credentials: true}); got != keptInStore {
+	if got := credentials(engineadapter.Adapter{Credentials: true}); got != keptInStore {
 		t.Errorf("without a runtime the place is %d, want the store of secrets", got)
 	}
 }

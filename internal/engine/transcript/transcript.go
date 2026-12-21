@@ -20,7 +20,7 @@ func Prompt(req engine.Request, fresh bool) []string {
 	}
 	var out []string
 	if fresh && req.Summary != "" {
-		out = append(out, engine.Summary(req.Summary))
+		out = append(out, req.Summary)
 	}
 	if fresh && tail > 0 {
 		var h strings.Builder

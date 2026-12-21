@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
@@ -85,7 +87,7 @@ func (p program) paired(ctx context.Context) (bool, error) {
 type pairer struct {
 	channel.Pairing
 	name  string
-	texts channel.Texts
+	texts channeladapter.Texts
 	ids   identity.Identity
 	close func()
 }

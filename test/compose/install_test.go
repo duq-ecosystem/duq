@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/duq-ecosystem/duq/deploy"
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	engines "github.com/duq-ecosystem/duq/internal/engine/registry"
 )
@@ -212,7 +212,7 @@ func providerEngine(t *testing.T) string {
 }
 
 // defaultCredential returns the credential of the default channel of .env.example.
-func defaultCredential(t *testing.T) channel.Credential {
+func defaultCredential(t *testing.T) channeladapter.Credential {
 	t.Helper()
 	for _, line := range exampleEnv() {
 		if name, ok := strings.CutPrefix(line, "DUQ_DEFAULT_CHANNEL="); ok {
@@ -227,7 +227,7 @@ func defaultCredential(t *testing.T) channel.Credential {
 		}
 	}
 	t.Fatal(".env.example has no DUQ_DEFAULT_CHANNEL")
-	return channel.Credential{}
+	return channeladapter.Credential{}
 }
 
 // installation returns an install directory whose .env names an owner identifier, an engine without a runtime, a key of the

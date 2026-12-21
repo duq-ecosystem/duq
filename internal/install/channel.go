@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -32,7 +32,7 @@ var errNoPairing = errors.New("the channel does not implement the pairing")
 
 // pairingOf returns how the owner is paired in the channel name, which must implement the pairing to be the default
 // channel.
-func pairingOf(name string) (*channel.Install, error) {
+func pairingOf(name string) (*channeladapter.Install, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", keyDefaultChannel, err)
@@ -46,7 +46,7 @@ func pairingOf(name string) (*channel.Install, error) {
 // keepCredential hands the credential of the default channel to keep, unless kept says that the store of secrets
 // holds one the platform accepts: the adapter's variable of the installer's environment, or else the answer to the
 // adapter's question that its check accepts; value returns another variable of the configuration.
-func keepCredential(ctx context.Context, o Options, credential channel.Credential, value func(context.Context, string) (string, error),
+func keepCredential(ctx context.Context, o Options, credential channeladapter.Credential, value func(context.Context, string) (string, error),
 	kept bool, keep func(context.Context, string) error,
 ) error {
 	if kept {

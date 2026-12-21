@@ -14,18 +14,19 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
-func Adapter() engine.Adapter {
-	return engine.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New:         New,
 		Login:       Login,
 		SignedIn:    SignedIn,
 		Credentials: true,
-		Setup: engine.Setup{
+		Setup: adapter.Setup{
 			Description: "any OpenAI-compatible provider, an API key",
 			URL:         "https://api.deepseek.com",
 		},
@@ -34,12 +35,12 @@ func Adapter() engine.Adapter {
 
 // Engine runs calls on the model provider.
 type Engine struct {
-	cfg    engine.Config
+	cfg    adapter.Config
 	client *http.Client
 }
 
 // New returns the engine.
-func New(cfg engine.Config) (engine.Engine, error) {
+func New(cfg adapter.Config) (engine.Engine, error) {
 	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Transport}}, nil
 }
 

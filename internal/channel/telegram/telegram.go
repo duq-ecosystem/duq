@@ -19,6 +19,7 @@ import (
 	ta "github.com/mymmrac/telego/telegoapi"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
@@ -87,8 +88,8 @@ const credentialName = "the credential of the channel " + Name
 const tokenRefused = "Telegram refused this token."
 
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
-func Adapter() channel.Adapter {
-	return channel.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New: func(lookup func(string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (channel.Channel, error) {
 			cfg, err := readVariables(lookup)
 			if err != nil {
@@ -97,16 +98,16 @@ func Adapter() channel.Adapter {
 			cfg.Token, cfg.Transport = credential, transport
 			return New(cfg, log)
 		},
-		Install: &channel.Install{
+		Install: &adapter.Install{
 			Description: "Telegram bot, a token from @BotFather",
-			Credential: channel.Credential{
+			Credential: adapter.Credential{
 				Variable:    "DUQ_TELEGRAM_BOT_TOKEN",
 				Title:       "Telegram bot token",
 				Description: "Create a bot with @BotFather and paste its token.",
 				Prompt:      "Telegram bot token (create a bot with @BotFather): ",
 				Check:       checkToken,
 			},
-			Texts: channel.Texts{
+			Texts: adapter.Texts{
 				Link:    "Open this link in Telegram",
 				Waiting: "Waiting for you in Telegram",
 				Written: "It has written to you in Telegram.",
