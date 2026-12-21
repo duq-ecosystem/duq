@@ -315,27 +315,11 @@ Docker, takes `duq` out of the image and runs `duq install --dir <DUQ_DIR>` on t
 
 ### Requirement: The port Screen of the installer
 
-`internal/install` SHALL declare `Screen`, the interfaces `Dialogue` and `Steps` together. A question interrupted by
-Ctrl-C SHALL return `ErrInterrupted`; a question of a plain screen whose input ended SHALL return `ErrNoAnswer`. A
-problem returned by a `Check` SHALL ask the question again with the problem shown; an error of a `Check` SHALL end
-the question with that error. `Step` SHALL return the error of `run`, and after a cancelled
-context the context's error once `run` has returned.
-
-```go
-type Dialogue interface {
-	Header() error
-	Choose(ctx context.Context, question string, options []Option) (string, error)
-	Ask(ctx context.Context, question Question, check Check) (string, error)
-	Tell(line string) error
-	Done(title, note string) error
-}
-type Steps interface {
-	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
-}
-type Option struct{ Name, Description string }
-type Question struct{ Title, Description, Prompt string }
-type Check func(ctx context.Context, answer string) (problem string, err error)
-```
+`internal/install` SHALL declare `Screen`: `Dialogue` (`Header`, `Choose`, `Ask`, `Tell`, `Done`) and `Steps`
+(`Step`). A question interrupted by Ctrl-C SHALL return `ErrInterrupted`; one of a plain screen whose input ended,
+`ErrNoAnswer`. A problem a check returns SHALL ask again with the problem shown; an error of a check ends the
+question with it. `Step` SHALL return its work's error, and after a cancelled context the context's error once the
+work has returned.
 
 #### Scenario: Pipeline: A question whose check fails ends with the error of the check
 - **GIVEN** the plain screen and the styled screen
@@ -350,24 +334,11 @@ type Check func(ctx context.Context, answer string) (problem string, err error)
 
 ### Requirement: The screens of the pairing and of a sign-in
 
-The screen of the pairing and the screen of a sign-in SHALL be interfaces declared by the code that calls them:
-`provision.Screen` for a sign-in; the pairing's caller in `cmd/duq` uses the method set `screen.ForPairing`
-returns. `internal/install/screen` imports neither caller. `Refused` SHALL show the text of a refused attempt above the next
-question; `Wait` SHALL show the line `run` returned, and nothing of its own when `run` failed on a plain screen.
-
-```go
-// internal/provision
-type Screen interface {
-	Ask(ctx context.Context, question string) (string, error) // never empty; install.ErrInterrupted on Ctrl-C
-	Check(ctx context.Context, run func(ctx context.Context) error) error
-	Refused(ctx context.Context, text string) error
-}
-// the pairing's dialogue
-type Pairing interface {
-	Link(ctx context.Context, prompt, link string) error
-	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
-}
-```
+The screens of the pairing and of a sign-in SHALL be declared by their callers: `provision.Screen` (`Ask`, `Check`,
+`Refused`) for a sign-in, the method set of `screen.ForPairing` (`Link`, `Wait`) for the pairing in `cmd/duq`;
+`internal/install/screen` imports neither caller. `Refused` SHALL show a refused attempt's text above the next
+question; `Wait` SHALL show the line its work returned, and nothing of its own when the work failed on a plain
+screen.
 
 #### Scenario: Pipeline: A refused sign-in is shown and tried again
 - **GIVEN** a sign-in whose first attempt ends with a refusal of the text `The provider refused the key.` and whose
@@ -377,20 +348,10 @@ type Pairing interface {
 
 ### Requirement: The port Stack of the installer
 
-`internal/install` SHALL declare `Stack`, the stack of the install directory on Docker Compose. `Status` SHALL run
-`duq <command> --status` in a one-off container of the service and return true for the exit status 0 and false
-for 1; any other end is an error that names the command. `Dialogue` SHALL run `duq <command>` there on the
-installer's terminal and return `ErrDialogueInterrupted` for the exit status 130. `InCore` SHALL give `stdin` on
-standard input.
-
-```go
-type Stack interface {
-	Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error
-	InCore(ctx context.Context, stdin string, args ...string) error
-	Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error)
-	Dialogue(ctx context.Context, service, command string) error
-}
-```
+`internal/install` SHALL declare `Stack`, the install directory's stack on Docker Compose: `Compose`, `InCore`,
+`Status`, `Dialogue`. `Status` SHALL run `duq <command> --status` in a one-off container of the service: true for
+exit 0, false for 1, any other end an error naming the command. `Dialogue` SHALL run `duq <command>` there on the
+installer's terminal, `ErrDialogueInterrupted` for exit 130. `InCore` SHALL give its text on standard input.
 
 #### Scenario: Pipeline: A status that is neither yes nor no stops the installer
 - **GIVEN** a stack in memory whose `Status` of `login` returns an error
@@ -404,22 +365,10 @@ type Stack interface {
 
 ### Requirement: The ports Machine and Core of the installer
 
-`internal/install` SHALL declare `Machine`, the host's programs and Docker's images, and `Core`, the installed
-core. `Run` SHALL start `program` in the install directory with the installer's environment and `env`; a
-failure names the command line. `CopyProgram` SHALL put `/usr/local/bin/duq` of `image` at `path` and
-leave no container. `Version` SHALL return the `version` that `GET` of `path` at the port on `127.0.0.1` answers
-with the status 200, and an error that names `path` otherwise.
-
-```go
-type Machine interface {
-	Run(ctx context.Context, env []string, stdout, stderr io.Writer, program string, args ...string) error
-	Pull(ctx context.Context, image string) error
-	CopyProgram(ctx context.Context, image, path string) error
-}
-type Core interface {
-	Version(ctx context.Context, port, path string) (string, error)
-}
-```
+`internal/install` SHALL declare `Machine` (`Run`, `Pull`, `CopyProgram`) and `Core` (`Version`). `Run` SHALL start a
+program in the install directory with the installer's environment and the given variables; a failure names the
+command line. `CopyProgram` SHALL put an image's `/usr/local/bin/duq` at a path and leave no container. `Version`
+SHALL return the `version` a 200 to `GET` of a path at a port on `127.0.0.1` holds, else an error naming the path.
 
 #### Scenario: Pipeline: The installer of a runtime runs with the home directory it is given
 - **GIVEN** an engine adapter with a runtime that is not installed, and a machine in memory
@@ -476,16 +425,3 @@ The capability SHALL use: `charm.land/huh/v2` (menus and fields), `charm.land/bu
 - **GIVEN** a step on a terminal
 - **WHEN** it runs and ends while keys are typed
 - **THEN** the step has read none of them: the next question receives them
-
-### Requirement: The budget of install
-
-The working code of the capability (lines of `*.go` outside `_test.go` that are neither blank nor a comment) SHALL
-be at most: `internal/install` 601, `internal/install/screen` 489, `internal/install/compose` 134,
-`internal/provision` 55, `internal/publicaddress` 6, `deploy` 4; 1 289 together. The tests SHALL be at most:
-`internal/install` 630, `internal/install/screen` 993 with `screentest`, any other as many lines as its working
-code; `internal/install/compose` and `deploy` have none.
-
-#### Scenario: The lines of install are counted when a change is read
-- **WHEN** a change that touches a package of this capability is read before its merge
-- **THEN** the count of each package's working lines and of its test lines, before and after, is in the pull
-  request, and none is above its number here

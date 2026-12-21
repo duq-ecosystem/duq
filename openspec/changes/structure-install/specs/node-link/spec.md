@@ -164,23 +164,11 @@ machine's side and the unit's installer; it imports `internal/node`, `internal/n
 
 ### Requirement: The port Nodes
 
-`internal/nodes` SHALL declare `Nodes`. Both methods SHALL return `ErrNotConnected` for a name with no connected
-node, a `*RemoteError` for a node that answered with an error or went away while the request waited, and the
-context's error for a context that ended; `requestID` is what the node logs, and is no key of the request. The port
-SHALL declare the tunnel's metadata `NameHeader`, `KeyHeader`, `KeyScheme`: the node writes it, the link reads it.
-
-```go
-type Nodes interface {
-	Info(ctx context.Context, name, requestID string) (Info, error)
-	SwitchEngine(ctx context.Context, name, requestID, engine string) error
-}
-type Info struct{ Name, Version string }
-type RemoteError struct{ Cause string }
-var ErrNotConnected = errors.New("node not connected")
-func ValidName(name string) bool // ^[a-z0-9]+(-[a-z0-9]+)*$
-func ValidKey(key string) bool   // 64 hexadecimal digits
-func KeyHash(key string) string  // the SHA-256 of the key's text, lowercase hexadecimal
-```
+`internal/nodes` SHALL declare `Nodes` (`Info`, a node's name and version; `SwitchEngine`). Both SHALL return
+`ErrNotConnected` for a name with no connected node, a `*RemoteError` for a node that answered with an error or went
+away, and the context's error for an ended context; the request identifier is only logged. The port also declares
+`ValidName`, `ValidKey` (64 hexadecimal digits), `KeyHash` (SHA-256, lowercase hexadecimal) and the tunnel's metadata
+`NameHeader`, `KeyHeader`, `KeyScheme`.
 
 #### Scenario: Pipeline: The link and the nodes in memory keep one contract
 - **WHEN** the contract of `internal/nodes/nodestest` runs on the link with no tunnel and on the nodes in memory
@@ -191,21 +179,8 @@ func KeyHash(key string) string  // the SHA-256 of the key's text, lowercase hex
 What crosses the tunnel SHALL be the gRPC service `duq.node.v1.NodeService`, served by the node and called by the
 core; the tunnel's own messages are the library's, `grpctunnel.v1`. A failure of a call SHALL be its gRPC status:
 the status `Unknown` with the text of the node's error. `request_id` SHALL be logged by the node and carry no
-meaning on the wire.
-
-```proto
-service NodeService {
-  rpc Accepted(AcceptedRequest) returns (AcceptedResponse);
-  rpc Info(InfoRequest) returns (InfoResponse);
-  rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
-}
-message AcceptedRequest {}
-message AcceptedResponse {}
-message InfoRequest { string request_id = 1; }
-message InfoResponse { string name = 1; string version = 2; }
-message SwitchEngineRequest { string request_id = 1; string engine = 2; }
-message SwitchEngineResponse {}
-```
+meaning on the wire. Its calls are `Accepted`, `Info` (the node's name and version) and `SwitchEngine` (an engine's
+name).
 
 #### Scenario: Pipeline: A change that breaks a message of the node's service fails the pipeline
 - **WHEN** a field of `InfoResponse` is renumbered in `node.proto`
@@ -213,21 +188,10 @@ message SwitchEngineResponse {}
 
 ### Requirement: The ports Installation and Readiness of the node
 
-`internal/node` SHALL declare what it asks of the node's machine, and `cmd/duq-node` SHALL implement both: `Switch`
-by `duq switch <engine>` of the directory the node's program lies in, its error the program's standard error;
-`Ready` by the datagram `READY=1` to the socket of `NOTIFY_SOCKET`, and by nothing when the variable is absent. A
-failed `Ready` SHALL end the node with `readiness notification: <error>`.
-
-```go
-type Installation interface {
-	Switch(ctx context.Context, engine string) error
-}
-type Readiness interface {
-	Ready(ctx context.Context) error
-}
-func NewService(name, revision string, log *slog.Logger, installation Installation, readiness Readiness) *Service
-func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, key string) error // ErrRefused
-```
+`internal/node` SHALL declare `Installation` (`Switch`) and `Readiness` (`Ready`); `cmd/duq-node` implements both:
+`Switch` by `duq switch <engine>` of the node program's directory, its error the program's standard error; `Ready`
+by the datagram `READY=1` to `NOTIFY_SOCKET`, nothing when it is absent. A failed `Ready` SHALL end the node with
+`readiness notification: <error>`. `node.Run` serves the tunnels and returns `ErrRefused` for a refused key.
 
 #### Scenario: Pipeline: A node whose readiness fails ends with its error
 - **GIVEN** the node's application with a readiness that fails with `no socket`
@@ -272,16 +236,3 @@ By hand, on purpose: the readiness datagram, one write to a socket, and the unit
 - **GIVEN** a core that refuses no key and ends every tunnel before it accepts it
 - **WHEN** the node has opened twenty tunnels, on a fake clock
 - **THEN** no pause between two tunnels is longer than the maximal delay of gRPC's default backoff with its jitter
-
-### Requirement: The budget of node-link
-
-The working code of the capability (lines of `*.go` outside `_test.go` that are neither blank nor a comment) SHALL
-be at most: `internal/nodes` 32, `internal/nodes/link` 120, `internal/node` 94, `cmd/duq-node` 203; 449 together.
-The tests SHALL be at most: `internal/nodes` 32, `internal/nodes/link` 172, `internal/node` 272, `cmd/duq-node` 177.
-`internal/nodes/nodestest` holds test code only, at most 93 lines, counted with the tests; the tests of the
-capability SHALL be at most 793 lines.
-
-#### Scenario: The lines of node-link are counted when a change is read
-- **WHEN** a change that touches a package of this capability is read before its merge
-- **THEN** the count of each package's working lines and of its test lines, before and after, is in the pull
-  request, and none is above its number here
