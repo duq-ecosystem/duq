@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -53,12 +54,16 @@ const noAccountText = "the owner has no account in the default channel %s"
 // noApprovalsText is the error of a start whose default channel does not implement channel.Approvals.
 const noApprovalsText = "the default channel %s does not support approvals"
 
-// Limits bound the context of a model call.
+// Limits bound the context of a model call and what the discovery of tools tells the model.
 type Limits struct {
 	// Tokens is the size of the context at which it is compacted.
 	Tokens int64
 	// KeepTurns is the number of latest turns a compaction leaves word for word.
 	KeepTurns int
+	// ToolsSearch is the most tools one tool_search returns.
+	ToolsSearch int
+	// ToolsListing is the most bytes of the servers' tools listed in the description of tool_search.
+	ToolsListing int
 }
 
 // Agent is Duq.
@@ -369,7 +374,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 		Messages: a.state.messages(t.seq),
 		Session:  a.state.session,
 		Watch:    live.watcher(),
-		Tools:    a.gate.ForTurn(&rec, nextID),
+		Tools:    discovery.New(a.gate.ForTurn(&rec, nextID), discovery.Limits{Search: a.limits.ToolsSearch, Listing: a.limits.ToolsListing}),
 	})
 	live.close()
 	err = failure(call, err)
