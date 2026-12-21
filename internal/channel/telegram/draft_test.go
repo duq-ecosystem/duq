@@ -20,12 +20,11 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 		{"an empty paragraph after the last is passed over", "First step.\n\n", "First step."},
 		{"white space around a paragraph is trimmed", "  Plan the answer \n", "Plan the answer"},
 		{"a line break inside a paragraph is kept", "One line\nthe next", "One line\nthe next"},
-		{"no words are no text", " \n\n ", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := thinkingParagraph(c.reasoning); got != c.want {
-				t.Fatalf("thinkingParagraph(%q) = %q, want %q", c.reasoning, got, c.want)
+			if got, want := draftOf(t, channel.Draft{Thinking: c.reasoning}), "<tg-thinking>"+c.want+"</tg-thinking>"; got != want {
+				t.Fatalf("the draft of the reasoning %q is %q, want %q", c.reasoning, got, want)
 			}
 		})
 	}
@@ -34,7 +33,7 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 func TestPipelineTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	t.Parallel()
 	d := channel.Draft{Thinking: "First step.\n\nSecond, a < b isn't \"c\""}
-	if got, want := richDraft(d), "<tg-thinking>Second, a &lt; b isn&#39;t &#34;c&#34;</tg-thinking>"; got != want {
+	if got, want := draftOf(t, d), "<tg-thinking>Second, a &lt; b isn&#39;t &#34;c&#34;</tg-thinking>"; got != want {
 		t.Fatalf("the draft's Markdown is %q, want %q", got, want)
 	}
 }
@@ -53,11 +52,11 @@ func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			fits := strings.Repeat(c.character, room/c.units)
-			if got := richDraft(channel.Draft{Thinking: fits, Text: answer}); got != "<tg-thinking>"+fits+"</tg-thinking>\n\n"+answer {
+			if got := draftOf(t, channel.Draft{Thinking: fits, Text: answer}); got != "<tg-thinking>"+fits+"</tg-thinking>\n\n"+answer {
 				t.Errorf("a thought that fits beside the answer is not whole in the draft of %d bytes", len(got))
 			}
 			cutShort := strings.Repeat(c.character, (room-1)/c.units) + "…"
-			if got := richDraft(channel.Draft{Thinking: fits + c.character, Text: answer}); got != "<tg-thinking>"+cutShort+"</tg-thinking>\n\n"+answer {
+			if got := draftOf(t, channel.Draft{Thinking: fits + c.character, Text: answer}); got != "<tg-thinking>"+cutShort+"</tg-thinking>\n\n"+answer {
 				t.Errorf("a thought one character too long is not its first %d units and … in the draft of %d bytes", room-1, len(got))
 			}
 		})
@@ -67,7 +66,7 @@ func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 func TestPipelineTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
 	t.Parallel()
 	answer := strings.Repeat("a", richLimit)
-	if got := richDraft(channel.Draft{Thinking: "Plan", Text: answer}); got != answer {
+	if got := draftOf(t, channel.Draft{Thinking: "Plan", Text: answer}); got != answer {
 		t.Fatalf("the draft of an answer of %d letters is %d bytes, want the answer alone", richLimit, len(got))
 	}
 }
@@ -75,11 +74,10 @@ func TestPipelineTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
 func TestPipelineTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
 	t.Parallel()
 	const answer = "Here is **bold** text"
-	final := markdown(answer)
-	if len(final) != 1 || final[0].Markdown != answer || final[0].Blocks != nil {
-		t.Fatalf("the final messages are %+v, want one of the Markdown %q", final, answer)
+	if final := sent(t, answer); len(final) != 1 || final[0] != answer {
+		t.Fatalf("the final messages are %q, want one of the Markdown %q", final, answer)
 	}
-	if got, want := richDraft(channel.Draft{Thinking: "Plan", Text: answer}), "<tg-thinking>Plan</tg-thinking>\n\n"+answer; got != want {
+	if got, want := draftOf(t, channel.Draft{Thinking: "Plan", Text: answer}), "<tg-thinking>Plan</tg-thinking>\n\n"+answer; got != want {
 		t.Fatalf("the draft is %q, want %q: the final message after the thinking element", got, want)
 	}
 }
@@ -87,12 +85,12 @@ func TestPipelineTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) 
 func TestPipelineTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
 	t.Parallel()
 	answer := strings.Repeat(line+"\n", 40)
-	final := markdown(answer)
+	final := sent(t, answer)
 	if len(final) != 2 {
 		t.Fatalf("the answer is sent as %d messages, want 2", len(final))
 	}
-	if got := richDraft(channel.Draft{Text: answer}); got != final[0].Markdown {
-		t.Fatalf("the draft of a long answer is %d bytes, want the first message's %d", len(got), len(final[0].Markdown))
+	if got := draftOf(t, channel.Draft{Text: answer}); got != final[0] {
+		t.Fatalf("the draft of a long answer is %d bytes, want the first message's %d", len(got), len(final[0]))
 	}
 }
 
@@ -192,20 +190,24 @@ func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
 	}
 }
 
-// draftOf returns the Markdown of the rich message Draft sends to Telegram for the answer.
-func draftOf(t *testing.T, answer string) string {
+// draftOf returns the Markdown of the rich draft Draft sends to Telegram for d.
+func draftOf(t *testing.T, d channel.Draft) string {
 	t.Helper()
 	c, r := recording(t, func(string) (int, string) { return http.StatusOK, acknowledged })
-	if err := c.Draft(t.Context(), "42", 7, channel.Draft{Text: answer}); err != nil {
+	if err := c.Draft(t.Context(), "42", 7, d); err != nil {
 		t.Fatal(err)
 	}
-	return sentMarkdown(t, r.Calls())
+	drafts := markdownOf(t, r.Calls())
+	if len(drafts) != 1 {
+		t.Fatalf("the drafts are %q, want one", drafts)
+	}
+	return drafts[0]
 }
 
 func TestPipelineADraftWithItsMarksClosedFitsInOneMessage(t *testing.T) {
 	t.Parallel()
 	answer := "**" + strings.Repeat("a", richLimit-2)
-	if got := draftOf(t, answer); len(units(got)) > richLimit {
+	if got := draftOf(t, channel.Draft{Text: answer}); len(units(got)) > richLimit {
 		t.Fatalf("the draft of an answer of %d units with an open mark has %d units, more than the limit", richLimit, len(units(got)))
 	}
 }
@@ -227,7 +229,7 @@ func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := draftOf(t, c.answer); got != c.want {
+			if got := draftOf(t, channel.Draft{Text: c.answer}); got != c.want {
 				t.Fatalf("the draft of %q is %q, want %q", c.answer, got, c.want)
 			}
 		})

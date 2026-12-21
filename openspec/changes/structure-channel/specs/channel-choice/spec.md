@@ -265,7 +265,7 @@ adapter is a package of this repository, and there is no plugin format (`A-17`).
 
 ### Requirement: The budget of channel-choice
 The lines of working code (no blank line, no comment) and of tests SHALL be at most: `internal/channel` 58 and 0;
-`internal/channel/adapter` 35 and 0; `internal/channel/registry` 18 and 0; `internal/channel/channeltest` 0 and 160,
+`internal/channel/adapter` 33 and 0; `internal/channel/registry` 18 and 0; `internal/channel/channeltest` 0 and 160,
 the whole package counted as tests.
 
 #### Scenario: Pipeline: The channel packages stay inside their budget
