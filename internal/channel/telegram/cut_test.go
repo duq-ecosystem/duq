@@ -51,6 +51,22 @@ func TestATextCutWithoutFencesKeepsNoFence(t *testing.T) {
 	}
 }
 
+func TestACodeBlockWhoseOpeningLineLeavesLittleRoomIsCutIntoTwoParts(t *testing.T) {
+	t.Parallel()
+	opening := "```" + strings.Repeat("a", richLimit-6-len("```"))
+	for _, rest := range []string{strings.Repeat("b", 50), strings.Repeat("b", 50) + "😀"} {
+		parts := cutMarkdown(opening + "\n" + rest + "\n```")
+		if len(parts) != 2 {
+			t.Fatalf("cut returned %d parts, want 2", len(parts))
+		}
+		for i, part := range parts {
+			if n := len(units(part)); n > richLimit {
+				t.Fatalf("part %d has %d units, more than the limit", i, n)
+			}
+		}
+	}
+}
+
 func TestACodeBlockWhoseOpeningLineFillsAMessageIsCutIntoPartsWithinTheLimit(t *testing.T) {
 	t.Parallel()
 	text := "```" + strings.Repeat("a", richLimit) + "\n" + strings.Repeat(line+"\n", 40) + "```"

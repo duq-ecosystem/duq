@@ -33,8 +33,8 @@ func cutText(text string) []string {
 
 // cutMarkdown returns the parts of text, Markdown, cut as cutText cuts, one empty part for an empty text. A part that a
 // cut ends inside a fenced code block ends with a line of the fence, and the next part begins with the block's opening
-// line, or with the fence alone when that line leaves no room in richLimit; the room for those lines is taken from
-// richLimit.
+// line, or with the fence alone when that line is longer than half of richLimit; the room for those lines is taken
+// from richLimit.
 func cutMarkdown(text string) []string {
 	u := units(text)
 	closing := len("\n" + fence)
@@ -58,7 +58,7 @@ func cutMarkdown(text string) []string {
 				part = append(part, '\n')
 			}
 			part = append(part, units(fence)...)
-			if len(opening)+1+closing >= richLimit {
+			if len(opening) > richLimit/2 {
 				opening = units(fence)
 			}
 			reopen = slices.Concat(opening, []uint16{'\n'})
