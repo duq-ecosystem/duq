@@ -7,7 +7,7 @@
 ## 2. The adapters and the rest
 
 - [x] 2.1 D-4, D-5, D-6, D-7, D-8
-- [ ] 2.2 `AGENTS.md`, `.golangci.yaml`; build, linter, `govulncheck`, unit tests, integration tests, `openspec validate --all --strict`; the counts of lines before and after
+- [x] 2.2 `AGENTS.md`, `.golangci.yaml`; build, linter, `govulncheck`, unit tests, integration tests, `openspec validate --all --strict`; the counts of lines before and after
 
 ## 3. Production
 
