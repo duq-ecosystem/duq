@@ -45,8 +45,8 @@ imports it.
 
 ### Requirement: The channel in memory is for tests
 `internal/channel/channeltest` SHALL be one recording channel in memory: its `Receive` hands the test's messages,
-presses and choices to the callback, a test switches on `Approvals`, `Choices` and `Drafts`, and one switch makes
-every call fail. It imports the standard library and `internal/channel`, and only test files import it. No test
+presses and choices to the callback, a test switches on `Approvals`, `Choices`, `Drafts` and `Pairing` (the pairing
+and the check of the credential), `Pair` names the person who sends a code, and one switch makes every call fail. It imports the standard library and `internal/channel`, and only test files import it. No test
 declares another double of a channel.
 
 #### Scenario: Pipeline: Working code that imports the channel in memory fails the linter
@@ -265,7 +265,7 @@ adapter is a package of this repository, and there is no plugin format (`A-17`).
 
 ### Requirement: The budget of channel-choice
 The lines of working code (no blank line, no comment) and of tests SHALL be at most: `internal/channel` 58 and 0;
-`internal/channel/adapter` 35 and 0; `internal/channel/registry` 18 and 0; `internal/channel/channeltest` 0 and 120,
+`internal/channel/adapter` 35 and 0; `internal/channel/registry` 18 and 0; `internal/channel/channeltest` 0 and 160,
 the whole package counted as tests.
 
 #### Scenario: Pipeline: The channel packages stay inside their budget
