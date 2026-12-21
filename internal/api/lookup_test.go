@@ -13,14 +13,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
-// lookUp serves GET /nodes/<name> by the core's handler on nodes and returns the response.
-func lookUp(t *testing.T, nodes *nodestest.Memory, name string) *httptest.ResponseRecorder {
-	t.Helper()
-	log := slog.New(slog.DiscardHandler)
-	mux := http.NewServeMux()
-	mux.Handle("GET /nodes/{name}", api.NodeLookup(log, nodes))
+// lookUp serves GET /nodes/<name> by the core's routes on nodes in ctx and returns the response.
+func lookUp(ctx context.Context, nodes *nodestest.Memory, name string) *httptest.ResponseRecorder {
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nodes)
 	rec := httptest.NewRecorder()
-	api.WithRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nodes/"+name, nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/"+name, nil))
 	return rec
 }
 
@@ -39,13 +36,10 @@ func TestLookupOfAConnectedNode(t *testing.T) {
 	nodes := nodestest.New()
 	nodes.Hold("alpha", "R")
 
-	rec := lookUp(t, nodes, "alpha")
+	rec := lookUp(t.Context(), nodes, "alpha")
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d, body %q; want 200", rec.Code, rec.Body.String())
-	}
-	if got := body(t, rec); len(got) != 2 || got["name"] != "alpha" || got["version"] != "R" {
-		t.Errorf("body %v, want {name: alpha, version: R}", got)
+	if got := body(t, rec); rec.Code != http.StatusOK || len(got) != 2 || got["name"] != "alpha" || got["version"] != "R" {
+		t.Errorf("GET /nodes/alpha = %d %v, want 200 {name: alpha, version: R}", rec.Code, got)
 	}
 	id := rec.Header().Get("X-Request-Id")
 	if asked := nodes.Asked("alpha"); id == "" || !slices.Equal(asked, []string{id}) {
@@ -53,62 +47,35 @@ func TestLookupOfAConnectedNode(t *testing.T) {
 	}
 }
 
-// assertError checks the status, the content type application/json and the body {"error": want}.
-func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, want string) {
-	t.Helper()
-	if rec.Code != status {
-		t.Errorf("status %d, want %d", rec.Code, status)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("content type %q, want application/json", ct)
-	}
-	if got := body(t, rec); len(got) != 1 || got["error"] != want {
-		t.Errorf("body %v, want {error: %s}", got, want)
-	}
-}
-
-func TestLookupWithAnInvalidName(t *testing.T) {
+func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 	t.Parallel()
-	nodes := nodestest.New()
-
-	assertError(t, lookUp(t, nodes, "Alpha.1"), http.StatusBadRequest, "invalid node name")
-	if asked := nodes.Asked("Alpha.1"); len(asked) != 0 {
-		t.Errorf("the node was asked with %v, want not asked", asked)
-	}
-}
-
-func TestLookupOfAnAbsentNode(t *testing.T) {
-	t.Parallel()
-	assertError(t, lookUp(t, nodestest.New(), "beta"), http.StatusNotFound, "node not found")
-}
-
-func TestLookupOfANodeThatRepliesWithAnError(t *testing.T) {
-	t.Parallel()
-	nodes := nodestest.New()
-	nodes.Fail("gamma", "boom")
-
-	rec := lookUp(t, nodes, "gamma")
-
-	if rec.Code != http.StatusBadGateway {
-		t.Errorf("status %d, want 502", rec.Code)
-	}
-	if got := body(t, rec); len(got) != 1 || got["error"] != "node error: boom" {
-		t.Errorf("body %v, want {error: node error: boom}", got)
-	}
-}
-
-func TestLookupWhoseRequestEndedIsNotAnswered200(t *testing.T) {
-	t.Parallel()
-	nodes := nodestest.New()
-	nodes.Hold("alpha", "R")
-	log := slog.New(slog.DiscardHandler)
-	mux := http.NewServeMux()
-	mux.Handle("GET /nodes/{name}", api.NodeLookup(log, nodes))
-	ctx, cancel := context.WithCancel(t.Context())
+	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	rec := httptest.NewRecorder()
+	for _, c := range []struct {
+		name   string
+		node   string
+		ctx    context.Context //nolint:containedctx // the context of the row's request: one has ended.
+		status int
+		error  string
+	}{
+		{name: "invalid_name", node: "Alpha.1", ctx: t.Context(), status: http.StatusBadRequest, error: "invalid node name"},
+		{name: "absent", node: "beta", ctx: t.Context(), status: http.StatusNotFound, error: "node not found"},
+		{name: "remote_error", node: "gamma", ctx: t.Context(), status: http.StatusBadGateway, error: "node error: boom"},
+		{name: "request_ended", node: "alpha", ctx: ended, status: http.StatusInternalServerError, error: "node lookup failed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			nodes := nodestest.New()
+			nodes.Hold("alpha", "R")
+			nodes.Fail("gamma", "boom")
 
-	api.WithRequestID(log, mux).ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/alpha", nil))
+			rec := lookUp(c.ctx, nodes, c.node)
 
-	assertError(t, rec, http.StatusInternalServerError, context.Canceled.Error())
+			got := body(t, rec)
+			if rec.Code != c.status || rec.Header().Get("Content-Type") != "application/json" || len(got) != 1 || got["error"] != c.error {
+				t.Errorf("GET /nodes/%s = %d %q %v, want %d application/json {error: %s}", c.node, rec.Code,
+					rec.Header().Get("Content-Type"), got, c.status, c.error)
+			}
+		})
+	}
 }

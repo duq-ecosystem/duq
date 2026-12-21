@@ -261,15 +261,15 @@ func (s *SignIns) Authorize(state string, a connectors.Authorization) bool {
 }
 
 // Refuse gives the sign-in of the state, once, the error code the authorization server sent, and reports whether the
-// state was known, with the error the sign-in ends with.
-func (s *SignIns) Refuse(state, code string) (bool, error) {
+// state was known, with the reason the sign-in ends with.
+func (s *SignIns) Refuse(state, code string) (reason string, known bool) {
 	got, ok := s.take(state)
 	if !ok {
-		return false, nil
+		return "", false
 	}
 	err := refusal(code)
 	got <- callback{err: err}
-	return true, err
+	return err.Error(), true
 }
 
 // refusal is the error an authorization server sent to the redirect address.

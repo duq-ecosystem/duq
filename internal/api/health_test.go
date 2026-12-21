@@ -10,31 +10,30 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/api"
+	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
-// checkHealth serves GET /health by the core's handler of the revision R on the database ping pings, and returns the
-// response.
-func checkHealth(ping func(context.Context) error) *httptest.ResponseRecorder {
-	h := api.Health(slog.New(slog.DiscardHandler), ping, "R")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", nil))
-	return rec
-}
-
-func TestHealthWithTheDatabaseReachable(t *testing.T) {
+func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 	t.Parallel()
-	rec := checkHealth(func(context.Context) error { return nil })
+	for _, c := range []struct {
+		name   string
+		ping   error
+		status int
+		body   string
+	}{
+		{name: "reachable", ping: nil, status: http.StatusOK, body: `{"version":"R","postgres":true}`},
+		{name: "unreachable", ping: errors.New("connection refused"), status: http.StatusServiceUnavailable, body: `{"version":"R","postgres":false}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return c.ping }, "R", nodestest.New())
+			rec := httptest.NewRecorder()
 
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"version":"R","postgres":true}` {
-		t.Fatalf("GET /health answered %d %q, want 200 {\"version\":\"R\",\"postgres\":true}", rec.Code, rec.Body.String())
-	}
-}
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil))
 
-func TestHealthWithTheDatabaseUnreachable(t *testing.T) {
-	t.Parallel()
-	rec := checkHealth(func(context.Context) error { return errors.New("connection refused") })
-
-	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"version":"R","postgres":false}` {
-		t.Fatalf("GET /health answered %d %q, want 503 {\"version\":\"R\",\"postgres\":false}", rec.Code, rec.Body.String())
+			if rec.Code != c.status || strings.TrimSpace(rec.Body.String()) != c.body {
+				t.Errorf("GET /health = %d %q, want %d %q", rec.Code, rec.Body.String(), c.status, c.body)
+			}
+		})
 	}
 }

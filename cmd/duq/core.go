@@ -298,10 +298,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	}
 	linkServer := grpc.NewServer()
 	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
-	mux := http.NewServeMux()
-	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
-	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))
-	httpServer := s.httpServer(ctx, mux)
+	httpServer := s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes))
 	publicServer := s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns))
 	s.log.Info("listening", "addr", listener.Addr().String())
 
@@ -337,10 +334,10 @@ func (s *server) tell(ctx context.Context, text string) {
 	}
 }
 
-// httpServer returns the HTTP server of the routes of mux, whose requests live in ctx.
-func (s *server) httpServer(ctx context.Context, mux http.Handler) *http.Server {
+// httpServer returns the HTTP server of the routes, whose requests live in ctx.
+func (s *server) httpServer(ctx context.Context, routes http.Handler) *http.Server {
 	return &http.Server{ //nolint:gosec // G112: both ports are published on loopback only; the public requests are taken by the edge or the owner's web server in front of the public port.
-		Handler:     api.WithRequestID(s.log, mux),
+		Handler:     routes,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 }
