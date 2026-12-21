@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -327,12 +328,9 @@ func withoutRuntime(t *testing.T) string {
 func offeredChannels(t *testing.T) []string {
 	t.Helper()
 	var names []string
-	for _, name := range registry.Names() {
-		adapter, err := registry.Get(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if adapter.Install != nil {
+	adapters := registry.Adapters()
+	for _, name := range slices.Sorted(maps.Keys(adapters)) {
+		if adapters[name].Install != nil {
 			names = append(names, name)
 		}
 	}

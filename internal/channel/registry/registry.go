@@ -3,8 +3,6 @@ package registry
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
@@ -24,9 +22,4 @@ func Get(name string) (adapter.Adapter, error) {
 		return adapter.Adapter{}, fmt.Errorf("no channel adapter named %q", name)
 	}
 	return a, nil
-}
-
-// Names returns the names of the registered adapters, sorted.
-func Names() []string {
-	return slices.Sorted(maps.Keys(Adapters()))
 }
