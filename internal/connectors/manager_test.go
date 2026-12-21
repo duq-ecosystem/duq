@@ -103,13 +103,20 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 	})
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.New(), hosts: h, told: make(chan string, 1)}
 	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
-	m, err := connectors.NewManager(f.store, mcp.New(h, time.Minute), registry.New(h, "https://"+registryHost, 10),
-		f.secrets, f.signIns)
+	f.manager = f.bounded(t, 200, 16384, 10485760)
+	return f
+}
+
+// bounded returns a Manager over the fixture's stores and hosts that keeps at most tools tools of a server, each
+// with a description and a schema of at most text bytes, and reads at most body bytes of one response of a server.
+func (f *fixture) bounded(t *testing.T, tools, text int, body int64) *connectors.Manager {
+	t.Helper()
+	m, err := connectors.NewManager(f.store, mcp.New(f.hosts, time.Minute, 100000, body),
+		registry.New(f.hosts, "https://"+registryHost, 10), f.secrets, f.signIns, tools, text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.manager = m
-	return f
+	return m
 }
 
 // serve has host answer as an MCP server of the SDK with the tools.
@@ -276,6 +283,19 @@ func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 	}
 	if tools, err := f.store.Tools(t.Context(), "srv-test"); err != nil || len(tools) != 1 || tools[0].Name != "good" {
 		t.Fatalf("the store holds the tools %+v, %v; want good only", tools, err)
+	}
+}
+
+func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("a", "A"), sdkTool("b", strings.Repeat("b", 200)), sdkTool("c", "C"), sdkTool("d", "D"))
+
+	got := must(t)(f.bounded(t, 2, 100, 10485760).Connect(t.Context(), "https://srv.test/mcp"))
+
+	want := "srv.test is connected as srv-test.\na: A\nc: C\nLeft out: b, d\nEvery tool asks the owner before it runs."
+	if got != want {
+		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
 	}
 }
 

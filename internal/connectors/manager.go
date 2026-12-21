@@ -35,16 +35,23 @@ type Manager struct {
 	secrets  secrets.Store
 	featured []Featured
 	signIns  *SignIns
+	// tools is the most tools kept of a server, and text the most bytes of a tool's description and of its schema.
+	tools, text int
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
-// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns.
-func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns) (*Manager, error) {
+// the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, that keeps at most
+// tools tools of a server, each with a description and a schema of at most text bytes.
+func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns,
+	tools, text int,
+) (*Manager, error) {
 	featured, err := loadFeatured()
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns}, nil
+	return &Manager{
+		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, tools: tools, text: text,
+	}, nil
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
@@ -226,7 +233,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
 // the connection.
 func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
-	kept, left := choose(c, definitions)
+	kept, left := m.choose(c, definitions)
 	lines := make([]string, 0, len(kept))
 	for _, t := range kept {
 		first, _, _ := strings.Cut(t.Description, "\n")
@@ -254,21 +261,23 @@ func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	kept, left := choose(c, definitions)
+	kept, left := m.choose(c, definitions)
 	return kept, left, nil
 }
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
-// one's, and a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8.
-func choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
+// one's, a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8, a tool
+// whose description or schema is longer than the manager's text, and the tools past the manager's tools.
+func (m *Manager) choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
 	var kept []Tool
 	var left []string
 	seen := map[string]bool{}
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
 		text := d.Name + d.Description + string(d.InputSchema)
-		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
+			len(d.Description) > m.text || len(d.InputSchema) > m.text || len(kept) == m.tools {
 			left = append(left, d.Name)
 			continue
 		}

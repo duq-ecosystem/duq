@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -28,6 +29,10 @@ const sse = "sse"
 // ErrUnauthorized is the error of a server that answered with the status 401.
 var ErrUnauthorized = errors.New("the server asks for a sign-in")
 
+// ErrTooLarge is the error of a server that answered with a response longer than the client's bound; the error of the
+// call names the bound after it.
+var ErrTooLarge = errors.New("answered with more than")
+
 // Server is where an MCP server is and what it is sent.
 type Server struct {
 	URL string
@@ -49,11 +54,14 @@ type Definition struct {
 type Client struct {
 	transport http.RoundTripper
 	timeout   time.Duration
+	result    int
+	body      int64
 }
 
-// New returns the client that reaches the servers through transport and bounds each call by timeout.
-func New(transport http.RoundTripper, timeout time.Duration) *Client {
-	return &Client{transport: transport, timeout: timeout}
+// New returns the client that reaches the servers through transport, bounds each call by timeout, cuts a call's
+// result at result bytes, and fails a call at a response of more than body bytes.
+func New(transport http.RoundTripper, timeout time.Duration, result int, body int64) *Client {
+	return &Client{transport: transport, timeout: timeout, result: result, body: body}
 }
 
 // Tools returns the tools the server lists, every page.
@@ -89,36 +97,39 @@ func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
 func (c *Client) session(ctx context.Context, s Server, work func(context.Context, *sdk.ClientSession) error) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	unauthorized, err := c.open(ctx, s, refuse, work)
+	rt, err := c.open(ctx, s, refuse, work)
 	var refused *oauth2.RetrieveError
-	if err != nil && (unauthorized || errors.As(err, &refused)) {
+	switch {
+	case err != nil && rt.exceeded.Load():
+		return fmt.Errorf("%w %d bytes", ErrTooLarge, c.body)
+	case err != nil && (rt.unauthorized.Load() || errors.As(err, &refused)):
 		return ErrUnauthorized
 	}
 	return err
 }
 
 // open opens a session with the server, which signs in by fetch when the server has OAuth, runs work in it, and
-// closes it. It reports whether the server answered with the status 401.
-func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(context.Context, *sdk.ClientSession) error) (bool, error) {
+// closes it. It returns the transport of the session, which notes what the server answered.
+func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(context.Context, *sdk.ClientSession) error) (*headers, error) {
+	rt := &headers{base: c.transport, values: s.Headers, body: c.body}
 	var handler auth.OAuthHandler
 	if s.OAuth != nil {
 		h, err := c.handler(ctx, s.OAuth, fetch)
 		if err != nil {
-			return false, err
+			return rt, err
 		}
 		handler = h
 	}
-	rt := &headers{base: c.transport, values: s.Headers}
 	transport, err := connection(s, &http.Client{Transport: rt}, handler)
 	if err != nil {
-		return false, err
+		return rt, err
 	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err == nil {
 		err = errors.Join(work(ctx, session), session.Close())
 	}
-	return rt.unauthorized.Load(), err
+	return rt, err
 }
 
 // connection returns the SDK's transport of the server over httpClient, signed in by handler over the streamable
@@ -136,12 +147,14 @@ func connection(s Server, httpClient *http.Client, handler auth.OAuthHandler) (s
 	}
 }
 
-// headers is an http.RoundTripper that sets the server's headers on every request and notes a response with the
-// status 401.
+// headers is an http.RoundTripper that sets the server's headers on every request, notes a response with the
+// status 401, and fails a read of a response past body bytes, noting it as exceeded.
 type headers struct {
 	base         http.RoundTripper
 	values       map[string]string
+	body         int64
 	unauthorized atomic.Bool
+	exceeded     atomic.Bool
 }
 
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -150,10 +163,28 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Header.Set(name, value)
 	}
 	resp, err := h.base.RoundTrip(req)
-	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
 		h.unauthorized.Store(true)
 	}
-	return resp, err
+	resp.Body = bounded{ReadCloser: http.MaxBytesReader(nil, resp.Body, h.body), exceeded: &h.exceeded}
+	return resp, nil
+}
+
+// bounded is a body read through http.MaxBytesReader that notes a read past its bound.
+type bounded struct {
+	io.ReadCloser
+	exceeded *atomic.Bool
+}
+
+func (b bounded) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if _, past := errors.AsType[*http.MaxBytesError](err); past {
+		b.exceeded.Store(true)
+	}
+	return n, err
 }
 
 // Call calls the tool of the server with the arguments.
@@ -172,7 +203,11 @@ func (c *Client) Call(ctx context.Context, s Server, tool string, arguments json
 			}
 			lines = append(lines, line)
 		}
-		out = tools.Result{Content: strings.Join(lines, "\n"), IsError: res.IsError}
+		content := strings.Join(lines, "\n")
+		if len(content) > c.result {
+			content = fmt.Sprintf("%s… (cut: the result was %d bytes)", content[:c.result], len(content))
+		}
+		out = tools.Result{Content: content, IsError: res.IsError}
 		return nil
 	})
 	return out, err

@@ -72,12 +72,17 @@ func (c PublicConfig) check() error {
 }
 
 // ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call of an
-// MCP server may take, and the seconds a sign-in to one may take.
+// MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
+// of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
 	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
 	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
 	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
 	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 }
 
 // check returns an error that names the variable of a wrong value.
@@ -94,6 +99,18 @@ func (c ConnectorsConfig) check() error {
 	if c.SignInTimeout <= 0 {
 		return fmt.Errorf("DUQ_CONNECTORS_SIGNIN_TIMEOUT: not above zero: %d", c.SignInTimeout)
 	}
+	if c.ToolsLimit <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_TOOLS_LIMIT: not above zero: %d", c.ToolsLimit)
+	}
+	if c.TextLimit <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_TEXT_LIMIT: not above zero: %d", c.TextLimit)
+	}
+	if c.ResultLimit <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_RESULT_LIMIT: not above zero: %d", c.ResultLimit)
+	}
+	if c.BodyLimit <= 0 {
+		return fmt.Errorf("DUQ_CONNECTORS_BODY_LIMIT: not above zero: %d", c.BodyLimit)
+	}
 	return nil
 }
 
@@ -102,8 +119,8 @@ func (c ConnectorsConfig) check() error {
 func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
 	signIns *connectors.SignIns,
 ) (*connectors.Manager, error) {
-	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns)
+	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit),
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
 // limits returns the limits of the context the configuration names.
