@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -28,7 +29,7 @@ func body(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
 	t.Helper()
 	var out map[string]string
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatalf("the body %q is not a JSON object of texts: %v", rec.Body.String(), err)
+		t.Fatalf("the response body is %q; want a JSON object of texts: %v", rec.Body.String(), err)
 	}
 	return out
 }
@@ -40,12 +41,13 @@ func TestLookupOfAConnectedNode(t *testing.T) {
 
 	rec := lookUp(t.Context(), nodes, "alpha")
 
-	if got := body(t, rec); rec.Code != http.StatusOK || len(got) != 2 || got["name"] != "alpha" || got["version"] != "R" {
-		t.Errorf("GET /nodes/alpha = %d %v, want 200 {name: alpha, version: R}", rec.Code, got)
+	want := map[string]string{"name": "alpha", "version": "R"}
+	if got := body(t, rec); rec.Code != http.StatusOK || !maps.Equal(got, want) {
+		t.Errorf("GET /nodes/alpha = %d %v; want 200 %v", rec.Code, got, want)
 	}
 	id := rec.Header().Get("X-Request-Id")
 	if asked := nodes.Asked("alpha"); id == "" || !slices.Equal(asked, []string{id}) {
-		t.Errorf("the node was asked with %v, want once with the response's X-Request-Id %q", asked, id)
+		t.Errorf("Asked(alpha) after GET /nodes/alpha = %v; want once with the response's X-Request-Id %q", asked, id)
 	}
 }
 
@@ -74,9 +76,10 @@ func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 			rec := lookUp(c.ctx, nodes, c.node)
 
 			got := body(t, rec)
-			if rec.Code != c.status || rec.Header().Get("Content-Type") != "application/json" || len(got) != 1 || got["error"] != c.error {
-				t.Errorf("GET /nodes/%s = %d %q %v, want %d application/json {error: %s}", c.node, rec.Code,
-					rec.Header().Get("Content-Type"), got, c.status, c.error)
+			want := map[string]string{"error": c.error}
+			if rec.Code != c.status || rec.Header().Get("Content-Type") != "application/json" || !maps.Equal(got, want) {
+				t.Errorf("GET /nodes/%s = %d %q %v; want %d application/json %v", c.node, rec.Code,
+					rec.Header().Get("Content-Type"), got, c.status, want)
 			}
 		})
 	}
@@ -94,19 +97,21 @@ func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
 
 	id := rec.Header().Get("X-Request-Id")
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) {
-		t.Errorf("X-Request-Id = %q, want 32 lowercase hexadecimal characters", id)
+		t.Errorf("GET /nodes/ghost answered X-Request-Id %q; want 32 lowercase hexadecimal characters", id)
 	}
-	var line struct {
+	type logLine struct {
 		Msg       string `json:"msg"`
 		RequestID string `json:"request_id"`
 		Method    string `json:"method"`
 		Path      string `json:"path"`
 		Status    int    `json:"status"`
 	}
+	var line logLine
 	if err := json.Unmarshal(log.Bytes(), &line); err != nil {
-		t.Fatalf("the log %q is not one JSON line: %v", log.String(), err)
+		t.Fatalf("GET /nodes/ghost logged %q; want one JSON line: %v", log.String(), err)
 	}
-	if line.Msg != "http request" || line.RequestID != id || line.Method != http.MethodGet || line.Path != "/nodes/ghost" || line.Status != rec.Code {
-		t.Errorf("the log line = %+v, want http request %s GET /nodes/ghost %d", line, id, rec.Code)
+	want := logLine{Msg: "http request", RequestID: id, Method: http.MethodGet, Path: "/nodes/ghost", Status: rec.Code}
+	if line != want {
+		t.Errorf("GET /nodes/ghost logged %+v; want %+v", line, want)
 	}
 }

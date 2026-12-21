@@ -61,12 +61,12 @@ func TestTheDocumentNamesTheClient(t *testing.T) {
 	rec, _ := askPublic("https://duq.example", "/oauth/client.json")
 
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
-		t.Fatalf("GET /oauth/client.json answered %d of %q, want 200 of application/json", rec.Code,
+		t.Errorf("GET /oauth/client.json = %d of %q; want 200 of application/json", rec.Code,
 			rec.Header().Get("Content-Type"))
 	}
 	var got map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("the body %q is not a JSON object: %v", rec.Body.String(), err)
+		t.Fatalf("GET /oauth/client.json answered %q; want a JSON object: %v", rec.Body.String(), err)
 	}
 	want := map[string]any{
 		"client_id":                  "https://duq.example/oauth/client.json",
@@ -77,7 +77,7 @@ func TestTheDocumentNamesTheClient(t *testing.T) {
 		"token_endpoint_auth_method": "none",
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("the document is %v, want %v", got, want)
+		t.Errorf("GET /oauth/client.json = %v; want %v", got, want)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestThePublicListenerServesNothingElse(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{"/health", "/nodes/server"} {
 		if rec, _ := askPublic("https://duq.example", path); rec.Code != http.StatusNotFound {
-			t.Errorf("GET %s answered %d, want 404", path, rec.Code)
+			t.Errorf("GET %s = %d; want 404", path, rec.Code)
 		}
 	}
 }
@@ -93,7 +93,7 @@ func TestThePublicListenerServesNothingElse(t *testing.T) {
 func TestWithoutAPublicAddressTheDocumentIsNotServed(t *testing.T) {
 	t.Parallel()
 	if rec, _ := askPublic("", "/oauth/client.json"); rec.Code != http.StatusNotFound {
-		t.Errorf("GET /oauth/client.json answered %d %q, want 404", rec.Code, rec.Body.String())
+		t.Errorf("GET /oauth/client.json = %d %q; want 404", rec.Code, rec.Body.String())
 	}
 }
 
@@ -127,7 +127,7 @@ func TestPipelineTheCallbackAnswersTheBrowserAsBefore(t *testing.T) {
 					rec.Code, rec.Body.String(), rec.Header(), c.status, c.text)
 			}
 			if !reflect.DeepEqual(s.authorizations, c.authorization) || !slices.Equal(s.refusals, c.refusal) {
-				t.Errorf("GET /oauth/callback?%s gave the sign-ins %+v and the refusals %q, want %+v and %q", c.query,
+				t.Errorf("GET /oauth/callback?%s gave the sign-ins %+v and the refusals %q; want %+v and %q", c.query,
 					s.authorizations, s.refusals, c.authorization, c.refusal)
 			}
 		})
