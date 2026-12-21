@@ -600,7 +600,7 @@ func TestPressingApproveExecutesFrozenArgumentsAndAnswers(t *testing.T) {
 	if err := json.Unmarshal(decided[0].Data, &dd); err != nil {
 		t.Fatal(err)
 	}
-	if dd.ID != "1-1" || dd.Status != channel.ApprovalApproved {
+	if dd.ID != "1-1" || dd.Status != string(channel.ApprovalApproved) {
 		t.Fatalf("approval.decided = %+v, want id=1-1 approved", dd)
 	}
 	executed := eventsOfType(t, j, toolExecuted)
@@ -697,7 +697,7 @@ func TestRestartAfterToolExecutionDoesNotRunToolTwice(t *testing.T) {
 	})
 	in.Origin = "primary:10"
 	seq := appendEvent(t, j, in)
-	appendEvent(t, j, mustEvent(t, seq, approvalDecided, approvalDecidedData{ID: "1-1", Status: channel.ApprovalApproved}))
+	appendEvent(t, j, mustEvent(t, seq, approvalDecided, approvalDecidedData{ID: "1-1", Status: string(channel.ApprovalApproved)}))
 	appendEvent(t, j, mustEvent(t, seq, toolExecuted, toolExecutedData{
 		ID:      "1-1",
 		Tool:    "delete_note",
@@ -751,7 +751,7 @@ func TestRestartAfterTurnStartedAndToolExecutedUsesStoredResult(t *testing.T) {
 	in.Origin = "primary:10"
 	seq := appendEvent(t, j, in)
 	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
-	appendEvent(t, j, mustEvent(t, seq, approvalDecided, approvalDecidedData{ID: "1-1", Status: channel.ApprovalApproved}))
+	appendEvent(t, j, mustEvent(t, seq, approvalDecided, approvalDecidedData{ID: "1-1", Status: string(channel.ApprovalApproved)}))
 	appendEvent(t, j, mustEvent(t, seq, toolExecuted, toolExecutedData{
 		ID:      "1-1",
 		Tool:    "delete_note",
@@ -835,7 +835,7 @@ func TestPressingRejectClearsCardAndNeverRunsTool(t *testing.T) {
 	if err := json.Unmarshal(decided[0].Data, &dd); err != nil {
 		t.Fatal(err)
 	}
-	if dd.ID != "1-1" || dd.Status != channel.ApprovalRejected {
+	if dd.ID != "1-1" || dd.Status != string(channel.ApprovalRejected) {
 		t.Fatalf("approval.decided = %+v, want rejected", dd)
 	}
 	if got := primary.Sent(); len(got) != 1 || got[0].text != "Understood." {
@@ -949,7 +949,7 @@ func TestNewMessageClearsOldCardAndTellsModelOwnerDidNotAnswer(t *testing.T) {
 	if err := json.Unmarshal(decided[0].Data, &dd); err != nil {
 		t.Fatal(err)
 	}
-	if dd.ID != "1-1" || dd.Status != channel.ApprovalUnanswered {
+	if dd.ID != "1-1" || dd.Status != string(channel.ApprovalUnanswered) {
 		t.Fatalf("approval.decided = %+v, want unanswered", dd)
 	}
 	if got := toolsMem.Calls(); len(got) != 0 {
@@ -1146,7 +1146,7 @@ func TestTheSystemTextNamesToolsAndUnansweredApprovals(t *testing.T) {
 func TestApprovalRequestedKeepsItsKeys(t *testing.T) {
 	t.Parallel()
 	e, err := event(1, approvalRequested, approvalRequestedData{
-		Pending: approval.Pending{ID: "1-1", Tool: "delete_note", Description: "Deletes a note.", Arguments: json.RawMessage(`{"path":"old.md"}`)},
+		ID: "1-1", Tool: "delete_note", Description: "Deletes a note.", Arguments: json.RawMessage(`{"path":"old.md"}`),
 		Channel: "primary",
 		Address: "42",
 	})
