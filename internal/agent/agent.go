@@ -192,29 +192,23 @@ func (a *Agent) Run(ctx context.Context) error {
 	return parts.Wait()
 }
 
-// run is the runner: it greets the owner, advances the open turns, and waits for a wake-up when it cannot advance.
-// It alone turns an error after the end of ctx into the core's stop.
+// run is the runner: it greets the owner, then advances the open turns, waits for a wake-up when it cannot advance,
+// and reads what the journal has new, until ctx ends. It alone turns an error after the end of ctx into the core's
+// stop.
 func (a *Agent) run(ctx context.Context) error {
 	err := a.started.greeter.greet(ctx)
 	for err == nil {
-		err = a.cycle(ctx)
+		if err = a.started.turns.advance(ctx); err == nil {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case <-a.ledger.wake:
+				err = a.ledger.refresh(ctx)
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return nil //nolint:nilerr // the one place that turns an error after the end of ctx into the core's stop (D-6).
 	}
 	return err
-}
-
-// cycle advances the open turns, waits for a wake-up, and reads what the journal has new; it ends with the end of
-// ctx.
-func (a *Agent) cycle(ctx context.Context) error {
-	if err := a.started.turns.advance(ctx); err != nil {
-		return err
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-a.ledger.wake:
-	}
-	return a.ledger.refresh(ctx)
 }
