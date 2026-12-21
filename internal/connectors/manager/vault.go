@@ -29,7 +29,7 @@ func newVault(keys secrets.Store, publicURL string) *vault {
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
 func (v *vault) keys(ctx context.Context, name string) (map[string]string, error) {
-	keys, err := readSecret[map[string]string](ctx, v.secrets, secretName(name))
+	keys, err := readSecret[map[string]string](ctx, v.secrets, secrets.Connector(name))
 	if errors.Is(err, secrets.ErrNotFound) {
 		return map[string]string{}, nil
 	}
@@ -72,7 +72,7 @@ func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.
 
 // grant returns the kept sign-in of the connector name.
 func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error) {
-	return readSecret[json.RawMessage](ctx, v.secrets, grantName(name))
+	return readSecret[json.RawMessage](ctx, v.secrets, secrets.OAuth(name))
 }
 
 // oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none.
@@ -98,7 +98,7 @@ type grants struct {
 }
 
 func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
-	return writeSecret(ctx, g.vault.secrets, grantName(g.name), grant)
+	return writeSecret(ctx, g.vault.secrets, secrets.OAuth(g.name), grant)
 }
 
 func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
@@ -117,7 +117,7 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 
 // setKeys keeps the values of the headers the owner gave for the connector name, by the header's name.
 func (v *vault) setKeys(ctx context.Context, name string, keys map[string]string) error {
-	return writeSecret(ctx, v.secrets, secretName(name), keys)
+	return writeSecret(ctx, v.secrets, secrets.Connector(name), keys)
 }
 
 // readSecret returns the secret name of the store as the JSON value it holds.
@@ -141,17 +141,7 @@ func writeSecret[T any](ctx context.Context, store secrets.Store, name string, v
 
 // forget deletes the kept keys and sign-in of the connector name.
 func (v *vault) forget(ctx context.Context, name string) error {
-	return errors.Join(v.secrets.Delete(ctx, secretName(name)), v.secrets.Delete(ctx, grantName(name)))
-}
-
-// grantName returns the name of the secret of the sign-in of the connector name in the store of secrets.
-func grantName(name string) string {
-	return "oauth/" + name
-}
-
-// secretName returns the name of the secret of the connector name in the store of secrets.
-func secretName(name string) string {
-	return "connector/" + name
+	return errors.Join(v.secrets.Delete(ctx, secrets.Connector(name)), v.secrets.Delete(ctx, secrets.OAuth(name)))
 }
 
 // waiting returns the first header of c asked of the owner that has no kept value in keys, and whether there is one.
