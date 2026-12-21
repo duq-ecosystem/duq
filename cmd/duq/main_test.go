@@ -91,8 +91,9 @@ func closedOutside(t *testing.T) outside {
 			t.Error("the run opened the database")
 			return database{}, errors.New("no database")
 		},
-		transport: unreachableTransport{},
-		channels:  registry.Get,
+		transport:  unreachableTransport{},
+		connectors: unreachableTransport{},
+		channels:   registry.Get,
 	}
 }
 
@@ -118,8 +119,9 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 				close:      func() {},
 			}, nil
 		},
-		transport: unreachableTransport{},
-		channels:  registry.Get,
+		transport:  unreachableTransport{},
+		connectors: unreachableTransport{},
+		channels:   registry.Get,
 	}
 }
 

@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,6 +29,8 @@ type outside struct {
 	database func(ctx context.Context, cfg *pgxpool.Config) (database, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
+	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
+	connectors http.RoundTripper
 	// channels returns the channel adapter registered under a name.
 	channels func(name string) (channel.Adapter, error)
 	// executable returns the path of the running program.
@@ -54,12 +59,26 @@ type database struct {
 func realOutside() outside {
 	return outside{
 		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
+		connectors:   &http.Transport{DialContext: (&net.Dialer{Control: public}).DialContext, ForceAttemptHTTP2: true},
 		executable:   os.Executable,
 		engineListen: (&net.ListenConfig{}).Listen,
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
 	}
+}
+
+// public refuses a connection to an address that is loopback, private, link-local, unspecified or multicast.
+func public(_, address string, _ syscall.RawConn) error {
+	addrPort, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	a := addrPort.Addr().Unmap()
+	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast() {
+		return fmt.Errorf("%s is not a public address", a)
+	}
+	return nil
 }
 
 // openPostgres returns the core's database in Postgres of cfg.
