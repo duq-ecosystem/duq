@@ -16,9 +16,9 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 		name string
 		run  func(t *testing.T, ids identity.Identity)
 	}{
-		{name: "the first pairing creates the one owner", run: func(t *testing.T, ids identity.Identity) {
+		{name: "the_first_pairing_creates_the_one_owner", run: func(t *testing.T, ids identity.Identity) {
 			if _, _, ok, err := ids.Owner(t.Context()); err != nil || ok {
-				t.Fatalf("Owner of an empty identity returned ok %v and %v, want no owner", ok, err)
+				t.Errorf("Owner() of an empty identity = ok %v, %v; want ok false, nil", ok, err)
 			}
 			account := identity.Account{Channel: "one", ExternalID: "42", Address: "42"}
 
@@ -26,64 +26,64 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 
 			_, accounts := owner(t, ids)
 			if !user.Owner || user.ID == "" {
-				t.Fatalf("Owner returned %+v, want an owner with an identifier", user)
+				t.Errorf("Owner() after PairOwner(%+v) = %+v; want an owner with an identifier", account, user)
 			}
 			if !slices.Equal(accounts, []identity.Account{account}) {
-				t.Fatalf("the owner's accounts are %+v, want %+v", accounts, account)
+				t.Errorf("Owner() returned the accounts %+v; want %+v", accounts, []identity.Account{account})
 			}
 			if got, ok := resolve(t, ids, "one", "42"); !ok || got != user {
-				t.Fatalf("one 42 resolves to %+v (%v), want the owner %+v", got, ok, user)
+				t.Errorf("Resolve(%q, %q) = %+v, %v; want %+v, true", "one", "42", got, ok, user)
 			}
 		}},
-		{name: "pairing again in a channel replaces the owner's account", run: func(t *testing.T, ids identity.Identity) {
+		{name: "pairing_again_in_a_channel_replaces_the_owners_account", run: func(t *testing.T, ids identity.Identity) {
 			first := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			again := pair(t, ids, identity.Account{Channel: "one", ExternalID: "43", Address: "43"})
 
 			if again != first {
-				t.Fatalf("pairing again returned %+v, want the owner %+v", again, first)
+				t.Errorf("Owner() after PairOwner again = %+v; want %+v", again, first)
 			}
 			if got, ok := resolve(t, ids, "one", "43"); !ok || got != first {
-				t.Fatalf("one 43 resolves to %+v (%v), want the owner", got, ok)
+				t.Errorf("Resolve(%q, %q) = %+v, %v; want %+v, true", "one", "43", got, ok, first)
 			}
 			if got, ok := resolve(t, ids, "one", "42"); ok {
-				t.Fatalf("one 42 resolves to %+v, want nobody", got)
+				t.Errorf("Resolve(%q, %q) = %+v, true; want nobody, false", "one", "42", got)
 			}
 			if _, accounts := owner(t, ids); len(accounts) != 1 {
-				t.Fatalf("the owner has the accounts %+v, want one", accounts)
+				t.Errorf("Owner() returned the accounts %+v; want one", accounts)
 			}
 		}},
-		{name: "pairing the same account again keeps one account", run: func(t *testing.T, ids identity.Identity) {
+		{name: "pairing_the_same_account_again_keeps_one_account", run: func(t *testing.T, ids identity.Identity) {
 			first := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			again := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "420"})
 
 			user, accounts := owner(t, ids)
 			if again != first || user != first {
-				t.Fatalf("pairing again returned %+v and Owner %+v, want the owner %+v", again, user, first)
+				t.Errorf("Owner() after PairOwner again = %+v and then %+v; want %+v", again, user, first)
 			}
 			want := []identity.Account{{Channel: "one", ExternalID: "42", Address: "420"}}
 			if !slices.Equal(accounts, want) {
-				t.Fatalf("the owner's accounts are %+v, want %+v", accounts, want)
+				t.Errorf("Owner() returned the accounts %+v; want %+v", accounts, want)
 			}
 		}},
-		{name: "an unknown account resolves to nobody", run: func(t *testing.T, ids identity.Identity) {
+		{name: "an_unknown_account_resolves_to_nobody", run: func(t *testing.T, ids identity.Identity) {
 			pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			if got, ok := resolve(t, ids, "one", "41"); ok {
-				t.Fatalf("one 41 resolves to %+v, want nobody", got)
+				t.Errorf("Resolve(%q, %q) = %+v, true; want nobody, false", "one", "41", got)
 			}
 			if got, ok := resolve(t, ids, "other", "42"); ok {
-				t.Fatalf("other 42 resolves to %+v, want nobody", got)
+				t.Errorf("Resolve(%q, %q) = %+v, true; want nobody, false", "other", "42", got)
 			}
 		}},
-		{name: "pairing in another channel makes no second owner", run: func(t *testing.T, ids identity.Identity) {
+		{name: "pairing_in_another_channel_makes_no_second_owner", run: func(t *testing.T, ids identity.Identity) {
 			first := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			second := pair(t, ids, identity.Account{Channel: "another", ExternalID: "U42", Address: "D42"})
 
 			if second != first {
-				t.Fatalf("pairing in another channel returned %+v, want the owner %+v", second, first)
+				t.Errorf("Owner() after PairOwner in another channel = %+v; want %+v", second, first)
 			}
 			_, accounts := owner(t, ids)
 			want := []identity.Account{
@@ -91,7 +91,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				{Channel: "one", ExternalID: "42", Address: "42"},
 			}
 			if !slices.Equal(accounts, want) {
-				t.Fatalf("the owner's accounts are %+v, want %+v ordered by channel", accounts, want)
+				t.Errorf("Owner() returned the accounts %+v; want %+v ordered by channel", accounts, want)
 			}
 		}},
 	}
@@ -104,7 +104,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 func pair(t *testing.T, ids identity.Identity, account identity.Account) identity.User {
 	t.Helper()
 	if err := ids.PairOwner(t.Context(), account); err != nil {
-		t.Fatal(err)
+		t.Fatalf("PairOwner(%+v) = %v; want nil", account, err)
 	}
 	user, _ := owner(t, ids)
 	return user
@@ -115,10 +115,10 @@ func owner(t *testing.T, ids identity.Identity) (identity.User, []identity.Accou
 	t.Helper()
 	user, accounts, ok, err := ids.Owner(t.Context())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Owner() = %v; want nil", err)
 	}
 	if !ok {
-		t.Fatal("there is no owner")
+		t.Fatal("Owner() = ok false; want an owner")
 	}
 	return user, accounts
 }
@@ -128,7 +128,7 @@ func resolve(t *testing.T, ids identity.Identity, channel, externalID string) (i
 	t.Helper()
 	user, ok, err := ids.Resolve(t.Context(), channel, externalID)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Resolve(%q, %q) = %v; want nil", channel, externalID, err)
 	}
 	return user, ok
 }
