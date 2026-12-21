@@ -132,7 +132,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 		return engine.Reply{}, err
 	}
 	hasTools := mcpConfig != ""
-	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig) //nolint:contextcheck // the process outlives the call: it stops with stop or close.
+	p, fresh, err := e.process(ctx, req.System, req.Session, token, mcpConfig)
 	if err != nil {
 		return engine.Reply{}, err
 	}
@@ -140,7 +140,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	if !errors.Is(err, errSessionLost) {
 		return reply, err
 	}
-	if p, _, err = e.process(req.System, "", token, mcpConfig); err != nil { //nolint:contextcheck // the process outlives the call: it stops with stop or close.
+	if p, _, err = e.process(ctx, req.System, "", token, mcpConfig); err != nil {
 		return engine.Reply{}, err
 	}
 	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch, hasTools)
@@ -158,8 +158,8 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (str
 
 // process returns the running process of the system text, MCP config path, and session, and whether its session is
 // fresh, that is, holds none of the earlier messages. Otherwise it stops the process there is and starts another with
-// the token: in the session when one is named, in a new session when none is.
-func (e *Engine) process(system, session, token, mcpConfig string) (*cli, bool, error) {
+// the token, outliving ctx: in the session when one is named, in a new session when none is.
+func (e *Engine) process(ctx context.Context, system, session, token, mcpConfig string) (*cli, bool, error) {
 	if e.closed {
 		return nil, false, engine.ErrClosed
 	}
@@ -173,7 +173,7 @@ func (e *Engine) process(system, session, token, mcpConfig string) (*cli, bool, 
 	if fresh {
 		session = newSession()
 	}
-	p, err := start(e.cfg, token, system, session, fresh, mcpConfig)
+	p, err := start(ctx, e.cfg, token, system, session, fresh, mcpConfig)
 	if err != nil {
 		return nil, false, err
 	}

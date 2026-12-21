@@ -72,7 +72,7 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 			if err := o.Grants.Keep(ctx, raw); err != nil {
 				return nil, err
 			}
-			return source(refresh, ctx, o, g), nil
+			return source(ctx, refresh, o, g), nil
 		},
 	}
 	if len(o.Grant) != 0 {
@@ -80,7 +80,7 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 		if err := json.Unmarshal(o.Grant, &g); err != nil {
 			return nil, err
 		}
-		config.InitialTokenSource = source(context.WithValue(ctx, oauth2.HTTPClient, authClient), ctx, o, g)
+		config.InitialTokenSource = source(ctx, context.WithValue(ctx, oauth2.HTTPClient, authClient), o, g)
 	}
 	return auth.NewAuthorizationCodeHandler(config)
 }
@@ -90,10 +90,10 @@ func (g grant) raw() (json.RawMessage, error) {
 	return json.Marshal(g) //nolint:gosec // G117: the grant is kept in the store of secrets.
 }
 
-// source returns the token source of the grant g of the sign-in o, renewed through the HTTP client of refresh, which
-// keeps a token it renewed by o's Grants in ctx. A grant without a refresh token gives its token as it is, as the
+// source returns the token source of the grant g of the sign-in o, which keeps a token it renewed by o's Grants in
+// ctx, renewed through the HTTP client of refresh. A grant without a refresh token gives its token as it is, as the
 // SDK's own source does, so that the server's 401 asks for a sign-in.
-func source(refresh, ctx context.Context, o *connectors.OAuth, g grant) oauth2.TokenSource {
+func source(ctx, refresh context.Context, o *connectors.OAuth, g grant) oauth2.TokenSource {
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
 	}
