@@ -92,11 +92,11 @@ func TestTheCardOfAToolIsWhatTheOwnerApproves(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name: "connect", Description: "Connect a server", Consequences: true,
-		Card: func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, error) {
+		Card: func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 			if string(arguments) == `{"server":"unknown"}` {
-				return "unknown is not known", nil, nil
+				return "", nil, "unknown is not known", nil
 			}
-			return "Connect Notes", json.RawMessage(`{"server":"notes","connector":"resolved"}`), nil
+			return "Connect Notes", json.RawMessage(`{"server":"notes","connector":"resolved"}`), "", nil
 		},
 	}, nil)
 	rec := &spyRecorder{}

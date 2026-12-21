@@ -816,7 +816,7 @@ func TestPipelineAnApprovedConnectionDoesNotBecomeAnotherConnector(t *testing.T)
 	f := newFixture(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
 	p := manager.NewProvider(f.manager)
-	_, frozen := card(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
+	_, frozen, _ := card(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
 	f.keep(t, "srv-test", connectors.Free, "x")
 
 	got, err := p.Call(t.Context(), "connectors_connect", frozen)

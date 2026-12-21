@@ -209,7 +209,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	} {
 		arguments := json.RawMessage(c.arguments)
 		if c.tool == "connectors_connect" {
-			_, arguments = card(t, p, c.tool, c.arguments)
+			_, arguments, _ = card(t, p, c.tool, c.arguments)
 		}
 		got, err := p.Call(t.Context(), c.tool, arguments)
 		if err != nil || got.IsError || !strings.HasPrefix(got.Content, c.want) {
@@ -239,9 +239,9 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 		`{"server":""}`:       "minLength",
 		`["context7"]`:        "type",
 	} {
-		if text, frozen := card(t, p, "connectors_connect", arguments); !strings.HasPrefix(text, "connectors_connect: ") ||
-			!strings.Contains(text, named) || frozen != nil {
-			t.Errorf("the card of connectors_connect with %s is %q, %s; want the refusal naming %s", arguments, text, frozen, named)
+		if text, frozen, refused := card(t, p, "connectors_connect", arguments); !strings.HasPrefix(refused, "connectors_connect: ") ||
+			!strings.Contains(refused, named) || text != "" || frozen != nil {
+			t.Errorf("the card of connectors_connect with %s is %q, %s, refused %q; want the refusal naming %s", arguments, text, frozen, refused, named)
 		}
 	}
 	if asked := f.hosts.requests(registryHost); len(asked) != 0 {
@@ -272,8 +272,8 @@ func TestAManagingToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
 	}
 }
 
-// card returns the card and the frozen arguments of a call of the tool name of p with the arguments.
-func card(t *testing.T, p *manager.Provider, name, arguments string) (string, json.RawMessage) {
+// card returns the card, the frozen arguments and the refusal of a call of the tool name of p with the arguments.
+func card(t *testing.T, p *manager.Provider, name, arguments string) (string, json.RawMessage, string) {
 	t.Helper()
 	list, err := p.List(t.Context())
 	if err != nil {
@@ -283,11 +283,11 @@ func card(t *testing.T, p *manager.Provider, name, arguments string) (string, js
 	if i < 0 || list[i].Card == nil {
 		t.Fatalf("the provider has no card of %s", name)
 	}
-	text, frozen, err := list[i].Card(t.Context(), json.RawMessage(arguments))
+	text, frozen, refused, err := list[i].Card(t.Context(), json.RawMessage(arguments))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return text, frozen
+	return text, frozen, refused
 }
 
 func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
@@ -297,7 +297,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	f := newFixture(t, notes)
 	p := manager.NewProvider(f.manager)
 
-	text, frozen := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`)
+	text, frozen, _ := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`)
 	f.hosts.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, err := w.Write([]byte(strings.Replace(notes, "notes.example", "other.example", 1)))
 		if err != nil {
@@ -324,7 +324,7 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"), sdkTool("c", "Does c"))
 	p := manager.NewProvider(f.manager)
 
-	text, frozen := card(t, p, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
+	text, frozen, _ := card(t, p, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
 	must(t)(f.manager.Refresh(t.Context(), "srv"))
 	got, err := p.Call(t.Context(), "connectors_set_tools", frozen)
 
@@ -354,7 +354,7 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text, frozen := card(t, manager.NewProvider(f.manager), "srv_x", `{"q":1}`)
+	text, frozen, _ := card(t, manager.NewProvider(f.manager), "srv_x", `{"q":1}`)
 
 	if want := "Notes (notes.example): x\n" + first[:400]; text != want || string(frozen) != `{"q":1}` {
 		t.Fatalf("the card is %q with the arguments %s, want %q with {\"q\":1}", text, frozen, want)

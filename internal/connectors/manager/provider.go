@@ -119,17 +119,17 @@ const cardLine = 200
 
 // serverCard returns the card of the tool t of the server of c: the connector's title, its host and the tool, then
 // the first line of the tool's description cut at cardLine characters; the arguments are frozen as they are given.
-func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context, json.RawMessage) (string, json.RawMessage, error) {
-	return func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, error) {
+func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+	return func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 		u, err := url.Parse(c.URL)
 		if err != nil {
-			return "", nil, err
+			return "", nil, "", err
 		}
 		first, _, _ := strings.Cut(t.Description, "\n")
 		if line := []rune(first); len(line) > cardLine {
 			first = string(line[:cardLine])
 		}
-		return c.Title + " (" + u.Host + "): " + t.Name + "\n" + first, arguments, nil
+		return c.Title + " (" + u.Host + "): " + t.Name + "\n" + first, arguments, "", nil
 	}
 }
 
@@ -225,16 +225,16 @@ func (p *Provider) parse(name string, arguments json.RawMessage, args any) (stri
 
 // connectCard resolves the server of the arguments as Connect does, and returns the card of its connection and the
 // arguments with the resolved connector, or why Duq does not connect it.
-func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, error) {
+func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 	var args struct {
 		Server string `json:"server"`
 	}
 	if wrong, err := p.parse(toolConnect, arguments, &args); wrong != "" || err != nil {
-		return wrong, nil, err
+		return "", nil, wrong, err
 	}
 	c, _, refused, err := p.manager.connector(ctx, args.Server)
 	if refused != "" || err != nil {
-		return refused, nil, err
+		return "", nil, refused, err
 	}
 	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
 	var asks []string
@@ -245,31 +245,31 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 		card += "\nAsks for: " + strings.Join(asks, ", ")
 	}
 	frozen, err := json.Marshal(map[string]any{"server": args.Server, "connector": c})
-	return card, frozen, err
+	return card, frozen, "", err
 }
 
 // setToolsCard returns the tool's description as the card, and the arguments with the names of every tool of the
 // connector when they name none.
-func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, error) {
+func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 	var args struct {
 		Connector string   `json:"connector"`
 		Tools     []string `json:"tools,omitempty"`
 		State     string   `json:"state"`
 	}
 	if wrong, err := p.parse(toolSetTools, arguments, &args); wrong != "" || err != nil {
-		return wrong, nil, err
+		return "", nil, wrong, err
 	}
 	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
 	if errors.Is(err, connectors.ErrNotFound) {
-		return notConnected(args.Connector), nil, nil
+		return "", nil, notConnected(args.Connector), nil
 	}
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	args.Tools = named
 	frozen, err := json.Marshal(args)
 	t, _ := p.managingTool(toolSetTools)
-	return t.Description, frozen, err
+	return t.Description, frozen, "", err
 }
 
 // Call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an

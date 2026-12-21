@@ -64,26 +64,36 @@ func (p program) home() (string, error) {
 	return home, nil
 }
 
-// run runs the command of args and returns the exit status; an error is printed to the standard error.
+// run runs the command of args and returns the exit status; an error is printed to the standard error unless it is
+// silent.
 func run(p program, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	err := p.run(ctx, args)
-	if err != nil && !errors.Is(err, errStatus) && !errors.Is(err, errInterruptedShown) {
+	coded := &codedError{code: 1, err: err}
+	errors.As(err, &coded)
+	if err != nil && !coded.silent {
 		fmt.Fprintf(p.err, "duq: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
 	}
-	var coded *codedError
-	switch {
-	case errors.As(err, &coded):
-		return coded.code
-	case err != nil:
-		return 1
+	if err == nil {
+		return 0
 	}
-	return 0
+	return coded.code
 }
 
+// codedError is an error that ends the program with its own exit status, and that is not printed when it is silent.
+type codedError struct {
+	code   int
+	silent bool
+	err    error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+
+func (e *codedError) Unwrap() error { return e.err }
+
 // errStatus is an answer that the exit status 1 gives alone: nothing is printed.
-var errStatus = errors.New("exit status 1")
+var errStatus = &codedError{code: 1, silent: true, err: errors.New("exit status 1")}
 
 // exitStatus returns the end of a --status: an error that ends the program with the exit status 2 when err is not
 // nil, so that it is told apart from errStatus, which ends it when ok is not set.
@@ -97,22 +107,12 @@ func exitStatus(ok bool, err error) error {
 	return nil
 }
 
-// codedError is an error that ends the program with its own exit status.
-type codedError struct {
-	code int
-	err  error
-}
-
-func (e *codedError) Error() string { return e.err.Error() }
-
-func (e *codedError) Unwrap() error { return e.err }
-
 // errInterrupted ends a command that SIGINT or SIGTERM stopped with the conventional exit status of an interrupt.
 var errInterrupted = &codedError{code: 130, err: errors.New("interrupted")}
 
 // errInterruptedShown ends with the exit status of an interrupt a command whose dialogue in another process was
 // stopped with Ctrl-C: that process has printed `duq: interrupted`, so nothing more is printed.
-var errInterruptedShown = &codedError{code: 130, err: errors.New("interrupted")}
+var errInterruptedShown = &codedError{code: 130, silent: true, err: errors.New("interrupted")}
 
 // interrupted returns the end of a command that waits for the owner, given the error it returned in ctx, which SIGINT
 // and SIGTERM cancel. A command that failed once a signal had arrived was stopped by it, whatever the step it was at
@@ -125,16 +125,35 @@ func interrupted(ctx context.Context, err error) error {
 	return err
 }
 
-// commands returns the commands by name. Each declares its flags on the given set and returns the function that runs
-// it once the flags are parsed, in the context of the run.
-func (p program) commands() map[string]func(*flag.FlagSet) func(context.Context) error {
-	return map[string]func(*flag.FlagSet) func(context.Context) error{
-		"healthcheck": func(*flag.FlagSet) func(context.Context) error { return p.healthcheck },
-		"login":       p.loginCommand,
-		"install":     p.installCommand,
-		"pair":        p.pairCommand,
-		"credential":  p.credentialCommand,
-		"node":        p.nodeCommand,
+// commands returns the commands by name, each run with the arguments that follow its name.
+func (p program) commands() map[string]func(ctx context.Context, args []string) error {
+	return map[string]func(context.Context, []string) error{
+		"healthcheck": flagged(func(*flag.FlagSet) func(context.Context) error { return p.healthcheck }),
+		"login":       flagged(p.loginCommand),
+		"install":     flagged(p.installCommand),
+		"pair":        flagged(p.pairCommand),
+		"credential":  flagged(p.credentialCommand),
+		"node":        flagged(p.nodeCommand),
+		"deploy":      p.deploy,
+		"switch":      p.switchEngine,
+		"engine":      p.engine,
+	}
+}
+
+// flagged returns the command that declares its flags on a set, parses its arguments as those flags alone, and runs
+// the function declare returned.
+func flagged(declare func(*flag.FlagSet) func(context.Context) error) func(context.Context, []string) error {
+	return func(ctx context.Context, args []string) error {
+		flags := flag.NewFlagSet("", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		runCommand := declare(flags)
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if flags.NArg() > 0 {
+			return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
+		}
+		return runCommand(ctx)
 	}
 }
 
@@ -145,27 +164,9 @@ func (p program) run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return p.core(ctx)
 	}
-	if args[0] == "deploy" {
-		return p.deploy(ctx, args[1:])
-	}
-	if args[0] == "switch" {
-		return p.switchEngine(ctx, args[1:])
-	}
-	if args[0] == "engine" {
-		return p.engine(ctx, args[1:])
-	}
 	command, ok := p.commands()[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
-	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	runCommand := command(flags)
-	if err := flags.Parse(args[1:]); err != nil {
-		return err
-	}
-	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
-	}
-	return runCommand(ctx)
+	return command(ctx, args[1:])
 }

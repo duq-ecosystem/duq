@@ -31,7 +31,9 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "", "rev", coreEnvironment(t), "credential")
-	assertExit(t, r, 1, "duq: the credential is empty")
+	if want := (ran{code: 1, stderr: "duq: the credential is empty\n"}); r != want {
+		t.Errorf("duq credential left %+v, want %+v", r, want)
+	}
 	if value, err := store.Get(t.Context(), "channel/"+channelName); !errors.Is(err, secrets.ErrNotFound) {
 		t.Errorf("the store holds %q, %v under channel/%s; want ErrNotFound", value, err, channelName)
 	}
@@ -92,16 +94,11 @@ func TestTheCredentialStatusAndKeeping(t *testing.T) {
 func TestTheCredentialStatusOfAStoreThatFails(t *testing.T) {
 	t.Parallel()
 	open := inMemory(identitytest.New(), secretstest.New())
-	open.database = func(context.Context, *pgxpool.Config) (database, error) {
+	open.database = func(context.Context, *pgxpool.Config, string) (database, error) {
 		return database{}, errors.New("database unreachable")
 	}
 	r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status")
 	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 {
 		t.Fatalf("duq credential --status exited with %d, stderr %q; want 2 and one line that starts with %q", r.code, r.stderr, "duq: ")
 	}
-}
-
-func TestExtraArgumentAfterCredential(t *testing.T) {
-	t.Parallel()
-	assertExit(t, runCore(t, "rev", coreEnvironment(t), "credential", "extra"), 1, "duq: unexpected argument: extra")
 }

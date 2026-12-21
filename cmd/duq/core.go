@@ -9,10 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
@@ -30,7 +28,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/install"
-	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -146,8 +143,7 @@ func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, tr
 	if err != nil {
 		return engine.Config{}, err
 	}
-	model, err := table.Model(models.Default, c.Engine)
-	if err != nil {
+	if err := table.Check(registry.Names()); err != nil {
 		return engine.Config{}, err
 	}
 	if !filepath.IsAbs(c.EngineCommand) {
@@ -160,7 +156,7 @@ func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, tr
 		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
 	}
 	return engine.Config{
-		Model:     model,
+		Model:     table[models.Default][c.Engine],
 		Command:   c.EngineCommand,
 		Dir:       c.EngineDir,
 		Path:      c.Path,
@@ -252,15 +248,6 @@ func (p program) parts(ctx context.Context, store secrets.Store, name string, ch
 	}
 	eng, err := newEngine(store)
 	return ch, eng, err
-}
-
-// prepare checks that the database of pool answers and applies the migrations it does not have yet.
-func prepare(ctx context.Context, pool *pgxpool.Pool) error {
-	if err := pool.Ping(ctx); err != nil {
-		// The driver's error spans several lines; the core reports one.
-		return fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
-	}
-	return migrations.Up(ctx, pool)
 }
 
 // server is the running core.
