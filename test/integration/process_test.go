@@ -74,3 +74,25 @@ func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
 		t.Errorf("after the first line the log holds %q, want the last line alone", later)
 	}
 }
+
+// Pipeline: A runtime's last line of standard error is logged though it exited before Stop.
+func TestTheLastLineOfARuntimeThatExitedIsLogged(t *testing.T) {
+	t.Parallel()
+	for range 500 {
+		lines := make(stderrLines, 1)
+		p, err := process.Start(exec.CommandContext(t.Context(), "sh", "-c", `printf 'last words' >&2`), slog.New(lines))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		close(lines)
+		if line := <-lines; line != "last words" {
+			t.Fatalf("the log holds %q, want %q", line, "last words")
+		}
+	}
+}
