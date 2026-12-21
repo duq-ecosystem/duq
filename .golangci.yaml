@@ -680,13 +680,17 @@ linters:
       require-specific: true
   exclusions:
     rules:
-      - path: (_test\.go$|^test/)
+      - path: (_test\.go$|^test/|test/contract\.go$)
         linters:
           - interfacebloat
           - cyclop
           - gocognit
           - funlen
           - gochecknoglobals
+      - path: test/contract\.go$
+        linters:
+          - thelper
+        text: should start from t\.Helper\(\)
       - path-except: ^internal/install/
         linters:
           - forbidigo

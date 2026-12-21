@@ -84,9 +84,9 @@ func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMess
 func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMessage) (tools.Result, error) {
 	description := tool.Description
 	if tool.Card != nil {
-		card, frozen, err := tool.Card(ctx, arguments)
-		if err != nil || frozen == nil {
-			return tools.Result{Content: card, IsError: true}, err
+		card, frozen, refused, err := tool.Card(ctx, arguments)
+		if err != nil || refused != "" {
+			return tools.Result{Content: refused, IsError: true}, err
 		}
 		description, arguments = card, frozen
 	}
