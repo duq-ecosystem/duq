@@ -17,20 +17,25 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// Timed runs step within timeout. A step that fails once the time limit, not ctx, has ended returns
-// engine.ErrTimeout, joined with the error of stop, when it is set, which stops what the step left running.
+// Timed runs step within timeout. A step that fails once the time limit or ctx has ended returns engine.ErrTimeout,
+// or the error of ctx when ctx ended first, joined with the error of stop, when it is set, which stops what the step
+// left running.
 func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := step(limited)
-	if err != nil && limited.Err() != nil && ctx.Err() == nil {
-		var none T
-		if stop == nil {
-			return none, engine.ErrTimeout
-		}
-		return none, errors.Join(engine.ErrTimeout, stop())
+	if err == nil || limited.Err() == nil {
+		return out, err
 	}
-	return out, err
+	err = ctx.Err()
+	if err == nil {
+		err = engine.ErrTimeout
+	}
+	if stop != nil {
+		err = errors.Join(err, stop())
+	}
+	var none T
+	return none, err
 }
 
 // Process is a started runtime: its standard input and output, and how it is killed and waited for.
@@ -104,9 +109,6 @@ func logLines(stderr io.ReadCloser, log *slog.Logger) {
 		log.Error("engine stderr", "error", err)
 	}
 }
-
-// Exited is closed once the process has exited.
-func (p *Process) Exited() <-chan struct{} { return p.exited }
 
 // Running reports whether the process has not exited.
 func (p *Process) Running() bool {

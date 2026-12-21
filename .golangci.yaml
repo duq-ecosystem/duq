@@ -281,6 +281,7 @@ linters:
           list-mode: strict
           files:
             - "**/internal/engine/process/**"
+            - "!**/internal/engine/process/processtest/**"
             - "!$test"
           allow:
             - $gostd
@@ -644,6 +645,8 @@ linters:
             - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest
+              desc: a <port>test package is imported by test files only (D-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/process/processtest
               desc: a <port>test package is imported by test files only (D-3)
     interfacebloat:
       max: 5
