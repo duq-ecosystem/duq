@@ -17,13 +17,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"golang.org/x/sync/errgroup"
 )
 
 // errNoOwner stops the start of a core whose database has no owner.
 var errNoOwner = errors.New("no owner is paired; run the install command on the server")
 
-// noAccountText is the error of a start whose owner has no account in the default channel, with the channel's name.
-const noAccountText = "the owner has no account in the default channel %s"
+// errNotStarted is the error of Run and Tell called before Start has returned.
+var errNotStarted = errors.New("agent: not started")
 
 // Limits bound the context of a model call.
 type Limits struct {
@@ -38,29 +39,6 @@ type Limits struct {
 type Gate interface {
 	ForTurn(rec approval.Recorder, nextID func() string) tools.Provider
 	ExecuteApproved(ctx context.Context, p approval.Pending) (tools.Result, error)
-}
-
-// Agent is Duq: it builds its parts, starts them and runs them.
-type Agent struct {
-	identity identity.Identity
-	channels map[string]channel.Channel
-	place    *place
-	// greeting tells the runner, once, to greet the owner on the version: Start signals it.
-	greeting  chan struct{}
-	ledger    *ledger
-	intake    *intake
-	greeter   *greeter
-	approvals *approvals
-	turns     *turns
-}
-
-// place is where the owner is told: the name of the default channel, the channel the owner is greeted in, the
-// identifier of the owner and the address of the owner's account in that channel. Start finds the owner and the
-// address.
-type place struct {
-	channel string
-	owner   string
-	address string
 }
 
 // Version is the version the core runs and the notes of the versions up to it.
@@ -88,147 +66,149 @@ type Parts struct {
 	Identity identity.Identity
 	Limits   Limits
 	Version  Version
-	// DefaultChannel is the name of the channel of Channels the owner is greeted in.
+	// DefaultChannel is the name of the channel of Channels the owner is greeted in and shown approvals in.
 	DefaultChannel string
 	// Commands are the commands of the core the agent runs; no two have one name.
 	Commands []command.Command
 	Channels []channel.Channel
 }
 
+// Agent is Duq: it builds its parts, starts them and runs them.
+type Agent struct {
+	parts    Parts
+	channels map[string]channel.Channel
+	cards    map[string]channel.Approvals
+	commands map[string]command.Command
+	ledger   *ledger
+	// started holds the parts that know the owner; nil until Start has returned.
+	started *startedParts
+}
+
+// place is where the owner is told: the name of the default channel, the identifier of the owner and the address of
+// the owner's account in that channel.
+type place struct {
+	channel string
+	owner   string
+	address string
+}
+
+// startedParts are the parts of an agent that know the place of the owner.
+type startedParts struct {
+	place   place
+	intake  *intake
+	greeter *greeter
+	turns   *turns
+}
+
 // New returns the agent of the parts. It fails with an error that names what is wrong when a part is absent, the
-// default channel is not one of the channels, or two commands have one name.
+// default channel is not one of the channels or cannot show approvals, or two commands have one name.
 func New(p Parts) (*Agent, error) {
 	for _, part := range []struct {
 		name   string
 		absent bool
 	}{
 		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Tools", p.Tools == nil},
-		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil},
+		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil}, {"Version.Notes", p.Version.Notes == nil},
 	} {
 		if part.absent {
 			return nil, fmt.Errorf("agent: no %s", part.name)
 		}
 	}
-	byName := map[string]channel.Channel{}
-	cards := map[string]channel.Approvals{}
+	a := &Agent{
+		parts: p, channels: map[string]channel.Channel{}, cards: map[string]channel.Approvals{},
+		commands: map[string]command.Command{}, ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
+	}
 	for _, ch := range p.Channels {
-		byName[ch.Name()] = ch
-		if ap, ok := ch.(channel.Approvals); ok {
-			cards[ch.Name()] = ap
+		a.channels[ch.Name()] = ch
+		if cards, ok := ch.(channel.Approvals); ok {
+			a.cards[ch.Name()] = cards
 		}
 	}
-	if _, ok := byName[p.DefaultChannel]; !ok {
+	if _, ok := a.channels[p.DefaultChannel]; !ok {
 		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
 	}
-	commands := map[string]command.Command{}
+	if _, ok := a.cards[p.DefaultChannel]; !ok {
+		return nil, fmt.Errorf("the default channel %s does not support approvals", p.DefaultChannel)
+	}
 	for _, c := range p.Commands {
-		if _, ok := commands[c.Name()]; ok {
+		if _, ok := a.commands[c.Name()]; ok {
 			return nil, fmt.Errorf("agent: two commands named %q", c.Name())
 		}
-		commands[c.Name()] = c
+		a.commands[c.Name()] = c
 	}
-	owner := &place{channel: p.DefaultChannel}
-	l := &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)}
-	ap := &approvals{channels: cards, execute: p.Gate.ExecuteApproved, place: owner, ledger: l}
-	l.state.kinds = map[kind]inputKind{
-		kindMessage: {before: ap.closeUnanswered},
-		kindVersion: {received: (*state).greeted},
-		kindApproval: {
-			text: (*turn).approvalAnswer, start: (*state).addApprovalContext, seen: (*turn).approvalNotice, before: ap.prepare,
-		},
-	}
-	turnTools := func(rec approval.Recorder, nextID func() string) tools.Provider {
-		return p.Tools(p.Gate.ForTurn(rec, nextID))
-	}
-	return &Agent{
-		identity: p.Identity, channels: byName, place: owner, greeting: make(chan struct{}, 1), ledger: l,
-		intake:    &intake{identity: p.Identity, commands: commands, place: owner, ledger: l},
-		greeter:   &greeter{version: p.Version, place: owner, ledger: l},
-		approvals: ap,
-		turns: &turns{
-			engine: p.Engine, tools: turnTools, limits: p.Limits, channels: byName, ledger: l, approvals: ap,
-		},
-	}, nil
+	return a, nil
 }
 
-// Run serves until ctx ends and returns once everything it started has stopped. It returns the first error. Start
-// must have returned before.
-func (a *Agent) Run(ctx context.Context) error {
-	work, stop := context.WithCancel(ctx)
-	defer stop()
-	parts := append(make([]func(context.Context) error, 0, 1+len(a.channels)), a.run)
-	for _, ch := range a.channels {
-		parts = append(parts, func(ctx context.Context) error { return a.intake.receive(ctx, ch) })
-	}
-	stopped := make(chan error, len(parts))
-	for _, part := range parts {
-		go func() { stopped <- part(work) }()
-	}
-	var first error
-	for range parts {
-		if err := <-stopped; err != nil && first == nil {
-			first = err
-			stop()
-		}
-	}
-	return first
-}
-
-// Start finds the owner, reads the journal, and has the runner greet the owner on the version once Run runs. A turn
-// that was running when the core stopped stays open, and Run runs it again in a new engine session: the runtime's
-// session may hold its message unanswered. Without an owner it fails with errNoOwner, and without an account of the
-// owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
-// open: Run delivers it before it runs the next turn.
+// Start finds the owner and the address of the owner's account in the default channel, gives that place to the parts,
+// and reads the journal. Without an owner it fails with errNoOwner, and without an account of the owner in the
+// default channel with an error that names it. A turn that was running when the core stopped stays open, and Run runs
+// it again in a new engine session; a finished turn whose answer was not delivered stays open, and Run delivers it
+// before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
-	if _, err := a.approvals.approvalsFor(a.place.channel); err != nil {
-		return err
-	}
-	user, accounts, ok, err := a.identity.Owner(ctx)
+	user, accounts, ok, err := a.parts.Identity.Owner(ctx)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return errNoOwner
 	}
-	a.place.owner = user.ID
-	if err := a.ledger.refresh(ctx); err != nil {
+	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.parts.DefaultChannel })
+	if i < 0 {
+		return fmt.Errorf("the owner has no account in the default channel %s", a.parts.DefaultChannel)
+	}
+	if err := a.ledger.load(ctx); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(a.ledger.state.open, func(t *turn) bool { return t.started && !t.finished }) {
-		a.ledger.state.session = ""
+	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
+	ap := &approvals{channels: a.cards, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger}
+	a.started = &startedParts{
+		place:   at,
+		intake:  &intake{identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},
+		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
+		turns: &turns{
+			engine: a.parts.Engine, limits: a.parts.Limits, channels: a.channels, ledger: a.ledger, approvals: ap,
+			tools: func(rec approval.Recorder, nextID func() string) tools.Provider {
+				return a.parts.Tools(a.parts.Gate.ForTurn(rec, nextID))
+			},
+			before: map[kind]func(context.Context, *turn) error{
+				kindMessage: ap.closeUnanswered, kindVersion: nothingBefore, kindApproval: ap.prepare,
+			},
+		},
 	}
-	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.place.channel })
-	if i < 0 {
-		return fmt.Errorf(noAccountText, a.place.channel)
-	}
-	a.place.address = accounts[i].Address
-	a.greeting <- struct{}{}
 	return nil
 }
 
-// run is the runner: it advances the open turns, and waits for a wake-up when it cannot advance.
+// Run greets the owner on the version, then serves until ctx ends, and returns once everything it started has
+// stopped. It returns the first error. Start must have returned before.
+func (a *Agent) Run(ctx context.Context) error {
+	if a.started == nil {
+		return errNotStarted
+	}
+	parts, work := errgroup.WithContext(ctx)
+	parts.Go(func() error { return a.run(work) })
+	for _, ch := range a.channels {
+		parts.Go(func() error { return a.started.intake.receive(work, ch) })
+	}
+	return parts.Wait()
+}
+
+// run is the runner: it greets the owner, then advances the open turns, waits for a wake-up when it cannot advance,
+// and reads what the journal has new, until ctx ends. It alone turns an error after the end of ctx into the core's
+// stop.
 func (a *Agent) run(ctx context.Context) error {
-	for {
-		if err := a.turns.advance(ctx); err != nil {
-			if ctx.Err() != nil {
-				return nil //nolint:nilerr // the context ended: the core is stopping.
+	err := a.started.greeter.greet(ctx)
+	for err == nil {
+		if err = a.started.turns.advance(ctx); err == nil {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case <-a.ledger.wake:
+				err = a.ledger.refresh(ctx)
 			}
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-a.ledger.wake:
-		case <-a.greeting:
-			if err := a.greeter.greet(ctx); err != nil {
-				return err
-			}
-		}
-		if err := a.ledger.refresh(ctx); err != nil {
-			if ctx.Err() != nil {
-				return nil //nolint:nilerr // the context ended: the core is stopping.
-			}
-			return err
 		}
 	}
+	if ctx.Err() != nil {
+		return nil //nolint:nilerr // the one place that turns an error after the end of ctx into the core's stop (D-6).
+	}
+	return err
 }

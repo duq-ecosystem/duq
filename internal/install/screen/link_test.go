@@ -4,6 +4,7 @@ import (
 	"context"
 	"image/color"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,40 +24,27 @@ var hyperlinks = regexp.MustCompile(`\x1b\]8;([^;\x1b\x07]*);([^\x1b\x07]*)\x1b\
 // sgr matches a select graphic rendition.
 var sgr = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-// checkHyperlink fails unless raw holds exactly one hyperlink, opened with the one id and the exact link and closed,
-// around exactly the link.
-func checkHyperlink(t *testing.T, raw, link string) {
-	t.Helper()
+// hyperlinked returns the hyperlinks of raw, each as its parameters, its URI and the text around which it is open, and
+// the URI of each closing sequence: a link of the screen is one hyperlink, id=duq-link, to the link, around the link,
+// and one closing sequence.
+func hyperlinked(raw string) (opened []string, closed []string) {
 	found := hyperlinks.FindAllStringSubmatchIndex(raw, -1)
-	if len(found) != 2 || strings.Count(raw, hyperlink) != 2 {
-		t.Fatalf("the output holds %d hyperlink sequences ended by ST, want 2, one opening and one closing:\n%q",
-			len(found), raw)
+	for i := 0; i+1 < len(found); i += 2 {
+		open, end := found[i], found[i+1]
+		opened = append(opened, raw[open[2]:open[3]], raw[open[4]:open[5]], sgr.ReplaceAllString(raw[open[1]:end[0]], ""))
+		closed = append(closed, raw[end[4]:end[5]])
 	}
-	open, end := found[0], found[1]
-	if params, uri := raw[open[2]:open[3]], raw[open[4]:open[5]]; params != "id=duq-link" || uri != link {
-		t.Errorf("the hyperlink opens with %q and %q, want %q and %q", params, uri, "id=duq-link", link)
+	if len(found)%2 == 1 || strings.Count(raw, hyperlink) != len(found) {
+		return append(opened, "unpaired"), closed
 	}
-	if raw[end[4]:end[5]] != "" {
-		t.Errorf("the hyperlink is not closed:\n%q", raw)
-	}
-	if text := sgr.ReplaceAllString(raw[open[1]:end[0]], ""); text != link {
-		t.Errorf("the hyperlink is around %q, want the link %q", text, link)
-	}
+	return opened, closed
 }
 
 // button matches the text of a button.
 var button = regexp.MustCompile(`\[ [^]]* \]`)
 
-// checkNoButton fails if the screen holds a button.
-func checkNoButton(t *testing.T, d *display) {
-	t.Helper()
-	if screen := d.screen(); button.MatchString(screen) {
-		t.Errorf("the screen holds the button %q:\n%s", button.FindString(screen), screen)
-	}
-}
-
 // pairingLink is the link of the pairing tests.
-const pairingLink = "https://t.me/duq_bot?start=ABCDEFGH"
+const pairingLink = "https://chat.example/start?ABCDEFGH"
 
 // halfBlocks are the characters a QR code is drawn with, but the space.
 const halfBlocks = "▀▄█"
@@ -92,18 +80,31 @@ func qrRows(modules [][]bool) int {
 	return (len(modules) + 1) / 2
 }
 
-// rowOf returns the index of the row of the screen that is text, or fails.
-func rowOf(t *testing.T, d *display, text string) int {
-	t.Helper()
+// rowOf returns the index of the row of the screen that is text, or -1.
+func rowOf(d *display, text string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for i, row := range d.vt.Content {
-		if strings.TrimRight(string(row), " ") == text {
-			return i
-		}
+	return slices.IndexFunc(d.vt.Content, func(row []rune) bool { return strings.TrimRight(string(row), " ") == text })
+}
+
+// hyperlinkUnderThePrompt waits for the output on d to settle and checks that it shows the pairing link as one
+// hyperlink around it, closed, with no button, the prompt, the link and the hint on rows of their own in order; it
+// returns the raw output.
+func hyperlinkUnderThePrompt(t *testing.T, d *display) string {
+	t.Helper()
+	raw := d.settled(t)
+	opened, closed := hyperlinked(raw)
+	if !slices.Equal(opened, []string{"id=duq-link", pairingLink, pairingLink}) || !slices.Equal(closed, []string{""}) {
+		t.Errorf("the hyperlinks are %q, closed by %q; want one to the link around it, closed:\n%q", opened, closed, raw)
 	}
-	t.Fatalf("no row of the screen is %q:\n%s", text, d.screen())
-	return 0
+	if screen := d.screen(); button.MatchString(screen) {
+		t.Errorf("the screen holds the button %q:\n%s", button.FindString(screen), screen)
+	}
+	prompt := rowOf(d, "Open this link in the chat:")
+	if prompt < 0 || rowOf(d, pairingLink) != prompt+1 || rowOf(d, hint) != prompt+2 {
+		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
+	}
+	return raw
 }
 
 func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
@@ -112,29 +113,17 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
-	raw := d.settled(t)
-	checkHyperlink(t, raw, pairingLink)
-	checkNoButton(t, d)
-	prompt := rowOf(t, d, "Open this link in the chat:")
-	if rowOf(t, d, pairingLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
-		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
-	}
+	hyperlinkUnderThePrompt(t, d)
 }
 
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
+	s := NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
-	raw := d.settled(t)
-	checkHyperlink(t, raw, pairingLink)
-	checkNoButton(t, d)
-	prompt := rowOf(t, d, "Open this link in the chat:")
-	if rowOf(t, d, pairingLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
-		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
-	}
+	raw := hyperlinkUnderThePrompt(t, d)
 	if colour.MatchString(raw) || strings.ContainsAny(raw, halfBlocks) {
 		t.Errorf("the output without colours holds a colour or a QR code:\n%q", raw)
 	}
@@ -143,7 +132,7 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := newStyled(d.tty, d.tty, []string{"TERM=dumb"})
+	s := NewStyled(d.tty, d.tty, []string{"TERM=dumb"})
 	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
@@ -170,9 +159,11 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	d.waitFor(t, "Waiting for you in the chat")
 	raw := d.settled(t)
 	want := qrModules(t, pairingLink)
-	under := rowOf(t, d, hint) + 1
+	under := rowOf(d, hint) + 1
+	if under == 0 {
+		t.Fatalf("no row of the screen is the hint:\n%s", d.screen())
+	}
 	d.mu.Lock()
-	t.Logf("the pairing with its QR code:\n%s", d.screen())
 	got := make([][]bool, 2*qrRows(want))
 	for r := range qrRows(want) {
 		row := d.vt.Content[under+r]

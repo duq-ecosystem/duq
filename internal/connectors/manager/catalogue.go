@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -9,58 +10,102 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
+// Featured is a server shipped with Duq, told first.
+type Featured struct {
+	connectors.Connector
+	Description string `json:"description"`
+}
+
 // catalogue is where a server is found: the list shipped with Duq and the registry.
 type catalogue struct {
 	registry connectors.Registry
-	featured []featured
-}
-
-// newCatalogue returns the catalogue of the shipped list and of the registry reg.
-func newCatalogue(reg connectors.Registry) (*catalogue, error) {
-	list, err := loadFeatured()
-	if err != nil {
-		return nil, err
-	}
-	return &catalogue{registry: reg, featured: list}, nil
+	featured []Featured
 }
 
 // shipped reports whether the shipped list has a server of the name.
 func (c *catalogue) shipped(name string) bool {
-	return slices.ContainsFunc(c.featured, func(f featured) bool { return f.Name == name })
+	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
 }
 
-// resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
-// address, which elsewhere reports. failed is the failure of the server's address or of the registry, err the core's.
+// unshippable returns why the server f cannot be shipped after the servers before, or "": a name that is not the
+// name of a connector or is shipped before, no title or no description, an address or a transport Duq does not
+// connect.
+func unshippable(f Featured, before []Featured) string {
+	reason, at := address(f.URL)
+	switch {
+	case f.Name == "" || connectorName(f.Name) != f.Name:
+		return "has not the name of a connector"
+	case slices.ContainsFunc(before, func(b Featured) bool { return b.Name == f.Name }):
+		return "is shipped twice"
+	case f.Title == "" || f.Description == "":
+		return "has no title or no description"
+	case !at:
+		return "is not at an address Duq connects to: " + reason
+	case !connected(f.Transport):
+		return "has a transport Duq does not connect over: " + f.Transport
+	}
+	return ""
+}
+
+// connected reports whether Duq connects a server over the transport: StreamableHTTP or SSE.
+func connected(transport string) bool {
+	return transport == connectors.StreamableHTTP || transport == connectors.SSE
+}
+
+// remote returns the remote of the registry entry e that Duq connects: its first of a transport Duq connects over,
+// and whether it has one.
+func remote(e connectors.Entry) (connectors.Remote, bool) {
+	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool { return connected(r.Transport) })
+	if i < 0 {
+		return connectors.Remote{}, false
+	}
+	return e.Remotes[i], true
+}
+
+// resolve returns the connector of the server: a name or an address of the shipped list, another https address, of
+// the transport SSE when its path ends in /sse and StreamableHTTP otherwise, or a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
+// address, which elsewhere reports. failed is the failure of the server's address, of the registry, or of a server
+// that has no name Duq can give it; err the core's.
 func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(name, url string) (bool, error)) (
 	resolved connectors.Connector, failed, err error,
 ) {
-	if i := slices.IndexFunc(c.featured, func(f featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		return c.featured[i].Connector, nil, nil
 	}
+	var first, second string
 	if strings.HasPrefix(server, "https://") {
 		u, parsed := url.Parse(server)
 		if parsed != nil {
 			return connectors.Connector{}, parsed, nil
 		}
 		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}
-		resolved.Name, err = c.free(connectorName(u.Host), connectorName(u.Host+"-"+u.Path), server, elsewhere)
-		return resolved, nil, err
+		if strings.HasSuffix(u.Path, "/"+connectors.SSE) {
+			resolved.Transport = connectors.SSE
+		}
+		first, second = connectorName(u.Host), connectorName(u.Host+"-"+u.Path)
+	} else {
+		e, unknown := c.registry.Get(ctx, server)
+		if unknown != nil {
+			return connectors.Connector{}, unknown, nil
+		}
+		r, ok := remote(e)
+		if !ok {
+			return connectors.Connector{}, fmt.Errorf("%s has no remote address Duq connects to", server), nil
+		}
+		resolved = connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}
+		first, second = entryNames(e.Name)
 	}
-	e, unknown := c.registry.Get(ctx, server)
-	if unknown != nil {
-		return connectors.Connector{}, unknown, nil
+	resolved.Name, err = c.free(first, second, resolved.URL, elsewhere)
+	if err == nil && resolved.Name == "" {
+		return connectors.Connector{}, fmt.Errorf("%s has no name Duq can give it", server), nil
 	}
-	resolved = connectors.Connector{Title: title(e), URL: e.URL, Transport: e.Transport, Headers: e.Headers}
-	first, second := entryNames(e.Name)
-	resolved.Name, err = c.free(first, second, e.URL, elsewhere)
 	return resolved, nil, err
 }
 
-// free returns first, or second when first is taken by a shipped server or, as elsewhere reports, by a kept connector
-// at another address than at.
+// free returns first, or second when first is empty or taken by a shipped server or, as elsewhere reports, by a kept
+// connector at another address than at.
 func (c *catalogue) free(first, second, at string, elsewhere func(name, url string) (bool, error)) (string, error) {
-	if c.shipped(first) {
+	if first == "" || c.shipped(first) {
 		return second, nil
 	}
 	taken, err := elsewhere(first, at)

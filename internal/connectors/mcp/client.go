@@ -76,7 +76,7 @@ func (c *Client) session(ctx context.Context, s connectors.Server, work func(con
 	rt, err := c.open(ctx, s, refuse, work)
 	switch {
 	case err != nil && rt.exceeded.Load():
-		return fmt.Errorf("%w %d bytes", connectors.ErrTooLarge, c.body)
+		return fmt.Errorf("answered with more than %d bytes: %w", c.body, connectors.ErrTooLarge)
 	case err != nil && rt.unauthorized.Load():
 		return connectors.ErrUnauthorized
 	}
@@ -117,7 +117,7 @@ func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors
 }
 
 // connection returns the SDK's transport of the server over httpClient, signed in by handler over the streamable
-// HTTP transport; the SDK signs in over no other.
+// HTTP transport; the SDK signs in over no other, so a handler for another is connectors.ErrNoSignIn.
 func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
 	switch s.Transport {
 	case connectors.StreamableHTTP:
@@ -125,6 +125,9 @@ func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuth
 			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
 		}, nil
 	case connectors.SSE:
+		if handler != nil {
+			return nil, connectors.ErrNoSignIn
+		}
 		return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}, nil
 	default:
 		return nil, fmt.Errorf("unknown transport %q", s.Transport)
@@ -201,20 +204,21 @@ func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arg
 	return out, err
 }
 
-// text returns the text of a text content, and the line [<type>] of a content of another type.
+// text returns the text of a text content, and the line [<type>] of a content of another type a tool's result holds.
+// A content of sampling, which the SDK reads in a tool's result too, is an error.
 func text(content sdk.Content) (string, error) {
-	if t, ok := content.(*sdk.TextContent); ok {
-		return t.Text, nil
+	switch c := content.(type) {
+	case *sdk.TextContent:
+		return c.Text, nil
+	case *sdk.ImageContent:
+		return "[image]", nil
+	case *sdk.AudioContent:
+		return "[audio]", nil
+	case *sdk.ResourceLink:
+		return "[resource_link]", nil
+	case *sdk.EmbeddedResource:
+		return "[resource]", nil
+	default:
+		return "", fmt.Errorf("a tool's result holds a content of the type %T", content)
 	}
-	raw, err := content.MarshalJSON()
-	if err != nil {
-		return "", err
-	}
-	var typed struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(raw, &typed); err != nil {
-		return "", err
-	}
-	return "[" + typed.Type + "]", nil
 }

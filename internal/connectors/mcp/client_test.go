@@ -157,6 +157,9 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 				Content: []sdk.Content{
 					&sdk.TextContent{Text: "first"},
 					&sdk.ImageContent{Data: []byte("png"), MIMEType: "image/png"},
+					&sdk.AudioContent{Data: []byte("wav"), MIMEType: "audio/wav"},
+					&sdk.ResourceLink{URI: "file:///a", Name: "a"},
+					&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///b", Text: "b"}},
 					&sdk.TextContent{Text: "second"},
 				},
 				IsError: true,
@@ -168,7 +171,7 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	}, "z.1", json.RawMessage(`{"q":1}`))
 
-	want := tools.Result{Content: "first\n[image]\nsecond", IsError: true}
+	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link]\n[resource]\nsecond", IsError: true}
 	if err != nil || got != want {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
 	}
@@ -180,39 +183,83 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 	}
 }
 
-func TestALongResultIsCut(t *testing.T) {
-	t.Parallel()
+// rewriting is an http.ResponseWriter that writes what it is given with old replaced by replacement.
+type rewriting struct {
+	http.ResponseWriter
+	old, replacement string
+}
+
+func (r rewriting) Write(p []byte) (int, error) {
+	if _, err := r.ResponseWriter.Write(bytes.ReplaceAll(p, []byte(r.old), []byte(r.replacement))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// serving returns the handler, over the streamable HTTP transport with options, of a server whose one tool, named
+// tool, answers text.
+func serving(text string, options *sdk.StreamableHTTPOptions) http.Handler {
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
-	server.AddTool(&sdk.Tool{Name: "long", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	server.AddTool(&sdk.Tool{Name: "tool", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "0123456789abcdefghijklmno"}}}, nil
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil
 		})
-	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit, discard)
+	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, options)
+}
 
-	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
-		"long", json.RawMessage(`{}`))
+// callTool calls the tool of the server that served is, over the streamable HTTP transport.
+func callTool(t *testing.T, client *Client) (tools.Result, error) {
+	t.Helper()
+	return client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"tool", json.RawMessage(`{}`))
+}
 
-	if want := "0123456789… (cut: the result was 25 bytes)"; err != nil || got.Content != want {
-		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
+func TestAResultWithAContentOfSamplingIsAnError(t *testing.T) {
+	t.Parallel()
+	handler := serving("swapped", &sdk.StreamableHTTPOptions{JSONResponse: true})
+	swap := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		handler.ServeHTTP(rewriting{
+			ResponseWriter: w,
+			old:            `{"type":"text","text":"swapped"}`,
+			replacement:    `{"type":"tool_use","id":"u","name":"t","input":{}}`,
+		}, req)
+	})
+
+	got, err := callTool(t, New(handlerTransport{t: t, handler: swap}, timeout, resultLimit, bodyLimit, discard))
+
+	if want := "a tool's result holds a content of the type *mcp.ToolUseContent"; err == nil || err.Error() != want {
+		t.Fatalf("Call returned %+v, %v; want the error %q", got, err, want)
 	}
 }
 
-func TestPipelineAResultIsCutBetweenCharacters(t *testing.T) {
+func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 	t.Parallel()
-	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
-	server.AddTool(&sdk.Tool{Name: "long", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "012345678éabc"}}}, nil
+	handler := serving(strings.Repeat("z", 1000), &sdk.StreamableHTTPOptions{JSONResponse: true})
+
+	_, err := callTool(t, New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, 1000, discard))
+
+	want := "answered with more than 1000 bytes: the answer is longer than Duq reads"
+	if !errors.Is(err, connectors.ErrTooLarge) || err.Error() != want {
+		t.Fatalf("Call returned %v, want ErrTooLarge as %q", err, want)
+	}
+}
+
+func TestALongResultIsCut(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, text, want string }{
+		{"Pipeline: A long result is cut", "0123456789abcdefghijklmno", "0123456789… (cut: the result was 25 bytes)"},
+		{"Pipeline: A result is cut between characters", "012345678éabc", "012345678… (cut: the result was 14 bytes)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			handler := serving(c.text, nil)
+
+			got, err := callTool(t, New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit, discard))
+
+			if err != nil || got.Content != c.want {
+				t.Fatalf("Call returned %+v, %v; want %q", got, err, c.want)
+			}
 		})
-	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit, discard)
-
-	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
-		"long", json.RawMessage(`{}`))
-
-	if want := "012345678… (cut: the result was 14 bytes)"; err != nil || got.Content != want {
-		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
 	}
 }
 

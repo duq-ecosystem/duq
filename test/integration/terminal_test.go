@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/claude"
 )
 
@@ -47,8 +47,8 @@ func TestTheTerminalsLateReplyReachesTheNextReader(t *testing.T) {
 		// What follows the query is read off, so that writes to the owner's terminal do not block.
 		io.Copy(io.Discard, shown) //nolint:errcheck,gosec // it ends when the owner's side is closed
 	}()
-	cfg := engine.Config{Command: "/bin/sh", Dir: dir}
-	if err := claude.Login(t.Context(), cfg, nil, engine.Terminal{In: terminal, Out: terminal, Err: terminal}); err == nil {
+	cfg := engineadapter.Config{Place: engineadapter.Place{Command: "/bin/sh", Dir: dir}}
+	if err := claude.Login(t.Context(), cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal}); err == nil {
 		t.Fatal("the sign-in of a runtime that printed no token succeeded")
 	}
 	if err := <-queried; err != nil {

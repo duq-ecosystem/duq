@@ -14,7 +14,7 @@ import (
 
 	"github.com/creack/pty"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/antigravity"
 	"github.com/duq-ecosystem/duq/internal/engine/claude"
 )
@@ -43,7 +43,7 @@ func ownersTerminal(t *testing.T) (owner, terminal *os.File) {
 
 // installed installs the runtime of setup with its installer command, as the installer does, into a home of its own,
 // and returns the path of its executable.
-func installed(t *testing.T, setup engine.Setup) string {
+func installed(t *testing.T, setup engineadapter.Setup) string {
 	t.Helper()
 	home := t.TempDir()
 	install := exec.CommandContext(t.Context(), "sh", "-c", setup.Install) //nolint:gosec // G204: the runtime's install script is the adapter's own.
@@ -81,10 +81,10 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	cfg := engine.Config{Command: command, Dir: t.TempDir()}
+	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}
 	ended := make(chan error, 1)
 	go func() {
-		ended <- claude.Login(ctx, cfg, nil, engine.Terminal{In: terminal, Out: terminal, Err: terminal})
+		ended <- claude.Login(ctx, cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
 	}()
 
 	shown := bufio.NewReader(owner)
@@ -106,10 +106,10 @@ func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	command := installed(t, antigravity.Adapter().Setup)
 	owner, terminal := ownersTerminal(t)
 
-	cfg := engine.Config{Command: command, Dir: t.TempDir()}
+	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}
 	ended := make(chan error, 1)
 	go func() {
-		ended <- antigravity.Login(t.Context(), cfg, nil, engine.Terminal{In: terminal, Out: terminal, Err: terminal})
+		ended <- antigravity.Login(t.Context(), cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
 	}()
 
 	shown := bufio.NewReader(owner)

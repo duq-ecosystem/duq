@@ -2,16 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/secrets"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+	"github.com/duq-ecosystem/duq/internal/provision"
 )
-
-// errEmptyCredential is the error of a standard input that holds no credential.
-var errEmptyCredential = errors.New("the credential is empty")
 
 // credentialCommand declares the flag --status of the command credential.
 func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) error {
@@ -26,61 +22,44 @@ func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) er
 
 // credentialAccepted reports whether the credential of the default channel is kept and the platform accepts it.
 func (p program) credentialAccepted(ctx context.Context) (bool, error) {
-	name, adapter, store, closeDatabase, err := p.channelStore(ctx)
+	name, adapter, err := p.channelAdapter()
 	if err != nil {
 		return false, err
 	}
-	defer closeDatabase()
-	credential, err := store.Get(ctx, secrets.Channel(name))
-	switch {
-	case errors.Is(err, secrets.ErrNotFound):
-		return false, nil
-	case err != nil:
-		return false, err
-	case adapter.Install == nil:
+	if adapter.Install == nil {
 		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
 	}
-	refusal, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
-	return refusal == "", err
+	db, err := p.openStore(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer db.close()
+	return provision.CredentialAccepted(ctx, db.secrets, name, func(ctx context.Context, credential string) (string, error) {
+		return p.check(ctx, adapter.Install.Credential, credential, p.env)
+	})
+}
+
+// check runs the check of the credential c on answer with the variables lookup returns, through the program's
+// transport, and returns the reason of a refusal, empty when it is accepted.
+func (p program) check(ctx context.Context, c channeladapter.Credential, answer string, lookup func(string) (string, bool)) (string, error) {
+	return c.Check(ctx, answer, lookup, p.open.transport)
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing
-// line break, refuses an empty value and keeps it in the store of secrets.
+// line break, and keeps it in the store of secrets.
 func (p program) keepCredential(ctx context.Context) error {
 	credential, err := p.line()
 	if err != nil {
 		return err
 	}
-	if credential == "" {
-		return errEmptyCredential
-	}
-	name, _, store, closeDatabase, err := p.channelStore(ctx)
+	name, _, err := p.channelAdapter()
 	if err != nil {
 		return err
 	}
-	defer closeDatabase()
-	return store.Put(ctx, secrets.Channel(name), credential)
-}
-
-// channelStore returns the name of the default channel, its adapter and the store of secrets in the core's database,
-// with the schema applied; the returned function closes the database.
-func (p program) channelStore(ctx context.Context) (string, channel.Adapter, secrets.Store, func(), error) {
-	name, adapter, err := p.channelAdapter()
+	db, err := p.openStore(ctx)
 	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
+		return err
 	}
-	db, store, err := p.openStore(ctx)
-	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
-	}
-	return name, adapter, store, db.close, nil
-}
-
-// variable returns the variable key of the program's environment; an absent or empty one is an error that names it.
-func (p program) variable(_ context.Context, key string) (string, error) {
-	value, ok := p.env(key)
-	if !ok || value == "" {
-		return "", fmt.Errorf("%s: not set", key)
-	}
-	return value, nil
+	defer db.close()
+	return provision.KeepCredential(ctx, db.secrets, name, credential)
 }

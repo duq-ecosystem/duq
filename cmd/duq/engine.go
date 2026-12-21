@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -19,9 +19,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// engineConfig is what duq engine reads, and no other variable: the engine adapter, where its runtime is, and the
-// address it serves the engine port at.
-type engineConfig struct {
+// serveConfig is what duq engine reads besides where the runtime is: the engine adapter and the address it serves the
+// engine port at.
+type serveConfig struct {
 	RuntimeConfig
 	EngineAddrConfig
 }
@@ -37,17 +37,14 @@ func (p program) engine(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "healthcheck" {
 		return p.engineHealthcheck(ctx)
 	}
-	if len(args) > 0 {
-		return fmt.Errorf("unexpected argument: %s", args[0])
-	}
-	return p.serveEngine(ctx)
+	return flagged(func(*flag.FlagSet) func(context.Context) error { return p.serveEngine })(ctx, args)
 }
 
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
 // runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM; then it
-// stops at once.
+// stops at once, cancelling a running step, and closes the engine only after the step's handler has returned.
 func (p program) serveEngine(ctx context.Context) error {
-	var cfg engineConfig
+	var cfg serveConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
@@ -58,22 +55,24 @@ func (p program) serveEngine(ctx context.Context) error {
 	if !adapter.Runtime {
 		return fmt.Errorf("DUQ_ENGINE: the engine %s has no runtime", cfg.Engine)
 	}
-	engineCfg, err := cfg.engineConfig(adapter, slog.New(slog.NewJSONHandler(p.out, nil)), p.open.transport)
+	engineCfg, err := p.engineConfig(cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.out, nil)))
 	if err != nil {
 		return err
 	}
-	if engineCfg.Credentials, err = cfg.credentials(adapter, nil); err != nil {
+	store, closeDatabase := p.lazyStore(ctx)
+	defer closeDatabase()
+	if engineCfg.Credentials, err = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, store); err != nil {
 		return err
 	}
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
 	}
-	lis, err := p.open.engineListen(ctx, "tcp", cfg.GRPCAddr)
+	lis, err := p.open.engineListen(ctx, cfg.GRPCAddr)
 	if err != nil {
 		return errors.Join(fmt.Errorf("DUQ_ENGINE_GRPC_ADDR: %w", err), eng.Close())
 	}
-	server := grpc.NewServer()
+	server := grpc.NewServer(grpc.WaitForHandlers(true))
 	enginev1.RegisterEngineServiceServer(server, remote.NewServer(eng))
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
 	stop := context.AfterFunc(ctx, server.Stop)
@@ -107,10 +106,14 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// coreEngine returns what builds the engine named name that the core calls, from the core's store of secrets: for an
-// adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, which reads neither
-// DUQ_ENGINE_COMMAND nor DUQ_ENGINE_DIR; otherwise the adapter in this process, with its sign-in in the store.
-func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) (engine.Engine, error), error) {
+// coreEngine builds the engine that the core calls, given the store of secrets: for an adapter with a runtime, the
+// client of the engine port served for it; otherwise the adapter, which runs in this process.
+type coreEngine func(store secrets.Store) (engine.Engine, error)
+
+// readCoreEngine reads from the environment the engine named name that the core calls: for an adapter with a runtime,
+// the address of its engine port, without DUQ_ENGINE_COMMAND and DUQ_ENGINE_DIR; otherwise the adapter's
+// configuration.
+func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, error) {
 	adapter, err := engineAdapter(name)
 	if err != nil {
 		return nil, err
@@ -120,26 +123,21 @@ func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) 
 		if err := environment.Parse(p.env, &cfg); err != nil {
 			return nil, err
 		}
-		return func(secrets.Store) (engine.Engine, error) { return p.remoteEngine(cfg.EngineAddr) }, nil
+		return func(secrets.Store) (engine.Engine, error) { return p.newRemoteEngine(cfg.EngineAddr) }, nil
 	}
-	var place RuntimePlace
-	if err := environment.Parse(p.env, &place); err != nil {
+	var cfg RuntimeConfig
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return nil, err
 	}
-	cfg := RuntimeConfig{Engine: name, RuntimePlace: place}
-	engineCfg, err := cfg.engineConfig(adapter, log, p.open.transport)
+	engineCfg, err := p.engineConfig(cfg, adapter, log)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(cfg.EngineDir, 0o700); err != nil {
-		return nil, fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
-	}
 	return func(store secrets.Store) (engine.Engine, error) {
-		credentials, err := cfg.credentials(adapter, func() (secrets.Store, error) { return store, nil })
+		engineCfg.Credentials, err = credentials(adapter, name, engineCfg.Place.Dir, func() (secrets.Store, error) { return store, nil })
 		if err != nil {
 			return nil, err
 		}
-		engineCfg.Credentials = credentials
 		return adapter.New(engineCfg)
 	}, nil
 }
@@ -152,8 +150,8 @@ type remoteEngine struct {
 
 func (e remoteEngine) Close() error { return e.conn.Close() }
 
-// remoteEngine returns the client of the engine port served at addr. The connection is made on the first call.
-func (p program) remoteEngine(addr string) (engine.Engine, error) {
+// newRemoteEngine returns the client of the engine port served at addr. The connection is made on the first call.
+func (p program) newRemoteEngine(addr string) (engine.Engine, error) {
 	conn, err := p.dialEngine(addr)
 	if err != nil {
 		return nil, fmt.Errorf("DUQ_ENGINE_ADDR: %w", err)

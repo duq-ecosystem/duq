@@ -15,10 +15,10 @@ const confirmationRequested = "Confirmation requested from the owner in the chat
 
 // Pending holds a frozen tool call waiting for the owner's explicit confirmation.
 type Pending struct {
-	ID          string          `json:"id"`
-	Tool        string          `json:"tool"`
-	Description string          `json:"description"`
-	Arguments   json.RawMessage `json:"arguments"`
+	ID          string
+	Tool        string
+	Description string
+	Arguments   json.RawMessage
 }
 
 // Recorder records a pending approval request for the current turn.
@@ -36,11 +36,8 @@ func NewGate(inner tools.Provider) *Gate {
 	return &Gate{inner: inner}
 }
 
-// ForTurn returns a per-step tools.Provider view backed by this gate. It panics without a recorder or an ID function.
+// ForTurn returns a per-step tools.Provider view backed by this gate, recording by rec with identifiers of nextID.
 func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
-	if rec == nil || nextID == nil {
-		panic("approval: ForTurn needs a recorder and an ID function")
-	}
 	return &turnView{gate: g, rec: rec, nextID: nextID}
 }
 
@@ -69,14 +66,14 @@ func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMess
 	if i < 0 {
 		return tools.UnknownTool(name), nil
 	}
-	compact, err := normalizeArguments(arguments)
-	if err != nil {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, tools.Arguments(string(arguments))); err != nil {
 		return tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: %v", name, err), IsError: true}, nil
 	}
 	if list[i].Consequences {
-		return v.requestApproval(ctx, list[i], compact)
+		return v.requestApproval(ctx, list[i], compact.Bytes())
 	}
-	return v.gate.inner.Call(ctx, name, compact)
+	return v.gate.inner.Call(ctx, name, compact.Bytes())
 }
 
 // requestApproval records the call of tool with the arguments as pending, described by the tool's card when it has
@@ -84,32 +81,17 @@ func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMess
 func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMessage) (tools.Result, error) {
 	description := tool.Description
 	if tool.Card != nil {
-		card, frozen, err := tool.Card(ctx, arguments)
-		if err != nil || frozen == nil {
-			return tools.Result{Content: card, IsError: true}, err
+		card, frozen, refused, err := tool.Card(ctx, arguments)
+		if err != nil {
+			return tools.Result{}, err
+		}
+		if refused != "" {
+			return tools.Result{Content: refused, IsError: true}, nil
 		}
 		description, arguments = card, frozen
 	}
-	pending := Pending{
-		ID:          v.nextID(),
-		Tool:        tool.Name,
-		Description: description,
-		Arguments:   arguments,
-	}
-	if err := v.rec.Record(ctx, pending); err != nil {
+	if err := v.rec.Record(ctx, Pending{ID: v.nextID(), Tool: tool.Name, Description: description, Arguments: arguments}); err != nil {
 		return tools.Result{}, err
 	}
 	return tools.Result{Content: confirmationRequested}, nil
-}
-
-func normalizeArguments(raw json.RawMessage) (json.RawMessage, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return json.RawMessage(`{}`), nil
-	}
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, trimmed); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(buf.Bytes()), nil
 }

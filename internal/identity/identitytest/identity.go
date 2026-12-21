@@ -53,11 +53,11 @@ func (i *Identity) Owner(context.Context) (identity.User, []identity.Account, bo
 
 // PairOwner makes the account the owner's, creating the owner when there is none and replacing the owner's account of
 // the same channel when there is one.
-func (i *Identity) PairOwner(_ context.Context, account identity.Account) (identity.User, error) {
+func (i *Identity) PairOwner(_ context.Context, account identity.Account) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.paired = true
 	i.accounts = slices.DeleteFunc(i.accounts, func(a identity.Account) bool { return a.Channel == account.Channel })
 	i.accounts = append(i.accounts, account)
-	return identity.User{ID: ownerID, Owner: true}, nil
+	return nil
 }

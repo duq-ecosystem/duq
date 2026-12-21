@@ -1,10 +1,12 @@
 package telegram
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -22,8 +24,8 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := thinkingLine(c.reasoning); got != c.want {
-				t.Fatalf("thinkingLine(%q) = %q, want %q", c.reasoning, got, c.want)
+			if got := thinkingParagraph(c.reasoning); got != c.want {
+				t.Fatalf("thinkingParagraph(%q) = %q, want %q", c.reasoning, got, c.want)
 			}
 		})
 	}
@@ -31,8 +33,8 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 
 func TestPipelineTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	t.Parallel()
-	d := channel.Draft{Thinking: "First step.\n\nSecond, a < b"}
-	if got, want := richDraft(d), "<tg-thinking>Second, a &lt; b</tg-thinking>"; got != want {
+	d := channel.Draft{Thinking: "First step.\n\nSecond, a < b isn't \"c\""}
+	if got, want := richDraft(d), "<tg-thinking>Second, a &lt; b isn&#39;t &#34;c&#34;</tg-thinking>"; got != want {
 		t.Fatalf("the draft's Markdown is %q, want %q", got, want)
 	}
 }
@@ -107,42 +109,62 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
-// limits are Telegram's published limits of drafts per chat.
-var limits = []Limit{{Calls: 20, Within: 5 * time.Second}, {Calls: 40, Within: 30 * time.Second}}
+// elapse returns when d has passed on the clock of the test's bubble.
+func elapse(d time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	<-ctx.Done()
+}
+
+// drafted reports whether a Draft to the chat of address is made now, the limits of validVariables in force.
+func drafted(t *testing.T, c *Channel, address string) bool {
+	t.Helper()
+	err := c.Draft(t.Context(), address, 7, channel.Draft{Text: "Hi"})
+	if err != nil && !errors.Is(err, channel.ErrDraftLater) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
 
 func TestTheShortLimitSkipsADraft(t *testing.T) {
 	t.Parallel()
-	p := newPace(limits)
-	start := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
-	for i := range 20 {
-		if !p.allow(1, start.Add(time.Duration(i)*100*time.Millisecond)) {
-			t.Fatalf("draft %d was skipped", i+1)
+	synctest.Test(t, func(t *testing.T) {
+		c, _ := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+		for i := range 20 {
+			if !drafted(t, c, "42") {
+				t.Fatalf("draft %d was skipped", i+1)
+			}
+			elapse(100 * time.Millisecond)
 		}
-	}
-	at := start.Add(2 * time.Second)
-	if p.allow(1, at) {
-		t.Error("the 21st draft within 5 seconds was allowed")
-	}
-	if !p.allow(2, at) {
-		t.Error("a draft to another chat was skipped")
-	}
-	if !p.allow(1, start.Add(5*time.Second)) {
-		t.Error("a draft was skipped once the oldest of the 20 was 5 seconds old")
-	}
+		elapse(time.Second)
+		if drafted(t, c, "42") {
+			t.Error("the 21st draft within 5 seconds was allowed")
+		}
+		if !drafted(t, c, "43") {
+			t.Error("a draft to another chat was skipped")
+		}
+		elapse(2 * time.Second)
+		if !drafted(t, c, "42") {
+			t.Error("a draft was skipped once the oldest of the 20 was 5 seconds old")
+		}
+	})
 }
 
 func TestTheLongLimitSkipsADraft(t *testing.T) {
 	t.Parallel()
-	p := newPace(limits)
-	start := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
-	for i := range 40 {
-		if !p.allow(1, start.Add(time.Duration(i)*500*time.Millisecond)) {
-			t.Fatalf("draft %d was skipped", i+1)
+	synctest.Test(t, func(t *testing.T) {
+		c, _ := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+		for i := range 40 {
+			if !drafted(t, c, "42") {
+				t.Fatalf("draft %d was skipped", i+1)
+			}
+			elapse(500 * time.Millisecond)
 		}
-	}
-	if p.allow(1, start.Add(25*time.Second)) {
-		t.Error("the 41st draft within 30 seconds was allowed")
-	}
+		elapse(5 * time.Second)
+		if drafted(t, c, "42") {
+			t.Error("the 41st draft within 30 seconds was allowed")
+		}
+	})
 }
 
 func TestA429HoldsTheDraftsOfTheChatWithoutACall(t *testing.T) {
@@ -164,7 +186,7 @@ func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
 	t.Parallel()
 	for _, d := range []channel.Draft{{}, {Thinking: "Plan", Text: "Hi"}} {
 		err := unreachable(t).Draft(t.Context(), "42", 7, d)
-		if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), strings.Repeat("a", 35)) {
+		if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), credential) {
 			t.Fatalf("Draft of %+v to an unreachable Telegram returned %v, want an error without the token", d, err)
 		}
 	}

@@ -3,6 +3,7 @@ package pairing_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,14 +16,7 @@ import (
 func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 	t.Parallel()
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	first, err := pairing.Code()
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := pairing.Code()
-	if err != nil {
-		t.Fatal(err)
-	}
+	first, second := pairing.Code(), pairing.Code()
 	for _, code := range []string{first, second} {
 		if len(code) != 8 || strings.Trim(code, alphabet) != "" {
 			t.Errorf("the code %q is not 8 characters of %s", code, alphabet)
@@ -54,25 +48,24 @@ func TestAPersonWhoSendsThePairingCodeBecomesTheOwner(t *testing.T) {
 	person := channel.Peer{ExternalID: "42", Address: "chat 42", Name: "Ann"}
 	got, err := pairing.Owner(t.Context(), ids, sentCode{code: "CODE2345", person: person}, "chat", "CODE2345")
 	if err != nil || got != person {
-		t.Fatalf("the pairing returned %+v, %v; want %+v", got, err, person)
+		t.Fatalf("Owner() = %+v, %v; want %+v, nil", got, err, person)
 	}
-	assertOwner(t, ids, identity.Account{Channel: "chat", ExternalID: "42", Address: "chat 42"})
+	_, accounts, ok, err := ids.Owner(t.Context())
+	if want := []identity.Account{{Channel: "chat", ExternalID: "42", Address: "chat 42"}}; err != nil || !ok ||
+		!slices.Equal(accounts, want) {
+		t.Errorf("identity Owner() = %+v, %v, %v; want %+v, true, nil", accounts, ok, err, want)
+	}
 }
 
 func TestThePersonOfAnIdentifierBecomesTheOwner(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()
 	if err := pairing.OwnerByIdentifier(t.Context(), ids, "chat", "42"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("OwnerByIdentifier() returned %v", err)
 	}
-	assertOwner(t, ids, identity.Account{Channel: "chat", ExternalID: "42", Address: "42"})
-}
-
-// assertOwner checks that the owner of ids has the one account want.
-func assertOwner(t *testing.T, ids identity.Identity, want identity.Account) {
-	t.Helper()
 	_, accounts, ok, err := ids.Owner(t.Context())
-	if err != nil || !ok || len(accounts) != 1 || accounts[0] != want {
-		t.Errorf("the owner has the accounts %+v (paired %v, %v), want %+v", accounts, ok, err, want)
+	if want := []identity.Account{{Channel: "chat", ExternalID: "42", Address: "42"}}; err != nil || !ok ||
+		!slices.Equal(accounts, want) {
+		t.Errorf("identity Owner() = %+v, %v, %v; want %+v, true, nil", accounts, ok, err, want)
 	}
 }

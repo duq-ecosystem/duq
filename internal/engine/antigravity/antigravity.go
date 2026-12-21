@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
@@ -57,6 +59,12 @@ mcpServers: []
 # Instructions
 {{.System}}`
 
+// agent is the parsed agentTemplate.
+var agent = template.Must(template.New("agent").Funcs(template.FuncMap{"json": func(v string) (string, error) { //nolint:gochecknoglobals // a constant template, parsed once.
+	quoted, err := json.Marshal(v)
+	return string(quoted), err
+}}).Parse(agentTemplate))
+
 // sessionNotFound is the JSON-RPC error code of the runtime for a session it does not have.
 const sessionNotFound = -32002
 
@@ -64,13 +72,13 @@ const sessionNotFound = -32002
 const authenticationRequired = -32000
 
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
-func Adapter() engine.Adapter {
-	return engine.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New:      New,
 		Login:    Login,
 		SignedIn: SignedIn,
 		Runtime:  true,
-		Setup: engine.Setup{
+		Setup: adapter.Setup{
 			Description: "Google Antigravity CLI, your Google account",
 			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 			Executable:  ".local/bin/agy",
@@ -80,28 +88,20 @@ func Adapter() engine.Adapter {
 
 // Engine runs calls on the Antigravity CLI.
 type Engine struct {
-	cfg    engine.Config
-	rt     *runtime
-	bridge *mcpbridge.Bridge
-	closed bool
+	*process.Kept[*runtime]
+	cfg adapter.Config
+	// spawn starts the runtime's command: process.Start, or in a test the test's process.
+	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
-type mcpConfig struct {
-	url           string
-	authorization string
-	tools         map[string]bool
-	// digest is the toolsDigest of the offered tools.
-	digest string
-}
-
-// New returns the engine with its MCP bridge. The runtime starts with the first call.
-func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, bridge: mcpbridge.New(cfg.Log)}, nil
+// New returns the engine. The runtime starts with the first call.
+func New(cfg adapter.Config) (engine.Engine, error) {
+	return &Engine{Kept: process.NewKept[*runtime](cfg), cfg: cfg, spawn: process.Start}, nil
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
 // status 0 means signed in, 1 signed out, and any other is an error.
-func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	err := command(ctx, cfg, "login", "--status").Run()
 	var exitErr *exec.ExitError
 	switch {
@@ -116,108 +116,57 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 
 // command returns the runtime's command with args, in the engine's directory, with the engine's environment and
 // none of this process's.
-func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
-	cmd.Dir = cfg.Dir
+func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, cfg.Place.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
+	cmd.Dir = cfg.Place.Dir
 	cmd.Env = []string{
-		"HOME=" + cfg.Dir,
+		"HOME=" + cfg.Place.Dir,
 		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
 		"AGY_CLI_AUTO_COMPACT_OVERRIDE=100%",
 	}
 	return cmd
 }
 
-// Step gives the context to the runtime in the session of the request, or in a session built from the context. A call
-// that outlasts the time limit stops the runtime, so that the next call starts another.
+// Step gives the context to the runtime in the session of the request, or in a session built from the context.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	return process.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, e.stop)
+	return e.Run(ctx, req.Tools, func(ctx context.Context, offer mcpbridge.Offer) (process.Answer, error) {
+		return e.step(ctx, req, offer)
+	})
 }
 
-// step runs a call without its time limit.
-func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	mcp, err := e.prepareTools(ctx, req.Tools)
+// step runs a call with the tools of the offer.
+func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.Offer) (process.Answer, error) {
+	rt, err := e.running(ctx, req.System, offer)
 	if err != nil {
-		return engine.Reply{}, err
-	}
-	rt, err := e.runtime(ctx, req.System, mcp)
-	if err != nil {
-		return engine.Reply{}, err
+		return process.Answer{}, err
 	}
 	session, fresh, err := rt.open(ctx, req.Session)
 	if hasCode(err, authenticationRequired) {
 		// The runtime reads the sign-in when it starts, so the next step starts another one.
-		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.stop())
+		return process.Answer{}, errors.Join(engine.ErrSignedOut, e.Stop())
 	}
 	if err != nil {
-		return engine.Reply{}, rt.cause(err)
+		return process.Answer{}, rt.cause(err)
 	}
-	c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), req.Watch, mcp.tools)
+	c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), req.Watch)
 	if err != nil {
-		return engine.Reply{}, rt.cause(err)
+		return process.Answer{}, rt.cause(err)
 	}
-	parts, err := e.bridge.Taken()
-	if err != nil {
-		return engine.Reply{}, err
-	}
-	reply, err := c.reply(resp, parts)
-	if err != nil {
-		return engine.Reply{}, err
-	}
-	reply.Session = session
-	return reply, nil
+	answer, err := c.answer(resp)
+	answer.Session = session
+	return answer, err
 }
 
-// prepareTools offers the provider's tools through the bridge and returns where the runtime reaches them, their names
-// and their digest.
-func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcpConfig, error) {
-	offer, err := e.bridge.Offer(ctx, provider)
-	if err != nil || offer.URL == "" {
-		return mcpConfig{}, err
-	}
-	names := make(map[string]bool, len(offer.Tools))
-	for _, tl := range offer.Tools {
-		names[tl.Name] = true
-	}
-	return mcpConfig{url: offer.URL, authorization: offer.Authorization, tools: names, digest: toolsDigest(offer.Tools)}, nil
-}
-
-// Close stops the runtime process and the MCP bridge.
-func (e *Engine) Close() error {
-	e.closed = true
-	return errors.Join(e.stop(), e.bridge.Close())
-}
-
-// stop stops the runtime process, if there is one.
-func (e *Engine) stop() error {
-	if e.rt == nil {
-		return nil
-	}
-	rt := e.rt
-	e.rt = nil
-	return rt.proc.Stop()
-}
-
-// runtime returns the running runtime process, starting one when there is none, the last one has exited, or it was
+// running returns the running runtime process, starting one when there is none, the last one has exited, or it was
 // started with another system text, MCP bridge address or offered tools.
-func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
-	if e.closed {
-		return nil, engine.ErrClosed
-	}
-	if e.rt != nil && e.rt.proc.Running() && e.rt.serves(system, mcp) {
-		return e.rt, nil
-	}
-	if err := e.stop(); err != nil {
-		return nil, err
-	}
-	if err := writeFiles(e.cfg.Dir, system, mcp.url, mcp.authorization); err != nil {
-		return nil, err
-	}
-	rt, err := start(ctx, e.cfg, system, mcp)
-	if err != nil {
-		return nil, err
-	}
-	e.rt = rt
-	return rt, nil
+func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
+	digest := toolsDigest(offer.Tools)
+	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer.URL, digest) }, func() (*runtime, error) {
+		if err := writeFiles(e.cfg.Place.Dir, system, offer.URL, offer.Authorization); err != nil {
+			return nil, err
+		}
+		return e.start(ctx, system, offer, digest)
+	})
 }
 
 // toolsDigest returns the hex SHA-256 over the name, description and input schema of each tool, in the order given.
@@ -236,15 +185,8 @@ func toolsDigest(listed []tools.Tool) string {
 // agentFile returns the agent file that replaces the runtime's own agent, with the system text and Duq's MCP server at
 // mcpURL, which the runtime presents authorization to, when it is not empty.
 func agentFile(system, mcpURL, authorization string) (string, error) {
-	tmpl, err := template.New("agent").Funcs(template.FuncMap{"json": func(v string) (string, error) {
-		quoted, err := json.Marshal(v)
-		return string(quoted), err
-	}}).Parse(agentTemplate)
-	if err != nil {
-		return "", err
-	}
 	var file strings.Builder
-	err = tmpl.Execute(&file, map[string]string{
+	err := agent.Execute(&file, map[string]string{
 		"Name": agentName, "Server": mcpbridge.ServerName, "URL": mcpURL, "Authorization": authorization, "System": system,
 	})
 	return file.String(), err

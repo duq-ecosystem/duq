@@ -32,5 +32,5 @@ type Identity interface {
 	Owner(ctx context.Context) (User, []Account, bool, error)
 	// PairOwner makes the account the owner's, in one transaction: it creates the owner when there is none, and
 	// replaces the owner's account of the same channel when there is one.
-	PairOwner(ctx context.Context, account Account) (User, error)
+	PairOwner(ctx context.Context, account Account) error
 }

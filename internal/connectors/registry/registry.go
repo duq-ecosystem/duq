@@ -16,19 +16,18 @@ import (
 
 // Client reads the registry.
 type Client struct {
-	transport http.RoundTripper
-	base      string
-	limit     int
-	timeout   time.Duration
+	http  *http.Client
+	base  string
+	limit int
 }
 
 // New returns the client of the registry at base, reached through transport, that asks a search for at most limit
 // servers and bounds each request by timeout.
 func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
-	return &Client{transport: transport, base: base, limit: limit, timeout: timeout}
+	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit}
 }
 
-// Search returns the servers of the registry whose name has the words.
+// Search returns the active servers of the registry whose name has the words.
 func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, error) {
 	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
 	var list struct {
@@ -48,13 +47,11 @@ func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, 
 
 // get reads the JSON the registry answers to a GET of path into v, within the client's timeout.
 func (c *Client) get(ctx context.Context, path string, v any) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := c.transport.RoundTrip(req)
+	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
 	}
@@ -89,31 +86,22 @@ type response struct {
 	} `json:"_meta"`
 }
 
-// entry returns the entry of r, and whether Duq can connect it: it is active and has a remote of the type
-// streamable-http or sse, the first of which is used.
+// entry returns the entry of r with its remotes, and whether it is active.
 func (r response) entry() (connectors.Entry, bool) {
-	if r.Meta.Official.Status != "active" {
-		return connectors.Entry{}, false
-	}
+	e := connectors.Entry{Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description}
 	for _, remote := range r.Server.Remotes {
-		if remote.Type != connectors.StreamableHTTP && remote.Type != connectors.SSE {
-			continue
-		}
-		var headers []connectors.Header
+		var headers []connectors.Header //nolint:prealloc // a remote without headers has none, not an empty list.
 		for _, h := range remote.Headers {
 			headers = append(headers, connectors.Header{
 				Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired,
 			})
 		}
-		return connectors.Entry{
-			Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description,
-			URL: remote.URL, Transport: remote.Type, Headers: headers,
-		}, true
+		e.Remotes = append(e.Remotes, connectors.Remote{Transport: remote.Type, URL: remote.URL, Headers: headers})
 	}
-	return connectors.Entry{}, false
+	return e, r.Meta.Official.Status == "active"
 }
 
-// Get returns the latest version of the server name.
+// Get returns the latest version of the server name, or an error when it is not active.
 func (c *Client) Get(ctx context.Context, name string) (connectors.Entry, error) {
 	var r response
 	if err := c.get(ctx, "/v0.1/servers/"+url.PathEscape(name)+"/versions/latest", &r); err != nil {
@@ -121,7 +109,7 @@ func (c *Client) Get(ctx context.Context, name string) (connectors.Entry, error)
 	}
 	e, ok := r.entry()
 	if !ok {
-		return connectors.Entry{}, fmt.Errorf("%s is not an active server with a remote address", name)
+		return connectors.Entry{}, fmt.Errorf("%s is not an active server", name)
 	}
 	return e, nil
 }

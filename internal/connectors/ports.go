@@ -15,24 +15,27 @@ type Servers interface {
 	// Call calls the tool of the server with the arguments.
 	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
-	// returns the tools the server lists. The session is bounded by ctx alone.
+	// returns the tools the server lists. The session is bounded by ctx alone. Over a transport Duq does not sign in
+	// over, it returns ErrNoSignIn before any request.
 	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error)
 }
 
 // Registry is where a server is found by its name.
 type Registry interface {
-	// Search returns the servers of the registry whose name has the words.
+	// Search returns the active servers of the registry whose name has the words.
 	Search(ctx context.Context, words string) ([]Entry, error)
-	// Get returns the latest version of the server name.
+	// Get returns the latest version of the server name, or an error when it is not active.
 	Get(ctx context.Context, name string) (Entry, error)
 }
 
 // ErrUnauthorized is the error of a server that answered with the status 401.
 var ErrUnauthorized = errors.New("the server asks for a sign-in")
 
-// ErrTooLarge is the error of a server that answered with a response longer than the client's bound; the error of the
-// call names the bound after it.
-var ErrTooLarge = errors.New("answered with more than")
+// ErrNoSignIn is the error of a server sent a sign-in over a transport Duq does not sign in over.
+var ErrNoSignIn = errors.New("the transport of the server is not one Duq signs in over")
+
+// ErrTooLarge is the error of a server that answered with a response longer than the client's bound.
+var ErrTooLarge = errors.New("the answer is longer than Duq reads")
 
 // Server is where an MCP server is and what it is sent.
 type Server struct {
@@ -86,9 +89,9 @@ type Authorization struct {
 	Iss   string
 }
 
-// Fetch gives the owner the authorization link and returns what the authorization server then sent to the redirect
-// address.
-type Fetch func(ctx context.Context, link string) (Authorization, error)
+// Fetch gives the owner the authorization link, whose state is state, and returns what the authorization server then
+// sent to the redirect address.
+type Fetch func(ctx context.Context, link, state string) (Authorization, error)
 
 // Header is a header a server declares.
 type Header struct {
@@ -100,14 +103,19 @@ type Header struct {
 	Required bool   `json:"required"`
 }
 
-// Entry is a server of the registry that Duq can connect: active, with a remote address.
+// Entry is an active server of the registry.
 type Entry struct {
 	// Name is the server's name in the registry, such as io.github.user/weather.
 	Name        string
 	Title       string
 	Description string
-	// URL and Transport are of the server's first remote of the transport StreamableHTTP or SSE.
-	URL       string
+	Remotes     []Remote
+}
+
+// Remote is an address a server of the registry is reached at, as the registry gives it.
+type Remote struct {
+	// Transport is the remote's type, such as StreamableHTTP or SSE.
 	Transport string
+	URL       string
 	Headers   []Header
 }

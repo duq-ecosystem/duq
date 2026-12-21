@@ -82,22 +82,16 @@ func (s *Store) Remove(_ context.Context, name string) error {
 	return nil
 }
 
-// SetTools replaces the tools of the connector name, keeping the present state of every tool unchanged, and marks it
-// connected.
-func (s *Store) SetTools(_ context.Context, name string, tools []connectors.Tool) error {
+// ReplaceTools gives replace the tools of the connector name and keeps those it returns, and marks it connected, all
+// under the lock of the store.
+func (s *Store) ReplaceTools(_ context.Context, name string, replace func(present []connectors.Tool) []connectors.Tool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[name]
 	if !ok {
 		return connectors.ErrNotFound
 	}
-	tools = cloneTools(tools)
-	for i, t := range tools {
-		if j := slices.IndexFunc(e.tools, t.Unchanged); j >= 0 {
-			tools[i].State = e.tools[j].State
-		}
-	}
-	e.tools = tools
+	e.tools = cloneTools(replace(cloneTools(e.tools)))
 	slices.SortFunc(e.tools, func(a, b connectors.Tool) int { return a.Position - b.Position })
 	e.connector.Connected = true
 	return nil
@@ -128,11 +122,18 @@ func cloneTools(tools []connectors.Tool) []connectors.Tool {
 func (s *Store) SetState(_ context.Context, name string, tools []string, st connectors.State) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e, ok := s.entries[name]; ok {
-		for i := range e.tools {
-			if slices.Contains(tools, e.tools[i].Name) {
-				e.tools[i].State = st
-			}
+	e, ok := s.entries[name]
+	if !ok {
+		return connectors.ErrNotFound
+	}
+	for _, tool := range tools {
+		if !slices.ContainsFunc(e.tools, func(t connectors.Tool) bool { return t.Name == tool }) {
+			return connectors.ErrNotFound
+		}
+	}
+	for i := range e.tools {
+		if slices.Contains(tools, e.tools[i].Name) {
+			e.tools[i].State = st
 		}
 	}
 	return nil

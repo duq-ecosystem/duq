@@ -7,6 +7,7 @@ package claude
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,30 +15,30 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// The texts of these errors are shown to the owner as sentences, so they end with a period.
 var (
-	errNoResult = errors.New("the Claude CLI exited without a result.")           //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errLimit    = errors.New("the Claude subscription's usage limit is reached.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	errLimit = errors.New("the Claude subscription's usage limit is reached.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
+	// errSessionLost is the outcome of a call in a session the CLI does not have.
+	errSessionLost = errors.New("the Claude CLI has no such session")
 )
 
 // Adapter returns the adapter of the Claude Code CLI. The vendor's installer puts the executable at
 // ~/.local/bin/claude.
-func Adapter() engine.Adapter {
-	return engine.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New:         New,
 		Login:       Login,
 		SignedIn:    SignedIn,
 		Credentials: true,
 		Runtime:     true,
-		Setup: engine.Setup{
+		Setup: adapter.Setup{
 			Description: "Claude Code CLI, your Claude subscription",
 			Install:     "curl -fsSL https://claude.ai/install.sh | bash",
 			Executable:  ".local/bin/claude",
@@ -45,19 +46,24 @@ func Adapter() engine.Adapter {
 	}
 }
 
-// command returns the CLI's command with args, in the directory <Dir>/claude/work, with exactly the environment the
-// adapter gives the CLI; the token is part of it when it is not empty. The CLI's own directory is <Dir>/claude.
-func command(ctx context.Context, cfg engine.Config, token string, args ...string) (*exec.Cmd, error) {
-	work := filepath.Join(cfg.Dir, "claude", "work")
-	if err := os.MkdirAll(work, 0o700); err != nil {
+// cliDir returns the CLI's own directory, <Dir>/claude.
+func cliDir(cfg adapter.Config) string { return filepath.Join(cfg.Place.Dir, "claude") }
+
+// workDir returns the directory the CLI runs in.
+func workDir(cfg adapter.Config) string { return filepath.Join(cliDir(cfg), "work") }
+
+// command returns the CLI's command with args, in its work directory, which it creates, with exactly the environment
+// the adapter gives the CLI; the token is part of it when it is not empty.
+func command(ctx context.Context, cfg adapter.Config, token string, args ...string) (*exec.Cmd, error) {
+	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
-	cmd.Dir = work
+	cmd := exec.CommandContext(ctx, cfg.Place.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
+	cmd.Dir = workDir(cfg)
 	cmd.Env = []string{
-		"HOME=" + cfg.Dir,
-		"PATH=" + cfg.Path,
-		"CLAUDE_CONFIG_DIR=" + filepath.Join(cfg.Dir, "claude"),
+		"HOME=" + cfg.Place.Dir,
+		"PATH=" + cfg.Place.Path,
+		"CLAUDE_CONFIG_DIR=" + cliDir(cfg),
 		// The context is Duq's: the CLI neither compacts it nor adds a memory to it.
 		"DISABLE_AUTO_COMPACT=1",
 		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
@@ -71,13 +77,13 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 }
 
 // SignedIn reports whether a token is kept.
-func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	_, ok, err := cfg.Credentials.Load(ctx)
 	return ok, err
 }
 
 // check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
-func check(ctx context.Context, cfg engine.Config, token string) error {
+func check(ctx context.Context, cfg adapter.Config, token string) error {
 	e := newEngine(cfg)
 	_, err := e.timed(ctx, engine.Request{
 		System:   "Answer in one word.",
@@ -88,20 +94,20 @@ func check(ctx context.Context, cfg engine.Config, token string) error {
 
 // Engine runs calls on the Claude Code CLI.
 type Engine struct {
-	cfg    engine.Config
-	proc   *cli
-	bridge *mcpbridge.Bridge
-	closed bool
+	*process.Kept[*cli]
+	cfg adapter.Config
+	// spawn starts a command of the CLI: process.Start, or in a test the test's process.
+	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
 // New returns the engine. The CLI starts with the first call.
-func New(cfg engine.Config) (engine.Engine, error) {
+func New(cfg adapter.Config) (engine.Engine, error) {
 	return newEngine(cfg), nil
 }
 
-// newEngine returns the engine of the configuration with its MCP bridge.
-func newEngine(cfg engine.Config) *Engine {
-	return &Engine{cfg: cfg, bridge: mcpbridge.New(cfg.Log)}
+// newEngine returns the engine of the configuration.
+func newEngine(cfg adapter.Config) *Engine {
+	return &Engine{Kept: process.NewKept[*cli](cfg), cfg: cfg, spawn: process.Start}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
@@ -118,67 +124,36 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, err
 }
 
-// timed runs a call with the token within the time limit. A call that outlasts it stops the CLI, so that the next call
-// starts another.
+// timed runs a call with the token within the time limit.
 func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	return process.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req, token) }, e.stop)
+	return e.Run(ctx, req.Tools, func(ctx context.Context, offer mcpbridge.Offer) (process.Answer, error) {
+		return e.step(ctx, req, token, offer)
+	})
 }
 
-// step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
-// given the whole context: the session is a cache of the context.
-func (e *Engine) step(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	mcpConfig, err := e.prepareTools(ctx, req.Tools)
+// step runs a call with the tools of the offer. A session the CLI does not have is replaced once by a new session that
+// is given the whole context: the session is a cache of the context.
+func (e *Engine) step(ctx context.Context, req engine.Request, token string, offer mcpbridge.Offer) (process.Answer, error) {
+	want := run{system: req.System, session: req.Session, tools: offer.URL != ""}
+	p, err := e.running(want, token, offer) //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
 	if err != nil {
-		return engine.Reply{}, err
+		return process.Answer{}, err
 	}
-	hasTools := mcpConfig != ""
-	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig) //nolint:contextcheck // the process outlives the call: it stops with stop or close.
-	if err != nil {
-		return engine.Reply{}, err
-	}
-	reply, err := e.call(ctx, p, transcript.Prompt(req, fresh), req.Watch, hasTools)
+	answer, err := e.call(ctx, p, transcript.Prompt(req, want.session == ""), req.Watch)
 	if !errors.Is(err, errSessionLost) {
-		return reply, err
+		return answer, err
 	}
-	if p, _, err = e.process(req.System, "", token, mcpConfig); err != nil { //nolint:contextcheck // the process outlives the call: it stops with stop or close.
-		return engine.Reply{}, err
+	want.session = ""
+	if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
+		return process.Answer{}, err
 	}
-	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch, hasTools)
+	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch)
 }
 
-// prepareTools offers the provider's tools through the bridge and returns the path of the MCP config that names it,
-// or "" when there are no tools.
-func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (string, error) {
-	offer, err := e.bridge.Offer(ctx, provider)
-	if err != nil || offer.URL == "" {
-		return "", err
-	}
-	return writeMCPConfig(e.cfg.Dir, offer.URL, offer.Authorization)
-}
-
-// process returns the running process of the system text, MCP config path, and session, and whether its session is
-// fresh, that is, holds none of the earlier messages. Otherwise it stops the process there is and starts another with
-// the token: in the session when one is named, in a new session when none is.
-func (e *Engine) process(system, session, token, mcpConfig string) (*cli, bool, error) {
-	if e.closed {
-		return nil, false, engine.ErrClosed
-	}
-	if p := e.proc; p != nil && p.serves(system, session, mcpConfig) {
-		return p, false, nil
-	}
-	if err := e.stop(); err != nil {
-		return nil, false, err
-	}
-	fresh := session == ""
-	if fresh {
-		session = newSession()
-	}
-	p, err := start(e.cfg, token, system, session, fresh, mcpConfig)
-	if err != nil {
-		return nil, false, err
-	}
-	e.proc = p
-	return p, fresh, nil
+// running returns the running process of want, or starts another with the token and the tools of the offer: in the
+// session of want when it names one, in a new session when it does not.
+func (e *Engine) running(want run, token string, offer mcpbridge.Offer) (*cli, error) {
+	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return e.start(token, want, offer) })
 }
 
 // token returns the kept token; without one the engine is signed out.
@@ -192,7 +167,7 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 
 // call gives the texts to the process as one user message and returns the answer the result of the CLI names; watch,
 // when set, gets the model's message as it is written.
-func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(dialog.Message), hasTools bool) (engine.Reply, error) {
+func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(dialog.Message)) (process.Answer, error) {
 	defer context.AfterFunc(ctx, func() { e.kill(p) })()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
@@ -202,7 +177,7 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(di
 	for {
 		line, err := p.next()
 		if err != nil {
-			return engine.Reply{}, errors.Join(sent, err)
+			return process.Answer{}, errors.Join(sent, err)
 		}
 		written.read(line)
 		if line.Type == "result" {
@@ -215,8 +190,8 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(di
 			failure = line.Error
 		}
 		for _, block := range line.Message.Content {
-			if block.Type == "tool_use" && (!hasTools || !strings.HasPrefix(block.Name, mcpbridge.ToolPrefix)) {
-				return engine.Reply{}, errors.Join(engine.ErrToolRejected, e.stop())
+			if block.Type == "tool_use" && (!p.tools || !strings.HasPrefix(block.Name, mcpbridge.ToolPrefix)) {
+				return process.Answer{}, errors.Join(engine.ErrToolRejected, e.Stop())
 			}
 		}
 	}
@@ -229,46 +204,20 @@ func (e *Engine) kill(p *cli) {
 	}
 }
 
-// result returns the answer of the result line, or the error the core failed the step's tool calls with, or the error
-// the line or an assistant line named. A refused token stops the process.
-func (e *Engine) result(p *cli, line outputLine, reasoning, failure string) (engine.Reply, error) {
+// result returns the answer of the result line, or the error the line or an assistant line named. A refused token
+// stops the process.
+func (e *Engine) result(p *cli, line outputLine, reasoning, failure string) (process.Answer, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
-		return engine.Reply{}, errSessionLost
+		return process.Answer{}, errSessionLost
 	case failure == "authentication_failed":
-		return engine.Reply{}, errors.Join(errTokenRefused, e.stop())
+		return process.Answer{}, errors.Join(errTokenRefused, e.Stop())
 	case failure == "rate_limit":
-		return engine.Reply{}, errLimit
+		return process.Answer{}, errLimit
 	}
-	parts, err := e.bridge.Taken()
-	if err != nil {
-		return engine.Reply{}, err
-	}
-	reply, err := line.outcome(reasoning, parts)
+	answer, err := line.outcome(reasoning)
 	if err == nil {
-		p.session = reply.Session
+		p.session = answer.Session
 	}
-	return reply, err
-}
-
-// Close closes the input of the process, if there is one, waits for it to exit, and stops the MCP bridge.
-func (e *Engine) Close() error {
-	e.closed = true
-	var procErr error
-	if e.proc != nil {
-		p := e.proc
-		e.proc = nil
-		procErr = p.proc.Close()
-	}
-	return errors.Join(procErr, e.bridge.Close())
-}
-
-// stop kills the process, if there is one, and waits for it to exit.
-func (e *Engine) stop() error {
-	if e.proc == nil {
-		return nil
-	}
-	p := e.proc
-	e.proc = nil
-	return p.proc.Stop()
+	return answer, err
 }

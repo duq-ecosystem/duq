@@ -14,6 +14,9 @@ const NamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
 
 var namePattern = regexp.MustCompile(NamePattern)
 
+// ErrInvalidName is the error of a name outside the node name pattern.
+var ErrInvalidName = errors.New("invalid node name")
+
 // ValidName reports whether name is the name of a node.
 func ValidName(name string) bool { return namePattern.MatchString(name) }
 
@@ -25,6 +28,15 @@ func ValidKey(key string) bool {
 	_, err := hex.DecodeString(key)
 	return len(key) == KeyDigits && err == nil
 }
+
+// NameHeader is the metadata key of the name a node opens its tunnel with.
+const NameHeader = "duq-node-name"
+
+// KeyHeader is the metadata key of the key a node opens its tunnel with, given after KeyScheme.
+const KeyHeader = "authorization"
+
+// KeyScheme is the prefix of a node's key in KeyHeader.
+const KeyScheme = "Bearer "
 
 // KeyHash is what the store of secrets keeps of a node's key: the SHA-256 of its text, as lowercase hexadecimal
 // digits.

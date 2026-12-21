@@ -1,37 +1,36 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
 
-// The types of the events of a turn, in the order a delivered answer leaves them.
+// The types of the events, kept in the append-only journal (A-6).
 const (
+	// The events of a turn, in the order a delivered answer leaves them.
 	inputReceived   = "input.received"
 	turnStarted     = "turn.started"
 	modelReplied    = "model.replied"
 	turnFinished    = "turn.finished"
 	answerDelivered = "answer.delivered"
+	// answerWithheld closes a turn whose answer sends nothing: nothing was sent.
+	answerWithheld = "answer.withheld"
+	// contextCompacted records a summary of the conversation, made before the model call of the turn it names.
+	contextCompacted = "context.compacted"
+	// ownerGreeted recorded the fixed greeting of the owner through a channel, which earlier versions sent; journals
+	// written by them hold it, and it changes nothing.
+	ownerGreeted = "owner.greeted"
+	// The events of an approval lifecycle.
+	approvalRequested = "approval.requested"
+	approvalShown     = "approval.shown"
+	approvalDecided   = "approval.decided"
+	toolExecuted      = "tool.executed"
 )
-
-// answerWithheld is the type of the event that closes a turn whose answer is the silence marker: nothing was sent.
-const answerWithheld = "answer.withheld"
-
-// contextCompacted is the type of the event that records a summary of the conversation, made before the model call
-// of the turn it names.
-const contextCompacted = "context.compacted"
-
-// ownerGreeted is the type of the event that recorded the fixed greeting of the owner through a channel, which earlier
-// versions sent; journals written by them hold it, and it changes nothing.
-const ownerGreeted = "owner.greeted"
 
 // versionOrigin begins the origin of the input of a version, followed by the version.
 const versionOrigin = "version:"
@@ -47,25 +46,23 @@ const (
 	kindApproval kind = "approval"
 )
 
-// unknownKindError is the error of an input.received of a kind the table of kinds does not hold, an empty one
-// included.
-type unknownKindError kind
-
-func (k unknownKindError) Error() string { return fmt.Sprintf("unknown input kind %q", string(k)) }
-
-// inputKind is everything that differs between the kinds of input; a nil function leaves a turn of the kind as a turn
-// of a message is there.
+// inputKind is everything the fold does differently for the kinds of input.
 type inputKind struct {
 	// received takes what the input.received e tells the state beyond the turn it opens.
 	received func(s *state, e journal.Event)
-	// text returns the answer of the finished turn in place of the model's.
-	text func(t *turn) string
-	// start records the turn.started of the turn in place of putting its message into the context.
+	// text returns what the owner is sent of the finished turn that did not fail, and whether anything is sent.
+	text func(t *turn) (string, bool)
+	// start records the turn.started of the turn.
 	start func(s *state, t *turn)
 	// seen returns the message of the turn as the model sees it.
 	seen func(t *turn) dialog.Message
-	// before runs before the step of the turn and reports whether the step goes on.
-	before func(ctx context.Context, t *turn) (bool, error)
+}
+
+// kinds is the table of the kinds of input.
+var kinds = map[kind]inputKind{ //nolint:gochecknoglobals // the table of the fold: a map cannot be a constant.
+	kindMessage:  {received: (*state).nothingBeyond, text: (*turn).modelAnswer, start: (*state).see, seen: (*turn).messageSeen},
+	kindVersion:  {received: (*state).greeted, text: (*turn).modelAnswer, start: (*state).see, seen: (*turn).messageSeen},
+	kindApproval: {received: (*state).nothingBeyond, text: (*turn).approvalAnswer, start: (*state).seeDecision, seen: (*turn).approvalNotice},
 }
 
 // inputData is the data of an input.received.
@@ -102,7 +99,10 @@ type finishedData struct {
 	Error string `json:"error,omitempty"`
 }
 
-// approvalRequestedData is the data of an approval.requested event.
+// noData is the data of a turn.started, an answer.delivered and an answer.withheld: nothing.
+type noData struct{}
+
+// approvalRequestedData is the data of an approval.requested event: the pending call and where its card is shown.
 type approvalRequestedData struct {
 	ID          string          `json:"id"`
 	Tool        string          `json:"tool"`
@@ -112,35 +112,55 @@ type approvalRequestedData struct {
 	Address     string          `json:"address"`
 }
 
-// requestedData returns the data of the approval.requested of the pending call p shown at the address of the channel.
-func requestedData(p approval.Pending, channel, address string) approvalRequestedData {
-	return approvalRequestedData{
-		ID: p.ID, Tool: p.Tool, Description: p.Description, Arguments: p.Arguments, Channel: channel, Address: address,
-	}
+// approvalShownData is the data of an approval.shown event.
+type approvalShownData struct {
+	ID        string `json:"id"`
+	MessageID string `json:"message_id"`
 }
 
-// pending returns the pending call the approval.requested d records.
-func (d approvalRequestedData) pending() approval.Pending {
-	return approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments}
-}
+// decision is how an approval was decided, as an approval.decided keeps it.
+type decision string
+
+// The decisions of an approval: by the owner's press, or left unanswered by the owner's next message.
+const (
+	approved   decision = "approved"
+	rejected   decision = "rejected"
+	unanswered decision = "unanswered"
+)
 
 // approvalDecidedData is the data of an approval.decided event.
 type approvalDecidedData struct {
-	ID string `json:"id"`
-	// Status is the channel.ApprovalStatus of the decision.
-	Status string `json:"status"`
+	ID     string   `json:"id"`
+	Status decision `json:"status"`
 }
 
-// event returns an event of the turn with the data.
-func event(turn int64, eventType string, data any) (journal.Event, error) {
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return journal.Event{}, err
+// toolExecutedData is the data of a tool.executed event.
+type toolExecutedData struct {
+	ID      string `json:"id"`
+	Tool    string `json:"tool"`
+	Content string `json:"content"`
+	IsError bool   `json:"is_error"`
+}
+
+// record is an event of a turn before it is marshalled: its type and its data.
+type record struct {
+	eventType string
+	data      any
+}
+
+// on returns the handler of the events of an open turn whose data is a T: it decodes the data and has handle take it.
+func on[T any](handle func(*state, *turn, T) error) func(*state, *turn, journal.Event) error {
+	return func(s *state, t *turn, e journal.Event) error {
+		var d T
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return err
+		}
+		return handle(s, t, d)
 	}
-	return journal.Event{Turn: turn, Type: eventType, Data: raw}, nil
 }
 
-// turn is what the journal says about one turn whose answer is not delivered or withheld yet.
+// turn is what the journal says about one open turn: one whose answer is not delivered or withheld yet, or one of
+// whose requested approvals is not shown yet.
 type turn struct {
 	seq    int64
 	origin string
@@ -151,14 +171,26 @@ type turn struct {
 	// answer is the text of the model's message once it replied.
 	answer string
 	// failure is the cause of a failed turn.
-	failure      string
-	finished     bool
-	answered     bool
-	contextAdded bool
-	requested    []*openApproval
-	decided      *decidedApproval
-	executed     *toolExecutedData
-	unanswered   []openApproval
+	failure    string
+	finished   bool
+	answered   bool
+	requested  []*openApproval
+	decided    *decidedApproval
+	executed   *toolExecutedData
+	unanswered []openApproval
+}
+
+// openApproval holds a pending approval folded from approval.requested until it is decided.
+type openApproval struct {
+	approvalRequestedData
+	messageID string
+	shown     bool
+}
+
+// decidedApproval records the approval decided on a kindApproval turn.
+type decidedApproval struct {
+	approvalRequestedData
+	status decision
 }
 
 // text is what the owner is sent once the turn has finished, and whether anything is sent.
@@ -166,19 +198,32 @@ func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
 	}
-	if t.kind.text != nil {
-		return shown(t.kind.text(t))
+	return t.kind.text(t)
+}
+
+// modelAnswer returns what the owner is sent of the model's answer of the turn.
+func (t *turn) modelAnswer() (string, bool) { return shown(t.answer) }
+
+// approvalAnswer returns what the owner is sent of a finished turn of an approval: nothing when the approval was no
+// longer pending and the turn ended without a step, else the model's answer.
+func (t *turn) approvalAnswer() (string, bool) {
+	if t.decided == nil {
+		return "", false
 	}
-	return shown(t.answer)
+	return t.modelAnswer()
+}
+
+// unshown returns the requested approvals of t that have not been shown.
+func (t *turn) unshown() []*openApproval {
+	return slices.DeleteFunc(slices.Clone(t.requested), func(ap *openApproval) bool { return ap.shown })
 }
 
 // state is the view of the journal the runner works from.
 type state struct {
-	// kinds is the table of the kinds of input.
-	kinds map[kind]inputKind
 	// last is the seq of the last event read.
 	last int64
-	// open holds the turns without answer.delivered or answer.withheld, in seq order.
+	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
+	// seq order.
 	open []*turn
 	// context holds the user message of every started turn as the model sees it, the model message of every
 	// model.replied and, for a failed turn, what the owner was told as a message of the assistant, of the turns the
@@ -198,79 +243,49 @@ type state struct {
 	approvals []*openApproval
 }
 
-// entry is a message of the context with the seq of the input.received of its turn.
-type entry struct {
-	turn    int64
-	message dialog.Message
+// next returns the first open turn; nil for none.
+func (s *state) next() *turn {
+	if len(s.open) == 0 {
+		return nil
+	}
+	return s.open[0]
 }
 
-// messages returns the messages of the context of the turns up to the one whose input.received has the seq through.
-func (s *state) messages(through int64) []dialog.Message {
-	var out []dialog.Message
-	for _, e := range s.context {
-		if e.turn <= through {
-			out = append(out, e.message)
+// lastGreeted returns the last version greeted; empty for none.
+func (s *state) lastGreeted() string { return s.lastVersion }
+
+// pending returns the still-undecided approvals in journal order.
+func (s *state) pending() []*openApproval { return slices.Clone(s.approvals) }
+
+// approval returns the still-undecided approval of the id; nil for none.
+func (s *state) approval(id string) *openApproval {
+	for _, ap := range s.approvals {
+		if ap.ID == id {
+			return ap
 		}
 	}
-	return out
+	return nil
 }
 
-// cut returns the seq of the latest turn a compaction before the model call of the turn current summarises: of the
-// turns of the context that started before current, the latest before the keep latest of them, or the latest of them
-// when that leaves none. A context without a turn before current has nothing to summarise, and cut fails.
-func (s *state) cut(current int64, keep int) (int64, error) {
-	var turns []int64
-	for _, e := range s.context {
-		if e.turn < current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
-			turns = append(turns, e.turn)
+// turn returns the open turn whose input.received has the seq.
+func (s *state) turn(seq int64) *turn {
+	for _, t := range s.open {
+		if t.seq == seq {
+			return t
 		}
 	}
-	switch {
-	case len(turns) == 0:
-		return 0, fmt.Errorf("the context holds no turn before turn %d to summarise", current)
-	case len(turns) > keep:
-		return turns[len(turns)-keep-1], nil
-	}
-	return turns[len(turns)-1], nil
+	return nil
 }
 
 // fold applies the events, read in order, to the state.
 func (s *state) fold(events []journal.Event) error {
 	for _, e := range events {
-		err := s.apply(e)
-		var unknown unknownKindError
-		if errors.As(err, &unknown) {
+		if err := s.apply(e); err != nil {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
-		}
-		if err != nil {
-			return fmt.Errorf("event %d (%s): %w", e.Seq, e.Type, err)
 		}
 		s.last = e.Seq
 	}
 	return nil
-}
-
-// received opens the turn of the input.received e with the entry of its kind, and has the kind take the rest.
-func (s *state) received(e journal.Event) error {
-	t := &turn{seq: e.Seq, origin: e.Origin}
-	s.open = append(s.open, t)
-	if err := json.Unmarshal(e.Data, &t.input); err != nil {
-		return err
-	}
-	k, ok := s.kinds[t.input.Kind]
-	if !ok {
-		return unknownKindError(t.input.Kind)
-	}
-	t.kind = k
-	if k.received != nil {
-		k.received(s, e)
-	}
-	return nil
-}
-
-// greeted takes the last greeted version from the input.received e of a version.
-func (s *state) greeted(e journal.Event) {
-	s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
 }
 
 func (s *state) apply(e journal.Event) error {
@@ -284,59 +299,95 @@ func (s *state) apply(e journal.Event) error {
 	if t == nil {
 		return fmt.Errorf("turn %d is not open", e.Turn)
 	}
-	return s.applyToTurn(t, e)
-}
-
-// turnEvents are the handlers of the events of an open turn by their type.
-var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:gochecknoglobals // the table of the fold: a map cannot be a constant.
-	turnStarted:       (*state).start,
-	contextCompacted:  func(s *state, _ *turn, e journal.Event) error { return s.compact(e) },
-	modelReplied:      (*state).reply,
-	turnFinished:      (*state).finish,
-	answerDelivered:   (*state).answered,
-	answerWithheld:    (*state).answered,
-	approvalRequested: (*state).foldApprovalRequested,
-	approvalShown:     (*state).foldApprovalShown,
-	approvalDecided:   (*state).foldApprovalDecided,
-	toolExecuted:      (*state).foldToolExecuted,
-}
-
-// applyToTurn applies the event e of the open turn t by the handler of its type.
-func (s *state) applyToTurn(t *turn, e journal.Event) error {
 	handle, ok := turnEvents[e.Type]
 	if !ok {
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
-	return handle(s, t, e)
+	if err := handle(s, t, e); err != nil {
+		return fmt.Errorf("%s: %w", e.Type, err)
+	}
+	return nil
 }
 
-// start records the turn.started of the turn t: the message of its input in the context, unless its kind starts it.
-func (s *state) start(t *turn, _ journal.Event) error {
-	t.started = true
-	if t.kind.start != nil {
-		t.kind.start(s, t)
-		return nil
+// turnEvents are the handlers of the events of an open turn by their type.
+var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:gochecknoglobals // the table of the fold: a map cannot be a constant.
+	turnStarted:       on((*state).start),
+	contextCompacted:  on((*state).compact),
+	modelReplied:      on((*state).reply),
+	turnFinished:      on((*state).finish),
+	answerDelivered:   on((*state).answered),
+	answerWithheld:    on((*state).answered),
+	approvalRequested: on((*state).requested),
+	approvalShown:     on((*state).cardShown),
+	approvalDecided:   on((*state).decided),
+	toolExecuted:      on((*state).executed),
+}
+
+// received opens the turn of the input.received e with the entry of its kind, and has the kind take the rest.
+func (s *state) received(e journal.Event) error {
+	t := &turn{seq: e.Seq, origin: e.Origin}
+	if err := json.Unmarshal(e.Data, &t.input); err != nil {
+		return err
 	}
-	s.context = append(s.context, entry{turn: t.seq, message: t.seen()})
+	k, ok := kinds[t.input.Kind]
+	if !ok {
+		return fmt.Errorf("unknown input kind %q", t.input.Kind)
+	}
+	t.kind = k
+	s.open = append(s.open, t)
+	k.received(s, e)
 	return nil
+}
+
+// nothingBeyond takes nothing from an input.received beyond the turn it opens.
+func (*state) nothingBeyond(journal.Event) {}
+
+// greeted takes the last greeted version from the input.received e of a version.
+func (s *state) greeted(e journal.Event) {
+	s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
+}
+
+// start records the turn.started of the turn t by its kind.
+func (s *state) start(t *turn, _ noData) error {
+	t.started = true
+	t.kind.start(s, t)
+	return nil
+}
+
+// see puts the message of the turn t as the model sees it into the context.
+func (s *state) see(t *turn) {
+	s.context = append(s.context, entry{turn: t.seq, message: t.kind.seen(t)})
+}
+
+// seeDecision puts the notice of the decision of the turn t of a press into the context; a press on an approval no
+// longer open puts nothing.
+func (s *state) seeDecision(t *turn) {
+	if t.decided != nil {
+		s.see(t)
+	}
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.
-func (s *state) answered(t *turn, _ journal.Event) error {
+func (s *state) answered(t *turn, _ noData) error {
 	t.answered = true
 	s.closeIfComplete(t)
 	return nil
+}
+
+// closeIfComplete closes the turn t once its answer is delivered or withheld and every approval it requested is
+// shown.
+func (s *state) closeIfComplete(t *turn) {
+	if !t.answered || len(t.unshown()) > 0 {
+		return
+	}
+	s.open = slices.DeleteFunc(s.open, func(o *turn) bool { return o == t })
 }
 
 // finish records the turn.finished of the turn t. A started turn that failed puts what the owner is told into the
 // context as a message of the assistant, so that the model does not answer its message in a later turn; and a failed
 // turn ends the engine session, which may hold that message unanswered, so that the next call builds one from the
 // context.
-func (s *state) finish(t *turn, e journal.Event) error {
-	d, err := decode[finishedData](e)
-	if err != nil {
-		return err
-	}
+func (s *state) finish(t *turn, d finishedData) error {
 	t.failure, t.finished = d.Error, true
 	if t.failure == "" {
 		return nil
@@ -350,29 +401,14 @@ func (s *state) finish(t *turn, e journal.Event) error {
 }
 
 // compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session and size.
-func (s *state) compact(e journal.Event) error {
-	d, err := decode[compactedData](e)
-	if err != nil {
-		return err
-	}
+func (s *state) compact(_ *turn, d compactedData) error {
 	s.summary, s.session, s.size = d.Summary, "", 0
 	s.context = slices.DeleteFunc(s.context, func(c entry) bool { return c.turn <= d.Through })
 	return nil
 }
 
-// decode returns the data of the event e.
-func decode[T any](e journal.Event) (T, error) {
-	var d T
-	err := json.Unmarshal(e.Data, &d)
-	return d, err
-}
-
 // reply records the model.replied of the turn t: its answer, its message in the context, its session and its size.
-func (s *state) reply(t *turn, e journal.Event) error {
-	d, err := decode[repliedData](e)
-	if err != nil {
-		return err
-	}
+func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
 	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
 	s.session = d.Session
@@ -380,12 +416,46 @@ func (s *state) reply(t *turn, e journal.Event) error {
 	return nil
 }
 
-// turn returns the open turn whose input.received has the seq.
-func (s *state) turn(seq int64) *turn {
-	for _, t := range s.open {
-		if t.seq == seq {
-			return t
-		}
+// requested records the approval.requested of the turn t.
+func (s *state) requested(t *turn, d approvalRequestedData) error {
+	ap := &openApproval{approvalRequestedData: d}
+	s.approvals = append(s.approvals, ap)
+	t.requested = append(t.requested, ap)
+	return nil
+}
+
+// cardShown records the approval.shown of the turn t.
+func (s *state) cardShown(t *turn, d approvalShownData) error {
+	ap := s.approval(d.ID)
+	if ap == nil {
+		return fmt.Errorf("approval %q is not open", d.ID)
 	}
+	ap.shown, ap.messageID = true, d.MessageID
+	s.closeIfComplete(t)
+	return nil
+}
+
+// decided records the approval.decided of the turn t: an approval left unanswered by the message of t, or the
+// decision of the press of t.
+func (s *state) decided(t *turn, d approvalDecidedData) error {
+	if d.Status != approved && d.Status != rejected && d.Status != unanswered {
+		return fmt.Errorf("unknown approval status %q", d.Status)
+	}
+	ap := s.approval(d.ID)
+	if ap == nil {
+		return fmt.Errorf("approval %q is not open", d.ID)
+	}
+	s.approvals = slices.DeleteFunc(s.approvals, func(cur *openApproval) bool { return cur == ap })
+	if d.Status == unanswered {
+		t.unanswered = append(t.unanswered, *ap)
+		return nil
+	}
+	t.decided = &decidedApproval{approvalRequestedData: ap.approvalRequestedData, status: d.Status}
+	return nil
+}
+
+// executed records the tool.executed of the turn t.
+func (s *state) executed(t *turn, d toolExecutedData) error {
+	t.executed = &d
 	return nil
 }

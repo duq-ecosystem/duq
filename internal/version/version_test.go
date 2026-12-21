@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestSince(t *testing.T) {
+func TestTheNotesAfterTheLastGreetedVersionUpToTheCurrentAreGivenInOrder(t *testing.T) {
 	t.Parallel()
 	all := []Note{{"1.2.0.0", "c"}, {"1.0.0.0", "a"}, {"1.10.0.0", "e"}, {"1.1.0.0", "b"}, {"1.3.0.0", "d"}}
 	for _, c := range []struct {
@@ -33,7 +33,7 @@ func TestSince(t *testing.T) {
 	}
 }
 
-func TestSinceWithoutTheNotesOfTheCurrentVersion(t *testing.T) {
+func TestACurrentVersionWithoutNotesIsAnError(t *testing.T) {
 	t.Parallel()
 	if _, err := since([]Note{{"1.0.0.0", "a"}}, "1.1.0.0", ""); err == nil {
 		t.Fatal("since returned no error although the current version has no notes")

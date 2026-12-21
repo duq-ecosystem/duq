@@ -18,7 +18,7 @@ var versionNote string
 // greeter greets the owner on the version the core runs.
 type greeter struct {
 	version Version
-	place   *place
+	place   place
 	ledger  *ledger
 }
 
@@ -26,23 +26,17 @@ type greeter struct {
 // channel, whose text gives the model the notes of every version after the last one greeted. The journal keeps one
 // input of an origin, so the owner is greeted once on a version.
 func (g *greeter) greet(ctx context.Context) error {
-	notes, err := g.version.Notes(g.ledger.state.lastVersion)
+	notes, err := g.version.Notes(g.ledger.lastGreeted())
 	if err != nil {
 		return err
 	}
-	var told strings.Builder
-	for i, n := range notes {
-		if i > 0 {
-			told.WriteString("\n")
-		}
-		fmt.Fprintf(&told, "Version %s:\n%s\n", n.Version, n.Text)
+	told := make([]string, 0, len(notes))
+	for _, n := range notes {
+		told = append(told, fmt.Sprintf("Version %s:\n%s\n", n.Version, n.Text))
 	}
-	text := fmt.Sprintf(versionNote, g.version.Name, g.version.Name, told.String())
+	text := fmt.Sprintf(versionNote, g.version.Name, g.version.Name, strings.Join(told, "\n"))
 	return g.ledger.put(ctx, versionOrigin+g.version.Name, inputData{
-		Kind:    kindVersion,
-		Channel: g.place.channel,
-		Address: g.place.address,
-		User:    g.place.owner,
+		Kind: kindVersion, Channel: g.place.channel, Address: g.place.address, User: g.place.owner,
 		Message: dialog.TextMessage(dialog.User, text),
 	})
 }

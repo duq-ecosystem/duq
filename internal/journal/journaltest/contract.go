@@ -15,62 +15,60 @@ import (
 // Contract runs the contract of the journal port against the journals open returns, a new empty one for each test.
 func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 	t.Helper()
-	t.Run("appended events are read in order", func(t *testing.T) { t.Parallel(); appendedInOrder(t, open(t)) })
-	t.Run("an origin appended again is a duplicate and appends nothing", func(t *testing.T) { t.Parallel(); duplicateOrigin(t, open(t)) })
-	t.Run("an origin twice in one append is a duplicate and appends nothing", func(t *testing.T) { t.Parallel(); duplicateInOneAppend(t, open(t)) })
-}
+	scenarios := []struct {
+		name string
+		run  func(t *testing.T, j journal.Journal)
+	}{
+		{name: "appended events are read in order", run: func(t *testing.T, j journal.Journal) {
+			first := journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{"n":1}`)}
+			if err := j.Append(t.Context(), first); err != nil {
+				t.Fatal(err)
+			}
+			events, err := j.Read(t.Context(), 0)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("Read returned %v and %v, want the one event", events, err)
+			}
+			turn := events[0].Seq
+			second := journal.Event{Turn: turn, Type: "turn.started", Data: json.RawMessage(`{"n":2}`)}
+			third := journal.Event{Turn: turn, Type: "turn.finished", Data: json.RawMessage(`{"n":3}`)}
+			if err := j.Append(t.Context(), second, third); err != nil {
+				t.Fatal(err)
+			}
 
-// appendedInOrder checks that appended events are read in order.
-func appendedInOrder(t *testing.T, j journal.Journal) {
-	t.Helper()
-	first := journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{"n":1}`)}
-	if err := j.Append(t.Context(), first); err != nil {
-		t.Fatal(err)
+			events, err = j.Read(t.Context(), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := types(events); !slices.Equal(got, []string{"input.received", "turn.started", "turn.finished"}) {
+				t.Fatalf("Read returned the types %v, want them in the order appended", got)
+			}
+			if events[0].Seq >= events[1].Seq || events[1].Seq >= events[2].Seq {
+				t.Fatalf("Read returned the seqs %d, %d, %d, want them rising", events[0].Seq, events[1].Seq, events[2].Seq)
+			}
+			if events[0].Origin != "a" || events[1].Turn != turn || !sameJSON(t, events[2].Data, third.Data) {
+				t.Fatalf("Read returned %+v, want the events as appended", events)
+			}
+			after, err := j.Read(t.Context(), events[0].Seq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := types(after); !slices.Equal(got, []string{"turn.started", "turn.finished"}) {
+				t.Fatalf("Read after the first event returned %v, want the two after it", got)
+			}
+		}},
+		{name: "an origin appended again is a duplicate and appends nothing", run: func(t *testing.T, j journal.Journal) {
+			if err := j.Append(t.Context(), received("a")); err != nil {
+				t.Fatal(err)
+			}
+			refused(t, j, 1, received("b"), received("a"))
+		}},
+		{name: "an origin twice in one append is a duplicate and appends nothing", run: func(t *testing.T, j journal.Journal) {
+			refused(t, j, 0, received("a"), received("a"))
+		}},
 	}
-	events, err := j.Read(t.Context(), 0)
-	if err != nil || len(events) != 1 {
-		t.Fatalf("Read returned %v and %v, want the one event", events, err)
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t, open(t)) })
 	}
-	turn := events[0].Seq
-	second := journal.Event{Turn: turn, Type: "turn.started", Data: json.RawMessage(`{"n":2}`)}
-	third := journal.Event{Turn: turn, Type: "turn.finished", Data: json.RawMessage(`{"n":3}`)}
-	if err := j.Append(t.Context(), second, third); err != nil {
-		t.Fatal(err)
-	}
-
-	events, err = j.Read(t.Context(), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := types(events); !slices.Equal(got, []string{"input.received", "turn.started", "turn.finished"}) {
-		t.Fatalf("Read returned the types %v, want them in the order appended", got)
-	}
-	assertRising(t, events)
-	if events[0].Origin != "a" || events[1].Turn != turn || !sameJSON(t, events[2].Data, third.Data) {
-		t.Fatalf("Read returned %+v, want the events as appended", events)
-	}
-	after, err := j.Read(t.Context(), events[0].Seq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := types(after); !slices.Equal(got, []string{"turn.started", "turn.finished"}) {
-		t.Fatalf("Read after the first event returned %v, want the two after it", got)
-	}
-}
-
-// duplicateOrigin checks that an append holding an origin the journal has is a duplicate and appends nothing.
-func duplicateOrigin(t *testing.T, j journal.Journal) {
-	t.Helper()
-	if err := j.Append(t.Context(), received("a")); err != nil {
-		t.Fatal(err)
-	}
-	refused(t, j, 1, received("b"), received("a"))
-}
-
-// duplicateInOneAppend checks that an origin twice in one append is a duplicate and appends nothing.
-func duplicateInOneAppend(t *testing.T, j journal.Journal) {
-	t.Helper()
-	refused(t, j, 0, received("a"), received("a"))
 }
 
 // received is an input event of the origin.
@@ -90,16 +88,6 @@ func refused(t *testing.T, j journal.Journal, held int, events ...journal.Event)
 	}
 	if len(kept) != held {
 		t.Fatalf("the journal holds %+v, want %d", kept, held)
-	}
-}
-
-// assertRising fails the test unless the seq of each event is above the seq of the event before it.
-func assertRising(t *testing.T, events []journal.Event) {
-	t.Helper()
-	for i := 1; i < len(events); i++ {
-		if events[i].Seq <= events[i-1].Seq {
-			t.Fatalf("the seq %d follows %d, want it above", events[i].Seq, events[i-1].Seq)
-		}
 	}
 }
 

@@ -1,5 +1,7 @@
 -- +goose Up
--- The MCP servers the owner connected; connected_at is null until their tools were read.
+-- The MCP servers the owner connected; connected_at is null until their tools were read. headers and
+-- connector_tools.input_schema are json, not jsonb: they keep the text a server gave, which jsonb would reorder and
+-- refuse when it holds the escape \u0000.
 CREATE TABLE connectors (
     name         text        PRIMARY KEY,
     title        text        NOT NULL,

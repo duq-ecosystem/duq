@@ -14,18 +14,19 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
-func Adapter() engine.Adapter {
-	return engine.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New:         New,
 		Login:       Login,
 		SignedIn:    SignedIn,
 		Credentials: true,
-		Setup: engine.Setup{
+		Setup: adapter.Setup{
 			Description: "any OpenAI-compatible provider, an API key",
 			URL:         "https://api.deepseek.com",
 		},
@@ -34,13 +35,13 @@ func Adapter() engine.Adapter {
 
 // Engine runs calls on the model provider.
 type Engine struct {
-	cfg    engine.Config
+	cfg    adapter.Config
 	client *http.Client
 }
 
 // New returns the engine.
-func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Transport}}, nil
+func New(cfg adapter.Config) (engine.Engine, error) {
+	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Provider.Transport}}, nil
 }
 
 // Close closes the idle connections to the provider.
@@ -83,9 +84,6 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if len(offered) == 0 {
 			return engine.Reply{}, engine.ErrToolRejected
 		}
-		if resp.Usage == nil {
-			return engine.Reply{}, engine.ErrNoUsage
-		}
 		total = addUsage(total, resp.Usage)
 		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, resp.Choices[0].Message)
 		if err != nil {
@@ -102,11 +100,14 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 		return completionResponse{}, err
 	}
 	var resp completionResponse
-	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
+	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.Provider.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
 		var read error
 		resp, read = readStream(body, watch)
 		return read
 	})
+	if err == nil && resp.Usage == nil {
+		return completionResponse{}, engine.ErrNoUsage
+	}
 	return resp, err
 }
 

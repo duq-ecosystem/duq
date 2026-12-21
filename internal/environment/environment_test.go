@@ -3,11 +3,12 @@ package environment_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
-// Inner is embedded by exported: the parser reads the fields of an embedded struct.
+// exported is a configuration struct that embeds Inner: the parser reads the fields of an embedded struct.
 type exported struct {
 	Name string `env:"TEST_NAME,required,notEmpty"`
 	Inner
@@ -84,7 +85,6 @@ type Embedded struct {
 }
 
 // Pipeline: A variable that must be above zero is refused where it is read.
-// Pipeline: A value that must be above zero is refused when it is read.
 func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -103,5 +103,54 @@ func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
 	var cfg positives
 	if err := environment.Parse(lookup(map[string]string{"DUQ_X": "1", "DUQ_Y": "2"}), &cfg); err != nil {
 		t.Errorf("Parse of values above zero = %v, want nil", err)
+	}
+}
+
+// checked holds a variable of each type whose value is checked when it is read.
+type checked struct {
+	Count   environment.NonNegative  `env:"DUQ_COUNT"`
+	Path    environment.AbsolutePath `env:"DUQ_PATH"`
+	Address environment.WebAddress   `env:"DUQ_ADDRESS"`
+	Wait    environment.Seconds      `env:"DUQ_WAIT"`
+}
+
+func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		variable, value, want string
+	}{
+		{"DUQ_COUNT", "-1", "DUQ_COUNT: below zero: -1"},
+		{"DUQ_PATH", "bin/x", "DUQ_PATH: not an absolute path: bin/x"},
+		{"DUQ_ADDRESS", "registry", `DUQ_ADDRESS: not an absolute http or https address: "registry"`},
+		{"DUQ_ADDRESS", "ftp://host", `DUQ_ADDRESS: not an absolute http or https address: "ftp://host"`},
+		{"DUQ_WAIT", "0", "DUQ_WAIT: not above zero: 0"},
+	} {
+		var cfg checked
+		if err := environment.Parse(lookup(map[string]string{c.variable: c.value}), &cfg); err == nil || err.Error() != c.want {
+			t.Errorf("Parse of %s=%s = %v, want %s", c.variable, c.value, err, c.want)
+		}
+	}
+	var cfg checked
+	values := map[string]string{"DUQ_COUNT": "0", "DUQ_PATH": "/bin/x", "DUQ_ADDRESS": "https://host/v0", "DUQ_WAIT": "3"}
+	if err := environment.Parse(lookup(values), &cfg); err != nil {
+		t.Fatalf("Parse of right values = %v, want nil", err)
+	}
+	if cfg.Count != 0 || cfg.Path != "/bin/x" || cfg.Address != "https://host/v0" || cfg.Wait.Duration() != 3*time.Second {
+		t.Errorf("Parse read %+v", cfg)
+	}
+}
+
+func TestLookupReadsTheValueOfAVariableOfTheLines(t *testing.T) {
+	t.Parallel()
+	value := environment.Lookup([]string{"DUQ_A=1", "DUQ_B=x=y", "DUQ_EMPTY="})
+	for _, c := range []struct {
+		key, want string
+		ok        bool
+	}{
+		{"DUQ_B", "x=y", true}, {"DUQ_EMPTY", "", true}, {"DUQ_C", "", false},
+	} {
+		if got, ok := value(c.key); got != c.want || ok != c.ok {
+			t.Errorf("Lookup(%s) = %q, %v; want %q, %v", c.key, got, ok, c.want, c.ok)
+		}
 	}
 }

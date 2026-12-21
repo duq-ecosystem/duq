@@ -1,264 +1,119 @@
 package agent
 
 import (
-	"context"
 	"errors"
+	"reflect"
 	"slices"
-	"strings"
-	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/command"
-	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/command/commandtest"
 )
 
-// probe is the command named probe: it records the words of every call and answers each with reply, or fails with
-// err.
-type probe struct {
-	reply command.Reply
-	err   error
-	mu    sync.Mutex
-	calls [][]string
-	ids   []string
+// probeCall is the owner's call id of the command probe with the words.
+func probeCall(id string, words ...string) channel.Inbound {
+	m := message(id, "/probe")
+	m.Command, m.Words = "probe", words
+	return m
 }
 
-func (*probe) Name() string { return "probe" }
-
-func (p *probe) Run(ctx context.Context, call command.Call) error {
-	p.mu.Lock()
-	p.calls = append(p.calls, call.Words)
-	p.ids = append(p.ids, call.ID)
-	p.mu.Unlock()
-	if p.err != nil {
-		return p.err
-	}
-	return call.Reply(ctx, p.reply)
-}
-
-// Calls returns the words of every call, in order.
-func (p *probe) Calls() [][]string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return slices.Clone(p.calls)
-}
-
-// IDs returns the identifier of every call, in order.
-func (p *probe) IDs() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return slices.Clone(p.ids)
-}
-
-// newProbeCore returns the agent of the owner of paired whose one channel is ch and whose one command is p, and its
-// journal.
-func newProbeCore(t *testing.T, p *probe, ch channel.Channel) (*Agent, *journaltest.Journal) {
+// commanding runs the agent on the channel whose one command is probe, has it take the messages, and returns the
+// calls of probe and the journal's types after the greeting.
+func commanding(t *testing.T, ch *channeltest.Channel, view channel.Channel, probe *commandtest.Command, messages ...channel.Inbound) ([]commandtest.Called, []string) {
 	t.Helper()
-	j := journaltest.New()
-	return newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current,
-		DefaultChannel: ch.Name(), Commands: []command.Command{p}, Channels: []channel.Channel{ch}}), j
-}
-
-// sentTexts returns the texts of sent, in order.
-func sentTexts(sent []sentText) []string {
-	out := make([]string, 0, len(sent))
-	for _, s := range sent {
-		out = append(out, s.text)
+	p := parts(t, view)
+	p.Commands = []command.Command{probe}
+	stop := running(t, p)
+	for _, m := range messages {
+		say(t, ch, m)
 	}
-	return out
-}
-
-func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
-	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "example"}
-	a, j := newProbeCore(t, p, ch)
-
-	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe one two", Command: "probe"}
-	if err := a.intake.accept(t.Context(), ch, in); err != nil {
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
-
-	if got, ids := p.Calls(), p.IDs(); len(got) != 1 || !slices.Equal(got[0], []string{"one", "two"}) ||
-		!slices.Equal(ids, []string{"example:7"}) {
-		t.Errorf("probe ran with %q as %q, want once with one and two as example:7", got, ids)
-	}
-	if got, want := ch.Sent(), []sentText{{owner, "probed"}}; !slices.Equal(got, want) {
-		t.Errorf("the owner is sent %q, want %q", sentTexts(got), sentTexts(want))
-	}
-	if got := types(t, j); len(got) != 0 {
-		t.Errorf("the journal holds %v, want nothing", got)
-	}
+	return probe.Calls(), typesAfter(t, p.Journal, greeting)
 }
 
-func TestPipelineAPressOnAChoiceRunsItsCommand(t *testing.T) {
+func TestPipelineTheAgentRunsACommandItWasGivenPastTheJournal(t *testing.T) {
 	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "example"}
-	a, _ := newProbeCore(t, p, ch)
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
 
-	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Choice: &channel.ChoicePress{ID: "probe:one"}}
-	if err := a.intake.accept(t.Context(), ch, in); err != nil {
-		t.Fatal(err)
-	}
+		calls, kept := commanding(t, ch, ch.Approvals(), commandtest.New("probe", command.Reply{Text: "probed"}, nil), probeCall("7", "one", "two"))
 
-	if got := p.Calls(); len(got) != 1 || !slices.Equal(got[0], []string{"one"}) {
-		t.Errorf("probe ran with %q, want once with one", got)
-	}
-}
-
-func TestPipelineAStrangersPressRunsNothing(t *testing.T) {
-	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "example"}
-	a, j := newProbeCore(t, p, ch)
-
-	in := channel.Inbound{ID: "7", Sender: "41", Address: "41", Choice: &channel.ChoicePress{ID: "probe:one"}}
-	if err := a.intake.accept(t.Context(), ch, in); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := p.Calls(); len(got) != 0 {
-		t.Errorf("probe ran with %q, want not run", got)
-	}
-	if sent := ch.Sent(); len(sent) != 0 {
-		t.Errorf("sent %q, want nothing", sentTexts(sent))
-	}
-	if got := types(t, j); len(got) != 0 {
-		t.Errorf("the journal holds %v, want nothing", got)
-	}
-}
-
-func TestAPressOnAChoiceOfNoCommandIsIgnored(t *testing.T) {
-	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "example"}
-	a, j := newProbeCore(t, p, ch)
-
-	for _, id := range []string{"other:1", "probe"} {
-		in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Choice: &channel.ChoicePress{ID: id}}
-		if err := a.intake.accept(t.Context(), ch, in); err != nil {
-			t.Errorf("accept of the press %q returned %v, want nil", id, err)
+		if want := []commandtest.Called{{ID: "example:7", Words: []string{"one", "two"}}}; !reflect.DeepEqual(calls, want) {
+			t.Errorf("probe ran %+v, want %+v", calls, want)
 		}
-	}
-
-	if got := p.Calls(); len(got) != 0 {
-		t.Errorf("probe ran with %q, want not run", got)
-	}
-	if sent := ch.Sent(); len(sent) != 0 {
-		t.Errorf("sent %q, want nothing", sentTexts(sent))
-	}
-	if got := types(t, j); len(got) != 0 {
-		t.Errorf("the journal holds %v, want nothing", got)
-	}
+		if got, want := ch.Calls(), []string{"send 4242: probed"}; !slices.Equal(got, want) || len(kept) != 0 {
+			t.Errorf("the channel was called %q and the journal holds %v, want %q and nothing", got, kept, want)
+		}
+	})
 }
 
-func TestAStrangersCommandGetsTheStrangersReply(t *testing.T) {
+func TestPipelineAPressOnAChoiceRunsItsCommandForTheOwnerAlone(t *testing.T) {
 	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "example"}
-	a, _ := newProbeCore(t, p, ch)
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		choice := func(sender, id string) channel.Inbound {
+			return channel.Inbound{ID: "7", Sender: sender, Address: sender, Press: channel.ChoicePress{ID: id}}
+		}
 
-	in := channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe"}
-	if err := a.intake.accept(t.Context(), ch, in); err != nil {
-		t.Fatal(err)
-	}
+		calls, kept := commanding(t, ch, ch.Approvals(), commandtest.New("probe", command.Reply{}, nil),
+			choice("41", "probe:one"), choice(owner, "other:1"), choice(owner, "probe"), choice(owner, "probe:one"))
 
-	if got, want := ch.Sent(), []sentText{{address: "41", text: stranger}}; !slices.Equal(got, want) {
-		t.Errorf("the stranger is sent %q, want the stranger's reply", sentTexts(got))
-	}
-	if got := p.Calls(); len(got) != 0 {
-		t.Errorf("probe ran with %q, want not run", got)
-	}
+		if want := []commandtest.Called{{ID: "example:7", Words: []string{"one"}}}; !reflect.DeepEqual(calls, want) {
+			t.Errorf("probe ran %+v, want only the owner's press %+v", calls, want)
+		}
+		if len(kept) != 0 {
+			t.Errorf("the journal holds %v, want nothing", kept)
+		}
+	})
 }
 
 func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 	t.Parallel()
-	p := &probe{err: errors.New("boom")}
-	ch := &plainChannel{name: "example"}
-	a, _ := newProbeCore(t, p, ch)
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Approvals())
+		p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, errors.New("boom"))}
+		stop := running(t, p)
 
-	err := a.intake.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"})
+		err := ch.Hand(probeCall("7"))
 
-	if err == nil || err.Error() != "message example:7: /probe: boom" {
-		t.Fatalf("accept returned %v, want message example:7: /probe: boom", err)
-	}
+		if err == nil || err.Error() != "message example:7: /probe: boom" {
+			t.Fatalf("the message was confirmed with %v, want message example:7: /probe: boom", err)
+		}
+		if err := stop(); err == nil {
+			t.Fatal("Run returned nil, want the error of the command")
+		}
+	})
 }
 
-func TestAReplyWithoutChoicesInAChannelWithoutChoicesGetsItsPlainLine(t *testing.T) {
+func TestAReplyWithChoicesIsShownAsTheChannelCan(t *testing.T) {
 	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "Probe: one", Choices: []command.Choice{{Argument: "two", Label: "Two"}},
-		Plain: "Other: /probe two"}}
-	ch := &plainChannel{name: "example"}
-	a, _ := newProbeCore(t, p, ch)
+	reply := command.Reply{Text: "Probe: one", Choices: []command.Choice{{Argument: "two", Label: "Two"}}, Plain: "Other: /probe two"}
+	alone := command.Reply{Text: "Probe: one", Plain: "Other: none"}
+	for _, c := range []struct {
+		name  string
+		view  func(*channeltest.Channel) channel.Channel
+		reply command.Reply
+		want  string
+	}{
+		{"a channel without choices gets the plain line", (*channeltest.Channel).Approvals, reply, "send 4242: Probe: one\nOther: /probe two"},
+		{"a channel with choices gets a button for each", (*channeltest.Channel).Choices, reply, "choices 4242: Probe: one [{probe:two Two}]"},
+		{"a channel with choices gets no plain line for no choices", (*channeltest.Channel).Choices, alone, "send 4242: Probe: one"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
 
-	if err := a.intake.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
-		t.Fatal(err)
-	}
+				commanding(t, ch, c.view(ch), commandtest.New("probe", c.reply, nil), probeCall("7"))
 
-	want := []sentText{{address: owner, text: "Probe: one\nOther: /probe two"}}
-	if got := ch.Sent(); !slices.Equal(got, want) {
-		t.Errorf("the owner is sent %q, want %q", sentTexts(got), sentTexts(want))
-	}
-}
-
-// shownChoices records one channel.Choices.SendChoices call.
-type shownChoices struct {
-	address string
-	text    string
-	choices []channel.Choice
-}
-
-// choiceChannel implements channel.Channel and channel.Choices.
-type choiceChannel struct {
-	plainChannel
-	mu    sync.Mutex
-	shown []shownChoices
-}
-
-func (c *choiceChannel) SendChoices(_ context.Context, address, text string, choices []channel.Choice) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.shown = append(c.shown, shownChoices{address: address, text: text, choices: choices})
-	return nil
-}
-
-func (c *choiceChannel) Shown() []shownChoices {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.shown)
-}
-
-func TestAReplyWithChoicesInAChannelWithChoicesGetsAButtonForEach(t *testing.T) {
-	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "Probe: one",
-		Choices: []command.Choice{{Argument: "two", Label: "Two"}, {Argument: "three", Label: "Three"}},
-		Plain:   "Other: /probe two, /probe three"}}
-	ch := &choiceChannel{plainChannel: plainChannel{name: "example"}}
-	a, _ := newProbeCore(t, p, ch)
-
-	if err := a.intake.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
-		t.Fatal(err)
-	}
-
-	shown := ch.Shown()
-	want := []channel.Choice{{ID: "probe:two", Label: "Two"}, {ID: "probe:three", Label: "Three"}}
-	if len(shown) != 1 || shown[0].address != owner || shown[0].text != "Probe: one" || !slices.Equal(shown[0].choices, want) {
-		t.Errorf("the owner is shown %+v, want Probe: one with the choices %+v", shown, want)
-	}
-	if sent := ch.Sent(); len(sent) != 0 {
-		t.Errorf("the owner is sent %q, want only the message with the choices", sentTexts(sent))
-	}
-}
-
-func TestPipelineTwoCommandsOfOneNameAreRefused(t *testing.T) {
-	t.Parallel()
-	p := allParts(t, &plainChannel{name: "example"})
-	p.Commands = []command.Command{&probe{}, &probe{}}
-
-	a, err := New(p)
-
-	if a != nil || err == nil || !strings.Contains(err.Error(), `"probe"`) {
-		t.Fatalf("New returned %v, %v; want no agent and an error that names probe", a, err)
+				sent(t, ch, c.want)
+			})
+		})
 	}
 }

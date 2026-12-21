@@ -19,7 +19,7 @@ feature, the MCP connectors; each part is a change of its own.
 
 | Order | ID | The user observes | Status |
 |---|---|---|---|
-| 0 | `foundation` | Nothing yet: repository, core, Postgres, bus, node, compose, checks, and CI exist and start | done |
+| 0 | `foundation` | Nothing yet: repository, core, Postgres, node, compose, checks, and CI exist and start | done |
 | 1 | `telegram-text-turn` | Sends text to Duq in a private Telegram chat and gets a text answer | done |
 | 2 | `architecture` | Nothing new: the text turn runs through the target architecture; the conversation survives a lost runtime session | done |
 | 3 | `install` | Installs and upgrades Duq by one command; Duq writes to its owner first; a signed-out engine says how to fix it | done |
@@ -45,10 +45,10 @@ feature, the MCP connectors; each part is a change of its own.
 | 23 | `live-answer` | The answer appears in Telegram as it is written, the model's latest thought in Telegram's thinking block above it | done |
 | 24 | `prompt-cache` | Nothing new in the chat: the calls of a conversation begin the same way, so a provider's prompt cache serves them, and the journal records how many input tokens each call read from the cache | done |
 | 25 | `start-signal` | Pressing Start in the bot's chat, or sending a bare `/start`, gets no answer and starts no turn; a stranger's `/start` still gets the stranger's reply, and any other command reaches the model as before | done |
-| 26 | `test-pyramid` | Nothing changes in the chat; the logic is covered by unit tests that need only the Go toolchain and take seconds, and the real Postgres, NATS and Compose are started once, only for the tests of the adapters, the migrations and the stack | done |
+| 26 | `test-pyramid` | Nothing changes in the chat; the logic is covered by unit tests that need only the Go toolchain and take seconds, and the real Postgres and Compose are started once, only for the tests of the adapters, the migrations and the stack | done |
 | 27 | `secrets` | Nothing changes in the chat; Duq keeps its own keys sealed in its database: the bot token and the provider's key leave `.env` and the plain table | done |
-| 28 | `engine-isolation` | Nothing changes in the chat; a subscription runtime runs in a container of its own, apart from Duq's database, bus and keys, with its own sign-in | done |
-| 29 | `node-link` | Nothing changes in the chat; the node connects to the core with its own key, and the bus has no port on the server | done |
+| 28 | `engine-isolation` | Nothing changes in the chat; a subscription runtime runs in a container of its own, apart from Duq's database and keys, with its own sign-in | done |
+| 29 | `node-link` | Nothing changes in the chat; the node connects to the core with its own key over the stream it opens to the core | done |
 | 30 | `input-types` | Nothing changes in the chat; every input is a fact of the journal that names its kind, so Duq behaves by what the signal is, and the stack has no message broker | done |
 | 31 | `restart-resumes-turn` | A message Duq was answering when it restarted is answered after it starts, once, instead of being reported as a failed turn | done |
 | 32 | `test-findings` | The Claude sign-in shows no token, an engine that cannot be reached is named in plain words, and a repeated install no longer says it has written | done |
