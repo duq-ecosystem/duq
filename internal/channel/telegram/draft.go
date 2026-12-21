@@ -48,8 +48,7 @@ func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftP
 	answer := split(format(d.Text))[0]
 	blocks := rich(answer)
 	if line := cut(thinkingLine(d.Thinking), richLimit-utf8.RuneCountInString(textOf(answer))); line != "" {
-		text := telego.RichTextPlain(line)
-		thinking := &telego.InputRichBlockThinking{Type: telego.BlockTypeThinking, Text: &text}
+		thinking := &telego.InputRichBlockThinking{Type: telego.BlockTypeThinking, Text: plain(line)}
 		blocks = append([]telego.InputRichBlock{thinking}, blocks...)
 	}
 	if len(blocks) == 0 {
