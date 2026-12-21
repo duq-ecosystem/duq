@@ -348,6 +348,7 @@ func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
 	}
 }
 
+// Pipeline: A reply has its parts in the port's order.
 func TestOutcomePlacesToolPartsBetweenReasoningAndText(t *testing.T) {
 	t.Parallel()
 	var line outputLine

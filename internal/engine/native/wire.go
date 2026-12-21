@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -95,9 +94,10 @@ type written struct {
 	ToolCalls        []toolCall
 }
 
-// message returns the model's message: a reasoning part when it thought, then a text part when it wrote any.
-func (w written) message() dialog.Message {
-	return engine.Message(w.ReasoningContent != "", w.ReasoningContent, w.Content)
+// message returns the model's message: a reasoning part when it thought, then toolParts, then a text part when it
+// wrote any.
+func (w written) message(toolParts ...dialog.Part) dialog.Message {
+	return engine.Message(w.ReasoningContent != "", w.ReasoningContent, w.Content, toolParts...)
 }
 
 // usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its
@@ -110,7 +110,7 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// reply returns the model's message after toolParts, with its usage added to total, or the error its finish reason, its
+// reply returns the model's message with toolParts, with its usage added to total, or the error its finish reason, its
 // empty text or its missing usage names.
 func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
 	if len(r.Choices) == 0 {
@@ -132,9 +132,7 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 	if r.Usage == nil {
 		return engine.Reply{}, engine.ErrNoUsage
 	}
-	message := choice.Message.message()
-	message.Parts = slices.Concat(toolParts, message.Parts)
-	return engine.Reply{Message: message, Usage: addUsage(total, r.Usage)}, nil
+	return engine.Reply{Message: choice.Message.message(toolParts...), Usage: addUsage(total, r.Usage)}, nil
 }
 
 // messages returns the messages of a call: the system text, the summary as a user message when there is one, and the

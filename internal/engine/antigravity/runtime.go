@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 
@@ -57,10 +56,10 @@ type call struct {
 	watch func(dialog.Message)
 }
 
-// message returns the model's message as it stands: a reasoning part when it thought, then a text part when it wrote
-// any.
-func (c *call) message() dialog.Message {
-	return engine.Message(c.thought.Len() > 0, c.thought.String(), c.text.String())
+// message returns the model's message as it stands: a reasoning part when it thought, then toolParts, then a text part
+// when it wrote any.
+func (c *call) message(toolParts ...dialog.Part) dialog.Message {
+	return engine.Message(c.thought.Len() > 0, c.thought.String(), c.text.String(), toolParts...)
 }
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
@@ -227,7 +226,7 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 	return c, resp, err
 }
 
-// reply returns the outcome of the call that the runtime ended with resp, inserting toolParts between reasoning and text.
+// reply returns the outcome of the call that the runtime ended with resp, with toolParts between reasoning and text.
 func (c *call) reply(resp acp.PromptResponse, toolParts []dialog.Part) (engine.Reply, error) {
 	switch {
 	case resp.StopReason == acp.StopReasonMaxTokens:
@@ -241,10 +240,7 @@ func (c *call) reply(resp acp.PromptResponse, toolParts []dialog.Part) (engine.R
 	case resp.Usage == nil:
 		return engine.Reply{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}
-	m := c.message()
-	// The text is the last part.
-	m.Parts = slices.Insert(m.Parts, len(m.Parts)-1, toolParts...)
-	return engine.Reply{Message: m, Usage: usage(resp.Usage)}, nil
+	return engine.Reply{Message: c.message(toolParts...), Usage: usage(resp.Usage)}, nil
 }
 
 // usage returns the usage of a call as the runtime reported it: the cache count is its cache read tokens, zero when it

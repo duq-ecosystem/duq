@@ -335,6 +335,42 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}
 }
 
+// Pipeline: A reply has its parts in the port's order.
+func TestTheNativeReplyHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
+	t.Parallel()
+	tr := &streamTransport{
+		streams: []string{
+			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ping\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\n" +
+				"data: [DONE]\n\n",
+			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"It answered.\"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":3}}\n\n" +
+				"data: [DONE]\n\n",
+		},
+	}
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "ping"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: "pong"}, nil
+	})
+	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+		Messages: []dialog.Message{said(dialog.User, "ping")},
+		Tools:    mem,
+	})
+	if err != nil {
+		t.Fatalf("Step returned error %v", err)
+	}
+	want := []dialog.Part{
+		{Type: dialog.Reasoning, Content: "It answered."},
+		{Type: dialog.ToolCall, ID: "call_1", Name: "ping", Arguments: json.RawMessage(`{}`)},
+		{Type: dialog.ToolResponse, ID: "call_1", Name: "ping", Content: "pong"},
+		{Type: dialog.Text, Content: "Done."},
+	}
+	if !reflect.DeepEqual(reply.Message.Parts, want) {
+		t.Fatalf("parts = %+v, want %+v", reply.Message.Parts, want)
+	}
+}
+
 func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	t.Parallel()
 	tr := &streamTransport{
