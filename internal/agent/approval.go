@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -12,6 +13,7 @@ import (
 // approvals leads the approvals of the tools on the channels: it shows their cards, closes them when they are decided
 // or left unanswered, and runs an approved call.
 type approvals struct {
+	log *slog.Logger
 	// channels are the channels with approval cards by name.
 	channels map[string]channel.Approvals
 	// execute runs an approved call: the gate's ExecuteApproved.
@@ -130,7 +132,7 @@ func (r *approvals) show(ctx context.Context, t *turn) error {
 		if err := r.ledger.append(ctx, t.seq, record{approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}}); err != nil {
 			return err
 		}
-		r.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 	}
 	return nil
 }

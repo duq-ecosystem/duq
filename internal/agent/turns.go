@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
@@ -15,6 +16,7 @@ import (
 // turns runs the turns on the engine one at a time in journal order, compacts their context, and delivers their
 // answers.
 type turns struct {
+	log    *slog.Logger
 	engine engine.Engine
 	// tools returns the tools of one turn, whose calls with consequences rec records as pending approvals, each named
 	// by nextID.
@@ -115,7 +117,7 @@ func (tr *turns) compact(call context.Context, t *turn) error {
 	if err := tr.ledger.append(call, t.seq, record{contextCompacted, compacted}); err != nil {
 		return err
 	}
-	tr.ledger.log.Info("context compacted", "request_id", t.origin)
+	tr.log.Info("context compacted", "request_id", t.origin)
 	return nil
 }
 
@@ -149,6 +151,6 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	if err := tr.ledger.append(ctx, t.seq, record{outcome, noData{}}); err != nil {
 		return err
 	}
-	tr.ledger.log.Info(logged, "request_id", t.origin)
+	tr.log.Info(logged, "request_id", t.origin)
 	return nil
 }
