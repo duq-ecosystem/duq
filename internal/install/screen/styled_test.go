@@ -13,6 +13,8 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
+
+	"github.com/duq-ecosystem/duq/internal/install"
 )
 
 // display is a pseudo-terminal whose screen is read with a terminal emulator: a styled screen draws by moving the
@@ -140,12 +142,12 @@ func (d *display) typeKeys(t *testing.T, keys string) {
 }
 
 // styled returns the styled screen on the display, in a colour terminal.
-func (d *display) styled() Screen {
-	return newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+func (d *display) styled() install.Screen {
+	return NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 }
 
-func (d *display) pairing() Pairing {
-	return newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+func (d *display) pairing() install.Pairing {
+	return NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 }
 
 // The keys of a terminal.
@@ -165,11 +167,10 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 		name, err := s.Choose(t.Context(), "Engine", engines)
 		chosen <- answer{name, err}
 	}()
-	screen := d.waitFor(t, "Engine", "one — the first engine",
+	d.waitFor(t, "Engine", "one — the first engine",
 		"two — the second engine", "three — the third engine")
-	t.Logf("the engine menu:\n%s", screen)
 	d.typeKeys(t, arrowDown)
-	t.Logf("the engine menu after arrow-down:\n%s", d.waitFor(t, "> two"))
+	d.waitFor(t, "> two")
 	d.typeKeys(t, enter)
 	got := <-chosen
 	if got.err != nil || got.text != "two" {
@@ -189,10 +190,10 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 		token, err := s.Ask(t.Context(), tokenQuestion, refusing)
 		asked <- answer{token, err}
 	}()
-	t.Logf("the token field:\n%s", d.waitFor(t, "Duq", "Personal AI assistant. Setting up this server.",
-		"The chat bot token", "Create a bot with @BotFather and paste its token."))
+	d.waitFor(t, "Duq", "Personal AI assistant. Setting up this server.",
+		"The chat bot token", "Create a bot and paste its token.")
 	d.typeKeys(t, "bad"+enter)
-	t.Logf("the refused token:\n%s", d.waitFor(t, "The chat refused this token."))
+	d.waitFor(t, "The chat refused this token.")
 	d.typeKeys(t, strings.Repeat(backspace, 3)+"good"+enter)
 	got := <-asked
 	if got.err != nil || got.text != "good" {
@@ -214,7 +215,7 @@ func TestFailingStepShowsItsOutput(t *testing.T) {
 	if !errors.Is(err, failed) {
 		t.Errorf("Step returned %v, want %v", err, failed)
 	}
-	t.Logf("the failed step:\n%s", d.waitFor(t, "✗ Starting Duq\nboom"))
+	d.waitFor(t, "✗ Starting Duq\nboom")
 }
 
 func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
@@ -232,7 +233,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 			return nil
 		})
 	}()
-	t.Logf("the running step:\n%s", d.waitFor(t, "🦆", "Database"))
+	d.waitFor(t, "🦆", "Database")
 	close(release)
 	if err := <-stepped; err != nil {
 		t.Fatal(err)
@@ -241,7 +242,6 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 	screen := d.waitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in the chat.")
-	t.Logf("the finished step and the closing:\n%s", screen)
 	if strings.Contains(screen, "noise") || strings.Contains(screen, "🦆") {
 		t.Errorf("the screen shows the output or the duck of a finished step:\n%s", screen)
 	}
@@ -250,7 +250,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+	s := NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 	if err := s.Done("Duq is installed.", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
 func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
+	s := NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
 	release := make(chan struct{})
 	stepped := make(chan error, 1)
 	go func() {
@@ -292,8 +292,8 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 	}()
 	d.waitFor(t, "three")
 	d.typeKeys(t, ctrlC)
-	if got := <-chosen; !errors.Is(got.err, ErrInterrupted) {
-		t.Errorf("Choose returned %q and %v, want %v", got.text, got.err, ErrInterrupted)
+	if got := <-chosen; !errors.Is(got.err, install.ErrInterrupted) {
+		t.Errorf("Choose returned %q and %v, want %v", got.text, got.err, install.ErrInterrupted)
 	}
 }
 
@@ -366,7 +366,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
 	release := make(chan struct{})
@@ -377,15 +377,13 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 			return "Owner: Ann", nil
 		})
 	}()
-	waiting := d.waitFor(t, "Open this link in the chat:", "https://t.me/duq_bot?start=ABCDEFGH", hint, "🦆",
+	d.waitFor(t, "Open this link in the chat:", "https://chat.example/start?ABCDEFGH", hint, "🦆",
 		"Waiting for you in the chat")
-	t.Logf("the pairing while it waits:\n%s", waiting)
 	close(release)
 	if err := <-waited; err != nil {
 		t.Fatal(err)
 	}
 	screen := d.waitFor(t, "✓ Owner: Ann")
-	t.Logf("the pairing once paired:\n%s", screen)
 	if strings.Contains(screen, "Waiting for you in the chat") {
 		t.Errorf("the screen still shows what was waited for:\n%s", screen)
 	}
@@ -415,7 +413,7 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
 	// The context of duq pair, which the SIGINT of Ctrl-C cancels.

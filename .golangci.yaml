@@ -460,19 +460,53 @@ linters:
         install:
           list-mode: strict
           files:
-            - "**/internal/install/**"
-            - "!**/internal/install/screen/**"
+            - "**/internal/install/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/channel$
-            - github.com/duq-ecosystem/duq/internal/channel/registry$
-            - github.com/duq-ecosystem/duq/internal/install/screen$
-            - golang.org/x/term
+            - github.com/duq-ecosystem/duq/internal/publicaddress$
+        install-outside:
+          files:
+            - "**/internal/install/*.go"
+            - "!$test"
+          deny:
+            - pkg: os/exec
+              desc: the installer starts a program through its port Stack (A-3)
+            - pkg: net$
+              desc: the installer reaches the network through its ports (A-3)
+            - pkg: net/http$
+              desc: the installer reaches the network through its ports (A-3)
+        install-compose:
+          list-mode: strict
+          files:
+            - "**/internal/install/compose/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/install$
+        provision:
+          list-mode: strict
+          files:
+            - "**/internal/provision/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/install$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+        publicaddress:
+          list-mode: strict
+          files:
+            - "**/internal/publicaddress/**"
+            - "!$test"
+          allow:
+            - $gostd
         install-screen:
           list-mode: strict
           files:
@@ -480,6 +514,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/install$
             - charm.land/huh/v2
             - charm.land/bubbletea/v2
             - charm.land/bubbles/v2

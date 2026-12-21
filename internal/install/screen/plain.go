@@ -8,10 +8,12 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/install"
 )
 
-// plain asks and answers in lines, for an installer without a terminal: the deployment and the tests.
-type plain struct {
+// Plain asks and answers in lines, for an installer without a terminal: the deployment and the tests.
+type Plain struct {
 	// answers reads the answers, line by line, one read at a time; read receives the line of the read under way.
 	answers *bufio.Reader
 	read    chan answer
@@ -26,18 +28,14 @@ type answer struct {
 	err  error
 }
 
-// Plain returns the screen that reads the answers from in, prints to out, and gives a step out and errOut.
-func Plain(in io.Reader, out, errOut io.Writer) Screen {
-	return newPlain(in, out, errOut)
-}
-
-func newPlain(in io.Reader, out, errOut io.Writer) *plain {
-	return &plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out, errOut: errOut}
+// NewPlain returns the screen that reads the answers from in, prints to out, and gives a step out and errOut.
+func NewPlain(in io.Reader, out, errOut io.Writer) *Plain {
+	return &Plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out, errOut: errOut}
 }
 
 // plainSignIn is the plain screen of a sign-in: its own Ask, Refused and Check.
 type plainSignIn struct {
-	*plain
+	*Plain
 }
 
 // Refused prints the text as a line.
@@ -64,15 +62,15 @@ func (p plainSignIn) Ask(ctx context.Context, question string) (string, error) {
 }
 
 // Header prints nothing.
-func (*plain) Header() error { return nil }
+func (*Plain) Header() error { return nil }
 
 // Step runs run on the installer's own output and prints nothing of its own.
-func (p *plain) Step(ctx context.Context, _ string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
+func (p *Plain) Step(ctx context.Context, _ string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
 	return run(ctx, p.out, p.errOut)
 }
 
 // Choose prints the options by number and asks for a number until one names an option.
-func (p *plain) Choose(ctx context.Context, question string, options []Option) (string, error) {
+func (p *Plain) Choose(ctx context.Context, question string, options []install.Option) (string, error) {
 	for n, option := range options {
 		if _, err := fmt.Fprintf(p.out, "%d) %s\n", n+1, option.Name); err != nil {
 			return "", err
@@ -91,7 +89,7 @@ func (p *plain) Choose(ctx context.Context, question string, options []Option) (
 }
 
 // Ask asks with the question's prompt until check accepts the answer, printing each problem as a line.
-func (p *plain) Ask(ctx context.Context, question Question, check Check) (string, error) {
+func (p *Plain) Ask(ctx context.Context, question install.Question, check install.Check) (string, error) {
 	for {
 		answer, err := p.ask(ctx, question.Prompt)
 		if err != nil {
@@ -111,13 +109,13 @@ func (p *plain) Ask(ctx context.Context, question Question, check Check) (string
 }
 
 // Link prints the prompt and the link as one line.
-func (p *plain) Link(_ context.Context, prompt, link string) error {
+func (p *Plain) Link(_ context.Context, prompt, link string) error {
 	_, err := fmt.Fprintf(p.out, "%s: %s\n", prompt, link)
 	return err
 }
 
 // Wait runs run and prints the line it returned.
-func (p *plain) Wait(ctx context.Context, _ string, run func(ctx context.Context) (string, error)) error {
+func (p *Plain) Wait(ctx context.Context, _ string, run func(ctx context.Context) (string, error)) error {
 	line, err := run(ctx)
 	if err != nil {
 		return err
@@ -126,15 +124,21 @@ func (p *plain) Wait(ctx context.Context, _ string, run func(ctx context.Context
 	return err
 }
 
+// Line prints text as a line.
+func (p *Plain) Line(text string) error {
+	_, err := fmt.Fprintln(p.out, text)
+	return err
+}
+
 // Done prints the title.
-func (p *plain) Done(title, _ string) error {
+func (p *Plain) Done(title, _ string) error {
 	_, err := fmt.Fprintln(p.out, title)
 	return err
 }
 
 // ask prints the prompt and returns the next line of the answers without the spaces around it. A cancelled ctx ends
 // the wait for the answer: a read of a terminal cannot be cancelled, so its line goes to the next question.
-func (p *plain) ask(ctx context.Context, prompt string) (string, error) {
+func (p *Plain) ask(ctx context.Context, prompt string) (string, error) {
 	if _, err := fmt.Fprint(p.out, prompt); err != nil {
 		return "", err
 	}
@@ -151,7 +155,7 @@ func (p *plain) ask(ctx context.Context, prompt string) (string, error) {
 	case a := <-p.read:
 		p.reading = false
 		if errors.Is(a.err, io.EOF) && a.text == "" {
-			return "", fmt.Errorf("%w %q", ErrNoAnswer, strings.TrimSpace(prompt))
+			return "", fmt.Errorf("%w %q", install.ErrNoAnswer, strings.TrimSpace(prompt))
 		}
 		if a.err != nil && !errors.Is(a.err, io.EOF) {
 			return "", a.err

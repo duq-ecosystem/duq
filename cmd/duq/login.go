@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -38,7 +39,7 @@ func (p program) login(ctx context.Context) error {
 	}
 	defer closeDatabase()
 	owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
-	return interrupted(ctx, runtimeError(signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out, p.environ),
+	return interrupted(ctx, runtimeError(provision.SignIn(ctx, screen.ForSignIn(screen.Terminal(p.in, p.out), p.in, p.out, p.environ),
 		func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d, owner) })))
 }
 
@@ -114,19 +115,4 @@ func runtimeError(err error) error {
 		return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
 	}
 	return err
-}
-
-// signInUntilAccepted runs attempts of login through s until one ends otherwise than refused. The text of a refused
-// attempt is shown on s, and the next attempt starts.
-func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engine.Dialogue) error) error {
-	for {
-		err := login(ctx, s)
-		var refusal engine.RefusalError
-		if !errors.As(err, &refusal) {
-			return err
-		}
-		if err := s.Refused(ctx, refusal.Error()); err != nil {
-			return err
-		}
-	}
 }

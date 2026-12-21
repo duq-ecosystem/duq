@@ -140,9 +140,6 @@ type Install struct {
 	Description string
 	Credential  Credential
 	Texts       Texts
-	// OldOwner is the variable in which a configuration older than the pairing named the owner's identifier in the
-	// channel; empty for none.
-	OldOwner string
 }
 
 // Credential is the secret the channel needs from the owner, kept in the store of secrets.

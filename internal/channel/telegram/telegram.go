@@ -111,7 +111,6 @@ func Adapter() channel.Adapter {
 				Waiting: "Waiting for you in Telegram",
 				Written: "It has written to you in Telegram.",
 			},
-			OldOwner: "DUQ_TELEGRAM_OWNER_ID",
 		},
 	}
 }

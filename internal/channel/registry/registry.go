@@ -10,8 +10,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
 )
 
-// adapters returns the channel adapters by name.
-func adapters() map[string]channel.Adapter {
+// Adapters returns the channel adapters by name.
+func Adapters() map[string]channel.Adapter {
 	return map[string]channel.Adapter{
 		telegram.Name: telegram.Adapter(),
 	}
@@ -19,7 +19,7 @@ func adapters() map[string]channel.Adapter {
 
 // Get returns the adapter registered under name.
 func Get(name string) (channel.Adapter, error) {
-	adapter, ok := adapters()[name]
+	adapter, ok := Adapters()[name]
 	if !ok {
 		return channel.Adapter{}, fmt.Errorf("no channel adapter named %q", name)
 	}
@@ -28,5 +28,5 @@ func Get(name string) (channel.Adapter, error) {
 
 // Names returns the names of the registered adapters, sorted.
 func Names() []string {
-	return slices.Sorted(maps.Keys(adapters()))
+	return slices.Sorted(maps.Keys(Adapters()))
 }

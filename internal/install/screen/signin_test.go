@@ -7,13 +7,15 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/install"
 )
 
 // signInQuestion is the question of the sign-in tests.
 const signInQuestion = "API key of the model provider"
 
-func (d *display) signIn() SignIn {
-	return styledSignIn{newStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})}
+func (d *display) signIn() install.SignIn {
+	return styledSignIn{NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})}
 }
 
 func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
@@ -27,7 +29,7 @@ func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
 	}()
 	d.waitFor(t, signInQuestion)
 	d.typeKeys(t, "  "+enter)
-	t.Logf("the empty answer:\n%s", d.waitFor(t, "The answer is empty."))
+	d.waitFor(t, "The answer is empty.")
 	d.typeKeys(t, "code#state"+enter)
 	got := <-asked
 	if got.err != nil || got.text != "code#state" {
@@ -48,20 +50,22 @@ func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 	d.typeKeys(t, "sk-")
 	d.waitFor(t, "sk-")
 	d.typeKeys(t, ctrlC)
-	if got := <-asked; !errors.Is(got.err, ErrInterrupted) {
-		t.Errorf("Ask returned %q and %v, want %v", got.text, got.err, ErrInterrupted)
+	if got := <-asked; !errors.Is(got.err, install.ErrInterrupted) {
+		t.Errorf("Ask returned %q and %v, want %v", got.text, got.err, install.ErrInterrupted)
 	}
 	if _, err := io.WriteString(d.tty, "next\n"); err != nil {
 		t.Fatal(err)
 	}
 	d.waitFor(t, "next")
-	rowOf(t, d, "next")
+	if rowOf(d, "next") < 0 {
+		t.Errorf("the answer is not a row of its own:\n%s", d.screen())
+	}
 }
 
 func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	s := plainSignIn{newPlain(strings.NewReader("\n  \ncode#state\n"), &out, nil)}
+	s := plainSignIn{NewPlain(strings.NewReader("\n  \ncode#state\n"), &out, nil)}
 	code, err := s.Ask(t.Context(), signInQuestion)
 	if err != nil || code != "code#state" {
 		t.Errorf("Ask returned %q and %v, want %q", code, err, "code#state")
@@ -89,7 +93,9 @@ func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
 	if strings.Index(screen, refusal) > strings.Index(screen, signInQuestion) {
 		t.Errorf("the refusal is not above the question:\n%s", screen)
 	}
-	rowOf(t, d, "✗ "+refusal)
+	if rowOf(d, "✗ "+refusal) < 0 {
+		t.Errorf("the refusal is not a row of its own:\n%s", d.screen())
+	}
 	d.typeKeys(t, "key"+enter)
 	if got := <-asked; got.err != nil || got.text != "key" {
 		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "key")
@@ -99,7 +105,7 @@ func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
 func TestThePlainRefusalIsALine(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	if err := (plainSignIn{newPlain(strings.NewReader(""), &out, nil)}).Refused(t.Context(), "the provider refused this key"); err != nil {
+	if err := (plainSignIn{NewPlain(strings.NewReader(""), &out, nil)}).Refused(t.Context(), "the provider refused this key"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), "the provider refused this key\n"; got != want {
@@ -119,12 +125,12 @@ func TestTheCheckOfTheAnswerTurnsThenShowsSignedIn(t *testing.T) {
 			return nil
 		})
 	}()
-	t.Logf("the running check:\n%s", d.waitFor(t, "🦆", "Checking the answer"))
+	d.waitFor(t, "🦆", "Checking the answer")
 	close(release)
 	if err := <-checked; err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("the finished check:\n%s", d.waitFor(t, "✓ Signed in"))
+	d.waitFor(t, "✓ Signed in")
 }
 
 func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
@@ -135,13 +141,13 @@ func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
 	if err := s.Check(t.Context(), func(context.Context) error { return failed }); !errors.Is(err, failed) {
 		t.Errorf("Check returned %v, want %v", err, failed)
 	}
-	t.Logf("the failed check:\n%s", d.waitFor(t, "✗ Checking the answer"))
+	d.waitFor(t, "✗ Checking the answer")
 }
 
 func TestThePlainCheckPrintsSignedIn(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	if err := (plainSignIn{newPlain(strings.NewReader(""), &out, nil)}).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
+	if err := (plainSignIn{NewPlain(strings.NewReader(""), &out, nil)}).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), "Signed in\n"; got != want {

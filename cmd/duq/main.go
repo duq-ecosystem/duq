@@ -16,7 +16,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -119,7 +119,7 @@ var errInterruptedShown = &codedError{code: 130, err: errors.New("interrupted")}
 // returned, and one whose question on Duq's screen the owner stopped with Ctrl-C was stopped by the owner: both end
 // with errInterrupted.
 func interrupted(ctx context.Context, err error) error {
-	if err != nil && ctx.Err() != nil || errors.Is(err, screen.ErrInterrupted) {
+	if err != nil && ctx.Err() != nil || errors.Is(err, install.ErrInterrupted) {
 		return errInterrupted
 	}
 	return err
