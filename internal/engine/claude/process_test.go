@@ -75,25 +75,39 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 		want   engine.Reply
 		err    error
 	}{
-		{"an answer with the streamed reasoning", []string{
-			`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`, result,
-		}, engine.Reply{Message: engine.Message(true, "Count", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"}, nil},
-		{"the cache reads in the input", []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
-			`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`,
-		}, engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, nil},
-		{"no text, which the application decides on", []string{`{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
-			engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"}, nil},
-		{"no usage", []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1"}`}, engine.Reply{}, engine.ErrNoUsage},
-		{"cut off", []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, engine.Reply{}, engine.ErrCutOff},
-		{"the usage limit", []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, engine.Reply{}, errLimit},
-		{"a tool when none is offered", []string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__duq__read_note"}]}}`, result}, engine.Reply{}, engine.ErrToolRejected},
+		{
+			name: "answer_with_streamed_reasoning",
+			script: []string{
+				`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`, result,
+			},
+			want: engine.Reply{Message: engine.Message(true, "Count", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
+		},
+		{
+			name: "cache_reads_in_the_input",
+			script: []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
+				`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`},
+			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+		},
+		{
+			name:   "no_text_the_application_decides_on",
+			script: []string{`{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
+			want:   engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
+		},
+		{name: "no_usage", script: []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1"}`}, err: engine.ErrNoUsage},
+		{name: "cut_off", script: []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, err: engine.ErrCutOff},
+		{name: "usage_limit", script: []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, err: errLimit},
+		{
+			name:   "tool_when_none_offered",
+			script: []string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__duq__read_note"}]}}`, result},
+			err:    engine.ErrToolRejected,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			e, _ := scripted(t, enginetest.Kept("token"), c.script)
 			reply, err := e.Step(t.Context(), hello)
 			if !errors.Is(err, c.err) || !reflect.DeepEqual(reply, c.want) {
-				t.Fatalf("Step returned %+v, %v; want %+v, %v", reply, err, c.want, c.err)
+				t.Errorf("Step(hello) = %+v, %v; want %+v, %v", reply, err, c.want, c.err)
 			}
 		})
 	}
@@ -110,7 +124,7 @@ func TestASessionTheCLIDoesNotHaveIsReplacedByANewOne(t *testing.T) {
 
 	if err != nil || reply.Session != "s1" || len(*commands) != 2 ||
 		!slices.Contains((*commands)[0].args, "--resume") || !slices.Contains((*commands)[1].args, "--session-id") {
-		t.Fatalf("Step returned %+v, %v after the starts %q; want the answer of a resumed then a new session", reply, err, *commands)
+		t.Errorf("Step(req) of a lost session = %+v, %v after the starts %q; want the answer s1 of a resumed then a new session", reply, err, *commands)
 	}
 }
 
@@ -123,8 +137,8 @@ func TestATokenTheCLIRefusesIsRemovedAndTheEngineSignedOut(t *testing.T) {
 	_, err := e.Step(t.Context(), hello)
 
 	_, kept, loadErr := credentials.Load(t.Context())
-	if !errors.Is(err, engine.ErrSignedOut) || kept || loadErr != nil || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN=token") {
-		t.Fatalf("Step returned %v and the token is kept %v, %v; want %v and the token removed", err, kept, loadErr, engine.ErrSignedOut)
+	if !errors.Is(err, engine.ErrSignedOut) || kept || loadErr != nil || len(*commands) != 1 || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN=token") {
+		t.Errorf("Step(hello) = %v, the token kept %v, %v, after the starts %q; want %v, the token removed and one start with it", err, kept, loadErr, *commands, engine.ErrSignedOut)
 	}
 }
 
@@ -132,7 +146,7 @@ func TestAStepWithoutAKeptTokenIsSignedOutAndStartsNothing(t *testing.T) {
 	t.Parallel()
 	e, commands := scripted(t, &enginetest.Credentials{})
 	if _, err := e.Step(t.Context(), hello); !errors.Is(err, engine.ErrSignedOut) || len(*commands) != 0 {
-		t.Fatalf("Step returned %v and started %d processes, want %v and none", err, len(*commands), engine.ErrSignedOut)
+		t.Errorf("Step(hello) = %v and started %d processes; want %v and none", err, len(*commands), engine.ErrSignedOut)
 	}
 }
 
@@ -144,7 +158,7 @@ func reports(t *testing.T, lines ...string) []dialog.Message {
 	req := hello
 	req.Watch = func(m dialog.Message) { got = append(got, m) }
 	if _, err := e.Step(t.Context(), req); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	return got
 }
@@ -173,7 +187,7 @@ func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
 		{Role: dialog.Assistant, Parts: []dialog.Part{count, {Type: dialog.Text, Content: "Hello"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the lines were reported as %v, want %v", got, want)
+		t.Errorf("Step reported the lines as %v; want %v", got, want)
 	}
 }
 
@@ -189,7 +203,7 @@ func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
 		{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Reasoning}}},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the lines were reported as %v, want %v", got, want)
+		t.Errorf("Step reported the lines as %v; want %v", got, want)
 	}
 }
 
@@ -271,25 +285,25 @@ func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T
 	e, provider, starts := offering(t, "mcp__duq__read_note")
 	reply, err := e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Step(req) with tools = %v; want nil", err)
 	}
 	if _, err := e.Step(t.Context(), hello); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Step(hello) = %v; want nil", err)
 	}
 
 	path := filepath.Join(e.cfg.Place.Dir, "claude", "mcp.json")
 	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Stat(%q): %v", path, err)
 	}
 	parts := reply.Message.Parts
-	if info.Mode().Perm() != 0o600 || len(*starts) != 2 ||
+	if info.Mode().Perm() != 0o600 || len(*starts) != 2 || len((*starts)[0]) < 4 ||
 		!slices.Equal((*starts)[0][len((*starts)[0])-4:], []string{"--mcp-config", path, "--allowedTools", "mcp__duq__*"}) ||
 		slices.Contains((*starts)[1], "--mcp-config") {
-		t.Fatalf("the configuration is of mode %o and the CLI started with %q; want mode 600, named with tools only", info.Mode().Perm(), *starts)
+		t.Errorf("Step wrote the configuration of mode %o and started the CLI with %q; want mode 600, named with tools only", info.Mode().Perm(), *starts)
 	}
 	if len(parts) != 3 || parts[0].Name != "read_note" || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1 {
-		t.Fatalf("the step returned the parts %+v; want the call of read_note, its response and the text", parts)
+		t.Errorf("Step(req) with tools returned the parts %+v and called the provider %d times; want the call of read_note, its response, the text and one call", parts, len(provider.Calls()))
 	}
 }
 
@@ -304,7 +318,7 @@ func TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered(t *testing.T) {
 	} {
 		e, provider, _ := offering(t, tc.tool)
 		if _, err := e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider}); !errors.Is(err, tc.want) {
-			t.Errorf("a use of %s with tools offered ended with %v, want %v", tc.tool, err, tc.want)
+			t.Errorf("Step(req) with tools, the CLI using %s, = %v; want %v", tc.tool, err, tc.want)
 		}
 	}
 }
