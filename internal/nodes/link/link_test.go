@@ -114,7 +114,7 @@ func (c core) open(t *testing.T, name, key string, n *node) tunnel {
 	server := grpctunnel.NewReverseTunnelServer(c.stub)
 	nodev1.RegisterNodeServiceServer(server, n)
 	ctx, cancel := context.WithCancel(
-		metadata.AppendToOutgoingContext(t.Context(), "duq-node-name", name, "authorization", "Bearer "+key))
+		metadata.AppendToOutgoingContext(t.Context(), nodes.NameHeader, name, nodes.KeyHeader, nodes.KeyScheme+key))
 	t.Cleanup(cancel)
 	ended := make(chan error, 1)
 	go func() {

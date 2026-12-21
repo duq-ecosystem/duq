@@ -130,9 +130,9 @@ connects to Duq by MCP or by A2A.
       `github.com/charmbracelet/colorprofile`, `github.com/boombuler/barcode`, `golang.org/x/term`.
     - `cmd/duq-node`: the standard library; `internal/atomicfile`, `internal/environment`, `internal/node`,
       `internal/nodes`, `internal/version`, `google.golang.org/grpc`.
-    - `internal/node`: of the standard library only `context`, `errors`, `fmt`, `log/slog`, `math/rand/v2`, `sync`,
-      `sync/atomic`, `time`; `internal/gen/...`, `internal/nodes`, `google.golang.org/grpc`,
-      `github.com/jhump/grpctunnel`.
+    - `internal/node`: of the standard library only `context`, `errors`, `fmt`, `log/slog`, `sync`,
+      `sync/atomic`, `time`; `internal/gen/...`, `google.golang.org/grpc`, `github.com/jhump/grpctunnel`,
+      `github.com/cenkalti/backoff/v5`.
     - `cmd/duq`: the standard library; `internal/agent`, `internal/api`, `internal/approval`, `internal/channel`,
       `internal/channel/adapter`, `internal/channel/registry`, `internal/command/enginecommand`, `internal/connectors`,
       `internal/connectors/manager`, `internal/connectors/mcp`, `internal/connectors/postgres`,

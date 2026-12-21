@@ -535,14 +535,13 @@ linters:
             - errors$
             - fmt$
             - log/slog$
-            - math/rand/v2$
             - sync$
             - sync/atomic$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/
-            - github.com/duq-ecosystem/duq/internal/nodes$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
+            - github.com/cenkalti/backoff/v5$
         duq:
           list-mode: strict
           files:

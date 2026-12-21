@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/node"
@@ -39,7 +40,10 @@ func (p program) node(ctx context.Context) (err error) {
 		return fmt.Errorf("DUQ_NODE_CORE_ADDR: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
+	ctx, stop := context.WithCancelCause(
+		metadata.AppendToOutgoingContext(ctx, nodes.NameHeader, cfg.Name, nodes.KeyHeader, nodes.KeyScheme+cfg.Key))
+	defer stop(nil)
 	service := node.NewService(cfg.Name, p.revision, slog.New(slog.NewJSONHandler(p.out, nil)), installation(p.env),
-		readiness(cfg.NotifySocket))
-	return node.Run(ctx, conn, service, cfg.Key)
+		readiness(cfg.NotifySocket), stop)
+	return node.Run(ctx, conn, service)
 }

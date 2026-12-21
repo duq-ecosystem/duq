@@ -24,6 +24,7 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/node"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
@@ -127,11 +128,12 @@ func start(t *testing.T, c *core, switched installation, ready *readiness) *runn
 		t.Fatal(err)
 	}
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
-	service := node.NewService("alpha", "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
-	ctx, stop := context.WithCancel(context.Background())
-	go func() { r.ended <- node.Run(ctx, conn, service, alphaKey) }()
+	ctx, stop := context.WithCancelCause(metadata.AppendToOutgoingContext(context.Background(),
+		nodes.NameHeader, "alpha", nodes.KeyHeader, nodes.KeyScheme+alphaKey))
+	service := node.NewService("alpha", "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready, stop)
+	go func() { r.ended <- node.Run(ctx, conn, service) }()
 	t.Cleanup(func() {
-		stop()
+		stop(nil)
 		if err := <-r.ended; err != nil {
 			t.Error(err)
 		}
@@ -169,8 +171,8 @@ func TestTheNodeOpensItsTunnelWithItsNameAndKey(t *testing.T) {
 	start(t, c, nil, &readiness{})
 	ch, _ := c.tunnel(t)
 	md, _ := metadata.FromIncomingContext(ch.Context())
-	if name, auth := md.Get("duq-node-name"), md.Get("authorization"); len(name) != 1 || name[0] != "alpha" ||
-		len(auth) != 1 || auth[0] != "Bearer "+alphaKey {
+	if name, auth := md.Get(nodes.NameHeader), md.Get(nodes.KeyHeader); len(name) != 1 || name[0] != "alpha" ||
+		len(auth) != 1 || auth[0] != nodes.KeyScheme+alphaKey {
 		t.Errorf("duq-node-name %q and authorization %q, want alpha and the bearer of the key", name, auth)
 	}
 }
