@@ -4,7 +4,7 @@
 - [x] 1.2 The test of `A refresh fails as the core when the core fails`; D-2
 - [ ] 1.3 The close of a session is logged; D-3
 - [x] 1.4 The test of `A removal that fails keeps no secret without its connector`; D-4
-- [ ] 1.5 The test of `A removed connector ends its sign-in silently`; D-5
+- [x] 1.5 The test of `A removed connector ends its sign-in silently`; D-5
 - [ ] 1.6 The test of `A result is cut between characters`; D-6
 - [ ] 1.7 D-13
 

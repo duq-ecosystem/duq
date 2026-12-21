@@ -64,13 +64,13 @@ func (p *signIn) give(link, answer string) {
 	})
 }
 
-// ended reports whether the sign-in p ends before it gave a link.
-func (p *signIn) ended() bool {
+// linked reports whether the sign-in p gave a link: until p ends, only its link makes it ready.
+func (p *signIn) linked() bool {
 	select {
 	case <-p.ready:
-		return false
-	default:
 		return true
+	default:
+		return false
 	}
 }
 
@@ -173,34 +173,28 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool)
 var errLate = errors.New("its sign-in did not start in time")
 
 // signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
-// within the start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that
-// started it, dropping a connection that did not sign in.
+// within the start. A sign-in ended by forget, which cancels ctx, tells nothing. Otherwise it tells the owner its end
+// when it gave a link, and gives its end to the request that started it, dropping a connection that did not sign in.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool, p *signIn) {
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
 	starting, stop := context.WithTimeout(started, m.signIns.start)
 	defer stop()
 	context.AfterFunc(starting, func() {
-		if p.ended() {
+		if !p.linked() {
 			late(errLate)
 		}
 	})
 	signing, cancel := context.WithTimeout(started, m.signIns.timeout)
 	defer cancel()
 	text, err := m.signedIn(signing, c, again, p)
-	m.signIns.end(c.Name, p)
-	linked := !p.ended()
-	var refused refusal
-	switch {
-	case errors.As(err, &refused):
-		text = c.Title + " did not sign in: " + refused.Error()
-	case errors.Is(context.Cause(signing), errLate):
-		text = c.Title + " did not sign in: " + errLate.Error()
-	case err != nil && linked && signing.Err() != nil:
-		text = c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
-	case err != nil:
-		text = c.Title + " did not sign in: " + err.Error()
+	if ctx.Err() != nil {
+		p.give("", "")
+		return
 	}
+	m.signIns.end(c.Name, p)
+	linked := p.linked()
+	text = signInEnd(signing, c, linked, text, err)
 	if linked {
 		m.signIns.tell(ctx, text)
 		return
@@ -211,6 +205,23 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool
 		}
 	}
 	p.give("", text)
+}
+
+// signInEnd returns the text of the end of a sign-in to the server of c in signing that returned text and err, and
+// gave a link when linked.
+func signInEnd(signing context.Context, c connectors.Connector, linked bool, text string, err error) string {
+	var refused refusal
+	switch {
+	case errors.As(err, &refused):
+		return c.Title + " did not sign in: " + refused.Error()
+	case errors.Is(context.Cause(signing), errLate):
+		return c.Title + " did not sign in: " + errLate.Error()
+	case err != nil && linked && signing.Err() != nil:
+		return c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
+	case err != nil:
+		return c.Title + " did not sign in: " + err.Error()
+	}
+	return text
 }
 
 // signedIn signs in to the server of c by p and returns the text of its end.
