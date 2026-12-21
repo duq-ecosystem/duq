@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
@@ -31,35 +32,38 @@ const tokenBytes = 32
 
 var errNoActiveStep = errors.New("no active step")
 
+// stepState is one step: its provider, the tool parts its calls recorded, and the first error its provider returned.
 type stepState struct {
 	provider tools.Provider
 	parts    []dialog.Part
+	failure  error
 }
 
 // Bridge serves the active step's tools over MCP and records every tool call and response in order.
 type Bridge struct {
 	// authorization is the value of the Authorization header a runtime presents: the bearer token.
 	authorization string
+	log           *slog.Logger
 	mcpServer     *mcp.Server
 	mcpHandler    *mcp.StreamableHTTPHandler
 
 	mu         sync.Mutex
 	registered []string
 	step       *stepState
-	// failure is the first error the provider returned since the last setStep.
-	failure    error
 	httpServer *http.Server
 	url        string
 	// served receives the error the HTTP server's Serve returned.
 	served chan error
 }
 
-// New creates a bridge protected by a fresh random 32-byte bearer token.
-func New() *Bridge {
+// New creates a bridge protected by a fresh random 32-byte bearer token, that logs to log the error of a tool whose
+// step ended before it.
+func New(log *slog.Logger) *Bridge {
 	raw := make([]byte, tokenBytes)
 	_, _ = rand.Read(raw) // It never returns an error.
 	b := &Bridge{
 		authorization: "Bearer " + hex.EncodeToString(raw),
+		log:           log,
 		mcpServer: mcp.NewServer(
 			&mcp.Implementation{Name: ServerName, Version: "1.0.0"},
 			&mcp.ServerOptions{
@@ -136,7 +140,6 @@ func (b *Bridge) setStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	}
 	b.registered = next
 	b.step = &stepState{provider: p}
-	b.failure = nil
 	b.mu.Unlock()
 
 	if len(prev) > 0 {
@@ -152,31 +155,17 @@ func (b *Bridge) setStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	return listed, nil
 }
 
-// err returns the first error the step's provider returned from Call since the last setStep: a failure of the core,
-// which fails the step.
-func (b *Bridge) err() error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.failure
-}
-
-// TakeParts returns the recorded tool parts of the finished step and clears the active step provider so stray calls
-// outside a step are refused.
-func (b *Bridge) TakeParts() []dialog.Part {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.step == nil {
-		return nil
-	}
-	parts := b.step.parts
-	b.step = nil
-	return parts
-}
-
-// Taken returns the recorded tool parts of the finished step, as TakeParts does, and the first error its provider
-// returned, as err does.
+// Taken returns the recorded tool parts of the finished step and the first error its provider returned, a failure of
+// the core, which fails the step, and clears the step so that stray calls outside a step are refused.
 func (b *Bridge) Taken() ([]dialog.Part, error) {
-	return b.TakeParts(), b.err()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st := b.step
+	if st == nil {
+		return nil, nil
+	}
+	b.step = nil
+	return st.parts, st.failure
 }
 
 // listen starts the loopback HTTP server once and returns its MCP endpoint URL. Subsequent calls return the same URL so
@@ -248,8 +237,8 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 		if err != nil {
 			resp.Content = err.Error()
 			resp.IsError = true
-			if b.failure == nil {
-				b.failure = err
+			if st.failure == nil {
+				st.failure = err
 			}
 		}
 		st.parts = append(st.parts, dialog.Part{
@@ -258,7 +247,11 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 			Name:      name,
 			Arguments: rawArgs,
 		}, resp)
+		late := b.step != st
 		b.mu.Unlock()
+		if err != nil && late {
+			b.log.Error("tool of an ended step", "tool", name, "error", err)
+		}
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: resp.Content}},
 			IsError: resp.IsError,

@@ -231,7 +231,7 @@ func pipedProcess(t *testing.T, lines ...string) (*Engine, *cli) {
 	cfg := discarding()
 	outR, outW := io.Pipe()
 	p := awaiting(cfg, outR)
-	e := &Engine{cfg: cfg, proc: p, bridge: mcpbridge.New()}
+	e := &Engine{cfg: cfg, proc: p, bridge: mcpbridge.New(cfg.Log)}
 	go func() {
 		defer func() {
 			if err := outW.Close(); err != nil {
