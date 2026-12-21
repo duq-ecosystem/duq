@@ -104,6 +104,15 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
+        discovery:
+          list-mode: strict
+          files:
+            - "**/internal/discovery/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/google/jsonschema-go/jsonschema$
         agent:
           list-mode: strict
           files:

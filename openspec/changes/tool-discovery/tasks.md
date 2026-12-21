@@ -1,7 +1,7 @@
 ## 1. The discovery
 
 - [x] 1.1 `tools.Tool`: `Deferred` and `Group` (D-1)
-- [ ] 1.2 `internal/discovery`: `List` (scenarios "The model is listed the tools of the core and the three tools
+- [x] 1.2 `internal/discovery`: `List` (scenarios "The model is listed the tools of the core and the three tools
       of the discovery", "Without a deferred tool nothing is added"); its import rule in `.golangci.yaml`
 - [ ] 1.3 The listing (scenarios "The description lists the servers with their tools", "A long list becomes the
       numbers of tools")
