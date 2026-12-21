@@ -46,8 +46,12 @@ func NewKept[R Runtime](cfg adapter.Config) *Kept[R] {
 
 // Run runs step within the timeout, with the tools of provider offered to the runtime, and returns the reply of its
 // answer with the tool parts its calls recorded. A step that fails once the time limit or ctx has ended stops the
-// runtime, so that the next step starts another; an error the provider returned fails the step.
+// runtime, so that the next step starts another; an error the provider returned fails the step. A closed engine runs
+// no step.
 func (k *Kept[R]) Run(ctx context.Context, provider tools.Provider, step func(context.Context, mcpbridge.Offer) (Answer, error)) (engine.Reply, error) {
+	if k.closed {
+		return engine.Reply{}, engine.ErrClosed
+	}
 	return Timed(ctx, k.timeout, func(ctx context.Context) (engine.Reply, error) {
 		offer, err := k.bridge.Offer(ctx, provider)
 		if err != nil {
@@ -70,10 +74,7 @@ func (k *Kept[R]) Run(ctx context.Context, provider tools.Provider, step func(co
 // keeps the runtime start returns.
 func (k *Kept[R]) Running(serves func(R) bool, start func() (R, error)) (R, error) {
 	var none R
-	switch {
-	case k.closed:
-		return none, engine.ErrClosed
-	case k.runtime != none && k.runtime.Process().Running() && serves(k.runtime):
+	if k.runtime != none && k.runtime.Process().Running() && serves(k.runtime) {
 		return k.runtime, nil
 	}
 	if err := k.Stop(); err != nil {

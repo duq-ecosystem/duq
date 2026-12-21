@@ -1,5 +1,5 @@
-// Package process is what the engine adapters share to run a runtime: a step bounded by its timeout, and a started
-// runtime with its standard streams.
+// Package process is what the engine adapters share to run a runtime: a step bounded by its timeout, a started
+// runtime with its standard streams, and the runtime kept between steps.
 package process
 
 import (
@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -51,8 +50,6 @@ type Process struct {
 	// exited is closed once the wait has returned; err then holds its error.
 	exited chan struct{}
 	err    error
-	// logging is the reader of the standard error, which Stop and Close wait for after the exit.
-	logging sync.WaitGroup
 }
 
 // New returns the process of the streams, ended by kill and waited for by wait, which one goroutine calls. An exit
@@ -91,13 +88,8 @@ func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
 	p := New(stdin, stdoutR, cmd.Process.Kill, cmd.Wait, log)
-	p.logFrom(stderrR, log)
+	go logLines(stderrR, log)
 	return p, nil
-}
-
-// logFrom writes every line of the standard error stderr of p to log until its end.
-func (p *Process) logFrom(stderr io.ReadCloser, log *slog.Logger) {
-	p.logging.Go(func() { logLines(stderr, log) })
 }
 
 // logLines writes every line of the standard error stderr, of any length, to log until its end, and closes it.

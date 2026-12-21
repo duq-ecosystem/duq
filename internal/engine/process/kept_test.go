@@ -1,15 +1,19 @@
 package process_test
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
+	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
 // runtime is a runtime of the tests, started for a key.
@@ -30,7 +34,7 @@ func runningFor(k *process.Kept[*runtime], key string) (*runtime, error) {
 
 func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 	t.Parallel()
-	k := process.NewKept[*runtime](adapter.Config{Log: slog.New(slog.DiscardHandler)})
+	k := process.NewKept[*runtime](adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
 	first, firstErr := runningFor(k, "a")
 	again, againErr := runningFor(k, "a")
 	other, otherErr := runningFor(k, "b")
@@ -40,8 +44,13 @@ func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 	if err := k.Close(); err != nil || other.proc.Running() {
 		t.Fatalf("Close returned %v and left the runtime running %v", err, other.proc.Running())
 	}
-	if _, err := runningFor(k, "b"); !errors.Is(err, engine.ErrClosed) {
-		t.Fatalf("a step after Close got %v, want %v", err, engine.ErrClosed)
+	ran := false
+	_, err := k.Run(t.Context(), toolstest.New(), func(context.Context, mcpbridge.Offer) (process.Answer, error) {
+		ran = true
+		return process.Answer{}, nil
+	})
+	if !errors.Is(err, engine.ErrClosed) || ran {
+		t.Fatalf("a step after Close got %v and ran %v, want %v before the step", err, ran, engine.ErrClosed)
 	}
 }
 
