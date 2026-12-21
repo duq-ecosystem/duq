@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -54,7 +56,7 @@ func (p *provider) List(ctx context.Context) ([]tools.Tool, error) {
 	return append(listed,
 		tools.Tool{
 			Name:        toolSearch,
-			Description: searchText,
+			Description: searchText + "\nServers:\n" + p.listing(all),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string",` +
 				`"description":"English words of what the tool does"}},"required":["query"]}`),
 		},
@@ -72,6 +74,33 @@ func (p *provider) List(ctx context.Context) ([]tools.Tool, error) {
 				`"required":["name"]}`),
 		},
 	), nil
+}
+
+// listing returns one line for each group of the deferred tools of all, in the order of its first tool:
+// "<group>: <name>, <name>", or "<group>: <n> tools" when those lines are longer than the listing limit.
+func (p *provider) listing(all []tools.Tool) string {
+	var groups []string
+	names := map[string][]string{}
+	for _, t := range all {
+		if !t.Deferred {
+			continue
+		}
+		if _, ok := names[t.Group]; !ok {
+			groups = append(groups, t.Group)
+		}
+		names[t.Group] = append(names[t.Group], t.Name)
+	}
+	lines := make([]string, 0, len(groups))
+	for _, g := range groups {
+		lines = append(lines, g+": "+strings.Join(names[g], ", "))
+	}
+	if text := strings.Join(lines, "\n"); len(text) <= p.limits.Listing {
+		return text
+	}
+	for i, g := range groups {
+		lines[i] = g + ": " + strconv.Itoa(len(names[g])) + " tools"
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (p *provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
