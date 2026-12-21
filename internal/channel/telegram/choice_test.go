@@ -2,8 +2,6 @@ package telegram
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -16,95 +14,49 @@ import (
 
 func TestSendChoicesSendsOneMessageWithOneRowOfButtons(t *testing.T) {
 	t.Parallel()
-	var methods []string
-	var gotBody map[string]any
-	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		methods = append(methods, req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:])
-		raw, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Errorf("read request body: %v", err)
-		}
-		if err := json.Unmarshal(raw, &gotBody); err != nil {
-			t.Errorf("decode request body %s: %v", raw, err)
-		}
-		return apiResponse(req, http.StatusOK, `{"ok":true,"result":{"message_id":99,"date":1,"chat":{"id":4242,"type":"private"}}}`), nil
-	}))
-
-	if err := c.SendChoices(context.Background(), "4242", "Engine: native", []channel.Choice{
+	c, r := recording(t, sentMessages())
+	if err := c.SendChoices(t.Context(), "4242", "Engine: native", []channel.Choice{
 		{ID: "engine:claude", Label: "claude"},
 		{ID: "engine:antigravity", Label: "antigravity"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(methods, []string{"sendRichMessage"}) {
-		t.Fatalf("methods = %q, want one sendRichMessage", methods)
-	}
-	if got := gotBody["chat_id"]; got != float64(4242) {
-		t.Errorf("chat_id = %v, want 4242", got)
-	}
-	wantRich := decoded(t, `{"blocks":[{"type":"paragraph","text":"Engine: native"}]}`)
-	if !reflect.DeepEqual(gotBody["rich_message"], wantRich) {
-		t.Errorf("rich_message = %#v, want %#v", gotBody["rich_message"], wantRich)
-	}
-	wantMarkup := map[string]any{
-		"inline_keyboard": []any{
-			[]any{
-				map[string]any{"text": "claude", "callback_data": "ch:engine:claude"},
-				map[string]any{"text": "antigravity", "callback_data": "ch:engine:antigravity"},
-			},
-		},
-	}
-	if !reflect.DeepEqual(gotBody["reply_markup"], wantMarkup) {
-		t.Errorf("reply_markup = %#v, want %#v", gotBody["reply_markup"], wantMarkup)
+	want := decoded(t, `{"chat_id":4242,"rich_message":{"markdown":"Engine: native"},`+
+		`"reply_markup":{"inline_keyboard":[[{"text":"claude","callback_data":"ch:engine:claude"},`+
+		`{"text":"antigravity","callback_data":"ch:engine:antigravity"}]]}}`)
+	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "sendRichMessage" || !reflect.DeepEqual(calls[0].body, want) {
+		t.Fatalf("the calls are %+v, want one sendRichMessage of %v", calls, want)
 	}
 }
 
 func TestPipelineALongTextWithChoicesIsCutAsAnAnswerIs(t *testing.T) {
 	t.Parallel()
-	c, sent := richSends(t)
-
-	if err := c.SendChoices(context.Background(), "4242", strings.Repeat(longLine, 40), []channel.Choice{{ID: "engine:claude", Label: "claude"}}); err != nil {
+	c, r := recording(t, sentMessages())
+	if err := c.SendChoices(t.Context(), "4242", strings.Repeat(line+"\n", 40), []channel.Choice{{ID: "engine:claude", Label: "claude"}}); err != nil {
 		t.Fatal(err)
 	}
-	bodies := *sent
-	if len(bodies) != 2 {
-		t.Fatalf("sendRichMessage called %d times, want 2", len(bodies))
+	calls := r.Calls()
+	if len(calls) != 2 {
+		t.Fatalf("sendRichMessage called %d times, want 2", len(calls))
 	}
-	if markup, ok := bodies[0]["reply_markup"]; ok {
+	if markup, ok := calls[0].body["reply_markup"]; ok {
 		t.Errorf("first part has reply_markup %#v, want none", markup)
 	}
 	wantMarkup := decoded(t, `{"inline_keyboard":[[{"text":"claude","callback_data":"ch:engine:claude"}]]}`)
-	if !reflect.DeepEqual(bodies[1]["reply_markup"], wantMarkup) {
-		t.Errorf("last part reply_markup = %#v, want %#v", bodies[1]["reply_markup"], wantMarkup)
+	if !reflect.DeepEqual(calls[1].body["reply_markup"], wantMarkup) {
+		t.Errorf("last part reply_markup = %#v, want %#v", calls[1].body["reply_markup"], wantMarkup)
 	}
 }
 
 func TestAPressOnAChoiceIsHandedToTheCoreAndAnsweredAfter(t *testing.T) {
 	t.Parallel()
 	var events []string
-	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		method := req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:]
-		if method != "answerCallbackQuery" {
-			t.Errorf("method = %q, want answerCallbackQuery", method)
-		}
-		events = append(events, "answer")
-		return apiResponse(req, http.StatusOK, `{"ok":true,"result":true}`), nil
-	}))
-	update := telego.Update{
-		UpdateID: 58,
-		CallbackQuery: &telego.CallbackQuery{
-			ID:   "cq-58",
-			From: telego.User{ID: sender},
-			Data: "ch:engine:claude",
-			Message: &telego.Message{
-				MessageID: 99,
-				Date:      1,
-				Chat:      telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
-			},
-		},
-	}
+	c, _ := recording(t, func(method string) (int, string) {
+		events = append(events, method)
+		return http.StatusOK, `{"ok":true,"result":true}`
+	})
 	var got channel.Inbound
-	if err := c.take(context.Background(), update, func(_ context.Context, m channel.Inbound) error {
+	if err := c.take(t.Context(), press(58, "ch:engine:claude"), func(_ context.Context, m channel.Inbound) error {
 		events = append(events, "accept")
 		got = m
 		return nil
@@ -115,7 +67,17 @@ func TestAPressOnAChoiceIsHandedToTheCoreAndAnsweredAfter(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("accept got %+v (Choice=%+v), want %+v (Choice=%+v)", got, got.Choice, want, want.Choice)
 	}
-	if !reflect.DeepEqual(events, []string{"accept", "answer"}) {
-		t.Errorf("call order = %v, want accept, then answer", events)
+	if !reflect.DeepEqual(events, []string{"accept", "answerCallbackQuery"}) {
+		t.Errorf("call order = %v, want accept, then answerCallbackQuery", events)
 	}
+}
+
+// press is the update of the owner's press on a button whose callback data is data, in the private chat.
+func press(updateID int, data string) telego.Update {
+	return telego.Update{UpdateID: updateID, CallbackQuery: &telego.CallbackQuery{
+		ID:      "cq-" + data,
+		From:    telego.User{ID: sender},
+		Data:    data,
+		Message: &telego.Message{MessageID: 99, Date: 1, Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate}},
+	}}
 }

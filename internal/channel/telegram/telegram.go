@@ -355,13 +355,13 @@ func command(m *telego.Message) string {
 // limits (https://core.telegram.org/bots/api#rich-message-limits).
 const richLimit = 32768
 
-// Send sends text, Markdown, to the chat whose decimal identifier is address, its formatting shown as Telegram shows it.
+// Send sends text, Markdown, to the chat whose decimal identifier is address, as Telegram renders it.
 func (c *Channel) Send(ctx context.Context, address, text string) error {
 	chatID, err := chat(address)
 	if err != nil {
 		return err
 	}
-	_, err = c.send(ctx, chatID, format(text), nil)
+	_, err = c.send(ctx, chatID, markdown(text), nil)
 	return err
 }
 
@@ -374,13 +374,16 @@ func chat(address string) (int64, error) {
 	return chatID, nil
 }
 
-// send sends blocks to the chat as the rich messages of messages, one after another, with markup under the last, and
-// returns the last.
-func (c *Channel) send(ctx context.Context, chatID int64, blocks []block, markup telego.ReplyMarkup) (*telego.Message, error) {
-	final := messages(chatID, blocks)
-	final[len(final)-1].ReplyMarkup = markup
+// send sends messages to the chat one after another, with markup under the last, and returns the last. A rich message
+// is what completes a rich draft (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn
+// gives way to them.
+func (c *Channel) send(ctx context.Context, chatID int64, messages []telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
 	var sent *telego.Message
-	for _, params := range final {
+	for i, message := range messages {
+		params := &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: message}
+		if i == len(messages)-1 {
+			params.ReplyMarkup = markup
+		}
 		var err error
 		if sent, err = c.bot.SendRichMessage(ctx, params); err != nil {
 			return nil, err
@@ -389,14 +392,12 @@ func (c *Channel) send(ctx context.Context, chatID int64, blocks []block, markup
 	return sent, nil
 }
 
-// messages returns the rich messages that show blocks in the chat: the blocks of rich over each part of split. A rich
-// message is what completes a rich draft (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft
-// of a turn gives way to them.
-func messages(chatID int64, blocks []block) []*telego.SendRichMessageParams {
-	parts := split(blocks)
-	final := make([]*telego.SendRichMessageParams, len(parts))
+// markdown returns the rich messages of text, Markdown that Telegram renders: one for each part of its cut.
+func markdown(text string) []telego.InputRichMessage {
+	parts := cut(text, richLimit, true)
+	messages := make([]telego.InputRichMessage, len(parts))
 	for i, part := range parts {
-		final[i] = &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: telego.InputRichMessage{Blocks: rich(part)}}
+		messages[i] = telego.InputRichMessage{Markdown: part}
 	}
-	return final
+	return messages
 }

@@ -28,7 +28,11 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	if err != nil {
 		return "", err
 	}
-	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
+	var messages []telego.InputRichMessage
+	for _, part := range split(approvalCard(card)) {
+		messages = append(messages, telego.InputRichMessage{Blocks: rich(part)})
+	}
+	sent, err := c.send(ctx, chatID, messages, &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
 			{Text: "Approve", CallbackData: approvalData(card.ID, approvalApprove)},
 			{Text: "Reject", CallbackData: approvalData(card.ID, approvalReject)},
