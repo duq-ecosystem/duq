@@ -81,7 +81,7 @@ name, description and input schema as offered at that call, and none of the runt
 #### Scenario: Model is offered no tools
 - **WHEN** the owner asks Duq to run a command on its machine and no tool provider offers a command tool
 - **THEN** no command runs, and the owner receives an answer or
-  `Turn failed: the model tried to use a tool; tools are not available yet.`
+  `Turn failed: the model tried to use a tool Duq did not offer.`
 
 #### Scenario: The model calls a tool by its schema at the first try
 - **GIVEN** each engine in turn, and `context7` connected with its tools asking
@@ -295,7 +295,7 @@ answer the next call after a failure or runtime exit.
 #### Scenario: Engine rejects a permission request
 - **WHEN** the runtime asks permission to use a built-in tool during a call
 - **THEN** the call rejects it, and when it ends without text returns an error whose text is
-  `the model tried to use a tool; tools are not available yet.`
+  `the model tried to use a tool Duq did not offer.`
 - **AND** a following call is answered
 
 #### Scenario: Pipeline: Remote engine forwards tool listings and tool calls over gRPC
@@ -353,3 +353,44 @@ around it>`.
   with `end_turn` and no usage
 - **THEN** the call returns an error whose text is
   `the Antigravity CLI failed: ⚠ agent executor error: generating and executing: request failed: Post "U": Bad Gateway`
+
+### Requirement: A tool call with arguments that are not JSON is answered to the model
+
+When the model calls a tool with arguments that are not a JSON value, the engine adapter SHALL NOT call the tool. It
+SHALL answer the model with a tool error that says the arguments are not JSON, and the message kept in the journal
+SHALL hold those arguments as a JSON string. The turn SHALL go on.
+
+#### Scenario: Pipeline: The native engine answers a malformed tool call
+
+- **GIVEN** the `native` engine with a transport whose first stream calls `read_note` with the arguments `{"path":`
+  and whose second stream returns `Done.`
+- **WHEN** `Step` runs with `Request.Tools` offering `read_note`
+- **THEN** `read_note` is not called, the second request carries a tool message saying the arguments are not JSON,
+  the reply holds the call with the arguments `"{\"path\":"`, and the reply is marshalled without an error
+
+### Requirement: A failure of the core inside a tool call fails the step
+
+When `Request.Tools.Call` returns an error, every engine adapter SHALL fail the step with that error. A result that
+is an error of the tool SHALL still go to the model.
+
+#### Scenario: Pipeline: The bridge fails the step on a core error
+
+- **GIVEN** an adapter of a vendor's runtime whose provider returns an error from `Call`
+- **WHEN** the runtime calls that tool through the MCP bridge during a step
+- **THEN** the step returns that error
+
+### Requirement: An unexpected frame ends a node's link
+
+The core SHALL end the stream of a node that sends a result of an unknown kind or for a request the core did not
+make, and the node SHALL end its stream when the core sends a frame of an unknown kind. Each SHALL report the frame
+as an error.
+
+#### Scenario: Pipeline: The core ends the stream on a result nobody asked for
+
+- **WHEN** a node sends a result whose request identifier the core did not send
+- **THEN** the stream ends with an error that names the identifier
+
+#### Scenario: Pipeline: The node ends the stream on an unknown frame
+
+- **WHEN** the core sends the node a frame of a kind the node does not know
+- **THEN** the node's stream ends with an error

@@ -1,4 +1,11 @@
-## ADDED Requirements
+# tool-discovery Specification
+
+## Purpose
+
+The model reaches every tool of the connected MCP servers without being sent their definitions. This spec states
+the three tools of the discovery: the search, the description and the call, and how a found tool is gated.
+
+## Requirements
 
 ### Requirement: The model finds a server's tools by a search
 
