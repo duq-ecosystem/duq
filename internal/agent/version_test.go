@@ -69,7 +69,7 @@ func greeted(t *testing.T, j journal.Journal, name string) {
 // answered appends the delivered turn of an input of the kind with the origin.
 func answered(t *testing.T, j journal.Journal, k kind, origin string) {
 	t.Helper()
-	e := mustEvent(t, 0, inputReceived, inputData{Kind: k, Channel: "example", Address: owner, Message: dialog.Message{
+	e := mustEvent(t, 0, inputReceived, inputData{Kind: k, Channel: "telegram", Address: owner, Message: dialog.Message{
 		Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "notice"}},
 	}})
 	e.Origin = origin
@@ -99,8 +99,8 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 	if len(inputs) != 1 {
 		t.Fatalf("the journal holds %d inputs of version:1.2.3.4, want one", len(inputs))
 	}
-	if d := inputs[0]; d.Channel != "example" || d.Address != owner || d.User != user.ID {
-		t.Fatalf("the input names %s, %s and the user %s, want example, %s and the owner %s", d.Channel, d.Address, d.User, owner, user.ID)
+	if d := inputs[0]; d.Channel != "telegram" || d.Address != owner || d.User != user.ID {
+		t.Fatalf("the input names %s, %s and the user %s, want telegram, %s and the owner %s", d.Channel, d.Address, d.User, owner, user.ID)
 	}
 	if inputs[0].Kind != "version" {
 		t.Fatalf("the input of the version has the kind %q, want version", inputs[0].Kind)
@@ -181,7 +181,7 @@ func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 	ctx := context.Background()
 	for _, account := range []identity.Account{
 		{Channel: "other", ExternalID: "9", Address: "9"},
-		{Channel: "example", ExternalID: owner, Address: owner},
+		{Channel: "telegram", ExternalID: owner, Address: owner},
 	} {
 		if _, err := ids.PairOwner(ctx, account); err != nil {
 			t.Fatal(err)
@@ -198,8 +198,8 @@ func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
 	if len(inputs) != 1 {
 		t.Fatalf("the journal holds %d inputs of version:1.2.3.4, want one", len(inputs))
 	}
-	if d := inputs[0]; d.Channel != "example" || d.Address != owner {
-		t.Fatalf("the input names %s at %s, want example at %s", d.Channel, d.Address, owner)
+	if d := inputs[0]; d.Channel != "telegram" || d.Address != owner {
+		t.Fatalf("the input names %s at %s, want telegram at %s", d.Channel, d.Address, owner)
 	}
 }
 
@@ -216,8 +216,8 @@ func TestADefaultChannelWithoutAnAccountStopsTheStart(t *testing.T) {
 
 	err := start(t, a)
 
-	if err == nil || err.Error() != "the owner has no account in the default channel example" {
-		t.Fatalf("Start returned %v, want the error that the owner has no account in the default channel example", err)
+	if err == nil || err.Error() != "the owner has no account in the default channel telegram" {
+		t.Fatalf("Start returned %v, want the error that the owner has no account in the default channel telegram", err)
 	}
 	if got := types(t, j); len(got) != 0 {
 		t.Fatalf("the journal holds %v, want nothing", got)
@@ -228,7 +228,7 @@ func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
+	appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	var asked []string
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: versionOf("1.2.3.4", "n", &asked), DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
@@ -283,10 +283,10 @@ func TestAnInputOfAnUnknownKindStopsTheStart(t *testing.T) {
 	j := journaltest.New()
 	ch := newRefusingChannel()
 	for range 6 {
-		appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
+		appendEvent(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "telegram"}))
 	}
-	e := mustEvent(t, 0, inputReceived, inputData{Kind: "reminder", Channel: "example", Address: owner})
-	e.Origin = "example:7"
+	e := mustEvent(t, 0, inputReceived, inputData{Kind: "reminder", Channel: "telegram", Address: owner})
+	e.Origin = "telegram:7"
 	if seq := appendEvent(t, j, e); seq != 7 {
 		t.Fatalf("the input is event %d, want 7", seq)
 	}

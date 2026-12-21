@@ -5,9 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
+
+var nodeName = regexp.MustCompile(nodes.NamePattern)
 
 // informer is what the lookup asks of the nodes.
 type informer interface {
@@ -36,7 +39,7 @@ type errorBody struct {
 // ServeHTTP asks the node named in the path for its information.
 func (h *lookupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !nodes.ValidName(name) {
+	if !nodeName.MatchString(name) {
 		writeJSON(h.log, w, r, http.StatusBadRequest, errorBody{"invalid node name"})
 		return
 	}

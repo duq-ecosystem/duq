@@ -22,9 +22,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
-// channelName is the name of the channel the tests configure: the one adapter of the registry of channels.
-var channelName = registry.Names()[0]
-
 // coreEnvironment is a valid configuration of the core whose database, platform and runtime no test reaches:
 // every test that uses it ends before the core contacts any of them.
 func coreEnvironment(t *testing.T) map[string]string {
@@ -50,7 +47,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONTEXT_KEEP_TURNS":            "10",
 		"DUQ_TOOLS_SEARCH_LIMIT":            "5",
 		"DUQ_TOOLS_LISTING_LIMIT":           "4096",
-		"DUQ_DEFAULT_CHANNEL":               channelName,
+		"DUQ_DEFAULT_CHANNEL":               "telegram",
 		"DUQ_STORE_KEY":                     strings.Repeat("0123456789abcdef", 4),
 		"DUQ_MCP_REGISTRY_URL":              "http://registry.invalid",
 		"DUQ_CONNECTORS_SEARCH_LIMIT":       "10",
@@ -134,11 +131,11 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 	}
 }
 
-// keptCredential returns a store of secrets in memory that holds a credential of the channel the tests configure.
+// keptCredential returns a store of secrets in memory that holds a credential of the channel telegram.
 func keptCredential(t *testing.T) *secretstest.Memory {
 	t.Helper()
 	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/"+channelName, "1:test-token-test-token-test-token-te"); err != nil {
+	if err := store.Put(t.Context(), "channel/telegram", "1:test-token-test-token-test-token-te"); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -236,7 +233,7 @@ func TestCoreVariableAbsent(t *testing.T) {
 func TestTheCoreReadsNoAddressOfABus(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", without(coreEnvironment(t), "DUQ_NATS_URL"))
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestCoreNamesAMissingNodesAddress(t *testing.T) {
@@ -338,7 +335,7 @@ func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 	t.Parallel()
 	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env)
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestUnparseableDatabaseAddress(t *testing.T) {
@@ -463,13 +460,13 @@ func TestPairingByAnIdentifier(t *testing.T) {
 func TestCoreWithoutTheChannelsCredentialDoesNotStart(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t))
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestPairingWithoutTheChannelsCredentialIsRefused(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
+	assertExit(t, r, 1, "duq: the channel telegram has no credential; run the install command on the server")
 }
 
 func TestDeploymentTakesTheInstallDirectoryFromTheProgramItWasGiven(t *testing.T) {

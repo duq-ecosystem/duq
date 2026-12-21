@@ -32,7 +32,7 @@ var errUnreachable = errors.New("no route to the platform")
 type refusingChannel struct{ plainChannel }
 
 func newRefusingChannel() *refusingChannel {
-	return &refusingChannel{plainChannel{name: "example"}}
+	return &refusingChannel{plainChannel{name: "telegram"}}
 }
 
 func (*refusingChannel) Send(context.Context, string, string) error { return errUnreachable }
@@ -51,7 +51,7 @@ func (*refusingChannel) ResolveApproval(context.Context, string, string, channel
 func paired(t *testing.T) *identitytest.Identity {
 	t.Helper()
 	ids := identitytest.New()
-	if _, err := ids.PairOwner(t.Context(), identity.Account{Channel: "example", ExternalID: owner, Address: owner}); err != nil {
+	if _, err := ids.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: owner, Address: owner}); err != nil {
 		t.Fatal(err)
 	}
 	return ids
@@ -89,7 +89,7 @@ func allParts(t *testing.T, ch channel.Channel) Parts {
 
 func TestPipelineTheAgentIsNotBuiltWithoutItsGate(t *testing.T) {
 	t.Parallel()
-	p := allParts(t, &plainChannel{name: "example"})
+	p := allParts(t, &plainChannel{name: "telegram"})
 	p.Gate = nil
 
 	a, err := New(p)
@@ -101,7 +101,7 @@ func TestPipelineTheAgentIsNotBuiltWithoutItsGate(t *testing.T) {
 
 func TestTheAgentIsNotBuiltWithoutItsDefaultChannel(t *testing.T) {
 	t.Parallel()
-	p := allParts(t, &plainChannel{name: "example"})
+	p := allParts(t, &plainChannel{name: "telegram"})
 	p.DefaultChannel = "signal"
 
 	a, err := New(p)
@@ -179,7 +179,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		Address: owner,
 		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "one"}}},
 	})
-	input.Origin = "example:1"
+	input.Origin = "telegram:1"
 	seq := appendEvent(t, j, input)
 	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
 	appendEvent(t, j, mustEvent(t, seq, modelReplied, repliedData{
@@ -211,7 +211,7 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 		Address: owner,
 		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "one"}}},
 	})
-	input.Origin = "example:1"
+	input.Origin = "telegram:1"
 	seq := appendEvent(t, j, input)
 	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
 	appendEvent(t, j, mustEvent(t, seq, modelReplied, repliedData{
@@ -334,8 +334,8 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 1 || events[0].Type != inputReceived || events[0].Origin != "example:7" {
-		t.Fatalf("the journal holds %+v, want one input.received of example:7", events)
+	if len(events) != 1 || events[0].Type != inputReceived || events[0].Origin != "telegram:7" {
+		t.Fatalf("the journal holds %+v, want one input.received of telegram:7", events)
 	}
 	var data struct {
 		User string `json:"user"`
@@ -403,7 +403,7 @@ func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
 		Address: owner,
 		Message: dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
 	})
-	input.Origin = "example:1"
+	input.Origin = "telegram:1"
 	seq := appendEvent(t, j, input)
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
@@ -427,12 +427,12 @@ func interrupted(t *testing.T, j journal.Journal, channelName string) int64 {
 		e.Origin = origin
 		return appendEvent(t, j, e)
 	}
-	answered := input("example:1", "first")
+	answered := input("telegram:1", "first")
 	appendEvent(t, j, mustEvent(t, answered, turnStarted, struct{}{}))
 	appendEvent(t, j, mustEvent(t, answered, modelReplied, repliedData{Message: textOf(dialog.Assistant, "one"), Session: "kept"}))
 	appendEvent(t, j, mustEvent(t, answered, turnFinished, finishedData{}))
 	appendEvent(t, j, mustEvent(t, answered, answerDelivered, struct{}{}))
-	running := input("example:2", "second")
+	running := input("telegram:2", "second")
 	appendEvent(t, j, mustEvent(t, running, turnStarted, struct{}{}))
 	return running
 }
@@ -494,6 +494,6 @@ func TestAMessagesInputHasTheKindMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if data.Kind != "message" {
-		t.Fatalf("the input.received of example:7 has the kind %q, want message", data.Kind)
+		t.Fatalf("the input.received of telegram:7 has the kind %q, want message", data.Kind)
 	}
 }

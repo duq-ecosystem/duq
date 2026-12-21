@@ -19,7 +19,7 @@ func run(t *testing.T, manager *connectors.Manager, name, words string) string {
 		t.Fatalf("the manager has no command %s", name)
 	}
 	var replied []string
-	err := commands[i].Run(t.Context(), command.Call{ID: "example:1", Words: strings.Fields(words),
+	err := commands[i].Run(t.Context(), command.Call{ID: "telegram:1", Words: strings.Fields(words),
 		Reply: func(_ context.Context, r command.Reply) error {
 			replied = append(replied, r.Text)
 			return nil

@@ -37,15 +37,15 @@ func TestAValueIsReadBackAndIsNotStoredReadable(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
 	store := newSecrets(t, pool)
-	if err := store.Put(t.Context(), "channel/example", "abc-secret"); err != nil {
+	if err := store.Put(t.Context(), "channel/telegram", "abc-secret"); err != nil {
 		t.Fatal(err)
 	}
-	value, err := store.Get(t.Context(), "channel/example")
+	value, err := store.Get(t.Context(), "channel/telegram")
 	if err != nil || value != "abc-secret" {
 		t.Fatalf("the value read is %q, %v; want %q", value, err, "abc-secret")
 	}
 	var sealed []byte
-	if err := pool.QueryRow(t.Context(), `SELECT sealed FROM secrets WHERE name = 'channel/example'`).Scan(&sealed); err != nil {
+	if err := pool.QueryRow(t.Context(), `SELECT sealed FROM secrets WHERE name = 'channel/telegram'`).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(sealed, []byte("abc-secret")) {
