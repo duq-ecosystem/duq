@@ -263,6 +263,36 @@ func TestASecondRequestGetsTheSameLink(t *testing.T) {
 	})
 }
 
+func TestCloseReturnsOnlyAfterTheSignInUnderWayEnded(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		authorization := f.hosts.handlers[authHost]
+		var exchanged atomic.Bool
+		f.hosts.handlers[authHost] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				authorization.ServeHTTP(w, r)
+				return
+			}
+			<-r.Context().Done()
+			exchanged.Store(true)
+			w.WriteHeader(http.StatusServiceUnavailable)
+		})
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+		f.signIn(t, state)
+		synctest.Wait()
+
+		f.signIns.Close()
+
+		if !exchanged.Load() {
+			t.Fatal("Close returned while the sign-in still waited for its token")
+		}
+	})
+}
+
 func TestAnUnknownStateIsRefused(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

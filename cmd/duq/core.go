@@ -213,6 +213,7 @@ func (p program) core(ctx context.Context) error {
 	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
 	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
 		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
+	defer s.signIns.Close()
 	if err := s.build(cfg, limits, eng, store, p.open.connectors); err != nil {
 		return errors.Join(err, eng.Close())
 	}

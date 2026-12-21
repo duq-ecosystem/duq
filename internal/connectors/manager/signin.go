@@ -24,6 +24,8 @@ type SignIns struct {
 	states map[string]chan callback
 	// under holds the sign-in under way of a connector, by the connector's name.
 	under map[string]*signIn
+	// running counts the sign-ins started, which Close waits for.
+	running sync.WaitGroup
 }
 
 // callback is what the authorization server sent to the redirect address: an authorization, or the error it gave.
@@ -152,7 +154,7 @@ func (s *SignIns) end(name string, p *signIn) {
 func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool) (string, error) {
 	p, signing, started := m.signIns.join(ctx, c.Name)
 	if started {
-		go m.signIn(signing, c, again, p)
+		m.signIns.running.Go(func() { m.signIn(signing, c, again, p) })
 	}
 	select {
 	case <-p.ready:
@@ -277,4 +279,14 @@ type refusal string
 
 func (r refusal) Error() string {
 	return "the service refused: " + string(r)
+}
+
+// Close ends every sign-in under way and waits until each has ended.
+func (s *SignIns) Close() {
+	s.mu.Lock()
+	for _, p := range s.under {
+		p.stop()
+	}
+	s.mu.Unlock()
+	s.running.Wait()
 }
