@@ -46,7 +46,8 @@ func TestInstallRefusesARelativePath(t *testing.T) {
 	in := newInstaller(t)
 	code, stderr := runNode(t, "rev", nil, "install", "--env-file", ".env", "--unit-dir", in.unitDir)
 	if code != 1 || stderr != "duq-node: --env-file must be an absolute path: .env\n" || len(in.units(t)) != 0 {
-		t.Errorf("exit code %d, stderr %q and units %v; want 1, the relative path and no unit", code, stderr, in.units(t))
+		t.Errorf("duq-node install --env-file .env = %d, stderr %q, units %v; want 1, the relative path and no unit",
+			code, stderr, in.units(t))
 	}
 }
 
@@ -55,14 +56,15 @@ func TestInstallRefusesAMissingEnvironmentFile(t *testing.T) {
 	in := newInstaller(t)
 	code, stderr := runNode(t, "rev", nil, "install", "--env-file", "/nonexistent/.env", "--unit-dir", in.unitDir)
 	if code != 1 || stderr != "duq-node: --env-file is not a regular file: /nonexistent/.env\n" || len(in.units(t)) != 0 {
-		t.Errorf("exit code %d, stderr %q and units %v; want 1, the missing file and no unit", code, stderr, in.units(t))
+		t.Errorf("duq-node install --env-file /nonexistent/.env = %d, stderr %q, units %v; want 1, the missing file and no unit",
+			code, stderr, in.units(t))
 	}
 }
 
 func TestInstallRefusesToRunWithoutTheFlag(t *testing.T) {
 	t.Parallel()
 	if code, stderr := runNode(t, "rev", nil, "install"); code != 1 || stderr != "duq-node: --env-file is required\n" {
-		t.Errorf("exit code %d and stderr %q, want 1 and the missing flag", code, stderr)
+		t.Errorf("duq-node install = %d, stderr %q; want 1 and the missing flag", code, stderr)
 	}
 }
 
@@ -70,7 +72,7 @@ func TestInstallRefusesAnUnknownFlag(t *testing.T) {
 	t.Parallel()
 	if code, stderr := runNode(t, "rev", nil, "install", "--bogus"); code != 1 ||
 		stderr != "duq-node: flag provided but not defined: -bogus\n" {
-		t.Errorf("exit code %d and stderr %q, want 1 and the unknown flag", code, stderr)
+		t.Errorf("duq-node install --bogus = %d, stderr %q; want 1 and the unknown flag", code, stderr)
 	}
 }
 
@@ -79,7 +81,8 @@ func TestInstallRefusesAnExtraArgument(t *testing.T) {
 	in := newInstaller(t)
 	code, stderr := runNode(t, "rev", nil, "install", "--env-file", in.envFile, "--unit-dir", in.unitDir, "extra")
 	if code != 1 || stderr != "duq-node: unexpected argument: extra\n" || len(in.units(t)) != 0 {
-		t.Errorf("exit code %d, stderr %q and units %v; want 1, the extra argument and no unit", code, stderr, in.units(t))
+		t.Errorf("duq-node install ... extra = %d, stderr %q, units %v; want 1, the extra argument and no unit",
+			code, stderr, in.units(t))
 	}
 }
 
@@ -90,7 +93,7 @@ func TestInstallIntoAMissingUnitDirectoryFailsNamingIt(t *testing.T) {
 	code, stderr := runNode(t, "rev", nil, "install", "--env-file", in.envFile, "--unit-dir", missing)
 	if code != 1 || !strings.HasPrefix(stderr, "duq-node: ") || strings.Count(stderr, "\n") != 1 ||
 		!strings.Contains(stderr, missing) {
-		t.Errorf("exit code %d and stderr %q, want 1 and one line that names %s", code, stderr, missing)
+		t.Errorf("duq-node install --unit-dir %s = %d, stderr %q; want 1 and one line that names it", missing, code, stderr)
 	}
 }
 
@@ -103,9 +106,10 @@ func TestInstallWhenTheUnitCannotReplaceItsTargetLeavesTheTarget(t *testing.T) {
 	}
 	code, stderr := runNode(t, "rev", nil, "install", "--env-file", in.envFile, "--unit-dir", in.unitDir)
 	if code != 1 || !strings.HasPrefix(stderr, "duq-node: ") || !strings.Contains(stderr, target+": ") || strings.Count(stderr, "\n") != 1 {
-		t.Errorf("exit code %d and stderr %q, want 1 and one line of the failed write of %s", code, stderr, target)
+		t.Errorf("duq-node install = %d, stderr %q; want 1 and one line of the failed write of %s", code, stderr, target)
 	}
 	if info, err := os.Stat(target); err != nil || !info.IsDir() || len(in.units(t)) != 1 {
-		t.Errorf("the unit directory holds %v, want only the directory duq-node.service", in.units(t))
+		t.Errorf("after duq-node install the unit directory holds %v (Stat: %v); want only the directory duq-node.service",
+			in.units(t), err)
 	}
 }
