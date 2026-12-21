@@ -25,7 +25,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 		name string
 		run  func(t *testing.T, s Stores)
 	}{
-		{"an added connector is read back, not connected", func(t *testing.T, s Stores) {
+		{name: "an added connector is read back, not connected", run: func(t *testing.T, s Stores) {
 			want := sample("a")
 			want.Connected = true
 			add(t, s, want)
@@ -40,7 +40,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("Get of an absent connector returned %v, want ErrNotFound", err)
 			}
 		}},
-		{"a connector without headers is read back without headers", func(t *testing.T, s Stores) {
+		{name: "a connector without headers is read back without headers", run: func(t *testing.T, s Stores) {
 			want := sample("a")
 			want.Headers = nil
 			add(t, s, want)
@@ -51,7 +51,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("Get returned %+v, %v; want no headers", got, err)
 			}
 		}},
-		{"a taken name is refused and keeps the first connector", func(t *testing.T, s Stores) {
+		{name: "a taken name is refused and keeps the first connector", run: func(t *testing.T, s Stores) {
 			first := sample("a")
 			add(t, s, first)
 			second := sample("a")
@@ -66,7 +66,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("Get returned %+v, %v; want the first connector", got, err)
 			}
 		}},
-		{"the connectors are listed by name", func(t *testing.T, s Stores) {
+		{name: "the connectors are listed by name", run: func(t *testing.T, s Stores) {
 			if got, err := s.List(t.Context()); err != nil || len(got) != 0 {
 				t.Fatalf("List of an empty store returned %+v, %v; want none", got, err)
 			}
@@ -81,7 +81,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("List returned %+v, %v; want %+v", got, err, want)
 			}
 		}},
-		{"set tools are read back by position and mark the connector connected", func(t *testing.T, s Stores) {
+		{name: "set tools are read back by position and mark the connector connected", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
 			add(t, s, sample("b"))
 			setTools(t, s, "a", tool(0, "old", connectors.Free))
@@ -105,7 +105,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("Tools of an absent connector returned %v, want ErrNotFound", err)
 			}
 		}},
-		{"a state set is read back for that tool only", func(t *testing.T, s Stores) {
+		{name: "a state set is read back for that tool only", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
 			add(t, s, sample("b"))
 			setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
@@ -121,7 +121,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("Tools of another connector returned %+v, want it unchanged", got)
 			}
 		}},
-		{"a state set during a refresh lands on its tool", func(t *testing.T, s Stores) {
+		{name: "a state set during a refresh lands on its tool", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("before"))
 			add(t, s, sample("after"))
 			for _, name := range []string{"before", "after"} {
@@ -140,7 +140,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				}
 			}
 		}},
-		{"a removed connector is gone with its tools, and a new one of its name has none", func(t *testing.T, s Stores) {
+		{name: "a removed connector is gone with its tools, and a new one of its name has none", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
 			add(t, s, sample("b"))
 			setTools(t, s, "a", tool(0, "x", connectors.Free))

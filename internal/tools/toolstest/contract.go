@@ -15,7 +15,7 @@ func Contract(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 		name string
 		run  func(t *testing.T, p tools.Provider, list []tools.Tool)
 	}{
-		{"list returns tools with unique non-empty names", func(t *testing.T, _ tools.Provider, list []tools.Tool) {
+		{name: "list returns tools with unique non-empty names", run: func(t *testing.T, _ tools.Provider, list []tools.Tool) {
 			names := make([]string, 0, len(list))
 			for _, tool := range list {
 				names = append(names, tool.Name)
@@ -25,7 +25,7 @@ func Contract(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 				t.Fatalf("List returned the tools %+v, want unique non-empty names", list)
 			}
 		}},
-		{"calling a tool not offered is the unknown tool's result", func(t *testing.T, p tools.Provider, list []tools.Tool) {
+		{name: "calling a tool not offered is the unknown tool's result", run: func(t *testing.T, p tools.Provider, list []tools.Tool) {
 			const missing = "duq_unknown_tool"
 			if slices.ContainsFunc(list, func(tool tools.Tool) bool { return tool.Name == missing }) {
 				t.Fatalf("provider unexpectedly offers %q", missing)

@@ -16,7 +16,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 		name string
 		run  func(t *testing.T, ids identity.Identity)
 	}{
-		{"the first pairing creates the one owner", func(t *testing.T, ids identity.Identity) {
+		{name: "the first pairing creates the one owner", run: func(t *testing.T, ids identity.Identity) {
 			if _, _, ok, err := ids.Owner(t.Context()); err != nil || ok {
 				t.Fatalf("Owner of an empty identity returned ok %v and %v, want no owner", ok, err)
 			}
@@ -35,7 +35,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				t.Fatalf("one 42 resolves to %+v (%v), want the owner %+v", got, ok, user)
 			}
 		}},
-		{"pairing again in a channel replaces the owner's account", func(t *testing.T, ids identity.Identity) {
+		{name: "pairing again in a channel replaces the owner's account", run: func(t *testing.T, ids identity.Identity) {
 			first := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			again := pair(t, ids, identity.Account{Channel: "one", ExternalID: "43", Address: "43"})
@@ -53,7 +53,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				t.Fatalf("the owner has the accounts %+v, want one", accounts)
 			}
 		}},
-		{"pairing the same account again keeps one account", func(t *testing.T, ids identity.Identity) {
+		{name: "pairing the same account again keeps one account", run: func(t *testing.T, ids identity.Identity) {
 			first := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			again := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "420"})
@@ -67,7 +67,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				t.Fatalf("the owner's accounts are %+v, want %+v", accounts, want)
 			}
 		}},
-		{"an unknown account resolves to nobody", func(t *testing.T, ids identity.Identity) {
+		{name: "an unknown account resolves to nobody", run: func(t *testing.T, ids identity.Identity) {
 			pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			if got, ok := resolve(t, ids, "one", "41"); ok {
@@ -77,7 +77,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				t.Fatalf("other 42 resolves to %+v, want nobody", got)
 			}
 		}},
-		{"pairing in another channel makes no second owner", func(t *testing.T, ids identity.Identity) {
+		{name: "pairing in another channel makes no second owner", run: func(t *testing.T, ids identity.Identity) {
 			first := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
 
 			second := pair(t, ids, identity.Account{Channel: "another", ExternalID: "U42", Address: "D42"})

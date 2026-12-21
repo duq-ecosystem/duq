@@ -13,29 +13,30 @@ func Contract(t *testing.T, newStore func(t *testing.T) secrets.Store) {
 	scenarios := []struct {
 		name string
 		run  func(t *testing.T, store secrets.Store)
-		// want is the value Get of channel/example returns at the end, "" for ErrNotFound.
-		want string
+		// want and wantErr are what Get of channel/example returns at the end.
+		want    string
+		wantErr error
 	}{
-		{"an absent secret is not found", func(*testing.T, secrets.Store) {}, ""},
-		{"a put value is read back", func(t *testing.T, store secrets.Store) {
+		{name: "an absent secret is not found", run: func(*testing.T, secrets.Store) {}, wantErr: secrets.ErrNotFound},
+		{name: "a put value is read back", run: func(t *testing.T, store secrets.Store) {
 			put(t, store, "channel/example", "abc-secret")
-		}, "abc-secret"},
-		{"a put replaces the value", func(t *testing.T, store secrets.Store) {
+		}, want: "abc-secret"},
+		{name: "a put replaces the value", run: func(t *testing.T, store secrets.Store) {
 			put(t, store, "channel/example", "old")
 			put(t, store, "channel/example", "new")
-		}, "new"},
-		{"a deleted secret is not found", func(t *testing.T, store secrets.Store) {
+		}, want: "new"},
+		{name: "a deleted secret is not found", run: func(t *testing.T, store secrets.Store) {
 			put(t, store, "channel/example", "abc-secret")
 			remove(t, store, "channel/example")
-		}, ""},
-		{"deleting an absent secret is no error", func(t *testing.T, store secrets.Store) {
+		}, wantErr: secrets.ErrNotFound},
+		{name: "deleting an absent secret is no error", run: func(t *testing.T, store secrets.Store) {
 			remove(t, store, "channel/example")
-		}, ""},
-		{"put and delete leave another secret unchanged", func(t *testing.T, store secrets.Store) {
+		}, wantErr: secrets.ErrNotFound},
+		{name: "put and delete leave another secret unchanged", run: func(t *testing.T, store secrets.Store) {
 			put(t, store, "channel/example", "abc-secret")
 			put(t, store, "engine/example", "K")
 			remove(t, store, "engine/example")
-		}, "abc-secret"},
+		}, want: "abc-secret"},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -43,8 +44,8 @@ func Contract(t *testing.T, newStore func(t *testing.T) secrets.Store) {
 			store := newStore(t)
 			scenario.run(t, store)
 			value, err := store.Get(t.Context(), "channel/example")
-			if scenario.want == "" && !errors.Is(err, secrets.ErrNotFound) || scenario.want != "" && (err != nil || value != scenario.want) {
-				t.Errorf("Get returns %q, %v; want %q (ErrNotFound for none)", value, err, scenario.want)
+			if value != scenario.want || !errors.Is(err, scenario.wantErr) {
+				t.Errorf("Get() = %q, %v; want %q, %v", value, err, scenario.want, scenario.wantErr)
 			}
 		})
 	}

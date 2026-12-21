@@ -14,11 +14,11 @@ func Contract(t *testing.T, newNodes func(t *testing.T) nodes.Nodes) {
 		name string
 		ask  func(t *testing.T, n nodes.Nodes) error
 	}{
-		{"a name without a node is not connected", func(t *testing.T, n nodes.Nodes) error {
+		{name: "a name without a node is not connected", ask: func(t *testing.T, n nodes.Nodes) error {
 			_, err := n.Info(t.Context(), "alpha", "0123")
 			return err
 		}},
-		{"a switch asked of a name without a node is not connected", func(t *testing.T, n nodes.Nodes) error {
+		{name: "a switch asked of a name without a node is not connected", ask: func(t *testing.T, n nodes.Nodes) error {
 			return n.SwitchEngine(t.Context(), "alpha", "0123", "example")
 		}},
 	}
