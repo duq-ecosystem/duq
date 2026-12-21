@@ -450,6 +450,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/publicaddress$
+            - github.com/duq-ecosystem/duq/internal/secrets$
         install-outside:
           files:
             - "**/internal/install/*.go"
