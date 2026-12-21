@@ -208,8 +208,6 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 		return process.Answer{}, engine.ErrRefused
 	case c.text.Len() == 0 && c.rejected:
 		return process.Answer{}, engine.ErrToolRejected
-	case c.text.Len() == 0:
-		return process.Answer{}, engine.ErrNoText
 	case resp.Usage == nil:
 		return process.Answer{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}

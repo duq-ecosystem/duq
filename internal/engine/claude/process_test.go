@@ -75,6 +75,8 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 		{"the cache reads in the input", []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
 			`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`,
 		}, engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, nil},
+		{"no text, which the application decides on", []string{`{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
+			engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"}, nil},
 		{"no usage", []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1"}`}, engine.Reply{}, engine.ErrNoUsage},
 		{"cut off", []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, engine.Reply{}, engine.ErrCutOff},
 		{"the usage limit", []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, engine.Reply{}, errLimit},

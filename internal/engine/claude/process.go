@@ -251,8 +251,6 @@ func (l outputLine) outcome(reasoning string) (process.Answer, error) {
 		return process.Answer{}, engine.ErrRefused
 	case l.IsError:
 		return process.Answer{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
-	case l.Result == "":
-		return process.Answer{}, engine.ErrNoText
 	case l.Usage == nil:
 		return process.Answer{}, engine.ErrNoUsage
 	}

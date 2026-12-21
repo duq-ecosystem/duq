@@ -137,6 +137,8 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 			engine.Reply{Message: engine.Message(true, "Plan", "Hello"), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, ""},
 		{"no usage", &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("\n⚠ quota exceeded\n")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
 			engine.Reply{}, "the Antigravity CLI failed: ⚠ quota exceeded"},
+		{"no text, which the application decides on", &acpAgent{response: answered},
+			engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, ""},
 		{"cut off", &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, engine.Reply{}, engine.ErrCutOff.Error()},
 		{"refused", &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, engine.Reply{}, engine.ErrRefused.Error()},
 		{"a built-in tool", &acpAgent{asked: "run_command", response: answered}, engine.Reply{}, engine.ErrToolRejected.Error()},
