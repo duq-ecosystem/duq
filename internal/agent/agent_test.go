@@ -115,6 +115,27 @@ func say(t *testing.T, ch *channeltest.Channel, m channel.Inbound) {
 	synctest.Wait()
 }
 
+// serve runs the agent of the parts, hands the channel the messages one after the other, each once the agent has done
+// what it does with the one before, and stops the agent, whose run must end without an error.
+func serve(t *testing.T, p Parts, ch *channeltest.Channel, messages ...channel.Inbound) {
+	t.Helper()
+	stop := running(t, p)
+	for _, m := range messages {
+		say(t, ch, m)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sent reports an error unless the channel was called the calls, in order.
+func sent(t *testing.T, ch *channeltest.Channel, calls ...string) {
+	t.Helper()
+	if got := ch.Calls(); !slices.Equal(got, calls) {
+		t.Errorf("the channel %s was called %q, want %q", ch.Name(), got, calls)
+	}
+}
+
 // message is the message id of the owner with the text.
 func message(id, text string) channel.Inbound {
 	return channel.Inbound{ID: id, Sender: owner, Address: owner, Text: text}
@@ -227,32 +248,31 @@ func TestNewRefusesAnAbsentPart(t *testing.T) {
 	}
 }
 
-func TestNewRefusesADefaultChannelThatIsNotOneOfItsChannels(t *testing.T) {
+func TestNewRefusesWhatTheAgentCannotRunOn(t *testing.T) {
 	t.Parallel()
-	p := parts(t, channeltest.New("example").Approvals())
-	p.DefaultChannel = "signal"
+	for _, c := range []struct {
+		name, want string
+		change     func(*Parts)
+	}{
+		{"a default channel that is not one of its channels", `agent: the default channel "signal" is not one of its channels`,
+			func(p *Parts) { p.DefaultChannel = "signal" }},
+		{"Pipeline: An agent is not built on a default channel without approvals", "the default channel plain does not support approvals",
+			func(p *Parts) {
+				p.DefaultChannel, p.Channels = "plain", []channel.Channel{channeltest.New("plain").Plain()}
+			}},
+		{"two commands of one name", `agent: two commands named "probe"`, func(p *Parts) {
+			p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil), commandtest.New("probe", command.Reply{}, nil)}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := parts(t, channeltest.New("example").Approvals())
+			c.change(&p)
 
-	if a, err := New(p); a != nil || err == nil || !strings.Contains(err.Error(), `"signal"`) {
-		t.Fatalf("New returned %v, %v; want no agent and an error that names the channel signal", a, err)
-	}
-}
-
-func TestPipelineNewRefusesADefaultChannelThatCannotShowApprovals(t *testing.T) {
-	t.Parallel()
-	p := parts(t, channeltest.New("plain").Plain())
-
-	if a, err := New(p); a != nil || err == nil || err.Error() != "the default channel plain does not support approvals" {
-		t.Fatalf("New returned %v, %v; want no agent and the error that the default channel plain does not support approvals", a, err)
-	}
-}
-
-func TestNewRefusesTwoCommandsOfOneName(t *testing.T) {
-	t.Parallel()
-	p := parts(t, channeltest.New("example").Approvals())
-	p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil), commandtest.New("probe", command.Reply{}, nil)}
-
-	if a, err := New(p); a != nil || err == nil || !strings.Contains(err.Error(), `"probe"`) {
-		t.Fatalf("New returned %v, %v; want no agent and an error that names probe", a, err)
+			if a, err := New(p); a != nil || err == nil || err.Error() != c.want {
+				t.Fatalf("New returned %v, %v; want no agent and the error %s", a, err, c.want)
+			}
+		})
 	}
 }
 
@@ -263,7 +283,7 @@ func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 		identity identity.Identity
 		want     string
 	}{
-		{"no owner", paired(t), "no owner is paired; run the install command on the server"},
+		{"Pipeline: A core without an owner does not start", paired(t), "no owner is paired; run the install command on the server"},
 		{"no account in the default channel", paired(t, "other"), "the owner has no account in the default channel example"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -309,16 +329,10 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Approvals())
-		stop := running(t, p)
 
-		say(t, ch, message("7", "hello"))
+		serve(t, p, ch, message("7", "hello"))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, "send 4242: ok")
 		want := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v, want %v", got, want)
@@ -349,9 +363,7 @@ func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 		if got, want := typesAfter(t, p.Journal, greeting), []string{inputReceived, turnStarted}; !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v, want %v", got, want)
 		}
-		if got := ch.Calls(); len(got) != 0 {
-			t.Errorf("the channel was called %q, want nothing", got)
-		}
+		sent(t, ch)
 	})
 }
 
@@ -382,13 +394,9 @@ func TestASilentAnswerIsWithheldWithoutTheChannel(t *testing.T) {
 		ch.Fail(errUnreachable)
 		p := parts(t, ch.Approvals())
 		p.Engine = enginetest.New(enginetest.Answer(silence))
-		stop := running(t, p)
 
-		say(t, ch, message("7", "ok"))
+		serve(t, p, ch, message("7", "ok"))
 
-		if err := stop(); err != nil {
-			t.Fatalf("Run returned %v, want nothing sent and no error", err)
-		}
 		events := read(t, p.Journal)
 		if last := events[len(events)-1]; last.Type != answerWithheld || string(last.Data) != "{}" || ch.Calls() != nil {
 			t.Fatalf("the journal ends with %s holding %s and the channel was called %q, want %s holding {} and no call", last.Type, last.Data, ch.Calls(), answerWithheld)
@@ -396,31 +404,30 @@ func TestASilentAnswerIsWithheldWithoutTheChannel(t *testing.T) {
 	})
 }
 
-func TestAStrangerIsSentTheStrangersReplyAndNothingIsKept(t *testing.T) {
+func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 	t.Parallel()
-	for name, m := range map[string]channel.Inbound{
-		"a text":                     {ID: "7", Sender: "41", Address: "41", Text: "hello"},
-		"a message without text":     {ID: "7", Sender: "41", Address: "41"},
-		"a command of the messenger": {ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"},
-		"a command of the core":      {ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe", Words: []string{"one"}},
+	for _, c := range []struct {
+		name string
+		m    channel.Inbound
+		want string
+	}{
+		{"a stranger's text", channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"}, "send 41: " + stranger},
+		{"a stranger's message without text", channel.Inbound{ID: "7", Sender: "41", Address: "41"}, "send 41: " + stranger},
+		{"a stranger's command of the messenger", channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"}, "send 41: " + stranger},
+		{"a stranger's command of the core", channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe", Words: []string{"one"}}, "send 41: " + stranger},
+		{"the owner's message without text", message("7", ""), "send 4242: " + onlyText},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ch := channeltest.New("example")
 				p := parts(t, ch.Approvals())
 				probe := commandtest.New("probe", command.Reply{Text: "probed"}, nil)
 				p.Commands = []command.Command{probe}
-				stop := running(t, p)
 
-				say(t, ch, m)
+				serve(t, p, ch, c.m)
 
-				if err := stop(); err != nil {
-					t.Fatal(err)
-				}
-				if got, want := ch.Calls(), []string{"send 41: " + stranger}; !slices.Equal(got, want) {
-					t.Errorf("the channel was called %q, want %q", got, want)
-				}
+				sent(t, ch, c.want)
 				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 || len(probe.Calls()) != 0 {
 					t.Errorf("the journal holds %v and the command ran %v, want nothing", got, probe.Calls())
 				}
@@ -457,40 +464,14 @@ func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
 	}
 }
 
-func TestTheOwnersMessageWithoutTextGetsTheFixedReply(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
-		stop := running(t, p)
-
-		say(t, ch, message("7", ""))
-
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := ch.Calls(), []string{"send 4242: " + onlyText}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
-		if got := typesAfter(t, p.Journal, greeting); len(got) != 0 {
-			t.Errorf("the journal holds %v, want nothing", got)
-		}
-	})
-}
-
 func TestTheOwnersMessagesAreKeptWithTheOwnerAndTheirCommand(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Approvals())
-		stop := running(t, p)
 
-		say(t, ch, message("7", "hello"))
-		say(t, ch, channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "/start", Command: "start"})
+		serve(t, p, ch, message("7", "hello"), channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "/start", Command: "start"})
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		want := []string{
 			`{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"hello"}]}}`,
 			`{"kind":"message","channel":"example","address":"4242","user":"owner","command":"start","message":{"role":"user","parts":[{"type":"text","content":"/start"}]}}`,
@@ -508,14 +489,9 @@ func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 		p := parts(t, ch.Approvals())
 		eng := enginetest.New(enginetest.Answer("ok"))
 		p.Engine = eng
-		stop := running(t, p)
 
-		say(t, ch, message("7", "hello"))
-		say(t, ch, message("7", "hello"))
+		serve(t, p, ch, message("7", "hello"), message("7", "hello"))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		if got := data(t, p.Journal, inputReceived); len(got) != 2 || len(eng.Requests()) != 1 {
 			t.Fatalf("the journal holds the inputs %s and the engine ran %d times, want the message once", got, len(eng.Requests()))
 		}
@@ -569,9 +545,7 @@ func TestAnInputKeptBeforeAStopIsTheNextTurn(t *testing.T) {
 		if err := running(t, p)(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
-			t.Fatalf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, "send 4242: ok")
 	})
 }
 

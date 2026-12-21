@@ -112,9 +112,7 @@ func TestAReplyWithChoicesIsShownAsTheChannelCan(t *testing.T) {
 
 				commanding(t, ch, c.view(ch), commandtest.New("probe", c.reply, nil), probeCall("7"))
 
-				if got := ch.Calls(); !slices.Equal(got, []string{c.want}) {
-					t.Errorf("the channel was called %q, want %q", got, c.want)
-				}
+				sent(t, ch, c.want)
 			})
 		})
 	}

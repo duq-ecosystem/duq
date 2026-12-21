@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -77,9 +76,7 @@ func TestPipelineTheFirstDraftIsTheThinking(t *testing.T) {
 			return enginetest.Answer("ok")(ctx, req)
 		})
 
-		if got := ch.Calls(); !slices.Equal(got, []string{empty}) {
-			t.Errorf("while the model writes the channel was called %q, want %q", got, empty)
-		}
+		sent(t, ch, empty)
 		close(release)
 		if err := stop(); err != nil {
 			t.Fatal(err)
@@ -107,9 +104,7 @@ func TestPipelineOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
 		release()
 		synctest.Wait()
 
-		if got, want := ch.Calls(), []string{empty, "draft 4242 4: One two three | "}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, empty, "draft 4242 4: One two three | ")
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
@@ -136,9 +131,7 @@ func TestPipelineNoDraftAfterTheOutcome(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ch.Calls(), []string{empty, "send 4242: ok"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, empty, "send 4242: ok")
 	})
 }
 
@@ -164,9 +157,7 @@ func TestPipelineADraftTheLimitsHoldEndsNothing(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ch.Calls(), []string{empty, "draft 4242 4: Hi | ", "send 4242: Hi"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, empty, "draft 4242 4: Hi | ", "send 4242: Hi")
 	})
 }
 
@@ -184,8 +175,6 @@ func TestPipelineARefusedDraftFailsTheTurn(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ch.Calls(), []string{empty, "send 4242: Turn failed: the live answer could not be shown: refused"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, empty, "send 4242: Turn failed: the live answer could not be shown: refused")
 	})
 }

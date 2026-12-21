@@ -96,12 +96,8 @@ func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultCh
 		if got := mem.Calls(); len(got) != 0 {
 			t.Errorf("delete_note was called %+v, want no call", got)
 		}
-		if got, want := secondary.Calls(), []string{"send 4242: Waiting."}; !slices.Equal(got, want) {
-			t.Errorf("the secondary channel was called %q, want %q", got, want)
-		}
-		if got, want := primary.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
-			t.Errorf("the default channel was called %q, want %q", got, want)
-		}
+		sent(t, secondary, "send 4242: Waiting.")
+		sent(t, primary, `card 4242: 4-1 delete_note {"path":"old.md"}`)
 		if got, want := data(t, p.Journal, approvalRequested), []string{requested("4-1", `{"path":"old.md"}`)}; !slices.Equal(got, want) {
 			t.Errorf("the journal stores the requests %s, want %s", got, want)
 		}
@@ -125,13 +121,9 @@ func TestPipelineTheApprovalsOfAStepAreNamedByTheTurnAndTheirOrder(t *testing.T)
 			}
 			return enginetest.Answer("Waiting.")(ctx, req)
 		})
-		stop := running(t, p)
 
-		say(t, ch, message("7", "delete both"))
+		serve(t, p, ch, message("7", "delete both"))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		want := []string{requested("4-1", `{"path":"old.md"}`), requested("4-2", `{"path":"new.md"}`)}
 		if got := data(t, p.Journal, approvalRequested); !slices.Equal(got, want) {
 			t.Errorf("the journal stores the requests %s, want %s", got, want)
@@ -151,9 +143,7 @@ func TestPipelineAnUnsentConfirmationCardIsSentAfterARestart(t *testing.T) {
 		if err := running(t, p)(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ch.Calls(), []string{`card 4242: 1-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, `card 4242: 1-1 delete_note {"path":"old.md"}`)
 		if got, want := data(t, p.Journal, approvalShown), []string{`{"id":"1-1","message_id":"m1"}`}; !slices.Equal(got, want) || len(mem.Calls()) != 0 {
 			t.Errorf("the journal stores the cards shown as %s and delete_note was called %+v, want %s and no call", got, mem.Calls(), want)
 		}
@@ -166,16 +156,10 @@ func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Approvals())
 		p.Gate, p.Engine = approval.NewGate(deleteNote(tools.Result{}, nil)), callingDeleteNote(silence)
-		stop := running(t, p)
 
-		say(t, ch, message("7", "delete"))
+		serve(t, p, ch, message("7", "delete"))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, `card 4242: 4-1 delete_note {"path":"old.md"}`)
 		want := []string{inputReceived, turnStarted, modelReplied, approvalRequested, turnFinished, answerWithheld, approvalShown}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v, want %v", got, want)
@@ -196,16 +180,10 @@ func TestAGatedToolTurnWhoseEngineFailsRecordsNoApproval(t *testing.T) {
 			}
 			return engine.Reply{}, errors.New("boom")
 		})
-		stop := running(t, p)
 
-		say(t, ch, message("7", "delete"))
+		serve(t, p, ch, message("7", "delete"))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := ch.Calls(), []string{"send 4242: Turn failed: boom"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, "send 4242: Turn failed: boom")
 		if got := data(t, p.Journal, approvalRequested); len(got) != 0 || len(mem.Calls()) != 0 {
 			t.Errorf("the journal stores the requests %s and delete_note was called %+v, want neither", got, mem.Calls())
 		}
@@ -219,16 +197,10 @@ func TestPipelinePressingApproveExecutesTheFrozenArgumentsAndAnswers(t *testing.
 		mem := deleteNote(tools.Result{Content: "removed old.md"}, nil)
 		eng := enginetest.New(enginetest.Answer("Done."))
 		p := approving(t, ch, mem, eng)
-		stop := running(t, p)
 
-		say(t, ch, press("10", "1-1", true))
+		serve(t, p, ch, press("10", "1-1", true))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := ch.Calls(), []string{"resolve 4242 m7", "send 4242: Done."}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, "resolve 4242 m7", "send 4242: Done.")
 		if got := mem.Calls(); len(got) != 1 || string(got[0].Arguments) != `{"path":"old.md"}` {
 			t.Errorf("delete_note was called %+v, want once with the frozen arguments", got)
 		}
@@ -279,13 +251,9 @@ func TestPipelinePressingRejectClearsTheCardAndNeverRunsTheTool(t *testing.T) {
 		mem := deleteNote(tools.Result{}, nil)
 		eng := enginetest.New(enginetest.Answer("Understood."))
 		p := approving(t, ch, mem, eng)
-		stop := running(t, p)
 
-		say(t, ch, press("11", "1-1", false))
+		serve(t, p, ch, press("11", "1-1", false))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		if got, want := ch.Calls(), []string{"resolve 4242 m7", "send 4242: Understood."}; !slices.Equal(got, want) || len(mem.Calls()) != 0 {
 			t.Errorf("the channel was called %q and delete_note %+v, want %q and no call", got, mem.Calls(), want)
 		}
@@ -305,13 +273,9 @@ func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 		mem := deleteNote(tools.Result{}, nil)
 		p := approving(t, ch, mem, enginetest.New(enginetest.Answer("ok")))
 		before := len(read(t, p.Journal))
-		stop := running(t, p)
 
-		say(t, ch, channel.Inbound{ID: "10", Sender: "99", Address: "99", Press: channel.ApprovalPress{ID: "1-1", Approved: true}})
+		serve(t, p, ch, channel.Inbound{ID: "10", Sender: "99", Address: "99", Press: channel.ApprovalPress{ID: "1-1", Approved: true}})
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		if after := len(read(t, p.Journal)); after != before || len(ch.Calls()) != 0 || len(mem.Calls()) != 0 {
 			t.Fatalf("the journal grew from %d to %d events, the channel was called %q and delete_note %+v, want nothing", before, after, ch.Calls(), mem.Calls())
 		}
@@ -367,13 +331,9 @@ func TestPipelineSendingANewMessageClearsTheOldCardAndTellsTheModelTheOwnerDidNo
 		mem := deleteNote(tools.Result{}, nil)
 		eng := enginetest.New(enginetest.Answer("Let me check."))
 		p := approving(t, ch, mem, eng)
-		stop := running(t, p)
 
-		say(t, ch, message("20", "actually wait, what is inside old.md?"))
+		serve(t, p, ch, message("20", "actually wait, what is inside old.md?"))
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		if got, want := ch.Calls(), []string{"resolve 4242 m7", "send 4242: Let me check."}; !slices.Equal(got, want) || len(mem.Calls()) != 0 {
 			t.Errorf("the channel was called %q and delete_note %+v, want %q and no call", got, mem.Calls(), want)
 		}
@@ -404,16 +364,10 @@ func TestTheOutcomeOfAnApprovedCallIsAnswered(t *testing.T) {
 				ch := channeltest.New("example")
 				eng := enginetest.New(enginetest.Answer("ok"))
 				p := approving(t, ch, deleteNote(c.result, c.err), eng)
-				stop := running(t, p)
 
-				say(t, ch, press("10", "1-1", true))
+				serve(t, p, ch, press("10", "1-1", true))
 
-				if err := stop(); err != nil {
-					t.Fatal(err)
-				}
-				if got, want := ch.Calls(), []string{"resolve 4242 m7", c.sent}; !slices.Equal(got, want) {
-					t.Errorf("the channel was called %q, want %q", got, want)
-				}
+				sent(t, ch, "resolve 4242 m7", c.sent)
 				if c.err == nil {
 					if got, want := lastSeen(eng), "[approved tool delete_note ({\"path\":\"old.md\"}): error]\nnot found"; got != want {
 						t.Errorf("the model was given %q, want %q", got, want)
@@ -435,13 +389,9 @@ func TestOpenApprovalsAreClosedInOrderBeforeACommandOfTheMessenger(t *testing.T)
 		p.Engine = eng
 		asked(t, p.Journal, "1-1", `{"path":"a.md"}`, "m1")
 		asked(t, p.Journal, "2-1", `{"path":"b.md"}`, "m2")
-		stop := running(t, p)
 
-		say(t, ch, channel.Inbound{ID: "30", Sender: owner, Address: owner, Text: "/status", Command: "status"})
+		serve(t, p, ch, channel.Inbound{ID: "30", Sender: owner, Address: owner, Text: "/status", Command: "status"})
 
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
 		want := []string{"resolve 4242 m1", "resolve 4242 m2", "send 4242: All quiet."}
 		if got := ch.Calls(); !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q, want %q", got, want)

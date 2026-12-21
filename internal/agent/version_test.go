@@ -72,9 +72,7 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 		if calls := eng.Requests(); len(calls) != 1 || lastSeen(eng) != inputs[0].Message.Text() {
 			t.Fatalf("the engine was called %d times, want once with the text of the input last", len(calls))
 		}
-		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
-			t.Fatalf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, "send 4242: ok")
 	})
 }
 

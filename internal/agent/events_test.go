@@ -89,9 +89,7 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 		if want := []dialog.Message{user("ok"), assistant(silence), user("next")}; !reflect.DeepEqual(next.Messages, want) || next.Session != "kept" {
 			t.Errorf("the next turn was given %v in the session %q, want %v in the session kept", next.Messages, next.Session, want)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: after next"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q, want %q", got, want)
-		}
+		sent(t, ch, "send 4242: after next")
 	})
 }
 
