@@ -125,7 +125,7 @@ func dirError(err error) error {
 }
 
 type config struct {
-	healthcheckConfig
+	HealthcheckConfig
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	NodeName         nodeName                `env:"DUQ_NODE_NAME,required,notEmpty"`
 	ContextLimit     environment.Positive    `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
@@ -264,7 +264,7 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
+	return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
 }
 
 // setup is the core's configuration, read from the environment and checked before anything outside the process is
@@ -349,15 +349,15 @@ type addresses struct {
 	http, nodes, public string
 }
 
-// run checks the channel, listens at the addresses, and serves until ctx ends or a part fails.
-func (s *server) run(ctx context.Context, addrs addresses) error {
+// run checks the channel, listens at the addresses through open, and serves until ctx ends or a part fails.
+func (s *server) run(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
 	if err := s.agent.Start(ctx); err != nil {
 		return err
 	}
-	listener, nodesListener, publicListener, err := listen(ctx, addrs)
+	listener, nodesListener, publicListener, err := listen(ctx, open, addrs)
 	if err != nil {
 		return err
 	}
@@ -412,14 +412,15 @@ func (s *server) httpServer(ctx context.Context, routes http.Handler) *http.Serv
 	}
 }
 
-// listen listens at the addresses for HTTP, for nodes and for the public address. A failure names the variable of its
-// address and closes the listeners opened before it.
-func listen(ctx context.Context, addrs addresses) (listener, nodesListener, publicListener net.Listener, err error) {
+// listen listens through open at the addresses for HTTP, for nodes and for the public address. A failure names the
+// variable of its address and closes the listeners opened before it.
+func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses,
+) (listener, nodesListener, publicListener net.Listener, err error) {
 	var opened []net.Listener
 	for _, at := range []struct{ variable, addr string }{
 		{"DUQ_HTTP_ADDR", addrs.http}, {"DUQ_NODES_ADDR", addrs.nodes}, {"DUQ_PUBLIC_ADDR", addrs.public},
 	} {
-		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", at.addr)
+		l, err := open(ctx, at.addr)
 		if err != nil {
 			err = fmt.Errorf("%s: %w", at.variable, err)
 			for _, o := range opened {

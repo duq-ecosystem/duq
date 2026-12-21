@@ -64,7 +64,7 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	lis, err := p.open.engineListen(ctx, cfg.GRPCAddr)
+	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
 	if err != nil {
 		return errors.Join(fmt.Errorf("DUQ_ENGINE_GRPC_ADDR: %w", err), eng.Close())
 	}
