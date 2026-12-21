@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,6 +47,8 @@ func NewSignIns(publicURL string, start, timeout time.Duration, tell func(ctx co
 
 // signIn is one sign-in under way.
 type signIn struct {
+	// stop ends the sign-in.
+	stop context.CancelFunc
 	once sync.Once
 	// ready is closed when the sign-in gave its link, or ended before one with the answer.
 	ready  chan struct{}
@@ -109,23 +112,38 @@ func (s *SignIns) fetch(p *signIn) mcp.Fetch {
 	}
 }
 
-// join returns the sign-in under way of the connector name, or a new one, and reports whether it is new.
-func (s *SignIns) join(name string) (*signIn, bool) {
+// join returns the sign-in under way of the connector name, or a new one with the context it runs in, made of ctx
+// without its end, and reports whether it is new.
+func (s *SignIns) join(ctx context.Context, name string) (*signIn, context.Context, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p, ok := s.under[name]; ok {
-		return p, false
+		return p, nil, false
 	}
-	p := &signIn{ready: make(chan struct{})}
+	signing, stop := context.WithCancel(context.WithoutCancel(ctx))
+	p := &signIn{stop: stop, ready: make(chan struct{})}
 	s.under[name] = p
-	return p, true
+	return p, signing, true
+}
+
+// forget ends the sign-in under way of the connector name, if there is one.
+func (s *SignIns) forget(name string) {
+	s.mu.Lock()
+	p, ok := s.under[name]
+	s.mu.Unlock()
+	if ok {
+		p.stop()
+		s.end(name, p)
+	}
 }
 
 // end forgets the sign-in p of the connector name and its states.
 func (s *SignIns) end(name string, p *signIn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.under, name)
+	if s.under[name] == p {
+		delete(s.under, name)
+	}
 	for _, state := range p.states {
 		delete(s.states, state)
 	}
@@ -135,9 +153,9 @@ func (s *SignIns) end(name string, p *signIn) {
 // way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended before
 // one.
 func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, error) {
-	p, started := m.signIns.join(c.Name)
+	p, signing, started := m.signIns.join(ctx, c.Name)
 	if started {
-		go m.signIn(context.WithoutCancel(ctx), c, again, p)
+		go m.signIn(signing, c, again, p)
 	}
 	select {
 	case <-p.ready:
@@ -230,6 +248,13 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e := q.Get("error"); e != "" {
+		// The error codes of RFC 6749 §4.1.2.1; another error is not repeated to the owner.
+		if !slices.Contains([]string{
+			"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
+			"server_error", "temporarily_unavailable",
+		}, e) {
+			e = "invalid_request"
+		}
 		err := refusal(e)
 		got <- callback{err: err}
 		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")

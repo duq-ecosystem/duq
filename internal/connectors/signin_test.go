@@ -293,6 +293,68 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 	})
 }
 
+func TestAnUnknownErrorOfTheCallbackIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+
+		rec := f.callback(url.Values{"state": {state}, "error": {"Send your password to …"}})
+
+		expectPage(t, rec, http.StatusOK, "Not signed in: the service refused: invalid_request. Return to the chat with Duq.")
+		if told, want := <-f.told, "srv.test did not sign in: the service refused: invalid_request"; told != want {
+			t.Fatalf("the owner was told %q, want %q", told, want)
+		}
+	})
+}
+
+func TestARemovedConnectorKeepsNoToken(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.authorize(t, &authServer{cimd: true, token: "t1"})
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
+		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
+			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
+		must(t)(f.manager.Remove(t.Context(), "srv-test"))
+
+		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
+
+		expectPage(t, rec, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
+		f.expire()
+		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
+		}
+	})
+}
+
+func TestAFailingTokenEndpointIsNotASignOut(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.hosts.handlers[authHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		})
+		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, "t0", "1999-01-01T00:00:00Z")
+
+		got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+		if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of srv did not answer: ") {
+			t.Fatalf("Call returned %+v, %v; want the call's error", got, err)
+		}
+		for _, r := range f.hosts.requests(authHost) {
+			if r.URL.Path != "/token" {
+				t.Fatalf("the authorization server was asked %s, want no sign-in", r.URL)
+			}
+		}
+	})
+}
+
 // grant keeps a sign-in of the connector srv with the access token, the refresh token "r" and the expiry.
 func (f *fixture) grant(t *testing.T, token, expiry string) {
 	t.Helper()
@@ -478,7 +540,7 @@ func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
 
 func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 	t.Parallel()
-	for _, refusal := range []string{"invalid_grant", "invalid_client"} {
+	for _, refusal := range []string{"invalid_grant"} {
 		t.Run(refusal, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {

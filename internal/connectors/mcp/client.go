@@ -14,7 +14,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"golang.org/x/oauth2"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -91,18 +90,18 @@ func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
 }
 
 // session opens a session with the server, within the client's timeout, runs work in it, and closes it. A server
-// that asks for a sign-in is refused at once; an error after a response with the status 401, and the authorization
-// server's refusal to renew the kept token, are ErrUnauthorized. The SDK's transport sends a request without a token
-// only for the refusal invalid_grant, and fails the request at any other.
+// that asks for a sign-in is refused at once; an error after a response with the status 401 is ErrUnauthorized, and
+// an error after a response longer than the client's bound is ErrTooLarge. The SDK's transport sends a request
+// without a token, which the server answers with 401, only for the authorization server's refusal invalid_grant to
+// renew the kept token, and fails the request at any other failure of the token endpoint.
 func (c *Client) session(ctx context.Context, s Server, work func(context.Context, *sdk.ClientSession) error) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	rt, err := c.open(ctx, s, refuse, work)
-	var refused *oauth2.RetrieveError
 	switch {
 	case err != nil && rt.exceeded.Load():
 		return fmt.Errorf("%w %d bytes", ErrTooLarge, c.body)
-	case err != nil && (rt.unauthorized.Load() || errors.As(err, &refused)):
+	case err != nil && rt.unauthorized.Load():
 		return ErrUnauthorized
 	}
 	return err
