@@ -16,15 +16,15 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	t.Parallel()
 	long := "Second, a much longer step " + strings.Repeat("of many words ", 20)
 	for _, c := range []struct{ name, reasoning, want string }{
-		{"the latest paragraph is whole", "First step.\n\n" + long, strings.TrimSpace(long)},
-		{"an empty paragraph after the last is passed over", "First step.\n\n", "First step."},
-		{"white space around a paragraph is trimmed", "  Plan the answer \n", "Plan the answer"},
-		{"a line break inside a paragraph is kept", "One line\nthe next", "One line\nthe next"},
+		{name: "the_latest_paragraph_is_whole", reasoning: "First step.\n\n" + long, want: strings.TrimSpace(long)},
+		{name: "an_empty_paragraph_after_the_last_is_passed_over", reasoning: "First step.\n\n", want: "First step."},
+		{name: "white_space_around_a_paragraph_is_trimmed", reasoning: "  Plan the answer \n", want: "Plan the answer"},
+		{name: "a_line_break_inside_a_paragraph_is_kept", reasoning: "One line\nthe next", want: "One line\nthe next"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			if got, want := draftOf(t, channel.Draft{Thinking: c.reasoning}), "<tg-thinking>"+c.want+"</tg-thinking>"; got != want {
-				t.Fatalf("the draft of the reasoning %q is %q, want %q", c.reasoning, got, want)
+				t.Errorf("Draft of the reasoning %q sent %q; want %q", c.reasoning, got, want)
 			}
 		})
 	}
@@ -34,7 +34,7 @@ func TestPipelineTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	t.Parallel()
 	d := channel.Draft{Thinking: "First step.\n\nSecond, a < b isn't \"c\""}
 	if got, want := draftOf(t, d), "<tg-thinking>Second, a &lt; b isn&#39;t &#34;c&#34;</tg-thinking>"; got != want {
-		t.Fatalf("the draft's Markdown is %q, want %q", got, want)
+		t.Errorf("Draft of %+v sent %q; want %q", d, got, want)
 	}
 }
 
@@ -46,18 +46,18 @@ func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 		name, character string
 		units           int
 	}{
-		{"a character of one unit", "я", 1},
-		{"a character outside the BMP", "😀", 2},
+		{name: "a_character_of_one_unit", character: "я", units: 1},
+		{name: "a_character_outside_the_bmp", character: "😀", units: 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			fits := strings.Repeat(c.character, room/c.units)
 			if got := draftOf(t, channel.Draft{Thinking: fits, Text: answer}); got != "<tg-thinking>"+fits+"</tg-thinking>\n\n"+answer {
-				t.Errorf("a thought that fits beside the answer is not whole in the draft of %d bytes", len(got))
+				t.Errorf("Draft of a thought that fits beside the answer sent %d bytes; want the thought whole and the answer", len(got))
 			}
 			cutShort := strings.Repeat(c.character, (room-1)/c.units) + "…"
 			if got := draftOf(t, channel.Draft{Thinking: fits + c.character, Text: answer}); got != "<tg-thinking>"+cutShort+"</tg-thinking>\n\n"+answer {
-				t.Errorf("a thought one character too long is not its first %d units and … in the draft of %d bytes", room-1, len(got))
+				t.Errorf("Draft of a thought one character too long sent %d bytes; want its first %d units and … and the answer", len(got), room-1)
 			}
 		})
 	}
@@ -67,7 +67,7 @@ func TestPipelineTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
 	t.Parallel()
 	answer := strings.Repeat("a", richLimit)
 	if got := draftOf(t, channel.Draft{Thinking: "Plan", Text: answer}); got != answer {
-		t.Fatalf("the draft of an answer of %d letters is %d bytes, want the answer alone", richLimit, len(got))
+		t.Errorf("Draft of an answer of %d letters sent %d bytes; want the answer alone", richLimit, len(got))
 	}
 }
 
@@ -75,10 +75,10 @@ func TestPipelineTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) 
 	t.Parallel()
 	const answer = "Here is **bold** text"
 	if final := sent(t, answer); len(final) != 1 || final[0] != answer {
-		t.Fatalf("the final messages are %q, want one of the Markdown %q", final, answer)
+		t.Errorf("Send(%q) sent %q; want one message of that Markdown", answer, final)
 	}
 	if got, want := draftOf(t, channel.Draft{Thinking: "Plan", Text: answer}), "<tg-thinking>Plan</tg-thinking>\n\n"+answer; got != want {
-		t.Fatalf("the draft is %q, want %q: the final message after the thinking element", got, want)
+		t.Errorf("Draft of %q with the thinking sent %q; want %q: the final message after the thinking element", answer, got, want)
 	}
 }
 
@@ -87,10 +87,10 @@ func TestPipelineTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
 	answer := strings.Repeat(line+"\n", 40)
 	final := sent(t, answer)
 	if len(final) != 2 {
-		t.Fatalf("the answer is sent as %d messages, want 2", len(final))
+		t.Fatalf("Send of a long answer sent %d messages; want 2", len(final))
 	}
 	if got := draftOf(t, channel.Draft{Text: answer}); got != final[0] {
-		t.Fatalf("the draft of a long answer is %d bytes, want the first message's %d", len(got), len(final[0]))
+		t.Errorf("Draft of a long answer sent %d bytes; want the first message's %d", len(got), len(final[0]))
 	}
 }
 
@@ -99,10 +99,10 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	for _, d := range []channel.Draft{{}, {Thinking: " \n"}, {Text: " \n"}} {
 		c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
 		if err := c.Draft(t.Context(), "42", 7, d); err != nil {
-			t.Fatal(err)
+			t.Errorf("Draft of %+v = %v; want nil", d, err)
 		}
 		if calls := r.Calls(); len(calls) != 1 || calls[0].method != "sendMessageDraft" {
-			t.Errorf("the draft of %+v is %+v, want the placeholder of sendMessageDraft", d, calls)
+			t.Errorf("Draft of %+v made the calls %+v; want the placeholder of sendMessageDraft", d, calls)
 		}
 	}
 }
@@ -119,7 +119,7 @@ func drafted(t *testing.T, c *Channel, address string) bool {
 	t.Helper()
 	err := c.Draft(t.Context(), address, 7, channel.Draft{Text: "Hi"})
 	if err != nil && !errors.Is(err, channel.ErrDraftLater) {
-		t.Fatal(err)
+		t.Fatalf("Draft to %s = %v; want nil or %v", address, err, channel.ErrDraftLater)
 	}
 	return err == nil
 }
@@ -130,20 +130,20 @@ func TestTheShortLimitSkipsADraft(t *testing.T) {
 		c, _ := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
 		for i := range 20 {
 			if !drafted(t, c, "42") {
-				t.Fatalf("draft %d was skipped", i+1)
+				t.Fatalf("Draft %d to 42 = %v; want it made", i+1, channel.ErrDraftLater)
 			}
 			elapse(100 * time.Millisecond)
 		}
 		elapse(time.Second)
 		if drafted(t, c, "42") {
-			t.Error("the 21st draft within 5 seconds was allowed")
+			t.Errorf("the 21st Draft within 5 seconds was made; want %v", channel.ErrDraftLater)
 		}
 		if !drafted(t, c, "43") {
-			t.Error("a draft to another chat was skipped")
+			t.Errorf("Draft to another chat = %v; want it made", channel.ErrDraftLater)
 		}
 		elapse(2 * time.Second)
 		if !drafted(t, c, "42") {
-			t.Error("a draft was skipped once the oldest of the 20 was 5 seconds old")
+			t.Errorf("Draft once the oldest of the 20 was 5 seconds old = %v; want it made", channel.ErrDraftLater)
 		}
 	})
 }
@@ -154,13 +154,13 @@ func TestTheLongLimitSkipsADraft(t *testing.T) {
 		c, _ := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
 		for i := range 40 {
 			if !drafted(t, c, "42") {
-				t.Fatalf("draft %d was skipped", i+1)
+				t.Fatalf("Draft %d to 42 = %v; want it made", i+1, channel.ErrDraftLater)
 			}
 			elapse(500 * time.Millisecond)
 		}
 		elapse(5 * time.Second)
 		if drafted(t, c, "42") {
-			t.Error("the 41st draft within 30 seconds was allowed")
+			t.Errorf("the 41st Draft within 30 seconds was made; want %v", channel.ErrDraftLater)
 		}
 	})
 }
@@ -172,11 +172,11 @@ func TestA429HoldsTheDraftsOfTheChatWithoutACall(t *testing.T) {
 	})
 	for range 2 {
 		if err := c.Draft(t.Context(), "42", 7, channel.Draft{Text: "Hi"}); !errors.Is(err, channel.ErrDraftLater) {
-			t.Fatalf("Draft refused with 429 returned %v, want %v", err, channel.ErrDraftLater)
+			t.Errorf("Draft refused with 429 returned %v; want %v", err, channel.ErrDraftLater)
 		}
 	}
 	if calls := r.Calls(); len(calls) != 1 {
-		t.Fatalf("two drafts within the 429's wait made %d calls, want 1", len(calls))
+		t.Errorf("two Drafts within the 429's wait made %d calls; want 1", len(calls))
 	}
 }
 
@@ -185,7 +185,7 @@ func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
 	for _, d := range []channel.Draft{{}, {Thinking: "Plan", Text: "Hi"}} {
 		err := unreachable(t).Draft(t.Context(), "42", 7, d)
 		if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), credential) {
-			t.Fatalf("Draft of %+v to an unreachable Telegram returned %v, want an error without the token", d, err)
+			t.Errorf("Draft of %+v to an unreachable Telegram returned %v; want an error, not %v, without the token", d, err, channel.ErrDraftLater)
 		}
 	}
 }
@@ -195,11 +195,11 @@ func draftOf(t *testing.T, d channel.Draft) string {
 	t.Helper()
 	c, r := recording(t, func(string) (int, string) { return http.StatusOK, acknowledged })
 	if err := c.Draft(t.Context(), "42", 7, d); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Draft of %+v = %v; want nil", d, err)
 	}
 	drafts := markdownOf(t, r.Calls())
 	if len(drafts) != 1 {
-		t.Fatalf("the drafts are %q, want one", drafts)
+		t.Fatalf("Draft of %+v sent the drafts %q; want one", d, drafts)
 	}
 	return drafts[0]
 }
@@ -208,29 +208,29 @@ func TestPipelineADraftWithItsMarksClosedFitsInOneMessage(t *testing.T) {
 	t.Parallel()
 	answer := "**" + strings.Repeat("a", richLimit-2)
 	if got := draftOf(t, channel.Draft{Text: answer}); len(units(got)) > richLimit {
-		t.Fatalf("the draft of an answer of %d units with an open mark has %d units, more than the limit", richLimit, len(units(got)))
+		t.Errorf("Draft of an answer of %d units with an open mark sent %d units; want at most %d", richLimit, len(units(got)), richLimit)
 	}
 }
 
 func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, answer, want string }{
-		{"bold", "Here is **bold", "Here is **bold**"},
-		{"bold over a line", "**One\ntwo ", "**One  \ntwo**"},
-		{"a formula", "Then $x^2 +", "Then $x^2 +$"},
-		{"marks in their order", "~~struck **bold", "~~struck **bold**~~"},
-		{"a mark just opened", "Here is **", "Here is"},
-		{"closed marks", "**a** and $x$ and ~~b~~", "**a** and $x$ and ~~b~~"},
-		{"an earlier paragraph", "a ** b\n\nnext", "a ** b\n\nnext"},
-		{"a code span", "`a ** b` and `c", "`a ** b` and `c`"},
-		{"an escaped mark", `2 \*\* 3`, `2 \*\* 3`},
-		{"a code block", "```\na ** b", "```\na ** b"},
-		{"a mark before white space", "if a == b || c", "if a == b || c"},
+		{name: "bold", answer: "Here is **bold", want: "Here is **bold**"},
+		{name: "bold_over_a_line", answer: "**One\ntwo ", want: "**One  \ntwo**"},
+		{name: "a_formula", answer: "Then $x^2 +", want: "Then $x^2 +$"},
+		{name: "marks_in_their_order", answer: "~~struck **bold", want: "~~struck **bold**~~"},
+		{name: "a_mark_just_opened", answer: "Here is **", want: "Here is"},
+		{name: "closed_marks", answer: "**a** and $x$ and ~~b~~", want: "**a** and $x$ and ~~b~~"},
+		{name: "an_earlier_paragraph", answer: "a ** b\n\nnext", want: "a ** b\n\nnext"},
+		{name: "a_code_span", answer: "`a ** b` and `c", want: "`a ** b` and `c`"},
+		{name: "an_escaped_mark", answer: `2 \*\* 3`, want: `2 \*\* 3`},
+		{name: "a_code_block", answer: "```\na ** b", want: "```\na ** b"},
+		{name: "a_mark_before_white_space", answer: "if a == b || c", want: "if a == b || c"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			if got := draftOf(t, channel.Draft{Text: c.answer}); got != c.want {
-				t.Fatalf("the draft of %q is %q, want %q", c.answer, got, c.want)
+				t.Errorf("Draft of %q sent %q; want %q", c.answer, got, c.want)
 			}
 		})
 	}

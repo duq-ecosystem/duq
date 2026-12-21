@@ -49,11 +49,11 @@ func through(t *testing.T, transport http.RoundTripper) *Channel {
 	t.Helper()
 	c, err := newThrough(validVariables(), transport)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Adapter.New = %v; want nil", err)
 	}
 	ch, ok := c.(*Channel)
 	if !ok {
-		t.Fatalf("the adapter built %T, want *Channel", c)
+		t.Fatalf("Adapter.New built %T; want *Channel", c)
 	}
 	return ch
 }
@@ -127,7 +127,7 @@ func decoded(t *testing.T, s string) any {
 	t.Helper()
 	var v any
 	if err := json.Unmarshal([]byte(s), &v); err != nil {
-		t.Fatal(err)
+		t.Fatalf("json.Unmarshal(%s) = %v; want nil", s, err)
 	}
 	return v
 }
@@ -136,14 +136,14 @@ func TestPipelineATextIsSentAsItsMarkdown(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, sentMessages())
 	if err := c.Send(t.Context(), "4242", "Here is **bold** text"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Send(%q, %q) = %v; want nil", "4242", "Here is **bold** text", err)
 	}
 	calls := r.Calls()
 	if len(calls) != 1 || calls[0].method != "sendRichMessage" {
-		t.Fatalf("the calls are %+v, want one sendRichMessage", calls)
+		t.Fatalf("Send made the calls %+v; want one sendRichMessage", calls)
 	}
 	if got, want := calls[0].body["rich_message"], decoded(t, `{"markdown":"Here is **bold** text"}`); !reflect.DeepEqual(got, want) {
-		t.Fatalf("the rich message is %v, want %v", got, want)
+		t.Errorf("Send sent the rich message %v; want %v", got, want)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) 
 	t.Parallel()
 	err := unreachable(t).Check(t.Context())
 	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") || strings.Contains(err.Error(), credential) {
-		t.Fatalf("Check returned %v, want an error that starts with %q and holds no token", err, "telegram getMe: ")
+		t.Errorf("Check() = %v; want an error that starts with %q and holds no token", err, "telegram getMe: ")
 	}
 }
 
@@ -159,9 +159,11 @@ func TestATextlessPrivateMessageIsHandedOverWithAnEmptyText(t *testing.T) {
 	t.Parallel()
 	got := receive(t, nil, nil, privateMessage(7, sender, "", nil))
 	if want := []channel.Inbound{{ID: "7", Sender: "4242", Address: "4242"}}; got.err != nil || !reflect.DeepEqual(got.accepted, want) {
-		t.Fatalf("Receive returned %v and accept got %+v, want %+v", got.err, got.accepted, want)
+		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", got.err, got.accepted, want)
 	}
-	got.confirmed(t, 8)
+	if last := got.calls[len(got.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(8) {
+		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 8)
+	}
 }
 
 // commandEntity is the entity Telegram marks a command with, at offset and of length in UTF-16 code units.
@@ -178,27 +180,27 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 		want     string
 		words    []string
 	}{
-		{"bare start", "/start", commandEntity(0, 6), "start", nil},
-		{"start with the bot's username", "/start@duq_bot", commandEntity(0, 14), "start", nil},
-		{"start with the bot's username and text", "/start@duq_bot hello", commandEntity(0, 14), "start", []string{"hello"}},
-		{"start with text", "/start hello", commandEntity(0, 6), "start", []string{"hello"}},
-		{"start with a deep link parameter", "/start K7PQ2MXA", commandEntity(0, 6), "start", []string{"K7PQ2MXA"}},
-		{"another command", "/help", commandEntity(0, 5), "help", nil},
-		{"start without an entity", "/start", nil, "", nil},
-		{"slash without an entity", "/notacommand", nil, "", nil},
-		{"command not at offset 0", "hi /start", commandEntity(3, 6), "", nil},
-		{"plain text", "hello", nil, "", nil},
-		{"entity longer than the text", "/start", commandEntity(0, 9), "", nil},
-		{"entity of no length", "/start", commandEntity(0, 0), "", nil},
+		{name: "bare_start", text: "/start", entities: commandEntity(0, 6), want: "start"},
+		{name: "start_with_the_bots_username", text: "/start@duq_bot", entities: commandEntity(0, 14), want: "start"},
+		{name: "start_with_the_bots_username_and_text", text: "/start@duq_bot hello", entities: commandEntity(0, 14), want: "start", words: []string{"hello"}},
+		{name: "start_with_text", text: "/start hello", entities: commandEntity(0, 6), want: "start", words: []string{"hello"}},
+		{name: "start_with_a_deep_link_parameter", text: "/start K7PQ2MXA", entities: commandEntity(0, 6), want: "start", words: []string{"K7PQ2MXA"}},
+		{name: "another_command", text: "/help", entities: commandEntity(0, 5), want: "help"},
+		{name: "start_without_an_entity", text: "/start"},
+		{name: "slash_without_an_entity", text: "/notacommand"},
+		{name: "command_not_at_offset_0", text: "hi /start", entities: commandEntity(3, 6)},
+		{name: "plain_text", text: "hello"},
+		{name: "entity_longer_than_the_text", text: "/start", entities: commandEntity(0, 9)},
+		{name: "entity_of_no_length", text: "/start", entities: commandEntity(0, 0)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := receive(t, nil, nil, privateMessage(7, sender, c.text, c.entities))
 			if r.err != nil || len(r.accepted) != 1 {
-				t.Fatalf("Receive returned %v and accept got %+v, want one message", r.err, r.accepted)
+				t.Fatalf("Receive returned %v and accept got %+v; want nil and one message", r.err, r.accepted)
 			}
 			if got := r.accepted[0]; got.Text != c.text || got.Command != c.want || !slices.Equal(got.Words, c.words) {
-				t.Fatalf("accept got the text %q with the command %q and the words %q, want %q with %q and %q", got.Text, got.Command, got.Words, c.text, c.want, c.words)
+				t.Errorf("Receive gave accept the text %q with the command %q and the words %q; want %q with %q and %q", got.Text, got.Command, got.Words, c.text, c.want, c.words)
 			}
 		})
 	}
@@ -218,7 +220,7 @@ func updatesOf(t *testing.T, updates ...telego.Update) func(string) (int, string
 	t.Helper()
 	first, err := json.Marshal(updates)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("json.Marshal(%+v) = %v; want nil", updates, err)
 	}
 	var mu sync.Mutex
 	asked := false
@@ -241,21 +243,21 @@ func TestAMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 		entities []telego.MessageEntity
 		carries  bool
 	}{
-		{"/start K7PQ2MXA", commandEntity(0, 6), true},
-		{"/start@duq_bot K7PQ2MXA", commandEntity(0, 14), true},
-		{"K7PQ2MXA", nil, true},
-		{"/start", commandEntity(0, 6), false},
-		{"/start K7PQ2MXA", nil, false},
-		{"k7pq2mxa", nil, false},
-		{"hello K7PQ2MXA", nil, false},
+		{text: "/start K7PQ2MXA", entities: commandEntity(0, 6), carries: true},
+		{text: "/start@duq_bot K7PQ2MXA", entities: commandEntity(0, 14), carries: true},
+		{text: "K7PQ2MXA", carries: true},
+		{text: "/start", entities: commandEntity(0, 6)},
+		{text: "/start K7PQ2MXA"},
+		{text: "k7pq2mxa"},
+		{text: "hello K7PQ2MXA"},
 	} {
 		ch, _ := recording(t, updatesOf(t, privateMessage(9, sender, c.text, c.entities), privateMessage(10, other, code, nil)))
 		peer, err := ch.Paired(t.Context(), code)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("Paired(%q) after %q = %v; want nil", code, c.text, err)
 		}
 		if got := peer.ExternalID == strconv.Itoa(sender); got != c.carries {
-			t.Errorf("the message %q with %v carries the code: %v, want %v", c.text, c.entities, got, c.carries)
+			t.Errorf("Paired(%q) took the message %q with %v as carrying the code: %v; want %v", code, c.text, c.entities, got, c.carries)
 		}
 	}
 }
@@ -267,7 +269,7 @@ func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	})
 	link, err := ch.Link(t.Context(), "K7PQ2MXA")
 	if err != nil || link != "https://t.me/duq_bot?start=K7PQ2MXA" {
-		t.Fatalf("Link returned %q, %v, want the start link of the bot for the code", link, err)
+		t.Errorf("Link(%q) = %q, %v; want %q, nil", "K7PQ2MXA", link, err, "https://t.me/duq_bot?start=K7PQ2MXA")
 	}
 }
 
@@ -312,10 +314,10 @@ func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 	t.Parallel()
 	ch, r := recording(t, func(string) (int, string) { return http.StatusOK, bot })
 	if err := ch.Check(t.Context()); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Check() = %v; want nil", err)
 	}
 	if calls := r.Calls(); len(calls) != 1 || calls[0].path != "/bot"+credential+"/getMe" {
-		t.Errorf("the calls are %+v, want getMe of the bot of the credential through the transport the adapter was given", calls)
+		t.Errorf("Check made the calls %+v; want getMe of the bot of the credential through the transport the adapter was given", calls)
 	}
 }
 
@@ -328,7 +330,7 @@ func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
 			vars[key] = ""
 			err := newFrom(vars)
 			if err == nil || !strings.Contains(err.Error(), key) {
-				t.Fatalf("New returned %v, want an error that names %s", err, key)
+				t.Errorf("Adapter.New with %s empty = %v; want an error that names %s", key, err, key)
 			}
 		})
 	}
@@ -346,7 +348,7 @@ func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 			vars[key] = "soon"
 			err := newFrom(vars)
 			if err == nil || !strings.HasPrefix(err.Error(), key+": ") {
-				t.Fatalf("New returned %v, want an error that starts with the variable", err)
+				t.Errorf("Adapter.New with %s malformed = %v; want an error that starts with %q", key, err, key+": ")
 			}
 		})
 	}
@@ -364,7 +366,7 @@ func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
 			vars[key] = "0"
 			err := newFrom(vars)
 			if err == nil || !strings.Contains(err.Error(), key) {
-				t.Fatalf("New returned %v, want an error that names %s", err, key)
+				t.Errorf("Adapter.New with %s zero = %v; want an error that names %s", key, err, key)
 			}
 		})
 	}
@@ -374,7 +376,7 @@ func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredentialWithoutARefusa
 	t.Parallel()
 	_, err := Adapter(unreachableTransport{}).New(lookupOf(validVariables()), "abc", slog.New(slog.DiscardHandler))
 	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") || errors.Is(err, errRefused) {
-		t.Fatalf("New returned %v, want an error that names the credential of the channel telegram, not refused by a platform it did not ask", err)
+		t.Errorf("Adapter.New with the credential %q = %v; want an error that starts with %q and is not %v", "abc", err, "the credential of the channel telegram: ", errRefused)
 	}
 }
 
@@ -389,10 +391,10 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 	t.Parallel()
 	ch, err := newThrough(validVariables(), &recorder{answer: rejected(http.StatusUnauthorized)})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Adapter.New = %v; want nil", err)
 	}
 	if err := ch.Check(t.Context()); !errors.Is(err, errRefused) || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
-		t.Fatalf("Check returned %v, want an error that names the credential of the channel telegram", err)
+		t.Errorf("Check() = %v; want %v with the text starting %q", err, errRefused, "the credential of the channel telegram: ")
 	}
 }
 
@@ -406,10 +408,10 @@ func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	accepted, acceptedErr := Adapter(known).Install.Credential.Check(t.Context(), token, value)
 
 	if err != nil || reason != tokenRefused {
-		t.Errorf("the check of a token Telegram rejects = %q, %v; want %q, nil", reason, err, tokenRefused)
+		t.Errorf("Install.Credential.Check of a token Telegram rejects = %q, %v; want %q, nil", reason, err, tokenRefused)
 	}
 	if acceptedErr != nil || accepted != "" {
-		t.Errorf("the check of a token Telegram knows = %q, %v; want accepted, nil", accepted, acceptedErr)
+		t.Errorf("Install.Credential.Check of a token Telegram knows = %q, %v; want \"\", nil", accepted, acceptedErr)
 	}
 }
 
@@ -420,7 +422,7 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	reason, err := Adapter(unreachableTransport{}).Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value)
 
 	if err == nil || reason != "" {
-		t.Fatalf("Check = %q, %v; want an error", reason, err)
+		t.Errorf("Install.Credential.Check with Telegram unreachable = %q, %v; want \"\" and an error", reason, err)
 	}
 }
 
@@ -428,7 +430,7 @@ func TestTheCredentialCheckNamesAnAbsentAddressOnce(t *testing.T) {
 	t.Parallel()
 	reason, err := Adapter(unreachableTransport{}).Install.Credential.Check(t.Context(), credential, lookupOf(nil))
 	if err == nil || reason != "" || strings.Count(err.Error(), "DUQ_TELEGRAM_API_URL") != 1 {
-		t.Fatalf("Check = %q, %v; want an error that names DUQ_TELEGRAM_API_URL once", reason, err)
+		t.Errorf("Install.Credential.Check without DUQ_TELEGRAM_API_URL = %q, %v; want \"\" and an error that names it once", reason, err)
 	}
 }
 
@@ -439,15 +441,6 @@ type received struct {
 	accepted []channel.Inbound
 	events   []string
 	calls    []call
-}
-
-// confirmed fails the test unless the last call is a getUpdates from offset, which confirms every update before it.
-func (r received) confirmed(t *testing.T, offset int) {
-	t.Helper()
-	last := r.calls[len(r.calls)-1]
-	if last.method != "getUpdates" || last.body["offset"] != float64(offset) {
-		t.Errorf("the last call is %s from %v, want getUpdates from %d", last.method, last.body["offset"], offset)
-	}
 }
 
 // receive runs Receive while Telegram delivers updates by the first getUpdates and none by the second, which ends the
@@ -492,18 +485,23 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 	r := receive(t, nil, nil, press(55, "ap:7-1:1"))
 	want := []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}
 	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
-		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
+		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", r.err, r.accepted, want)
 	}
 	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
-		t.Errorf("the order is %v, want %v", r.events, want)
+		t.Errorf("Receive's order is %v; want %v", r.events, want)
+	}
+	if len(r.calls) < 2 {
+		t.Fatalf("Receive made the calls %+v; want getUpdates and answerCallbackQuery first", r.calls)
 	}
 	if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
-		t.Errorf("allowed_updates = %v, want %v", got, want)
+		t.Errorf("Receive's getUpdates asked for allowed_updates %v; want %v", got, want)
 	}
 	if got := r.calls[1].body["callback_query_id"]; got != "cq-ap:7-1:1" {
-		t.Errorf("callback_query_id = %v, want cq-ap:7-1:1", got)
+		t.Errorf("Receive's answerCallbackQuery named callback_query_id %v; want %q", got, "cq-ap:7-1:1")
 	}
-	r.confirmed(t, 56)
+	if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(56) {
+		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 56)
+	}
 }
 
 func TestReceiveTakesAPressAcknowledgedTooLate(t *testing.T) {
@@ -512,9 +510,11 @@ func TestReceiveTakesAPressAcknowledgedTooLate(t *testing.T) {
 		return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}`
 	}, press(55, "ap:7-1:1"))
 	if r.err != nil || len(r.accepted) != 1 {
-		t.Errorf("Receive returned %v and accept was called %d times, want nil and 1", r.err, len(r.accepted))
+		t.Errorf("Receive returned %v and accept was called %d times; want nil and 1", r.err, len(r.accepted))
 	}
-	r.confirmed(t, 56)
+	if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(56) {
+		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 56)
+	}
 }
 
 func TestARejectPressIsHandedAsNotApproved(t *testing.T) {
@@ -522,12 +522,14 @@ func TestARejectPressIsHandedAsNotApproved(t *testing.T) {
 	r := receive(t, nil, nil, press(56, "ap:7-2:0"))
 	want := []channel.Inbound{{ID: "56", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}
 	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
-		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
+		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", r.err, r.accepted, want)
 	}
 	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
-		t.Errorf("the order is %v, want %v", r.events, want)
+		t.Errorf("Receive's order is %v; want %v", r.events, want)
 	}
-	r.confirmed(t, 57)
+	if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(57) {
+		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 57)
+	}
 }
 
 func TestAPressTheCoreDidNotAcceptIsNotAcknowledged(t *testing.T) {
@@ -535,10 +537,10 @@ func TestAPressTheCoreDidNotAcceptIsNotAcknowledged(t *testing.T) {
 	boom := errors.New("journal down")
 	r := receive(t, boom, nil, press(56, "ap:7-2:0"))
 	if !errors.Is(r.err, boom) {
-		t.Fatalf("Receive returned %v, want %v", r.err, boom)
+		t.Errorf("Receive returned %v; want %v", r.err, boom)
 	}
 	if want := []string{"getUpdates", "accept"}; !reflect.DeepEqual(r.events, want) {
-		t.Fatalf("the order is %v, want %v: neither acknowledged nor confirmed", r.events, want)
+		t.Errorf("Receive's order is %v; want %v: neither acknowledged nor confirmed", r.events, want)
 	}
 }
 
@@ -550,21 +552,23 @@ func TestReceiveIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
 		name string
 		cq   *telego.CallbackQuery
 	}{
-		{"group chat", &telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}},
-		{"missing message", &telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}},
-		{"missing sender", &telego.CallbackQuery{ID: "3", Message: privateMsg, Data: "ap:7-1:1"}},
-		{"unknown prefix", &telego.CallbackQuery{ID: "4", From: telego.User{ID: sender}, Message: privateMsg, Data: "other:7-1:1"}},
-		{"missing choice", &telego.CallbackQuery{ID: "5", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1"}},
-		{"invalid choice", &telego.CallbackQuery{ID: "6", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1:2"}},
-		{"empty id", &telego.CallbackQuery{ID: "7", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap::1"}},
+		{name: "group_chat", cq: &telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}},
+		{name: "missing_message", cq: &telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}},
+		{name: "missing_sender", cq: &telego.CallbackQuery{ID: "3", Message: privateMsg, Data: "ap:7-1:1"}},
+		{name: "unknown_prefix", cq: &telego.CallbackQuery{ID: "4", From: telego.User{ID: sender}, Message: privateMsg, Data: "other:7-1:1"}},
+		{name: "missing_choice", cq: &telego.CallbackQuery{ID: "5", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1"}},
+		{name: "invalid_choice", cq: &telego.CallbackQuery{ID: "6", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1:2"}},
+		{name: "empty_id", cq: &telego.CallbackQuery{ID: "7", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap::1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := receive(t, nil, nil, telego.Update{UpdateID: 70, CallbackQuery: tc.cq})
 			if want := []string{"getUpdates", "getUpdates"}; r.err != nil || !reflect.DeepEqual(r.events, want) {
-				t.Fatalf("Receive returned %v after %v, want nil after %v", r.err, r.events, want)
+				t.Errorf("Receive returned %v after %v; want nil after %v", r.err, r.events, want)
 			}
-			r.confirmed(t, 71)
+			if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(71) {
+				t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 71)
+			}
 		})
 	}
 }
@@ -575,10 +579,10 @@ func TestReceiveEndsOnAnotherErrorOfTheAcknowledgement(t *testing.T) {
 		return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
 	}, press(57, "ap:7-1:1"))
 	if r.err == nil || !strings.Contains(r.err.Error(), "answerCallbackQuery") {
-		t.Fatalf("Receive returned %v, want the error of answerCallbackQuery", r.err)
+		t.Errorf("Receive returned %v; want the error of answerCallbackQuery", r.err)
 	}
 	if want := []string{"getUpdates", "accept", "answerCallbackQuery"}; !reflect.DeepEqual(r.events, want) {
-		t.Fatalf("the order is %v, want %v: the press not confirmed", r.events, want)
+		t.Errorf("Receive's order is %v; want %v: the press not confirmed", r.events, want)
 	}
 }
 
@@ -588,10 +592,10 @@ func TestReceiveEndsWhenTelegramRejectsTheToken(t *testing.T) {
 		c, r := recording(t, rejected(status))
 		err := c.Receive(t.Context(), func(context.Context, channel.Inbound) error { return nil })
 		if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
-			t.Errorf("Receive answered with %d returned %v, want an error that names the credential", status, err)
+			t.Errorf("Receive answered with %d returned %v; want an error that starts with %q", status, err, "the credential of the channel telegram: ")
 		}
 		if calls := r.Calls(); len(calls) != 1 {
-			t.Errorf("Receive answered with %d made %d calls, want 1", status, len(calls))
+			t.Errorf("Receive answered with %d made %d calls; want 1", status, len(calls))
 		}
 	}
 }
@@ -601,15 +605,15 @@ func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 	c, r := recording(t, updatesOf(t, privateMessage(9, sender, "/start K7PQ2MXA", commandEntity(0, 6))))
 	peer, err := c.Paired(t.Context(), "K7PQ2MXA")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Paired(%q) = %v; want nil", "K7PQ2MXA", err)
 	}
 	if want := (channel.Peer{ExternalID: "4242", Address: "4242", Name: "Owner"}); peer != want {
-		t.Errorf("Paired returned %+v, want %+v", peer, want)
+		t.Errorf("Paired(%q) = %+v; want %+v", "K7PQ2MXA", peer, want)
 	}
 	calls := r.Calls()
 	if len(calls) != 2 || calls[0].body["timeout"] != float64(50) ||
 		calls[1].body["offset"] != float64(10) || calls[1].body["limit"] != float64(1) || calls[1].body["timeout"] != nil {
-		t.Fatalf("the calls are %+v, want a long poll of DUQ_TELEGRAM_POLL_TIMEOUT, then a confirming getUpdates from 10 for one update that does not wait", calls)
+		t.Errorf("Paired made the calls %+v; want a long poll of DUQ_TELEGRAM_POLL_TIMEOUT, then a confirming getUpdates from 10 for one update that does not wait", calls)
 	}
 }
 
@@ -620,11 +624,11 @@ func markdownOf(t *testing.T, calls []call) []string {
 	for _, c := range calls {
 		message, ok := c.body["rich_message"].(map[string]any)
 		if !ok {
-			t.Fatalf("the call %+v sends no rich message", c)
+			t.Fatalf("the call %+v sends no rich message; want one", c)
 		}
 		markdown, ok := message["markdown"].(string)
 		if !ok {
-			t.Fatalf("the rich message %v holds no Markdown", message)
+			t.Fatalf("the rich message %v holds no Markdown; want it", message)
 		}
 		texts = append(texts, markdown)
 	}
@@ -636,7 +640,7 @@ func sent(t *testing.T, text string) []string {
 	t.Helper()
 	c, r := recording(t, sentMessages())
 	if err := c.Send(t.Context(), "4242", text); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Send(%q, %q) = %v; want nil", "4242", text, err)
 	}
 	return markdownOf(t, r.Calls())
 }
@@ -646,9 +650,9 @@ func TestALineBreakInsideAParagraphReachesTelegramAsALineBreak(t *testing.T) {
 	const text = "first\nsecond\n\n- item\n- item\n\n```\ncode\nmore\n```"
 	const want = "first  \nsecond\n\n- item  \n- item\n\n```\ncode\nmore\n```"
 	if got := sent(t, text); len(got) != 1 || got[0] != want {
-		t.Fatalf("the messages are %q, want %q", got, want)
+		t.Errorf("Send(%q) sent the messages %q; want one, %q", text, got, want)
 	}
 	if got := draftOf(t, channel.Draft{Text: text}); got != want {
-		t.Fatalf("the draft is %q, want %q", got, want)
+		t.Errorf("Draft(%q) sent %q; want %q", text, got, want)
 	}
 }

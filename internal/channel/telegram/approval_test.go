@@ -18,16 +18,13 @@ func TestSendApprovalPostsCardWithInlineButtons(t *testing.T) {
 	msgID, err := c.SendApproval(t.Context(), "4242", channel.ApprovalCard{
 		ID: "7-1", Tool: "delete_note", Description: "Deletes a note permanently", Arguments: `{"path":"old.md"}`,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if msgID != "101" {
-		t.Fatalf("SendApproval returned message ID %q, want %q", msgID, "101")
+	if err != nil || msgID != "101" {
+		t.Errorf("SendApproval = %q, %v; want %q, nil", msgID, err, "101")
 	}
 	want := decoded(t, `{"chat_id":4242,"rich_message":{"blocks":[{"type":"paragraph","text":[{"type":"bold","text":"delete_note"},`+
 		`"\nDeletes a note permanently"]},{"type":"pre","text":"{\"path\":\"old.md\"}","language":"json"}]},"reply_markup":`+buttons+`}`)
 	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "sendRichMessage" || !reflect.DeepEqual(calls[0].body, want) {
-		t.Fatalf("the calls are %+v, want one sendRichMessage of %v", calls, want)
+		t.Errorf("SendApproval made the calls %+v; want one sendRichMessage of %v", calls, want)
 	}
 }
 
@@ -35,12 +32,12 @@ func TestSendApprovalOmitsAnEmptyDescription(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, sentMessages())
 	if _, err := c.SendApproval(t.Context(), "4242", channel.ApprovalCard{ID: "8-1", Tool: "tool_🗑", Arguments: `{"a":1}`}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("SendApproval of a card without a description = %v; want nil", err)
 	}
 	want := decoded(t, `{"blocks":[{"type":"paragraph","text":{"type":"bold","text":"tool_🗑"}},`+
 		`{"type":"pre","text":"{\"a\":1}","language":"json"}]}`)
-	if got := r.Calls()[0].body["rich_message"]; !reflect.DeepEqual(got, want) {
-		t.Errorf("rich_message = %#v, want %#v", got, want)
+	if calls := r.Calls(); len(calls) != 1 || !reflect.DeepEqual(calls[0].body["rich_message"], want) {
+		t.Errorf("SendApproval made the calls %+v; want one with the rich_message %#v", calls, want)
 	}
 }
 
@@ -50,7 +47,7 @@ func TestPipelineACardLongerThanOneMessageIsSentInPartsWithTheButtonsUnderTheLas
 	arguments := strings.Repeat(line+"\n", 40)
 	msgID, err := c.SendApproval(t.Context(), "4242", channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: "Writes a note", Arguments: arguments})
 	if err != nil {
-		t.Fatal(err)
+		t.Errorf("SendApproval of a long card = %v; want nil", err)
 	}
 	pre := func(lines int) string {
 		return `{"type":"pre","text":"` + strings.Repeat(line+`\n`, lines) + `","language":"json"}`
@@ -62,15 +59,15 @@ func TestPipelineACardLongerThanOneMessageIsSentInPartsWithTheButtonsUnderTheLas
 	}
 	calls := r.Calls()
 	if len(calls) != len(want) {
-		t.Fatalf("sendRichMessage called %d times, want %d", len(calls), len(want))
+		t.Fatalf("SendApproval called sendRichMessage %d times; want %d", len(calls), len(want))
 	}
 	for i := range want {
 		if !reflect.DeepEqual(calls[i].body, want[i]) {
-			t.Errorf("part %d is %.300v, want %.300v", i, calls[i].body, want[i])
+			t.Errorf("SendApproval sent the part %d %.300v; want %.300v", i, calls[i].body, want[i])
 		}
 	}
 	if msgID != "102" {
-		t.Errorf("SendApproval returned message ID %q, want the last message's %q", msgID, "102")
+		t.Errorf("SendApproval returned the message ID %q; want the last message's %q", msgID, "102")
 	}
 }
 
@@ -78,11 +75,11 @@ func TestResolveApprovalRemovesInlineKeyboard(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, sentMessages())
 	if err := c.ResolveApproval(t.Context(), "4242", "99"); err != nil {
-		t.Fatal(err)
+		t.Errorf("ResolveApproval(%q, %q) = %v; want nil", "4242", "99", err)
 	}
 	want := decoded(t, `{"chat_id":4242,"message_id":99,"reply_markup":{"inline_keyboard":[]}}`)
 	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "editMessageReplyMarkup" || !reflect.DeepEqual(calls[0].body, want) {
-		t.Fatalf("the calls are %+v, want one editMessageReplyMarkup of %v", calls, want)
+		t.Errorf("ResolveApproval made the calls %+v; want one editMessageReplyMarkup of %v", calls, want)
 	}
 }
 
@@ -93,7 +90,7 @@ func TestResolveApprovalTreatsNotModifiedAsNil(t *testing.T) {
 			`specified new message content and reply markup are exactly the same"}`
 	})
 	if err := c.ResolveApproval(t.Context(), "4242", "99"); err != nil {
-		t.Fatalf("ResolveApproval returned %v for message is not modified, want nil", err)
+		t.Errorf("ResolveApproval(%q, %q) answered message is not modified = %v; want nil", "4242", "99", err)
 	}
 }
 
@@ -103,7 +100,7 @@ func TestResolveApprovalPropagatesOtherErrors(t *testing.T) {
 		return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: message to edit not found"}`
 	})
 	if err := c.ResolveApproval(t.Context(), "4242", "99"); err == nil {
-		t.Fatal("ResolveApproval returned nil for message to edit not found")
+		t.Errorf("ResolveApproval(%q, %q) answered message to edit not found = nil; want an error", "4242", "99")
 	}
 }
 
@@ -112,11 +109,11 @@ func TestPipelineACardWhoseDescriptionIsLongerThanAMessageIsCutWithinTheLimit(t 
 	c, r := recording(t, sentMessages())
 	card := channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: strings.Repeat("a", 2*richLimit), Arguments: `{"a":1}`}
 	if _, err := c.SendApproval(t.Context(), "4242", card); err != nil {
-		t.Fatal(err)
+		t.Errorf("SendApproval of a card with a long description = %v; want nil", err)
 	}
 	rest := strings.Repeat("a", len("write_note\n"))
 	want := decoded(t, `{"chat_id":4242,"rich_message":{"blocks":[{"type":"paragraph","text":"`+rest+`"},{"type":"pre","text":"{\"a\":1}","language":"json"}]},"reply_markup":`+buttons+`}`)
 	if calls := r.Calls(); len(calls) != 3 || !reflect.DeepEqual(calls[2].body, want) {
-		t.Fatalf("the calls are %.300v, want two parts of the heading and then the rest of it with the arguments and the buttons", calls)
+		t.Errorf("SendApproval made the calls %.300v; want two parts of the heading and then the rest of it %.300v", calls, want)
 	}
 }
