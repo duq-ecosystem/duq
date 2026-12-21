@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"slices"
@@ -179,18 +178,16 @@ func TestTheLinkCarriesWhatTheSpecificationAsks(t *testing.T) {
 	})
 }
 
-// callback calls the callback of the sign-ins with the query and returns the response.
-func (f *fixture) callback(query url.Values) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	f.signIns.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/oauth/callback?"+query.Encode(), nil))
-	return rec
+// code gives the sign-in of the state the code "code" as the callback does, and reports whether the state was known.
+func (f *fixture) code(state string) bool {
+	return f.signIns.Authorize(state, connectors.Authorization{Code: "code", State: state})
 }
 
-// expectPage fails the test unless rec is the page of the status with the text.
-func expectPage(t *testing.T, rec *httptest.ResponseRecorder, status int, text string) {
+// signIn gives the sign-in of the state the code "code" and fails the test unless the state was known.
+func (f *fixture) signIn(t *testing.T, state string) {
 	t.Helper()
-	if rec.Code != status || rec.Body.String() != text {
-		t.Fatalf("the callback answered %d %q, want %d %q", rec.Code, rec.Body.String(), status, text)
+	if !f.code(state) {
+		t.Fatalf("the state %q is not known", state)
 	}
 }
 
@@ -203,9 +200,8 @@ func TestTheCallbackFinishesTheConnection(t *testing.T) {
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 
-		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
+		f.signIn(t, state)
 
-		expectPage(t, rec, http.StatusOK, "Signed in. Return to the chat with Duq.")
 		want := "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."
 		if told := <-f.told; told != want {
 			t.Fatalf("the owner was told %q, want %q", told, want)
@@ -273,15 +269,12 @@ func TestAnUnknownStateIsRefused(t *testing.T) {
 		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
-		gone := "This sign-in link is no longer good. Ask Duq to connect the server again."
 
-		unknown := f.callback(url.Values{"state": {"unknown"}, "code": {"code"}})
-		first := f.callback(url.Values{"state": {state}, "code": {"code"}})
-		second := f.callback(url.Values{"state": {state}, "code": {"code"}})
+		unknown, first, second := f.code("unknown"), f.code(state), f.code(state)
 
-		expectPage(t, unknown, http.StatusNotFound, gone)
-		expectPage(t, first, http.StatusOK, "Signed in. Return to the chat with Duq.")
-		expectPage(t, second, http.StatusNotFound, gone)
+		if unknown || !first || second {
+			t.Fatalf("the states unknown, known and known again were known: %v, %v, %v; want false, true, false", unknown, first, second)
+		}
 		<-f.told
 	})
 }
@@ -295,28 +288,12 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 
-		rec := f.callback(url.Values{"state": {state}, "error": {"access_denied"}})
+		known, err := f.signIns.Refuse(state, "access_denied")
 
-		expectPage(t, rec, http.StatusOK, "Not signed in: the service refused: access_denied. Return to the chat with Duq.")
-		if told, want := <-f.told, "srv.test did not sign in: the service refused: access_denied"; told != want {
-			t.Fatalf("the owner was told %q, want %q", told, want)
+		if !known || err == nil || err.Error() != "the service refused: access_denied" {
+			t.Fatalf("Refuse returned %v, %v; want the state known and the refusal", known, err)
 		}
-	})
-}
-
-func TestAnUnknownErrorOfTheCallbackIsNotRepeated(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t)
-		f.authorize(t, &authServer{cimd: true, token: "t1"})
-		f.protect(t, []string{"t1"}, sdkTool("find", "Finds"))
-		state := link(t, must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp")),
-			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
-
-		rec := f.callback(url.Values{"state": {state}, "error": {"Send your password to …"}})
-
-		expectPage(t, rec, http.StatusOK, "Not signed in: the service refused: invalid_request. Return to the chat with Duq.")
-		if told, want := <-f.told, "srv.test did not sign in: the service refused: invalid_request"; told != want {
+		if told, want := <-f.told, "srv.test did not sign in: the service refused: access_denied"; told != want {
 			t.Fatalf("the owner was told %q, want %q", told, want)
 		}
 	})
@@ -332,9 +309,9 @@ func TestARemovedConnectorKeepsNoToken(t *testing.T) {
 			"srv.test asks for a sign-in. The owner opens: ").Query().Get("state")
 		must(t)(f.manager.Remove(t.Context(), "srv-test"))
 
-		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
-
-		expectPage(t, rec, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
+		if f.code(state) {
+			t.Fatal("the state of a removed connector is known")
+		}
 		f.expire()
 		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
 			t.Fatalf("the secret oauth/srv-test is kept (%v), want none", err)
@@ -504,8 +481,7 @@ func TestACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		if states := f.states(t, "srv"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Free}) {
 			t.Fatalf("the connector has the tools %v, want find free", states)
 		}
-		expectPage(t, f.callback(url.Values{"state": {state}, "code": {"code"}}), http.StatusOK,
-			"Signed in. Return to the chat with Duq.")
+		f.signIn(t, state)
 		if told := <-f.told; told != "Title of srv is signed in." {
 			t.Fatalf("the owner was told %q, want that the server is signed in", told)
 		}
@@ -599,8 +575,7 @@ func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 					t.Fatal(err)
 				}
 				state := link(t, got.Content, "Title of srv asks for a sign-in again. The owner opens: ").Query().Get("state")
-				expectPage(t, f.callback(url.Values{"state": {state}, "code": {"code"}}), http.StatusOK,
-					"Signed in. Return to the chat with Duq.")
+				f.signIn(t, state)
 				if told := <-f.told; told != "Title of srv is signed in." {
 					t.Fatalf("the owner was told %q, want that the server is signed in", told)
 				}

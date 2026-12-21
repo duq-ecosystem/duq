@@ -1,17 +1,28 @@
 package api
 
 import (
+	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
-	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
+
+// SignIns are the sign-ins under way that the callback gives what the authorization server sent. Each method takes
+// the sign-in of the state, once, and reports whether the state was known.
+type SignIns interface {
+	// Authorize gives the sign-in of the state the authorization.
+	Authorize(state string, a connectors.Authorization) bool
+	// Refuse gives the sign-in of the state the error code the authorization server sent, with the error the sign-in
+	// ends with.
+	Refuse(state, code string) (bool, error)
+}
 
 // Public returns the routes of the public listener of the public address publicURL: what the owner's browser
 // and the authorization servers reach, and nothing else: the document of the client, which an installation without
 // a public address does not serve, and the callback of signIns.
-func Public(log *slog.Logger, publicURL string, signIns *manager.SignIns) http.Handler {
+func Public(log *slog.Logger, publicURL string, signIns SignIns) http.Handler {
 	mux := http.NewServeMux()
 	if publicURL != "" {
 		document := connectors.ClientDocument(publicURL)
@@ -20,6 +31,42 @@ func Public(log *slog.Logger, publicURL string, signIns *manager.SignIns) http.H
 			writeJSON(log, w, r, http.StatusOK, document)
 		})
 	}
-	mux.Handle("GET /oauth/callback", signIns)
+	mux.Handle("GET /oauth/callback", callback(signIns))
 	return mux
+}
+
+// callback returns the handler of the callback of the sign-ins: it gives the sign-in of the state, once, what the
+// authorization server sent, and tells the owner's browser where to go on.
+func callback(signIns SignIns) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		state := q.Get("state")
+		if code := q.Get("error"); code != "" {
+			// The error codes of RFC 6749 §4.1.2.1; another error is not repeated to the owner.
+			if !slices.Contains([]string{
+				"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
+				"server_error", "temporarily_unavailable",
+			}, code) {
+				code = "invalid_request"
+			}
+			if ok, err := signIns.Refuse(state, code); ok {
+				page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
+				return
+			}
+		} else if signIns.Authorize(state, connectors.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}) {
+			page(w, http.StatusOK, "Signed in. Return to the chat with Duq.")
+			return
+		}
+		page(w, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
+	}
+}
+
+// page answers the owner's browser with the status and the text.
+func page(w http.ResponseWriter, status int, text string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	if _, err := io.WriteString(w, text); err != nil { //nolint:gosec // G705: plain text the browser does not sniff.
+		panic(http.ErrAbortHandler)
+	}
 }

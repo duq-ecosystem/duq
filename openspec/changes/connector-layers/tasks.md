@@ -1,11 +1,11 @@
 ## 1. The move
 
-- [ ] 1.1 `internal/connectors/manager`: the application moved with its tests, no behaviour changed; `cmd/duq` (D-1)
+- [x] 1.1 `internal/connectors/manager`: the application moved with its tests, no behaviour changed; `cmd/duq` (D-1)
 - [ ] 1.2 The import rules of `.golangci.yaml` for the two packages (D-1)
 
 ## 2. The ports
 
-- [ ] 2.1 The test of `Pipeline: The callback answers the browser as before` in `internal/api`; `Authorize`, `Refuse`; no HTTP in the sign-ins (D-2)
+- [x] 2.1 The test of `Pipeline: The callback answers the browser as before` in `internal/api`; `Authorize`, `Refuse`; no HTTP in the sign-ins (D-2)
 - [ ] 2.2 `Store` and `ToolStore`; the `nolint` removed (D-3)
 - [ ] 2.3 The test of `Pipeline: Of two sessions only the first renews a token`, green or adapted from the present one; `Grants` (D-4)
 

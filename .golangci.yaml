@@ -154,7 +154,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
-            - github.com/duq-ecosystem/duq/internal/connectors/manager$
             - github.com/duq-ecosystem/duq/internal/nodes$
         api-importers:
           files:

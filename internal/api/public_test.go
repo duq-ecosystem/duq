@@ -3,30 +3,63 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
-	"time"
 
 	"github.com/duq-ecosystem/duq/internal/api"
-	"github.com/duq-ecosystem/duq/internal/connectors/manager"
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// askPublic serves GET path by the routes of the public listener of the public address publicURL and returns the
-// response.
-func askPublic(publicURL, path string) *httptest.ResponseRecorder {
+// signIns are the sign-ins under way of the states known, each taken once, which keep what the callback gave them.
+type signIns struct {
+	known          []string
+	authorizations []connectors.Authorization
+	refusals       []string
+}
+
+// take reports whether the state is known, and forgets it.
+func (s *signIns) take(state string) bool {
+	i := slices.Index(s.known, state)
+	if i >= 0 {
+		s.known = slices.Delete(s.known, i, i+1)
+	}
+	return i >= 0
+}
+
+func (s *signIns) Authorize(state string, a connectors.Authorization) bool {
+	if !s.take(state) {
+		return false
+	}
+	s.authorizations = append(s.authorizations, a)
+	return true
+}
+
+func (s *signIns) Refuse(state, code string) (bool, error) {
+	if !s.take(state) {
+		return false, nil
+	}
+	s.refusals = append(s.refusals, code)
+	return true, errors.New("the service refused: " + code)
+}
+
+// askPublic serves GET path by the routes of the public listener of the public address publicURL over the sign-ins
+// under way of the states known, and returns the response and the sign-ins.
+func askPublic(publicURL, path string, known ...string) (*httptest.ResponseRecorder, *signIns) {
 	log := slog.New(slog.DiscardHandler)
 	rec := httptest.NewRecorder()
-	signIns := manager.NewSignIns(publicURL, time.Minute, time.Minute, func(context.Context, string) {})
-	api.WithRequestID(log, api.Public(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
-	return rec
+	s := &signIns{known: known}
+	api.WithRequestID(log, api.Public(log, publicURL, s)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+	return rec, s
 }
 
 func TestTheDocumentNamesTheClient(t *testing.T) {
 	t.Parallel()
-	rec := askPublic("https://duq.example", "/oauth/client.json")
+	rec, _ := askPublic("https://duq.example", "/oauth/client.json")
 
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("GET /oauth/client.json answered %d of %q, want 200 of application/json", rec.Code,
@@ -52,7 +85,7 @@ func TestTheDocumentNamesTheClient(t *testing.T) {
 func TestThePublicListenerServesNothingElse(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{"/health", "/nodes/server"} {
-		if rec := askPublic("https://duq.example", path); rec.Code != http.StatusNotFound {
+		if rec, _ := askPublic("https://duq.example", path); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s answered %d, want 404", path, rec.Code)
 		}
 	}
@@ -60,17 +93,41 @@ func TestThePublicListenerServesNothingElse(t *testing.T) {
 
 func TestWithoutAPublicAddressTheDocumentIsNotServed(t *testing.T) {
 	t.Parallel()
-	if rec := askPublic("", "/oauth/client.json"); rec.Code != http.StatusNotFound {
+	if rec, _ := askPublic("", "/oauth/client.json"); rec.Code != http.StatusNotFound {
 		t.Errorf("GET /oauth/client.json answered %d %q, want 404", rec.Code, rec.Body.String())
 	}
 }
 
-func TestThePublicListenerServesTheCallback(t *testing.T) {
+func TestPipelineTheCallbackAnswersTheBrowserAsBefore(t *testing.T) {
 	t.Parallel()
-	rec := askPublic("https://duq.example", "/oauth/callback?state=unknown&code=code")
+	gone := "This sign-in link is no longer good. Ask Duq to connect the server again."
+	for _, c := range []struct {
+		query, text   string
+		status        int
+		authorization []connectors.Authorization
+		refusal       []string
+	}{
+		{"state=s&code=c&iss=https%3A%2F%2Fauth.example", "Signed in. Return to the chat with Duq.", http.StatusOK,
+			[]connectors.Authorization{{Code: "c", State: "s", Iss: "https://auth.example"}}, nil},
+		{"state=s&error=access_denied", "Not signed in: the service refused: access_denied. Return to the chat with Duq.",
+			http.StatusOK, nil, []string{"access_denied"}},
+		{"state=s&error=Send+your+password+to+%E2%80%A6",
+			"Not signed in: the service refused: invalid_request. Return to the chat with Duq.", http.StatusOK, nil,
+			[]string{"invalid_request"}},
+		{"state=unknown&code=c", gone, http.StatusNotFound, nil, nil},
+		{"state=unknown&error=access_denied", gone, http.StatusNotFound, nil, nil},
+	} {
+		rec, s := askPublic("https://duq.example", "/oauth/callback?"+c.query, "s")
 
-	want := "This sign-in link is no longer good. Ask Duq to connect the server again."
-	if rec.Code != http.StatusNotFound || rec.Body.String() != want {
-		t.Errorf("GET /oauth/callback answered %d %q, want 404 %q", rec.Code, rec.Body.String(), want)
+		if rec.Code != c.status || rec.Body.String() != c.text ||
+			rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+			rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("GET /oauth/callback?%s answered %d %q with %v, want %d %q in plain text not sniffed", c.query,
+				rec.Code, rec.Body.String(), rec.Header(), c.status, c.text)
+		}
+		if !reflect.DeepEqual(s.authorizations, c.authorization) || !slices.Equal(s.refusals, c.refusal) {
+			t.Errorf("GET /oauth/callback?%s gave the sign-ins %+v and the refusals %q, want %+v and %q", c.query,
+				s.authorizations, s.refusals, c.authorization, c.refusal)
+		}
 	}
 }

@@ -3,10 +3,7 @@ package manager
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
 	"net/url"
-	"slices"
 	"sync"
 	"time"
 
@@ -234,34 +231,34 @@ func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, again bo
 	}
 }
 
-// ServeHTTP serves the callback of the sign-ins: it gives the sign-in of the state, once, what the authorization
-// server sent, and tells the owner's browser where to go on.
-func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	state := q.Get("state")
+// take returns where the sign-in of the state gives what it was sent, once, and whether the state was known.
+func (s *SignIns) take(state string) (chan callback, bool) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	got, ok := s.states[state]
 	delete(s.states, state)
-	s.mu.Unlock()
+	return got, ok
+}
+
+// Authorize gives the sign-in of the state, once, the authorization, and reports whether the state was known.
+func (s *SignIns) Authorize(state string, a connectors.Authorization) bool {
+	got, ok := s.take(state)
+	if ok {
+		got <- callback{authorization: a}
+	}
+	return ok
+}
+
+// Refuse gives the sign-in of the state, once, the error code the authorization server sent, and reports whether the
+// state was known, with the error the sign-in ends with.
+func (s *SignIns) Refuse(state, code string) (bool, error) {
+	got, ok := s.take(state)
 	if !ok {
-		page(w, http.StatusNotFound, "This sign-in link is no longer good. Ask Duq to connect the server again.")
-		return
+		return false, nil
 	}
-	if e := q.Get("error"); e != "" {
-		// The error codes of RFC 6749 §4.1.2.1; another error is not repeated to the owner.
-		if !slices.Contains([]string{
-			"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
-			"server_error", "temporarily_unavailable",
-		}, e) {
-			e = "invalid_request"
-		}
-		err := refusal(e)
-		got <- callback{err: err}
-		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
-		return
-	}
-	got <- callback{authorization: connectors.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
-	page(w, http.StatusOK, "Signed in. Return to the chat with Duq.")
+	err := refusal(code)
+	got <- callback{err: err}
+	return true, err
 }
 
 // refusal is the error an authorization server sent to the redirect address.
@@ -269,14 +266,4 @@ type refusal string
 
 func (r refusal) Error() string {
 	return "the service refused: " + string(r)
-}
-
-// page answers the owner's browser with the status and the text.
-func page(w http.ResponseWriter, status int, text string) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	if _, err := io.WriteString(w, text); err != nil { //nolint:gosec // G705: plain text the browser does not sniff.
-		panic(http.ErrAbortHandler)
-	}
 }
