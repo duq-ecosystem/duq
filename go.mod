@@ -135,4 +135,6 @@ require (
 	google.golang.org/grpc/cmd/protoc-gen-go-grpc v1.6.2 // indirect
 )
 
+// The fork waits, at the end of Run, for the goroutine that answers a request of the window's size, which v2.4.1 leaves
+// reading the terminal; it goes once a release holds charmbracelet/bubbletea#1938.
 replace charm.land/bubbletea/v2 => github.com/duq-ecosystem/bubbletea/v2 v2.4.2-0.20261217004728-c25cec3165d0
