@@ -17,7 +17,7 @@
 
 ## 4. The rules
 
-- [ ] 4.1 A-2 and A-3 of `docs/architecture.md` where they speak of the connectors, the discovery and the MCP SDK; the rows of `AGENTS.md`
+- [x] 4.1 A-2 and A-3 of `docs/architecture.md` where they speak of the connectors, the discovery and the MCP SDK; the rows of `AGENTS.md`
 - [ ] 4.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code before and after
 
 ## 5. Production
