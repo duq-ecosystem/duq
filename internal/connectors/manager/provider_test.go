@@ -153,6 +153,18 @@ func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 	}
 }
 
+func TestPipelineANameThatIsNoToolIsAnErrorResult(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "z")
+
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "a_y", json.RawMessage(`{}`))
+
+	if want := tools.UnknownTool("a_y"); err != nil || got != want {
+		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
+	}
+}
+
 func TestACallOfAServerThatFailsIsAnErrorResult(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

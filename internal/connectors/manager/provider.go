@@ -97,13 +97,14 @@ func NewProvider(manager *Manager) *Provider {
 // deferred, each of the group of its connector's name.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	list := p.managing()
-	err := p.each(ctx, func(c connectors.Connector, t connectors.Tool) bool {
+	kept, err := p.manager.Tools(ctx)
+	for _, k := range kept {
+		c, t := k.Connector, k.Tool
 		list = append(list, tools.Tool{
 			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == connectors.Asks,
 			Card: serverCard(c, t), Deferred: true, Group: c.Name,
 		})
-		return false
-	})
+	}
 	return list, err
 }
 
@@ -126,32 +127,38 @@ func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context,
 	}
 }
 
-// each calls visit with every tool that is not off of every connector, by the connector's name and the tool's
-// position, until visit returns true.
-func (p *Provider) each(ctx context.Context, visit func(connectors.Connector, connectors.Tool) bool) error {
-	list, err := p.manager.store.List(ctx)
+// ServerTool is a kept tool of a connected server with its connector.
+type ServerTool struct {
+	Connector connectors.Connector
+	Tool      connectors.Tool
+}
+
+// Tools returns every kept tool that is not off of every connector, by the connector's name and the tool's position.
+func (m *Manager) Tools(ctx context.Context) ([]ServerTool, error) {
+	list, err := m.store.List(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var out []ServerTool
 	for _, c := range list {
-		kept, err := p.manager.toolStore.Tools(ctx, c.Name)
+		kept, err := m.toolStore.Tools(ctx, c.Name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, t := range kept {
-			if t.State != connectors.Off && visit(c, t) {
-				return nil
+			if t.State != connectors.Off {
+				out = append(out, ServerTool{Connector: c, Tool: t})
 			}
 		}
 	}
-	return nil
+	return out, nil
 }
 
-// Call runs the tool name with the arguments; an unknown name is an error. An approved connection connects the
-// connector its card resolved.
+// Call runs the tool name with the arguments; a name that is no tool is the result of an unknown tool. An approved
+// connection connects the connector its card resolved.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	if !slices.ContainsFunc(p.managing(), func(t tools.Tool) bool { return t.Name == name }) {
-		return p.serverCall(ctx, name, arguments)
+		return p.manager.Call(ctx, name, arguments)
 	}
 	if name == toolConnect {
 		var frozen struct {
@@ -285,29 +292,25 @@ func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
 	return ""
 }
 
-// serverCall calls the tool name of a connected server with the arguments; a server that fails, or asks for a
-// sign-in again, is an error result, and an unknown name is an error.
-func (p *Provider) serverCall(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	var found bool
-	var connector connectors.Connector
-	var tool connectors.Tool
-	err := p.each(ctx, func(c connectors.Connector, t connectors.Tool) bool {
-		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
-		return found
-	})
+// Call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
+// unknown tool, and a server that fails, or asks for a sign-in again, is an error result.
+func (m *Manager) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	kept, err := m.Tools(ctx)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	if !found {
-		return tools.Result{}, fmt.Errorf("unknown tool %q", name)
+	i := slices.IndexFunc(kept, func(k ServerTool) bool { return toolName(k.Connector.Name, k.Tool.Name) == name })
+	if i < 0 {
+		return tools.UnknownTool(name), nil
 	}
-	server, err := p.manager.vault.server(ctx, connector)
+	connector, tool := kept[i].Connector, kept[i].Tool
+	server, err := m.vault.server(ctx, connector)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
+	res, err := m.client.Call(ctx, server, tool.Name, arguments)
 	if errors.Is(err, connectors.ErrUnauthorized) {
-		text, err := p.manager.unauthorized(ctx, connector, true)
+		text, err := m.unauthorized(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
 	}
 	if errors.Is(err, connectors.ErrTooLarge) {
