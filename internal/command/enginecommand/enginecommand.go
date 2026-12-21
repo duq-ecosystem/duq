@@ -27,6 +27,7 @@ func New(current string, names []string, switchTo func(ctx context.Context, requ
 
 var _ command.Command = (*Command)(nil)
 
+// Name returns the name of the command, engine.
 func (*Command) Name() string { return name }
 
 // Run switches to the engine of the one word of the call, and otherwise shows the menu.
