@@ -94,15 +94,14 @@ SHALL end the sign-in with that error.
 ### Requirement: The sign-ins under way are one value of the manager
 
 `manager.SignIns` SHALL hold the sign-ins under way, in memory only, by connector and by `state`: it is built with
-the context of the core's run, the public address, the time before a link, the time of a sign-in and the function
-that tells the owner, and it alone holds them. It SHALL offer the public listener `Authorize` and `Refuse`, each
-acting on a `state` once and reporting whether it was known.
+the context of the core's run alone, and it alone holds them. The manager SHALL hold the public address, the time
+before a link, the time of a sign-in and the function that tells the owner, given to `manager.New`. `SignIns` SHALL
+offer the public listener `Authorize` and `Refuse`, each acting on a `state` once and reporting whether it was known.
 
 #### Scenario: Pipeline: A state is known once and only while its sign-in is under way
 - **GIVEN** the functions
   ```go
-  func NewSignIns(ctx context.Context, publicURL string, start, timeout time.Duration,
-      tell func(ctx context.Context, text string)) *SignIns
+  func NewSignIns(run context.Context) *SignIns
   func (s *SignIns) Authorize(state string, a connectors.Authorization) bool
   func (s *SignIns) Refuse(state, code string) (reason string, known bool)
   ```
