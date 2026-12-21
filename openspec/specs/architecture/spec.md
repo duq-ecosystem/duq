@@ -232,10 +232,9 @@ sign-in of an engine with a runtime obtains is the runtime's own and SHALL be ke
 ### Requirement: Scenarios are verified on production
 Every scenario of a change SHALL be verified on the production installation against the real Telegram, engine
 runtimes and model provider before the change is archived, a `Pipeline:` scenario by the pipeline run that deploys
-it. A defect found there SHALL be fixed before the capability is done. The working code SHALL hold no stub: nothing a
-program of Duq runs imitates a system outside the repository. A test answers for an outside system with what the
-test prepares. The pipeline SHALL
-call no model and no platform.
+it. A defect found there SHALL be fixed before the capability is done. The working code SHALL
+imitate no system outside the repository; a test may answer for one. The pipeline SHALL call no model and no
+platform.
 
 #### Scenario: Change is verified on production before it is archived
 - **GIVEN** a change whose code is deployed to the production installation
