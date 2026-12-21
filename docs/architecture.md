@@ -30,8 +30,9 @@ connects to Duq by MCP or by A2A.
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
-  `secrets`, `nodes`, `memory`, `tools`, `tasks`), holding interfaces, their value types and the constructors of
-  those values, and no logic of its adapters. Application: `internal/agent`, the use cases.
+  `secrets`, `nodes`, `memory`, `tools`, `tasks`, `connectors`), holding interfaces, their value types and the
+  constructors of those values, and no logic of its adapters. Application: `internal/agent`, the use cases, and
+  `internal/connectors/manager`, the application of the connectors.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an adapter of a store
   that a port declares lies below the name of what it stores (`internal/secrets/postgres` implements
@@ -40,11 +41,14 @@ connects to Duq by MCP or by A2A.
   `cmd/duq-node` are composition roots: they read configuration,
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
-  and `internal/dialog`; `internal/engine` also imports `internal/tools`. `internal/approval` imports the standard
+  and `internal/dialog`; `internal/engine` also imports `internal/tools`; `internal/connectors` imports the
+  standard library and `internal/tools`. `internal/approval` imports the standard
   library and `internal/tools` only and is imported only by `cmd/duq` and `internal/agent`. `internal/discovery`
   imports the standard library, `internal/tools` and `github.com/google/jsonschema-go/jsonschema` only and is imported
-  only by `internal/agent`. `internal/agent` imports the standard library, `internal/dialog`, `internal/approval`,
-  `internal/discovery` and port packages. An adapter imports its port,
+  only by `cmd/duq`. `internal/agent` imports the standard library, `internal/dialog`, `internal/approval` and port
+  packages. `internal/connectors/manager` imports the standard library, `internal/connectors`, `internal/command`,
+  `internal/secrets` and `internal/tools`, and is imported only by `cmd/duq`, as `internal/connectors/mcp` and
+  `internal/connectors/registry`. An adapter imports its port,
   `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other adapter and not
   `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
   `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
@@ -60,9 +64,9 @@ connects to Duq by MCP or by A2A.
   `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and the digits of a node's key, and gRPC; `internal/nodes/link` is
   imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
-  `internal/migrations`, `cmd/duq`; no client of a message broker; `telego` and `goldmark` only
+  `internal/connectors/postgres`, `internal/migrations`, `cmd/duq`; no client of a message broker; `telego` and `goldmark` only
   in `internal/channel/telegram`; the ACP library only in `internal/engine/antigravity`;
-  `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` until external MCP connectors exist.
+  `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` and `internal/connectors/mcp`.
   The package `deploy` imports the standard library only. `internal/install`, a composition helper of `cmd/duq`, imports
   `deploy`, `internal/engine`, `internal/engine/registry`, `internal/channel`, `internal/channel/registry`,
   `internal/install/screen` and `golang.org/x/term`. A channel adapter is imported only by `internal/channel/registry`,
