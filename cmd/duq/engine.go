@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 
-
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	grpchealth "google.golang.org/grpc/health"

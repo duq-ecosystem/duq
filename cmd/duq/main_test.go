@@ -14,7 +14,6 @@ import (
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 
-
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"

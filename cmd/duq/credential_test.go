@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
