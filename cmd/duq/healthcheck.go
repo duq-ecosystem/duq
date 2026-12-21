@@ -10,13 +10,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
-type healthcheckConfig struct {
+// HealthcheckConfig is the address of the core's HTTP server. It is exported because the core's configuration embeds
+// it, and the reader of a configuration skips the fields of an embedded struct of an unexported type.
+type HealthcheckConfig struct {
 	HTTPAddr string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
 }
 
 // healthcheck requests the health check from the core at DUQ_HTTP_ADDR and returns an error unless the status is 200.
 func (p program) healthcheck(ctx context.Context) error {
-	var cfg healthcheckConfig
+	var cfg HealthcheckConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}

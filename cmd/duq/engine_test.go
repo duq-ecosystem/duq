@@ -100,7 +100,7 @@ func TestEngineRefusesARelativeEngineDirectory(t *testing.T) {
 func servedOn(t *testing.T, lis *bufconn.Listener) outside {
 	t.Helper()
 	open := closedOutside(t)
-	open.engineListen = func(context.Context, string) (net.Listener, error) { return lis, nil }
+	open.listen = func(context.Context, string) (net.Listener, error) { return lis, nil }
 	open.engineDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
 	return open
 }
