@@ -201,3 +201,27 @@ func draftOf(t *testing.T, answer string) string {
 	}
 	return sentMarkdown(t, r.Calls())
 }
+
+func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, answer, want string }{
+		{"bold", "Here is **bold", "Here is **bold**"},
+		{"bold over a line", "**One\ntwo ", "**One  \ntwo**"},
+		{"a formula", "Then $x^2 +", "Then $x^2 +$"},
+		{"marks in their order", "~~struck **bold", "~~struck **bold**~~"},
+		{"a mark just opened", "Here is **", "Here is"},
+		{"closed marks", "**a** and $x$ and ~~b~~", "**a** and $x$ and ~~b~~"},
+		{"an earlier paragraph", "a ** b\n\nnext", "a ** b\n\nnext"},
+		{"a code span", "`a ** b` and `c", "`a ** b` and `c`"},
+		{"an escaped mark", `2 \*\* 3`, `2 \*\* 3`},
+		{"a code block", "```\na ** b", "```\na ** b"},
+		{"a mark before white space", "if a == b || c", "if a == b || c"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := draftOf(t, c.answer); got != c.want {
+				t.Fatalf("the draft of %q is %q, want %q", c.answer, got, c.want)
+			}
+		})
+	}
+}
