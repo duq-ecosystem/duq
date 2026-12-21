@@ -27,7 +27,7 @@ func lookup(known informer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		if !nodes.ValidName(name) {
-			writeJSON(w, http.StatusBadRequest, errorBody{"invalid node name"})
+			writeJSON(w, http.StatusBadRequest, errorBody{nodes.ErrInvalidName.Error()})
 			return
 		}
 		info, err := known.Info(r.Context(), name, requestID(w))

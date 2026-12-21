@@ -14,6 +14,9 @@ const NamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
 
 var namePattern = regexp.MustCompile(NamePattern)
 
+// ErrInvalidName is the error of a name outside the node name pattern.
+var ErrInvalidName = errors.New("invalid node name")
+
 // ValidName reports whether name is the name of a node.
 func ValidName(name string) bool { return namePattern.MatchString(name) }
 

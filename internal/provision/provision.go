@@ -17,9 +17,6 @@ import (
 // ErrEmptyCredential is the error of a credential that is empty.
 var ErrEmptyCredential = errors.New("the credential is empty")
 
-// ErrInvalidNodeName is the error of a name outside the node name pattern.
-var ErrInvalidNodeName = errors.New("invalid node name")
-
 // ErrNodeKeyForm is the error of a node's key that is not nodes.KeyDigits hexadecimal digits.
 var ErrNodeKeyForm = fmt.Errorf("the node's key is not %d hexadecimal digits", nodes.KeyDigits)
 
@@ -52,7 +49,7 @@ func KeepCredential(ctx context.Context, store secrets.Store, name, credential s
 func NodeKey(ctx context.Context, store secrets.Store, name, key string) error {
 	switch {
 	case !nodes.ValidName(name):
-		return ErrInvalidNodeName
+		return nodes.ErrInvalidName
 	case !nodes.ValidKey(key):
 		return ErrNodeKeyForm
 	}

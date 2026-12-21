@@ -30,7 +30,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
-	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/publicaddress"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -223,7 +222,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		return setup{}, err
 	}
 	if !nodes.ValidName(cfg.NodeName) {
-		return setup{}, fmt.Errorf("DUQ_NODE_NAME: %w", provision.ErrInvalidNodeName)
+		return setup{}, fmt.Errorf("DUQ_NODE_NAME: %w", nodes.ErrInvalidName)
 	}
 	eng, err := p.readCoreEngine(cfg.Engine, log)
 	if err != nil {
