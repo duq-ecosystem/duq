@@ -63,6 +63,15 @@ at the end of any other block two spaces are nothing). The page states no form o
 draws an empty line between two paragraphs as a new line only, and the adapter adds nothing for it until the owner
 names the form.
 
+Seen on the production installation: a draft showed the `**` of a bold run not yet closed, and a `$` formula not yet
+closed as an empty place. For the scenario `A draft with an open mark is shown` of `telegram-markdown`, a draft whose
+answer is still one message closes the marks its last paragraph left open (`closeMarks` in `draft.go`): the marks of
+the Bot API's Markdown that open and close a run (`$$`, `**`, `__`, `~~`, `==`, `||`, a backtick, `$`; a single `*`
+or `_` is also a bullet and a character of a name, and is not counted), a mark opening before a character that is
+not white space and closing after one, the latest closed first after the answer's trailing white space, and a mark
+that ends the answer left out. Inside a code span only its backtick counts; an answer inside a fenced code block is
+left as it is. The final message is sent as the model wrote it.
+
 ## Gaps the code must close
 
 In flight, named here so that the spec and the code meet:
