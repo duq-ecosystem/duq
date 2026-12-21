@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -129,7 +130,7 @@ func (f *fixture) over(t *testing.T, store connectors.Store, keys secrets.Store)
 // and the fixture's hosts, with the bounds of bounded.
 func (f *fixture) built(t *testing.T, store connectors.Store, keys secrets.Store, tools, text int, body int64) *manager.Manager {
 	t.Helper()
-	m, err := manager.New(store, f.store, mcp.New(f.hosts, timeout, 100000, body),
+	m, err := manager.New(store, f.store, mcp.New(f.hosts, timeout, 100000, body, slog.New(slog.DiscardHandler)),
 		registry.New(f.hosts, "https://"+registryHost, 10, timeout), keys, f.signIns, tools, text)
 	if err != nil {
 		t.Fatal(err)

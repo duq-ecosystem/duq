@@ -1,11 +1,14 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -25,6 +28,9 @@ const (
 	resultLimit = 100000
 	bodyLimit   = 10485760
 )
+
+// discard is the logger of the tests that read no log.
+var discard = slog.New(slog.DiscardHandler)
 
 // recorder keeps the headers of the requests a handler served.
 type recorder struct {
@@ -65,7 +71,7 @@ func streamable(t *testing.T, server *sdk.Server) (*Client, *recorder) {
 	t.Helper()
 	rec := &recorder{}
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout, resultLimit, bodyLimit), rec
+	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout, resultLimit, bodyLimit, discard), rec
 }
 
 func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
@@ -97,7 +103,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	t.Parallel()
 	server := newServer(&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)})
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit, discard)
 
 	got, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: "sse"})
 
@@ -129,7 +135,7 @@ func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 			})
-			client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit)
+			client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit, discard)
 
 			_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: transport})
 
@@ -182,7 +188,7 @@ func TestALongResultIsCut(t *testing.T) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "0123456789abcdefghijklmno"}}}, nil
 		})
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit, discard)
 
 	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
 		"long", json.RawMessage(`{}`))
@@ -200,7 +206,7 @@ func TestPipelineAResultIsCutBetweenCharacters(t *testing.T) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "012345678éabc"}}}, nil
 		})
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit, discard)
 
 	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
 		"long", json.RawMessage(`{}`))
@@ -215,7 +221,7 @@ func TestACallIsBoundedByTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		silent := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })
-		client := New(handlerTransport{t: t, handler: silent}, timeout, resultLimit, bodyLimit)
+		client := New(handlerTransport{t: t, handler: silent}, timeout, resultLimit, bodyLimit, discard)
 		start := time.Now()
 
 		_, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
@@ -226,4 +232,34 @@ func TestACallIsBoundedByTheTimeout(t *testing.T) {
 			t.Fatalf("Call returned %v after %v, want the deadline of %v", err, time.Since(start), timeout)
 		}
 	})
+}
+
+// failedClose is an http.RoundTripper that fails the request that ends a session, and passes every other on.
+type failedClose struct{ http.RoundTripper }
+
+func (f failedClose) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodDelete {
+		return nil, errors.New("the close was refused")
+	}
+	return f.RoundTripper.RoundTrip(req)
+}
+
+func TestTheWorkOfASessionWhoseCloseFailsIsItsResult(t *testing.T) {
+	t.Parallel()
+	var logged bytes.Buffer
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server {
+		return newServer(&sdk.Tool{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)})
+	}, nil)
+	client := New(failedClose{handlerTransport{t: t, handler: handler}}, timeout, resultLimit, bodyLimit,
+		slog.New(slog.NewJSONHandler(&logged, nil)))
+
+	got, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"})
+
+	if err != nil || len(got) != 1 || got[0].Name != "a" {
+		t.Fatalf("Tools returned %+v, %v; want the tool a", got, err)
+	}
+	if line := logged.String(); !strings.Contains(line, `"level":"ERROR"`) || !strings.Contains(line, "server.test") ||
+		!strings.Contains(line, "the close was refused") {
+		t.Fatalf("the log holds %q, want the failed close at the level error with the host", line)
+	}
 }

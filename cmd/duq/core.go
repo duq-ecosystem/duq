@@ -106,11 +106,11 @@ func (c ConnectorsConfig) check() error {
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns, that reaches the servers and the registry through transport.
+// in keys, signed in to by signIns, that reaches the servers and the registry through transport and logs to log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
-	transport http.RoundTripper, signIns *manager.SignIns,
+	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
 ) (*manager.Manager, error) {
-	return manager.New(store, toolStore, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit),
+	return manager.New(store, toolStore, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit, log),
 		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
@@ -223,7 +223,7 @@ func (p program) core(ctx context.Context) error {
 // build builds the agent of the core on eng, with the connectors of the core, kept in store and reached through
 // transport, as its tools and commands, and the engine command.
 func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store secrets.Store, transport http.RoundTripper) error {
-	connected, err := cfg.manager(s.db.connectors, s.db.connectorTools, store, transport, s.signIns)
+	connected, err := cfg.manager(s.db.connectors, s.db.connectorTools, store, transport, s.signIns, s.log)
 	if err != nil {
 		return err
 	}

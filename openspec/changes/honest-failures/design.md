@@ -18,8 +18,9 @@ against the code. No mechanism is added: no timer, retry, limit, table or flag.
 - **D-2 The core's failures.** `Refresh` returns `err` of `definitions` as an error and tells only `failed`. Its
   `nolint` stays for `failed` alone.
 - **D-3 The close of a session.** `Client.open` returns the error of `work`; the error of `session.Close` is logged
-  at the level error with the host of the server's URL, by a `*slog.Logger` that `mcp.New` takes as its last parameter
-  and `cmd/duq` gives; the line of `cmd/duq/core.go` that calls `mcp.New` is the only edit of `cmd/duq`.
+  at the level error with the host of the server's URL, by a `*slog.Logger` that `mcp.New` takes as its last parameter:
+  `ConnectorsConfig.manager` of `cmd/duq/core.go` takes the core's logger as a parameter and gives it to `mcp.New`;
+  that parameter, its call and the call of `mcp.New` are the only edits of `cmd/duq`.
 - **D-4 Removal.** `drop` calls `vault.forget`, then `store.Remove`.
 - **D-5 A forgotten sign-in.** In `Manager.signIn`, after `signedIn` returns, a cancelled `ctx` (the context of the
   sign-in, cancelled only by `forget`) ends the function after `p.give("", "")`: no `tell`, no `drop`.
@@ -28,7 +29,8 @@ against the code. No mechanism is added: no timer, retry, limit, table or flag.
   `!utf8.RuneStart(content[bound])`.
 - **D-7 The step's failure.** `failure` moves from `Bridge` into `stepState`. A handler writes it to the step it
   started in. `Bridge.Taken` returns the parts and the failure of the current step and clears the step, in one lock;
-  `TakeParts` and the deferred call of it are gone. A handler whose step is no longer current logs its error.
+  `TakeParts` and the deferred call of it are gone. A handler whose step is no longer current logs its error, by the
+  `*slog.Logger` that `mcpbridge.New` takes: the adapter's logger, `engine.Config.Log`.
 - **D-8 Standard error.** `process.Start` reads standard error by `bufio.Reader.ReadString('\n')` until `io.EOF`.
 - **D-9 Antigravity.** `rt.cause` is applied to the errors of the connection's calls only, not to those of
   `c.reply`. For a nil `rt.proc.Err()` the cause is `the engine exited`.
