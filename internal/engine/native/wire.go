@@ -101,14 +101,7 @@ type written struct {
 
 // message returns the model's message: a reasoning part when it thought, then a text part when it wrote any.
 func (w written) message() dialog.Message {
-	m := dialog.Message{Role: dialog.Assistant}
-	if w.ReasoningContent != "" {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: w.ReasoningContent})
-	}
-	if w.Content != "" {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: w.Content})
-	}
-	return m
+	return engine.Message(w.ReasoningContent != "", w.ReasoningContent, w.Content)
 }
 
 // usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its

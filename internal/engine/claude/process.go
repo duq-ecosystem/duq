@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -329,14 +330,7 @@ func (p *progress) take(line outputLine) bool {
 // message returns the model's message as it stands: a reasoning part once it has started to think, then a text part
 // when the text block being written has any.
 func (p *progress) message() dialog.Message {
-	message := dialog.Message{Role: dialog.Assistant}
-	if p.thought {
-		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Reasoning, Content: p.reasoning.String()})
-	}
-	if p.text.Len() > 0 {
-		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Text, Content: p.text.String()})
-	}
-	return message
+	return engine.Message(p.thought, p.reasoning.String(), p.text.String())
 }
 
 // outcome returns the answer of a result line, or the error it names.
@@ -353,12 +347,9 @@ func (l outputLine) outcome(reasoning string, toolParts []dialog.Part) (engine.R
 	case l.Usage == nil:
 		return engine.Reply{}, engine.ErrNoUsage
 	}
-	message := dialog.Message{Role: dialog.Assistant}
-	if reasoning != "" {
-		message.Parts = append(message.Parts, dialog.Part{Type: dialog.Reasoning, Content: reasoning})
-	}
-	message.Parts = append(message.Parts, toolParts...)
-	message.Parts = append(message.Parts, dialog.Part{Type: dialog.Text, Content: l.Result})
+	message := engine.Message(reasoning != "", reasoning, l.Result)
+	// The text is the last part.
+	message.Parts = slices.Insert(message.Parts, len(message.Parts)-1, toolParts...)
 	u := l.Usage
 	return engine.Reply{
 		Message: message,
