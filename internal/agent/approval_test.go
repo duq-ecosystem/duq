@@ -276,6 +276,55 @@ func TestGatedToolTurnRecordsRequestAndDeliversCardInDefaultChannel(t *testing.T
 	}
 }
 
+func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
+	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "10", Address: "prim-addr"})
+	toolsMem := toolstest.New()
+	toolsMem.Add(tools.Tool{Name: "a_x", Description: "Does x", Consequences: true, Deferred: true, Group: "a"}, nil)
+	eng := &stepEngine{run: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		res, err := req.Tools.Call(ctx, "tool_call", json.RawMessage(`{"name":"a_x","arguments":{"q":1}}`))
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		if res.IsError {
+			return engine.Reply{}, fmt.Errorf("unexpected tool error: %s", res.Content)
+		}
+		return engine.Reply{Message: textOf(dialog.Assistant, "Waiting."), Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}, nil
+	}}
+	limits := Limits{Tokens: 100, ToolsSearch: 5, ToolsListing: 4096}
+	a := New(discard, eng, j, ids, limits, current, primary.Name(), Engines{}, nil, approval.NewGate(toolsMem), primary)
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "10", Address: "prim-addr", Text: "do x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.advance(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	reqs := eventsOfType(t, j, approvalRequested)
+	if len(reqs) != 1 {
+		t.Fatalf("journal has %d approval.requested events, want 1", len(reqs))
+	}
+	var reqData approvalRequestedData
+	if err := json.Unmarshal(reqs[0].Data, &reqData); err != nil {
+		t.Fatal(err)
+	}
+	if reqData.Tool != "a_x" || string(reqData.Arguments) != `{"q":1}` {
+		t.Fatalf("approval.requested holds %+v, want a_x with {\"q\":1}", reqData)
+	}
+	if got := toolsMem.Calls(); len(got) != 0 {
+		t.Fatalf("a_x was called %+v, want no call", got)
+	}
+}
+
 func TestUnsentConfirmationCardIsSentAfterRestart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
