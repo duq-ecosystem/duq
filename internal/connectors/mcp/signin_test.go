@@ -108,19 +108,22 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, fetch)
 
-	if err != nil || len(got) != 1 || got[0].Name != "c" {
-		t.Fatalf("SignIn returned %+v, %v; want the tool c", got, err)
+	if want := []connectors.Definition{{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("SignIn() = %s, %v; want %s, nil", got, err, want)
 	}
 	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) of the link given to the fetcher = %v; want nil", link, err)
+	}
 	q := u.Query()
-	if err != nil || u.Host != "auth.test" || q.Get("client_id") != client.ClientID || q.Get("redirect_uri") != client.RedirectURIs[0] ||
+	if u.Host != "auth.test" || q.Get("client_id") != client.ClientID || q.Get("redirect_uri") != client.RedirectURIs[0] ||
 		q.Get("code_challenge_method") != "S256" || q.Get("resource") != "https://server.test/mcp" || q.Get("state") == "" || q.Get("state") != given {
-		t.Fatalf("the fetcher was given %q with the state %q, want the authorization link of the specification and its state", link, given)
+		t.Errorf("SignIn() gave the fetcher %q with the state %q; want the authorization link of the specification and its state", link, given)
 	}
 	var g grant
 	if len(kept.kept) != 1 || json.Unmarshal(kept.kept[0], &g) != nil || g.ClientID != client.ClientID ||
 		g.TokenURL != "https://auth.test/token" || g.Token.AccessToken != "t1" || g.Token.RefreshToken != "r" {
-		t.Fatalf("SignIn kept %s, want the grant of t1", kept.kept)
+		t.Errorf("SignIn() kept %s; want the one grant of t1", kept.kept)
 	}
 }
 
@@ -138,10 +141,10 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 
 	if len(a.registrations) != 1 || a.registrations[0].ClientName != "Duq" ||
 		!reflect.DeepEqual(a.registrations[0].RedirectURIs, client.RedirectURIs) {
-		t.Fatalf("SignIn returned %v and registered %+v, want one registration of Duq", err, a.registrations)
+		t.Errorf("SignIn() = %v and registered %+v; want one registration of Duq with the redirect URIs %v", err, a.registrations, client.RedirectURIs)
 	}
 	if u, err := url.Parse(link); err != nil || u.Query().Get("client_id") != "registered" {
-		t.Fatalf("the fetcher was given %q, want the client_id the registration returned", link)
+		t.Errorf("SignIn() gave the fetcher %q; want the client_id %q the registration returned", link, "registered")
 	}
 }
 
@@ -164,7 +167,7 @@ func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.
 
 	var g grant
 	if err := errors.Join(errs...); err != nil || a.tokens != 1 || json.Unmarshal(kept.kept[len(kept.kept)-1], &g) != nil || g.Token.AccessToken != "t1" {
-		t.Fatalf("the sessions returned %v after %d renewals, and the grant kept last is %+v; want one renewal kept as t1", err, a.tokens, g)
+		t.Errorf("two Tools() sessions returned %v after %d renewals, and the grant kept last is %+v; want nil after one renewal kept as t1", err, a.tokens, g)
 	}
 }
 
@@ -187,7 +190,7 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 			`"token_url":"https://auth.test/token","auth_style":0,"token":{"access_token":"t1",` +
 			`"token_type":"Bearer","refresh_token":"r","expiry":` + string(expiry) + `,"expires_in":3600}}`
 		if err := errors.Join(err, marshaled); err != nil || len(kept.kept) != 1 || string(kept.kept[0]) != want {
-			t.Fatalf("SignIn kept %s, %v; want %s", kept.kept, err, want)
+			t.Errorf("SignIn() kept %s, %v; want %s, nil", kept.kept, err, want)
 		}
 	})
 }
@@ -209,7 +212,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 		}, fetch)
 
 		if err != nil || !reflect.DeepEqual(got, []connectors.Definition(nil)) {
-			t.Fatalf("SignIn returned %+v, %v; want no tools and no error", got, err)
+			t.Errorf("SignIn() = %+v, %v; want no tools, nil", got, err)
 		}
 	})
 }
@@ -229,7 +232,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	})
 
 	if !errors.Is(err, refused) || fetches != 1 {
-		t.Fatalf("SignIn returned %v after %d fetches, want the error of the fetch after one", err, fetches)
+		t.Errorf("SignIn() = %v after %d fetches; want %v after one", err, fetches, refused)
 	}
 }
 
@@ -240,12 +243,12 @@ func TestASignInOverSSEIsRefusedBeforeAnyRequest(t *testing.T) {
 
 	_, err := c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/sse", Transport: "sse", OAuth: unsigned()},
 		func(context.Context, string, string) (connectors.Authorization, error) {
-			t.Error("the fetch was asked, want no sign-in")
+			t.Error("SignIn() over SSE asked the fetch; want no sign-in")
 			return connectors.Authorization{}, nil
 		})
 
 	if !errors.Is(err, connectors.ErrNoSignIn) || len(asked.all()) != 0 {
-		t.Fatalf("SignIn returned %v after %d requests, want connectors.ErrNoSignIn before any", err, len(asked.all()))
+		t.Errorf("SignIn() over SSE = %v after %d requests; want %v before any", err, len(asked.all()), connectors.ErrNoSignIn)
 	}
 }
 
@@ -314,7 +317,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 		OAuth: expired("https://refusing.test/token")})
 
 	if !errors.Is(err, connectors.ErrUnauthorized) {
-		t.Fatalf("Tools returned %v, want ErrUnauthorized", err)
+		t.Errorf("Tools() with a refused renewal = %v; want %v", err, connectors.ErrUnauthorized)
 	}
 }
 
@@ -326,6 +329,6 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 		OAuth: expired("https://down.test/token")})
 
 	if err == nil || errors.Is(err, connectors.ErrUnauthorized) || !strings.Contains(err.Error(), "unreachable") {
-		t.Fatalf("Tools returned %v, want the error of the token endpoint", err)
+		t.Errorf("Tools() with an unreachable token endpoint = %v; want the error %q of the token endpoint, not %v", err, "unreachable", connectors.ErrUnauthorized)
 	}
 }
