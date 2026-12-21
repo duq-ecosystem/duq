@@ -17,9 +17,11 @@ import (
 	"google.golang.org/grpc"
 	grpcbackoff "google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 // Installation is the installation of Duq the node belongs to.
@@ -53,16 +55,13 @@ type Service struct {
 	ready sync.Once
 	// accepted is set when the core accepts a tunnel, and cleared by Run when the tunnel ends.
 	accepted atomic.Bool
-	// stop ends the context of the node's Run with its cause.
+	// stop ends the context of the node's Run with its cause; Run sets it before it opens a tunnel.
 	stop context.CancelCauseFunc
 }
 
-// NewService returns the service of the node name of the build revision, which logs to log and ends the node's Run
-// by stop, the cancel of the context Run is given.
-func NewService(name, revision string, log *slog.Logger, installation Installation, readiness Readiness,
-	stop context.CancelCauseFunc,
-) *Service {
-	return &Service{name: name, revision: revision, log: log, installation: installation, readiness: readiness, stop: stop}
+// NewService returns the service of the node name of the build revision, which logs to log.
+func NewService(name, revision string, log *slog.Logger, installation Installation, readiness Readiness) *Service {
+	return &Service{name: name, revision: revision, log: log, installation: installation, readiness: readiness}
 }
 
 // Accepted sends the readiness at the first accepted tunnel and logs ready; a failed readiness stops the node.
@@ -94,11 +93,15 @@ func (s *Service) SwitchEngine(ctx context.Context, r *nodev1.SwitchEngineReques
 	return &nodev1.SwitchEngineResponse{}, nil
 }
 
-// Run serves service over a reverse tunnel opened to the core on conn until ctx ends, and opens it again after the
-// pause of gRPC's connection backoff, backoff.DefaultConfig, counted again from its first after an accepted tunnel.
-// The node's name and key are in the outgoing metadata of ctx. It returns ErrRefused when the core refuses the key,
-// the cause of ctx, the failure of the readiness, and nil when ctx is canceled.
-func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service) error {
+// Run serves service over a reverse tunnel opened to the core on conn with the node's name and key, until ctx ends,
+// and opens it again after the pause of gRPC's connection backoff, backoff.DefaultConfig, counted again from its first
+// after an accepted tunnel. It returns ErrRefused when the core refuses the key, the failure of the readiness, and nil
+// when ctx is canceled.
+func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, key string) error {
+	ctx, stop := context.WithCancelCause(
+		metadata.AppendToOutgoingContext(ctx, nodes.NameHeader, service.name, nodes.KeyHeader, nodes.KeyScheme+key))
+	defer stop(nil)
+	service.stop = stop
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
 	nodev1.RegisterNodeServiceServer(server, service)
 	cfg := grpcbackoff.DefaultConfig

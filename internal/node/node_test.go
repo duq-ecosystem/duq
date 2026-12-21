@@ -128,12 +128,11 @@ func start(t *testing.T, c *core, switched installation, ready *readiness) *runn
 		t.Fatal(err)
 	}
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
-	ctx, stop := context.WithCancelCause(metadata.AppendToOutgoingContext(context.Background(),
-		nodes.NameHeader, "alpha", nodes.KeyHeader, nodes.KeyScheme+alphaKey))
-	service := node.NewService("alpha", "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready, stop)
-	go func() { r.ended <- node.Run(ctx, conn, service) }()
+	ctx, stop := context.WithCancel(context.Background())
+	service := node.NewService("alpha", "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
+	go func() { r.ended <- node.Run(ctx, conn, service, alphaKey) }()
 	t.Cleanup(func() {
-		stop(nil)
+		stop()
 		if err := <-r.ended; err != nil {
 			t.Error(err)
 		}
