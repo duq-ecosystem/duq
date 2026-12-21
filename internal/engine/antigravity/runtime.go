@@ -83,12 +83,15 @@ func (rt *runtime) serves(system string, mcp mcpConfig) bool {
 	return rt.system == system && rt.mcpURL == mcp.url && rt.toolsDigest == mcp.digest
 }
 
-// cause turns an error of the connection into the error of the call: an error after the process exited carries its
-// exit status, and an error the runtime answered carries its text.
+// cause turns an error of the connection into the error of the call: an error after the process exited says so, with
+// its exit status when it has one, and an error the runtime answered carries its text.
 func (rt *runtime) cause(err error) error {
 	select {
 	case <-rt.conn.Done():
-		return fmt.Errorf("the engine exited: %w", rt.proc.Err())
+		if exited := rt.proc.Err(); exited != nil {
+			return fmt.Errorf("the engine exited: %w", exited)
+		}
+		return errors.New("the engine exited")
 	default:
 	}
 	var reqErr *acp.RequestError
