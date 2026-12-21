@@ -65,13 +65,14 @@ per message after the last assistant message, preceded in a fresh session by the
 `process.Runtime` SHALL be `comparable` with `Process() *Process`. `Kept[R Runtime]` SHALL offer `NewKept[R](cfg
 adapter.Config) *Kept[R]`, `Run(ctx, provider tools.Provider, step func(context.Context, mcpbridge.Offer) (Answer,
 error)) (engine.Reply, error)`, `Running(serves func(R) bool, start func() (R, error)) (R, error)`, `Stop() error`
-and `Close() error`. After `Close`, `Running` SHALL return `engine.ErrClosed`.
+and `Close() error`. After `Close`, `Run` SHALL return `engine.ErrClosed` and run no step.
 
 #### Scenario: Pipeline: A kept runtime is started again when it does not serve the step
 - **GIVEN** a kept runtime of the doubles of `processtest`
-- **WHEN** `Running` is called with a `serves` that reports true, then with one that reports false, then after `Close`
-- **THEN** the first returns the kept runtime, the second stops it and returns the one `start` returns, and the third
-  returns `engine.ErrClosed`
+- **WHEN** `Running` is called with a `serves` that reports true, then with one that reports false, and `Run` is
+  called after `Close`
+- **THEN** the first returns the kept runtime, the second stops it and returns the one `start` returns, and `Run`
+  returns `engine.ErrClosed` without running its step
 
 ### Requirement: A started runtime
 `process.Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error)` SHALL start the runtime with pipes and log every
