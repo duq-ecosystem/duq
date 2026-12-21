@@ -177,3 +177,20 @@ func TestASearchCutsALongDescription(t *testing.T) {
 		t.Fatalf("tool_search returned %+v, want the description cut at 500 characters", res)
 	}
 }
+
+func TestADescriptionIsTheKeptDefinition(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	description := strings.Repeat("d", 600)
+	schema := `{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`
+	mem.Add(tools.Tool{Name: "a_x", Description: description, InputSchema: json.RawMessage(schema), Deferred: true, Group: "a"}, nil)
+
+	res := call(t, discovery.New(mem, limits), "tool_describe", `{"name":"a_x"}`)
+	want := `{"name":"a_x","description":"` + description + `","input_schema":` + schema + `}`
+	if res.IsError || res.Content != want {
+		t.Fatalf("tool_describe returned %+v, want %s", res, want)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("the provider was called %+v, want no call", calls)
+	}
+}

@@ -8,7 +8,7 @@
 - [x] 1.4 `tool_search` (scenarios "A word in the name counts more than one in the description", "A word matches
       the name of an argument", "A search returns no more than the limit", "A search that finds nothing and a
       query without a word say so")
-- [ ] 1.5 `tool_describe` (scenario "A description is the kept definition")
+- [x] 1.5 `tool_describe` (scenario "A description is the kept definition")
 - [ ] 1.6 `tool_call` (scenarios "A call reaches the tool with its arguments", "Arguments that do not fit the
       schema call nothing", "A name that is not found calls nothing")
 
