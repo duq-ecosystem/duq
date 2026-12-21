@@ -576,6 +576,13 @@ linters:
           deny:
             - pkg: github.com/mymmrac/telego
               desc: telego is used only in internal/channel/telegram (A-3)
+        ssrf:
+          files:
+            - $all
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: code.dny.dev/ssrf
+              desc: the list of non-public addresses is used only in cmd/duq, at the dialer of the connectors (A-3)
         charm:
           files:
             - $all
