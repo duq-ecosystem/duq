@@ -1,9 +1,10 @@
 name: environment
 
 # Prepares on a branch what the pipeline of master only uses, so that master neither builds an image nor asks Docker
-# Hub for one: at every push to a branch it copies every upstream image the repository names into the project's
+# Hub for one: at every push to a branch it copies every Docker Hub image the repository names into the project's
 # registry, by its digest, and builds the CI environment image from the branch's files, pushed under the tag of its
-# inputs in place of the earlier image of that tag.
+# inputs in place of the earlier image of that tag. An image of gcr.io (the Dockerfile's base) is not copied: the
+# foundation spec lets master pull from gcr.io, and asks a copy of Docker Hub's images only.
 on:
   push:
     branches-ignore: [master]
@@ -22,7 +23,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # An upstream image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
+      # A Docker Hub image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
       # with the digest of the original. The image the test library starts beside its containers is named by the
       # library, read with the pinned Go of the Dockerfile. A copy that the registry lacks is made from Docker Hub; the
       # digest in its name proves it is the same.
