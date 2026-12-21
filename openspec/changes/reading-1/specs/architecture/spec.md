@@ -1,9 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: The core's composition root is built whole and demands only what it uses
+### Requirement: The core's composition root demands only what it uses
 
-The core SHALL demand of its environment only the variables its engine uses, and SHALL build every part before a
-part that needs it, with no field assigned after construction to close a cycle.
+The core SHALL demand of its environment only the variables its engine uses.
 
 #### Scenario: Pipeline: A core on an engine without a runtime starts without the runtime's variables
 

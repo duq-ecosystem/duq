@@ -7,16 +7,10 @@ Code of `cmd/duq`:
 
 - **D-1** An engine without a runtime reads only the variables it uses; `coreEngine` creates no directory. The
   executor first confirms that `internal/engine/native` reads neither `Config.Command` nor `Config.Dir`.
-- **D-2** What tells the owner a text past the journal is built before the connectors' manager, from what it needs
-  alone, and is given to the sign-ins and to the agent; `server` has no field assigned after it is built, and
-  `tell` cannot be called on a nil agent. If the agent's part that tells cannot be built before the manager, stop
-  and report with the reason.
-- **D-3** `runtimeError` is deleted; the place that starts the runtime's program names `DUQ_ENGINE_COMMAND` in its
-  error.
-- **D-4** `RuntimeConfig.credentials` returns where an engine's sign-in is kept as a value (none, file, store); the
+- **D-4** `credentials(adapter)` returns where an engine's sign-in is kept as a value (none, file, store); the
   caller opens the store when it is the store. No lazy function, no `nil` argument, no `//nolint:nilnil`, no
-  closure that replaces the closing of the database. `runtimeAdapter` is renamed to what it returns. The method
-  lies beside `RuntimeConfig`.
+  closure that replaces the closing of the database. `runtimeAdapter` is renamed to what it returns. The function
+  lies beside `RuntimeConfig` in `core.go`; it reads nothing of the configuration, so it is not a method.
 - **D-5** `parts` is deleted; `core` is split by meaning: read and check the configuration, open what is outside,
   build, run. `server.run` builds its servers in a function of its own. `coreEngine` returns no closure that
   ignores its argument.
@@ -46,13 +40,12 @@ Linter, pipeline, images:
 - **D-14** `ci.yaml`: the branch that skips `buf breaking` is deleted. The build of the environment image and its
   list of input files are one composite action `.github/actions/environment`, used by `ci.yaml` and
   `environment.yaml`; the image name of `DUQ_IMAGE` is read once per job into `env`.
-- **D-15** `environment.yaml`: the reaper image is named explicitly with its digest among the mirrored images and
-  given to testcontainers by `TESTCONTAINERS_RYUK_CONTAINER_IMAGE`; the `sed` over the library's internal file is
-  deleted.
-- **D-16** `build/ci/Dockerfile`: the `docker` CLI image comes from the project's mirror, named once as a stage.
 - **D-17** Kept, with the reason: the deployment step that ends green when a newer push superseded it (the
   concurrency group orders the deployments and does not drop the older one); the dates given to the Go cache (the
-  comment states the cost it avoids).
+  comment states the cost it avoids); the reaper image read by the environment workflow from the test library
+  (the library reads no variable that names it); the Docker CLI image taken from Docker Hub (the pipeline's token
+  may not create a new package of the mirror); the error of a runtime that could not be started named by
+  `runtimeError` (the adapters that start it know no variable of the core).
 
 Documents:
 
