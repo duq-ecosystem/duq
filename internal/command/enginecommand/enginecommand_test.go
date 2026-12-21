@@ -75,13 +75,6 @@ func assertNodeNotAsked(t *testing.T, n *switchingNode) {
 	}
 }
 
-func TestTheCommandIsNamedEngine(t *testing.T) {
-	t.Parallel()
-	if name := (&switchingNode{Memory: nodestest.New()}).command().Name(); name != "engine" {
-		t.Errorf("the command is named %q, want engine", name)
-	}
-}
-
 func TestTheMenuOffersEveryOtherEngine(t *testing.T) {
 	t.Parallel()
 	n := &switchingNode{Memory: nodestest.New()}

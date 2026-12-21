@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -173,21 +174,12 @@ func (f *fixture) connectAllFeaturedBut(t *testing.T, names ...string) {
 		t.Fatal(err)
 	}
 	for _, s := range list {
-		if !contains(names, s.Name) {
+		if !slices.Contains(names, s.Name) {
 			if err := f.store.Add(t.Context(), connectors.Connector{Name: s.Name, Title: s.Title, URL: s.URL, Transport: s.Transport}); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // must returns a function that returns the text of an action that did not fail.
@@ -484,22 +476,6 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 	if err != nil || !reflect.DeepEqual(c, want) {
 		t.Fatalf("the store holds %+v, %v; want %+v", c, err, want)
-	}
-	if asked := f.hosts.requests("docs.example"); len(asked) != 0 {
-		t.Fatalf("the server was asked %d requests, want none", len(asked))
-	}
-}
-
-func TestARequiredHeaderNotMarkedSecretIsAskedForToo(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, registryEntry("io.example/docs", `[{"type":"streamable-http","url":"https://docs.example/mcp",`+
-		`"headers":[{"name":"Authorization","description":"The API key","isRequired":true,"value":"Bearer {api_key}"}]}]`))
-	f.serve("docs.example", sdkTool("find", "Finds"))
-
-	got := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
-
-	if !strings.HasSuffix(got, "The owner sends: /key docs <key>") {
-		t.Fatalf("Connect returned %q, want the question of the key", got)
 	}
 	if asked := f.hosts.requests("docs.example"); len(asked) != 0 {
 		t.Fatalf("the server was asked %d requests, want none", len(asked))

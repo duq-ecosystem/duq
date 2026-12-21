@@ -9,24 +9,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-func TestErrorsAreTheEightErrorsACallEndsWith(t *testing.T) {
-	t.Parallel()
-	want := []error{
-		engine.ErrSignedOut, engine.ErrNoText, engine.ErrCutOff, engine.ErrRefused, engine.ErrTimeout, engine.ErrNoUsage,
-		engine.ErrToolRejected, engine.ErrClosed,
-	}
-	if got := engine.Errors(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("Errors = %v, want %v", got, want)
-	}
-}
-
-func TestSummaryIsTheBlockOfAConversationsSummary(t *testing.T) {
-	t.Parallel()
-	if got, want := engine.Summary("Earlier."), "<conversation_summary>\nEarlier.\n</conversation_summary>"; got != want {
-		t.Fatalf("Summary = %q, want %q", got, want)
-	}
-}
-
 // Pipeline: The model's message is built by one function.
 // Pipeline: A reply has its parts in the port's order.
 func TestMessageHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {

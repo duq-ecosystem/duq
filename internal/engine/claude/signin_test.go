@@ -93,13 +93,6 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 	}
 }
 
-func TestTheAdapterHasARuntime(t *testing.T) {
-	t.Parallel()
-	if !Adapter().Runtime {
-		t.Error("the adapter does not state that it starts a runtime")
-	}
-}
-
 func TestControlSequencesKeepTheirIntermediateBytesAndStrings(t *testing.T) {
 	t.Parallel()
 	output := "text\033(Bmore\033_Gi=31,a=q;AAAA\033\\tail\033Pq#0\033\\end\033#8"

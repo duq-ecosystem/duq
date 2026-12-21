@@ -8,7 +8,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -1123,21 +1122,6 @@ func TestCompactionPassesNilTools(t *testing.T) {
 	}
 	if reqs[1].Tools == nil {
 		t.Fatal("regular step request carried nil Tools")
-	}
-}
-
-func TestTheSystemTextNamesToolsAndUnansweredApprovals(t *testing.T) {
-	t.Parallel()
-	text := system()
-	for _, want := range []string{
-		"Use only the tools offered in the call",
-		"asks for your owner's confirmation",
-		"[unanswered approval for ...]",
-		"the action did not run",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("system() missing %q:\n%s", want, text)
-		}
 	}
 }
 

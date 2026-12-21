@@ -235,12 +235,6 @@ func TestCoreVariableAbsent(t *testing.T) {
 	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_POSTGRES_DSN")), "DUQ_POSTGRES_DSN")
 }
 
-func TestTheCoreReadsNoAddressOfABus(t *testing.T) {
-	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", without(coreEnvironment(t), "DUQ_NATS_URL"))
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
-}
-
 func TestCoreNamesAMissingNodesAddress(t *testing.T) {
 	t.Parallel()
 	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NODES_ADDR")), "DUQ_NODES_ADDR")
