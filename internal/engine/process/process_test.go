@@ -115,18 +115,18 @@ func TestPipelineAClosedProcessLogsNothingLater(t *testing.T) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	stderrR, stderrW := io.Pipe()
-	p := process.New(inW, outR, func() error { return nil }, func() error {
+	p := process.New(inW, outR, func() error { return inR.CloseWithError(errKilled) }, func() error {
 		_, err := io.Copy(io.Discard, inR)
 		_, last := io.WriteString(stderrW, "last words\n")
 		return errors.Join(err, last, stderrW.Close(), outW.Close())
 	}, log)
 	process.LogFrom(p, stderrR, log)
 
-	if err := p.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
+	if err := p.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
 	}
 
 	if !strings.Contains(written.String(), `"line":"last words"`) {
-		t.Fatalf("the log holds %q when Close returned, without the last line of standard error", written.String())
+		t.Fatalf("the log holds %q when Stop returned, without the last line of standard error", written.String())
 	}
 }
