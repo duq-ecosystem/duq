@@ -73,7 +73,7 @@ func (c *call) message() dialog.Message {
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with stop.
 func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig) (*runtime, error) {
-	cmd := command(context.Background(), cfg, //nolint:contextcheck // the process outlives ctx: it stops with stop.
+	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
 	stdin, stdout, err := engine.Start(cmd, cfg.Log)
 	if err != nil {

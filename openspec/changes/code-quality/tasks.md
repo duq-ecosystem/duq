@@ -169,6 +169,7 @@
 - [x] 21.2 `AGENTS.md`, `docs/architecture.md`, `deploy/.env.example` state what changed
 - [x] 21.3 Build, linter with `0 issues`, unit tests, integration tests, `test/compose`, `govulncheck`, `buf lint` and `buf breaking`, `openspec validate --all --strict`
 - [ ] 21.4 The count of 1.0 again: the total is smaller than before; the pull request holds the table of every package before and after
+- [x] 21.5 SonarCloud's findings: `cmd/duq/core.go` and `internal/engine/antigravity/runtime.go` derive the context that outlives `ctx` with `context.WithoutCancel` instead of a background one; `build/ci/Dockerfile` installs OpenSpec with `--ignore-scripts`
 
 ## 22. Production
 

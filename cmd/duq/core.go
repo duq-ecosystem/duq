@@ -346,7 +346,8 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	}
 	stopWork()
 	linkServer.Stop()
-	return errors.Join(failure, httpServer.Shutdown(context.Background()), publicServer.Shutdown(context.Background())) //nolint:contextcheck // ctx has ended: the servers shut down on a context of their own.
+	shutdown := context.WithoutCancel(ctx)
+	return errors.Join(failure, httpServer.Shutdown(shutdown), publicServer.Shutdown(shutdown))
 }
 
 // tell sends the owner the text in the default channel, and logs a text it could not send: a sign-in that ends

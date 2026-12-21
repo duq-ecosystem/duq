@@ -33,5 +33,5 @@
 - [x] 6.1 `docs/architecture.md`, `AGENTS.md`
 - [x] 6.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
       `go test -race -count=1 -p 1 ./test/integration/...`, `openspec validate --all --strict`
-- [ ] 6.3 After the deployment: scenarios "The owner sees where a connection goes" and "The core does not reach its
+- [x] 6.3 After the deployment: scenarios "The owner sees where a connection goes" and "The core does not reach its
       own network for a server" in the real Telegram
