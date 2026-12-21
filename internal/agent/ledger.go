@@ -65,13 +65,10 @@ func (l *ledger) fail(ctx context.Context, seq int64, err error) error {
 }
 
 // start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one
-// append; with neither there is nothing to append.
+// append.
 func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	if !t.started {
 		records = append([]record{{turnStarted, noData{}}}, records...)
-	}
-	if len(records) == 0 {
-		return nil
 	}
 	return l.append(ctx, t.seq, records...)
 }
