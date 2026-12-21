@@ -29,12 +29,11 @@ const streamableHTTP = "streamable-http"
 // Manager holds the actions over the connectors. Each returns the text told to the owner; a failure of a server or of
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
-	store    Store
-	client   *mcp.Client
-	registry *registry.Client
-	secrets  secrets.Store
-	featured []Featured
-	signIns  *SignIns
+	store     Store
+	client    *mcp.Client
+	catalogue *catalogue
+	secrets   secrets.Store
+	signIns   *SignIns
 	// tools is the most tools kept of a server, and text the most bytes of a tool's description and of its schema.
 	tools, text int
 	// renewals holds the mutex each connector's token is renewed under; mu guards it.
@@ -48,12 +47,12 @@ type Manager struct {
 func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns,
 	tools, text int,
 ) (*Manager, error) {
-	featured, err := loadFeatured()
+	found, err := newCatalogue(reg)
 	if err != nil {
 		return nil, err
 	}
 	return &Manager{
-		store: store, client: client, registry: reg, secrets: keys, featured: featured, signIns: signIns, tools: tools, text: text,
+		store: store, client: client, catalogue: found, secrets: keys, signIns: signIns, tools: tools, text: text,
 		renewals: map[string]*sync.Mutex{},
 	}, nil
 }
@@ -62,7 +61,7 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 // whose name has it.
 func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	var lines []string
-	for _, f := range m.featured {
+	for _, f := range m.catalogue.featured {
 		_, err := m.store.Get(ctx, f.Name)
 		switch {
 		case errors.Is(err, ErrNotFound):
@@ -72,7 +71,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 		}
 	}
 	if query != "" {
-		entries, err := m.registry.Search(ctx, query)
+		entries, err := m.catalogue.search(ctx, query)
 		if err != nil {
 			lines = append(lines, "The registry did not answer: "+err.Error())
 		}
@@ -113,7 +112,10 @@ func (m *Manager) connector(ctx context.Context, server string) (Connector, stri
 	if !errors.Is(err, ErrNotFound) {
 		return c, "", err
 	}
-	resolved, unknown := m.resolve(ctx, server)
+	resolved, unknown := m.catalogue.resolve(ctx, server, func(name, at string) bool {
+		kept, err := m.store.Get(ctx, name)
+		return err == nil && kept.URL != at
+	})
 	if unknown != nil {
 		return c, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
@@ -165,38 +167,6 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 		return m.store.Get(ctx, c.Name)
 	}
 	return c, err
-}
-
-// resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry.
-func (m *Manager) resolve(ctx context.Context, server string) (Connector, error) {
-	if i := slices.IndexFunc(m.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
-		f := m.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil
-	}
-	if strings.HasPrefix(server, "https://") {
-		u, err := url.Parse(server)
-		if err != nil {
-			return Connector{}, err
-		}
-		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
-	}
-	e, err := m.registry.Get(ctx, server)
-	if err != nil {
-		return Connector{}, err
-	}
-	headers := make([]Header, 0, len(e.Headers))
-	for _, h := range e.Headers {
-		headers = append(headers, Header(h))
-	}
-	// A name is taken by a shipped server, or by a kept connector at another address.
-	taken := func(name string) bool {
-		kept, err := m.store.Get(ctx, name)
-		return slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == name }) || err == nil && kept.URL != e.URL
-	}
-	return Connector{
-		Name: entryName(e.Name, taken), Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers,
-	}, nil
 }
 
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c

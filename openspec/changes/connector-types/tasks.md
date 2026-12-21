@@ -1,6 +1,6 @@
 ## 1. The catalogue
 
-- [ ] 1.1 `catalogue` with `shipped`, `search`, `resolve` (D-1), with the test of the scenario `A shipped server resolves without the registry`; `Manager.Search`, `connector` and `command.go` use it; the fields `registry` and `featured` leave `Manager`
+- [x] 1.1 `catalogue` with `shipped`, `search`, `resolve` (D-1), with the test of the scenario `A shipped server resolves without the registry`; `Manager.Search`, `connector` and `command.go` use it; the fields `registry` and `featured` leave `Manager`
 
 ## 2. The vault
 

@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/command"
@@ -57,8 +56,7 @@ func (m *Manager) keyCommand(ctx context.Context, words []string) (string, error
 func (m *Manager) connectCommand(ctx context.Context, words []string) (string, error) {
 	if len(words) == 1 {
 		server := words[0]
-		featured := slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == server })
-		if strings.Contains(server, "/") || featured {
+		if strings.Contains(server, "/") || m.catalogue.shipped(server) {
 			return m.Connect(ctx, server)
 		}
 	}
