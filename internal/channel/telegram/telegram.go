@@ -47,12 +47,12 @@ type Limit struct {
 // variables are the channel's variables of the environment.
 type variables struct {
 	API
-	PollTimeout        int `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty" positive:"true"`
-	PollGrace          int `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty" positive:"true"`
-	DraftsShort        int `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty" positive:"true"`
-	DraftsShortSeconds int `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty" positive:"true"`
-	DraftsLong         int `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty" positive:"true"`
-	DraftsLongSeconds  int `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty" positive:"true"`
+	PollTimeout        environment.Positive `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	PollGrace          environment.Positive `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty"`
+	DraftsShort        environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
+	DraftsShortSeconds environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
+	DraftsLong         environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
+	DraftsLongSeconds  environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
 }
 
 // API is the variable of the Bot API's address, which the installer's check of a token reads too.
@@ -71,8 +71,8 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 		PollTimeout: time.Duration(v.PollTimeout) * time.Second,
 		PollGrace:   time.Duration(v.PollGrace) * time.Second,
 		DraftLimits: []Limit{
-			{Calls: v.DraftsShort, Within: time.Duration(v.DraftsShortSeconds) * time.Second},
-			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
+			{Calls: int(v.DraftsShort), Within: time.Duration(v.DraftsShortSeconds) * time.Second},
+			{Calls: int(v.DraftsLong), Within: time.Duration(v.DraftsLongSeconds) * time.Second},
 		},
 	}, nil
 }

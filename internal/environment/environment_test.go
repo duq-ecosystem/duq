@@ -72,18 +72,19 @@ func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
 	}
 }
 
-// positives holds variables marked as above zero, one of them in an embedded struct.
+// positives holds variables that must be above zero, one of them in an embedded struct.
 type positives struct {
-	X int `env:"DUQ_X,required,notEmpty" positive:"true"`
-	Positive
+	X environment.Positive `env:"DUQ_X,required,notEmpty"`
+	Embedded
 }
 
-// Positive holds a variable marked as above zero in an embedded struct.
-type Positive struct {
-	Y int64 `env:"DUQ_Y,required,notEmpty" positive:"true"`
+// Embedded holds a variable that must be above zero in an embedded struct.
+type Embedded struct {
+	Y environment.Positive `env:"DUQ_Y,required,notEmpty"`
 }
 
 // Pipeline: A variable that must be above zero is refused where it is read.
+// Pipeline: A value that must be above zero is refused when it is read.
 func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -91,7 +92,7 @@ func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
 		want   string
 	}{
 		{map[string]string{"DUQ_X": "0", "DUQ_Y": "1"}, "DUQ_X: not above zero: 0"},
-		{map[string]string{"DUQ_X": "-1", "DUQ_Y": "0"}, "DUQ_X: not above zero: -1"},
+		{map[string]string{"DUQ_X": "-1", "DUQ_Y": "0"}, "DUQ_X: not above zero: -1\nDUQ_Y: not above zero: 0"},
 		{map[string]string{"DUQ_X": "1", "DUQ_Y": "-3"}, "DUQ_Y: not above zero: -3"},
 	} {
 		var cfg positives

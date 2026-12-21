@@ -47,23 +47,23 @@ type RuntimeConfig struct {
 // RuntimePlace is all of RuntimeConfig but the name of the engine: where the runtime is, the address of the model
 // provider and the seconds a step may take.
 type RuntimePlace struct {
-	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
-	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
-	EngineURL     string `env:"DUQ_ENGINE_URL"`
-	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty" positive:"true"`
+	EngineCommand string               `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
+	EngineDir     string               `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	EngineURL     string               `env:"DUQ_ENGINE_URL"`
+	EngineTimeout environment.Positive `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
 	// Path is the program's PATH, which a runtime is started with.
 	Path string `env:"PATH"`
 }
 
 type config struct {
-	HTTPAddr         string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
-	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
-	NodeName         string `env:"DUQ_NODE_NAME,required,notEmpty"`
-	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty" positive:"true"`
-	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
-	ToolsSearch      int    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
-	ToolsListing     int    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty" positive:"true"`
-	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
+	HTTPAddr         string               `env:"DUQ_HTTP_ADDR,required,notEmpty"`
+	NodesAddr        string               `env:"DUQ_NODES_ADDR,required,notEmpty"`
+	NodeName         string               `env:"DUQ_NODE_NAME,required,notEmpty"`
+	ContextLimit     environment.Positive `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
+	ContextKeepTurns int                  `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	ToolsSearch      environment.Positive `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
+	ToolsListing     environment.Positive `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
+	Engine           string               `env:"DUQ_ENGINE,required,notEmpty"`
 	ConnectorsConfig
 	PublicConfig
 }
@@ -87,14 +87,14 @@ func (c PublicConfig) check() error {
 // MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
 // of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
-	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
-	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty" positive:"true"`
-	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty" positive:"true"`
-	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty" positive:"true"`
-	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty" positive:"true"`
-	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty" positive:"true"`
-	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty" positive:"true"`
+	RegistryURL   string               `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit   environment.Positive `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout       environment.Positive `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	SignInTimeout environment.Positive `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit    environment.Positive `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit     environment.Positive `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit   environment.Positive `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit     environment.Positive `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 }
 
 // check returns an error that names the variable of a wrong value.
@@ -110,8 +110,10 @@ func (c ConnectorsConfig) check() error {
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
 	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
 ) (*manager.Manager, error) {
-	return manager.New(store, toolStore, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit, log),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
+	timeout := time.Duration(c.Timeout) * time.Second
+	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
+		connectorsregistry.New(transport, c.RegistryURL, int(c.SearchLimit), timeout), keys, signIns,
+		int(c.ToolsLimit), int(c.TextLimit))
 }
 
 // limits returns the limits of the context the configuration names.
@@ -119,13 +121,13 @@ func (c config) limits() (agent.Limits, error) {
 	if c.ContextKeepTurns < 0 {
 		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
 	}
-	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns}, nil
+	return agent.Limits{Tokens: int64(c.ContextLimit), KeepTurns: c.ContextKeepTurns}, nil
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
 // names.
 func (c config) discover(turn tools.Provider) tools.Provider {
-	return discovery.New(turn, discovery.Limits{Search: c.ToolsSearch, Listing: c.ToolsListing})
+	return discovery.New(turn, discovery.Limits{Search: int(c.ToolsSearch), Listing: int(c.ToolsListing)})
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.

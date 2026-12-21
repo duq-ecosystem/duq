@@ -7,19 +7,16 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
 )
 
 // Parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. The
-// error holds every failure of the variables, each naming its variable. Once they are read, the first integer field
-// tagged positive:"true" that is not above zero is refused.
+// error holds every failure of the variables, each naming its variable.
 func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 	err := env.ParseWithOptions(cfg, env.Options{Environment: variables(reflect.TypeFor[T](), lookup)})
-	if err == nil {
-		return notPositive(reflect.ValueOf(cfg).Elem())
-	}
 	var aggregate env.AggregateError
 	if !errors.As(err, &aggregate) {
 		return err
@@ -37,22 +34,19 @@ func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 	return errors.Join(errs...)
 }
 
-// notPositive returns the error of the first field of the struct v, or of a struct it embeds, tagged positive:"true"
-// whose value is not above zero, or nil.
-func notPositive(v reflect.Value) error {
-	for field := range v.Type().Fields() {
-		value := v.FieldByIndex(field.Index)
-		if field.Anonymous {
-			if err := notPositive(value); err != nil {
-				return err
-			}
-			continue
-		}
-		if field.Tag.Get("positive") == "true" && value.Int() <= 0 {
-			name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-			return fmt.Errorf("%s: not above zero: %d", name, value.Int())
-		}
+// Positive is an integer variable that must be above zero: a value that is not is refused when it is read.
+type Positive int
+
+// UnmarshalText reads the value of the variable, and refuses a value that is not above zero.
+func (p *Positive) UnmarshalText(text []byte) error {
+	n, err := strconv.Atoi(string(text))
+	if err != nil {
+		return err
 	}
+	if n <= 0 {
+		return fmt.Errorf("not above zero: %d", n)
+	}
+	*p = Positive(n)
 	return nil
 }
 
