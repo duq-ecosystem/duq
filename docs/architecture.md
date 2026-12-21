@@ -67,7 +67,8 @@ connects to Duq by MCP or by A2A.
     `internal/engine/process` the standard library and `internal/engine`. `internal/engine/mcpbridge` and
     `internal/engine/transcript` are imported only by `internal/engine/claude` and `internal/engine/antigravity`;
     `internal/engine/process` only by those two and `internal/engine/native`. An engine adapter is imported only by
-    `internal/engine/registry` and reads nothing of the machine's environment past its configuration.
+    `internal/engine/registry`; nothing under `internal/engine` calls `os.Environ`, `os.Getenv` or `os.LookupEnv`: an
+    engine adapter reads nothing of the machine's environment past its configuration.
   - Other adapters: `internal/channel/telegram` imports the standard library, `internal/channel`, `internal/dialog`,
     `internal/gen`, `internal/environment`, `telego`, `goldmark` and `github.com/cenkalti/backoff/v5`, and is
     imported only by `internal/channel/registry`, which imports the standard library, `internal/channel` and it.
@@ -82,8 +83,8 @@ connects to Duq by MCP or by A2A.
     standard library, `internal/connectors` and `internal/nodes`.
   - `internal/install` imports the standard library, `deploy`, `internal/atomicfile`, `internal/engine`,
     `internal/engine/registry`, `internal/channel`, `internal/channel/registry`, `internal/install/screen` and
-    `golang.org/x/term`; it calls neither `os.Environ` nor `os.Getenv` and uses neither `http.DefaultTransport` nor
-    `http.DefaultClient`. `internal/install/screen` imports the standard library, the Charm stack (`charm.land/...`,
+    `golang.org/x/term`; it calls none of `os.Environ`, `os.Getenv` and `os.LookupEnv` and uses neither
+    `http.DefaultTransport` nor `http.DefaultClient`. `internal/install/screen` imports the standard library, the Charm stack (`charm.land/...`,
     `github.com/charmbracelet/colorprofile`), `github.com/boombuler/barcode` and `golang.org/x/term`.
     `cmd/duq-node` imports, of this repository, `internal/atomicfile`, `internal/gen`, `internal/version`,
     `internal/environment` and `internal/nodes`.

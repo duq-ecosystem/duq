@@ -65,8 +65,8 @@ linters:
         - pattern: ^os\.Exit$
         - pattern: ^testing\.Short$
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
-        - pattern: ^os\.(Environ|Getenv)$
-          msg: the installer takes the environment from its options
+        - pattern: ^os\.(Environ|Getenv|LookupEnv)$
+          msg: the installer and an engine adapter take the environment from what they are given
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
           msg: the installer takes the HTTP transport from its options
     depguard:
@@ -684,7 +684,11 @@ linters:
       - path-except: ^internal/install/
         linters:
           - forbidigo
-        text: the installer takes the (environment|HTTP transport) from its options
+        text: the installer takes the HTTP transport from its options
+      - path-except: ^internal/(install|engine)/
+        linters:
+          - forbidigo
+        text: the installer and an engine adapter take the environment from what they are given
       - path: ^cmd/[^/]+/main\.go$
         linters:
           - forbidigo
