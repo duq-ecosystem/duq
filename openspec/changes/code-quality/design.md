@@ -63,23 +63,13 @@ sent, and hands the test an inbound message) with the contract suite of the chan
 adapter's unit tests also run through a `http.RoundTripper` of the test. The agent's tests use `Memory` instead of
 their `plainChannel`, `approvalChannel`, `choiceChannel` and of the Telegram adapter.
 
-### D-5. The services that read every pull request
+### D-5. The service that reads every pull request
 
-The linters of D-1 hold what a rule can state. Two services, both free for a public repository and both ready-made,
-hold the rest, so that no check is a program of this repository:
-
-- **SonarQube Cloud**, started by the action `SonarSource/sonarqube-scan-action` pinned by commit hash, as the job
-  `sonar` of `.github/workflows/ci.yaml`, with the token in the repository secret `SONAR_TOKEN` and the project in
-  `sonar-project.properties` at the root (sources: `cmd`, `internal`; excluded: `internal/gen`, tests counted as
-  tests). Its quality gate on new code is a required check of a pull request: no new duplicated block, no new
-  issue, no new function over the complexity SonarQube's Go profile allows. It is the bound on code growing by
-  repetition; a count of lines written by this repository is not added.
-- **CodeRabbit**, the GitHub application, with `.coderabbit.yaml` at the root: reviews in English, the profile
-  `assertive`, its own run of `golangci-lint` with the repository's configuration, the instruction to report code
-  that the change's spec delta does not ask for. Its review is read by the lead before a merge; it is advice, not a
-  required check.
-
-The owner signs in to both services with GitHub and installs their applications; nothing else is asked of him.
+The linters of D-1 hold what a rule can state. **SonarQube Cloud**, free for a public repository and ready-made,
+holds the rest, so that no check is a program of this repository. It runs by the automatic analysis of its GitHub
+application: no job of `.github/workflows/ci.yaml`, no token in the repository's secrets, no
+`sonar-project.properties`. Its check `SonarCloud Code Analysis` is a required check of `master`; a count of lines
+written by this repository is not added. CodeRabbit is not installed.
 
 Measured on `master` at `fa811b7` with the linters of D-1, `dupl` and `goconst`: 471 issues, 62 in the code of the
 programs and 409 in tests (153 tests that are not parallel, 180 repeated string literals, 31 helpers without
