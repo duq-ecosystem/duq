@@ -115,7 +115,7 @@ func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools 
 	for i, d := range definitions(tools...) {
 		kept = append(kept, connectors.Tool{Position: i, Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: state})
 	}
-	if err := f.store.SetTools(t.Context(), name, kept); err != nil {
+	if err := f.store.ReplaceTools(t.Context(), name, func([]connectors.Tool) []connectors.Tool { return kept }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -260,7 +260,7 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
 	f.add(t, shipped[0].Connector)
-	if err := f.store.SetTools(t.Context(), "context7", nil); err != nil {
+	if err := f.store.ReplaceTools(t.Context(), "context7", func([]connectors.Tool) []connectors.Tool { return nil }); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,11 +1,12 @@
 ## Decisions
 
-- **D-1** `ToolStore.SetTools(ctx, connector, tools)` replaces the kept tools with those given, states included.
-  The merge by `Tool.Unchanged` moves to the manager, which reads the kept tools (it already does, for the names)
-  and gives the final states. The merges of `postgres.go` and `connectorstest/store.go` are removed; the contract
-  suite states the new duty. The race the scenario `A state set during a refresh lands on its tool` of
-  `connector-hardening` guards stays guarded: the read, the merge and the write run inside the manager's existing
-  lock of a connector; if there is none, the executor stops and reports.
+- **D-1** `ToolStore.ReplaceTools(ctx, connector, replace func(present []Tool) []Tool)` gives `replace` the kept
+  tools and keeps the tools it returns, states included, and marks the connector connected, at once, as
+  `Grants.Renew` does for a grant: in Postgres one transaction holding the connector's row locked (`SetState` takes
+  the same lock first, so a state set lands before or after a replacement, never inside it); in memory under the
+  store's mutex. The merge by `Tool.Unchanged` is written once, in the manager (`keepStates`), and passed as
+  `replace`; the stores hold no rule. The contract suite states both duties: a store keeps the states it is given,
+  and a state set while the tools are replaced is not lost.
 - **D-2** `registry.Client` returns every active entry with its remotes as the registry gives them;
   `catalogue` holds the rule of `entry()` (a remote address Duq can reach, its transport, its headers).
 - **D-3** `connectors.Servers.SignIn` hands the application the link and its `state` as two values; the adapter

@@ -79,9 +79,9 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	return affected(tag.RowsAffected(), err)
 }
 
-// SetTools replaces the tools of the connector name, keeping the present state of every tool unchanged, and marks it
-// connected, in one transaction.
-func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
+// ReplaceTools gives replace the tools of the connector name and keeps those it returns, and marks it connected, in
+// one transaction that holds the connector's row locked, as SetState does.
+func (s *Store) ReplaceTools(ctx context.Context, name string, replace func(present []connectors.Tool) []connectors.Tool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now() WHERE name = $1`, name)
 		if err := affected(tag.RowsAffected(), err); err != nil {
@@ -98,10 +98,7 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1`, name); err != nil {
 			return err
 		}
-		for _, t := range tools {
-			if j := slices.IndexFunc(present, t.Unchanged); j >= 0 {
-				t.State = present[j].State
-			}
+		for _, t := range replace(present) {
 			if _, err := tx.Exec(ctx, `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
 				VALUES ($1, $2, $3, $4, $5, $6)`, name, t.Position, t.Name, t.Description, t.InputSchema, t.State); err != nil {
 				return err
@@ -127,11 +124,16 @@ func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, erro
 	return pgx.CollectRows(rows, pgx.RowToStructByName[connectors.Tool])
 }
 
-// SetState sets the state of the tools of the connector name that tools names, in one transaction; it changes
-// nothing and returns connectors.ErrNotFound when one of them is not kept.
+// SetState sets the state of the tools of the connector name that tools names, in one transaction that holds the
+// connector's row locked, so that it lands before or after a replacement of the tools; it changes nothing and
+// returns connectors.ErrNotFound when one of them is not kept.
 func (s *Store) SetState(ctx context.Context, name string, tools []string, st connectors.State) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
+		tag, err := tx.Exec(ctx, `SELECT FROM connectors WHERE name = $1 FOR UPDATE`, name)
+		if err := affected(tag.RowsAffected(), err); err != nil {
+			return err
+		}
+		tag, err = tx.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
 			name, tools, st)
 		if err == nil && tag.RowsAffected() != int64(len(slices.Compact(slices.Sorted(slices.Values(tools))))) {
 			return connectors.ErrNotFound

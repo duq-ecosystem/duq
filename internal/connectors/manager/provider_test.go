@@ -270,9 +270,11 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 	f := newFixture()
 	f.add(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP})
 	first := strings.Repeat("é", 300)
-	if err := f.store.SetTools(t.Context(), "srv", []connectors.Tool{{
-		Name: "x", Description: first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
-	}}); err != nil {
+	if err := f.store.ReplaceTools(t.Context(), "srv", func([]connectors.Tool) []connectors.Tool {
+		return []connectors.Tool{{
+			Name: "x", Description: first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
+		}}
+	}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -81,9 +81,10 @@ type Store interface {
 
 // ToolStore keeps the tools of the connectors.
 type ToolStore interface {
-	// SetTools replaces the tools of the connector name and marks it connected, in one transaction that keeps the
-	// present state of every tool unchanged; ErrNotFound when there is none.
-	SetTools(ctx context.Context, name string, tools []Tool) error
+	// ReplaceTools gives replace the kept tools of the connector name, keeps the tools it returns in their place as
+	// they are, and marks the connector connected, at once: no other change of the connector's tools lands between
+	// the read and the write; ErrNotFound when there is none.
+	ReplaceTools(ctx context.Context, name string, replace func(present []Tool) []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)
 	// SetState sets the state of the tools of the connector name that tools names, all or none; ErrNotFound when the

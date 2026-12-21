@@ -26,9 +26,10 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 	t.Run("a taken name is refused and keeps the first connector", func(t *testing.T) { t.Parallel(); takenName(t, open(t)) })
 	t.Run("the connectors are listed by name", func(t *testing.T) { t.Parallel(); listedByName(t, open(t)) })
 	t.Run("set tools are read back by position and mark the connector connected", func(t *testing.T) { t.Parallel(); toolsReadBack(t, open(t)) })
+	t.Run("a store keeps the states it is given", func(t *testing.T) { t.Parallel(); statesGiven(t, open(t)) })
 	t.Run("a state set is read back for that tool only", func(t *testing.T) { t.Parallel(); stateSet(t, open(t)) })
 	t.Run("a state set of an absent connector or tool is not found and changes nothing", func(t *testing.T) { t.Parallel(); stateOfTheAbsent(t, open(t)) })
-	t.Run("a state set during a refresh lands on its tool", func(t *testing.T) { t.Parallel(); stateDuringRefresh(t, open(t)) })
+	t.Run("a state set while the tools are replaced is not lost", func(t *testing.T) { t.Parallel(); stateDuringReplace(t, open(t)) })
 	t.Run("a removed connector is gone with its tools, and a new one of its name has none", func(t *testing.T) { t.Parallel(); removed(t, open(t)) })
 }
 
@@ -110,11 +111,11 @@ func tool(position int, name string, st connectors.State) connectors.Tool {
 	}
 }
 
-// setTools replaces the tools of the connector name in s.
+// setTools replaces the tools of the connector name in s by tools.
 func setTools(t *testing.T, s Stores, name string, tools ...connectors.Tool) {
 	t.Helper()
-	if err := s.SetTools(t.Context(), name, tools); err != nil {
-		t.Fatalf("SetTools(%q) returned %v", name, err)
+	if err := s.ReplaceTools(t.Context(), name, func([]connectors.Tool) []connectors.Tool { return tools }); err != nil {
+		t.Fatalf("ReplaceTools(%q) returned %v", name, err)
 	}
 }
 
@@ -147,8 +148,8 @@ func toolsReadBack(t *testing.T, s Stores) { //nolint:thelper // a scenario fail
 	if got, err := s.Get(t.Context(), "a"); err != nil || !got.Connected {
 		t.Fatalf("Get returned %+v, %v; want the connector connected", got, err)
 	}
-	if err := s.SetTools(t.Context(), "c", nil); !errors.Is(err, connectors.ErrNotFound) {
-		t.Fatalf("SetTools of an absent connector returned %v, want ErrNotFound", err)
+	if err := s.ReplaceTools(t.Context(), "c", func([]connectors.Tool) []connectors.Tool { return nil }); !errors.Is(err, connectors.ErrNotFound) {
+		t.Fatalf("ReplaceTools of an absent connector returned %v, want ErrNotFound", err)
 	}
 	if _, err := s.Tools(t.Context(), "c"); !errors.Is(err, connectors.ErrNotFound) {
 		t.Fatalf("Tools of an absent connector returned %v, want ErrNotFound", err)
@@ -198,25 +199,43 @@ func stateOfTheAbsent(t *testing.T, s Stores) { //nolint:thelper // a scenario f
 	}
 }
 
-// stateDuringRefresh checks that a state set before or after a refresh that reorders the tools lands on its tool,
-// and that the refresh keeps the state of a tool it does not change.
-func stateDuringRefresh(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
-	add(t, s, sample("before"))
-	add(t, s, sample("after"))
-	for _, name := range []string{"before", "after"} {
-		setTools(t, s, name, tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
+// statesGiven checks that the replacement is given the kept tools and that the store keeps the states the
+// replacement returns, whatever states were kept.
+func statesGiven(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
+	add(t, s, sample("a"))
+	setTools(t, s, "a", tool(0, "x", connectors.Free), tool(1, "y", connectors.Off))
+	var given []connectors.Tool
+
+	err := s.ReplaceTools(t.Context(), "a", func(present []connectors.Tool) []connectors.Tool {
+		given = present
+		return []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks)}
+	})
+
+	if want := []connectors.Tool{tool(0, "x", connectors.Free), tool(1, "y", connectors.Off)}; err != nil || !reflect.DeepEqual(given, want) {
+		t.Fatalf("ReplaceTools returned %v and gave %+v, want %+v", err, given, want)
 	}
+	if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Tools returned %+v, want %+v", got, want)
+	}
+}
 
-	setState(t, s, "before", connectors.Free, "a")
-	setTools(t, s, "before", tool(0, "b", connectors.Asks), tool(1, "a", connectors.Asks))
-	setTools(t, s, "after", tool(0, "b", connectors.Asks), tool(1, "a", connectors.Asks))
-	setState(t, s, "after", connectors.Free, "a")
+// stateDuringReplace checks that a state set while the replacement runs lands after it, on the tool the
+// replacement returned.
+func stateDuringReplace(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
+	add(t, s, sample("a"))
+	setTools(t, s, "a", tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
+	set := make(chan error, 1)
 
-	want := []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}
-	for _, name := range []string{"before", "after"} {
-		if got := readTools(t, s, name); !reflect.DeepEqual(got, want) {
-			t.Fatalf("Tools of %s returned %+v, want %+v", name, got, want)
-		}
+	err := s.ReplaceTools(t.Context(), "a", func(present []connectors.Tool) []connectors.Tool {
+		go func() { set <- s.SetState(t.Context(), "a", []string{"a"}, connectors.Free) }()
+		return []connectors.Tool{tool(0, "b", present[1].State), tool(1, "a", present[0].State)}
+	})
+
+	if err := errors.Join(err, <-set); err != nil {
+		t.Fatalf("ReplaceTools and SetState returned %v", err)
+	}
+	if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Tools returned %+v, want %+v", got, want)
 	}
 }
 
