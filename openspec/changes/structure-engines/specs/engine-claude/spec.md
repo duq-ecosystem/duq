@@ -11,7 +11,8 @@ code and no test of this repository is its subject.
 The capability SHALL be built of `internal/engine/claude` (the adapter of the Claude Code CLI),
 `internal/engine/process` (what the adapters of a runtime share), `internal/engine/mcpbridge` (a step's tools
 offered to a runtime over MCP), `internal/engine/transcript` (the text of a conversation's history) and the doubles
-`internal/engine/process/processtest`, each with one strict depguard rule in `.golangci.yaml`.
+`internal/engine/process/processtest`, each with one strict depguard rule in `.golangci.yaml` but `processtest`,
+which as a package of tests' doubles has none.
 
 #### Scenario: Pipeline: The linter holds the import rules of engine-claude
 - **WHEN** the pipeline runs `golangci-lint run`
@@ -103,9 +104,9 @@ standard error SHALL be logged after it.
 - **THEN** the log holds `last words` every time
 
 ### Requirement: The bridge of a step
-`mcpbridge.New(log *slog.Logger) *Bridge` SHALL make a bridge with a fresh random 32-byte bearer value.
-`Offer(ctx context.Context, provider tools.Provider) (Offer, error)` SHALL make the provider's tools the step's and
-return `URL`, `Authorization` and `Tools`, the zero value when there are none. `Taken() ([]dialog.Part, error)`
+`mcpbridge.New(log *slog.Logger) *Bridge` SHALL make a bridge with a fresh random bearer value, the text of
+`crypto/rand.Text`. `Offer(ctx context.Context, provider tools.Provider) (Offer, error)` SHALL make the provider's
+tools the step's and return `URL`, `Authorization` and `Tools`, the zero value when there are none. `Taken() ([]dialog.Part, error)`
 SHALL end the step and return its parts and the first error its provider returned. `Close() error` SHALL stop the
 server.
 
@@ -138,7 +139,7 @@ and, with a token, `CLAUDE_CODE_OAUTH_TOKEN`.
   and no other
 
 ### Requirement: The libraries of engine-claude
-The capability SHALL use `github.com/modelcontextprotocol/go-sdk` (the bridge), `github.com/google/uuid` (a
+The capability SHALL use `github.com/modelcontextprotocol/go-sdk` (the bridge), the standard library's `uuid` (a
 session's identifier), and for the sign-in `github.com/creack/pty`, `github.com/vito/midterm` (the CLI's screen),
 `github.com/charmbracelet/x/ansi`, `github.com/muesli/cancelreader` and `golang.org/x/term`. Written by hand SHALL be
 only the CLI's stream-json lines and the token's reading off the screen, a workaround.
