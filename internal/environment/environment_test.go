@@ -8,7 +8,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
-// Inner is embedded by exported: the parser reads the fields of an embedded struct.
+// exported is a configuration struct that embeds Inner: the parser reads the fields of an embedded struct.
 type exported struct {
 	Name string `env:"TEST_NAME,required,notEmpty"`
 	Inner
