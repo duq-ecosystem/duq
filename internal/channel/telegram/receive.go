@@ -98,14 +98,14 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
 	}
 	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
-		in.Choice = &channel.ChoicePress{ID: choice}
+		in.Press = channel.ChoicePress{ID: choice}
 	} else {
 		id, approved, ok := parseApprovalData(cq.Data)
 		if !ok {
 			c.log.Info("update ignored", "update_id", updateID)
 			return nil
 		}
-		in.Approval = &channel.ApprovalPress{ID: id, Approved: approved}
+		in.Press = channel.ApprovalPress{ID: id, Approved: approved}
 	}
 	if err := accept(ctx, in); err != nil {
 		return err

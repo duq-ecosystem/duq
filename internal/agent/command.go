@@ -9,10 +9,10 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command"
 )
 
-// choose runs the command of the press m on a choice in ch, whose identifier is <command>:<argument>, with the
-// argument, when the owner, byOwner, pressed it; any other press is ignored.
-func (in *intake) choose(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) error {
-	name, argument, found := strings.Cut(m.Choice.ID, ":")
+// choose runs the command of the press p on a choice in ch, which arrived as m, whose identifier is
+// <command>:<argument>, with the argument, when the owner, byOwner, pressed it; any other press is ignored.
+func (in *intake) choose(ctx context.Context, ch channel.Channel, m channel.Inbound, p channel.ChoicePress, byOwner bool) error {
+	name, argument, found := strings.Cut(p.ID, ":")
 	c, ok := in.commands[name]
 	if !byOwner || !found || !ok {
 		return nil

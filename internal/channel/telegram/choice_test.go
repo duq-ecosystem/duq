@@ -49,7 +49,7 @@ func TestPipelineALongTextWithChoicesIsCutAsAnAnswerIs(t *testing.T) {
 func TestAPressOnAChoiceIsHandedToTheCoreAndAnsweredAfter(t *testing.T) {
 	t.Parallel()
 	r := receive(t, nil, nil, press(58, "ch:engine:claude"))
-	want := []channel.Inbound{{ID: "58", Sender: "4242", Address: "4242", Choice: &channel.ChoicePress{ID: "engine:claude"}}}
+	want := []channel.Inbound{{ID: "58", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}
 	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
 		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
 	}

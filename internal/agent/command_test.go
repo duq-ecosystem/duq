@@ -57,7 +57,7 @@ func TestPipelineAPressOnAChoiceRunsItsCommandForTheOwnerAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		choice := func(sender, id string) channel.Inbound {
-			return channel.Inbound{ID: "7", Sender: sender, Address: sender, Choice: &channel.ChoicePress{ID: id}}
+			return channel.Inbound{ID: "7", Sender: sender, Address: sender, Press: channel.ChoicePress{ID: id}}
 		}
 
 		calls, kept := commanding(t, ch, ch.Approvals(), commandtest.New("probe", command.Reply{}, nil),

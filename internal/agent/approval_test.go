@@ -65,7 +65,7 @@ func asked(t *testing.T, j journal.Journal, id, arguments, shown string) {
 
 // press is the owner's press id on the approval.
 func press(id, approvalID string, approved bool) channel.Inbound {
-	return channel.Inbound{ID: id, Sender: owner, Address: owner, Approval: &channel.ApprovalPress{ID: approvalID, Approved: approved}}
+	return channel.Inbound{ID: id, Sender: owner, Address: owner, Press: channel.ApprovalPress{ID: approvalID, Approved: approved}}
 }
 
 // approving returns the parts of an agent on the default channel ch whose tool is mem and whose engine is eng, with
@@ -307,7 +307,7 @@ func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 		before := len(read(t, p.Journal))
 		stop := running(t, p)
 
-		say(t, ch, channel.Inbound{ID: "10", Sender: "99", Address: "99", Approval: &channel.ApprovalPress{ID: "1-1", Approved: true}})
+		say(t, ch, channel.Inbound{ID: "10", Sender: "99", Address: "99", Press: channel.ApprovalPress{ID: "1-1", Approved: true}})
 
 		if err := stop(); err != nil {
 			t.Fatal(err)

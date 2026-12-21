@@ -22,11 +22,16 @@ type Inbound struct {
 	Command string
 	// Words are the words of the text after the command's name; none for a message that begins with no command.
 	Words []string
-	// Approval is the button press on an approval card; nil for a text message.
-	Approval *ApprovalPress
-	// Choice is the button press on a choice; nil for anything else.
-	Choice *ChoicePress
+	// Press is the button press the message is, an ApprovalPress or a ChoicePress; nil for a message of text.
+	Press Press
 }
+
+// Press is a button press: an ApprovalPress or a ChoicePress, the only types that implement it.
+type Press interface{ press() }
+
+func (ApprovalPress) press() {}
+
+func (ChoicePress) press() {}
 
 // Channel is one platform people talk to Duq on.
 type Channel interface {

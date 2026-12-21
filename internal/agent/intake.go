@@ -43,16 +43,19 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		return err
 	}
 	byOwner := known && user.Owner
-	switch {
-	case m.Approval != nil && byOwner:
+	switch p := m.Press.(type) {
+	case channel.ApprovalPress:
+		if !byOwner {
+			return nil
+		}
 		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 			Kind: kindApproval, Channel: ch.Name(), Address: m.Address, User: user.ID,
-			ApprovalID: m.Approval.ID, Approved: m.Approval.Approved,
+			ApprovalID: p.ID, Approved: p.Approved,
 		})
-	case m.Approval != nil:
-		return nil
-	case m.Choice != nil:
-		return in.choose(ctx, ch, m, byOwner)
+	case channel.ChoicePress:
+		return in.choose(ctx, ch, m, p, byOwner)
+	}
+	switch {
 	case !byOwner:
 		return answer(ctx, ch, m, stranger, "the stranger's reply")
 	case m.Text == "":

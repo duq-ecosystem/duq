@@ -79,13 +79,15 @@ returns nil when `ctx` ends. `Check` returns an error that names the credential 
 ```go
 type Inbound struct {
 	ID, Sender, Address, Text, Command string
-	Words    []string
-	Approval *ApprovalPress
-	Choice   *ChoicePress
+	Words []string
+	Press Press
 }
+
+type Press interface{ press() }
 ```
 
-`ID` is unique within the channel. `Command` is the name of the command the message begins with, without the slash
+`Press` is the button press the arrival is, an `ApprovalPress` or a `ChoicePress`, the only two types that implement
+`Press`, chosen once where the adapter builds the value; nil for a message of text. `ID` is unique within the channel. `Command` is the name of the command the message begins with, without the slash
 and the bot's name, cut by the adapter as its platform marks it; `Words` are the words after it. A message without
 text has an empty `Text`.
 
@@ -152,12 +154,12 @@ type Choices interface {
 ```
 
 `SendChoices` delivers `text` as `Send` does, with one button per choice under it; a press arrives as
-`Inbound.Choice` with the choice's `ID`.
+`Inbound.Press`, a `ChoicePress` with the choice's `ID`.
 
 #### Scenario: Pipeline: A pressed choice arrives with the identifier it was sent with
 - **GIVEN** a text sent by `SendChoices` with the choice `engine:native`
 - **WHEN** its button is pressed
-- **THEN** `Receive` hands over an `Inbound` whose `Choice.ID` is `engine:native`
+- **THEN** `Receive` hands over an `Inbound` whose `Press` is the `ChoicePress` `engine:native`
 
 ### Requirement: The port Pairing
 `internal/channel` SHALL declare:

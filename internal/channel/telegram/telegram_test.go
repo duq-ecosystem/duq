@@ -490,7 +490,7 @@ func receive(t *testing.T, refusal error, answer func(method string) (int, strin
 func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 	t.Parallel()
 	r := receive(t, nil, nil, press(55, "ap:7-1:1"))
-	want := []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Approval: &channel.ApprovalPress{ID: "7-1", Approved: true}}}
+	want := []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}
 	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
 		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
 	}
@@ -520,7 +520,7 @@ func TestReceiveTakesAPressAcknowledgedTooLate(t *testing.T) {
 func TestARejectPressIsHandedAsNotApproved(t *testing.T) {
 	t.Parallel()
 	r := receive(t, nil, nil, press(56, "ap:7-2:0"))
-	want := []channel.Inbound{{ID: "56", Sender: "4242", Address: "4242", Approval: &channel.ApprovalPress{ID: "7-2", Approved: false}}}
+	want := []channel.Inbound{{ID: "56", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}
 	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
 		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
 	}
