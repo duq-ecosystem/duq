@@ -169,7 +169,7 @@ func served(t *testing.T, a *acpAgent) (*Engine, *int) {
 		a.conn = acp.NewAgentSideConnection(a, out, input)
 		t.Cleanup(func() {
 			if err := toAgent.Close(); err != nil {
-				t.Error(err)
+				t.Errorf("closing the runtime's input: %v", err)
 			}
 		})
 		return proc
@@ -207,26 +207,44 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 		name  string
 		agent *acpAgent
 		want  engine.Reply
-		err   string
+		// err is the error the step names; text, the start of the text of an error it does not name.
+		err  error
+		text string
 	}{
-		{"an answer", &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentThoughtText("Plan"), acp.UpdateAgentMessageText("Hello")}, response: answered},
-			engine.Reply{Message: engine.Message(true, "Plan", "Hello"), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, ""},
-		{"no usage", &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("\n⚠ quota exceeded\n")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
-			engine.Reply{}, "the Antigravity CLI failed: ⚠ quota exceeded"},
-		{"no text, which the application decides on", &acpAgent{response: answered},
-			engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, ""},
-		{"cut off", &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, engine.Reply{}, engine.ErrCutOff.Error()},
-		{"refused", &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, engine.Reply{}, engine.ErrRefused.Error()},
-		{"a built-in tool", &acpAgent{asked: "run_command", response: answered}, engine.Reply{}, engine.ErrToolRejected.Error()},
-		{"a failed session", &acpAgent{opened: sessionErr}, engine.Reply{}, "the runtime failed: \"details\""},
-		{"an exit", &acpAgent{exits: true}, engine.Reply{}, "the engine exited: "},
+		{
+			name: "answer", agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentThoughtText("Plan"), acp.UpdateAgentMessageText("Hello")}, response: answered},
+			want: engine.Reply{Message: engine.Message(true, "Plan", "Hello"), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+		},
+		{
+			name:  "no_usage",
+			agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("\n⚠ quota exceeded\n")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
+			text:  "the Antigravity CLI failed: ⚠ quota exceeded",
+		},
+		{
+			name: "no_text_the_application_decides_on", agent: &acpAgent{response: answered},
+			want: engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+		},
+		{name: "cut_off", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, err: engine.ErrCutOff},
+		{name: "refused", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, err: engine.ErrRefused},
+		{name: "built_in_tool", agent: &acpAgent{asked: "run_command", response: answered}, err: engine.ErrToolRejected},
+		{name: "failed_session", agent: &acpAgent{opened: sessionErr}, text: "the runtime failed: \"details\""},
+		{name: "exit", agent: &acpAgent{exits: true}, text: "the engine exited: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			e, _ := served(t, c.agent)
 			reply, err := e.Step(t.Context(), conversation)
-			if (err == nil) != (c.err == "") || err != nil && !strings.HasPrefix(err.Error(), c.err) || !reflect.DeepEqual(reply, c.want) {
-				t.Fatalf("Step returned %+v, %v; want %+v, %q", reply, err, c.want, c.err)
+			var matched bool
+			switch {
+			case c.err != nil:
+				matched = errors.Is(err, c.err)
+			case c.text != "":
+				matched = err != nil && strings.HasPrefix(err.Error(), c.text)
+			default:
+				matched = err == nil
+			}
+			if !matched || !reflect.DeepEqual(reply, c.want) {
+				t.Errorf("Step(conversation) = %+v, %v; want %+v, an error %v or starting with %q", reply, err, c.want, c.err, c.text)
 			}
 		})
 	}
@@ -237,11 +255,11 @@ func TestASignedOutRuntimeIsStoppedAndTheStepSignedOut(t *testing.T) {
 	e, starts := served(t, &acpAgent{opened: acp.NewRequestError(-32000, "Authentication required", nil)})
 	for range 2 {
 		if _, err := e.Step(t.Context(), conversation); !errors.Is(err, engine.ErrSignedOut) {
-			t.Fatalf("Step returned %v, want %v", err, engine.ErrSignedOut)
+			t.Errorf("Step(conversation) = %v; want %v", err, engine.ErrSignedOut)
 		}
 	}
 	if *starts != 2 {
-		t.Fatalf("the runtime was started %d times, want once for each step", *starts)
+		t.Errorf("Step started the runtime %d times; want 2, once for each step", *starts)
 	}
 }
 
@@ -262,7 +280,7 @@ func TestASessionIsGivenTheContextItDoesNotHold(t *testing.T) {
 	history := acp.TextBlock("<conversation_history>\n<message role=\"user\">hi</message>\n<message role=\"assistant\">hello</message>\n</conversation_history>")
 	want := [][]acp.ContentBlock{{history, acp.TextBlock("next")}, {acp.TextBlock("next")}}
 	if err := errors.Join(firstErr, keptErr); err != nil || !reflect.DeepEqual(a.prompts, want) {
-		t.Fatalf("the runtime was prompted with %+v, %v; want %+v", a.prompts, err, want)
+		t.Errorf("Step of a lost session, then of the kept one, prompted the runtime with %+v, %v; want %+v, nil", a.prompts, err, want)
 	}
 }
 
@@ -276,7 +294,7 @@ func TestTheRuntimesChunksBecomeReports(t *testing.T) {
 	req := conversation
 	req.Watch = func(m dialog.Message) { got = append(got, m) }
 	if _, err := e.Step(t.Context(), req); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	plan := dialog.Part{Type: dialog.Reasoning, Content: "Plan"}
 	want := []dialog.Message{
@@ -285,7 +303,7 @@ func TestTheRuntimesChunksBecomeReports(t *testing.T) {
 		{Role: dialog.Assistant, Parts: []dialog.Part{plan, {Type: dialog.Text, Content: "Hello"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the chunks were reported as %v, want %v", got, want)
+		t.Errorf("Step reported the chunks as %v; want %v", got, want)
 	}
 }
 
@@ -296,10 +314,10 @@ func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 		req := conversation
 		req.Tools = notes(description)
 		if _, err := e.Step(t.Context(), req); err != nil {
-			t.Fatal(err)
+			t.Fatalf("Step(req) with %q = %v; want nil", description, err)
 		}
 		if want := []int{1, 1, 2}[i]; *starts != want {
-			t.Fatalf("after the step with %q the runtime was started %d times, want %d", description, *starts, want)
+			t.Errorf("after Step with %q the runtime was started %d times; want %d", description, *starts, want)
 		}
 	}
 }
@@ -313,11 +331,11 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 		offered           bool
 		want              error
 	}{
-		{name: "a tool of Duq offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, offered: true},
-		{name: "a tool of another server", tool: "call_mcp_tool", input: `{"ServerName":"other","ToolName":"read_note"}`, offered: true, want: engine.ErrToolRejected},
-		{name: "a tool of Duq not offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"delete_note"}`, offered: true, want: engine.ErrToolRejected},
-		{name: "a built-in tool when tools are offered", tool: "read_file", offered: true, want: engine.ErrToolRejected},
-		{name: "a tool of Duq when none is offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, want: engine.ErrToolRejected},
+		{name: "tool_of_duq_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, offered: true},
+		{name: "tool_of_another_server", tool: "call_mcp_tool", input: `{"ServerName":"other","ToolName":"read_note"}`, offered: true, want: engine.ErrToolRejected},
+		{name: "tool_of_duq_not_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"delete_note"}`, offered: true, want: engine.ErrToolRejected},
+		{name: "built_in_tool_when_tools_offered", tool: "read_file", offered: true, want: engine.ErrToolRejected},
+		{name: "tool_of_duq_when_none_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, want: engine.ErrToolRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -329,10 +347,10 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 			}
 			reply, err := e.Step(t.Context(), req)
 			if !errors.Is(err, tc.want) {
-				t.Fatalf("Step returned %v, want %v", err, tc.want)
+				t.Fatalf("Step(req) = %v; want %v", err, tc.want)
 			}
 			if parts := reply.Message.Parts; tc.want == nil && (len(parts) != 2 || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1) {
-				t.Fatalf("the step returned the parts %+v; want the call of read_note and its response", parts)
+				t.Errorf("Step(req) returned the parts %+v and called the provider %d times; want the call of read_note, its response and one call", parts, len(provider.Calls()))
 			}
 		})
 	}
@@ -347,22 +365,22 @@ func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *t
 		req := conversation
 		req.Tools = provider
 		if _, err := e.Step(t.Context(), req); err != nil {
-			t.Fatal(err)
+			t.Fatalf("Step(req) = %v; want nil", err)
 		}
 		file, err := a.agentFile()
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("reading the agent file: %v", err)
 		}
 		files = append(files, file)
 	}
 	with, without := files[0], files[1]
 	if !strings.Contains(with, `url: "http://bridge.test/mcp"`) || !strings.Contains(with, `Authorization: "Bearer `) ||
 		!strings.Contains(without, "mcpServers: []") || strings.Contains(without, "url:") {
-		t.Fatalf("the agent file is\n%s\nwith tools and\n%s\nwithout", with, without)
+		t.Errorf("Step wrote the agent file\n%s\nwith tools and\n%s\nwithout; want Duq's server and its authorization with tools and no server without", with, without)
 	}
 	want := acp.Meta{"antigravity": json.RawMessage(`{"eagerMcpServers":["duq"]}`)}
 	if len(a.metas) != 2 || !reflect.DeepEqual(a.metas[0], want) || len(a.metas[1]) != 0 {
-		t.Fatalf("the sessions were opened with the _meta %v, want %v with tools and none without", a.metas, want)
+		t.Errorf("Step opened the sessions with the _meta %v; want %v with tools and none without", a.metas, want)
 	}
 }
 
