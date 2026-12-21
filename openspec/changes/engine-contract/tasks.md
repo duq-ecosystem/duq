@@ -1,7 +1,7 @@
 ## 1. The contract
 
 - [x] 1.1 The test of `Pipeline: A reply has its parts in the port's order` for each adapter; `engine.Message` with the tool parts (D-1)
-- [ ] 1.2 The test of `Pipeline: Every error of the port crosses the engine service`; the two kinds in `proto/`, `buf generate`, `kinds()` (D-2)
+- [x] 1.2 The test of `Pipeline: Every error of the port crosses the engine service`; the two kinds in `proto/`, `buf generate`, `kinds()` (D-2)
 - [x] 1.3 The test of `Pipeline: A tool call with no tool offered ends the call`; `runToolCall`; the native error of an unread body (D-8)
 
 ## 2. The port without logic

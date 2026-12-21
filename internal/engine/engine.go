@@ -35,7 +35,15 @@ var (
 	ErrUnreachable = errors.New("the engine is not reachable.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	// ErrToolRejected is the error of a step in which the model tried to use a tool the request did not offer.
 	ErrToolRejected = errors.New("the model tried to use a tool Duq did not offer.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	// ErrClosed is the error of a step on a closed engine.
+	ErrClosed = errors.New("the engine is closed")
 )
+
+// Errors returns the errors a call of an engine ends with. ErrUnreachable is not one of them: it is the error of a
+// client that did not reach the engine.
+func Errors() []error {
+	return []error{ErrSignedOut, ErrNoText, ErrCutOff, ErrRefused, ErrTimeout, ErrNoUsage, ErrToolRejected, ErrClosed}
+}
 
 // Request is one call of the model.
 type Request struct {

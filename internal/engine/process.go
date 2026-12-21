@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// ErrClosed is the error of a step on a closed engine.
-var ErrClosed = errors.New("the engine is closed")
-
 // Timed runs step within timeout. A step that fails once the time limit, not ctx, has ended returns ErrTimeout, joined
 // with the error of stop, when it is set, which stops what the step left running.
 func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
