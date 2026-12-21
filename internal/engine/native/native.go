@@ -51,7 +51,7 @@ func (e *Engine) Close() error {
 
 // Step sends the context to the provider within the time limit and returns the model's message.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) })
+	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, nil)
 }
 
 // step runs a call without its time limit.

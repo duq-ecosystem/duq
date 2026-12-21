@@ -60,9 +60,6 @@ const sessionNotFound = -32002
 // authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
 const authenticationRequired = -32000
 
-// errClosed is the error of a step on a closed engine.
-var errClosed = errors.New("the engine is closed")
-
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() engine.Adapter {
 	return engine.Adapter{
@@ -130,11 +127,7 @@ func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 // Step gives the context to the runtime in the session of the request, or in a session built from the context. A call
 // that outlasts the time limit stops the runtime, so that the next call starts another.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	reply, err := engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) })
-	if errors.Is(err, engine.ErrTimeout) {
-		return engine.Reply{}, errors.Join(err, e.stop())
-	}
-	return reply, err
+	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, e.stop)
 }
 
 // step runs a call without its time limit.
@@ -160,8 +153,8 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	parts := e.bridge.TakeParts()
-	if err := e.bridge.Err(); err != nil {
+	parts, err := e.bridge.Taken()
+	if err != nil {
 		return engine.Reply{}, err
 	}
 	reply, err := c.reply(resp, parts)
@@ -206,7 +199,7 @@ func (e *Engine) stop() error {
 // started with another system text, MCP bridge address or offered tools.
 func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
 	if e.closed {
-		return nil, errClosed
+		return nil, engine.ErrClosed
 	}
 	if e.rt != nil && e.rt.running() && e.rt.serves(system, mcp) {
 		return e.rt, nil

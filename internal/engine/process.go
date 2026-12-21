@@ -12,14 +12,21 @@ import (
 	"time"
 )
 
-// Timed runs step within timeout. A step that fails once the time limit, not ctx, has ended returns ErrTimeout.
-func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error)) (T, error) {
+// ErrClosed is the error of a step on a closed engine.
+var ErrClosed = errors.New("the engine is closed")
+
+// Timed runs step within timeout. A step that fails once the time limit, not ctx, has ended returns ErrTimeout, joined
+// with the error of stop, when it is set, which stops what the step left running.
+func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := step(limited)
 	if err != nil && limited.Err() != nil && ctx.Err() == nil {
 		var none T
-		return none, ErrTimeout
+		if stop == nil {
+			return none, ErrTimeout
+		}
+		return none, errors.Join(ErrTimeout, stop())
 	}
 	return out, err
 }
