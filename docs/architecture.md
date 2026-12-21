@@ -32,7 +32,8 @@ connects to Duq by MCP or by A2A.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
   `secrets`, `nodes`, `memory`, `tools`, `tasks`, `connectors`), holding interfaces, their value types and the
   constructors of those values, and no logic of its adapters. Application: `internal/agent`, the use cases;
-  `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner.
+  `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
+  `internal/node`, the application of the node, which imports no program of the machine and no file.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an
   adapter of a store that a port declares lies below the name of what it stores (`internal/secrets/postgres`
@@ -88,8 +89,9 @@ connects to Duq by MCP or by A2A.
     `golang.org/x/term`; it calls none of `os.Environ`, `os.Getenv` and `os.LookupEnv` and uses neither
     `http.DefaultTransport` nor `http.DefaultClient`. `internal/install/screen` imports the standard library, the Charm stack (`charm.land/...`,
     `github.com/charmbracelet/colorprofile`), `github.com/boombuler/barcode` and `golang.org/x/term`.
-    `cmd/duq-node` imports, of this repository, `internal/atomicfile`, `internal/gen`, `internal/version`,
-    `internal/environment` and `internal/nodes`.
+    `cmd/duq-node` imports, of this repository, `internal/atomicfile`, `internal/node`, `internal/version`,
+    `internal/environment` and `internal/nodes`. `internal/node` imports the standard library without `os`, `os/exec`,
+    `net` and `syscall`, `internal/gen`, `internal/nodes`, gRPC and `grpctunnel`.
   - Imported only by `cmd/duq`: `internal/credentials/store`, `internal/credentials/file`, `internal/api`,
     `internal/discovery`, `internal/pairing`, `internal/nodes/link`, `internal/connectors/manager`,
     `internal/connectors/mcp` and `internal/connectors/registry`; also by `test/integration`:
@@ -98,7 +100,8 @@ connects to Duq by MCP or by A2A.
     `internal/identity/postgres`, `internal/connectors/postgres`, `internal/migrations` and `cmd/duq`; no client of
     a message broker; `telego` only in `internal/channel/telegram`; the ACP library only in
     `internal/engine/antigravity`; `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` and
-    `internal/connectors/mcp`; the Charm stack only in `internal/install/screen`.
+    `internal/connectors/mcp`; the Charm stack only in `internal/install/screen`; `grpctunnel` only in `internal/node`
+    and `internal/nodes/link`.
   - The `<port>test` packages are imported by test files only; `os/exec` and `testcontainers-go` only by the tests
     of `test/integration` and `test/compose`.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
@@ -146,8 +149,9 @@ connects to Duq by MCP or by A2A.
   program, network or sleep), except the integration tests of `test/integration` and `test/compose`, which start
   the Postgres and Docker Compose they need, once.
 - **A-15** All code in this repository is Go.
-- **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package. A
-  change that breaks a published message fails the pipeline.
+- **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package, but
+  the frames of the tunnel of the nodes, which are the library's (`grpctunnel.v1`). A change that breaks a published
+  message fails the pipeline.
 - **A-17** Outward there are two protocols and no other: MCP for a tool that acts at once, A2A for a task handed to a
   system with its own agents, whose outcome returns as an input of the journal. A third-party MCP server is connected by its
   address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
