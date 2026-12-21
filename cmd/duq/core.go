@@ -224,7 +224,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	if err := cfg.PublicConfig.check(); err != nil {
+	if err := cfg.check(); err != nil {
 		return setup{}, err
 	}
 	if !nodes.ValidName(cfg.NodeName) {

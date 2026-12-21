@@ -48,7 +48,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/atomicfile` | The replacement of a file whole | Changing how Duq replaces a file |
 | `internal/credentials/file` | The sign-in of an engine with a runtime, in the file `credential` of the engine's directory; imported only by `cmd/duq` | Changing where a runtime's sign-in is kept |
 | `internal/credentials/store` | The sign-in of an engine without a runtime, in the row `engine/<adapter>` of the store of secrets; imported only by `cmd/duq` | Changing where an engine's key is kept |
-| `internal/environment` | The reader of a configuration struct from the variables a lookup returns; the one place that reads `env` tags | Changing how a program reads its variables |
+| `internal/environment` | The reader of a configuration struct from the variables a lookup returns; the one place that reads `env` tags; the types whose value is checked when it is read: `Positive`, `Seconds`, `NonNegative`, `AbsolutePath`, `WebAddress` | Changing how a program reads its variables |
 | `internal/models` | The table of models (`A-22`), `models.json`, the only place that names a model | Changing a model or adding an engine adapter |
 | `internal/channel` | The channel port: a place people talk to Duq in, and what an adapter declares to the installer | Changing what every channel adapter offers |
 | `internal/channel/registry` | The channel adapters by name; the only importer of a channel adapter | Adding a channel adapter |
