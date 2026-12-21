@@ -55,7 +55,7 @@ connects to Duq by MCP or by A2A.
   rule of a public address, which `cmd/duq` and `internal/install` share.
 - **A-3** Imports, as the depguard rules of `.golangci.yaml` hold them; those rules are the one list of what each
   package imports, and no document repeats it. Every package under `internal/` and `cmd/` but `internal/gen`, the
-  `<port>test` packages and `internal/engine/process/processtest` has a strict rule that allows exactly what it
+  test doubles (`<port>test`, `processtest`, `screentest`) included, has a strict rule that allows exactly what it
   imports; a package without one may import no package of this module. The rules follow these principles:
   - A port imports the standard library only; `internal/engine` also imports `internal/dialog` and `internal/tools`,
     and `internal/connectors` `internal/tools`. The application imports the ports, `internal/dialog` and
