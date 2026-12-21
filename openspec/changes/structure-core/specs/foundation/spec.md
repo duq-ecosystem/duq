@@ -307,10 +307,11 @@ against a new direct dependency.
 - **THEN** the older file is as it was, and the directory holds no temporary file
 
 ### Requirement: The revision, the version and its notes
-`internal/version` SHALL hold `Revision`, set by the linker and without a default; `Version() string`, the text of
-the embedded file `VERSION`; and `NotesSince(last string) ([]Note, error)`: the notes `notes/<version>.md` of every
-version after `last` up to `Version()`, oldest first, and the note of `Version()` alone when `last` is empty or
-nothing is newer. A version that is not four parts, or `Version()` without a note, SHALL be an error.
+`internal/version` SHALL hold `Revision`, set by the linker; `Version()`, the text of the embedded `VERSION`;
+`Since(dir fs.FS, current, last string) ([]Note, error)`: the notes `<version>.md` of `dir` after `last` up to
+`current`, oldest first, or the note of `current` alone when `last` is empty or nothing is newer; and
+`NotesSince(last)`, `Since` of the embedded notes and `Version()`. A version not of four parts, or `current` without
+a note, SHALL be an error.
 
 #### Scenario: Pipeline: The notes since a version are the newer ones, oldest first
 - **GIVEN** notes of the versions `0.0.0.1`, `0.0.0.2` and `0.0.0.10`, and the current version `0.0.0.10`
