@@ -21,7 +21,7 @@ const (
 	answerDelivered = "answer.delivered"
 )
 
-// answerWithheld is the type of the event that closes a turn whose answer is the silence marker: nothing was sent.
+// answerWithheld is the type of the event that closes a turn whose answer sends nothing: nothing was sent.
 const answerWithheld = "answer.withheld"
 
 // contextCompacted is the type of the event that records a summary of the conversation, made before the model call
@@ -64,8 +64,8 @@ func (k unknownKindError) Error() string { return fmt.Sprintf("unknown input kin
 type inputKind struct {
 	// received takes what the input.received e tells the state beyond the turn it opens.
 	received func(s *state, e journal.Event)
-	// text returns the answer of the finished turn before the silence marker is applied.
-	text func(t *turn) string
+	// text returns what the owner is sent of the finished turn that did not fail, and whether anything is sent.
+	text func(t *turn) (string, bool)
 	// start records the turn.started of the turn.
 	start func(s *state, t *turn)
 	// seen returns the message of the turn as the model sees it.
@@ -206,19 +206,19 @@ func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
 	}
-	return shown(t.kind.text(t))
+	return t.kind.text(t)
 }
 
-// modelAnswer returns the model's answer of the turn.
-func (t *turn) modelAnswer() string { return t.answer }
+// modelAnswer returns what the owner is sent of the model's answer of the turn.
+func (t *turn) modelAnswer() (string, bool) { return shown(t.answer) }
 
-// approvalAnswer returns the answer of a finished turn of an approval: the silence marker when the approval was no
-// longer pending and the turn ended without a step, else the model's.
-func (t *turn) approvalAnswer() string {
+// approvalAnswer returns what the owner is sent of a finished turn of an approval: nothing when the approval was no
+// longer pending and the turn ended without a step, else the model's answer.
+func (t *turn) approvalAnswer() (string, bool) {
 	if t.decided == nil {
-		return silence
+		return "", false
 	}
-	return t.answer
+	return t.modelAnswer()
 }
 
 // unshown returns the requested approvals of t that have neither been shown nor decided.
