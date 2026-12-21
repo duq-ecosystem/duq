@@ -26,25 +26,40 @@ func (r *spyRecorder) Record(_ context.Context, p approval.Pending) error {
 	return nil
 }
 
+// gated returns the tools in memory, read_note free, delete_note with consequences and connect with consequences and
+// a card, and their view through the gate for a turn whose approvals rec records, each named 1-1.
+func gated(rec *spyRecorder) (tools.Provider, *toolstest.Memory) {
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "read_note", Description: "Read a note"},
+		func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "read " + string(args)}, nil
+		})
+	mem.Add(tools.Tool{Name: "delete_note", Description: "Delete a note", Consequences: true},
+		func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "deleted " + string(args)}, nil
+		})
+	mem.Add(tools.Tool{
+		Name: "connect", Description: "Connect a server", Consequences: true,
+		Card: func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
+			if string(arguments) == `{"server":"unknown"}` {
+				return "", nil, "unknown is not known", nil
+			}
+			return "Connect Notes", json.RawMessage(`{"server":"notes","connector":"resolved"}`), "", nil
+		},
+	}, nil)
+	return approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" }), mem
+}
+
 func TestToolWithoutConsequencesRunsFreely(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{
-		Name:         "read_note",
-		Description:  "Read a note",
-		Consequences: false,
-	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
-		return tools.Result{Content: "daily contents"}, nil
-	})
 	rec := &spyRecorder{}
-	gate := approval.NewGate(mem)
-	view := gate.ForTurn(rec, func() string { return "1-1" })
+	view, mem := gated(rec)
 
 	res, err := view.Call(t.Context(), "read_note", json.RawMessage(`{"path":"daily.md"}`))
 	if err != nil {
 		t.Fatalf("Call returned error %v", err)
 	}
-	if want := (tools.Result{Content: "daily contents"}); res != want {
+	if want := (tools.Result{Content: `read {"path":"daily.md"}`}); res != want {
 		t.Errorf("Call returned %+v, want %+v", res, want)
 	}
 	want := []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)}}
@@ -58,17 +73,8 @@ func TestToolWithoutConsequencesRunsFreely(t *testing.T) {
 
 func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{
-		Name:         "delete_note",
-		Description:  "Delete a note",
-		Consequences: true,
-	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
-		return tools.Result{Content: "deleted"}, nil
-	})
 	rec := &spyRecorder{}
-	gate := approval.NewGate(mem)
-	view := gate.ForTurn(rec, func() string { return "7-1" })
+	view, mem := gated(rec)
 
 	res, err := view.Call(t.Context(), "delete_note", json.RawMessage(`{"path":"secret.md"}`))
 	if err != nil {
@@ -80,7 +86,7 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Errorf("underlying Calls = %+v, want zero calls", calls)
 	}
-	want := []approval.Pending{{ID: "7-1", Tool: "delete_note", Description: "Delete a note",
+	want := []approval.Pending{{ID: "1-1", Tool: "delete_note", Description: "Delete a note",
 		Arguments: json.RawMessage(`{"path":"secret.md"}`)}}
 	if !reflect.DeepEqual(rec.recorded, want) {
 		t.Errorf("recorded %+v, want %+v", rec.recorded, want)
@@ -89,18 +95,8 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 
 func TestTheCardOfAToolIsWhatTheOwnerApproves(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{
-		Name: "connect", Description: "Connect a server", Consequences: true,
-		Card: func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
-			if string(arguments) == `{"server":"unknown"}` {
-				return "", nil, "unknown is not known", nil
-			}
-			return "Connect Notes", json.RawMessage(`{"server":"notes","connector":"resolved"}`), "", nil
-		},
-	}, nil)
 	rec := &spyRecorder{}
-	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+	view, _ := gated(rec)
 
 	refused, refusedErr := view.Call(t.Context(), "connect", json.RawMessage(`{"server":"unknown"}`))
 	asked, askedErr := view.Call(t.Context(), "connect", json.RawMessage(`{"server":"notes"}`))
@@ -120,10 +116,8 @@ func TestTheCardOfAToolIsWhatTheOwnerApproves(t *testing.T) {
 
 func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "read_note", Consequences: false}, nil)
 	rec := &spyRecorder{}
-	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+	view, mem := gated(rec)
 
 	res, err := view.Call(t.Context(), "drop_db", json.RawMessage(`{}`))
 	if err != nil {
@@ -142,62 +136,59 @@ func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 
 func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "list_notes", Consequences: false}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
-		return tools.Result{Content: "ok"}, nil
-	})
-	mem.Add(tools.Tool{Name: "delete_note", Description: "Delete a note", Consequences: true}, nil)
-	rec := &spyRecorder{}
-	view := approval.NewGate(mem).ForTurn(rec, func() string { return "2-1" })
+	for _, c := range []struct {
+		name      string
+		tool      string
+		arguments json.RawMessage
+		refused   bool
+		called    []toolstest.Call
+		recorded  []string
+	}{
+		{"malformed arguments are refused", "delete_note", json.RawMessage(`{bad`), true, []toolstest.Call{}, []string{}},
+		{"no arguments are an empty object", "read_note", nil, false,
+			[]toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{}`)}}, []string{}},
+		{"white space is an empty object", "read_note", json.RawMessage("  \t "), false,
+			[]toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{}`)}}, []string{}},
+		{"gated arguments are compacted", "delete_note", json.RawMessage("{\n  \"path\": \"a.md\"\n}"), false,
+			[]toolstest.Call{}, []string{`{"path":"a.md"}`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			rec := &spyRecorder{}
+			view, mem := gated(rec)
 
-	res, err := view.Call(t.Context(), "delete_note", json.RawMessage(`{bad`))
-	if err != nil {
-		t.Fatalf("Call returned error %v", err)
-	}
-	if !res.IsError || !strings.Contains(res.Content, "delete_note") {
-		t.Errorf("Call returned %+v, want IsError=true naming delete_note", res)
-	}
-	if len(mem.Calls()) != 0 || len(rec.recorded) != 0 {
-		t.Errorf("malformed call reached provider (%+v) or recorder (%+v)", mem.Calls(), rec.recorded)
-	}
-
-	if _, err := view.Call(t.Context(), "list_notes", nil); err != nil {
-		t.Fatalf("Call(nil) returned error %v", err)
-	}
-	if _, err := view.Call(t.Context(), "list_notes", json.RawMessage("  \t ")); err != nil {
-		t.Fatalf("Call(whitespace) returned error %v", err)
-	}
-	want := []toolstest.Call{{Name: "list_notes", Arguments: json.RawMessage(`{}`)}, {Name: "list_notes", Arguments: json.RawMessage(`{}`)}}
-	if calls := mem.Calls(); !reflect.DeepEqual(calls, want) {
-		t.Errorf("underlying Calls = %+v, want %+v", calls, want)
-	}
-
-	if _, err := view.Call(t.Context(), "delete_note", json.RawMessage("{\n  \"path\": \"a.md\"\n}")); err != nil {
-		t.Fatalf("Call(pretty) returned error %v", err)
-	}
-	if len(rec.recorded) != 1 || string(rec.recorded[0].Arguments) != `{"path":"a.md"}` {
-		t.Errorf("recorded %+v, want compacted arguments {\"path\":\"a.md\"}", rec.recorded)
+			res, err := view.Call(t.Context(), c.tool, c.arguments)
+			if err != nil {
+				t.Fatalf("Call returned error %v", err)
+			}
+			if res.IsError != c.refused || (c.refused && !strings.Contains(res.Content, c.tool)) {
+				t.Errorf("Call returned %+v, want IsError=%v naming %s when refused", res, c.refused, c.tool)
+			}
+			if calls := mem.Calls(); !reflect.DeepEqual(calls, c.called) {
+				t.Errorf("underlying Calls = %+v, want %+v", calls, c.called)
+			}
+			recorded := make([]string, 0, len(rec.recorded))
+			for _, p := range rec.recorded {
+				recorded = append(recorded, string(p.Arguments))
+			}
+			if !reflect.DeepEqual(recorded, c.recorded) {
+				t.Errorf("recorded the arguments %q, want %q", recorded, c.recorded)
+			}
+		})
 	}
 }
 
 func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{
-		Name:         "delete_note",
-		Description:  "Delete a note",
-		Consequences: true,
-	}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
-		return tools.Result{Content: "deleted " + string(args)}, nil
+	mem.Add(tools.Tool{Name: "delete_note", Description: "Delete a note", Consequences: true},
+		func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "deleted " + string(args)}, nil
+		})
+
+	res, err := approval.NewGate(mem).ExecuteApproved(t.Context(), approval.Pending{
+		ID: "1-1", Tool: "delete_note", Description: "Delete a note", Arguments: json.RawMessage(`{"path":"old.md"}`),
 	})
-	gate := approval.NewGate(mem)
-	pending := approval.Pending{
-		ID:          "1-1",
-		Tool:        "delete_note",
-		Description: "Delete a note",
-		Arguments:   json.RawMessage(`{"path":"old.md"}`),
-	}
-	res, err := gate.ExecuteApproved(t.Context(), pending)
 	if err != nil {
 		t.Fatalf("ExecuteApproved returned error %v", err)
 	}
@@ -212,11 +203,9 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 
 func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "delete_note", Consequences: true}, nil)
-
 	sentinel := errors.New("record failed")
-	view := approval.NewGate(mem).ForTurn(&spyRecorder{err: sentinel}, func() string { return "1-1" })
+	view, mem := gated(&spyRecorder{err: sentinel})
+
 	if _, err := view.Call(t.Context(), "delete_note", json.RawMessage(`{}`)); !errors.Is(err, sentinel) {
 		t.Errorf("Call returned %v, want %v", err, sentinel)
 	}
@@ -228,9 +217,7 @@ func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(*testing.T) tools.Provider {
-		mem := toolstest.New()
-		mem.Add(tools.Tool{Name: "read_note", Consequences: false}, nil)
-		mem.Add(tools.Tool{Name: "delete_note", Consequences: true}, nil)
-		return approval.NewGate(mem).ForTurn(&spyRecorder{}, func() string { return "1-1" })
+		view, _ := gated(&spyRecorder{})
+		return view
 	})
 }
