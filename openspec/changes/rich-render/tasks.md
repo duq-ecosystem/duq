@@ -14,7 +14,7 @@
 ## 3. The rules
 
 - [x] 3.1 The row of `internal/channel/telegram` in `AGENTS.md`
-- [ ] 3.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code is below the count before (D-7)
+- [x] 3.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code is below the count before (D-7)
 
 ## 4. Production
 
