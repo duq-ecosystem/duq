@@ -335,11 +335,17 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
+		eng, engineCommand := enginetest.New(enginetest.Answer("ok")), commandtest.New("engine", command.Reply{}, nil)
+		p.Engine, p.Commands = eng, []command.Command{engineCommand}
 		start := channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "/start", Command: "start"}
 
 		serve(t, p, ch, message("7", "hello"), message("7", "hello"), start)
 
 		sent(t, ch, "send 4242: ok", "send 4242: ok")
+		if requests := eng.Requests(); len(requests) != 2 || requests[0].Watch != nil || len(engineCommand.Calls()) != 0 {
+			t.Errorf("the engine was called %d times, the first with a watcher %v, and the command engine %+v; want twice without a watcher and no command",
+				len(requests), requests[0].Watch != nil, engineCommand.Calls())
+		}
 		turn := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
 		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(turn, turn); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v, want %v", got, want)

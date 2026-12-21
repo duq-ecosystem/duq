@@ -187,7 +187,8 @@ func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testi
 func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch, p := example(t)
+		ch := channeltest.New("example")
+		p := parts(t, ch.Drafts())
 		p.Limits = Limits{Tokens: 100, KeepTurns: 1}
 		eng := replying(func(text string) (string, dialog.Usage, error) {
 			switch text {
@@ -199,19 +200,14 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 			return "after " + text, dialog.Usage{}, nil
 		})
 		p.Engine = eng
-		stop := running(t, p)
-		say(t, ch, channel.Inbound{ID: "1", Sender: owner, Address: owner, Text: "/help", Command: "help"})
-		for _, text := range []string{"second", "third", "fourth"} {
-			say(t, ch, message(text, text))
-		}
-		if err := stop(); err != nil {
-			t.Fatal(err)
-		}
+		serve(t, p, ch, channel.Inbound{ID: "1", Sender: owner, Address: owner, Text: "/help", Command: "help"},
+			message("second", "second"), message("third", "third"), message("fourth", "fourth"))
 
 		got := eng.Requests()
 		third, summarising, fourth := got[2], got[3], got[4]
-		if want := append(slices.Clone(third.Messages[:4]), user(compaction)); !reflect.DeepEqual(summarising.Messages, want) || summarising.Tools != nil {
-			t.Errorf("the summarising call was given %v with the tools %v, want %v without tools", summarising.Messages, summarising.Tools, want)
+		if want := append(slices.Clone(third.Messages[:4]), user(compaction)); !reflect.DeepEqual(summarising.Messages, want) || summarising.Tools != nil ||
+			summarising.Session != "" || summarising.Watch != nil || fourth.Watch == nil {
+			t.Errorf("the summarising call was given %v with the tools %v in the session %q, want %v without tools, session and watcher", summarising.Messages, summarising.Tools, summarising.Session, want)
 		}
 		if third.Messages[0].Text() != "[command /help]\n/help" {
 			t.Errorf("the turn of the command was given as %q, want it marked", third.Messages[0].Text())
