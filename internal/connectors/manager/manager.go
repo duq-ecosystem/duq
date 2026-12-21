@@ -55,7 +55,7 @@ func New(store connectors.Store, toolStore connectors.ToolStore, client connecto
 ) *Manager {
 	return &Manager{
 		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
-		vault: newVault(keys, config.PublicURL), signIns: signIns, config: config, tell: tell,
+		vault: newVault(keys, connectors.ClientDocument(config.PublicURL)), signIns: signIns, config: config, tell: tell,
 	}
 }
 
