@@ -32,15 +32,18 @@ connects to Duq by MCP or by A2A.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
   `secrets`, `nodes`, `memory`, `tools`, `tasks`, `connectors`), holding interfaces, their value types and the
   constructors of those values, and no logic of its adapters. Application: `internal/agent`, the use cases;
-  `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner.
+  `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
+  `internal/install`, the installation, the switch of the engine and the deployment, which declares its ports
+  `Screen`, `Pairing`, `SignIn` and `Stack`; `internal/provision`, what the core's commands keep for an installation.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an
   adapter of a store that a port declares lies below the name of what it stores (`internal/secrets/postgres`
   implements `secrets.Store`); `internal/api` is the inbound HTTP adapter of the core, and a command of the core is a
   value of the port `command` the application is given (`internal/command/enginecommand`). The programs `cmd/duq` and
   `cmd/duq-node` are composition roots: they read configuration, build adapters and hand them to the application, and
-  hold no use case; where an engine's sign-in is kept is decided in one function of `cmd/duq`. `internal/install` is
-  a composition helper of `cmd/duq`: it reaches the environment and the network only through its options.
+  hold no use case; where an engine's sign-in is kept is decided in one function of `cmd/duq`. The adapters of the
+  installer's ports are `internal/install/screen`, the terminal, and `internal/install/compose`, the stack on Docker
+  Compose and the one place where the installer starts a program.
 - **A-3** Imports, as the linter enforces them. Tests may import anything but what the last sentence names.
   - `internal/dialog`, `internal/models`, `internal/command` and the package `deploy` import the standard library only.
     The ports `internal/channel`, `internal/identity`, `internal/journal`, `internal/memory`, `internal/nodes`,
@@ -81,11 +84,14 @@ connects to Duq by MCP or by A2A.
     `internal/version`, `github.com/modelcontextprotocol/go-sdk` and `golang.org/x/oauth2`;
     `internal/connectors/registry` the standard library and `internal/connectors`. `internal/api` imports the
     standard library, `internal/connectors` and `internal/nodes`.
-  - `internal/install` imports the standard library, `deploy`, `internal/atomicfile`, `internal/engine`,
-    `internal/engine/registry`, `internal/channel`, `internal/channel/registry`, `internal/install/screen` and
-    `golang.org/x/term`; it calls none of `os.Environ`, `os.Getenv` and `os.LookupEnv` and uses neither
-    `http.DefaultTransport` nor `http.DefaultClient`. `internal/install/screen` imports the standard library, the Charm stack (`charm.land/...`,
-    `github.com/charmbracelet/colorprofile`), `github.com/boombuler/barcode` and `golang.org/x/term`.
+  - `internal/install` imports the standard library but `os/exec`, `net` and `net/http`, `deploy`,
+    `internal/atomicfile`, `internal/engine`, `internal/channel` and `internal/publicaddress`; it calls none of
+    `os.Environ`, `os.Getenv` and `os.LookupEnv`. `internal/install/compose` imports the standard library,
+    `internal/atomicfile` and `internal/install`. `internal/install/screen` imports the standard library,
+    `internal/install`, the Charm stack (`charm.land/...`, `github.com/charmbracelet/colorprofile`),
+    `github.com/boombuler/barcode` and `golang.org/x/term`. `internal/provision` imports the standard library,
+    `internal/engine`, `internal/install`, `internal/nodes` and `internal/secrets`. `internal/publicaddress` imports
+    the standard library.
     `cmd/duq-node` imports, of this repository, `internal/atomicfile`, `internal/gen`, `internal/version`,
     `internal/environment` and `internal/nodes`.
   - Imported only by `cmd/duq`: `internal/credentials/store`, `internal/credentials/file`, `internal/api`,

@@ -61,3 +61,25 @@ executor reads each finding and the place whole, and stops and reports when the 
   channel; no test names Telegram, `native`, `claude` or `agy`; no assertion helper (`checkHyperlink`,
   `checkNoButton`, `assertInterruptedOnce`); no `t.Logf` as an assertion; `rowOf` returns a value; the four lines
   that test `deployCommand` are gone.
+
+## As implemented
+
+- D-1: the calls the present code makes and the list lacked are added: `Program(ctx, extra, stdout, stderr, path,
+  args...)` (the node's installer and the deployed `duq install`) and `Version(ctx, url)` (the version the core and
+  the node report). The linter bounds an interface at five methods, so `Stack` holds `Compose`, `InCore`, `Shell`,
+  `Program`, and `Release` embeds it with `Pull`, `CopyProgram`, `Version`; `Screen` embeds `Dialogue`, which gains
+  `Line(text)` for the forwarding line (R-6). A command that ends with a status other than 0 is `ExitError`.
+- D-3: `Engines` and `Channels` are maps of the adapters by name (the menus list them; the tests give them as
+  values); the registries export `Adapters()`. `Options.Transport` is replaced by `Check`, the channel's check of a
+  credential with its platform, which `cmd/duq` binds to the transport: `internal/install` imports no `net/http`.
+  `Switch` and `Deploy` take `Options`; `Deploy` takes the `Release` besides.
+- D-4: `CredentialAccepted` and `KeepCredential` (one function each for `duq credential --status` and
+  `duq credential`), `NodeKey`, `SignIn`. The names of the secrets are those of `secret-names` (`secrets.Channel`,
+  `secrets.Node`, `nodes.KeyHash`), so that `internal/provision` imports no adapter.
+- D-6 with R-6: `public` asks the address by `askAddress` and the edge by `askEdge`; every question is asked by
+  `find` before any variable is resolved, and `configuration.text`, the pure resolution, reads the answers. The
+  scenario of the order is shown by the run that asks both once.
+- D-8: the denial of `os/exec`, `net` and `net/http` is a rule of its own (`install-outside`), since a strict rule
+  that allows `$gostd` lets them through.
+- R-3: `CopyProgram` reads the program out of `docker cp <container>:/usr/local/bin/duq -` and writes it by
+  `atomicfile.Write`.
