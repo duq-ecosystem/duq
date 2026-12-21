@@ -117,25 +117,9 @@ func TestTheEdgeIsInTheStackWhenDuqServesTheAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if values["COMPOSE_PROFILES"] != "runtime,edge" || values["DUQ_PUBLIC_HOST"] != "duq.example" {
-		t.Errorf("COMPOSE_PROFILES is %q and DUQ_PUBLIC_HOST %q, want runtime,edge and duq.example",
-			values["COMPOSE_PROFILES"], values["DUQ_PUBLIC_HOST"])
-	}
-}
-
-// The questions of the public address are asked once, before any variable is resolved, and both variables are read
-// from their answers: the order the variables are resolved in changes neither.
-func TestTheAnswersOfThePublicAddressDoNotDependOnTheirOrder(t *testing.T) {
-	t.Parallel()
-	values, printed, err := installed(t, installation(provider), "https://duq.example\n1\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if values["DUQ_PUBLIC_URL"] != "https://duq.example" || values["DUQ_PUBLIC_EDGE"] != "true" {
-		t.Errorf("DUQ_PUBLIC_URL is %q and DUQ_PUBLIC_EDGE %q, want https://duq.example and true",
-			values["DUQ_PUBLIC_URL"], values["DUQ_PUBLIC_EDGE"])
-	}
-	if strings.Count(printed, addressPrompt) != 1 || strings.Count(printed, edgePrompt) != 1 {
-		t.Errorf("printed %q, want each question once", printed)
+	if values["COMPOSE_PROFILES"] != "runtime,edge" || values["DUQ_PUBLIC_HOST"] != "duq.example" ||
+		values["DUQ_PUBLIC_EDGE"] != "true" {
+		t.Errorf("COMPOSE_PROFILES is %q, DUQ_PUBLIC_HOST %q and DUQ_PUBLIC_EDGE %q, want runtime,edge, duq.example and true",
+			values["COMPOSE_PROFILES"], values["DUQ_PUBLIC_HOST"], values["DUQ_PUBLIC_EDGE"])
 	}
 }

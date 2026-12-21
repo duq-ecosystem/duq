@@ -43,9 +43,6 @@ const (
 	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
 )
 
-// noRuntime is the path of the runtime's executable for an engine adapter without a runtime.
-const noRuntime = "/dev/null"
-
 // configuration is what .env is resolved from: the existing .env, the environment, and what the installer found out
 // in this run.
 type configuration struct {
@@ -94,8 +91,9 @@ func (c configuration) value(key string) string {
 
 // text returns the text of .env: the lines of .env.example, each variable with its value. The variables the installer
 // derives are never kept: COMPOSE_PROFILES follows the placement of the engine and DUQ_PUBLIC_EDGE, DUQ_PUBLIC_HOST is
-// the host of DUQ_PUBLIC_URL, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT of the loopback interface, DUQ_PUBLIC_EDGE is false without an address, DUQ_ENGINE_RUNTIME is noRuntime for an
-// engine without one, and DUQ_ENGINE_URL is the engine's own without a current one.
+// the host of DUQ_PUBLIC_URL, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT of the loopback interface, DUQ_PUBLIC_EDGE without
+// an address and DUQ_ENGINE_RUNTIME for an engine without one are those of .env.example, and DUQ_ENGINE_URL is the
+// engine's own without a current one.
 func (c configuration) text(engines map[string]engineadapter.Adapter, channels map[string]channeladapter.Adapter) (string, error) {
 	adapter, err := engineAdapter(engines, c.value(keyEngine))
 	if err != nil {
@@ -105,7 +103,7 @@ func (c configuration) text(engines map[string]engineadapter.Adapter, channels m
 		return "", fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
 	place := placed(adapter)
-	address, edge := c.value(keyPublicURL), "false"
+	address, edge := c.value(keyPublicURL), c.example[keyPublicEdge]
 	if address != "" {
 		edge = c.value(keyPublicEdge)
 	}
@@ -119,7 +117,7 @@ func (c configuration) text(engines map[string]engineadapter.Adapter, channels m
 	derived := map[string]string{keyPublicEdge: edge, keyPublicHost: host.Host, keyProfiles: place.profiles(edge == "true"),
 		keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
 	if !place.runtime {
-		derived[keyRuntime] = noRuntime
+		derived[keyRuntime] = c.example[keyRuntime]
 	}
 	if _, ok := c.current(keyURL); !ok {
 		derived[keyURL] = adapter.Setup.URL
