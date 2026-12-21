@@ -294,20 +294,28 @@ func TestTheCardOfSettingTheToolsOfAServerThatIsNotConnectedRefuses(t *testing.T
 
 func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	f.add(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP})
-	first := strings.Repeat("é", 300)
-	if err := f.store.ReplaceTools(t.Context(), "srv", func([]connectors.Tool) []connectors.Tool {
-		return []connectors.Tool{{
-			Name: "x", Description: first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
-		}}
-	}); err != nil {
-		t.Fatal(err)
-	}
+	for _, c := range []struct{ name, first, want string }{
+		{"between words", strings.Repeat("identify ", 40), strings.TrimSpace(strings.Repeat("identify ", 22)) + "…"},
+		{"one word", strings.Repeat("é", 300), strings.Repeat("é", 200) + "…"},
+		{"whole", strings.Repeat("é", 200), strings.Repeat("é", 200)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.add(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP})
+			if err := f.store.ReplaceTools(t.Context(), "srv", func([]connectors.Tool) []connectors.Tool {
+				return []connectors.Tool{{
+					Name: "x", Description: c.first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
+				}}
+			}); err != nil {
+				t.Fatal(err)
+			}
 
-	text, frozen, _ := card(t, manager.NewProvider(f.manager), "srv_x", `{"q":1}`)
+			text, frozen, _ := card(t, manager.NewProvider(f.manager), "srv_x", `{"q":1}`)
 
-	if want := "Notes (notes.example): x\n" + first[:400]; text != want || string(frozen) != `{"q":1}` {
-		t.Fatalf("the card is %q with the arguments %s, want %q with {\"q\":1}", text, frozen, want)
+			if want := "Notes (notes.example): x\n" + c.want; text != want || string(frozen) != `{"q":1}` {
+				t.Fatalf("the card is %q with the arguments %s, want %q with {\"q\":1}", text, frozen, want)
+			}
+		})
 	}
 }

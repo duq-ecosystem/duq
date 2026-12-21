@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -200,7 +201,8 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 const cardLine = 200
 
 // serverCard returns the card of the tool t of the server of c: the connector's title, its host and the tool, then
-// the first line of the tool's description cut at cardLine characters; the arguments are frozen as they are given.
+// the first line of the tool's description, of at most cardLine characters; the arguments are frozen as they are
+// given.
 func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
 	return func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 		u, err := url.Parse(c.URL)
@@ -208,11 +210,22 @@ func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context,
 			return "", nil, "", err
 		}
 		first, _, _ := strings.Cut(t.Description, "\n")
-		if line := []rune(first); len(line) > cardLine {
-			first = string(line[:cardLine])
-		}
-		return c.Title + " (" + u.Host + "): " + t.Name + "\n" + first, arguments, "", nil
+		return c.Title + " (" + u.Host + "): " + t.Name + "\n" + shortened(first), arguments, "", nil
 	}
+}
+
+// shortened returns line whole when it has at most cardLine characters, and otherwise its words within cardLine
+// characters, or its first cardLine characters when the first word is longer, followed by an ellipsis.
+func shortened(line string) string {
+	runes := []rune(line)
+	if len(runes) <= cardLine {
+		return line
+	}
+	within := string(runes[:cardLine+1])
+	if space := strings.LastIndexFunc(within, unicode.IsSpace); space > 0 {
+		return strings.TrimRightFunc(within[:space], unicode.IsSpace) + "…"
+	}
+	return string(runes[:cardLine]) + "…"
 }
 
 // serverTool is a kept tool of a connected server with its connector.
