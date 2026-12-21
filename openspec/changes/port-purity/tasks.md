@@ -1,14 +1,14 @@
 ## 1. The ports
 
-- [ ] 1.1 `internal/engine/adapter` (D-1)
-- [ ] 1.2 `internal/channel/adapter` (D-2)
-- [ ] 1.3 The test of `Pipeline: The summary block is in the request`; D-3
+- [x] 1.1 `internal/engine/adapter` (D-1)
+- [x] 1.2 `internal/channel/adapter` (D-2)
+- [x] 1.3 The test of `Pipeline: The summary block is in the request`; D-3
 
 ## 2. The rules
 
-- [ ] 2.1 `.golangci.yaml` (D-4); see the linter refuse a forbidden import written on purpose, then remove it
-- [ ] 2.2 `docs/architecture.md`, `AGENTS.md` (D-5)
-- [ ] 2.3 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code before and after
+- [x] 2.1 `.golangci.yaml` (D-4); see the linter refuse a forbidden import written on purpose, then remove it
+- [x] 2.2 `docs/architecture.md`, `AGENTS.md` (D-5)
+- [x] 2.3 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code before and after
 
 ## 3. Production
 
