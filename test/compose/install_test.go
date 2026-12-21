@@ -66,8 +66,8 @@ func installer(t *testing.T, image, dir string) string {
 
 func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	// The installation has an owner, and the credential of the environment is kept without a question, so the
-	// installer reaches the key question.
-	token := "123456:" + strings.Repeat("A", 35)
+	// installer reaches the key question. Nothing asks the platform, so the credential has no platform's form.
+	token := "credential"
 	image := builtImage(t)
 	dir := installation(t, image)
 	withOwner(t, dir, token)
