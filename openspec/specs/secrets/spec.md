@@ -86,7 +86,7 @@ the platform refuses it, and with 2 and one line `duq: <error>` when it cannot t
 - **WHEN** `duq credential --status` runs
 - **THEN** it exits with 2 and standard error is one line that starts with `duq: `
 
-### Requirement: The engine's key is kept in the store
+### Requirement: The engine's key is one row of the store
 A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the store under
 `engine/<adapter name>`. The table `credentials` SHALL NOT exist.
 
@@ -95,11 +95,6 @@ A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the
 - **WHEN** the owner runs the install command with the engine `native` and enters the provider's key
 - **THEN** the table `secrets` holds the row `engine/native`, the database has no table `credentials`, and the
   owner's first message is answered
-
-#### Scenario: Pipeline: The schema has no table of credentials
-- **GIVEN** the empty database of the integration tests
-- **WHEN** the schema is applied
-- **THEN** the database has the table `secrets` and no table `credentials`
 
 #### Scenario: Pipeline: The engine's credentials are one row of the store
 - **GIVEN** the engine's credentials of `native` on a store that also holds `channel/telegram`

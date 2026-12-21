@@ -70,16 +70,6 @@ version with notes lies after it up to the current one, the text SHALL hold the 
 - **WHEN** it starts
 - **THEN** the text of the input of the version holds the notes of `1.1.0.0` and not those of `1.2.0.0`
 
-### Requirement: Every version has its notes
-Every version SHALL have one file of notes, `internal/version/notes/<version>.md`, that tells a user what the version
-brought. The programs SHALL carry the notes of every version. A version without its notes, or a file of notes not
-named by a version, SHALL fail the pipeline before anything is published.
-
-#### Scenario: Pipeline: A version without notes fails the pipeline
-- **WHEN** a pull request writes `0.2.0.0` into `internal/version/VERSION` and adds no
-  `internal/version/notes/0.2.0.0.md`
-- **THEN** the step `Tests` of its pipeline fails, naming `internal/version/notes/0.2.0.0.md`
-
 ### Requirement: The greeting goes to the default channel
 The input of the version SHALL name the default channel `DUQ_DEFAULT_CHANNEL` and the address of the owner's account
 in it. A greeting whose owner has no account in the default channel SHALL stop the core with `the owner has no account
@@ -118,22 +108,23 @@ SHALL change nothing.
 - **WHEN** the agent starts
 - **THEN** the start succeeds and puts the input of its version
 
-### Requirement: The notes of 0.0.0.0 do not promise a sign-in in the chat
+### Requirement: Every version has its file of notes
+Every version SHALL have one file of notes, `internal/version/notes/<version>.md`, that tells a user what the version
+brought. The programs SHALL carry the notes of every version. A version without its notes, or a file of notes not
+named by a version, SHALL fail the pipeline before anything is published.
+
+#### Scenario: Pipeline: A version without its notes fails the tests
+- **WHEN** a pull request writes `0.2.0.0` into `internal/version/VERSION` and adds no
+  `internal/version/notes/0.2.0.0.md`
+- **THEN** the step `Tests` of its pipeline fails with `version 0.2.0.0 has no notes`
+
+#### Scenario: Pipeline: A file of notes not named by a version fails the tests
+- **WHEN** a pull request adds `internal/version/notes/next.md`
+- **THEN** the step `Tests` of its pipeline fails with `version "next" is not major.minor.patch.fix`
+
+### Requirement: The notes of 0.0.0.0 promise no sign-in in the chat
 `internal/version/notes/0.0.0.0.md` SHALL hold no line that says the engine is signed in in the chat, since the engine
-is signed in on the installer's terminal. Its lines SHALL be:
-
-```
-- I talk with you in Telegram: write to me there in plain text and I answer.
-- I keep our whole conversation and remember it after a restart.
-- A long conversation goes on: I summarise its old parts myself.
-- Only you, my owner, can talk to me; anyone else is told that I am private.
-- When I come up on a new version, I tell you what it brought.
-```
-
-#### Scenario: Pipeline: No line of the notes signs the engine in in the chat
-- **GIVEN** the notes of the version of `internal/version/VERSION`
-- **WHEN** the tests of `internal/version` run
-- **THEN** no line of the notes names both a sign-in and the chat
+is signed in on the installer's terminal.
 
 #### Scenario: The greeting of 0.0.0.0 does not ask for a sign-in in the chat
 - **GIVEN** the production installation, whose journal holds no input with the origin `version:0.0.0.0`

@@ -498,15 +498,6 @@ no step by hand on the server after the installation.
 - **AND** the install directory holds `compose.yaml`, `.env`, `duq` and `duq-node` and nothing else, and `duq` is the
   program of `H`
 
-### Requirement: The version is one file of the source
-The file `internal/version/VERSION` SHALL hold the version of the source: four non-negative decimal integers joined by
-dots, `major.minor.patch.fix`, followed by one newline. A file of another form SHALL fail the pipeline before anything
-is published.
-
-#### Scenario: Pipeline: a malformed version fails the pipeline
-- **WHEN** a pull request writes `0.1.0` into `internal/version/VERSION`
-- **THEN** the step `Tests` of its pipeline fails, naming the file
-
 ### Requirement: A new version publishes a release
 After the job `check` of a push of the commit `H` to `master` is green, the pipeline SHALL read the version of `H`. When
 the repository has no tag of that version, it SHALL give the image `ghcr.io/duq-ecosystem/duq:H` the tags `<version>`
@@ -593,3 +584,11 @@ verification fails. Deployments SHALL NOT overlap.
 - **WHEN** a commit with hash `H` is pushed to `master`, its checks pass, and it is still the head of `master`
 - **THEN** the run's deployment step is green
 - **AND** on the production server `GET /health` and `GET /nodes/<DUQ_NODE_NAME>` both report `"version":"H"`
+
+### Requirement: The version is the one file of the source
+The file `internal/version/VERSION` SHALL hold the version of the source: four non-negative decimal integers joined by
+dots, `major.minor.patch.fix`. A version of another form SHALL fail the pipeline before anything is published.
+
+#### Scenario: Pipeline: A version of three parts fails the tests
+- **WHEN** a pull request writes `0.1.0` into `internal/version/VERSION`
+- **THEN** the step `Tests` of its pipeline fails with an error of `NotesSince` that names `0.1.0`
