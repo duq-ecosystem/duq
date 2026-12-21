@@ -113,6 +113,22 @@ func hasCode(err error, code int) bool {
 	return errors.As(err, &reqErr) && reqErr.Code == code
 }
 
+// mcpServers returns the MCP servers of a session request: Duq's at mcpURL, which the runtime presents authorization
+// to, or none without an address.
+func mcpServers(mcpURL, authorization string) []acp.McpServer {
+	if mcpURL == "" {
+		return []acp.McpServer{}
+	}
+	return []acp.McpServer{{
+		Http: &acp.McpServerHttpInline{
+			Name:    mcpbridge.ServerName,
+			Type:    "http",
+			Url:     mcpURL,
+			Headers: []acp.HttpHeader{{Name: "Authorization", Value: authorization}},
+		},
+	}}
+}
+
 // sessionMeta returns the _meta of a session request: with Duq's MCP server at mcpURL, it asks the runtime to give
 // the model the server's tools whole, each with its description and schema, rather than their names only.
 func sessionMeta(mcpURL string) (acp.Meta, error) {
@@ -127,12 +143,12 @@ func sessionMeta(mcpURL string) (acp.Meta, error) {
 }
 
 // open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
-// named session when this process has it or can load it, otherwise a new one. A session request names no MCP server:
-// the agent file names Duq's.
+// named session when this process has it or can load it, otherwise a new one.
 func (rt *runtime) open(ctx context.Context, session string) (string, bool, error) {
 	if session != "" && rt.sessions[session] {
 		return session, false, nil
 	}
+	servers := mcpServers(rt.offer.URL, rt.offer.Authorization)
 	meta, err := sessionMeta(rt.offer.URL)
 	if err != nil {
 		return "", false, err
@@ -142,7 +158,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			Meta:       meta,
 			SessionId:  acp.SessionId(session),
 			Cwd:        rt.cfg.Place.Dir,
-			McpServers: []acp.McpServer{},
+			McpServers: servers,
 		})
 		switch {
 		case err == nil:
@@ -151,7 +167,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			return "", false, err
 		}
 	}
-	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Place.Dir, McpServers: []acp.McpServer{}})
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Place.Dir, McpServers: servers})
 	if err != nil {
 		return "", false, err
 	}
