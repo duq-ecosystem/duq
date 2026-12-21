@@ -7,6 +7,10 @@ import (
 	"errors"
 )
 
+// KeySize is the number of bytes of the key the store seals its secrets under, given in twice as many hexadecimal
+// digits.
+const KeySize = 32
+
 // ErrNotFound is the error of a secret the store does not hold.
 var ErrNotFound = errors.New("no such secret")
 

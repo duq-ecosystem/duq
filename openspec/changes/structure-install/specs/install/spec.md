@@ -255,10 +255,10 @@ its process; `internal/provision`, what `duq credential`, `duq node` and `duq lo
 ### Requirement: The package internal/install
 
 `internal/install` SHALL import the standard library without `os/exec`, `net` and `net/http`, and `deploy`,
-`internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter` and `internal/channel/adapter`. It SHALL
-reach the terminal, Docker and the installed core only through its ports, and the adapters by the two maps of its
-options, and SHALL read no environment but the lookup it is given. Its importers are `cmd/duq`,
-`internal/install/screen` and `internal/install/compose`.
+`internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`,
+`internal/nodes` and `internal/secrets`. It SHALL reach the terminal, Docker and the core only through its ports,
+and SHALL read no environment but the lookup it is given. Its importers are `cmd/duq`, `internal/install/screen`
+and `internal/install/compose`.
 
 #### Scenario: Pipeline: The installer may start no program and open no connection
 - **WHEN** a file of `internal/install` imports `os/exec`, `net/http`, an adapter registry, `internal/install/screen`
