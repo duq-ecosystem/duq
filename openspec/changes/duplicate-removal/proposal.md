@@ -16,8 +16,9 @@ Every item removes a copy and changes no behaviour, text, variable, table or dep
   `discovery.Limits`; a declared header is one type; a shipped server embeds `Connector`; the tools of a server are
   read by one function; `hostName` leaves.
 - The programs: a command's failure is named by `runCommand` alone; the install directory and the home directory are
-  each found by one function; the three `--status` endings are one; the wrappers `parse` and `parts` of `cmd/duq`
-  leave; the unit file of the node is written by `os.WriteFile`.
+  each found by one function; the three `--status` endings are one; the wrapper `parse` of `cmd/duq`
+  leaves; a file Duq replaces is written by `atomicfile.Write`; a variable that must be above zero is marked on
+  its field.
 - Telegram: `Username` and `ErrTokenRefused`, used by the token check alone, join it.
 
 Stored: nothing new. The JSON of the journal's events, of the column `headers` and of `featured.json` keeps its keys.
