@@ -16,6 +16,7 @@ import (
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
 
+	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
 
@@ -74,9 +75,9 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 	}, nil
 }
 
-// refused returns err, an error of the bot's token, naming the channel's kept credential.
+// refused returns err, an error of the bot's token, naming the channel's kept credential and adapter.ErrRefused.
 func refused(err error) error {
-	return fmt.Errorf("the credential of the channel %s: %w", Name, err)
+	return fmt.Errorf("the credential of the channel %s: %w: %w", Name, adapter.ErrRefused, err)
 }
 
 // Channel talks to the Telegram Bot API as one bot.
@@ -158,8 +159,8 @@ func badRequest(err error, text string) bool {
 	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), text)
 }
 
-// Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names the channel's
-// credential, any other failure names the call.
+// Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects is adapter.ErrRefused and names
+// the channel's credential, any other failure names the call.
 func (c *Channel) Check(ctx context.Context) error {
 	_, err := c.bot.GetMe(ctx)
 	switch {

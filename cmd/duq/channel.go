@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -35,7 +34,7 @@ func (p program) channelAdapter() (string, channeladapter.Adapter, error) {
 // environment lookup returns and the credential kept in store, with its calls through transport.
 func defaultChannel(ctx context.Context, name string, adapter channeladapter.Adapter, lookup func(string) (string, bool),
 	store secrets.Store, transport http.RoundTripper, log *slog.Logger,
-) (channel.Channel, error) {
+) (channeladapter.Checked, error) {
 	credential, err := store.Get(ctx, secrets.Channel(name))
 	if errors.Is(err, secrets.ErrNotFound) {
 		return nil, fmt.Errorf("the channel %s has no credential; run the install command on the server", name)

@@ -280,7 +280,7 @@ type server struct {
 	log *slog.Logger
 	db  database
 	// ch is the default channel, the one channel the core runs.
-	ch channel.Channel
+	ch channeladapter.Checked
 	// engine is the engine the agent calls, which the core closes when it stops.
 	engine engine.Engine
 	// nodes serves the streams of the nodes and asks the nodes through them.

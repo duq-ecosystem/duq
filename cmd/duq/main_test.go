@@ -38,7 +38,7 @@ func channels(name string) (channeladapter.Adapter, error) {
 		return registry.Get(name)
 	}
 	return channeladapter.Adapter{
-		New: func(lookup func(string) (string, bool), _ string, _ http.RoundTripper, _ *slog.Logger) (channel.Channel, error) {
+		New: func(lookup func(string) (string, bool), _ string, _ http.RoundTripper, _ *slog.Logger) (channeladapter.Checked, error) {
 			if _, ok := lookup("DUQ_EXAMPLE_ADDRESS"); !ok {
 				return nil, errors.New("DUQ_EXAMPLE_ADDRESS is not set")
 			}

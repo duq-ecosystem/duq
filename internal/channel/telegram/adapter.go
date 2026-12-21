@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
@@ -20,7 +19,7 @@ const tokenRefused = "Telegram refused this token."
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
-		New: func(lookup func(string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (channel.Channel, error) {
+		New: func(lookup func(string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (adapter.Checked, error) {
 			cfg, err := readVariables(lookup)
 			if err != nil {
 				return nil, err

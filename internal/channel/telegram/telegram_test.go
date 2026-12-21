@@ -19,6 +19,7 @@ import (
 	"github.com/mymmrac/telego"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 )
 
 // sender is a Telegram user who writes to the bot in these tests.
@@ -260,14 +261,15 @@ func validVariables() map[string]string {
 // no bot.
 var credential = "2:" + strings.Repeat("b", 35)
 
-// newFrom builds the channel through the adapter from the variables vars and the credential.
-func newFrom(vars map[string]string) (channel.Channel, error) {
-	return newThrough(vars, unreachableTransport{})
+// newFrom returns the error of building the channel through the adapter from the variables vars and the credential.
+func newFrom(vars map[string]string) error {
+	_, err := newThrough(vars, unreachableTransport{})
+	return err
 }
 
 // newThrough builds the channel through the adapter from the variables vars and the credential, its calls going
 // through transport.
-func newThrough(vars map[string]string, transport http.RoundTripper) (channel.Channel, error) {
+func newThrough(vars map[string]string, transport http.RoundTripper) (adapter.Checked, error) {
 	lookup := func(key string) (string, bool) {
 		value, ok := vars[key]
 		return value, ok
@@ -307,7 +309,7 @@ func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
 			t.Parallel()
 			vars := validVariables()
 			vars[key] = ""
-			_, err := newFrom(vars)
+			err := newFrom(vars)
 			if err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("New returned %v, want an error that names %s", err, key)
 			}
@@ -325,7 +327,7 @@ func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 			t.Parallel()
 			vars := validVariables()
 			vars[key] = "soon"
-			_, err := newFrom(vars)
+			err := newFrom(vars)
 			if err == nil || !strings.HasPrefix(err.Error(), key+": ") {
 				t.Fatalf("New returned %v, want an error that starts with the variable", err)
 			}
@@ -343,7 +345,7 @@ func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
 			t.Parallel()
 			vars := validVariables()
 			vars[key] = "0"
-			_, err := newFrom(vars)
+			err := newFrom(vars)
 			if err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("New returned %v, want an error that names %s", err, key)
 			}
@@ -394,7 +396,7 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ch.Check(t.Context()); err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
+	if err := ch.Check(t.Context()); !errors.Is(err, adapter.ErrRefused) || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
 		t.Fatalf("Check returned %v, want an error that names the credential of the channel telegram", err)
 	}
 }

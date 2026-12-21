@@ -38,8 +38,6 @@ type Channel interface {
 	// Send delivers text to the address. text is Markdown (CommonMark with GitHub's tables, strikethrough, task lists
 	// and bare links); the adapter shows its formatting as the platform can, never as the characters of its marks.
 	Send(ctx context.Context, address, text string) error
-	// Check makes sure the platform accepts the channel's credential; an error names the credential.
-	Check(ctx context.Context) error
 }
 
 // Draft is an answer while it is written: the model's thinking so far and its text so far.

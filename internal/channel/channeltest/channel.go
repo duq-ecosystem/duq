@@ -138,11 +138,6 @@ func (c *Channel) Send(_ context.Context, address, text string) error {
 	return c.call("send %s: %s", address, text)
 }
 
-// Check records "check".
-func (c *Channel) Check(context.Context) error {
-	return c.call("check")
-}
-
 // SendApproval records "card <address>: <id> <tool> <arguments>" and returns the message m<n> of the n-th card.
 func (c *Channel) SendApproval(_ context.Context, address string, card channel.ApprovalCard) (string, error) {
 	c.mu.Lock()
