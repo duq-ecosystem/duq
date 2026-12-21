@@ -17,7 +17,8 @@ type Inbound struct {
 	Sender string
 	// Address is where an answer to it goes.
 	Address string
-	Text    string
+	// Text is the text of the message; empty for a message without text.
+	Text string
 	// Command is the name of the command of the messenger the message begins with, as its platform marks it, without
 	// the slash and without the bot's username; empty for a message that begins with none.
 	Command string
