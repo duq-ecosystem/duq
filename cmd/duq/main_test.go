@@ -291,6 +291,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core refuses a registry's address that is not one", named: "DUQ_MCP_REGISTRY_URL", env: with(core, "DUQ_MCP_REGISTRY_URL", "registry"), open: closedOutside},
 		{name: "Core refuses to start without the connectors' search limit", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: without(core, "DUQ_CONNECTORS_SEARCH_LIMIT"), open: closedOutside},
 		{name: "Core refuses a connectors' search limit of zero", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "0"), open: closedOutside},
+		{name: "Core refuses a connectors' search limit above the registry's page", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "101"), open: closedOutside},
 		{name: "Core refuses to start without the connectors' time limit", named: "DUQ_CONNECTORS_TIMEOUT", env: without(core, "DUQ_CONNECTORS_TIMEOUT"), open: closedOutside},
 		{name: "Core refuses a connectors' time limit of zero", named: "DUQ_CONNECTORS_TIMEOUT", env: with(core, "DUQ_CONNECTORS_TIMEOUT", "0"), open: closedOutside},
 		{name: "Core refuses to start without the sign-ins' time limit", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: without(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT"), open: closedOutside},
