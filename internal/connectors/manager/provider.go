@@ -194,7 +194,7 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	for _, m := range p.managing {
 		list = append(list, m.tool)
 	}
-	kept, err := p.manager.Tools(ctx)
+	kept, err := p.manager.kept(ctx)
 	for _, k := range kept {
 		c, t := k.Connector, k.Tool
 		list = append(list, tools.Tool{
@@ -224,19 +224,19 @@ func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context,
 	}
 }
 
-// ServerTool is a kept tool of a connected server with its connector.
-type ServerTool struct {
+// serverTool is a kept tool of a connected server with its connector.
+type serverTool struct {
 	Connector connectors.Connector
 	Tool      connectors.Tool
 }
 
-// Tools returns every kept tool that is not off of every connector, by the connector's name and the tool's position.
-func (m *Manager) Tools(ctx context.Context) ([]ServerTool, error) {
+// kept returns every kept tool that is not off of every connector, by the connector's name and the tool's position.
+func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []ServerTool
+	var out []serverTool
 	for _, c := range list {
 		kept, err := m.toolStore.Tools(ctx, c.Name)
 		if err != nil {
@@ -244,7 +244,7 @@ func (m *Manager) Tools(ctx context.Context) ([]ServerTool, error) {
 		}
 		for _, t := range kept {
 			if t.State != connectors.Off {
-				out = append(out, ServerTool{Connector: c, Tool: t})
+				out = append(out, serverTool{Connector: c, Tool: t})
 			}
 		}
 	}
@@ -255,7 +255,7 @@ func (m *Manager) Tools(ctx context.Context) ([]ServerTool, error) {
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	i := slices.IndexFunc(p.managing, func(m managing) bool { return m.tool.Name == name })
 	if i < 0 {
-		return p.manager.Call(ctx, name, arguments)
+		return p.manager.call(ctx, name, arguments)
 	}
 	return p.managing[i].run(ctx, arguments)
 }
@@ -313,14 +313,14 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	return setToolsText, frozen, "", err
 }
 
-// Call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
+// call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
 // unknown tool, and a server that fails, or asks for a sign-in again, is an error result.
-func (m *Manager) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	kept, err := m.Tools(ctx)
+func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	kept, err := m.kept(ctx)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	i := slices.IndexFunc(kept, func(k ServerTool) bool { return toolName(k.Connector.Name, k.Tool.Name) == name })
+	i := slices.IndexFunc(kept, func(k serverTool) bool { return toolName(k.Connector.Name, k.Tool.Name) == name })
 	if i < 0 {
 		return tools.UnknownTool(name), nil
 	}
