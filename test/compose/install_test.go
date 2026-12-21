@@ -312,11 +312,12 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 	}
 }
 
-// withoutRuntime returns the name of an engine adapter without a runtime.
+// withoutRuntime returns the first name, in sorted order, of an engine adapter without a runtime.
 func withoutRuntime(t *testing.T) string {
 	t.Helper()
-	for name, adapter := range engineregistry.Adapters() {
-		if !adapter.Runtime {
+	adapters := engineregistry.Adapters()
+	for _, name := range slices.Sorted(maps.Keys(adapters)) {
+		if !adapters[name].Runtime {
 			return name
 		}
 	}
