@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 // Header is a header a server declares.
@@ -36,12 +37,13 @@ type Client struct {
 	transport http.RoundTripper
 	base      string
 	limit     int
+	timeout   time.Duration
 }
 
 // New returns the client of the registry at base, reached through transport, that asks a search for at most limit
-// servers.
-func New(transport http.RoundTripper, base string, limit int) *Client {
-	return &Client{transport: transport, base: base, limit: limit}
+// servers and bounds each request by timeout.
+func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
+	return &Client{transport: transport, base: base, limit: limit, timeout: timeout}
 }
 
 // Search returns the servers of the registry whose name has the words.
@@ -62,8 +64,10 @@ func (c *Client) Search(ctx context.Context, words string) ([]Entry, error) {
 	return out, nil
 }
 
-// get reads the JSON the registry answers to a GET of path into v.
+// get reads the JSON the registry answers to a GET of path into v, within the client's timeout.
 func (c *Client) get(ctx context.Context, path string, v any) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
 		return err

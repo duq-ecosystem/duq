@@ -120,7 +120,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, tr
 	signIns *connectors.SignIns,
 ) (*connectors.Manager, error) {
 	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit), keys, signIns, c.ToolsLimit, c.TextLimit)
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
 // limits returns the limits of the context the configuration names.
@@ -229,7 +229,8 @@ func (p program) core(ctx context.Context) error {
 		return err
 	}
 	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
+	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
+		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
 	manager, err := cfg.manager(db.connectors, store, p.open.connectors, s.signIns)
 	if err != nil {
 		return errors.Join(err, eng.Close())

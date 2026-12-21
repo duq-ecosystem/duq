@@ -434,6 +434,31 @@ func TestASignInNobodyFinishedIsTold(t *testing.T) {
 	})
 }
 
+func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.hosts.handlers["srv.test"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/mcp" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			<-r.Context().Done()
+		})
+		start := time.Now()
+
+		got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
+
+		if want := "srv.test did not sign in: its sign-in did not start in time"; got != want {
+			t.Fatalf("Connect returned %q, want %q", got, want)
+		}
+		if waited := time.Since(start); waited != timeout {
+			t.Fatalf("Connect returned after %v, want %v", waited, timeout)
+		}
+		f.expectNoConnectors(t)
+	})
+}
+
 func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

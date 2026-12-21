@@ -58,8 +58,12 @@ func (h *hosts) requests(host string) []*http.Request {
 // publicURL is the public address of Duq in these tests.
 const publicURL = "https://duq.example"
 
-// signInTimeout is the time a sign-in may take in these tests.
-const signInTimeout = 10 * time.Minute
+// signInTimeout is the time a sign-in may take in these tests, and timeout the time a call of a server or of the
+// registry may take and a sign-in may take to give its link.
+const (
+	signInTimeout = 10 * time.Minute
+	timeout       = time.Minute
+)
 
 // fixture is a Manager over stores in memory, the hosts and their handlers, and the texts its sign-ins told the
 // owner.
@@ -102,7 +106,7 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 		w.WriteHeader(http.StatusNotFound)
 	})
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.New(), hosts: h, told: make(chan string, 1)}
-	f.signIns = connectors.NewSignIns(public, signInTimeout, func(_ context.Context, text string) { f.told <- text })
+	f.signIns = connectors.NewSignIns(public, timeout, signInTimeout, func(_ context.Context, text string) { f.told <- text })
 	f.manager = f.bounded(t, 200, 16384, 10485760)
 	return f
 }
@@ -111,8 +115,8 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 // with a description and a schema of at most text bytes, and reads at most body bytes of one response of a server.
 func (f *fixture) bounded(t *testing.T, tools, text int, body int64) *connectors.Manager {
 	t.Helper()
-	m, err := connectors.NewManager(f.store, mcp.New(f.hosts, time.Minute, 100000, body),
-		registry.New(f.hosts, "https://"+registryHost, 10), f.secrets, f.signIns, tools, text)
+	m, err := connectors.NewManager(f.store, mcp.New(f.hosts, timeout, 100000, body),
+		registry.New(f.hosts, "https://"+registryHost, 10, timeout), f.secrets, f.signIns, tools, text)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,16 @@
 package registry
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // answer is an http.RoundTripper that answers every request with the status and the body, and keeps the requests.
@@ -44,7 +48,7 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 		entry("io.example/packages", "active", `null`) + `,` +
 		entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`) +
 		`],"metadata":{"count":3}}`
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7)
+	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
 
 	got, err := client.Search(t.Context(), "docs and more")
 
@@ -65,7 +69,7 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 func TestAnAnswerOtherThan200IsAnErrorWithTheStatus(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
-	client := New(answer{status: http.StatusBadRequest, body: `{"title":"Bad Request"}`, requests: &requests}, "https://registry.test", 7)
+	client := New(answer{status: http.StatusBadRequest, body: `{"title":"Bad Request"}`, requests: &requests}, "https://registry.test", 7, time.Minute)
 
 	_, err := client.Search(t.Context(), "zz")
 
@@ -74,11 +78,32 @@ func TestAnAnswerOtherThan200IsAnErrorWithTheStatus(t *testing.T) {
 	}
 }
 
+// silent is an http.RoundTripper that answers nothing until its request ends.
+type silent struct{}
+
+func (silent) RoundTrip(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+func TestARegistryThatStallsIsToldInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+
+		_, err := New(silent{}, "https://registry.test", 7, time.Minute).Search(t.Context(), "docs")
+
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Minute {
+			t.Fatalf("Search returned %v after %v, want the deadline of a minute", err, time.Since(start))
+		}
+	})
+}
+
 func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
 	body := entry("io.example/docs", "active", `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`)
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7)
+	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
 
 	got, err := client.Get(t.Context(), "io.example/docs")
 
@@ -103,7 +128,7 @@ func TestGetOfAServerDuqCannotConnectIsAnError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var requests []*http.Request
-			client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7)
+			client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
 
 			_, err := client.Get(t.Context(), "io.example/old")
 

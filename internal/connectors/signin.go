@@ -13,9 +13,11 @@ import (
 )
 
 // SignIns are the sign-ins to MCP servers under way, kept in memory only, and what a sign-in needs: the public
-// address of Duq, the time a sign-in may take, and tell, which sends the owner a text in the default channel.
+// address of Duq, the time a sign-in may take to give its link and in all, and tell, which sends the owner a text in
+// the default channel.
 type SignIns struct {
 	publicURL string
+	start     time.Duration
 	timeout   time.Duration
 	tell      func(ctx context.Context, text string)
 
@@ -33,10 +35,12 @@ type callback struct {
 }
 
 // NewSignIns returns the sign-ins of Duq at the public address publicURL, or of an installation without one when it
-// is empty, each ended after timeout, that tell the owner their end by tell.
-func NewSignIns(publicURL string, timeout time.Duration, tell func(ctx context.Context, text string)) *SignIns {
+// is empty, each ended when it gave no link after start or did not end after timeout, that tell the owner their end
+// by tell.
+func NewSignIns(publicURL string, start, timeout time.Duration, tell func(ctx context.Context, text string)) *SignIns {
 	return &SignIns{
-		publicURL: publicURL, timeout: timeout, tell: tell, states: map[string]chan callback{}, under: map[string]*signIn{},
+		publicURL: publicURL, start: start, timeout: timeout, tell: tell, states: map[string]chan callback{},
+		under: map[string]*signIn{},
 	}
 }
 
@@ -150,10 +154,23 @@ func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, e
 	return c.Title + asks + p.link, nil
 }
 
-// signIn runs the sign-in p to the server of c within the sign-in's time. It tells the owner its end when it gave a
-// link, and otherwise gives its end to the request that started it, dropping a connection that did not sign in.
+// errLate is the end of a sign-in that gave no link within the sign-ins' start.
+var errLate = errors.New("its sign-in did not start in time")
+
+// signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
+// within the start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that
+// started it, dropping a connection that did not sign in.
 func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn) {
-	signing, cancel := context.WithTimeout(ctx, m.signIns.timeout)
+	started, late := context.WithCancelCause(ctx)
+	defer late(nil)
+	starting, stop := context.WithTimeout(started, m.signIns.start)
+	defer stop()
+	context.AfterFunc(starting, func() {
+		if p.ended() {
+			late(errLate)
+		}
+	})
+	signing, cancel := context.WithTimeout(started, m.signIns.timeout)
 	defer cancel()
 	text, err := m.signedIn(signing, c, again, p)
 	m.signIns.end(c.Name, p)
@@ -162,6 +179,8 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 	switch {
 	case errors.As(err, &refused):
 		text = c.Title + " did not sign in: " + refused.Error()
+	case errors.Is(context.Cause(signing), errLate):
+		text = c.Title + " did not sign in: " + errLate.Error()
 	case err != nil && linked && signing.Err() != nil:
 		text = c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
 	case err != nil:
