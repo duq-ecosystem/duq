@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
@@ -17,6 +19,12 @@ func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	name := flags.String("name", "", "the name of the node whose key the standard input holds")
 	return func(ctx context.Context) error { return interrupted(ctx, p.keepNodeKey(ctx, *name)) }
 }
+
+// nodeName is the node name pattern.
+var nodeName = regexp.MustCompile(nodes.NamePattern)
+
+// errInvalidNodeName is the error of a name outside the node name pattern.
+var errInvalidNodeName = errors.New("invalid node name")
 
 // errNodeKeyForm is the error of a node's key that is not nodes.KeyDigits hexadecimal digits.
 var errNodeKeyForm = fmt.Errorf("the node's key is not %d hexadecimal digits", nodes.KeyDigits)

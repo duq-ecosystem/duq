@@ -1,4 +1,4 @@
-package main
+package api_test
 
 import (
 	"context"
@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/api"
 )
 
 // checkHealth serves GET /health by the core's handler of the revision R on the database ping pings, and returns the
 // response.
 func checkHealth(ping func(context.Context) error) *httptest.ResponseRecorder {
-	h := &healthHandler{log: slog.New(slog.DiscardHandler), ping: ping, revision: "R"}
+	h := api.Health(slog.New(slog.DiscardHandler), ping, "R")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", nil))
 	return rec

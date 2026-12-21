@@ -19,7 +19,7 @@
 ## 4. What leaves `cmd/duq`
 
 - [x] 4.1 `internal/credentials/store`
-- [ ] 4.2 `internal/api`: the middleware and the three handlers, their tests moved
+- [x] 4.2 `internal/api`: the middleware and the three handlers, their tests moved
 
 ## 5. The rules
 

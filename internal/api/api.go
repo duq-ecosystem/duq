@@ -1,4 +1,6 @@
-package main
+// Package api is the inbound HTTP adapter of the core: the identifier of every request, the health check, the lookup
+// of a node and the routes of the public address.
+package api
 
 import (
 	"context"
@@ -11,7 +13,7 @@ import (
 
 type requestIDKey struct{}
 
-// requestID returns the identifier withRequestID stored in ctx.
+// requestID returns the identifier WithRequestID stored in ctx.
 func requestID(ctx context.Context) string {
 	id, ok := ctx.Value(requestIDKey{}).(string)
 	if !ok {
@@ -20,9 +22,9 @@ func requestID(ctx context.Context) string {
 	return id
 }
 
-// withRequestID gives every request a fresh identifier, returns it in X-Request-Id, and writes the "http request"
+// WithRequestID gives every request a fresh identifier, returns it in X-Request-Id, and writes the "http request"
 // line before the response goes out.
-func withRequestID(log *slog.Logger, next http.Handler) http.Handler {
+func WithRequestID(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := make([]byte, 16)
 		if _, err := rand.Read(b); err != nil {
@@ -74,27 +76,19 @@ func writeJSON(log *slog.Logger, w http.ResponseWriter, r *http.Request, status 
 	}
 }
 
-type healthHandler struct {
-	log *slog.Logger
-	// ping checks that the database answers.
-	ping func(ctx context.Context) error
-	// revision is the build revision the core reports.
-	revision string
+// Health returns the handler of the health check: the build revision and whether the database answers ping.
+func Health(log *slog.Logger, ping func(ctx context.Context) error, revision string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := health{Version: revision, Postgres: ping(r.Context()) == nil}
+		status := http.StatusOK
+		if !body.Postgres {
+			status = http.StatusServiceUnavailable
+		}
+		writeJSON(log, w, r, status, body)
+	})
 }
 
 type health struct {
 	Version  string `json:"version"`
 	Postgres bool   `json:"postgres"`
-}
-
-func (h *healthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body := health{
-		Version:  h.revision,
-		Postgres: h.ping(r.Context()) == nil,
-	}
-	status := http.StatusOK
-	if !body.Postgres {
-		status = http.StatusServiceUnavailable
-	}
-	writeJSON(h.log, w, r, status, body)
 }

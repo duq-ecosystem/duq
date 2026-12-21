@@ -1,6 +1,7 @@
-package main
+package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,12 +12,19 @@ import (
 
 var nodeName = regexp.MustCompile(nodes.NamePattern)
 
-// errInvalidNodeName is the error of a name outside the node name pattern.
-var errInvalidNodeName = errors.New("invalid node name")
+// informer is what the lookup asks of the nodes.
+type informer interface {
+	Info(ctx context.Context, name, requestID string) (nodes.Info, error)
+}
+
+// NodeLookup returns the handler that asks the node named in the path of the request for its information.
+func NodeLookup(log *slog.Logger, nodes informer) http.Handler {
+	return &lookupHandler{log: log, nodes: nodes}
+}
 
 type lookupHandler struct {
 	log   *slog.Logger
-	nodes nodes.Nodes
+	nodes informer
 }
 
 type nodeInfo struct {
@@ -32,7 +40,7 @@ type errorBody struct {
 func (h *lookupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !nodeName.MatchString(name) {
-		writeJSON(h.log, w, r, http.StatusBadRequest, errorBody{errInvalidNodeName.Error()})
+		writeJSON(h.log, w, r, http.StatusBadRequest, errorBody{"invalid node name"})
 		return
 	}
 	info, err := h.nodes.Info(r.Context(), name, requestID(r.Context()))

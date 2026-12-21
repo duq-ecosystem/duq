@@ -1,4 +1,4 @@
-package main
+package api_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/api"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
@@ -19,7 +20,7 @@ func askPublic(publicURL, path string) *httptest.ResponseRecorder {
 	log := slog.New(slog.DiscardHandler)
 	rec := httptest.NewRecorder()
 	signIns := connectors.NewSignIns(publicURL, time.Minute, time.Minute, func(context.Context, string) {})
-	withRequestID(log, publicRoutes(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+	api.WithRequestID(log, api.Public(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	return rec
 }
 
