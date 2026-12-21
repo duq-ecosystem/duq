@@ -20,7 +20,7 @@ v1.14.0 and `backoff/v5` v5.0.3 in the Telegram adapter, `lipgloss` and `colorpr
 The Bot API's limit of a rich message, 32768 UTF-16 units, is a constant of the protocol in `telegram.go`, not
 configuration.
 
-The files of `internal/channel/telegram`, lines: `adapter.go` 52, `telegram.go` 102, `receive.go` 108,
+The files of `internal/channel/telegram`, lines: `adapter.go` 65, `telegram.go` 88, `receive.go` 108,
 `pairing.go` 41, `send.go` 63, `cut.go` 90, `draft.go` 213, `approval.go` 111, `choice.go` 20.
 
 The numbers above are the counts after round 4 of the review and the defects seen on production, not the targets
