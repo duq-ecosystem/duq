@@ -145,7 +145,7 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
 		InputSchema json.RawMessage `json:"input_schema"`
-	}{all[i].Name, all[i].Description, schemaOf(all[i])})
+	}{all[i].Name, all[i].Description, all[i].Schema()})
 	return tools.Result{Content: string(text)}, err
 }
 
@@ -188,7 +188,7 @@ func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 			Properties map[string]json.RawMessage `json:"properties"`
 			Required   []string                   `json:"required"`
 		}
-		if err := json.Unmarshal(schemaOf(t), &schema); err != nil {
+		if err := json.Unmarshal(t.Schema(), &schema); err != nil {
 			return tools.Result{}, err
 		}
 		name := strings.ToLower(t.Name)
@@ -225,7 +225,7 @@ func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 func check(t tools.Tool, arguments json.RawMessage) string {
 	var schema jsonschema.Schema
 	var instance any
-	if json.Unmarshal(schemaOf(t), &schema) != nil || json.Unmarshal(arguments, &instance) != nil {
+	if json.Unmarshal(t.Schema(), &schema) != nil || json.Unmarshal(arguments, &instance) != nil {
 		return ""
 	}
 	if resolved, err := schema.Resolve(nil); err == nil {
@@ -234,12 +234,4 @@ func check(t tools.Tool, arguments json.RawMessage) string {
 		}
 	}
 	return ""
-}
-
-// schemaOf returns the input schema of t, EmptySchema when it has none.
-func schemaOf(t tools.Tool) json.RawMessage {
-	if len(t.InputSchema) == 0 {
-		return json.RawMessage(tools.EmptySchema)
-	}
-	return t.InputSchema
 }

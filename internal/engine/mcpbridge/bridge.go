@@ -123,7 +123,7 @@ func (b *Bridge) setStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	}
 	schemas := make([]json.RawMessage, len(listed))
 	for i, tl := range listed {
-		schema, err := normalizeSchema(tl.Name, tl.InputSchema)
+		schema, err := normalizeSchema(tl)
 		if err != nil {
 			return nil, err
 		}
@@ -270,16 +270,14 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 	}
 }
 
-func normalizeSchema(name string, raw json.RawMessage) (json.RawMessage, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return json.RawMessage(tools.EmptySchema), nil
-	}
+func normalizeSchema(t tools.Tool) (json.RawMessage, error) {
+	raw := t.Schema()
 	var obj map[string]any
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, fmt.Errorf("tool %q has invalid input schema: %w", name, err)
+		return nil, fmt.Errorf("tool %q has invalid input schema: %w", t.Name, err)
 	}
 	if obj["type"] != "object" {
-		return nil, fmt.Errorf("tool %q input schema must have type \"object\"", name)
+		return nil, fmt.Errorf("tool %q input schema must have type \"object\"", t.Name)
 	}
 	return bytes.Clone(raw), nil
 }
