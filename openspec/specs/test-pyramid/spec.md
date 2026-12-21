@@ -119,3 +119,14 @@ green push to `master`.
 
 - **WHEN** a commit is pushed to `master` and its checks pass
 - **THEN** no test of the run ran `duq deploy`, and the run's deployment step is green
+
+### Requirement: The files of the stack have no test of their text
+
+No test of this repository SHALL parse or read `deploy/compose.yaml`, `deploy/.env.example` or `scripts/install.sh`
+to compare their text. What they do SHALL be verified on the real Docker Compose by `test/compose` and on the
+production installation.
+
+#### Scenario: Pipeline: The package deploy has no test
+
+- **WHEN** the pipeline runs the tests
+- **THEN** the package `deploy` has no test file, and the run is green
