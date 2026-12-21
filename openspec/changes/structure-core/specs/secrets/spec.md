@@ -55,9 +55,9 @@ A secret SHALL be named `<kind>/<name>` by a function of `internal/secrets` and 
 `Connector(name string) string` and `OAuth(name string) string`, for the kinds `channel`, `engine`, `node`,
 `connector` and `oauth`.
 
-#### Scenario: Pipeline: The functions give the names the store holds
-- **WHEN** each function is called with `x`
-- **THEN** they return `channel/x`, `engine/x`, `node/x`, `connector/x` and `oauth/x`
+#### Scenario: Pipeline: The credential of the default channel is kept under the name of its kind
+- **WHEN** `duq credential` is called through the program's function with `abc` on its standard input
+- **THEN** the store holds `abc` under `secrets.Channel` of the default channel
 
 ### Requirement: The sealed value is a nonce followed by the sealing
 `postgres.NewSealer(key string) (*Sealer, error)` SHALL refuse a key that is not 64 hexadecimal digits with
