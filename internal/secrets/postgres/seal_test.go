@@ -22,11 +22,11 @@ func newSealer(t *testing.T, key string) *postgres.Sealer {
 func TestASealedValueOpensWithItsKeyAndName(t *testing.T) {
 	t.Parallel()
 	sealer := newSealer(t, testKey)
-	sealed, err := sealer.Seal("channel/telegram", "abc-secret")
+	sealed, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := sealer.Open("channel/telegram", sealed)
+	value, err := sealer.Open("channel/example", sealed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestASealedValueOpensWithItsKeyAndName(t *testing.T) {
 func TestASealedValueDoesNotOpenUnderAnotherName(t *testing.T) {
 	t.Parallel()
 	sealer := newSealer(t, testKey)
-	sealed, err := sealer.Seal("channel/telegram", "abc-secret")
+	sealed, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +49,11 @@ func TestASealedValueDoesNotOpenUnderAnotherName(t *testing.T) {
 
 func TestAnotherKeyDoesNotOpenAndTheErrorNamesTheStoreKey(t *testing.T) {
 	t.Parallel()
-	sealed, err := newSealer(t, testKey).Seal("channel/telegram", "abc-secret")
+	sealed, err := newSealer(t, testKey).Seal("channel/example", "abc-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := newSealer(t, strings.Repeat("f", 64)).Open("channel/telegram", sealed)
+	value, err := newSealer(t, strings.Repeat("f", 64)).Open("channel/example", sealed)
 	if err == nil {
 		t.Fatalf("the value opened with another key to %q", value)
 	}
@@ -65,11 +65,11 @@ func TestAnotherKeyDoesNotOpenAndTheErrorNamesTheStoreKey(t *testing.T) {
 func TestTwoSealingsOfOneValueDiffer(t *testing.T) {
 	t.Parallel()
 	sealer := newSealer(t, testKey)
-	first, err := sealer.Seal("channel/telegram", "abc-secret")
+	first, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := sealer.Seal("channel/telegram", "abc-secret")
+	second, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestTwoSealingsOfOneValueDiffer(t *testing.T) {
 		t.Error("two sealings of one value are equal")
 	}
 	for _, sealed := range [][]byte{first, second} {
-		if value, err := sealer.Open("channel/telegram", sealed); err != nil || value != "abc-secret" {
+		if value, err := sealer.Open("channel/example", sealed); err != nil || value != "abc-secret" {
 			t.Errorf("a sealing opens to %q, %v; want %q", value, err, "abc-secret")
 		}
 	}
@@ -99,7 +99,7 @@ func TestAKeyThatIsNot64HexadecimalDigitsIsRefused(t *testing.T) {
 
 func TestASealedValueShorterThanItsNonceDoesNotOpenAndTheErrorNamesTheStoreKey(t *testing.T) {
 	t.Parallel()
-	value, err := newSealer(t, testKey).Open("channel/telegram", []byte("short"))
+	value, err := newSealer(t, testKey).Open("channel/example", []byte("short"))
 	if err == nil {
 		t.Fatalf("a value shorter than its nonce opened to %q", value)
 	}
