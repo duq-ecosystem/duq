@@ -1,0 +1,37 @@
+## 1. The core keeps running
+
+- [ ] 1.1 `choose`: what cannot be kept is left out (scenario "A definition with a NUL character is left out");
+      `test/integration` (scenario "The store keeps what the manager gives it")
+
+## 2. Addresses
+
+- [ ] 2.1 `connectors.Address` in `resolve` (scenario "An address that is not one is refused")
+- [ ] 2.2 `cmd/duq/outside.go`: the dialer of the connectors and the registry (scenario "A private address is
+      refused at the dial")
+
+## 3. Bounds
+
+- [ ] 3.1 The four variables, `choose`, `Client.Call`, the bounded body (scenarios of "What a server sends is
+      bounded"); `deploy/.env.example`
+
+## 4. Cards and names
+
+- [ ] 4.1 `tools.Tool.Card`, the gate, the three cards (scenarios of "A card shows what will happen…")
+- [ ] 4.2 `name.go` (scenario "A registry server does not take a shipped name")
+
+## 5. Time, sign-in, states, headers
+
+- [ ] 5.1 `begin` and the registry within the timeout (scenarios of "A connector command does not hold the
+      conversation")
+- [ ] 5.2 `Remove`, `session`, the renewal, the callback (scenarios of "A sign-in ends cleanly")
+- [ ] 5.3 `Store.SetState` by name, the refresh in one transaction: the stores, the contract suite (scenario "A
+      state set during a refresh lands on its tool")
+- [ ] 5.4 Two placeholders (scenario "Two placeholders are refused")
+
+## 6. Documents and checks
+
+- [ ] 6.1 `docs/architecture.md`, `AGENTS.md`
+- [ ] 6.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
+      `go test -race -count=1 -p 1 ./test/integration/...`, `openspec validate --all --strict`
+- [ ] 6.3 After the deployment: scenarios "The owner sees where a connection goes" and "The core does not reach its
+      own network for a server" in the real Telegram
