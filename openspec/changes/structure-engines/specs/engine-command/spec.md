@@ -13,10 +13,9 @@ the choice buttons of `internal/channel`, the request `SwitchEngine` of `interna
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The port command.Command
-`command.Command` SHALL be `Name() string`, the name the owner calls it by without its slash, and `Run(ctx
-context.Context, call Call) error`. `Call` SHALL hold `ID string` (`<channel>:<message id>`), `Words []string` and
-`Reply func(ctx context.Context, r Reply) error`; `Reply` SHALL hold `Text`, `Choices []Choice` (`Argument`,
-`Label`) and `Plain`. An error of `Run` SHALL leave the message unaccepted. The port names no error.
+`command.Command` SHALL offer its `Name`, the name the owner calls it by without its slash, and `Run`, which answers
+one `Call`. A `Call` carries its identifier (`<channel>:<message id>`), its words and its `Reply`; a `Reply` carries
+a text, its choices (each an argument and a label) and its plain line. An error of `Run` SHALL leave the message unaccepted. The port names no error.
 
 #### Scenario: Pipeline: A reply that fails leaves the command's message unaccepted
 - **GIVEN** the engine command and a call whose `Reply` returns an error
@@ -24,10 +23,9 @@ context.Context, call Call) error`. `Call` SHALL hold `ID string` (`<channel>:<m
 - **THEN** `Run` returns that error
 
 ### Requirement: The engine command is given what it shows and how it switches
-`enginecommand.New(current string, names []string, switchTo func(ctx context.Context, requestID, engine string)
-error) command.Command` SHALL be the one constructor: the engine the core runs on, the names of the registered
+`enginecommand.New` SHALL be the one constructor, given the engine the core runs on, the names of the registered
 adapters, sorted, and the switch, which `cmd/duq` makes of `nodes.SwitchEngine` and `DUQ_NODE_NAME`. The command
-SHALL keep a copy of `names` and SHALL call `switchTo` with the call's `ID`.
+SHALL keep a copy of the names and SHALL call the switch with the call's identifier.
 
 #### Scenario: Pipeline: The switch is asked with the identifier of its message
 - **GIVEN** a core on `native` whose node records what it is asked
@@ -63,14 +61,3 @@ stack are `duq switch`'s: the command SHALL repeat none of them.
 #### Scenario: Pipeline: The command's packages use no library
 - **WHEN** a file of `internal/command` or of `internal/command/enginecommand` imports a module other than this one
 - **THEN** the linter fails the pipeline
-
-### Requirement: The budget of engine-command
-Working code, without blank and comment lines, SHALL be at most: `internal/command` 20,
-`internal/command/enginecommand` 50; 70 in all. Tests SHALL be at most: `enginecommand` 50, and the double of
-`internal/command/commandtest` 20. What the capability uses of the agent, the channel, the nodes and the installer
-is counted in their capabilities.
-
-#### Scenario: A pull request to engine-command states its lines
-- **WHEN** a pull request changes a file of one of these packages
-- **THEN** its description gives the lines of working code and of tests of the package before and after, and the
-  lead merges it only when neither is above its number here

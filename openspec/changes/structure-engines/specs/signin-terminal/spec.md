@@ -20,9 +20,8 @@ sign-in screens of `internal/install/screen`, chosen by whether the input and th
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The port adapter.Dialogue
-`adapter.Dialogue` SHALL be `Ask(ctx context.Context, question string) (string, error)`, which returns the owner's
-answer without the spaces around it and never an empty one, and `Check(ctx context.Context, run func(ctx
-context.Context) error) error` (`signin-outcome`). Ctrl-C at `Ask` SHALL return `install.ErrInterrupted`, which
+`adapter.Dialogue` SHALL offer `Ask`, which returns the owner's answer to a question without the spaces around it
+and never an empty one, and `Check` (`signin-outcome`). Ctrl-C at `Ask` SHALL return `install.ErrInterrupted`, which
 `duq login` ends on with the status 130 and `duq: interrupted`.
 
 #### Scenario: Pipeline: The plain dialogue returns the answer without its spaces
@@ -70,14 +69,3 @@ by `charm.land/lipgloss/v2`, and SHALL find a terminal by `golang.org/x/term`. T
 #### Scenario: Pipeline: The field's library is used by the screen only
 - **WHEN** a file outside `internal/install/screen` imports `charm.land/huh/v2`
 - **THEN** the linter fails the pipeline
-
-### Requirement: The budget of signin-terminal
-The capability SHALL add no package. Its working code SHALL be at most: `adapter.Dialogue` 6 lines, counted in
-`internal/engine/adapter`, and `native/signin.go` 53 lines, counted in `internal/engine/native` (`engine-native`);
-`duq login` in `cmd/duq`, `provision.SignIn` and `Ask` of the two screens are counted in the budgets of their
-packages (`install`). Its tests beside `native/signin.go` SHALL be at most 45 lines.
-
-#### Scenario: A pull request to the sign-in on the terminal states its lines
-- **WHEN** a pull request changes `native/signin.go` or `adapter.Dialogue`
-- **THEN** its description gives the lines of working code of the package before and after, and the lead merges it
-  only when they are not above that package's number

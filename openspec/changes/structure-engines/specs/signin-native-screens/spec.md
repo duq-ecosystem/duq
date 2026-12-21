@@ -36,9 +36,8 @@ Their import rules are those of `engine-claude` and `engine-isolation`.
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The owner's terminal given to a sign-in
-`adapter.Terminal` SHALL hold `In *os.File`, the terminal's input, and `Out, Err io.Writer`. An adapter's `Login(ctx
-context.Context, cfg Config, d Dialogue, t Terminal) error` SHALL run the runtime's own sign-in on `t` and Duq's check
-in `d`, and SHALL return the runtime's failure as its error; it names `the Claude sign-in needs a terminal`, `the
+`adapter.Terminal` SHALL carry the owner's terminal: its input file and its output and error streams. An adapter's
+`Login` SHALL run the runtime's own sign-in on that terminal and Duq's check in the `Dialogue` it is given, and SHALL return the runtime's failure as its error; it names `the Claude sign-in needs a terminal`, `the
 Claude CLI printed no token` and `the Antigravity CLI ended its sign-in, but its status is signed out`.
 
 #### Scenario: A Claude sign-in the owner abandons keeps nothing
@@ -77,14 +76,3 @@ Nothing of either CLI's dialogue SHALL be written by hand.
 - **WHEN** a file of `internal/engine/antigravity` imports `github.com/creack/pty`, `github.com/vito/midterm` or
   `golang.org/x/term`
 - **THEN** the linter fails the pipeline
-
-### Requirement: The budget of signin-native-screens
-Working code, without blank and comment lines, SHALL be at most: `internal/engine/claude/signin.go` 180 and
-`internal/engine/antigravity/signin.go` 25, both counted in their packages' budgets (`engine-claude`,
-`engine-isolation`), and `adapter.Terminal` 5, counted in `engine-native`. Their tests SHALL be at most 120 and 0
-lines beside the code, and the two sign-in tests of `test/integration`.
-
-#### Scenario: A pull request to a runtime's sign-in states its lines
-- **WHEN** a pull request changes `signin.go` of `claude` or of `antigravity`
-- **THEN** its description gives the file's lines of working code before and after, and the lead merges it only when
-  it is not above its number here

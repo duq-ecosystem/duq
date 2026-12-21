@@ -11,8 +11,7 @@ adapter and no text of a refusal.
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The refusal of a sign-in attempt
-`adapter.RefusalError` SHALL be `struct{ Err error }` with `Error() string`, the text of `Err`, and `Unwrap() error`.
-An adapter's `Login` SHALL return it only for an attempt whose answer the provider refused and that may be asked
+`adapter.RefusalError` SHALL wrap the error of a refused attempt and have its text. An adapter's `Login` SHALL return it only for an attempt whose answer the provider refused and that may be asked
 again; the native adapter SHALL return it for the status 401 of `GET <URL>/models`, with the text `the provider
 refused this key`. Every other failure SHALL be returned as it is.
 
@@ -23,9 +22,8 @@ refused this key`. Every other failure SHALL be returned as it is.
   the transport's error, which is no `RefusalError`
 
 ### Requirement: The loop of attempts and the screen's refusal
-`provision.SignIn(ctx context.Context, s install.SignIn, login func(context.Context, adapter.Dialogue) error) error`
-SHALL call `login` until its error is no `RefusalError`, and after each refusal SHALL call `Refused(ctx
-context.Context, text string) error` of the screen with the refusal's text. It SHALL count no attempt and wait for
+`provision.SignIn` SHALL call the adapter's sign-in until its error is no `RefusalError`, and after each refusal
+SHALL call `Refused` of the screen with the refusal's text. It SHALL count no attempt and wait for
 nothing between two.
 
 #### Scenario: Pipeline: The loop ends when the screen cannot show the refusal
@@ -59,13 +57,3 @@ used: the next attempt starts when the owner answers, not after a time.
 #### Scenario: Pipeline: The loop of attempts uses no library
 - **WHEN** a file of `internal/provision` imports `github.com/cenkalti/backoff/v5`
 - **THEN** the linter fails the pipeline
-
-### Requirement: The budget of signin-retry
-The capability SHALL add no package. Its working code SHALL be at most: `adapter.RefusalError` 5 lines, counted in
-`internal/engine/adapter` (`engine-native`); `provision.SignIn` 12 lines and `Refused` of the two screens 15 lines,
-counted in `internal/provision` and `internal/install/screen` (`install`). Its tests SHALL be at most 30 lines.
-
-#### Scenario: A pull request to the loop of attempts states its lines
-- **WHEN** a pull request changes `provision.SignIn` or `Refused` of a sign-in screen
-- **THEN** its description gives the lines of working code of the package before and after, and the lead merges it
-  only when they are not above that package's number
