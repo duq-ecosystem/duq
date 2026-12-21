@@ -89,7 +89,7 @@ type pairer struct {
 	close func()
 }
 
-// pairing returns the default channel as the pairing uses it; the channel must implement the pairing.
+// pairing returns the default channel as the pairing uses it; the installer must offer its adapter.
 func (p program) pairing(ctx context.Context) (pairer, error) {
 	name, adapter, err := p.channelAdapter()
 	if err != nil {
@@ -103,13 +103,9 @@ func (p program) pairing(ctx context.Context) (pairer, error) {
 		return pairer{}, err
 	}
 	ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
-	chPairing, ok := ch.(channel.Pairing)
-	if err == nil && !ok {
-		err = fmt.Errorf("the channel %s returned by its adapter does not implement the pairing", name)
-	}
 	if err != nil {
 		db.close()
 		return pairer{}, err
 	}
-	return pairer{Pairing: chPairing, name: name, texts: adapter.Install.Texts, ids: db.identity, close: db.close}, nil
+	return pairer{Pairing: ch, name: name, texts: adapter.Install.Texts, ids: db.identity, close: db.close}, nil
 }

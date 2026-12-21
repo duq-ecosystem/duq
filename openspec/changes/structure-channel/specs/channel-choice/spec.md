@@ -186,13 +186,20 @@ the call's error.
 ```go
 type Adapter struct {
 	New func(lookup func(string) (string, bool), credential string,
-		transport http.RoundTripper, log *slog.Logger) (channel.Channel, error)
+		transport http.RoundTripper, log *slog.Logger) (Checked, error)
 	Install *Install
+}
+
+type Checked interface {
+	channel.Channel
+	channel.Pairing
+	Check(ctx context.Context) error
 }
 ```
 
 `New` builds the channel from the adapter's variables and its kept credential, without a call to the platform; its
-error names the variable or the credential. `Install` is nil for an adapter whose channel is no `Pairing`.
+error names the variable or the credential. Every channel an adapter builds pairs the owner, so the type says it and
+no caller asserts it. `Install` is nil for an adapter the installer does not offer.
 
 #### Scenario: Pipeline: An adapter builds its channel without a call to the platform
 - **GIVEN** a transport that fails every request
@@ -202,8 +209,10 @@ error names the variable or the credential. `Install` is nil for an adapter whos
 ### Requirement: What an adapter declares to the installer
 `internal/channel/adapter` SHALL declare `Install{Description string; Credential Credential; Texts Texts}`,
 `Texts{Link, Waiting, Written string}` and `Credential{Variable, Title, Description, Prompt string; Check}`, where
-`Check` is `func(ctx context.Context, answer string, value func(context.Context, string) (string, error), transport
-http.RoundTripper) (string, error)`: the line to show for a refused answer, or an error when it cannot tell.
+`Check` is `func(ctx context.Context, answer string, lookup func(key string) (string, bool), transport
+http.RoundTripper) (string, error)`: the line to show for a refused answer, or an error when it cannot tell. `lookup`
+is the lookup of the configuration the adapter's `New` reads too, so an absent variable is named once, by the
+reader of the configuration.
 
 #### Scenario: Pipeline: The check of a credential the platform cannot be asked about is an error
 - **GIVEN** a transport that fails every request

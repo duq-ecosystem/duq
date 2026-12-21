@@ -10,8 +10,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
-var _ channel.Pairing = (*Channel)(nil)
-
 // Link asks Telegram for the bot's username and returns the link that opens the bot with Start, which sends the bot
 // "/start <code>".
 func (c *Channel) Link(ctx context.Context, code string) (string, error) {

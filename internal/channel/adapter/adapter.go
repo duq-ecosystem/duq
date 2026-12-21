@@ -18,13 +18,15 @@ type Adapter struct {
 	// error names the variable or the credential.
 	New func(lookup func(key string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (Checked, error)
 	// Install is what the installer needs to pair the owner in the channel and make it the default one; nil for an
-	// adapter whose channel does not implement the pairing. With it, New returns a channel that is also a channel.Pairing.
+	// adapter the installer does not offer.
 	Install *Install
 }
 
-// Checked is a channel whose credential the composition root can check with its platform before it starts.
+// Checked is a channel that pairs the owner and whose credential the composition root can check with its platform
+// before it starts.
 type Checked interface {
 	channel.Channel
+	channel.Pairing
 	// Check asks the platform whether it accepts the channel's credential: an error that is ErrRefused when it refuses
 	// it, the error of the call for any other failure.
 	Check(ctx context.Context) error
