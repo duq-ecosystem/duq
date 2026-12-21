@@ -46,15 +46,11 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 }
 
 // richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
-// of the thinking, its &, <, >, ' and " written as entities, then the first message of the final answer, its open marks
-// closed while it is the whole answer so far; nothing when there is nothing to show. The paragraph is cut so that it
-// and the answer's first message fit in one rich message.
+// of the thinking, its &, <, >, ' and " written as entities, then the first message of the answer so far with its open
+// marks closed, the cut made after the closing so that the marks count in the limit; nothing when there is nothing to
+// show. The paragraph is cut so that it and the answer's first message fit in one rich message.
 func richDraft(d channel.Draft) string {
-	parts := markdownParts(d.Text)
-	answer := parts[0]
-	if len(parts) == 1 {
-		answer = closeMarks(answer)
-	}
+	answer := cutMarkdown(closeMarks(hardBreaks(d.Text)))[0]
 	thinking := shorten(thinkingParagraph(d.Thinking), richLimit-len(units(answer)))
 	if thinking == "" && strings.TrimSpace(answer) == "" {
 		return ""
