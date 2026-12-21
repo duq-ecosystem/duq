@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
@@ -50,7 +51,7 @@ func (p program) engine(ctx context.Context, args []string) error {
 // stops at once.
 func (p program) serveEngine(ctx context.Context) error {
 	var cfg engineConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
 	adapter, err := registry.Get(cfg.Engine)
@@ -91,7 +92,7 @@ func (p program) serveEngine(ctx context.Context) error {
 // engineHealthcheck asks gRPC's health service at DUQ_ENGINE_GRPC_ADDR whether it serves; an error unless it does.
 func (p program) engineHealthcheck(ctx context.Context) error {
 	var cfg EngineAddrConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
 	conn, err := p.dialEngine(cfg.GRPCAddr)
@@ -124,13 +125,13 @@ func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) 
 	}
 	if adapter.Runtime {
 		var cfg remoteConfig
-		if err := parse(p.env, &cfg); err != nil {
+		if err := environment.Parse(p.env, &cfg); err != nil {
 			return nil, err
 		}
 		return func(secrets.Store) (engine.Engine, error) { return p.remoteEngine(cfg.EngineAddr) }, nil
 	}
 	var cfg RuntimeConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return nil, err
 	}
 	adapter, engineCfg, err := cfg.adapter(log, p.open.transport)

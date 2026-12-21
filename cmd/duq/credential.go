@@ -20,38 +20,30 @@ func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) er
 	status := flags.Bool("status", false, "exit with 0 when the credential is kept and the platform accepts it, with 1 when it is not, and with 2 on an error")
 	return func(ctx context.Context) error {
 		if *status {
-			return interrupted(ctx, p.credentialStatus(ctx))
+			return interrupted(ctx, exitStatus(p.credentialAccepted(ctx)))
 		}
 		return interrupted(ctx, p.keepCredential(ctx))
 	}
 }
 
-// credentialStatus asks the store whether the credential of the default channel is kept. It returns errStatus when
-// it is not, and an error that ends the program with the exit status 2 when it cannot tell.
-func (p program) credentialStatus(ctx context.Context) error {
+// credentialAccepted reports whether the credential of the default channel is kept and the platform accepts it.
+func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 	name, adapter, store, closeDatabase, err := p.channelStore(ctx)
 	if err != nil {
-		return &codedError{code: 2, err: err}
+		return false, err
 	}
 	defer closeDatabase()
 	credential, err := store.Get(ctx, credentialName(name))
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
-		return errStatus
+		return false, nil
 	case err != nil:
-		return &codedError{code: 2, err: err}
-	}
-	if adapter.Install == nil {
-		return &codedError{code: 2, err: fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)}
+		return false, err
+	case adapter.Install == nil:
+		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
 	}
 	refusal, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
-	switch {
-	case err != nil:
-		return &codedError{code: 2, err: err}
-	case refusal != "":
-		return errStatus
-	}
-	return nil
+	return refusal == "", err
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing

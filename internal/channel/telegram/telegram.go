@@ -48,11 +48,11 @@ type Limit struct {
 type variables struct {
 	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-	PollGrace          int     `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty"`
-	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
-	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
-	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
-	DraftsLongSeconds  int     `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
+	PollGrace          int     `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty" positive:"true"`
+	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty" positive:"true"`
+	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty" positive:"true"`
+	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty" positive:"true"`
+	DraftsLongSeconds  int     `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty" positive:"true"`
 }
 
 // readVariables reads the channel's variables from the environment lookup returns. An error names the variable.
@@ -60,20 +60,6 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 	var v variables
 	if err := environment.Parse(lookup, &v); err != nil {
 		return Config{}, err
-	}
-	for _, n := range []struct {
-		name  string
-		value int
-	}{
-		{"DUQ_TELEGRAM_POLL_GRACE", v.PollGrace},
-		{"DUQ_TELEGRAM_DRAFTS_SHORT", v.DraftsShort},
-		{"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", v.DraftsShortSeconds},
-		{"DUQ_TELEGRAM_DRAFTS_LONG", v.DraftsLong},
-		{"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS", v.DraftsLongSeconds},
-	} {
-		if n.value <= 0 {
-			return Config{}, fmt.Errorf("%s: not above zero: %d", n.name, n.value)
-		}
 	}
 	return Config{
 		APIURL:      v.APIURL.String(),
@@ -129,14 +115,18 @@ func Adapter() channel.Adapter {
 }
 
 // checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
-// bot of token.
+// bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
 func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
 	apiURL, err := value(ctx, keyAPIURL)
 	if err != nil {
 		return "", err
 	}
-	_, err = Username(ctx, token, apiURL, transport)
-	if errors.Is(err, ErrTokenRefused) {
+	bot, err := newBot(token, apiURL, transport)
+	if err != nil {
+		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
+	}
+	_, err = bot.GetMe(ctx)
+	if rejectsToken(err) {
 		return tokenRefused, nil
 	}
 	return "", err
@@ -194,26 +184,6 @@ type callError struct {
 func (e *callError) Error() string { return e.text }
 
 func (e *callError) Unwrap() error { return e.cause }
-
-// ErrTokenRefused is the error of Username for a token that Telegram does not accept.
-var ErrTokenRefused = errors.New("telegram refused the token")
-
-// Username asks Telegram, through transport, who the bot of token is and returns its username. A token that Telegram
-// rejects, or that does not have the form of a token, is ErrTokenRefused.
-func Username(ctx context.Context, token, apiURL string, transport http.RoundTripper) (string, error) {
-	bot, err := newBot(token, apiURL, transport)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrTokenRefused, err)
-	}
-	me, err := bot.GetMe(ctx)
-	switch {
-	case rejectsToken(err):
-		return "", fmt.Errorf("%w: %w", ErrTokenRefused, err)
-	case err != nil:
-		return "", err
-	}
-	return me.Username, nil
-}
 
 var _ channel.Pairing = (*Channel)(nil)
 

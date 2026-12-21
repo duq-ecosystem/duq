@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -19,7 +20,7 @@ type channelConfig struct {
 // channelAdapter returns the name of the channel DUQ_DEFAULT_CHANNEL names and its adapter.
 func (p program) channelAdapter() (string, channel.Adapter, error) {
 	var cfg channelConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return "", channel.Adapter{}, err
 	}
 	adapter, err := p.open.channels(cfg.DefaultChannel)

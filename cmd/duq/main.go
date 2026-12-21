@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -36,6 +37,25 @@ type program struct {
 	open     outside
 }
 
+// installDir returns the install directory: the directory of the running program, its links resolved.
+func (p program) installDir() (string, error) {
+	program, err := p.open.executable()
+	if err != nil {
+		return "", err
+	}
+	program, err = filepath.EvalSymlinks(program)
+	return filepath.Dir(program), err
+}
+
+// home returns the home directory, $HOME; an absent or empty one is an error.
+func (p program) home() (string, error) {
+	home, ok := p.env("HOME")
+	if !ok || home == "" {
+		return "", errors.New("$HOME is not defined")
+	}
+	return home, nil
+}
+
 // run runs the command of args and returns the exit status; an error is printed to the standard error.
 func run(p program, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -56,6 +76,18 @@ func run(p program, args []string) int {
 
 // errStatus is an answer that the exit status 1 gives alone: nothing is printed.
 var errStatus = errors.New("exit status 1")
+
+// exitStatus returns the end of a --status: an error that ends the program with the exit status 2 when err is not
+// nil, so that it is told apart from errStatus, which ends it when ok is not set.
+func exitStatus(ok bool, err error) error {
+	switch {
+	case err != nil:
+		return &codedError{code: 2, err: err}
+	case !ok:
+		return errStatus
+	}
+	return nil
+}
 
 // codedError is an error that ends the program with its own exit status.
 type codedError struct {

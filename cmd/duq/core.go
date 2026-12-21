@@ -42,7 +42,7 @@ type RuntimeConfig struct {
 	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
 	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
 	EngineURL     string `env:"DUQ_ENGINE_URL"`
-	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty" positive:"true"`
 }
 
 type config struct {
@@ -50,10 +50,10 @@ type config struct {
 	PostgresDSN      string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
 	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	NodeName         string `env:"DUQ_NODE_NAME,required,notEmpty"`
-	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
+	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty" positive:"true"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
-	ToolsSearch      int    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
-	ToolsListing     int    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
+	ToolsSearch      int    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
+	ToolsListing     int    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty" positive:"true"`
 	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
 	StoreConfig
 	ConnectorsConfig
@@ -80,40 +80,19 @@ func (c PublicConfig) check() error {
 // of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
 	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
-	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
-	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
-	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
-	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
-	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
-	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
+	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
+	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty" positive:"true"`
+	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty" positive:"true"`
+	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty" positive:"true"`
+	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty" positive:"true"`
+	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty" positive:"true"`
+	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty" positive:"true"`
 }
 
 // check returns an error that names the variable of a wrong value.
 func (c ConnectorsConfig) check() error {
 	if !webAddress(c.RegistryURL) {
 		return fmt.Errorf("DUQ_MCP_REGISTRY_URL: not an absolute http or https address: %q", c.RegistryURL)
-	}
-	if c.SearchLimit <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_SEARCH_LIMIT: not above zero: %d", c.SearchLimit)
-	}
-	if c.Timeout <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_TIMEOUT: not above zero: %d", c.Timeout)
-	}
-	if c.SignInTimeout <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_SIGNIN_TIMEOUT: not above zero: %d", c.SignInTimeout)
-	}
-	if c.ToolsLimit <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_TOOLS_LIMIT: not above zero: %d", c.ToolsLimit)
-	}
-	if c.TextLimit <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_TEXT_LIMIT: not above zero: %d", c.TextLimit)
-	}
-	if c.ResultLimit <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_RESULT_LIMIT: not above zero: %d", c.ResultLimit)
-	}
-	if c.BodyLimit <= 0 {
-		return fmt.Errorf("DUQ_CONNECTORS_BODY_LIMIT: not above zero: %d", c.BodyLimit)
 	}
 	return nil
 }
@@ -129,25 +108,10 @@ func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, tr
 
 // limits returns the limits of the context and of the discovery of tools the configuration names.
 func (c config) limits() (agent.Limits, error) {
-	if c.ContextLimit <= 0 {
-		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_LIMIT: not above zero: %d", c.ContextLimit)
-	}
 	if c.ContextKeepTurns < 0 {
 		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
 	}
-	if c.ToolsSearch <= 0 {
-		return agent.Limits{}, fmt.Errorf("DUQ_TOOLS_SEARCH_LIMIT: not above zero: %d", c.ToolsSearch)
-	}
-	if c.ToolsListing <= 0 {
-		return agent.Limits{}, fmt.Errorf("DUQ_TOOLS_LISTING_LIMIT: not above zero: %d", c.ToolsListing)
-	}
 	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns, Search: c.ToolsSearch, Listing: c.ToolsListing}, nil
-}
-
-// parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. An error
-// names the variable.
-func parse[T any](lookup func(string) (string, bool), cfg *T) error {
-	return environment.Parse(lookup, cfg)
 }
 
 // adapter returns the engine adapter the configuration names and the configuration it gets, with the model of the
@@ -164,9 +128,6 @@ func (c RuntimeConfig) adapter(log *slog.Logger, transport http.RoundTripper) (e
 	model, err := table.Model(models.Default, c.Engine)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, err
-	}
-	if c.EngineTimeout <= 0 {
-		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_TIMEOUT: not above zero: %d", c.EngineTimeout)
 	}
 	if !filepath.IsAbs(c.EngineCommand) {
 		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
@@ -198,7 +159,7 @@ func webAddress(s string) bool {
 // standard output.
 func (p program) core(ctx context.Context) error {
 	var cfg config
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
 	limits, err := cfg.limits()

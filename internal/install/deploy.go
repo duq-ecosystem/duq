@@ -39,14 +39,14 @@ func Deploy(ctx context.Context, o DeployOptions) error {
 		image = image[:i]
 	}
 	image += ":" + o.Hash
-	if err := deployCommand(ctx, o, nil, "docker", "pull", "--quiet", image).Run(); err != nil {
+	if err := runCommand(deployCommand(ctx, o, nil, "docker", "pull", "--quiet", image)); err != nil {
 		return err
 	}
 	program := filepath.Join(o.Dir, "duq")
 	if err := replaceProgram(ctx, o, image, program); err != nil {
 		return err
 	}
-	if err := deployCommand(ctx, o, append(o.Environ, keyImage+"="+image), program, "install", "--dir", o.Dir).Run(); err != nil {
+	if err := runCommand(deployCommand(ctx, o, append(o.Environ, keyImage+"="+image), program, "install", "--dir", o.Dir)); err != nil {
 		return err
 	}
 	if env, err = installed(o.Dir); err != nil {
@@ -94,38 +94,26 @@ func copyProgram(ctx context.Context, o DeployOptions, image, path string) (err 
 	var created strings.Builder
 	create := deployCommand(ctx, o, nil, "docker", "create", image)
 	create.Stdout = &created
-	if err := create.Run(); err != nil {
+	if err := runCommand(create); err != nil {
 		return err
 	}
 	container := strings.TrimSpace(created.String())
 	defer func() {
 		remove := deployCommand(ctx, o, nil, "docker", "rm", container)
 		remove.Stdout = io.Discard
-		err = errors.Join(err, remove.Run())
+		err = errors.Join(err, runCommand(remove))
 	}()
-	return deployCommand(ctx, o, nil, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path).Run()
+	return runCommand(deployCommand(ctx, o, nil, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path))
 }
 
 // deployCommand returns the command of name and args, on the deployment's writers and without a terminal, with environ
-// as its environment, or that of the deployment when environ is nil. Its Run fails with the command line.
-func deployCommand(ctx context.Context, o DeployOptions, environ []string, name string, args ...string) *commandLine {
+// as its environment, or that of the deployment when environ is nil.
+func deployCommand(ctx context.Context, o DeployOptions, environ []string, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the deployment's commands are named by this package.
 	cmd.Dir = o.Dir
 	cmd.Env = environ
 	cmd.Stdout, cmd.Stderr = o.Out, o.Err
-	return &commandLine{Cmd: cmd}
-}
-
-// commandLine is a command whose failure names its command line.
-type commandLine struct {
-	*exec.Cmd
-}
-
-func (c *commandLine) Run() error {
-	if err := c.Cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(c.Args, " "), err)
-	}
-	return nil
+	return cmd
 }
 
 // verifyVersion checks that GET path of the server at base answers 200 with a JSON object whose version is hash.

@@ -12,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -20,7 +21,7 @@ func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
 	status := flags.Bool("status", false, "exit with 0 when the runtime is signed in, with 1 when it is not, and with 2 on an error")
 	return func(ctx context.Context) error {
 		if *status {
-			return p.loginStatus(ctx)
+			return exitStatus(p.signedIn(ctx))
 		}
 		return p.login(ctx)
 	}
@@ -42,20 +43,6 @@ func (p program) login(ctx context.Context) error {
 		return errInterrupted
 	}
 	return err
-}
-
-// loginStatus asks the configured engine whether its runtime is signed in. It returns errStatus when it is not, and
-// an error that ends the program with the exit status 2 when it cannot tell, so that the two are told apart.
-func (p program) loginStatus(ctx context.Context) error {
-	signedIn, err := p.signedIn(ctx)
-	switch {
-	case err != nil:
-		return &codedError{code: 2, err: err}
-	case !signedIn:
-		return errStatus
-	default:
-		return nil
-	}
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
@@ -80,7 +67,7 @@ type databaseConfig struct {
 // at its start; the returned function closes the database.
 func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
 	var cfg RuntimeConfig
-	if err := parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(p.env, &cfg); err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
 	adapter, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)

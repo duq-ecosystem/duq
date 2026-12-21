@@ -13,9 +13,13 @@ import (
 )
 
 // Parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. The
-// error holds every failure of the variables, each naming its variable.
+// error holds every failure of the variables, each naming its variable. Once they are read, the first integer field
+// tagged positive:"true" that is not above zero is refused.
 func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 	err := env.ParseWithOptions(cfg, env.Options{Environment: variables(reflect.TypeFor[T](), lookup)})
+	if err == nil {
+		return notPositive(reflect.ValueOf(cfg).Elem())
+	}
 	var aggregate env.AggregateError
 	if !errors.As(err, &aggregate) {
 		return err
@@ -31,6 +35,25 @@ func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 		errs = append(errs, e)
 	}
 	return errors.Join(errs...)
+}
+
+// notPositive returns the error of the first field of the struct v, or of a struct it embeds, tagged positive:"true"
+// whose value is not above zero, or nil.
+func notPositive(v reflect.Value) error {
+	for field := range v.Type().Fields() {
+		value := v.FieldByIndex(field.Index)
+		if field.Anonymous {
+			if err := notPositive(value); err != nil {
+				return err
+			}
+			continue
+		}
+		if field.Tag.Get("positive") == "true" && value.Int() <= 0 {
+			name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+			return fmt.Errorf("%s: not above zero: %d", name, value.Int())
+		}
+	}
+	return nil
 }
 
 // variables returns the variables of the struct t and of the structs it embeds that lookup holds, by the names of

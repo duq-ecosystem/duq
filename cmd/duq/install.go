@@ -25,11 +25,11 @@ func (p program) install(ctx context.Context, dir string) error {
 	case !filepath.IsAbs(dir):
 		return fmt.Errorf("--dir must be an absolute path: %s", dir)
 	}
-	home, ok := p.env("HOME")
-	if !ok || home == "" {
-		return errors.New("$HOME is not defined")
+	home, err := p.home()
+	if err != nil {
+		return err
 	}
-	err := interrupted(ctx, install.Run(ctx, install.Options{
+	err = interrupted(ctx, install.Run(ctx, install.Options{
 		Dir:    dir,
 		In:     p.in,
 		Out:    p.out,
