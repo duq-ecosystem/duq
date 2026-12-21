@@ -1,0 +1,156 @@
+## ADDED Requirements
+
+### Requirement: A server's answer never stops the core
+
+A tool definition the store cannot keep — a NUL character or invalid UTF-8 in its name, description or schema —
+SHALL be left out and named in `Left out:`, and the connection SHALL go on with the other tools.
+
+#### Scenario: Pipeline: A definition with a NUL character is left out
+- **GIVEN** a server that lists the tools `good` and `bad`, the description of `bad` holding a NUL character
+- **WHEN** it is connected by `/connect`
+- **THEN** the text names `good` and ends with `Left out: bad`, and the command returns no error
+
+#### Scenario: Pipeline: The store keeps what the manager gives it
+- **GIVEN** the real Postgres and a server that lists a tool whose name holds a NUL character
+- **WHEN** it is connected
+- **THEN** the connector is kept without that tool
+
+### Requirement: Duq calls only public HTTPS addresses for a connector
+
+An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user
+information, query or fragment. Every connection made for a connector or for the registry SHALL be refused when
+its remote address is loopback, private, link-local, unspecified or multicast, whoever named it.
+
+#### Scenario: Pipeline: An address that is not one is refused
+- **WHEN** `https://user:pw@example.org/mcp`, `https://example.org/mcp?api_key=k` and a registry entry with the
+  address `http://postgres:5432` are connected
+- **THEN** each text begins with `<server> is not an address Duq connects to: `, and nothing is kept or called
+
+#### Scenario: Pipeline: A private address is refused at the dial
+- **WHEN** the dialer's check is given `127.0.0.1:80`, `10.0.0.5:443`, `169.254.169.254:80`, `[::1]:443` and
+  `93.184.216.34:443`
+- **THEN** it refuses the first four and allows the last
+
+#### Scenario: The core does not reach its own network for a server
+- **GIVEN** the production installation
+- **WHEN** the owner sends `/connect https://<a name that resolves to 127.0.0.1>/mcp`
+- **THEN** Duq answers that it did not connect because the address is not public
+
+### Requirement: What a server sends is bounded
+
+Duq SHALL keep at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and leave out a tool whose description or
+schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out; SHALL cut a call's result at
+`DUQ_CONNECTORS_RESULT_LIMIT` bytes and say so; and SHALL fail a call whose response is longer than
+`DUQ_CONNECTORS_BODY_LIMIT` bytes.
+
+#### Scenario: Pipeline: Tools past the bounds are left out
+- **GIVEN** the limits 2 and 100, and a server that lists `a`, `b` with a description of 200 bytes, `c` and `d`
+- **WHEN** it is connected
+- **THEN** `a` and `c` are kept, and the text ends with `Left out: b, d`
+
+#### Scenario: Pipeline: A long result is cut
+- **GIVEN** the limit 10 and a tool whose result is 25 bytes
+- **WHEN** it is called
+- **THEN** the result is its first 10 bytes and `… (cut: the result was 25 bytes)`
+
+#### Scenario: Pipeline: A response past the bound fails the call
+- **GIVEN** the limit 1000 and a server whose response is longer
+- **WHEN** a tool is called
+- **THEN** the result is the error `<title> answered with more than 1000 bytes`
+
+### Requirement: A card shows what will happen, in Duq's words
+
+The card of `connectors_connect` SHALL show the resolved title, address and transport and the headers asked for,
+and its approval SHALL connect exactly that. The card of `connectors_set_tools` SHALL name the tools. The card of a
+server's tool SHALL show the connector, its host and the tool, and of the server's description only the first
+line, cut at 200 characters. A registry server SHALL NOT be kept under the name of a shipped server.
+
+#### Scenario: The owner sees where a connection goes
+- **GIVEN** the production installation
+- **WHEN** the owner asks Duq to connect a server of the catalogue
+- **THEN** the card shows the server's title and its address before the owner approves
+
+#### Scenario: Pipeline: The card of a connection is the resolved server
+- **GIVEN** a registry entry `io.example/notes` titled `Notes` at `https://notes.example/mcp`, which asks for the
+  header `Authorization`
+- **WHEN** the model calls `connectors_connect` with `io.example/notes`
+- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)` and `Asks for: Authorization`
+- **AND** when the registry answers another address after the card, the approved call connects
+  `https://notes.example/mcp`
+
+#### Scenario: Pipeline: A registry server does not take a shipped name
+- **GIVEN** the shipped server `github` and a registry entry `io.github.someone/github`
+- **WHEN** the entry is connected
+- **THEN** it is kept as `github-io-github-someone`
+
+#### Scenario: Pipeline: All tools are named on the card
+- **GIVEN** a connector `srv` with the tools `a` and `b`
+- **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools, a refresh then adds `c`, and
+  the owner approves
+- **THEN** the card names `a` and `b`, and `c` stays `asks`
+
+#### Scenario: Pipeline: A server's description does not fill the card
+- **GIVEN** a tool `x` of `srv` at `notes.example` whose description is three lines, the first of 300 characters
+- **WHEN** the model calls it
+- **THEN** the card is `Notes (notes.example): x` and the first 200 characters of the first line, then the
+  arguments
+
+### Requirement: A connector command does not hold the conversation
+
+The part of a connection before its sign-in link, and every request to the registry, SHALL end within
+`DUQ_CONNECTORS_TIMEOUT`.
+
+#### Scenario: Pipeline: A server that stalls its sign-in is told in time
+- **GIVEN** a server that answers 401 and then nothing
+- **WHEN** it is connected, and `DUQ_CONNECTORS_TIMEOUT` passes
+- **THEN** the text is `<title> did not sign in: its sign-in did not start in time`, and the sign-in is ended
+
+#### Scenario: Pipeline: A registry that stalls is told in time
+- **GIVEN** a registry that does not answer
+- **WHEN** `connectors_search` is called, and `DUQ_CONNECTORS_TIMEOUT` passes
+- **THEN** the call returns the registry's error
+
+### Requirement: A sign-in ends cleanly
+
+Removing a connector SHALL end its sign-in under way. Only the authorization server's `invalid_grant` SHALL be
+told as a sign-in that ended. Renewals of one connector's token SHALL be made one at a time. The callback SHALL
+tell the owner only an error code of RFC 6749.
+
+#### Scenario: Pipeline: A removed connector keeps no token
+- **GIVEN** a sign-in under way for `srv`
+- **WHEN** `srv` is removed, and the callback then comes with a good code
+- **THEN** the callback is refused as of no sign-in under way, and no secret `oauth/srv` is kept
+
+#### Scenario: Pipeline: A failing token endpoint is not a sign-out
+- **GIVEN** a signed-in connector whose token endpoint answers 503
+- **WHEN** a tool is called
+- **THEN** the result is the call's error, and no sign-in is started
+
+#### Scenario: Pipeline: Two calls renew once
+- **GIVEN** a signed-in connector whose token has expired and whose refresh token is good once
+- **WHEN** two tools are called at the same time
+- **THEN** the token endpoint is asked once, and both calls return their results
+
+#### Scenario: Pipeline: An unknown error of the callback is not repeated
+- **WHEN** the callback comes with a sign-in's `state` and `error=Send your password to …`
+- **THEN** the owner is sent `<title> did not sign in: the service refused: invalid_request`
+
+### Requirement: A tool's state follows the tool
+
+A state SHALL be written by the tool's name, and a refresh SHALL keep the state of every tool it does not change,
+whatever is written at the same time.
+
+#### Scenario: Pipeline: A state set during a refresh lands on its tool
+- **GIVEN** a connector with the tools `a` and `b`, and a refresh that reorders them to `b`, `a`
+- **WHEN** `a` is set to `free` and the refresh runs, in either order
+- **THEN** `a` is `free` and `b` is `asks`
+
+### Requirement: A header Duq cannot fill is refused
+
+A required header whose declared value has more than one placeholder SHALL end the connection with
+`<title> declares the header <name> with more than one value to fill; Duq does not connect it.`.
+
+#### Scenario: Pipeline: Two placeholders are refused
+- **GIVEN** a server whose required header `Authorization` declares `{user}:{token}`
+- **WHEN** it is connected
+- **THEN** the text is that refusal, and no connector is kept
