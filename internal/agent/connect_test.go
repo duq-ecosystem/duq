@@ -36,7 +36,7 @@ func (c *connectorCalls) Calls() []string {
 func newConnectorCore(t *testing.T, calls *connectorCalls, ch channel.Channel) (*Agent, *journaltest.Journal) {
 	t.Helper()
 	j := journaltest.New()
-	return New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, calls.run, nil, ch), j
+	return newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Connectors: calls.run, Channels: []channel.Channel{ch}}), j
 }
 
 func TestTheConnectorCommandsAreAnsweredByTheCoreAndLeaveTheJournal(t *testing.T) {
@@ -91,8 +91,7 @@ func TestAStrangerConnectsNothing(t *testing.T) {
 func TestTheOwnerIsToldATextInTheDefaultChannel(t *testing.T) {
 	t.Parallel()
 	ch := &approvalChannel{plainChannel: plainChannel{name: "telegram"}}
-	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{},
-		(&connectorCalls{}).run, nil, ch)
+	a := newAgent(t, Parts{Journal: journaltest.New(), Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Connectors: (&connectorCalls{}).run, Channels: []channel.Channel{ch}})
 	if err := a.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +106,7 @@ func TestTheOwnerIsToldATextInTheDefaultChannel(t *testing.T) {
 func TestAFailedTellKeepsTheTextOutOfItsError(t *testing.T) {
 	t.Parallel()
 	ch := newRefusingChannel()
-	a := New(discard, nil, journaltest.New(), paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{},
-		(&connectorCalls{}).run, nil, ch)
+	a := newAgent(t, Parts{Journal: journaltest.New(), Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Connectors: (&connectorCalls{}).run, Channels: []channel.Channel{ch}})
 	if err := a.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

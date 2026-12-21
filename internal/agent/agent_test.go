@@ -9,12 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
 // discard is the log of the agents of these tests.
@@ -53,6 +55,60 @@ func paired(t *testing.T) *identitytest.Identity {
 		t.Fatal(err)
 	}
 	return ids
+}
+
+// newAgent returns the agent of the parts; a test that does not look at the log, the engine or the gate leaves them
+// out.
+func newAgent(t *testing.T, p Parts) *Agent {
+	t.Helper()
+	if p.Log == nil {
+		p.Log = discard
+	}
+	if p.Engine == nil {
+		p.Engine = &stepEngine{}
+	}
+	if p.Gate == nil {
+		p.Gate = approval.NewGate(toolstest.New())
+	}
+	a, err := New(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// allParts returns the parts of an agent of the owner of paired whose one channel is ch.
+func allParts(t *testing.T, ch channel.Channel) Parts {
+	t.Helper()
+	return Parts{
+		Log: discard, Engine: &stepEngine{}, Gate: approval.NewGate(toolstest.New()), Journal: journaltest.New(),
+		Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(),
+		Channels: []channel.Channel{ch},
+	}
+}
+
+func TestPipelineTheAgentIsNotBuiltWithoutItsGate(t *testing.T) {
+	t.Parallel()
+	p := allParts(t, &plainChannel{name: "telegram"})
+	p.Gate = nil
+
+	a, err := New(p)
+
+	if a != nil || err == nil || !strings.Contains(err.Error(), "Gate") {
+		t.Fatalf("New returned %v, %v; want no agent and an error that names the Gate", a, err)
+	}
+}
+
+func TestTheAgentIsNotBuiltWithoutItsDefaultChannel(t *testing.T) {
+	t.Parallel()
+	p := allParts(t, &plainChannel{name: "telegram"})
+	p.DefaultChannel = "signal"
+
+	a, err := New(p)
+
+	if a != nil || err == nil || !strings.Contains(err.Error(), `"signal"`) {
+		t.Fatalf("New returned %v, %v; want no agent and an error that names the channel signal", a, err)
+	}
 }
 
 // current is the version of the agents of these tests that do not look at the greeting of a version.
@@ -102,7 +158,7 @@ func TestCoreWithoutAnOwnerDoesNotStart(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, identitytest.New(), Limits{Tokens: 1}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: identitytest.New(), Limits: Limits{Tokens: 1}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	err := a.Start(context.Background())
 	if err == nil || err.Error() != "no owner is paired; run the install command on the server" {
@@ -131,7 +187,7 @@ func TestUndeliveredAnswerStopsTheCore(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -163,7 +219,7 @@ func TestASilentAnswerNeedsNoChannel(t *testing.T) {
 		Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
 	}))
 	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -186,7 +242,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
@@ -202,7 +258,7 @@ func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}); err != nil {
 		t.Fatal(err)
@@ -228,7 +284,7 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"})
 
@@ -244,7 +300,7 @@ func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
 		t.Fatal(err)
@@ -263,7 +319,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(discard, nil, j, ids, Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)
@@ -296,7 +352,7 @@ func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 	m := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}
 
 	if err := a.accept(context.Background(), ch, m); err != nil {
@@ -328,7 +384,7 @@ func (failingJournal) Append(context.Context, ...journal.Event) error { return e
 func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	t.Parallel()
 	ch := newRefusingChannel()
-	a := New(discard, nil, failingJournal{journaltest.New()}, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: failingJournal{journaltest.New()}, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
 
@@ -349,7 +405,7 @@ func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
 	})
 	input.Origin = "telegram:1"
 	seq := appendEvent(t, j, input)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -387,7 +443,7 @@ func TestATurnTheCoreStoppedInStaysOpenAfterTheStart(t *testing.T) {
 	ch := newRefusingChannel()
 	seq := interrupted(t, j, ch.Name())
 	before := types(t, j)
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -406,7 +462,7 @@ func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 	j := journaltest.New()
 	ch := newRefusingChannel()
 	interrupted(t, j, ch.Name())
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -421,7 +477,7 @@ func TestAMessagesInputHasTheKindMessage(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	ch := newRefusingChannel()
-	a := New(discard, nil, j, paired(t), Limits{Tokens: 100}, current, ch.Name(), Engines{}, nil, nil, ch)
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
 	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)

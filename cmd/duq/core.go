@@ -239,9 +239,19 @@ func (p program) core(ctx context.Context) error {
 	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
 	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
 		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
-	manager, err := cfg.manager(db.connectors, store, p.open.connectors, s.signIns)
-	if err != nil {
+	if err := s.build(cfg, limits, eng, store, p.open.connectors); err != nil {
 		return errors.Join(err, eng.Close())
+	}
+	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
+		eng.Close())
+}
+
+// build builds the agent of the core on eng, with the connectors of the core, kept in store and reached through
+// transport, as its tools.
+func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store secrets.Store, transport http.RoundTripper) error {
+	manager, err := cfg.manager(s.db.connectors, store, transport, s.signIns)
+	if err != nil {
+		return err
 	}
 	engines := agent.Engines{
 		Current: cfg.Engine,
@@ -250,10 +260,12 @@ func (p program) core(ctx context.Context) error {
 			return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 		},
 	}
-	s.agent = agent.New(log, eng, db.journal, db.identity, limits, agent.Version{Name: version.Version(), Notes: notesSince},
-		ch.Name(), engines, manager.Command, approval.NewGate(connectors.NewProvider(manager)), ch)
-	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
-		eng.Close())
+	s.agent, err = agent.New(agent.Parts{
+		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Journal: s.db.journal,
+		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
+		DefaultChannel: s.ch.Name(), Engines: engines, Connectors: manager.Command, Channels: []channel.Channel{s.ch},
+	})
+	return err
 }
 
 // parts builds the default channel named name through its adapter, and the engine by newEngine, both with what they
