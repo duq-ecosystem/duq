@@ -7,7 +7,7 @@ the code. The count of working code is taken by:
 
 ## Goals / Non-Goals
 
-Goal: every item below done, the count at least 150 lines lower, no behaviour changed. Non-goal: any item not listed.
+Goal: every item below done, the count at least 300 lines lower, no behaviour changed. Non-goal: any item not listed.
 
 ## Decisions
 
@@ -46,6 +46,42 @@ Goal: every item below done, the count at least 150 lines lower, no behaviour ch
 4. `cmd/duq`: `parse` and `program.parts` leave; their one caller each does the work.
 5. `cmd/duq-node`: `writeUnit` is `os.WriteFile` and `os.Chmod` with the mode 0644; `replaceWith` leaves.
 6. `telegram`: `Username` and `ErrTokenRefused` leave into `checkToken`.
+
+### D-6. What the parts share, by one type each
+
+Found by reading every file of the working code. Each item replaces copies by one declaration.
+
+1. `engine.Kept[P interface{ Stop() error }]` in `internal/engine/process.go`: the kept runtime of an adapter of a
+   vendor's CLI. `Get() (P, bool)`, `Set(P)`, `Stop() error` (stops and forgets the kept one; nil without one),
+   `Close() error` (marks closed, then `Stop`), `Closed() bool`; `engine.ErrClosed` is the one error of a closed
+   engine. `claude.Engine` and `antigravity.Engine` hold it in place of their fields `proc`/`rt` and `closed`, of
+   their methods `stop` and of their own `errClosed`. `engine.Timed` takes a function `stop func() error` and joins
+   its error to `ErrTimeout`; the two adapters lose that branch.
+2. `mcpbridge.Bridge.Taken() ([]dialog.Part, error)`: the parts of the step and the first error of the provider;
+   the two adapters call it in place of `TakeParts` followed by `Err`.
+3. `dialog.Text(role, text) dialog.Message`: the message of one text part; every place that writes that literal in
+   the working code calls it.
+4. `internal/agent`: one generic function `decode[T any](e journal.Event) (T, error)`; every handler of the fold
+   that begins by unmarshalling the event's data calls it.
+5. `tools.Tool.Schema() json.RawMessage`: the input schema, or `EmptySchema` when the tool names none; `native`,
+   `mcpbridge` and `discovery` call it.
+6. `internal/connectors`: one method of the manager returns a kept connector or the text told for an unknown one;
+   `Key`, `SetTools`, `Refresh` and `Remove` call it. The vault reads and writes a JSON secret by one generic pair
+   of functions; `keys` and `grant` use them.
+7. A new package `internal/atomicfile` with one function `Write(path string, data []byte, mode fs.FileMode) error`:
+   a temporary file beside the path, written, given the mode, closed and renamed over the path, removed on a
+   failure. `install.replace` (0600), `credentials/file.Save` (0600) and the unit file of `duq-node install` (0644) call
+   it; `fill`, `replaceWith` and their copies leave. The rule of `.golangci.yaml` that lists what `cmd/duq-node`
+   imports gains `internal/atomicfile`, and `AGENTS.md` gains its row. This item replaces D-3.5.
+8. `internal/environment`: a field tagged `positive:"true"` is refused by `Parse` when it is not above zero, with
+   the text `<variable>: not above zero: <value>`, the first such field in the order of the struct. The checks of
+   that text in `cmd/duq/core.go` (`limits`, `ConnectorsConfig.check`, `DUQ_ENGINE_TIMEOUT`) and in
+   `telegram.readVariables` leave; the check of `DUQ_CONTEXT_KEEP_TURNS` stays as it is.
+9. `nodes.ValidKey(key string) bool`: the one check of the form of a node's key; `cmd/duq/node.go` and
+   `cmd/duq-node/node.go` call it and keep their own texts.
+10. `cmd/duq`: one function reads the standard input as one line without its newline (`keepCredential`,
+    `keepNodeKey`); `listen` opens its three listeners by one loop over the variable's name and the address;
+    `server.run` waits for the failure of any of the three servers on one channel.
 
 ### D-4. An item that does not hold
 
