@@ -124,9 +124,9 @@ func (p *Plain) Wait(ctx context.Context, _ string, run func(ctx context.Context
 	return err
 }
 
-// Line prints text as a line.
-func (p *Plain) Line(text string) error {
-	_, err := fmt.Fprintln(p.out, text)
+// Tell prints line as a line.
+func (p *Plain) Tell(line string) error {
+	_, err := fmt.Fprintln(p.out, line)
 	return err
 }
 

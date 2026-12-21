@@ -34,7 +34,7 @@ func public(ctx context.Context, s Screen, port string) (address string, edge bo
 	if edge, err = askEdge(ctx, s); err != nil || edge {
 		return address, edge, err
 	}
-	return address, false, s.Line("Forward " + address + "/oauth/ to " + local + port)
+	return address, false, s.Tell("Forward " + address + "/oauth/ to " + local + port)
 }
 
 // askAddress asks for the public address of Duq. Input that has ended answers it empty: a deployment, which runs the

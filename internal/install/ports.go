@@ -15,8 +15,7 @@ var ErrNoAnswer = errors.New("no answer to the question")
 // Screen is the terminal of the installer: its dialogue and its steps.
 type Screen interface {
 	Dialogue
-	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
-	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
+	Steps
 }
 
 // Dialogue is what the installer shows and asks.
@@ -27,10 +26,16 @@ type Dialogue interface {
 	Choose(ctx context.Context, question string, options []Option) (string, error)
 	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it.
 	Ask(ctx context.Context, question Question, check Check) (string, error)
-	// Line shows text as a line of its own.
-	Line(text string) error
+	// Tell shows line as a line of its own.
+	Tell(line string) error
 	// Done shows that the installation is over: the title, and a note that is not empty where there is room for it.
 	Done(title, note string) error
+}
+
+// Steps is what the installer runs on its terminal.
+type Steps interface {
+	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
+	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
 }
 
 // Pairing is the terminal of the command that pairs the owner.

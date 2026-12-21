@@ -325,9 +325,9 @@ func (s *Styled) spinner() spinner.Spinner {
 	}
 }
 
-// Line shows text as a line of its own.
-func (s *Styled) Line(text string) error {
-	_, err := fmt.Fprintln(s.lines, text)
+// Tell shows line as a line of its own.
+func (s *Styled) Tell(line string) error {
+	_, err := fmt.Fprintln(s.lines, line)
 	return err
 }
 
