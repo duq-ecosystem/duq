@@ -34,26 +34,21 @@ type Note struct {
 // NotesSince returns the notes of every version after last up to Version, oldest first. With last empty, or with no
 // version after last up to Version, it returns the note of Version alone.
 func NotesSince(last string) ([]Note, error) {
-	names, err := fs.Glob(notes, "notes/*")
+	shipped, err := fs.Sub(notes, "notes")
 	if err != nil {
 		return nil, err
 	}
-	all := make([]Note, 0, len(names))
-	for _, name := range names {
-		text, err := fs.ReadFile(notes, name)
-		if err != nil {
-			return nil, err
-		}
-		v := strings.TrimSuffix(strings.TrimPrefix(name, "notes/"), ".md")
-		all = append(all, Note{Version: v, Text: strings.TrimSuffix(string(text), "\n")})
-	}
-	return since(all, Version(), last)
+	return Since(shipped, Version(), last)
 }
 
-// since keeps the notes of the versions greater than last and not greater than current, ordered by version; when last
-// is empty or none is kept, the note of current alone. A version that is not of four parts, or a current version
-// without a note, is an error.
-func since(all []Note, current, last string) ([]Note, error) {
+// Since returns, of the notes <version>.md in the directory dir, those of the versions greater than last and not
+// greater than current, ordered by version; when last is empty or none is kept, the note of current alone. A version
+// that is not of four parts, or a current version without a note, is an error.
+func Since(dir fs.FS, current, last string) ([]Note, error) {
+	all, err := read(dir)
+	if err != nil {
+		return nil, err
+	}
 	byVersion := map[string]Note{}
 	parsed := map[string][]int{}
 	for _, n := range all {
@@ -103,4 +98,21 @@ func parse(v string) ([4]int, error) {
 		parts[i] = n
 	}
 	return parts, nil
+}
+
+// read returns the notes <version>.md of the directory dir, in the order of their names.
+func read(dir fs.FS) ([]Note, error) {
+	names, err := fs.Glob(dir, "*.md")
+	if err != nil {
+		return nil, err
+	}
+	all := make([]Note, 0, len(names))
+	for _, name := range names {
+		text, err := fs.ReadFile(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, Note{Version: strings.TrimSuffix(name, ".md"), Text: strings.TrimSuffix(string(text), "\n")})
+	}
+	return all, nil
 }
