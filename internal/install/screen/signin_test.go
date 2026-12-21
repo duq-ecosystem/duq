@@ -15,7 +15,7 @@ import (
 const signInQuestion = "API key of the model provider"
 
 func (d *display) signIn() install.SignIn {
-	return styledSignIn{NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})}
+	return styledSignIn{d.colour()}
 }
 
 func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {

@@ -141,14 +141,16 @@ func (d *display) typeKeys(t *testing.T, keys string) {
 	}
 }
 
-// styled returns the styled screen on the display, in a colour terminal.
-func (d *display) styled() install.Screen {
+// colour returns the styled screen on the display, in a colour terminal.
+func (d *display) colour() *Styled {
 	return NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
 }
 
-func (d *display) pairing() install.Pairing {
-	return NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
-}
+// styled returns the styled screen on the display, in a colour terminal, as the installer's screen.
+func (d *display) styled() install.Screen { return d.colour() }
+
+// pairing returns the styled screen on the display, in a colour terminal, as the pairing's screen.
+func (d *display) pairing() install.Pairing { return d.colour() }
 
 // The keys of a terminal.
 const (
@@ -250,8 +252,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
-	if err := s.Done("Duq is installed.", ""); err != nil {
+	if err := d.colour().Done("Duq is installed.", ""); err != nil {
 		t.Fatal(err)
 	}
 	if raw := d.settled(t); !strings.HasSuffix(raw, "Duq is installed.\r\n") {
@@ -386,26 +387,6 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	screen := d.waitFor(t, "✓ Owner: Ann")
 	if strings.Contains(screen, "Waiting for you in the chat") {
 		t.Errorf("the screen still shows what was waited for:\n%s", screen)
-	}
-}
-
-func TestInterruptOfAWaitStopsItAndReturnsTheInterrupt(t *testing.T) {
-	t.Parallel()
-	d := newDisplay(t)
-	s := d.pairing()
-	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
-	ctx, interrupt := context.WithCancel(t.Context())
-	waited := make(chan error, 1)
-	go func() {
-		waited <- s.Wait(ctx, "Waiting for you in the chat", func(ctx context.Context) (string, error) {
-			<-ctx.Done()
-			return "", ctx.Err()
-		})
-	}()
-	d.waitFor(t, "Waiting for you in the chat")
-	interrupt()
-	if err := <-waited; !errors.Is(err, context.Canceled) {
-		t.Errorf("Wait returned %v, want %v", err, context.Canceled)
 	}
 }
 

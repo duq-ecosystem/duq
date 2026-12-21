@@ -87,12 +87,11 @@ func rowOf(d *display, text string) int {
 	return slices.IndexFunc(d.vt.Content, func(row []rune) bool { return strings.TrimRight(string(row), " ") == text })
 }
 
-func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
-	t.Parallel()
-	d := newDisplay(t)
-	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatal(err)
-	}
+// hyperlinkUnderThePrompt waits for the output on d to settle and checks that it shows the pairing link as one
+// hyperlink around it, closed, with no button, the prompt, the link and the hint on rows of their own in order; it
+// returns the raw output.
+func hyperlinkUnderThePrompt(t *testing.T, d *display) string {
+	t.Helper()
 	raw := d.settled(t)
 	opened, closed := hyperlinked(raw)
 	if !slices.Equal(opened, []string{"id=duq-link", pairingLink, pairingLink}) || !slices.Equal(closed, []string{""}) {
@@ -105,6 +104,16 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	if prompt < 0 || rowOf(d, pairingLink) != prompt+1 || rowOf(d, hint) != prompt+2 {
 		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
 	}
+	return raw
+}
+
+func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
+		t.Fatal(err)
+	}
+	hyperlinkUnderThePrompt(t, d)
 }
 
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
@@ -114,18 +123,7 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
-	raw := d.settled(t)
-	opened, closed := hyperlinked(raw)
-	if !slices.Equal(opened, []string{"id=duq-link", pairingLink, pairingLink}) || !slices.Equal(closed, []string{""}) {
-		t.Errorf("the hyperlinks are %q, closed by %q; want one to the link around it, closed:\n%q", opened, closed, raw)
-	}
-	if screen := d.screen(); button.MatchString(screen) {
-		t.Errorf("the screen holds the button %q:\n%s", button.FindString(screen), screen)
-	}
-	prompt := rowOf(d, "Open this link in the chat:")
-	if prompt < 0 || rowOf(d, pairingLink) != prompt+1 || rowOf(d, hint) != prompt+2 {
-		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
-	}
+	raw := hyperlinkUnderThePrompt(t, d)
 	if colour.MatchString(raw) || strings.ContainsAny(raw, halfBlocks) {
 		t.Errorf("the output without colours holds a colour or a QR code:\n%q", raw)
 	}
