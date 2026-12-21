@@ -335,18 +335,25 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
+		start := channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "/start", Command: "start"}
 
-		serve(t, p, ch, message("7", "hello"))
+		serve(t, p, ch, message("7", "hello"), message("7", "hello"), start)
 
-		sent(t, ch, "send 4242: ok")
-		want := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
-		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
+		sent(t, ch, "send 4242: ok", "send 4242: ok")
+		turn := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
+		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(turn, turn); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v, want %v", got, want)
 		}
-		if got, want := data(t, p.Journal, modelReplied), []string{
-			`{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":""}`,
-		}; !slices.Equal(got, want) {
-			t.Errorf("the journal stores the reply as %s, want %s", got, want)
+		reply := `{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":""}`
+		if got := data(t, p.Journal, modelReplied); !slices.Equal(got, []string{reply, reply}) {
+			t.Errorf("the journal stores the replies as %s, want %s twice", got, reply)
+		}
+		want := []string{
+			`{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"hello"}]}}`,
+			`{"kind":"message","channel":"example","address":"4242","user":"owner","command":"start","message":{"role":"user","parts":[{"type":"text","content":"/start"}]}}`,
+		}
+		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, want) {
+			t.Errorf("the journal keeps the inputs %s, want each once with the owner and its command %s", got, want)
 		}
 	})
 }
@@ -467,38 +474,6 @@ func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
 	}
 }
 
-func TestTheOwnersMessagesAreKeptWithTheOwnerAndTheirCommand(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ch, p := example(t)
-
-		serve(t, p, ch, message("7", "hello"), channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "/start", Command: "start"})
-
-		want := []string{
-			`{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"hello"}]}}`,
-			`{"kind":"message","channel":"example","address":"4242","user":"owner","command":"start","message":{"role":"user","parts":[{"type":"text","content":"/start"}]}}`,
-		}
-		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, want) {
-			t.Fatalf("the journal keeps the inputs %s, want %s", got, want)
-		}
-	})
-}
-
-func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ch, p := example(t)
-		eng := enginetest.New(enginetest.Answer("ok"))
-		p.Engine = eng
-
-		serve(t, p, ch, message("7", "hello"), message("7", "hello"))
-
-		if got := data(t, p.Journal, inputReceived); len(got) != 2 || len(eng.Requests()) != 1 {
-			t.Fatalf("the journal holds the inputs %s and the engine ran %d times, want the message once", got, len(eng.Requests()))
-		}
-	})
-}
-
 // failingJournal is a journal in memory whose every append fails once it is failing.
 type failingJournal struct {
 	journal.Journal
@@ -533,44 +508,26 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	})
 }
 
-func TestAnInputKeptBeforeAStopIsTheNextTurn(t *testing.T) {
+func TestPipelineAnInterruptedTurnIsGivenToTheEngineAgainWithoutASession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		add(t, p.Journal, input(t, "example:1", inputData{
-			Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, "hello"),
-		}))
-
-		if err := running(t, p)(); err != nil {
-			t.Fatal(err)
-		}
-		sent(t, ch, "send 4242: ok")
-	})
-}
-
-func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		_, p := example(t)
-		eng := enginetest.New(enginetest.Answer("two"))
+		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
 		p.Engine = eng
 		answered(t, p.Journal, kindMessage, "example:1", "first", "one", "kept")
-		seq := add(t, p.Journal, input(t, "example:2", inputData{
-			Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, "second"),
-		}))
+		seq := add(t, p.Journal, input(t, "example:2", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("second")}))
 		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, input(t, "example:3", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("third")}))
 
 		if err := running(t, p)(); err != nil {
 			t.Fatal(err)
 		}
-		want := []dialog.Message{
-			dialog.TextMessage(dialog.User, "first"), dialog.TextMessage(dialog.Assistant, "one"), dialog.TextMessage(dialog.User, "second"),
+		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 2 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
+			t.Fatalf("the engine was asked %+v, want the interrupted turn first in a new session, then the input kept", got)
 		}
-		if got := eng.Requests(); len(got) != 1 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
-			t.Fatalf("the engine was asked %+v, want the turn once in a new session", got)
-		}
-		if got, want := typesAfter(t, p.Journal, seq+1), []string{modelReplied, turnFinished, answerDelivered}; !slices.Equal(got, want) {
-			t.Fatalf("the journal holds %v after the turn's start, want %v", got, want)
+		sent(t, ch, "send 4242: after second", "send 4242: after third")
+		if got := data(t, p.Journal, turnStarted); len(got) != 3 {
+			t.Errorf("the journal holds %d turn.started, want one for each of the three turns", len(got))
 		}
 	})
 }
