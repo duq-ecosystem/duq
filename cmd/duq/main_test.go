@@ -278,10 +278,12 @@ func TestCoreRefusesToStartWithoutTheLimitsOfTheDiscovery(t *testing.T) {
 	}
 }
 
+// Pipeline: A value that must be above zero is refused when it is read.
 func TestCoreRefusesAnEngineTimeLimitOfZero(t *testing.T) {
 	t.Parallel()
 	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")
-	assertOneLineError(t, runCore(t, "rev", with(env, "DUQ_ENGINE_TIMEOUT", "0")), "DUQ_ENGINE_TIMEOUT")
+	assertOneLineError(t, runCore(t, "rev", with(env, "DUQ_ENGINE_TIMEOUT", "0")),
+		"DUQ_ENGINE_TIMEOUT: not above zero: 0")
 }
 
 func TestCoreRefusesAProviderEngineWithoutAnAddress(t *testing.T) {
