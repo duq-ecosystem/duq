@@ -282,8 +282,8 @@ from its caller.
 `internal/install/compose` SHALL implement the ports `Stack`, `Machine` and `Core` of the installer: it is the one
 place that builds a command line of Docker, of Docker Compose and of a program of the host, that gives a started
 program its environment (the lines it is built with, and nothing of its own process), and that asks the installed
-core over HTTP by the transport it is built with. It SHALL import the standard library and `internal/install`, and
-SHALL be imported only by `cmd/duq`.
+core over HTTP by the transport it is built with. It SHALL import the standard library, `internal/install` and
+`internal/atomicfile`, which replaces the copied program whole, and SHALL be imported only by `cmd/duq`.
 
 #### Scenario: Pipeline: The installer on the real Docker Compose installs Duq
 - **WHEN** the tests of `test/compose` run the built `duq install` on the machine's Docker

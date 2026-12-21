@@ -23,7 +23,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-// Options is what an installation and a deployment run with.
+// Options is what an installation runs with.
 type Options struct {
 	// Dir is the absolute path of the install directory.
 	Dir string
