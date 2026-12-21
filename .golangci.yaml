@@ -255,6 +255,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/command$
             - github.com/duq-ecosystem/duq/internal/connectors/mcp$
             - github.com/duq-ecosystem/duq/internal/connectors/registry$
             - github.com/duq-ecosystem/duq/internal/secrets$
