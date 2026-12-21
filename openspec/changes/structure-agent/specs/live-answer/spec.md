@@ -30,7 +30,7 @@ adapters are stated by their own capabilities. The application SHALL know nothin
 
 ### Requirement: The drafter shows the latest report, one call at a time
 `live.go` SHALL hold one drafter per model call: one goroutine that makes the draft calls, the latest reported
-message under a mutex, and a channel of capacity one that says a report is not shown yet, so the engine's watcher
+message in an atomic pointer, and a channel of capacity one that says a report is not shown yet, so the engine's watcher
 never blocks. The turns SHALL close the drafter once, after the model call returns and before the outcome is
 written; closing waits for a draft call on its way. Its draft is `channel.Draft{Thinking, Text}`, the reasoning so
 far and what `silence.go` lets be shown.
@@ -72,7 +72,7 @@ empty, not a number or not above zero. None has a default in code.
 
 ### Requirement: The libraries of live-answer
 The drafter SHALL use the standard library only: `context.WithCancelCause` carries a failed draft to the model
-call, `sync.Mutex` guards the latest report. It is written by hand, about eighty lines, since no maintained library
+call, `sync/atomic` keeps the latest report. It is written by hand, about eighty lines, since no maintained library
 shows "the latest value, one call at a time, driven by events alone"; a rate limiter would add the timer this
 capability forbids.
 
