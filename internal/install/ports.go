@@ -66,8 +66,8 @@ type Stack interface {
 	// Status runs duq <command> --status in a new container of the service, with its output on stdout and stderr, and
 	// returns true for the exit status 0 and false for 1; any other end is an error that names the command.
 	Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error)
-	// Dialogue runs duq <command> in a new container of the service on the installer's terminal; the exit status 130,
-	// of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
+	// Dialogue runs duq <command> in a new container of the service on the installer's terminal; the exit status
+	// InterruptedStatus, of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
 	Dialogue(ctx context.Context, service, command string) error
 }
 

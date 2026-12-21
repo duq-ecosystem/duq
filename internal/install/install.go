@@ -47,8 +47,11 @@ type Options struct {
 // line under it.
 const closing = "Duq is installed."
 
-// ErrDialogueInterrupted is the error of a dialogue in the stack that the owner stopped with Ctrl-C. The command in
-// the container has printed that it was interrupted.
+// InterruptedStatus is the exit status of a command of Duq that the owner stopped with Ctrl-C.
+const InterruptedStatus = 130
+
+// ErrDialogueInterrupted is the error of a dialogue in the stack that ended with InterruptedStatus. The command in the
+// container has printed that it was interrupted.
 var ErrDialogueInterrupted = errors.New("the dialogue in the container was interrupted")
 
 // errNoPairing is the error of a default channel whose adapter does not implement the pairing.

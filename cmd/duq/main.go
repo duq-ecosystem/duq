@@ -112,11 +112,11 @@ func exitStatus(ok bool, err error) error {
 }
 
 // errInterrupted ends a command that SIGINT or SIGTERM stopped with the conventional exit status of an interrupt.
-var errInterrupted = &codedError{code: 130, err: errors.New("interrupted")}
+var errInterrupted = &codedError{code: install.InterruptedStatus, err: errors.New("interrupted")}
 
 // errInterruptedShown ends with the exit status of an interrupt a command whose dialogue in another process was
 // stopped with Ctrl-C: that process has printed `duq: interrupted`, so nothing more is printed.
-var errInterruptedShown = &codedError{code: 130, silent: true, err: errors.New("interrupted")}
+var errInterruptedShown = &codedError{code: install.InterruptedStatus, silent: true, err: errors.New("interrupted")}
 
 // interrupted returns the end of a command that waits for the owner, given the error it returned in ctx, which SIGINT
 // and SIGTERM cancel. A command that failed once a signal had arrived was stopped by it, whatever the step it was at
