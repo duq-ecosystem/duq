@@ -47,8 +47,7 @@ func assistant(text string) dialog.Message { return dialog.TextMessage(dialog.As
 func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		eng := replying(func(text string) (string, dialog.Usage, error) {
 			if text == "second" {
 				return "", dialog.Usage{}, errors.New("the model did not answer in time")
@@ -73,8 +72,7 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		eng := replying(func(text string) (string, dialog.Usage, error) {
 			if text == "ok" {
 				return silence, dialog.Usage{}, nil
@@ -106,8 +104,7 @@ func TestTheContextIsCompactedWhenTheTokensOfTheLatestCallReachTheLimit(t *testi
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				ch := channeltest.New("example")
-				p := parts(t, ch.Approvals())
+				ch, p := example(t)
 				p.Limits = Limits{Tokens: c.limit}
 				eng := replying(func(string) (string, dialog.Usage, error) {
 					return "hello", dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, nil
@@ -133,8 +130,7 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 		t.Run(strconv.FormatInt(c.limit, 10), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				ch := channeltest.New("example")
-				p := parts(t, ch.Approvals())
+				ch, p := example(t)
 				p.Limits = Limits{Tokens: c.limit}
 				seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("hi")}))
 				add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
@@ -157,8 +153,7 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		p.Limits = Limits{Tokens: 100}
 		eng := replying(func(text string) (string, dialog.Usage, error) {
 			switch text {
@@ -192,8 +187,7 @@ func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testi
 func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		p.Limits = Limits{Tokens: 100, KeepTurns: 1}
 		eng := replying(func(text string) (string, dialog.Usage, error) {
 			switch text {

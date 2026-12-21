@@ -58,6 +58,13 @@ func parts(t *testing.T, ch channel.Channel) Parts {
 	}
 }
 
+// example returns a channel example with approvals and the parts of an agent whose one channel it is.
+func example(t *testing.T) (*channeltest.Channel, Parts) {
+	t.Helper()
+	ch := channeltest.New("example")
+	return ch, parts(t, ch.Approvals())
+}
+
 // greet appends the greeting of the version, which left nothing in the context, to the journal.
 func greet(t *testing.T, j journal.Journal, version string) {
 	t.Helper()
@@ -327,8 +334,7 @@ func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 
 		serve(t, p, ch, message("7", "hello"))
 
@@ -348,8 +354,7 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		p.Engine = enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
 			<-ctx.Done()
 			return engine.Reply{}, ctx.Err()
@@ -420,8 +425,7 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				ch := channeltest.New("example")
-				p := parts(t, ch.Approvals())
+				ch, p := example(t)
 				probe := commandtest.New("probe", command.Reply{Text: "probed"}, nil)
 				p.Commands = []command.Command{probe}
 
@@ -445,8 +449,7 @@ func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				ch := channeltest.New("example")
-				p := parts(t, ch.Approvals())
+				ch, p := example(t)
 				stop := running(t, p)
 				ch.Fail(errUnreachable)
 
@@ -467,8 +470,7 @@ func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
 func TestTheOwnersMessagesAreKeptWithTheOwnerAndTheirCommand(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 
 		serve(t, p, ch, message("7", "hello"), channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "/start", Command: "start"})
 
@@ -485,8 +487,7 @@ func TestTheOwnersMessagesAreKeptWithTheOwnerAndTheirCommand(t *testing.T) {
 func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		eng := enginetest.New(enginetest.Answer("ok"))
 		p.Engine = eng
 
@@ -517,8 +518,7 @@ func (j *failingJournal) Append(ctx context.Context, events ...journal.Event) er
 func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		j := &failingJournal{Journal: p.Journal}
 		p.Journal = j
 		stop := running(t, p)
@@ -536,8 +536,7 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 func TestAnInputKeptBeforeAStopIsTheNextTurn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		add(t, p.Journal, input(t, "example:1", inputData{
 			Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, "hello"),
 		}))
@@ -552,8 +551,7 @@ func TestAnInputKeptBeforeAStopIsTheNextTurn(t *testing.T) {
 func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		_, p := example(t)
 		eng := enginetest.New(enginetest.Answer("two"))
 		p.Engine = eng
 		answered(t, p.Journal, kindMessage, "example:1", "first", "one", "kept")
