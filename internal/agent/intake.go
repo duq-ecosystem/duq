@@ -42,7 +42,7 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		if !known || !user.Owner {
 			return nil
 		}
-		return in.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
+		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 			Kind:       kindApproval,
 			Channel:    in.place.channel,
 			Address:    in.place.address,
@@ -63,7 +63,7 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	if c, ok := in.commands[m.Command]; ok {
 		return in.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
 	}
-	return in.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
+	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 		Kind:    kindMessage,
 		Channel: ch.Name(),
 		Address: m.Address,
@@ -71,4 +71,9 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
+}
+
+// origin returns the origin of the inbound message id of the channel ch: <channel>:<message id>.
+func origin(ch channel.Channel, id string) string {
+	return ch.Name() + ":" + id
 }
