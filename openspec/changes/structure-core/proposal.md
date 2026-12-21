@@ -18,7 +18,7 @@ nothing.
 - Scenarios that demand a test which shows nothing are removed: a variable nobody reads is not read, a JSON file
   parsed a second time, a table that does not exist, the text of `AGENTS.md` against phrases from it.
 - The budget is stated as numbers. The share of this group is 800 lines of working code; the smallest honest
-  numbers come to 1 556, of which the composition root `cmd/duq` is 830. `design.md` says why.
+  numbers come to 2 043, of which the composition root `cmd/duq` is 1 183. `design.md` says why.
 - No code and no test changes in this change. Where the stated structure is not the code's yet, a change in flight
   builds it, or the gap is listed in `design.md` and has a task.
 
