@@ -154,14 +154,14 @@ func (n *nodeName) UnmarshalText(text []byte) error {
 // MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
 // of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
-	RegistryURL   environment.WebAddress `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   environment.Positive   `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
-	Timeout       environment.Seconds    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
-	SignInTimeout environment.Seconds    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
-	ToolsLimit    environment.Positive   `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
-	TextLimit     environment.Positive   `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
-	ResultLimit   environment.Positive   `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
-	BodyLimit     environment.Positive   `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
+	RegistryURL   environment.WebAddress   `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit   connectorsregistry.Limit `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout       environment.Seconds      `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	SignInTimeout environment.Seconds      `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit    environment.Positive     `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit     environment.Positive     `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit   environment.Positive     `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit     environment.Positive     `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
@@ -177,7 +177,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 	}
 	timeout := c.Timeout.Duration()
 	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
-		connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout), shipped, keys, signIns,
+		connectorsregistry.New(transport, string(c.RegistryURL), c.SearchLimit, timeout), shipped, keys, signIns,
 		manager.Config{
 			PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
 			Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
