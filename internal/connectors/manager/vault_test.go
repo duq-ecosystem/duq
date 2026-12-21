@@ -14,7 +14,7 @@ import (
 func TestPipelineAServerIsReachedWithItsKeptKey(t *testing.T) {
 	t.Parallel()
 	v := newVault(secretstest.New(), "https://duq.example")
-	c := connectors.Connector{Name: "a", URL: "https://a.example/mcp", Transport: streamableHTTP,
+	c := connectors.Connector{Name: "a", URL: "https://a.example/mcp", Transport: connectors.StreamableHTTP,
 		Headers: []connectors.Header{{Name: "X-Key", Value: "Bearer {key}", Required: true}}}
 	if err := v.setKeys(t.Context(), c.Name, map[string]string{"X-Key": "Bearer k"}); err != nil {
 		t.Fatal(err)

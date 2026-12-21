@@ -219,10 +219,8 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 	}
 	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
 	var asks []string
-	for _, h := range c.Headers {
-		if h.Required && asked(h.Value) {
-			asks = append(asks, h.Name)
-		}
+	for _, h := range asked(c.Headers) {
+		asks = append(asks, h.Name)
 	}
 	if len(asks) > 0 {
 		card += "\nAsks for: " + strings.Join(asks, ", ")
@@ -243,18 +241,14 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	if wrong != "" {
 		return wrong, nil, nil
 	}
-	if len(args.Tools) == 0 {
-		kept, err := p.manager.toolStore.Tools(ctx, args.Connector)
-		if errors.Is(err, connectors.ErrNotFound) {
-			return notConnected(args.Connector), nil, nil
-		}
-		if err != nil {
-			return "", nil, err
-		}
-		for _, t := range kept {
-			args.Tools = append(args.Tools, t.Name)
-		}
+	named, err := p.manager.named(ctx, args.Connector, args.Tools)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return notConnected(args.Connector), nil, nil
 	}
+	if err != nil {
+		return "", nil, err
+	}
+	args.Tools = named
 	frozen, err := json.Marshal(args)
 	return tool.Description, frozen, err
 }

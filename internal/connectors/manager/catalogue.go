@@ -45,7 +45,7 @@ func (c *catalogue) resolve(ctx context.Context, server string, taken func(name,
 		if err != nil {
 			return connectors.Connector{}, err
 		}
-		return connectors.Connector{Name: connectorName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
+		return connectors.Connector{Name: connectorName(u.Host), Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}, nil
 	}
 	e, err := c.registry.Get(ctx, server)
 	if err != nil {

@@ -22,9 +22,6 @@ var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
 // nothingAsks is the answer to a key no connector waits for.
 const nothingAsks = "Nothing asks for a key."
 
-// streamableHTTP is the transport of a server connected by its address.
-const streamableHTTP = "streamable-http"
-
 // Manager holds the actions over the connectors. Each returns the text told to the owner; a failure of a server or of
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
@@ -82,15 +79,21 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// needsKey reports whether one of the headers is required and asked of the owner.
+// needsKey reports whether one of the headers is asked of the owner.
 func needsKey(headers []connectors.Header) bool {
-	return slices.ContainsFunc(headers, func(h connectors.Header) bool { return h.Required && asked(h.Value) })
+	return len(asked(headers)) > 0
 }
 
-// asked reports whether a header declared with the value is asked of the owner: the value is empty or has a
+// asked returns the headers the owner must fill: the required ones whose declared value is empty or has a
 // placeholder.
-func asked(value string) bool {
-	return value == "" || placeholder.MatchString(value)
+func asked(headers []connectors.Header) []connectors.Header {
+	var out []connectors.Header
+	for _, h := range headers {
+		if h.Required && (h.Value == "" || placeholder.MatchString(h.Value)) {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
@@ -197,7 +200,7 @@ func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, agai
 	case m.signIns.publicURL == "":
 		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
 			"run the install command again and give one."
-	case c.Transport != streamableHTTP:
+	case c.Transport != connectors.StreamableHTTP:
 		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
 	default:
 		return m.begin(ctx, c, again)
@@ -292,6 +295,21 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
+// named returns the tools of the connector named in tools, or the names of all its kept tools when tools is empty.
+func (m *Manager) named(ctx context.Context, connector string, tools []string) ([]string, error) {
+	if len(tools) > 0 {
+		return tools, nil
+	}
+	kept, err := m.toolStore.Tools(ctx, connector)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range kept {
+		tools = append(tools, t.Name)
+	}
+	return tools, nil
+}
+
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
 	c, told, err := m.known(ctx, connector, notConnected(connector))
@@ -301,14 +319,13 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
 		return "There is no state " + state + ": a tool asks, is free or is off.", nil
 	}
-	kept, err := m.toolStore.Tools(ctx, connector)
+	tools, err = m.named(ctx, connector, tools)
 	if err != nil {
 		return "", err
 	}
-	if len(tools) == 0 {
-		for _, t := range kept {
-			tools = append(tools, t.Name)
-		}
+	kept, err := m.toolStore.Tools(ctx, connector)
+	if err != nil {
+		return "", err
 	}
 	for _, name := range tools {
 		if !slices.ContainsFunc(kept, func(t connectors.Tool) bool { return t.Name == name }) {
