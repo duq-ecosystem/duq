@@ -76,15 +76,8 @@ func (p program) serveEngine(ctx context.Context) error {
 	server := grpc.NewServer()
 	enginev1.RegisterEngineServiceServer(server, remote.NewServer(eng))
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
-	stopped := make(chan struct{})
-	defer close(stopped)
-	go func() {
-		select {
-		case <-ctx.Done():
-			server.Stop()
-		case <-stopped:
-		}
-	}()
+	stop := context.AfterFunc(ctx, server.Stop)
+	defer stop()
 	return errors.Join(server.Serve(lis), eng.Close())
 }
 

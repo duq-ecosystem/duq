@@ -10,7 +10,8 @@ import (
 )
 
 // Pipeline: A replaced file is whole or untouched.
-func TestWriteReplacesTheFileWholeWithItsMode(t *testing.T) {
+// Pipeline: A replaced file is synced before it takes its name.
+func TestWriteReplacesTheFileWholeWithItsModeAndLeavesNoOther(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []fs.FileMode{0o600, 0o644} {
 		dir := t.TempDir()

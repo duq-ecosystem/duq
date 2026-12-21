@@ -67,6 +67,11 @@ func (rec *recorder) Write(b []byte) (int, error) {
 	return rec.ResponseWriter.Write(b)
 }
 
+// Unwrap returns the writer the recorder wraps, so that http.ResponseController reaches its other interfaces.
+func (rec *recorder) Unwrap() http.ResponseWriter {
+	return rec.ResponseWriter
+}
+
 // writeJSON writes body as JSON with the given status, and logs a failed write.
 func writeJSON(log *slog.Logger, w http.ResponseWriter, r *http.Request, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
