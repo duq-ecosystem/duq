@@ -1,11 +1,12 @@
 // Package environment reads a configuration struct from the variables a lookup returns, by the env tags of
-// github.com/caarlos0/env. A program gives it its environment as a value, so a test gives it its own.
+// github.com/caarlos0/env. A program gives it its environment as a value, so a test gives it its own. The reader
+// takes a lookup, not the KEY=value lines, because the channel port and the installer's check of a credential hand
+// their adapters the variables by a lookup.
 package environment
 
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"path/filepath"
 	"reflect"
@@ -16,10 +17,29 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
+// Lookup returns the lookup of the variables of environ, KEY=value lines.
+func Lookup(environ []string) func(key string) (string, bool) {
+	variables := env.ToMap(environ)
+	return func(key string) (string, bool) {
+		value, ok := variables[key]
+		return value, ok
+	}
+}
+
 // Parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. The
 // error holds every failure of the variables, each naming its variable.
 func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
-	err := env.ParseWithOptions(cfg, env.Options{Environment: variables(reflect.TypeFor[T](), lookup)})
+	fields, err := env.GetFieldParams(cfg)
+	if err != nil {
+		return err
+	}
+	variables := make(map[string]string, len(fields))
+	for _, field := range fields {
+		if value, ok := lookup(field.Key); ok {
+			variables[field.Key] = value
+		}
+	}
+	err = env.ParseWithOptions(cfg, env.Options{Environment: variables})
 	var aggregate env.AggregateError
 	if !errors.As(err, &aggregate) {
 		return err
@@ -98,21 +118,4 @@ func (a *WebAddress) UnmarshalText(text []byte) error {
 	}
 	*a = WebAddress(text)
 	return nil
-}
-
-// variables returns the variables of the struct t and of the structs it embeds that lookup holds, by the names of
-// their env tags.
-func variables(t reflect.Type, lookup func(string) (string, bool)) map[string]string {
-	out := map[string]string{}
-	for field := range t.Fields() {
-		if field.Anonymous {
-			maps.Copy(out, variables(field.Type, lookup))
-			continue
-		}
-		name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-		if value, ok := lookup(name); ok {
-			out[name] = value
-		}
-	}
-	return out
 }

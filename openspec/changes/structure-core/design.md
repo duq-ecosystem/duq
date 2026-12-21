@@ -112,9 +112,11 @@ No change in flight covers these.
   the table of files: 830 lines.
 - **G-2** A program carries its environment in two forms, a lookup function and `KEY=value` lines
   (`program.env`, `program.environ`), and `environment.variables` exists only to turn the first into the map the
-  library takes. One form, the lines: `environment.Parse[T any](environ []string, cfg *T) error` gives the library
-  `env.ToMap(environ)`; `program.env`, `variables` and the lookups handed to the channel adapter and to the
-  installer go.
+  library takes. One form, the lines: the program keeps `environ` alone and reads a variable through
+  `environment.Lookup(environ)`, the library's `env.ToMap`; `environment.variables` goes, and `Parse` asks the
+  lookup for the keys the library names (`env.GetFieldParams`). `Parse` keeps a lookup, not the lines: the channel
+  port (`adapter.New`) and the installer's check of a credential hand their adapters the variables by a lookup, and
+  those ports belong to other groups.
 - **G-3** The core takes `DUQ_NODE_NAME` with no check though `The name of a node is checked in one place` asks
   every program that takes a node's name to use `nodes.ValidName`: a wrong name is found only when the owner
   switches the engine. The core refuses it at its start.

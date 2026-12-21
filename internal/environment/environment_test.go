@@ -139,3 +139,18 @@ func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
 		t.Errorf("Parse read %+v", cfg)
 	}
 }
+
+func TestLookupReadsTheValueOfAVariableOfTheLines(t *testing.T) {
+	t.Parallel()
+	value := environment.Lookup([]string{"DUQ_A=1", "DUQ_B=x=y", "DUQ_EMPTY="})
+	for _, c := range []struct {
+		key, want string
+		ok        bool
+	}{
+		{"DUQ_B", "x=y", true}, {"DUQ_EMPTY", "", true}, {"DUQ_C", "", false},
+	} {
+		if got, ok := value(c.key); got != c.want || ok != c.ok {
+			t.Errorf("Lookup(%s) = %q, %v; want %q, %v", c.key, got, ok, c.want, c.ok)
+		}
+	}
+}

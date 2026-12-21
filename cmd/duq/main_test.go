@@ -222,15 +222,11 @@ func coreProgram(t *testing.T, open outside, input, revision string, env map[str
 	})
 	stdout := create(t, filepath.Join(dir, "stdout"))
 	stderr := create(t, filepath.Join(dir, "stderr"))
-	lookup := func(key string) (string, bool) {
-		value, ok := env[key]
-		return value, ok
-	}
 	environ := make([]string, 0, len(env))
 	for key, value := range env {
 		environ = append(environ, key+"="+value)
 	}
-	return program{revision: revision, env: lookup, environ: environ, in: stdin, out: stdout, err: stderr, open: open}
+	return program{revision: revision, environ: environ, in: stdin, out: stdout, err: stderr, open: open}
 }
 
 // create creates the file at path, which is closed when the test ends.

@@ -7,9 +7,9 @@
 
 - [ ] 2.1 G-1: bring `cmd/duq` to the files and the 830 lines of `design.md`, after `reading-1`, `reading-rest`,
   `install-app`, `edge-faults` and `small-wheels` are on `master`
-- [ ] 2.2 G-2: the environment of a program has one form, the `KEY=value` lines;
-  `environment.Parse[T any](environ []string, cfg *T) error` on `env.ToMap`; `program.env`,
-  `environment.variables` and the lookups handed on are deleted
+- [x] 2.2 G-2: the environment of a program has one form, the `KEY=value` lines, read through
+  `environment.Lookup` on `env.ToMap`; `program.env` as a field and `environment.variables` are deleted; `Parse`
+  keeps its lookup for the channel port and the installer's check of a credential
 - [ ] 2.3 G-3: the test of `Pipeline: A node name outside the pattern stops the core`; the core refuses a
   `DUQ_NODE_NAME` that `nodes.ValidName` refuses
 - [ ] 2.4 G-4: the tests of `cmd/duq`, `internal/api`, `internal/environment`, `internal/atomicfile`,

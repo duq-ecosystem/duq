@@ -285,13 +285,13 @@ The lookup SHALL ask the nodes through `Info(ctx context.Context, name, requestI
 - **THEN** it answers 200 with `Not signed in: <the reason Refuse returned>. Return to the chat with Duq.`
 
 ### Requirement: The reader of a configuration struct
-`internal/environment` SHALL offer `Parse[T any](environ []string, cfg *T) error`, which reads the fields of `cfg`
-by their `env` tags through `github.com/caarlos0/env/v11` from those `KEY=value` lines alone and returns every
-failure, each naming its variable; and `Positive`, an integer that refuses a value not above zero as
-`<variable>: not above zero: <value>`. It SHALL import the standard library and that module only.
+`internal/environment` SHALL offer `Lookup(environ []string)`, the lookup of `KEY=value` lines; `Parse[T any](lookup
+func(string) (string, bool), cfg *T) error`, which reads the fields of `cfg` by their `env` tags through
+`github.com/caarlos0/env/v11` and returns every failure, each naming its variable; and `Positive`, which refuses a
+value not above zero as `<variable>: not above zero: <value>`. It SHALL import the standard library and that module.
 
 #### Scenario: Pipeline: Every failed variable is named in one error
-- **WHEN** a struct of two integer variables is read from lines that give both a value that is no integer
+- **WHEN** a struct of two integer variables is read from a lookup that gives both a value that is no integer
 - **THEN** the one error names both variables
 
 ### Requirement: The replacement of a file whole

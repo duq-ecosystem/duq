@@ -16,13 +16,14 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
 func main() {
 	os.Exit(run(program{
-		revision: version.Revision, env: os.LookupEnv, environ: os.Environ(), in: os.Stdin, out: os.Stdout, err: os.Stderr,
+		revision: version.Revision, environ: os.Environ(), in: os.Stdin, out: os.Stdout, err: os.Stderr,
 		open: realOutside(),
 	}, os.Args[1:]))
 }
@@ -31,13 +32,15 @@ func main() {
 // outside its process.
 type program struct {
 	revision string
-	env      func(key string) (string, bool)
-	// environ is the same environment as KEY=value lines: what a program the command starts runs with.
+	// environ is the environment as KEY=value lines, what a program the command starts runs with.
 	environ  []string
 	in       *os.File
 	out, err *os.File
 	open     outside
 }
+
+// env returns the variable key of the program's environment.
+func (p program) env(key string) (string, bool) { return environment.Lookup(p.environ)(key) }
 
 // installDir returns the install directory: the directory of the running program, its links resolved.
 func (p program) installDir() (string, error) {

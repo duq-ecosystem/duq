@@ -181,10 +181,7 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 			t.Errorf("Serve: %v", err)
 		}
 	})
-	p := program{env: func(key string) (string, bool) {
-		value, ok := map[string]string{"DUQ_ENGINE_ADDR": "engine:9091"}[key]
-		return value, ok
-	}, open: servedOn(t, lis)}
+	p := program{environ: []string{"DUQ_ENGINE_ADDR=engine:9091"}, open: servedOn(t, lis)}
 	e, err := p.readCoreEngine(runtimeEngine(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
