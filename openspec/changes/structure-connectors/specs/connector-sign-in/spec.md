@@ -69,6 +69,11 @@ implements it over the store of secrets; the client of the servers alone reads t
 - **WHEN** `Renew` is called with a function that returns `{"n":2}`, and again with one that returns what it is given
 - **THEN** the first function is given `{"n":1}` and the secret holds `{"n":2}`, and the second writes nothing
 
+#### Scenario: Pipeline: Two renewals of one server run one at a time
+- **GIVEN** the secret `oauth/srv` holding `{"token":"t1"}`, and a renewal under way that will keep `{"token":"t2"}`
+- **WHEN** a second renewal of the same server is begun before the first ends
+- **THEN** the second is given `{"token":"t2"}`, what the first kept
+
 ### Requirement: The sign-in of the port connectors.Servers
 
 `Servers.SignIn` SHALL sign in to a server whose `OAuth` has no grant: it gives `fetch` the authorization link and
