@@ -70,12 +70,12 @@ func newCore(t *testing.T) core {
 }
 
 // node is the service of a node the test serves over its tunnel: it tells each call to the test, answers the
-// information request with alpha and version, and the switch with failure, or, when block, when the call ends.
+// information request with alpha and version, and the switch with failure, or, when block is set, once it is closed.
 type node struct {
 	nodev1.UnimplementedNodeServiceServer
 	version  string
 	failure  error
-	block    bool
+	block    chan struct{}
 	accepted chan struct{}
 	asked    chan string
 }
@@ -94,11 +94,10 @@ func (n *node) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoRespo
 	return &nodev1.InfoResponse{Name: "alpha", Version: n.version}, nil
 }
 
-func (n *node) SwitchEngine(ctx context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
+func (n *node) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
 	n.asked <- r.GetRequestId() + " " + r.GetEngine()
-	if n.block {
-		<-ctx.Done()
-		return nil, ctx.Err()
+	if n.block != nil {
+		<-n.block
 	}
 	return &nodev1.SwitchEngineResponse{}, n.failure
 }
@@ -234,7 +233,8 @@ func TestARequestWaitingWhenTheTunnelEndsFailsAsDisconnected(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
 	n := newNode("R")
-	n.block = true
+	n.block = make(chan struct{})
+	t.Cleanup(func() { close(n.block) })
 	opened := c.open(t, "alpha", alphaKey, n)
 	<-n.accepted
 	answer := make(chan error, 1)
