@@ -356,34 +356,34 @@ type step struct {
 	cleared bool
 }
 
-func (m *step) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, func() tea.Msg { return <-m.result })
+func (s *step) Init() tea.Cmd {
+	return tea.Batch(s.spinner.Tick, func() tea.Msg { return <-s.result })
 }
 
-func (m *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (s *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if msg, ok := msg.(finished); ok {
-		m.ended, m.err = true, msg.err
+		s.ended, s.err = true, msg.err
 		select {
-		case <-m.interrupted:
-			m.cleared = true
+		case <-s.interrupted:
+			s.cleared = true
 		default:
 			if msg.err == nil {
-				m.title = msg.line
+				s.title = msg.line
 			}
 		}
-		return m, tea.Quit
+		return s, tea.Quit
 	}
 	var cmd tea.Cmd
-	m.spinner, cmd = m.spinner.Update(msg)
-	return m, cmd
+	s.spinner, cmd = s.spinner.Update(msg)
+	return s, cmd
 }
 
-func (m *step) View() tea.View {
+func (s *step) View() tea.View {
 	switch {
-	case m.cleared:
+	case s.cleared:
 		return tea.NewView("")
-	case m.ended:
-		return tea.NewView(mark(m.err == nil, m.title) + "\n")
+	case s.ended:
+		return tea.NewView(mark(s.err == nil, s.title) + "\n")
 	}
-	return tea.NewView(m.spinner.View() + " " + m.title)
+	return tea.NewView(s.spinner.View() + " " + s.title)
 }

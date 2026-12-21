@@ -28,6 +28,38 @@ const (
 const asksFirst = " Every tool of a connected server asks the owner before each call until the owner says it may run " +
 	"freely. A key is never taken from the conversation: the owner sends /key <connector> <key> to Duq."
 
+// Provider gives the model the tools that manage the connectors and the tools of the connected servers.
+type Provider struct {
+	manager *Manager
+	// managing holds the tools that manage the connectors, in their order, and parsed each of them by its name.
+	managing []tools.Tool
+	parsed   map[string]parsedTool
+}
+
+// parsedTool is a tool that manages the connectors with what its schema names: the keys it takes and the ones it
+// requires.
+type parsedTool struct {
+	tool       tools.Tool
+	Properties map[string]json.RawMessage `json:"properties"`
+	Required   []string                   `json:"required"`
+}
+
+var _ tools.Provider = (*Provider)(nil)
+
+// NewProvider returns the provider of the tools of the connectors manager manages.
+func NewProvider(manager *Manager) *Provider {
+	p := &Provider{manager: manager, parsed: map[string]parsedTool{}}
+	p.managing = p.managingTools()
+	for _, tool := range p.managing {
+		parsed := parsedTool{tool: tool}
+		if err := json.Unmarshal(tool.InputSchema, &parsed); err != nil {
+			panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
+		}
+		p.parsed[tool.Name] = parsed
+	}
+	return p
+}
+
 // managingTools returns the tools that manage the connectors, in their order.
 func (p *Provider) managingTools() []tools.Tool {
 	return []tools.Tool{
@@ -79,38 +111,6 @@ func (p *Provider) managingTools() []tools.Tool {
 			Consequences: true,
 		},
 	}
-}
-
-// Provider gives the model the tools that manage the connectors and the tools of the connected servers.
-type Provider struct {
-	manager *Manager
-	// managing holds the tools that manage the connectors, in their order, and parsed each of them by its name.
-	managing []tools.Tool
-	parsed   map[string]parsedTool
-}
-
-// parsedTool is a tool that manages the connectors with what its schema names: the keys it takes and the ones it
-// requires.
-type parsedTool struct {
-	tool       tools.Tool
-	Properties map[string]json.RawMessage `json:"properties"`
-	Required   []string                   `json:"required"`
-}
-
-var _ tools.Provider = (*Provider)(nil)
-
-// NewProvider returns the provider of the tools of the connectors manager manages.
-func NewProvider(manager *Manager) *Provider {
-	p := &Provider{manager: manager, parsed: map[string]parsedTool{}}
-	p.managing = p.managingTools()
-	for _, tool := range p.managing {
-		parsed := parsedTool{tool: tool}
-		if err := json.Unmarshal(tool.InputSchema, &parsed); err != nil {
-			panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
-		}
-		p.parsed[tool.Name] = parsed
-	}
-	return p
 }
 
 // List returns the tools that manage the connectors, then the tools of every connected server that are not off,

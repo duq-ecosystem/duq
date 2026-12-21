@@ -59,17 +59,17 @@ type signIn struct {
 }
 
 // give sets the link or the answer of the sign-in once.
-func (p *signIn) give(link, answer string) {
-	p.once.Do(func() {
-		p.link, p.answer = link, answer
-		close(p.ready)
+func (s *signIn) give(link, answer string) {
+	s.once.Do(func() {
+		s.link, s.answer = link, answer
+		close(s.ready)
 	})
 }
 
-// linked reports whether the sign-in p gave a link: until p ends, only its link makes it ready.
-func (p *signIn) linked() bool {
+// linked reports whether the sign-in s gave a link: until s ends, only its link makes it ready.
+func (s *signIn) linked() bool {
 	select {
-	case <-p.ready:
+	case <-s.ready:
 		return true
 	default:
 		return false
@@ -146,6 +146,53 @@ func (s *SignIns) end(name string, p *signIn) {
 	for _, state := range p.states {
 		delete(s.states, state)
 	}
+}
+
+// take returns where the sign-in of the state gives what it was sent, once, and whether the state was known.
+func (s *SignIns) take(state string) (chan callback, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	got, ok := s.states[state]
+	delete(s.states, state)
+	return got, ok
+}
+
+// Authorize gives the sign-in of the state, once, the authorization, and reports whether the state was known.
+func (s *SignIns) Authorize(state string, a connectors.Authorization) bool {
+	got, ok := s.take(state)
+	if ok {
+		got <- callback{authorization: a}
+	}
+	return ok
+}
+
+// Refuse gives the sign-in of the state, once, the error code the authorization server sent, and reports whether the
+// state was known, with the error the sign-in ends with.
+func (s *SignIns) Refuse(state, code string) (bool, error) {
+	got, ok := s.take(state)
+	if !ok {
+		return false, nil
+	}
+	err := refusal(code)
+	got <- callback{err: err}
+	return true, err
+}
+
+// Close ends every sign-in under way and waits until each has ended.
+func (s *SignIns) Close() {
+	s.mu.Lock()
+	for _, p := range s.under {
+		p.stop()
+	}
+	s.mu.Unlock()
+	s.running.Wait()
+}
+
+// refusal is the error an authorization server sent to the redirect address.
+type refusal string
+
+func (r refusal) Error() string {
+	return "the service refused: " + string(r)
 }
 
 // begin starts a sign-in to the server of c, at its connection or, again, at a call of a tool, or joins the one under
@@ -242,51 +289,4 @@ func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, again bo
 	default:
 		return m.connected(ctx, c, definitions)
 	}
-}
-
-// take returns where the sign-in of the state gives what it was sent, once, and whether the state was known.
-func (s *SignIns) take(state string) (chan callback, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	got, ok := s.states[state]
-	delete(s.states, state)
-	return got, ok
-}
-
-// Authorize gives the sign-in of the state, once, the authorization, and reports whether the state was known.
-func (s *SignIns) Authorize(state string, a connectors.Authorization) bool {
-	got, ok := s.take(state)
-	if ok {
-		got <- callback{authorization: a}
-	}
-	return ok
-}
-
-// Refuse gives the sign-in of the state, once, the error code the authorization server sent, and reports whether the
-// state was known, with the error the sign-in ends with.
-func (s *SignIns) Refuse(state, code string) (bool, error) {
-	got, ok := s.take(state)
-	if !ok {
-		return false, nil
-	}
-	err := refusal(code)
-	got <- callback{err: err}
-	return true, err
-}
-
-// refusal is the error an authorization server sent to the redirect address.
-type refusal string
-
-func (r refusal) Error() string {
-	return "the service refused: " + string(r)
-}
-
-// Close ends every sign-in under way and waits until each has ended.
-func (s *SignIns) Close() {
-	s.mu.Lock()
-	for _, p := range s.under {
-		p.stop()
-	}
-	s.mu.Unlock()
-	s.running.Wait()
 }
