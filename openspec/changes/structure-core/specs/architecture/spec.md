@@ -80,6 +80,11 @@ failed sign-in, SHALL end it with one line `duq: <error>` and the exit code 1.
 - **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and contains
   `DUQ_ENGINE_COMMAND`
 
+#### Scenario: Pipeline: A kept sign-in that cannot be read names the engine's directory
+- **GIVEN** an engine with a runtime whose `DUQ_ENGINE_DIR` holds a directory where the file of its sign-in is
+- **WHEN** `duq login --status` is run
+- **THEN** it exits with code 2 and standard error is one line that starts with `duq: DUQ_ENGINE_DIR: `
+
 #### Scenario: Extra argument after login
 - **WHEN** `duq login extra` is run
 - **THEN** the exit code is 1 and standard error is `duq: unexpected argument: extra`

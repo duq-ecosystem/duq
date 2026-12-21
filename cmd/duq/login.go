@@ -39,7 +39,7 @@ func (p program) login(ctx context.Context) error {
 	return interrupted(ctx, runtimeError(provision.SignIn(ctx, screen.ForSignIn(screen.Terminal(p.in, p.out), p.in, p.out, p.environ),
 		func(ctx context.Context, d engineadapter.Dialogue) error {
 			return adapter.Login(ctx, engineCfg, d, owner)
-		})))
+		}), engineCfg.Place.Command))
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
@@ -50,7 +50,7 @@ func (p program) signedIn(ctx context.Context) (bool, error) {
 	}
 	defer closeDatabase()
 	signedIn, err := adapter.SignedIn(ctx, engineCfg)
-	return signedIn, runtimeError(err)
+	return signedIn, runtimeError(err, engineCfg.Place.Command)
 }
 
 // configuredEngine returns the adapter of the configured engine and the configuration of its runtime, with the place
@@ -77,11 +77,12 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	return adapter, engineCfg, closeDatabase, nil
 }
 
-// runtimeError names the variable of the runtime's executable in the error of a runtime that could not be started.
-func runtimeError(err error) error {
+// runtimeError names the variable of the runtime's executable in the error of a runtime whose executable, command,
+// could not be started.
+func runtimeError(err error, command string) error {
 	var startErr *exec.Error
 	var pathErr *fs.PathError
-	if errors.As(err, &startErr) || errors.As(err, &pathErr) {
+	if errors.As(err, &startErr) || errors.As(err, &pathErr) && pathErr.Path == command {
 		return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
 	}
 	return err

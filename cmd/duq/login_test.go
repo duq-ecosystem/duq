@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -39,6 +40,32 @@ func TestTheSignInOfARuntimeNeedsNoDatabase(t *testing.T) {
 			r := runCore(t, "rev", runtimeEnvironment(t, name), "login", "--status")
 			if r.code != 1 || r.stderr != "" {
 				t.Errorf("exit code %d, stderr %q; want 1 and nothing", r.code, r.stderr)
+			}
+		})
+	}
+}
+
+// TestAKeptSignInThatCannotBeReadNamesTheEnginesDirectory runs duq login --status for each adapter with a runtime
+// that keeps what its sign-in obtains, with a directory where the file of the sign-in is.
+func TestAKeptSignInThatCannotBeReadNamesTheEnginesDirectory(t *testing.T) {
+	t.Parallel()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !adapter.Runtime || !adapter.Credentials {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			env := runtimeEnvironment(t, name)
+			if err := os.Mkdir(filepath.Join(env["DUQ_ENGINE_DIR"], "credential"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r := runCore(t, "rev", env, "login", "--status")
+			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_DIR: ") || strings.Count(r.stderr, "\n") != 1 {
+				t.Errorf("duq login --status left %+v, want 2 and one line of duq: DUQ_ENGINE_DIR: ", r)
 			}
 		})
 	}

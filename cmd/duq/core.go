@@ -65,13 +65,35 @@ func credentials(adapter engineadapter.Adapter, name, dir string, store func() (
 	case !adapter.Credentials:
 		return nil, nil //nolint:nilnil // nil is the place of an adapter that keeps nothing of its sign-in.
 	case adapter.Runtime:
-		return file.New(dir), nil
+		return dirCredentials{file.New(dir)}, nil
 	}
 	s, err := store()
 	if err != nil {
 		return nil, err
 	}
 	return credentialsstore.New(s, name), nil
+}
+
+// dirCredentials is the sign-in kept in the file of the engine's directory, whose errors name DUQ_ENGINE_DIR.
+type dirCredentials struct{ file *file.Credentials }
+
+func (c dirCredentials) Load(ctx context.Context) (string, bool, error) {
+	secret, ok, err := c.file.Load(ctx)
+	return secret, ok, dirError(err)
+}
+
+func (c dirCredentials) Save(ctx context.Context, secret string) error {
+	return dirError(c.file.Save(ctx, secret))
+}
+
+func (c dirCredentials) Remove(ctx context.Context) error { return dirError(c.file.Remove(ctx)) }
+
+// dirError names DUQ_ENGINE_DIR in err, an error of the engine's directory.
+func dirError(err error) error {
+	if err != nil {
+		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
+	}
+	return nil
 }
 
 type config struct {
