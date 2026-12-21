@@ -346,9 +346,27 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/tools$
+        connectors-manager:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/manager/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/command$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
+        connectors-manager-importers:
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/connectors/manager/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$
+              desc: the application of the connectors is imported only by cmd/duq, the composition root (D-1)
         connectors-mcp:
           list-mode: strict
           files:
