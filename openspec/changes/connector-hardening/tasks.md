@@ -17,7 +17,7 @@
 ## 4. Cards and names
 
 - [ ] 4.1 `tools.Tool.Card`, the gate, the three cards (scenarios of "A card shows what will happen…")
-- [ ] 4.2 `name.go` (scenario "A registry server does not take a shipped name")
+- [x] 4.2 `name.go` (scenario "A registry server does not take a shipped name")
 
 ## 5. Time, sign-in, states, headers
 

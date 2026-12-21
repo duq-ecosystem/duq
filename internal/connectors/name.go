@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"path"
 	"regexp"
 	"strings"
 )
@@ -17,9 +18,14 @@ var outsideToolName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 // outsideName matches a run of characters a connector's name does not have.
 var outsideName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// entryName returns the name of the connector of the registry entry name: the part after its last slash.
-func entryName(name string) string {
-	return connectorName(name[strings.LastIndex(name, "/")+1:])
+// entryName returns the name of the connector of the registry entry name: the part after its last slash, or, when
+// taken reports that name taken, that part, a dash and the part before it.
+func entryName(name string, taken func(string) bool) string {
+	before, last := path.Split(name)
+	if n := connectorName(last); !taken(n) {
+		return n
+	}
+	return connectorName(last + "-" + path.Base(before))
 }
 
 // hostName returns the name of the connector of an address whose host is host.

@@ -181,8 +181,13 @@ func (m *Manager) resolve(ctx context.Context, server string) (Connector, error)
 	for _, h := range e.Headers {
 		headers = append(headers, Header(h))
 	}
+	// A name is taken by a shipped server, or by a kept connector at another address.
+	taken := func(name string) bool {
+		kept, err := m.store.Get(ctx, name)
+		return slices.ContainsFunc(m.featured, func(f Featured) bool { return f.Name == name }) || err == nil && kept.URL != e.URL
+	}
 	return Connector{
-		Name: entryName(e.Name), Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers,
+		Name: entryName(e.Name, taken), Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers,
 	}, nil
 }
 
