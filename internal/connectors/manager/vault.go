@@ -17,14 +17,14 @@ type vault struct {
 	secrets secrets.Store
 	// client is the client Duq is known as in its sign-ins.
 	client connectors.ClientMetadata
-	// renewals holds the mutex each connector's token is renewed under; mu guards it.
+	// renewals holds, by connector, the one place a renewal of its grant takes; mu guards it.
 	mu       sync.Mutex
-	renewals map[string]*sync.Mutex
+	renewals map[string]chan struct{}
 }
 
 // newVault returns the vault of the store of secrets keys, whose sign-ins are made by Duq as the client.
 func newVault(keys secrets.Store, client connectors.ClientMetadata) *vault {
-	return &vault{secrets: keys, client: client, renewals: map[string]*sync.Mutex{}}
+	return &vault{secrets: keys, client: client, renewals: map[string]chan struct{}{}}
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
@@ -85,16 +85,16 @@ func (v *vault) grants(name string) grants {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if _, ok := v.renewals[name]; !ok {
-		v.renewals[name] = &sync.Mutex{}
+		v.renewals[name] = make(chan struct{}, 1)
 	}
-	return grants{vault: v, name: name, renewals: v.renewals[name]}
+	return grants{vault: v, name: name, renewal: v.renewals[name]}
 }
 
-// grants is the grant of the connector name kept as its secret, renewed under renewals.
+// grants is the grant of the connector name kept as its secret, renewed while it holds the one place of renewal.
 type grants struct {
-	vault    *vault
-	name     string
-	renewals *sync.Mutex
+	vault   *vault
+	name    string
+	renewal chan struct{}
 }
 
 func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
@@ -102,8 +102,8 @@ func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
 }
 
 func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
-	g.renewals.Lock()
-	defer g.renewals.Unlock()
+	g.renewal <- struct{}{}
+	defer func() { <-g.renewal }()
 	kept, err := g.vault.grant(ctx, g.name)
 	if err != nil {
 		return err
