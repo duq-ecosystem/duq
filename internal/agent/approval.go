@@ -143,7 +143,7 @@ func (r *approvals) requestEvents(pending []approval.Pending) []record {
 	return records
 }
 
-// show sends the card of every approval of the turn t neither shown nor decided, and appends its approval.shown.
+// show sends the card of every approval of the turn t not shown yet, and appends its approval.shown.
 func (r *approvals) show(ctx context.Context, t *turn) error {
 	for _, ap := range t.unshown() {
 		cards, err := r.cards(ap.Channel)

@@ -197,7 +197,7 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 // run is the runner: it greets the owner, advances the open turns, and waits for a wake-up when it cannot advance.
-// It alone tells the end of ctx from a failure: an error once ctx has ended is the core's stop.
+// It alone turns an error after the end of ctx into the core's stop.
 func (a *Agent) run(ctx context.Context) error {
 	err := a.started.greeter.greet(ctx)
 	for err == nil {

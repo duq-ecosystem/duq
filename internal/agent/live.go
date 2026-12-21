@@ -15,8 +15,6 @@ type draftError struct{ err error }
 
 func (e draftError) Error() string { return "the live answer could not be shown: " + e.err.Error() }
 
-func (e draftError) Unwrap() error { return e.err }
-
 // failure returns the failure of a turn's model call that ended with err: the failed draft's when a draft of the call
 // failed, whatever the call returned, else err.
 func failure(call context.Context, err error) error {

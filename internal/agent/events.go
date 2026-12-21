@@ -390,7 +390,7 @@ func (s *state) answered(t *turn, _ journal.Event) error {
 }
 
 // closeIfComplete closes the turn t once its answer is delivered or withheld and every approval it requested is
-// shown or decided.
+// shown.
 func (s *state) closeIfComplete(t *turn) {
 	if !t.answered || len(t.unshown()) > 0 {
 		return
