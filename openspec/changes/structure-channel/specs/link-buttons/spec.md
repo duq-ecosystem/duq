@@ -1,3 +1,11 @@
+## REMOVED Requirements
+
+### Requirement: A link without hyperlinks is shown alone
+**Reason**: its scenario `Pipeline: The plain link is one line` demands a test that compares a format with its copy;
+the test is deleted (`dead-weight`).
+**Migration**: the requirement `A terminal that keeps no escape sequence shows the link alone` keeps the text and
+the scenario of a dumb terminal; the plain line is seen where the installer runs without a terminal.
+
 ## MODIFIED Requirements
 
 ### Requirement: A link is one hyperlink with a hint
@@ -20,6 +28,15 @@ SHALL be shown. The only such link is the pairing's: an engine's sign-in link is
   `Waiting for you in Telegram`
 
 ## ADDED Requirements
+
+### Requirement: A terminal that keeps no escape sequence shows the link alone
+Where the terminal keeps no escape sequence (`TERM=dumb`), the prompt and the link SHALL be shown alone, without the
+hint. Without a terminal, `<prompt>: <link>` SHALL be one line with no escape sequence.
+
+#### Scenario: Pipeline: A dumb terminal shows the link alone
+- **GIVEN** the styled pairing with `TERM=dumb`
+- **WHEN** the link is shown
+- **THEN** the output is the prompt and the link, with no escape sequence, no hint and no QR code
 
 ### Requirement: link-buttons is built of these packages
 `internal/install/screen` SHALL be the only package that writes a link to a terminal: its styled screen draws the

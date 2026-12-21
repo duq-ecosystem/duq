@@ -13,7 +13,8 @@ ordered every spec to state the structure of its code.
   quotation inside a quotation) are replaced by what the owner observes of code and of a quotation.
 - `channel-choice`: the requirement of the pairing's texts loses the scenario that compares a constant with itself
   and the path of an old owner variable.
-- `link-buttons`: the requirement of the link says where the QR code is drawn.
+- `link-buttons`: the requirement of the link says where the QR code is drawn; the scenario of the plain line,
+  whose test compared a format with its copy, goes.
 - No code and no test is written by this change. What the code must still do to match is listed in `design.md`
   under "Gaps the code must close", one task each.
 

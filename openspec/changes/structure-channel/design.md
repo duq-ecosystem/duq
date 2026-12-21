@@ -11,7 +11,7 @@ The target shape of the group, after the changes in flight (`port-purity`, `inst
 | `internal/channel/telegram` | The Telegram adapter, the only caller of the Bot API | the standard library, `internal/channel`, `internal/channel/adapter`, `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5` | `internal/channel/registry` | 670 → 640 | 930 → 640 |
 | `internal/channel/channeltest` | One recording channel in memory | the standard library, `internal/channel` | test files | — → 0 | — → 60 |
 | The group | | | | 779 → 755 | 930 → 700 |
-| the link, inside `internal/install/screen` (not the group's package) | The hyperlink and the plain line of a link | as that package | `cmd/duq` | 22 → 25 | 81 → 60 |
+| the link, inside `internal/install/screen` (not the group's package) | The hyperlink and the plain line of a link | as that package | `cmd/duq` | 22 → 25 | 72 → 60 |
 
 Ports: `channel.Channel`, `channel.Drafts`, `channel.Approvals`, `channel.Choices`, `channel.Pairing` (signatures
 in the delta of `channel-choice`); `install.Pairing`, the terminal of the pairing (delta of `link-buttons`).
@@ -84,5 +84,5 @@ Covered by no change in flight:
   `internal/gen/`, which it does not import, and gains `internal/channel/adapter`; strict rules for
   `internal/channel/adapter` and `internal/channel/channeltest`; `internal/channel/registry` is refused outside
   `cmd/duq`.
-- **G-9** The tests of the link in `internal/install/screen/link_test.go` (81 lines without the QR code's) go to at
+- **G-9** The tests of the link in `internal/install/screen/link_test.go` (72 lines without the QR code's) go to at
   most 60, without the assertion helpers `checkHyperlink` and `checkNoButton` (`install-app` R-8 names them).
