@@ -23,9 +23,13 @@ const (
 	keyNodeKey  = "DUQ_NODE_KEY"
 	keyNodeName = "DUQ_NODE_NAME"
 	keyHTTPPort = "DUQ_HTTP_PORT"
-	keyEngine   = "DUQ_ENGINE"
-	keyURL      = "DUQ_ENGINE_URL"
-	keyRuntime  = "DUQ_ENGINE_RUNTIME"
+	// keyNodesPort names the core's node port on the server, and keyNodeCoreAddr the address the server's node dials,
+	// which the installer derives from it.
+	keyNodesPort    = "DUQ_NODES_PORT"
+	keyNodeCoreAddr = "DUQ_NODE_CORE_ADDR"
+	keyEngine       = "DUQ_ENGINE"
+	keyURL          = "DUQ_ENGINE_URL"
+	keyRuntime      = "DUQ_ENGINE_RUNTIME"
 	// keyProfiles names the Compose profiles of the stack, which the chosen engine and DUQ_PUBLIC_EDGE decide.
 	keyProfiles = "COMPOSE_PROFILES"
 	// keyPublicURL names the public address of Duq, and keyPublicHost its host, which the installer derives.
@@ -90,7 +94,7 @@ func (c configuration) value(key string) string {
 
 // text returns the text of .env: the lines of .env.example, each variable with its value. The variables the installer
 // derives are never kept: COMPOSE_PROFILES follows the placement of the engine and DUQ_PUBLIC_EDGE, DUQ_PUBLIC_HOST is
-// the host of DUQ_PUBLIC_URL, DUQ_PUBLIC_EDGE is false without an address, DUQ_ENGINE_RUNTIME is noRuntime for an
+// the host of DUQ_PUBLIC_URL, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT of the loopback interface, DUQ_PUBLIC_EDGE is false without an address, DUQ_ENGINE_RUNTIME is noRuntime for an
 // engine without one, and DUQ_ENGINE_URL is the engine's own without a current one.
 func (c configuration) text(engines map[string]engineadapter.Adapter, channels map[string]channeladapter.Adapter) (string, error) {
 	adapter, err := engineAdapter(engines, c.value(keyEngine))
@@ -112,7 +116,8 @@ func (c configuration) text(engines map[string]engineadapter.Adapter, channels m
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", keyPublicURL, err)
 	}
-	derived := map[string]string{keyPublicEdge: edge, keyPublicHost: host.Host, keyProfiles: place.profiles(edge == "true")}
+	derived := map[string]string{keyPublicEdge: edge, keyPublicHost: host.Host, keyProfiles: place.profiles(edge == "true"),
+		keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
 	if !place.runtime {
 		derived[keyRuntime] = noRuntime
 	}

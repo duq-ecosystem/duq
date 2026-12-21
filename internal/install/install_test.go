@@ -240,6 +240,18 @@ func TestTheNodeIsInstalledFromTheCoresImage(t *testing.T) {
 	}
 }
 
+func TestTheServersNodeDialsTheNodesPortOfTheCore(t *testing.T) {
+	t.Parallel()
+	existing := with(installation(provider), "DUQ_NODES_PORT", "9191", "DUQ_NODE_CORE_ADDR", "127.0.0.1:9090")
+	values, _, err := installed(t, existing, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["DUQ_NODE_CORE_ADDR"] != "127.0.0.1:9191" {
+		t.Errorf("DUQ_NODE_CORE_ADDR is %q, want 127.0.0.1:9191", values["DUQ_NODE_CORE_ADDR"])
+	}
+}
+
 func TestADefaultChannelThatCannotPairIsRefusedBeforeEnvIsWritten(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"mute", "unknown"} {
