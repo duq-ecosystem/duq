@@ -92,7 +92,7 @@ func runtimeError(err error, command string) error {
 	var startErr *exec.Error
 	var pathErr *fs.PathError
 	if errors.As(err, &startErr) || errors.As(err, &pathErr) && pathErr.Path == command {
-		return fmt.Errorf("DUQ_ENGINE_COMMAND: %w", err)
+		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineCommand }), err)
 	}
 	return err
 }

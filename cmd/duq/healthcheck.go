@@ -24,7 +24,7 @@ func (p program) healthcheck(ctx context.Context) error {
 	}
 	host, port, err := net.SplitHostPort(cfg.HTTPAddr)
 	if err != nil {
-		return fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
+		return fmt.Errorf("%s: %w", environment.Name(func(c *HealthcheckConfig) any { return &c.HTTPAddr }), err)
 	}
 	if host == "" {
 		host = "localhost"

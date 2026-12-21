@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -89,9 +90,9 @@ func public() func(network, address string, conn syscall.RawConn) error {
 func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
+		return database{}, fmt.Errorf("%s: %w", environment.Name(func(c *databaseConfig) any { return &c.PostgresDSN }), err)
 	}
-	sealer, err := secretspg.NewSealer("DUQ_STORE_KEY", storeKey)
+	sealer, err := secretspg.NewSealer(environment.Name(func(c *databaseConfig) any { return &c.StoreKey }), storeKey)
 	if err != nil {
 		return database{}, err
 	}
