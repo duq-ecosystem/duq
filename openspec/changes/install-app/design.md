@@ -30,3 +30,34 @@
 - **D-9** Order: after `root-wiring` and `port-purity` are on `master` (it builds on their options and on the
   packages of the adapter declarations). Tests: the installer's unit tests are given a `Stack` in memory declared
   in the test files of `internal/install`; `test/compose` keeps running the real one.
+
+## From the full reading of the installer (every line, 21.12)
+
+Findings of `full-scan-2026-12-21/result8.md` (`F-n`) and `result9.md` (numbers) in the process directory; the
+executor reads each finding and the place whole, and stops and reports when the place is not as described.
+
+- **R-1** (F-13, F-26) No flag that makes a function do nothing: the `if` lies in the caller; `pairOwner`,
+  `giveNodeKey`, `handOver` and the file `node.go` are gone.
+- **R-2** (F-18) One function tells a line of `.env` that is a variable; one table says who computes a key and
+  whether it is derived. (F-21) The order of preference of a value is written once.
+- **R-3** (F-19) One builder of a command; `replaceProgram` uses `internal/atomicfile`; `DeployOptions` holds only
+  what `Options` does not. (F-20) The literal `http://127.0.0.1:` and the route are written once.
+- **R-4** (F-25) Whether there is a terminal is a field of the options set by the program, not a type sniffed from
+  a reader; the comments say where a command runs; `done` is named for what it asks; `closingNote` is inline.
+- **R-5** (F-27, F-31) `OldOwner`, the variable `DUQ_TELEGRAM_OWNER_ID` and the pairing by it are deleted from the
+  channel port, the adapter, the installer, `.env.example` and the tests: every installation keeps its owner in
+  the database.
+- **R-6** (F-28, F-29; result9 n.6) The finder of the public address returns the address and nothing else; the
+  question of the edge is asked by its own finder; the forwarding line goes through the screen. The resolution of
+  `.env` from kept values, the environment and answers is a pure function; `duq switch` calls it and builds no
+  screen. The predicate of a public address lies where the core reads `DUQ_PUBLIC_URL`.
+- **R-7** (result9 n.15, n.17, n.27; F-37) `screen`: the environment is given, not read; the colour profile is
+  detected once; one constructor of the plain screen; the comment of `linkRows` says what calls it; the map of one
+  flow in `wrap_test.go` is inline.
+- **R-8** Tests (F-14 … F-17a, F-22, F-23, F-30 … F-36; result9 n.14, n.28): with the port of the stack in memory,
+  the tests that compared an argv of `docker compose` with its copy assert the behaviour (the secret is on
+  standard input and in no argument; the runtime's service is removed before the start); the menu is tested with
+  adapters given as values; `TestTheWrittenConfigurationHoldsNoCredential` takes its variable from the chosen
+  channel; no test names Telegram, `native`, `claude` or `agy`; no assertion helper (`checkHyperlink`,
+  `checkNoButton`, `assertInterruptedOnce`); no `t.Logf` as an assertion; `rowOf` returns a value; the four lines
+  that test `deployCommand` are gone.
