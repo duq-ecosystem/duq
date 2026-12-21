@@ -112,6 +112,34 @@ func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultCh
 	})
 }
 
+func TestPipelineTheApprovalsOfAStepAreNamedByTheTurnAndTheirOrder(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Approvals())
+		p.Gate = approval.NewGate(deleteNote(tools.Result{}, nil))
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			for _, path := range []string{"old.md", "new.md"} {
+				if _, err := req.Tools.Call(ctx, "delete_note", json.RawMessage(`{"path":"`+path+`"}`)); err != nil {
+					return engine.Reply{}, err
+				}
+			}
+			return enginetest.Answer("Waiting.")(ctx, req)
+		})
+		stop := running(t, p)
+
+		say(t, ch, message("7", "delete both"))
+
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{requested("4-1", `{"path":"old.md"}`), requested("4-2", `{"path":"new.md"}`)}
+		if got := data(t, p.Journal, approvalRequested); !slices.Equal(got, want) {
+			t.Errorf("the journal stores the requests %s, want %s", got, want)
+		}
+	})
+}
+
 func TestPipelineAnUnsentConfirmationCardIsSentAfterARestart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

@@ -167,3 +167,20 @@ func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
 		t.Errorf("Run() replied %q, want %q", got, want)
 	}
 }
+
+func TestPipelineTheEngineCommandDoesNotSeeALaterChangeOfTheNamesItWasGiven(t *testing.T) {
+	t.Parallel()
+	names := []string{"one", "two", "three"}
+	c := enginecommand.New("three", names, func(context.Context, string, string) error { return nil })
+	names[0] = "changed"
+	r := &replies{}
+
+	if err := c.Run(t.Context(), r.call()); err != nil {
+		t.Fatalf("Run() returned %v", err)
+	}
+
+	want := []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}}
+	if len(r.sent) != 1 || !reflect.DeepEqual(r.sent[0].Choices, want) {
+		t.Errorf("Run() replied %+v, want the choices %+v", r.sent, want)
+	}
+}
