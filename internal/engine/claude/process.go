@@ -259,8 +259,6 @@ func (l outputLine) outcome(reasoning string, toolParts []dialog.Part) (engine.R
 		return engine.Reply{}, engine.ErrRefused
 	case l.IsError:
 		return engine.Reply{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
-	case l.Result == "":
-		return engine.Reply{}, engine.ErrNoText
 	case l.Usage == nil:
 		return engine.Reply{}, engine.ErrNoUsage
 	}

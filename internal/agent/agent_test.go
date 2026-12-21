@@ -13,6 +13,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -579,5 +580,52 @@ func TestAMessagesInputHasTheKindMessage(t *testing.T) {
 	}
 	if data.Kind != "message" {
 		t.Fatalf("the input.received of example:7 has the kind %q, want message", data.Kind)
+	}
+}
+
+// answers returns an engine that answers every step with text.
+func answers(text string) *stepEngine {
+	return &stepEngine{run: func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{Message: textOf(dialog.Assistant, text), Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}, nil
+	}}
+}
+
+func TestPipelineAnAnswerOfWhiteSpaceFailsTheTurn(t *testing.T) {
+	t.Parallel()
+	ch := &approvalChannel{plainChannel: plainChannel{name: "example"}}
+	a := newAgent(t, Parts{Engine: answers("\n  "), Journal: journaltest.New(), Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	take(ctx, t, a, ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
+
+	if got, want := ch.Sent(), []sentText{{address: owner, text: "Turn failed: " + engine.ErrNoText.Error()}}; !slices.Equal(got, want) {
+		t.Errorf("the owner is sent %q, want the failure of no text", sentTexts(got))
+	}
+}
+
+func TestASummaryOfWhiteSpaceFailsTheCompaction(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := &approvalChannel{plainChannel: plainChannel{name: "example"}}
+	in := mustEvent(t, 0, inputReceived, inputData{Kind: kindMessage, Channel: ch.Name(), Address: owner, Message: textOf(dialog.User, "first")})
+	in.Origin = "example:1"
+	seq := appendEvent(t, j, in)
+	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
+	appendEvent(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: textOf(dialog.Assistant, "one"), Usage: dialog.Usage{InputTokens: 200, OutputTokens: 50}}))
+	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
+	appendEvent(t, j, mustEvent(t, seq, answerDelivered, struct{}{}))
+	a := newAgent(t, Parts{Engine: answers(" \n"), Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	take(ctx, t, a, ch, channel.Inbound{ID: "8", Sender: owner, Address: owner, Text: "second"})
+
+	if got, want := ch.Sent(), []sentText{{address: owner, text: "Turn failed: context compaction failed: " + engine.ErrNoText.Error()}}; !slices.Equal(got, want) {
+		t.Errorf("the owner is sent %q, want the failure of the compaction", sentTexts(got))
 	}
 }

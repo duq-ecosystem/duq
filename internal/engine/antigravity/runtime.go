@@ -208,8 +208,6 @@ func (c *call) reply(resp acp.PromptResponse, toolParts []dialog.Part) (engine.R
 		return engine.Reply{}, engine.ErrRefused
 	case c.text.Len() == 0 && c.rejected:
 		return engine.Reply{}, engine.ErrToolRejected
-	case c.text.Len() == 0:
-		return engine.Reply{}, engine.ErrNoText
 	case resp.Usage == nil:
 		return engine.Reply{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}

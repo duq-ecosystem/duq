@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -106,6 +107,9 @@ func (tr *turns) runEngineStep(ctx context.Context, t *turn) error {
 		Tools:    tr.tools(&rec, nextID),
 	})
 	live.close()
+	if err == nil {
+		err = noText(reply.Message)
+	}
 	err = failure(call, err)
 	switch {
 	case ctx.Err() != nil:
@@ -128,6 +132,14 @@ func (tr *turns) runEngineStep(ctx context.Context, t *turn) error {
 	return tr.ledger.appendAll(ctx, slices.Concat([]journal.Event{replied}, reqs, []journal.Event{finished})...)
 }
 
+// noText is engine.ErrNoText for a reply without tool parts whose text is nothing but white space, for every engine.
+func noText(m dialog.Message) error {
+	if !m.HasToolParts() && strings.TrimSpace(m.Text()) == "" {
+		return engine.ErrNoText
+	}
+	return nil
+}
+
 // compact has the model summarise the turns of the context that started before the turn t but the latest
 // Limits.KeepTurns of them, or all of them when that leaves none, in the turn's call, and appends the summary. It
 // reports whether the turn goes on: a compaction that fails, or whose turn's draft failed, finishes the turn, and one
@@ -143,6 +155,9 @@ func (tr *turns) compact(ctx, call context.Context, t *turn) (bool, error) {
 		Summary:  tr.ledger.state.summary,
 		Messages: append(tr.ledger.state.messages(through), instruction),
 	})
+	if err == nil {
+		err = noText(reply.Message)
+	}
 	if ctx.Err() != nil {
 		return false, nil //nolint:nilerr // the context ended: the core is stopping.
 	}

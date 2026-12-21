@@ -1,18 +1,26 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestAPrivateAddressIsRefusedAtTheDial(t *testing.T) {
+func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
 	t.Parallel()
 	refused := map[string]string{
-		"127.0.0.1:80": "127.0.0.1", "10.0.0.5:443": "10.0.0.5", "169.254.169.254:80": "169.254.169.254", "[::1]:443": "::1",
+		"100.64.0.1:443": "tcp4", "198.18.0.1:443": "tcp4", "240.0.0.1:80": "tcp4", "[64:ff9b::7f00:1]:443": "tcp6",
+		"127.0.0.1:80": "tcp4", "10.0.0.5:443": "tcp4", "169.254.169.254:80": "tcp4", "[::1]:443": "tcp6",
 	}
-	for address, host := range refused {
-		if err := public("tcp", address, nil); err == nil || err.Error() != host+" is not a public address" {
-			t.Errorf("public(%s) returned %v", address, err)
+	for address, network := range refused {
+		if err := public()(network, address, nil); err == nil || !strings.Contains(err.Error(), address+" is not a public address") {
+			t.Errorf("public(%s) returned %v, want it refused as not a public address", address, err)
 		}
 	}
-	if err := public("tcp", "93.184.216.34:443", nil); err != nil {
-		t.Errorf("public(93.184.216.34:443) returned %v", err)
+}
+
+func TestPipelineAPublicAddressOnAnotherPortIsDialed(t *testing.T) {
+	t.Parallel()
+	if err := public()("tcp4", "93.184.216.34:8443", nil); err != nil {
+		t.Errorf("public(93.184.216.34:8443) returned %v, want it dialed", err)
 	}
 }
