@@ -395,11 +395,35 @@ func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 	}
 }
 
-func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
+// Pipeline: A channel nobody registered cannot pair.
+func TestTheCoreAndThePairingRefuseAnUnknownDefaultChannel(t *testing.T) {
 	t.Parallel()
-	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"))
-	if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel adapter named \"nothing\"\n"}); r != want {
-		t.Errorf("the core left %+v, want %+v", r, want)
+	for name, args := range map[string][]string{"core": nil, "pairing": {"pair"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"), args...)
+			if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel adapter named \"nothing\"\n"}); r != want {
+				t.Errorf("the run left %+v, want %+v", r, want)
+			}
+		})
+	}
+}
+
+// Pipeline: A flag a command does not have is refused.
+func TestAFlagACommandDoesNotHaveIsRefused(t *testing.T) {
+	t.Parallel()
+	if r, want := runCore(t, "rev", coreEnvironment(t), "pair", "--bogus"), (ran{code: 1, stderr: "duq: flag provided but not defined: -bogus\n"}); r != want {
+		t.Errorf("duq pair --bogus left %+v, want %+v", r, want)
+	}
+}
+
+// Pipeline: A command that opens the store refuses a key of a wrong form.
+func TestACommandThatOpensTheStoreRefusesAKeyOfAWrongForm(t *testing.T) {
+	t.Parallel()
+	r := runCoreWith(t, withPostgres(t), "rev", with(coreEnvironment(t), "DUQ_STORE_KEY", "abc"), "credential", "--status")
+	refusedNaming(t, r, 2, "DUQ_STORE_KEY")
+	if strings.Contains(r.stderr, "abc") {
+		t.Errorf("the standard error %q holds the key", r.stderr)
 	}
 }
 

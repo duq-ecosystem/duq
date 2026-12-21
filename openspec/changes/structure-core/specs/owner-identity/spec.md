@@ -85,7 +85,7 @@ alphabet.
 - **GIVEN** `DUQ_DEFAULT_CHANNEL=nobody`
 - **WHEN** `duq pair` is called through the program's function
 - **THEN** it returns 1 and standard error is one line that starts with
-  `duq: DUQ_DEFAULT_CHANNEL: no channel named "nobody" is run by the core`
+  `duq: DUQ_DEFAULT_CHANNEL: no channel adapter named "nobody"`
 
 ### Requirement: The budget of owner-identity
 Working code, blank lines and comment lines left out, SHALL be at most: `internal/identity` 16 lines,
