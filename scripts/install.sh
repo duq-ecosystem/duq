@@ -19,8 +19,10 @@ main() {
 	docker pull --quiet "$DUQ_IMAGE" >/dev/null
 	mkdir -p "$DUQ_DIR"
 	container=$(docker create "$DUQ_IMAGE")
-	docker cp --quiet "$container:/usr/local/bin/duq" "$DUQ_DIR/duq"
+	copied=0
+	docker cp --quiet "$container:/usr/local/bin/duq" "$DUQ_DIR/duq" || copied=$?
 	docker rm "$container" >/dev/null
+	[ "$copied" = 0 ] || exit "$copied"
 	export DUQ_IMAGE
 	# Piped into sh, the script's standard input is the script itself: the questions are asked on the terminal.
 	if [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then
