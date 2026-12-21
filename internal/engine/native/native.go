@@ -123,16 +123,12 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 	}
 	defs := make([]toolDefinition, len(list))
 	for i, t := range list {
-		params := t.InputSchema
-		if len(bytes.TrimSpace(params)) == 0 {
-			params = json.RawMessage(tools.EmptySchema)
-		}
 		defs[i] = toolDefinition{
 			Type: "function",
 			Function: functionDefinition{
 				Name:        t.Name,
 				Description: t.Description,
-				Parameters:  params,
+				Parameters:  t.Schema(),
 			},
 		}
 	}

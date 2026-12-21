@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,14 @@ type Tool struct {
 	Deferred bool
 	// Group is the name of what the tool belongs to, such as its connector.
 	Group string
+}
+
+// Schema returns the input schema of the tool, EmptySchema when it names none.
+func (t Tool) Schema() json.RawMessage {
+	if len(bytes.TrimSpace(t.InputSchema)) == 0 {
+		return json.RawMessage(EmptySchema)
+	}
+	return t.InputSchema
 }
 
 // Result is the outcome of one call of a tool.
