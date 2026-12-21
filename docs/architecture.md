@@ -42,7 +42,7 @@ connects to Duq by MCP or by A2A.
   `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
   `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
   `internal/engine/antigravity`. `internal/models` imports the standard library only. `cmd/duq-node` imports
-  `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and gRPC; `internal/nodes/link` is
+  `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and the digits of a node's key, and gRPC; `internal/nodes/link` is
   imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
   `internal/migrations`, `cmd/duq`; no client of a message broker; `telego` and `goldmark` only
