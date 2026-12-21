@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -49,8 +49,7 @@ type drafter struct {
 	drafts  channel.Drafts
 	address string
 	id      int64
-	mu      sync.Mutex
-	latest  dialog.Message
+	latest  atomic.Pointer[dialog.Message]
 	// changed holds at most one signal: there is a report the last draft did not show.
 	changed chan struct{}
 	stop    chan struct{}
@@ -64,7 +63,7 @@ func startDrafter(call context.Context, cancel context.CancelCauseFunc, drafts c
 		drafts: drafts, address: address, id: id,
 		changed: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
 	}
-	d.changed <- struct{}{}
+	d.watch(dialog.Message{})
 	go func() {
 		defer close(d.done)
 		if err := d.run(call); err != nil {
@@ -89,10 +88,7 @@ func (d *drafter) run(call context.Context) error {
 			return nil
 		default:
 		}
-		d.mu.Lock()
-		m := d.latest
-		d.mu.Unlock()
-		if err := d.drafts.Draft(call, d.address, d.id, draftOf(m)); err != nil && !errors.Is(err, channel.ErrDraftLater) {
+		if err := d.drafts.Draft(call, d.address, d.id, draftOf(*d.latest.Load())); err != nil && !errors.Is(err, channel.ErrDraftLater) {
 			return err
 		}
 	}
@@ -100,29 +96,16 @@ func (d *drafter) run(call context.Context) error {
 
 // watch takes the model's message as it stands and signals the drafter; it never blocks.
 func (d *drafter) watch(m dialog.Message) {
-	d.mu.Lock()
-	d.latest = m
-	d.mu.Unlock()
+	d.latest.Store(&m)
 	select {
 	case d.changed <- struct{}{}:
 	default:
 	}
 }
 
-// watcher returns the engine's watcher of the drafter; nil for none.
-func (d *drafter) watcher() func(dialog.Message) {
-	if d == nil {
-		return nil
-	}
-	return d.watch
-}
-
 // close stops the drafter and waits until it has stopped: a draft call on its way completes, and none starts after.
 // It is called once.
 func (d *drafter) close() {
-	if d == nil {
-		return
-	}
 	close(d.stop)
 	<-d.done
 }

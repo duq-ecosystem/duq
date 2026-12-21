@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
@@ -43,8 +42,11 @@ func (tr *turns) advance(ctx context.Context) error {
 	return nil
 }
 
-// step runs what precedes the step of the turn by its kind, then, unless that finished the turn, starts the turn and
-// has the model answer it.
+// step runs what precedes the step of the turn t by its kind, then, unless that finished the turn, starts the turn
+// and has the model answer it in one call, and appends the events of its answer; a call that fails fails the turn.
+// While the call runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails
+// fails the turn. A call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs
+// the turn again.
 func (tr *turns) step(ctx context.Context, t *turn) error {
 	if err := tr.before[t.input.Kind](ctx, t); err != nil || t.finished {
 		return err
@@ -52,30 +54,24 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	if err := tr.ledger.start(ctx, t); err != nil {
 		return err
 	}
-	return tr.runEngineStep(ctx, t)
-}
-
-// runEngineStep has the model answer the turn t in one call and appends the events of its answer; a call that fails
-// fails the turn. While the call runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a
-// draft that fails fails the turn. A call cut short by the end of ctx leaves nothing in the journal: the next start
-// of the core runs the turn again.
-func (tr *turns) runEngineStep(ctx context.Context, t *turn) error {
 	call, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	var live *drafter
+	var watch func(dialog.Message)
+	stopDrafts := func() {}
 	if drafts, ok := tr.channels[t.input.Channel].(channel.Drafts); ok {
-		live = startDrafter(call, cancel, drafts, t.input.Address, t.seq)
+		live := startDrafter(call, cancel, drafts, t.input.Address, t.seq)
+		watch, stopDrafts = live.watch, live.close
 	}
-	records, err := tr.answer(call, t, live.watcher())
-	live.close()
+	records, err := tr.answer(call, t, watch)
+	stopDrafts()
 	if err = failure(call, err); err != nil {
 		return tr.ledger.fail(ctx, t.seq, err)
 	}
-	return tr.ledger.appendAll(ctx, t.seq, records...)
+	return tr.ledger.append(ctx, t.seq, records...)
 }
 
 // answer compacts the context when it has reached the limit, has the model answer the turn t in the call, and
-// returns the events of the answer.
+// returns the events of the answer: the model's reply, the approvals it requested, and the turn's end.
 func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]record, error) {
 	if tr.ledger.full(tr.limits.Tokens) {
 		if err := tr.compact(call, t); err != nil {
@@ -84,32 +80,24 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	}
 	var rec turnRecorder
 	req := tr.ledger.request(t.seq)
-	req.Watch, req.Tools = watch, tr.tools(&rec, tr.approvals.ids(t.seq))
-	reply, err := tr.engine.Step(call, req)
-	if err == nil {
-		err = noText(reply.Message)
-	}
+	req.Watch, req.Tools = watch, tr.tools(&rec, ids(t.seq))
+	reply, err := tr.call(call, req)
 	if err != nil {
 		return nil, err
 	}
-	return tr.answerEvents(reply, rec.pending), nil
+	records := []record{{modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session}}}
+	records = append(records, tr.approvals.requestEvents(rec.pending)...)
+	return append(records, record{turnFinished, finishedData{}}), nil
 }
 
-// noText is engine.ErrNoText for a reply without tool parts whose text is nothing but white space, for every engine.
-func noText(m dialog.Message) error {
-	if !m.HasToolParts() && strings.TrimSpace(m.Text()) == "" {
-		return engine.ErrNoText
+// call has the engine take the request; a reply without tool parts whose text is nothing but white space is
+// engine.ErrNoText, for every engine.
+func (tr *turns) call(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	reply, err := tr.engine.Step(ctx, req)
+	if err == nil && !reply.Message.HasToolParts() && strings.TrimSpace(reply.Message.Text()) == "" {
+		err = engine.ErrNoText
 	}
-	return nil
-}
-
-// answerEvents returns the events of an answer: the model's reply, the approvals it requested, and the turn's end.
-func (tr *turns) answerEvents(reply engine.Reply, pending []approval.Pending) []record {
-	return slices.Concat(
-		[]record{{modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session}}},
-		tr.approvals.requestEvents(pending),
-		[]record{{turnFinished, finishedData{}}},
-	)
+	return reply, err
 }
 
 // compact has the model summarise the context before the turn t in the call, keeping its latest Limits.KeepTurns
@@ -119,21 +107,19 @@ func (tr *turns) compact(call context.Context, t *turn) error {
 	if err != nil {
 		return err
 	}
-	reply, err := tr.engine.Step(call, req)
-	if err == nil {
-		err = noText(reply.Message)
-	}
+	reply, err := tr.call(call, req)
 	if err != nil {
 		return fmt.Errorf("context compaction failed: %w", err)
 	}
-	if err := tr.ledger.append(call, t.seq, contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}); err != nil {
+	compacted := compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}
+	if err := tr.ledger.append(call, t.seq, record{contextCompacted, compacted}); err != nil {
 		return err
 	}
 	tr.ledger.log.Info("context compacted", "request_id", t.origin)
 	return nil
 }
 
-// deliver sends the outcome of the finished turn through the channel of its input, unless it was sent, and shows
+// deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent, and shows
 // the cards of its approvals.
 func (tr *turns) deliver(ctx context.Context, t *turn) error {
 	if !t.answered {
@@ -153,20 +139,16 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	if !ok {
 		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
 	}
-	text, sent := t.text()
-	if !sent {
-		if err := tr.ledger.append(ctx, t.seq, answerWithheld, noData{}); err != nil {
-			return err
+	outcome, logged := answerWithheld, "answer withheld"
+	if text, sent := t.text(); sent {
+		if err := ch.Send(ctx, t.input.Address, text); err != nil {
+			return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 		}
-		tr.ledger.log.Info("answer withheld", "request_id", t.origin)
-		return nil
+		outcome, logged = answerDelivered, "answer delivered"
 	}
-	if err := ch.Send(ctx, t.input.Address, text); err != nil {
-		return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
-	}
-	if err := tr.ledger.append(ctx, t.seq, answerDelivered, noData{}); err != nil {
+	if err := tr.ledger.append(ctx, t.seq, record{outcome, noData{}}); err != nil {
 		return err
 	}
-	tr.ledger.log.Info("answer delivered", "request_id", t.origin)
+	tr.ledger.log.Info(logged, "request_id", t.origin)
 	return nil
 }

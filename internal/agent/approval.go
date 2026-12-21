@@ -9,8 +9,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// approvals leads the approvals of the tools on the channels: it names them, shows their cards, closes them when
-// they are decided or left unanswered, and runs an approved call.
+// approvals leads the approvals of the tools on the channels: it shows their cards, closes them when they are decided
+// or left unanswered, and runs an approved call.
 type approvals struct {
 	// channels are the channels with approval cards by name.
 	channels map[string]channel.Approvals
@@ -31,7 +31,7 @@ func (r *turnRecorder) Record(_ context.Context, p approval.Pending) error {
 }
 
 // ids returns the identifiers of the approvals of the turn seq, in order: <seq>-1, <seq>-2 and so on.
-func (*approvals) ids(seq int64) func() string {
+func ids(seq int64) func() string {
 	var n int
 	return func() string {
 		n++
@@ -52,65 +52,38 @@ func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
 	return nil
 }
 
-// prepare readies the turn t of a press for its step: it decides the approval the press answers, ends the turn
-// without a step when that approval is no longer open, and runs the approved call.
+// prepare readies the turn t of a press for its step: it decides, once, the approval the press answers as the press
+// says, ends the turn without a step, in one append, when that approval is no longer open, and runs the approved call
+// once and appends its outcome; a call that fails fails the turn.
 func (r *approvals) prepare(ctx context.Context, t *turn) error {
-	open, err := r.decidePress(ctx, t)
-	if err != nil {
-		return err
+	if t.decided == nil {
+		ap := r.ledger.approval(t.input.ApprovalID)
+		if ap == nil {
+			return r.ledger.start(ctx, t, record{turnFinished, finishedData{}})
+		}
+		status := rejected
+		if t.input.Approved {
+			status = approved
+		}
+		if err := r.decide(ctx, t.seq, ap, status); err != nil {
+			return err
+		}
 	}
-	if !open {
-		return r.endWithoutStep(ctx, t)
-	}
-	return r.runApproved(ctx, t)
-}
-
-// decidePress decides, once, the approval the press of the turn t answers as the press says, and reports whether
-// the approval was still open.
-func (r *approvals) decidePress(ctx context.Context, t *turn) (bool, error) {
-	if t.decided != nil {
-		return true, nil
-	}
-	ap := r.ledger.approval(t.input.ApprovalID)
-	if ap == nil {
-		return false, nil
-	}
-	status := rejected
-	if t.input.Approved {
-		status = approved
-	}
-	return true, r.decide(ctx, t.seq, ap, status)
-}
-
-// endWithoutStep appends the turn.started and the turn.finished of the turn t in one append.
-func (r *approvals) endWithoutStep(ctx context.Context, t *turn) error {
-	return r.ledger.start(ctx, t, record{turnFinished, finishedData{}})
-}
-
-// runApproved runs the approved call of the turn t once and appends its outcome; a call that fails fails the turn.
-func (r *approvals) runApproved(ctx context.Context, t *turn) error {
-	if t.decided.status != approved || t.executed != nil {
+	d := t.decided
+	if d.status != approved || t.executed != nil {
 		return nil
 	}
-	res, err := r.execute(ctx, t.decided.Pending)
+	res, err := r.execute(ctx, approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
 	if err != nil {
 		return r.ledger.fail(ctx, t.seq, err)
 	}
-	return r.ledger.append(ctx, t.seq, toolExecuted, toolExecutedData{
-		ID: t.decided.ID, Tool: t.decided.Tool, Content: res.Content, IsError: res.IsError,
-	})
+	executed := toolExecutedData{ID: d.ID, Tool: d.Tool, Content: res.Content, IsError: res.IsError}
+	return r.ledger.append(ctx, t.seq, record{toolExecuted, executed})
 }
 
-// decide clears the card of the approval ap and appends its approval.decided as status to the turn seq.
+// decide clears the buttons of the card of the approval ap and appends its approval.decided as status to the turn
+// seq.
 func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status decision) error {
-	if err := r.resolve(ctx, ap); err != nil {
-		return err
-	}
-	return r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status})
-}
-
-// resolve clears the buttons of the card of the approval ap.
-func (r *approvals) resolve(ctx context.Context, ap *openApproval) error {
 	cards, err := r.cards(ap.Channel)
 	if err != nil {
 		return err
@@ -118,7 +91,7 @@ func (r *approvals) resolve(ctx context.Context, ap *openApproval) error {
 	if err := cards.ResolveApproval(ctx, ap.Address, ap.messageID); err != nil {
 		return fmt.Errorf("resolve approval %s: %w", ap.ID, err)
 	}
-	return nil
+	return r.ledger.append(ctx, seq, record{approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}})
 }
 
 // cards returns the channel of the name, which shows the cards of the approvals it holds.
@@ -130,8 +103,7 @@ func (r *approvals) cards(name string) (channel.Approvals, error) {
 	return cards, nil
 }
 
-// requestEvents returns the approval.requested of the pending calls, addressed to the owner in the
-// default channel.
+// requestEvents returns the approval.requested of the pending calls, addressed to the owner in the default channel.
 func (r *approvals) requestEvents(pending []approval.Pending) []record {
 	records := make([]record, 0, len(pending))
 	for _, p := range pending {
@@ -150,13 +122,12 @@ func (r *approvals) show(ctx context.Context, t *turn) error {
 		if err != nil {
 			return err
 		}
-		msgID, err := cards.SendApproval(ctx, ap.Address, channel.ApprovalCard{
-			ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments),
-		})
+		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
+		msgID, err := cards.SendApproval(ctx, ap.Address, card)
 		if err != nil {
 			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
 		}
-		if err := r.ledger.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
+		if err := r.ledger.append(ctx, t.seq, record{approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}}); err != nil {
 			return err
 		}
 		r.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)

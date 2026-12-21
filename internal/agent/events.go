@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
@@ -196,7 +195,7 @@ type openApproval struct {
 
 // decidedApproval records the approval decided on a kindApproval turn.
 type decidedApproval struct {
-	approval.Pending
+	approvalRequestedData
 	status decision
 }
 
@@ -457,10 +456,7 @@ func (s *state) decided(t *turn, d approvalDecidedData) error {
 		t.unanswered = append(t.unanswered, *ap)
 		return nil
 	}
-	t.decided = &decidedApproval{
-		Pending: approval.Pending{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: ap.Arguments},
-		status:  d.Status,
-	}
+	t.decided = &decidedApproval{approvalRequestedData: ap.approvalRequestedData, status: d.Status}
 	return nil
 }
 
