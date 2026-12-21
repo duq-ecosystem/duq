@@ -65,8 +65,8 @@ func switched(ctx context.Context, dir, engine, home string) (text string, chang
 	}
 	env := map[string]string{keyEngine: engine}
 	if adapter.Runtime {
-		path := filepath.Join(home, adapter.Setup.Executable)
-		if !executable(path) {
+		path, ok := runtimePath(home, adapter)
+		if !ok {
 			return "", false, fmt.Errorf("the runtime of %s is not installed at %s: run the install command with %s=%s",
 				engine, path, keyEngine, engine)
 		}

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -115,9 +116,10 @@ var errInterruptedShown = &codedError{code: 130, err: errors.New("interrupted")}
 
 // interrupted returns the end of a command that waits for the owner, given the error it returned in ctx, which SIGINT
 // and SIGTERM cancel. A command that failed once a signal had arrived was stopped by it, whatever the step it was at
-// returned: it ends with errInterrupted.
+// returned, and one whose question on Duq's screen the owner stopped with Ctrl-C was stopped by the owner: both end
+// with errInterrupted.
 func interrupted(ctx context.Context, err error) error {
-	if err != nil && ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil || errors.Is(err, screen.ErrInterrupted) {
 		return errInterrupted
 	}
 	return err

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
@@ -69,7 +68,5 @@ func keepCredential(ctx context.Context, o Options, credential channel.Credentia
 
 // handOver returns the command that hands credential to duq credential in the core's container, on its standard input.
 func handOver(ctx context.Context, o Options, credential string) *exec.Cmd {
-	cmd := command(ctx, o, quiet(o.Dir, "run", "--rm", "-T", "duq", "credential"))
-	cmd.Stdin = strings.NewReader(credential)
-	return cmd
+	return inCore(ctx, o, credential, "credential")
 }
