@@ -248,7 +248,7 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	if wrong != "" {
 		return wrong, nil, nil
 	}
-	named, err := p.manager.named(ctx, args.Connector, args.Tools)
+	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
 	if errors.Is(err, connectors.ErrNotFound) {
 		return notConnected(args.Connector), nil, nil
 	}

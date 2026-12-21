@@ -295,19 +295,17 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
-// named returns the tools of the connector named in tools, or the names of all its kept tools when tools is empty.
-func (m *Manager) named(ctx context.Context, connector string, tools []string) ([]string, error) {
-	if len(tools) > 0 {
-		return tools, nil
-	}
+// named returns the kept tools of the connector and the names chosen: tools, or the names of all its kept tools when
+// tools is empty, from one read of the store.
+func (m *Manager) named(ctx context.Context, connector string, tools []string) ([]connectors.Tool, []string, error) {
 	kept, err := m.toolStore.Tools(ctx, connector)
-	if err != nil {
-		return nil, err
+	if err != nil || len(tools) > 0 {
+		return kept, tools, err
 	}
 	for _, t := range kept {
 		tools = append(tools, t.Name)
 	}
-	return tools, nil
+	return kept, tools, nil
 }
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
@@ -319,11 +317,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
 		return "There is no state " + state + ": a tool asks, is free or is off.", nil
 	}
-	tools, err = m.named(ctx, connector, tools)
-	if err != nil {
-		return "", err
-	}
-	kept, err := m.toolStore.Tools(ctx, connector)
+	kept, tools, err := m.named(ctx, connector, tools)
 	if err != nil {
 		return "", err
 	}
