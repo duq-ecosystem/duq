@@ -287,6 +287,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core refuses an address of the database it cannot parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: closedOutside},
 		{name: "Core refuses to start without the nodes' address", named: "DUQ_NODES_ADDR", env: without(core, "DUQ_NODES_ADDR"), open: closedOutside},
 		{name: "Pipeline: The core does not start without the node's name", named: "DUQ_NODE_NAME", env: without(core, "DUQ_NODE_NAME"), open: closedOutside},
+		{name: "Core refuses a node name outside the pattern", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "Alpha.1"), open: closedOutside},
 		{name: "Core refuses to start without the store key", named: "DUQ_STORE_KEY", env: without(core, "DUQ_STORE_KEY"), open: closedOutside},
 		{name: "Pipeline: Store key of a wrong form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
 		{name: "Core refuses to start without the context limit", named: "DUQ_CONTEXT_LIMIT", env: without(core, "DUQ_CONTEXT_LIMIT"), open: closedOutside},
