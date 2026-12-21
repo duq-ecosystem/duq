@@ -52,7 +52,7 @@ func add(t *testing.T, s Stores, c connectors.Connector) {
 }
 
 // addedReadBack checks that an added connector is read back as it was given, not connected.
-func addedReadBack(t *testing.T, s Stores) {
+func addedReadBack(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	want := sample("a")
 	want.Connected = true
 	add(t, s, want)
@@ -69,7 +69,7 @@ func addedReadBack(t *testing.T, s Stores) {
 }
 
 // takenName checks that adding a connector of a taken name fails with ErrExists and changes nothing.
-func takenName(t *testing.T, s Stores) {
+func takenName(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	first := sample("a")
 	add(t, s, first)
 	second := sample("a")
@@ -86,7 +86,7 @@ func takenName(t *testing.T, s Stores) {
 }
 
 // listedByName checks that List returns every connector ordered by name.
-func listedByName(t *testing.T, s Stores) {
+func listedByName(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	if got, err := s.List(t.Context()); err != nil || len(got) != 0 {
 		t.Fatalf("List of an empty store returned %+v, %v; want none", got, err)
 	}
@@ -130,7 +130,7 @@ func readTools(t *testing.T, s Stores, name string) []connectors.Tool {
 
 // toolsReadBack checks that the set tools are read back by position, replace the earlier ones, and mark the
 // connector connected.
-func toolsReadBack(t *testing.T, s Stores) {
+func toolsReadBack(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "old", connectors.Free))
@@ -164,7 +164,7 @@ func setState(t *testing.T, s Stores, name string, st connectors.State, tools ..
 }
 
 // stateSet checks that SetState changes the state of the tools it names only.
-func stateSet(t *testing.T, s Stores) {
+func stateSet(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
@@ -183,7 +183,7 @@ func stateSet(t *testing.T, s Stores) {
 
 // stateOfTheAbsent checks that SetState of an absent connector, or of a tool the connector does not have, is
 // ErrNotFound and changes no state.
-func stateOfTheAbsent(t *testing.T, s Stores) {
+func stateOfTheAbsent(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	add(t, s, sample("a"))
 	setTools(t, s, "a", tool(0, "x", connectors.Asks))
 
@@ -200,7 +200,7 @@ func stateOfTheAbsent(t *testing.T, s Stores) {
 
 // stateDuringRefresh checks that a state set before or after a refresh that reorders the tools lands on its tool,
 // and that the refresh keeps the state of a tool it does not change.
-func stateDuringRefresh(t *testing.T, s Stores) {
+func stateDuringRefresh(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	add(t, s, sample("before"))
 	add(t, s, sample("after"))
 	for _, name := range []string{"before", "after"} {
@@ -221,7 +221,7 @@ func stateDuringRefresh(t *testing.T, s Stores) {
 }
 
 // removed checks that Remove deletes the connector and its tools and leaves the others.
-func removed(t *testing.T, s Stores) {
+func removed(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "x", connectors.Free))
@@ -246,7 +246,7 @@ func removed(t *testing.T, s Stores) {
 }
 
 // noHeaders checks that a connector that declares no header is read back with none.
-func noHeaders(t *testing.T, s Stores) {
+func noHeaders(t *testing.T, s Stores) { //nolint:thelper // a scenario fails at its own line.
 	want := sample("a")
 	want.Headers = nil
 	add(t, s, want)

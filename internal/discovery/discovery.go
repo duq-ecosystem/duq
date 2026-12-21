@@ -125,15 +125,15 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
 	}
-	i := -1
-	if json.Unmarshal(arguments, &args) == nil {
-		i = slices.IndexFunc(all, func(t tools.Tool) bool { return t.Deferred && t.Name == args.Name })
+	if err := json.Unmarshal(arguments, &args); err != nil {
+		return tools.Result{Content: "The arguments of " + name + " are not JSON: " + err.Error(), IsError: true}, nil //nolint:nilerr // arguments the model wrote wrong are an error result for the model, not a failure of the core.
 	}
+	i := slices.IndexFunc(all, func(t tools.Tool) bool { return t.Deferred && t.Name == args.Name })
 	if i < 0 {
 		return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
 	}
 	if name == toolCall {
-		return p.call(ctx, all[i], args.Arguments)
+		return p.call(ctx, all[i], tools.Arguments(string(args.Arguments)))
 	}
 	text, err := json.Marshal(struct {
 		Name        string          `json:"name"`
@@ -143,12 +143,9 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 	return tools.Result{Content: string(text)}, err
 }
 
-// call calls t of inner with the arguments, an empty object when there are none, after it checked them against the
-// input schema of t: a schema that cannot be read, or arguments that do not fit it, are an error result.
+// call calls t of inner with the arguments after it checked them against the input schema of t: a schema that cannot
+// be read, or arguments that do not fit it, are an error result.
 func (p *provider) call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
-	if len(arguments) == 0 {
-		arguments = json.RawMessage(`{}`)
-	}
 	wrong, unreadable := check(t, arguments)
 	switch {
 	case unreadable != nil:
