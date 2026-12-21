@@ -1,4 +1,4 @@
-package remote_test
+package remote
 
 import (
 	"context"
@@ -17,7 +17,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/remote"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
@@ -34,12 +33,12 @@ func (s served) Step(ctx context.Context, req engine.Request) (engine.Reply, err
 
 func (served) Close() error { return nil }
 
-// client returns a remote.Client of a remote.Server that serves e, joined by bufconn.
-func client(t *testing.T, e engine.Engine) *remote.Client {
+// client returns a Client of a Server that serves e, joined by bufconn.
+func client(t *testing.T, e engine.Engine) *Client {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(e))
+	enginev1.RegisterEngineServiceServer(srv, NewServer(e))
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(lis) }()
 	t.Cleanup(func() {
@@ -51,8 +50,8 @@ func client(t *testing.T, e engine.Engine) *remote.Client {
 	return dial(t, lis)
 }
 
-// dial returns a remote.Client of the server behind lis.
-func dial(t *testing.T, lis *bufconn.Listener) *remote.Client {
+// dial returns a Client of the server behind lis.
+func dial(t *testing.T, lis *bufconn.Listener) *Client {
 	t.Helper()
 	conn, err := grpc.NewClient("passthrough:///engine",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
@@ -65,7 +64,7 @@ func dial(t *testing.T, lis *bufconn.Listener) *remote.Client {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	return remote.NewClient(conn)
+	return NewClient(conn)
 }
 
 func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
@@ -161,7 +160,8 @@ func TestStepWithoutWatchIgnoresWhatTheEngineReports(t *testing.T) {
 // Pipeline: Every error of the port crosses the engine service.
 func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 	t.Parallel()
-	for _, named := range engine.Errors() {
+	for _, k := range kinds() {
+		named := k.named
 		t.Run(named.Error(), func(t *testing.T) {
 			t.Parallel()
 			failed := fmt.Errorf("example: %w", named)
@@ -222,7 +222,7 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	t.Parallel()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(served{}))
+	enginev1.RegisterEngineServiceServer(srv, NewServer(served{}))
 	srv.Stop()
 	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
 		t.Fatalf("Serve: %v, want %v", err, grpc.ErrServerStopped)

@@ -39,12 +39,6 @@ var (
 	ErrClosed = errors.New("the engine is closed")
 )
 
-// Errors returns the errors a call of an engine ends with. ErrUnreachable is not one of them: it is the error of a
-// client that did not reach the engine.
-func Errors() []error {
-	return []error{ErrSignedOut, ErrNoText, ErrCutOff, ErrRefused, ErrTimeout, ErrNoUsage, ErrToolRejected, ErrClosed}
-}
-
 // Request is one call of the model.
 type Request struct {
 	// System is the system text.

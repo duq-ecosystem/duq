@@ -90,7 +90,6 @@ feature, the MCP connectors; each part is a change of its own.
 | `smart-home` | State and control of home devices | planned |
 | `shopping` | Search, orders, tracking, after-sale questions; a purchase only after approval | planned |
 | `triggers` | "Do this at a time" and "do this when that happens" | planned |
-| `tool-search` | Duq finds the right tool among any number of connected ones | planned |
 | `skills` | Duq follows a skill in the Agent Skills format | planned |
 | `delegated-tasks` | Duq hands a task to a system with its own agents and reports its outcome | planned |
 
