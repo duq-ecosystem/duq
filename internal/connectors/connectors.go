@@ -15,12 +15,20 @@ var ErrExists = errors.New("the connector exists")
 // ErrNotFound is the error of a connector, or a tool of it, the store does not hold.
 var ErrNotFound = errors.New("no such connector")
 
+// The transports of an MCP server.
+const (
+	// StreamableHTTP is the streamable HTTP transport of MCP.
+	StreamableHTTP = "streamable-http"
+	// SSE is the SSE transport of the 2024-11-05 version of MCP.
+	SSE = "sse"
+)
+
 // Connector is a connected MCP server.
 type Connector struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	URL   string `json:"url"`
-	// Transport is "streamable-http" or "sse".
+	// Transport is StreamableHTTP or SSE.
 	Transport string   `json:"transport"`
 	Headers   []Header `json:"headers"`
 	// Connected reports whether the server's tools were read.

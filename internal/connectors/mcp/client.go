@@ -20,12 +20,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// streamableHTTP is the transport of a server that speaks the streamable HTTP transport of MCP.
-const streamableHTTP = "streamable-http"
-
-// sse is the transport of a server that speaks the SSE transport of the 2024-11-05 version of MCP.
-const sse = "sse"
-
 // Client calls MCP servers, one session per call.
 type Client struct {
 	transport http.RoundTripper
@@ -112,11 +106,11 @@ func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors
 // HTTP transport; the SDK signs in over no other.
 func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
 	switch s.Transport {
-	case streamableHTTP:
+	case connectors.StreamableHTTP:
 		return &sdk.StreamableClientTransport{
 			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
 		}, nil
-	case sse:
+	case connectors.SSE:
 		return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}, nil
 	default:
 		return nil, fmt.Errorf("unknown transport %q", s.Transport)

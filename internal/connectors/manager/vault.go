@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -42,8 +43,9 @@ func (v *vault) headers(ctx context.Context, c connectors.Connector) (map[string
 	if err != nil {
 		return nil, err
 	}
+	ask := asked(c.Headers)
 	for _, h := range c.Headers {
-		if h.Required && !asked(h.Value) {
+		if h.Required && !slices.Contains(ask, h) {
 			headers[h.Name] = h.Value
 		}
 	}
@@ -152,11 +154,10 @@ func secretName(name string) string {
 	return "connector/" + name
 }
 
-// waiting returns the first header of c that is required and asked of the owner and has no kept value in keys, and
-// whether there is one.
+// waiting returns the first header of c asked of the owner that has no kept value in keys, and whether there is one.
 func waiting(c connectors.Connector, keys map[string]string) (connectors.Header, bool) {
-	for _, h := range c.Headers {
-		if _, kept := keys[h.Name]; h.Required && asked(h.Value) && !kept {
+	for _, h := range asked(c.Headers) {
+		if _, kept := keys[h.Name]; !kept {
 			return h, true
 		}
 	}

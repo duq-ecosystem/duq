@@ -96,7 +96,7 @@ func (r response) entry() (connectors.Entry, bool) {
 		return connectors.Entry{}, false
 	}
 	for _, remote := range r.Server.Remotes {
-		if remote.Type != "streamable-http" && remote.Type != "sse" {
+		if remote.Type != connectors.StreamableHTTP && remote.Type != connectors.SSE {
 			continue
 		}
 		var headers []connectors.Header

@@ -37,7 +37,7 @@ var ErrTooLarge = errors.New("answered with more than")
 // Server is where an MCP server is and what it is sent.
 type Server struct {
 	URL string
-	// Transport is "streamable-http" or "sse".
+	// Transport is StreamableHTTP or SSE.
 	Transport string
 	Headers   map[string]string
 	// OAuth is how the sessions sign in to the server, or nil for a server Duq has not signed in to.
@@ -106,7 +106,7 @@ type Entry struct {
 	Name        string
 	Title       string
 	Description string
-	// URL and Transport are of the server's first remote of the type streamable-http or sse.
+	// URL and Transport are of the server's first remote of the transport StreamableHTTP or SSE.
 	URL       string
 	Transport string
 	Headers   []Header
