@@ -94,7 +94,7 @@ func loopback(ctx context.Context, handler http.Handler) (string, func() error, 
 	srv := &http.Server{Handler: handler} //nolint:gosec // G112: the listener is bound to loopback only.
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
-	return "http://" + ln.Addr().String() + "/mcp", func() error {
+	return "http://" + ln.Addr().String() + "/mcp", func() error { // NOSONAR: loopback, no TLS inside the container
 		err := srv.Close()
 		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
 			err = errors.Join(err, serveErr)

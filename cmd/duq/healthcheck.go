@@ -29,7 +29,7 @@ func (p program) healthcheck(ctx context.Context) error {
 	if host == "" {
 		host = "localhost"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+api.HealthPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+api.HealthPath, nil) // NOSONAR: loopback, no TLS inside the container
 	if err != nil {
 		return err
 	}
