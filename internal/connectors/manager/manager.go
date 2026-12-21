@@ -48,21 +48,37 @@ type Config struct {
 	Tools, Text int
 }
 
-// New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
-// shipped list featured and in the registry, with their keys and sign-ins in the store of secrets, signed in to by
-// signIns, configured by config, that tells the owner the end of a sign-in by tell; or the error of the first shipped
+// Dependencies are what the manager is built from.
+type Dependencies struct {
+	// Store keeps the connectors, and ToolStore their tools.
+	Store     connectors.Store
+	ToolStore connectors.ToolStore
+	// Servers reaches the servers.
+	Servers connectors.Servers
+	// Registry and Featured, the shipped list, are where a server is found.
+	Registry connectors.Registry
+	Featured []Featured
+	// Keys is the store of secrets that keeps the servers' keys and sign-ins.
+	Keys secrets.Store
+	// SignIns signs in to the servers.
+	SignIns *SignIns
+	// Tell tells the owner the end of a sign-in.
+	Tell func(ctx context.Context, text string)
+}
+
+// New returns the manager of the connectors built from d and configured by config, or the error of the first shipped
 // server Duq cannot connect.
-func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
-	featured []Featured, keys secrets.Store, signIns *SignIns, config Config, tell func(ctx context.Context, text string),
-) (*Manager, error) {
-	for i, f := range featured {
-		if why := unshippable(f, featured[:i]); why != "" {
+func New(d Dependencies, config Config) (*Manager, error) {
+	for i, f := range d.Featured {
+		if why := unshippable(f, d.Featured[:i]); why != "" {
 			return nil, fmt.Errorf("the shipped server %q %s", f.Name, why)
 		}
 	}
 	return &Manager{
-		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
-		vault: newVault(keys, connectors.ClientDocument(config.PublicURL)), signIns: signIns, config: config, tell: tell,
+		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
+		catalogue: &catalogue{registry: d.Registry, featured: d.Featured},
+		vault:     newVault(d.Keys, connectors.ClientDocument(config.PublicURL)), signIns: d.SignIns, config: config,
+		tell: d.Tell,
 	}, nil
 }
 
