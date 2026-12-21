@@ -14,7 +14,7 @@ every package it changes, before and after.
 - [ ] 1.5 Gap 5: `Connector.Connected` has no JSON name; the test of a frozen argument that names it
 - [x] 1.6 Gap 6: `DUQ_CONNECTORS_SEARCH_LIMIT` above 100 stops the core; the test of
   `A wrong variable of the catalogue stops the core`
-- [ ] 1.7 Gap 7: `text` of the client of the servers reads a content's type by a type switch
+- [x] 1.7 Gap 7: `text` of the client of the servers reads a content's type by a type switch
 - [ ] 1.8 Gap 8: the client of the registry asks through `http.Client` with its `Timeout`
 - [ ] 1.9 Gap 9: the strict lists of `.golangci.yaml` allow exactly what the deltas state (after `linter-cover`)
 - [ ] 1.10 Gap 10: every package's working code is within its number
