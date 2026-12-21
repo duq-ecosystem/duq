@@ -71,29 +71,26 @@ linters:
           msg: the installer takes the HTTP transport from its options
     depguard:
       rules:
-        dialog:
+        standard-library:
           list-mode: strict
           files:
-            - "**/internal/dialog/**"
-            - "!$test"
-          allow:
-            - $gostd
-        ports:
-          list-mode: strict
-          files:
+            - "**/deploy/*.go"
+            - "**/internal/atomicfile/*.go"
             - "**/internal/channel/*.go"
             - "**/internal/command/*.go"
+            - "**/internal/dialog/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
             - "**/internal/memory/*.go"
+            - "**/internal/models/*.go"
             - "**/internal/nodes/*.go"
             - "**/internal/secrets/*.go"
-            - "**/internal/tools/*.go"
             - "**/internal/tasks/*.go"
+            - "**/internal/tools/*.go"
+            - "**/internal/version/*.go"
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/dialog$
         engine:
           list-mode: strict
           files:
@@ -103,17 +100,27 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
-        command:
+        tools:
           list-mode: strict
           files:
-            - "**/internal/command/*.go"
+            - "**/internal/approval/*.go"
+            - "**/internal/connectors/*.go"
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/tools$
+        environment:
+          list-mode: strict
+          files:
+            - "**/internal/environment/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/caarlos0/env/v11
         command-engine:
           list-mode: strict
           files:
-            - "**/internal/command/enginecommand/**"
+            - "**/internal/command/enginecommand/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -121,85 +128,60 @@ linters:
         engine-transcript:
           list-mode: strict
           files:
-            - "**/internal/engine/transcript/**"
+            - "**/internal/engine/transcript/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-        transcript:
+        engine-process:
+          list-mode: strict
           files:
-            - $all
-            - "!**/internal/engine/transcript/**"
-            - "!**/internal/engine/claude/**"
-            - "!**/internal/engine/antigravity/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/engine/transcript
-              desc: the history text of a CLI adapter is imported only by the adapters of a vendor's CLI (A-3)
+            - "**/internal/engine/process/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
         credentials-store:
           list-mode: strict
           files:
-            - "**/internal/credentials/store/**"
+            - "**/internal/credentials/store/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/secrets$
-        credentials-store-importers:
+        credentials-file:
+          list-mode: strict
           files:
-            - $all
-            - "!**/internal/credentials/store/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/credentials/store
-              desc: the engine's credentials in the store of secrets are imported only by cmd/duq, the composition root (A-3)
+            - "**/internal/credentials/file/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/engine$
         api:
           list-mode: strict
           files:
-            - "**/internal/api/**"
+            - "**/internal/api/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/nodes$
-        api-importers:
-          files:
-            - $all
-            - "!**/internal/api/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/api
-              desc: the inbound HTTP adapter is imported only by cmd/duq, the composition root (A-3)
         pairing:
           list-mode: strict
           files:
-            - "**/internal/pairing/**"
+            - "**/internal/pairing/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/identity$
-        pairing-importers:
-          files:
-            - $all
-            - "!$test"
-            - "!**/internal/pairing/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/pairing$
-              desc: the pairing of the owner is imported only by cmd/duq, the composition root (D-3)
-        approval:
-          list-mode: strict
-          files:
-            - "**/internal/approval/**"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/duq-ecosystem/duq/internal/tools$
         discovery:
           list-mode: strict
           files:
-            - "**/internal/discovery/**"
+            - "**/internal/discovery/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -208,49 +190,46 @@ linters:
         agent:
           list-mode: strict
           files:
-            - "**/internal/agent/**"
+            - "**/internal/agent/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/approval$
-            - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/command$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
-            - github.com/duq-ecosystem/duq/internal/memory$
             - github.com/duq-ecosystem/duq/internal/tools$
-            - github.com/duq-ecosystem/duq/internal/tasks$
         engine-antigravity:
           list-mode: strict
           files:
-            - "**/internal/engine/antigravity/**"
+            - "**/internal/engine/antigravity/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
-            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
-            - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/coder/acp-go-sdk
         engine-claude:
           list-mode: strict
           files:
-            - "**/internal/engine/claude/**"
+            - "**/internal/engine/claude/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
-            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/creack/pty
             - github.com/muesli/cancelreader
@@ -259,7 +238,7 @@ linters:
         engine-mcpbridge:
           list-mode: strict
           files:
-            - "**/internal/engine/mcpbridge/**"
+            - "**/internal/engine/mcpbridge/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -269,63 +248,52 @@ linters:
         engine-native:
           list-mode: strict
           files:
-            - "**/internal/engine/native/**"
+            - "**/internal/engine/native/*.go"
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/process$
-            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
-        engine-process:
+        engine-registry:
           list-mode: strict
           files:
-            - "**/internal/engine/process/**"
+            - "**/internal/engine/registry/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
-        engine-process-importers:
-          files:
-            - $all
-            - "!**/internal/engine/process/**"
-            - "!**/internal/engine/native/**"
-            - "!**/internal/engine/claude/**"
-            - "!**/internal/engine/antigravity/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/engine/process$
-              desc: what the engine adapters share is imported only by internal/engine/native, internal/engine/claude and internal/engine/antigravity (A-3)
+            - github.com/duq-ecosystem/duq/internal/engine/antigravity$
+            - github.com/duq-ecosystem/duq/internal/engine/claude$
+            - github.com/duq-ecosystem/duq/internal/engine/native$
         engine-remote:
           list-mode: strict
           files:
-            - "**/internal/engine/remote/**"
+            - "**/internal/engine/remote/*.go"
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1$
             - github.com/duq-ecosystem/duq/internal/tools$
-            - github.com/duq-ecosystem/duq/internal/gen/
             - google.golang.org/grpc
-        credentials-file:
-          files:
-            - $all
-            - "!**/internal/credentials/file/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/credentials/file
-              desc: the file of a runtime's sign-in is imported only by cmd/duq, the composition root (D-8)
-        models:
+        nodes-link:
           list-mode: strict
           files:
-            - "**/internal/models/**"
+            - "**/internal/nodes/link/*.go"
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - google.golang.org/grpc
         secrets-postgres:
           list-mode: strict
           files:
-            - "**/internal/secrets/postgres/**"
+            - "**/internal/secrets/postgres/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -335,67 +303,75 @@ linters:
         identity-postgres:
           list-mode: strict
           files:
-            - "**/internal/identity/postgres/**"
+            - "**/internal/identity/postgres/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/jackc/pgx/v5
+        journal-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/journal/postgres/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/journal$
+            - github.com/jackc/pgx/v5
+        connectors-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/postgres/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/jackc/pgx/v5
+        migrations:
+          list-mode: strict
+          files:
+            - "**/internal/migrations/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/jackc/pgx/v5
+            - github.com/pressly/goose/v3
         channel-telegram:
           list-mode: strict
           files:
-            - "**/internal/channel/telegram/**"
+            - "**/internal/channel/telegram/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
-            - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/mymmrac/telego
             - github.com/yuin/goldmark
             - github.com/cenkalti/backoff/v5
-            - github.com/duq-ecosystem/duq/internal/environment$
         channel-registry:
           list-mode: strict
           files:
-            - "**/internal/channel/registry/**"
+            - "**/internal/channel/registry/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
-        connectors:
-          list-mode: strict
-          files:
-            - "**/internal/connectors/*.go"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/duq-ecosystem/duq/internal/tools$
         connectors-manager:
           list-mode: strict
           files:
-            - "**/internal/connectors/manager/**"
+            - "**/internal/connectors/manager/*.go"
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/command$
+            - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
-        connectors-manager-importers:
-          files:
-            - $all
-            - "!$test"
-            - "!**/internal/connectors/manager/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$
-              desc: the application of the connectors is imported only by cmd/duq, the composition root (D-1)
         connectors-mcp:
           list-mode: strict
           files:
-            - "**/internal/connectors/mcp/**"
+            - "**/internal/connectors/mcp/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -407,77 +383,30 @@ linters:
         connectors-registry:
           list-mode: strict
           files:
-            - "**/internal/connectors/registry/**"
+            - "**/internal/connectors/registry/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
-        connectors-clients:
-          files:
-            - $all
-            - "!$test"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$
-              desc: the client of the servers is imported only by cmd/duq, the composition root (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/registry$
-              desc: the client of the registry is imported only by cmd/duq, the composition root (D-3)
-        connectors-postgres:
-          list-mode: strict
-          files:
-            - "**/internal/connectors/postgres/**"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/duq-ecosystem/duq/internal/connectors$
-            - github.com/jackc/pgx/v5
-        connectors-store:
-          files:
-            - $all
-            - "!**/internal/connectors/postgres/**"
-            - "!**/cmd/duq/**"
-            - "!**/test/integration/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres
-              desc: the store of connectors in Postgres is imported only by cmd/duq, the composition root (D-1)
-        journal-postgres:
-          list-mode: strict
-          files:
-            - "**/internal/journal/postgres/**"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/duq-ecosystem/duq/internal/journal$
-            - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/gen/
-            - github.com/jackc/pgx/v5
-        deploy:
-          list-mode: strict
-          files:
-            - "**/deploy/**"
-            - "!$test"
-          allow:
-            - $gostd
         install:
           list-mode: strict
           files:
-            - "**/internal/install/**"
-            - "!**/internal/install/screen/**"
+            - "**/internal/install/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
-            - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/channel/registry$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - golang.org/x/term
         install-screen:
           list-mode: strict
           files:
-            - "**/internal/install/screen/**"
+            - "**/internal/install/screen/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -489,143 +418,119 @@ linters:
             - github.com/boombuler/barcode
             - golang.org/x/term
         duq-node:
-          list-mode: lax
+          list-mode: strict
           files:
-            - "**/cmd/duq-node/**"
+            - "**/cmd/duq-node/*.go"
             - "!$test"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment, internal/atomicfile and internal/nodes for its name pattern only (A-3, D-6)
           allow:
+            - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
-            - github.com/duq-ecosystem/duq/internal/gen/
-            - github.com/duq-ecosystem/duq/internal/version$
-            - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/environment$
-        cmd:
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/version$
+            - google.golang.org/grpc
+        duq:
+          list-mode: strict
           files:
-            - $all
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/cmd
-              desc: nothing imports a cmd package (A-3)
-        pgx:
-          files:
-            - $all
+            - "**/cmd/duq/*.go"
             - "!$test"
-            - "!**/test/**"
-            - "!**/internal/journal/postgres/**"
-            - "!**/internal/secrets/postgres/**"
-            - "!**/internal/identity/postgres/**"
-            - "!**/internal/connectors/postgres/**"
-            - "!**/internal/migrations/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/jackc/pgx/v5
-              desc: pgx is used only in internal/journal/postgres, internal/secrets/postgres, internal/identity/postgres, internal/connectors/postgres, internal/migrations and cmd/duq (A-3)
-        secrets-store:
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/agent$
+            - github.com/duq-ecosystem/duq/internal/api$
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/registry$
+            - github.com/duq-ecosystem/duq/internal/command/enginecommand$
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/connectors/manager$
+            - github.com/duq-ecosystem/duq/internal/connectors/mcp$
+            - github.com/duq-ecosystem/duq/internal/connectors/postgres$
+            - github.com/duq-ecosystem/duq/internal/connectors/registry$
+            - github.com/duq-ecosystem/duq/internal/credentials/file$
+            - github.com/duq-ecosystem/duq/internal/credentials/store$
+            - github.com/duq-ecosystem/duq/internal/discovery$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/registry$
+            - github.com/duq-ecosystem/duq/internal/engine/remote$
+            - github.com/duq-ecosystem/duq/internal/environment$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/identity$
+            - github.com/duq-ecosystem/duq/internal/identity/postgres$
+            - github.com/duq-ecosystem/duq/internal/install$
+            - github.com/duq-ecosystem/duq/internal/install/screen$
+            - github.com/duq-ecosystem/duq/internal/journal$
+            - github.com/duq-ecosystem/duq/internal/journal/postgres$
+            - github.com/duq-ecosystem/duq/internal/migrations$
+            - github.com/duq-ecosystem/duq/internal/models$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/nodes/link$
+            - github.com/duq-ecosystem/duq/internal/pairing$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/secrets/postgres$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/version$
+            - github.com/jackc/pgx/v5
+            - google.golang.org/grpc
+        unnamed:
           files:
-            - $all
-            - "!**/internal/secrets/postgres/**"
-            - "!**/cmd/duq/**"
-            - "!**/test/integration/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres
-              desc: the store of secrets in Postgres is imported only by cmd/duq, the composition root (D-8)
-        broker:
-          files:
-            - $all
-          deny:
-            - pkg: github.com/nats-io
-              desc: the stack has no message broker; the journal is the queue of inputs (input-types)
-        nodes-link:
-          files:
-            - $all
-            - "!**/internal/nodes/link/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/nodes/link
-              desc: the link of the nodes is imported only by cmd/duq, the composition root (D-6)
-        channel-adapters:
-          files:
-            - $all
+            - "**/internal/**"
+            - "**/cmd/**"
             - "!$test"
-            - "!**/test/**"
-            - "!**/internal/channel/registry/**"
+            - "!**/internal/gen/**"
+            - "!**/internal/*/*test/*.go"
+            - "!**/internal/agent/*.go"
+            - "!**/internal/api/*.go"
+            - "!**/internal/approval/*.go"
+            - "!**/internal/atomicfile/*.go"
+            - "!**/internal/channel/*.go"
+            - "!**/internal/channel/registry/*.go"
+            - "!**/internal/channel/telegram/*.go"
+            - "!**/internal/command/*.go"
+            - "!**/internal/command/enginecommand/*.go"
+            - "!**/internal/connectors/*.go"
+            - "!**/internal/connectors/manager/*.go"
+            - "!**/internal/connectors/mcp/*.go"
+            - "!**/internal/connectors/postgres/*.go"
+            - "!**/internal/connectors/registry/*.go"
+            - "!**/internal/credentials/file/*.go"
+            - "!**/internal/credentials/store/*.go"
+            - "!**/internal/dialog/*.go"
+            - "!**/internal/discovery/*.go"
+            - "!**/internal/engine/*.go"
+            - "!**/internal/engine/antigravity/*.go"
+            - "!**/internal/engine/claude/*.go"
+            - "!**/internal/engine/mcpbridge/*.go"
+            - "!**/internal/engine/native/*.go"
+            - "!**/internal/engine/process/*.go"
+            - "!**/internal/engine/registry/*.go"
+            - "!**/internal/engine/remote/*.go"
+            - "!**/internal/engine/transcript/*.go"
+            - "!**/internal/environment/*.go"
+            - "!**/internal/identity/*.go"
+            - "!**/internal/identity/postgres/*.go"
+            - "!**/internal/install/*.go"
+            - "!**/internal/install/screen/*.go"
+            - "!**/internal/journal/*.go"
+            - "!**/internal/journal/postgres/*.go"
+            - "!**/internal/memory/*.go"
+            - "!**/internal/migrations/*.go"
+            - "!**/internal/models/*.go"
+            - "!**/internal/nodes/*.go"
+            - "!**/internal/nodes/link/*.go"
+            - "!**/internal/pairing/*.go"
+            - "!**/internal/secrets/*.go"
+            - "!**/internal/secrets/postgres/*.go"
+            - "!**/internal/tasks/*.go"
+            - "!**/internal/tools/*.go"
+            - "!**/internal/version/*.go"
+            - "!**/cmd/duq/*.go"
+            - "!**/cmd/duq-node/*.go"
           deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/channel/telegram
-              desc: a channel adapter is imported only by internal/channel/registry (A-3)
-        telego:
-          files:
-            - $all
-            - "!$test"
-            - "!**/test/**"
-            - "!**/internal/channel/telegram/**"
-          deny:
-            - pkg: github.com/mymmrac/telego
-              desc: telego is used only in internal/channel/telegram (A-3)
-        goldmark:
-          files:
-            - $all
-            - "!**/internal/channel/telegram/**"
-          deny:
-            - pkg: github.com/yuin/goldmark
-              desc: goldmark is used only in internal/channel/telegram (A-3)
-        charm:
-          files:
-            - $all
-            - "!**/internal/install/screen/**"
-          deny:
-            - pkg: charm.land
-              desc: the Charm stack is used only in internal/install/screen (A-3)
-            - pkg: github.com/charmbracelet
-              desc: the Charm stack is used only in internal/install/screen (A-3)
-        acp:
-          files:
-            - $all
-            - "!$test"
-            - "!**/test/**"
-            - "!**/internal/engine/antigravity/**"
-          deny:
-            - pkg: github.com/coder/acp-go-sdk
-              desc: the ACP library is used only in internal/engine/antigravity (A-3)
-        mcp-sdk:
-          files:
-            - $all
-            - "!$test"
-            - "!**/test/**"
-            - "!**/internal/engine/mcpbridge/**"
-            - "!**/internal/connectors/mcp/**"
-          deny:
-            - pkg: github.com/modelcontextprotocol/go-sdk
-              desc: the MCP Go SDK is used only in internal/engine/mcpbridge and internal/connectors/mcp (A-3)
-        mcpbridge:
-          files:
-            - $all
-            - "!**/internal/engine/mcpbridge/**"
-            - "!**/internal/engine/claude/**"
-            - "!**/internal/engine/antigravity/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge
-              desc: the loopback MCP bridge is imported only by subscription runtime adapters (D-3)
-        approval-gate:
-          files:
-            - $all
-            - "!$test"
-            - "!**/internal/approval/**"
-            - "!**/internal/agent/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/approval
-              desc: the approval gate is wired only by cmd/duq and internal/agent (D-1)
-        discovery-importers:
-          files:
-            - $all
-            - "!$test"
-            - "!**/internal/discovery/**"
-            - "!**/cmd/duq/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/discovery
-              desc: the discovery of tools is wired only by cmd/duq, the composition root (A-3)
+            - pkg: github.com/duq-ecosystem/duq
+              desc: a package is given its own import rule in .golangci.yaml before it imports a package of this module (A-3)
         unit-tests:
           files:
             - $test
@@ -633,26 +538,9 @@ linters:
             - "!**/test/compose/**"
           deny:
             - pkg: github.com/testcontainers/testcontainers-go
-              desc: a container is started only in test/integration and test/compose (D-2)
+              desc: a container is started only in test/integration and test/compose (A-3)
             - pkg: os/exec
-              desc: another program is started only in test/integration and test/compose (D-2)
-        port-doubles:
-          files:
-            - $all
-            - "!$test"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest
-              desc: a <port>test package is imported by test files only (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest
-              desc: a <port>test package is imported by test files only (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest
-              desc: a <port>test package is imported by test files only (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest
-              desc: a <port>test package is imported by test files only (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest
-              desc: a <port>test package is imported by test files only (D-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: another program is started only in test/integration and test/compose (A-3)
     interfacebloat:
       max: 5
     cyclop:
