@@ -51,9 +51,11 @@ connects to Duq by MCP or by A2A.
     `channel`, `command`, `identity`, `journal`, `memory`, `tools` and `tasks`. `internal/approval` imports the
     standard library and `internal/tools`, and is imported only by `cmd/duq` and `internal/agent`.
     `internal/connectors/manager` imports the standard library, `internal/connectors`, `internal/command`,
-    `internal/secrets` and `internal/tools`. `internal/pairing` imports the standard library, `internal/channel` and
-    `internal/identity`. `internal/discovery` imports the standard library, `internal/tools` and
-    `github.com/google/jsonschema-go/jsonschema`. `internal/command/enginecommand` imports the standard library and
+    `internal/secrets`, `internal/tools` and `internal/toolschema`. `internal/pairing` imports the standard library,
+    `internal/channel` and `internal/identity`. `internal/discovery` imports the standard library, `internal/tools`
+    and `internal/toolschema`. `internal/toolschema` imports the standard library and
+    `github.com/google/jsonschema-go/jsonschema`, and is imported only by `internal/discovery` and
+    `internal/connectors/manager`. `internal/command/enginecommand` imports the standard library and
     `internal/command`.
   - Engine adapters, besides the standard library, `internal/engine`, `internal/dialog` and `internal/tools`:
     `internal/engine/native` imports `internal/engine/process`; `internal/engine/claude` imports

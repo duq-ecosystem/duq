@@ -10,9 +10,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/google/jsonschema-go/jsonschema"
-
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/toolschema"
 )
 
 // Limits bound what the discovery tells the model.
@@ -149,7 +148,7 @@ func (p *provider) call(ctx context.Context, t tools.Tool, arguments json.RawMes
 	if len(arguments) == 0 {
 		arguments = json.RawMessage(`{}`)
 	}
-	wrong, unreadable := check(t, arguments)
+	wrong, unreadable := toolschema.Check(t.Schema(), arguments)
 	switch {
 	case unreadable != nil:
 		return tools.Result{Content: "the schema of " + t.Name + " cannot be read: " + unreadable.Error(), IsError: true}, nil //nolint:nilerr // a schema Duq cannot read is an error result for the model, not a failure of the core.
@@ -235,23 +234,4 @@ func fields(t tools.Tool) (properties, required []string) {
 		return nil, nil
 	}
 	return slices.Collect(maps.Keys(schema.Properties)), schema.Required
-}
-
-// check returns why the arguments, which are JSON, do not fit the input schema of t, or "", and err when the schema
-// does not unmarshal or resolve.
-func check(t tools.Tool, arguments json.RawMessage) (reason string, err error) {
-	var schema jsonschema.Schema
-	if err := json.Unmarshal(t.Schema(), &schema); err != nil {
-		return "", err
-	}
-	resolved, err := schema.Resolve(nil)
-	if err != nil {
-		return "", err
-	}
-	var instance any
-	json.Unmarshal(arguments, &instance) //nolint:errcheck,gosec // the arguments are a JSON value of the call's own arguments.
-	if err := resolved.Validate(instance); err != nil {
-		return err.Error(), nil //nolint:nilerr // arguments that do not fit are the reason, not a failure of the schema.
-	}
-	return "", nil
 }

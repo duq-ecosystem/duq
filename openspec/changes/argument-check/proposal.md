@@ -20,6 +20,7 @@ None.
 ### Modified Capabilities
 
 - `architecture`: the arguments of a tool are checked by one function.
+- `external-connectors`: the text of a call with wrong arguments begins with the tool's name and a colon.
 
 ## Impact
 

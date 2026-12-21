@@ -234,18 +234,15 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	p := manager.NewProvider(f.manager)
-	for _, c := range []struct{ arguments, want string }{
-		{`{"name":"context7"}`, "connectors_connect takes server; it does not take name."},
-		{`{"server":""}`, "connectors_connect takes server; server is missing or empty."},
-		{`["context7"]`, "connectors_connect takes server; the arguments are not a JSON object."},
+	for arguments, named := range map[string]string{
+		`{"name":"context7"}`: `"name"`,
+		`{"server":""}`:       "minLength",
+		`["context7"]`:        "type",
 	} {
-		if text, frozen := card(t, p, "connectors_connect", c.arguments); text != c.want || frozen != nil {
-			t.Errorf("the card of connectors_connect with %s is %q, %s; want the refusal %q", c.arguments, text, frozen, c.want)
+		if text, frozen := card(t, p, "connectors_connect", arguments); !strings.HasPrefix(text, "connectors_connect: ") ||
+			!strings.Contains(text, named) || frozen != nil {
+			t.Errorf("the card of connectors_connect with %s is %q, %s; want the refusal naming %s", arguments, text, frozen, named)
 		}
-	}
-	got, err := p.Call(t.Context(), "connectors_list", json.RawMessage(`{"server":"context7"}`))
-	if want := "connectors_list takes no arguments; it does not take server."; err != nil || got != (tools.Result{Content: want}) {
-		t.Errorf("connectors_list returned %+v, %v; want %q", got, err, want)
 	}
 	if asked := f.hosts.requests(registryHost); len(asked) != 0 {
 		t.Fatalf("the registry was asked %d requests, want none", len(asked))
@@ -253,19 +250,24 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	f.expectNoConnectors(t)
 }
 
-func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
+func TestAManagingToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.keep(t, "a", connectors.Asks, "x")
-
-	got, err := manager.NewProvider(f.manager).Call(t.Context(), "connectors_set_tools",
-		json.RawMessage(`{"connector":"a","tools":["x"]}`))
-
-	want := "connectors_set_tools takes connector, state, tools; state is missing or empty."
-	if err != nil || got != (tools.Result{Content: want}) {
-		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
+	f.keep(t, "notion", connectors.Asks, "x")
+	p := manager.NewProvider(f.manager)
+	for _, c := range []struct{ name, arguments, named string }{
+		{"connectors_remove", `{"connector":"notion","force":true}`, `"force"`},
+		{"connectors_remove", `{"connector":""}`, "minLength"},
+		{"connectors_remove", `[]`, "type"},
+		{"connectors_set_tools", `{"connector":"notion","tools":["x"]}`, `"state"`},
+		{"connectors_list", `{"server":"context7"}`, `"server"`},
+	} {
+		got, err := p.Call(t.Context(), c.name, json.RawMessage(c.arguments))
+		if err != nil || !got.IsError || !strings.HasPrefix(got.Content, c.name+": ") || !strings.Contains(got.Content, c.named) {
+			t.Errorf("%s with %s returned %+v, %v; want an error result naming %s", c.name, c.arguments, got, err, c.named)
+		}
 	}
-	if states := f.states(t, "a"); states["x"] != connectors.Asks {
+	if states := f.states(t, "notion"); states["x"] != connectors.Asks {
 		t.Fatalf("the tools are %v, want x still asks", states)
 	}
 }
