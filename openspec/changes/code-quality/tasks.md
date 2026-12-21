@@ -160,7 +160,7 @@
 - [x] 20.3 `core_test.go:8-41`, `connectors_test.go:50-52`: the configuration values are copied by hand (one source). Fix: derive them from `deploy.EnvExample`.
 - [x] 20.4 `test/compose`: the `.env` rewrite loop is copied five times, and the three Ctrl-C tests repeat the same setup (DRY). Fix: shared helpers.
 - [x] 20.5 `telegram_test.go:12`: a unit-level check placed in the integration tests. Fix: move it next to the adapter and use a failing `RoundTripper`.
-- [ ] 20.6 `deploy/compose_test.go:148`, `test/compose/compose_test.go:287`, `cmd/duq-node/link_test.go:286`: these guard removed history (NATS) and pass whatever the code does. Fix: delete them.
+- [x] 20.6 `deploy/compose_test.go:148`, `test/compose/compose_test.go:287`, `cmd/duq-node/link_test.go:286`: these guard removed history (NATS) and pass whatever the code does. Fix: delete them.
 
 
 ## 21. The specs and the rules

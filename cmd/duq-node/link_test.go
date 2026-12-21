@@ -7,7 +7,6 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -124,10 +123,6 @@ type runningNode struct {
 	code   chan int
 	// exited is set when the test has taken the node's exit code itself.
 	exited bool
-
-	mu sync.Mutex
-	// asked holds the names of the variables the node looked up.
-	asked []string
 }
 
 // startNode runs the node with the revision and the environment env, connected to core, and stops it when the test
@@ -145,9 +140,6 @@ func startSwitchingNode(t *testing.T, core *testCore, revision string, env map[s
 	ctx, stop := context.WithCancel(context.Background())
 	n := &runningNode{out: make(lines, 1024), stderr: &strings.Builder{}, stop: stop, code: make(chan int, 1)}
 	lookup := func(key string) (string, bool) {
-		n.mu.Lock()
-		n.asked = append(n.asked, key)
-		n.mu.Unlock()
 		value, ok := env[key]
 		return value, ok
 	}
@@ -280,21 +272,6 @@ func TestNodeFailsWhenTheReadinessSocketIsMissing(t *testing.T) {
 	}
 	if len(node.out) != 0 {
 		t.Errorf("the node wrote %q, want no ready line", <-node.out)
-	}
-}
-
-func TestNodeReadsNoVariableOfTheBus(t *testing.T) {
-	t.Parallel()
-	core := newTestCore(t)
-	node := startNode(t, core, nodeEnvironment("alpha"))
-	core.stream(t).send(t, welcome)
-	node.line(t)
-	node.mu.Lock()
-	defer node.mu.Unlock()
-	for _, name := range node.asked {
-		if strings.Contains(name, "NATS") {
-			t.Errorf("the node looked up %s", name)
-		}
 	}
 }
 
