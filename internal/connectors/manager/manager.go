@@ -116,22 +116,30 @@ func asked(headers []connectors.Header) []connectors.Header {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, kept, refused, err := m.connector(ctx, server)
+	r, err := m.connector(ctx, server)
 	switch {
-	case refused != "" || err != nil:
-		return refused, err
-	case kept:
-		return m.finish(ctx, c)
+	case r.refused != "" || err != nil:
+		return r.refused, err
+	case r.kept:
+		return m.finish(ctx, r.connector)
 	}
-	return m.connect(ctx, c)
+	return m.connect(ctx, r.connector)
 }
 
-// connector returns the kept connector of the server, reporting it kept, or the one it resolves to, or why Duq does
-// not connect it.
-func (m *Manager) connector(ctx context.Context, server string) (connectors.Connector, bool, string, error) {
+// resolution is what a server resolves to: the connector, whether it is the kept one, and, when Duq does not connect
+// it, the text that says why.
+type resolution struct {
+	connector connectors.Connector
+	kept      bool
+	refused   string
+}
+
+// connector returns the resolution of the server: its kept connector, or the one it resolves to, or why Duq does not
+// connect it.
+func (m *Manager) connector(ctx context.Context, server string) (resolution, error) {
 	c, err := m.store.Get(ctx, server)
 	if !errors.Is(err, connectors.ErrNotFound) {
-		return c, err == nil, "", err
+		return resolution{connector: c, kept: err == nil}, err
 	}
 	resolved, unknown, err := m.catalogue.resolve(ctx, server, func(name, at string) (bool, error) {
 		kept, err := m.store.Get(ctx, name)
@@ -142,20 +150,20 @@ func (m *Manager) connector(ctx context.Context, server string) (connectors.Conn
 	})
 	switch {
 	case err != nil:
-		return c, false, "", err
+		return resolution{connector: c}, err
 	case unknown != nil:
-		return c, false, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
+		return resolution{connector: c, refused: server + " did not connect: " + unknown.Error()}, nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
 	if reason, ok := address(resolved.URL); !ok {
-		return c, false, server + " is not an address Duq connects to: " + reason, nil
+		return resolution{connector: c, refused: server + " is not an address Duq connects to: " + reason}, nil
 	}
 	for _, h := range resolved.Headers {
 		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
-			return c, false, resolved.Title + " declares the header " + h.Name +
-				" with more than one value to fill; Duq does not connect it.", nil
+			return resolution{connector: c, refused: resolved.Title + " declares the header " + h.Name +
+				" with more than one value to fill; Duq does not connect it."}, nil
 		}
 	}
-	return resolved, false, "", nil
+	return resolution{connector: resolved}, nil
 }
 
 // connect keeps the resolved connector c, not connected, and connects it. When one of its name is kept, it goes on
