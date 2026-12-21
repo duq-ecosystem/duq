@@ -13,11 +13,8 @@ var featuredJSON []byte
 
 // Featured is a server of the list shipped with Duq.
 type Featured struct {
-	Name        string `json:"name"`
-	Title       string `json:"title"`
+	Connector
 	Description string `json:"description"`
-	URL         string `json:"url"`
-	Transport   string `json:"transport"`
 }
 
 // loadFeatured returns the servers of the shipped list, in its order.

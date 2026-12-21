@@ -27,15 +27,11 @@ func newVault(keys secrets.Store, publicURL string) *vault {
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
 func (v *vault) keys(ctx context.Context, name string) (map[string]string, error) {
-	keys := map[string]string{}
-	value, err := v.secrets.Get(ctx, secretName(name))
-	switch {
-	case errors.Is(err, secrets.ErrNotFound):
-		return keys, nil
-	case err != nil:
-		return nil, err
+	keys, err := readSecret[map[string]string](ctx, v.secrets, secretName(name))
+	if errors.Is(err, secrets.ErrNotFound) {
+		return map[string]string{}, nil
 	}
-	return keys, json.Unmarshal([]byte(value), &keys)
+	return keys, err
 }
 
 // headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
@@ -73,12 +69,7 @@ func (v *vault) server(ctx context.Context, c Connector) (mcp.Server, error) {
 
 // grant returns the kept sign-in of the connector name.
 func (v *vault) grant(ctx context.Context, name string) (mcp.Grant, error) {
-	var g mcp.Grant
-	value, err := v.secrets.Get(ctx, grantName(name))
-	if err != nil {
-		return g, err
-	}
-	return g, json.Unmarshal([]byte(value), &g)
+	return readSecret[mcp.Grant](ctx, v.secrets, grantName(name))
 }
 
 // oauth returns the sign-in of the sessions of the connector name, from the kept grant g or nil; the connector's
@@ -99,21 +90,32 @@ func (v *vault) oauth(name string, g *mcp.Grant) *mcp.OAuth {
 // keep returns the function that keeps a grant of the connector name as its secret.
 func (v *vault) keep(name string) func(context.Context, mcp.Grant) error {
 	return func(ctx context.Context, g mcp.Grant) error {
-		value, err := json.Marshal(g) //nolint:gosec // G117: the grant goes into the store of secrets, sealed.
-		if err != nil {
-			return err
-		}
-		return v.secrets.Put(ctx, grantName(name), string(value))
+		return writeSecret(ctx, v.secrets, grantName(name), g)
 	}
 }
 
 // setKeys keeps the values of the headers the owner gave for the connector name, by the header's name.
 func (v *vault) setKeys(ctx context.Context, name string, keys map[string]string) error {
-	value, err := json.Marshal(keys)
+	return writeSecret(ctx, v.secrets, secretName(name), keys)
+}
+
+// readSecret returns the secret name of the store as the JSON value it holds.
+func readSecret[T any](ctx context.Context, store secrets.Store, name string) (T, error) {
+	var v T
+	value, err := store.Get(ctx, name)
+	if err != nil {
+		return v, err
+	}
+	return v, json.Unmarshal([]byte(value), &v)
+}
+
+// writeSecret keeps v as the JSON value of the secret name of the store.
+func writeSecret[T any](ctx context.Context, store secrets.Store, name string, v T) error {
+	value, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return v.secrets.Put(ctx, secretName(name), string(value))
+	return store.Put(ctx, name, string(value))
 }
 
 // forget deletes the kept keys and sign-in of the connector name.

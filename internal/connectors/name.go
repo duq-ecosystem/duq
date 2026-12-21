@@ -28,11 +28,6 @@ func entryName(name string, taken func(string) bool) string {
 	return connectorName(last + "-" + path.Base(before))
 }
 
-// hostName returns the name of the connector of an address whose host is host.
-func hostName(host string) string {
-	return connectorName(host)
-}
-
 // connectorName returns s in lower case with every run of other characters than a-z and 0-9 turned into one dash,
 // without dashes at its ends, of at most nameLength characters. The name connectors, which begins the names of the
 // managing tools, becomes connectors-mcp.

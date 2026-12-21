@@ -18,7 +18,7 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 	if got := entryName("io.github.someone/github", func(name string) bool { return name == "github" }); got != "github-io-github-someone" {
 		t.Errorf("entryName of a taken name = %q, want github-io-github-someone", got)
 	}
-	if got := hostName("mcp.deepwiki.com"); got != "mcp-deepwiki-com" {
-		t.Errorf("hostName = %q, want mcp-deepwiki-com", got)
+	if got := connectorName("mcp.deepwiki.com"); got != "mcp-deepwiki-com" {
+		t.Errorf("connectorName of a host = %q, want mcp-deepwiki-com", got)
 	}
 }

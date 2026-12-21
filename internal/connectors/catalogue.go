@@ -38,27 +38,22 @@ func (c *catalogue) search(ctx context.Context, query string) ([]registry.Entry,
 // a name of the registry. taken reports whether a kept connector has a name at another address than url.
 func (c *catalogue) resolve(ctx context.Context, server string, taken func(name, url string) bool) (Connector, error) {
 	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
-		f := c.featured[i]
-		return Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}, nil
+		return c.featured[i].Connector, nil
 	}
 	if strings.HasPrefix(server, "https://") {
 		u, err := url.Parse(server)
 		if err != nil {
 			return Connector{}, err
 		}
-		return Connector{Name: hostName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
+		return Connector{Name: connectorName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
 	}
 	e, err := c.registry.Get(ctx, server)
 	if err != nil {
 		return Connector{}, err
 	}
-	headers := make([]Header, 0, len(e.Headers))
-	for _, h := range e.Headers {
-		headers = append(headers, Header(h))
-	}
 	// A name is taken by a shipped server, or by a kept connector at another address.
 	return Connector{
 		Name:  entryName(e.Name, func(name string) bool { return c.shipped(name) || taken(name, e.URL) }),
-		Title: title(e), URL: e.URL, Transport: e.Transport, Headers: headers,
+		Title: title(e), URL: e.URL, Transport: e.Transport, Headers: e.Headers,
 	}, nil
 }

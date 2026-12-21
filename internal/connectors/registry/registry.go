@@ -14,10 +14,12 @@ import (
 
 // Header is a header a server declares.
 type Header struct {
-	Name        string
-	Description string
-	Value       string
-	Required    bool
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Value is the declared value: a constant sent as it is, a template with one {variable} placeholder for the
+	// owner's key, or empty when the owner's key is the whole value.
+	Value    string `json:"value"`
+	Required bool   `json:"required"`
 }
 
 // Entry is a server of the registry that Duq can connect: active, with a remote address.
