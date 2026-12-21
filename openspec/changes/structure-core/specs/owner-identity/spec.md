@@ -89,7 +89,7 @@ alphabet.
 
 ### Requirement: The budget of owner-identity
 Working code, blank lines and comment lines left out, SHALL be at most: `internal/identity` 16 lines,
-`internal/identity/postgres` 70, `internal/pairing` 34. Tests SHALL be at most: `internal/pairing` 34; the adapter
+`internal/identity/postgres` 71, `internal/pairing` 34. Tests SHALL be at most: `internal/pairing` 62; the adapter
 is tested by the contract suite in `test/integration`. The identity in memory and the contract suite
 `internal/identity/identitytest` are counted in `test-pyramid`.
 

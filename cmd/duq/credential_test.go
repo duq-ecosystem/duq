@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
@@ -20,7 +19,7 @@ func TestTheCredentialOfTheStandardInputIsKept(t *testing.T) {
 	if r.code != 0 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("duq credential exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
 	}
-	if value, err := store.Get(t.Context(), "channel/"+channelName); err != nil || value != "abc" {
+	if value, err := store.Get(t.Context(), secrets.Channel(channelName)); err != nil || value != "abc" {
 		t.Errorf("the store holds %q, %v under channel/%s; want %q", value, err, channelName, "abc")
 	}
 }
@@ -32,7 +31,7 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	if want := (ran{code: 1, stderr: "duq: the credential is empty\n"}); r != want {
 		t.Errorf("duq credential left %+v, want %+v", r, want)
 	}
-	if value, err := store.Get(t.Context(), "channel/"+channelName); !errors.Is(err, secrets.ErrNotFound) {
+	if value, err := store.Get(t.Context(), secrets.Channel(channelName)); !errors.Is(err, secrets.ErrNotFound) {
 		t.Errorf("the store holds %q, %v under channel/%s; want ErrNotFound", value, err, channelName)
 	}
 }
@@ -65,7 +64,7 @@ func checkedChannel(store secrets.Store) outside {
 func TestTheCredentialStatusOfACredentialThePlatformRefusesIsOne(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/"+channelName, "xyz"); err != nil {
+	if err := store.Put(t.Context(), secrets.Channel(channelName), "xyz"); err != nil {
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
@@ -77,7 +76,7 @@ func TestTheCredentialStatusOfACredentialThePlatformRefusesIsOne(t *testing.T) {
 func TestTheCredentialStatusOfACredentialThePlatformAcceptsIsZero(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/"+channelName, "abc"); err != nil {
+	if err := store.Put(t.Context(), secrets.Channel(channelName), "abc"); err != nil {
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
@@ -92,8 +91,5 @@ func TestTheCredentialStatusOfAStoreThatFailsIsTwo(t *testing.T) {
 	open.database = func(context.Context, string, string) (database, error) {
 		return database{}, errors.New("database unreachable")
 	}
-	r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status")
-	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 {
-		t.Fatalf("duq credential --status exited with %d, stderr %q; want 2 and one line that starts with %q", r.code, r.stderr, "duq: ")
-	}
+	refusedNaming(t, runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status"), 2, "database unreachable")
 }

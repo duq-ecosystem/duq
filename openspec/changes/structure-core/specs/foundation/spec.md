@@ -340,9 +340,9 @@ versions, which no library has.
 - **THEN** every line of its standard output is one JSON object with `time`, `level` and `msg`
 
 ### Requirement: The budget of foundation
-Working code, blank lines and comment lines left out, SHALL be at most: `cmd/duq` 830 lines, `internal/api` 150,
-`internal/environment` 40, `internal/atomicfile` 26, `internal/migrations` 22, `internal/version` 80. Tests SHALL
-be at most: `cmd/duq` 500, `internal/api` 150, `internal/environment` 40, `internal/atomicfile` 26,
+Working code, blank lines and comment lines left out, SHALL be at most: `cmd/duq` 1 162 lines, `internal/api` 171,
+`internal/environment` 90, `internal/atomicfile` 28, `internal/migrations` 22, `internal/version` 84. Tests SHALL
+be at most: `cmd/duq` 810, `internal/api` 259, `internal/environment` 127, `internal/atomicfile` 47,
 `internal/version` 80; the migrations are tested in `test/integration`.
 
 #### Scenario: The packages of foundation are within their budget

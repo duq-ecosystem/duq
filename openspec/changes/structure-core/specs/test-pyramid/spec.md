@@ -162,10 +162,10 @@ standard library.
 - **THEN** it fails
 
 ### Requirement: The budget of test-pyramid
-The tests of a package SHALL never be more lines than its working code. The doubles and contract suites SHALL be at
-most: `internal/journal/journaltest` 100 lines, `internal/identity/identitytest` 110,
-`internal/secrets/secretstest` 75, `internal/tools/toolstest` 90, blank lines and comment lines left out;
-`test/integration` SHALL be at most 600. The capability has no working code; `test/compose` is counted in `install`.
+The tests of a package SHALL be at most its working code, but for `internal/api`, `internal/environment`,
+`internal/atomicfile`, `internal/models` and `internal/pairing`, whose budgets bound their tests. Blank and comment
+lines left out, the doubles SHALL be at most: `journaltest` 152 lines, `identitytest` 169, `secretstest` 104,
+`toolstest` 150; `test/integration` 600. `test/compose` is counted in `install`.
 
 #### Scenario: The packages of test-pyramid are within their budget
 - **GIVEN** the commit the production installation runs

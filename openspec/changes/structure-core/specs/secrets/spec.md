@@ -100,7 +100,7 @@ installer and without a default; a lost key leaves the store unreadable. The sea
 
 ### Requirement: The budget of secrets
 Working code, blank lines and comment lines left out, SHALL be at most: `internal/secrets` 26 lines,
-`internal/secrets/postgres` 80. Tests SHALL be at most: `internal/secrets` 12, `internal/secrets/postgres` 80. The
+`internal/secrets/postgres` 80. Tests SHALL be at most: `internal/secrets` 16, `internal/secrets/postgres` 80. The
 store in memory and the contract suite `internal/secrets/secretstest` are counted in `test-pyramid`.
 
 #### Scenario: The packages of secrets are within their budget

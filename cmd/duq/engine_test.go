@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"strings"
 	"testing"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -61,18 +60,14 @@ func TestEngineNamesAMissingVariable(t *testing.T) {
 	for _, key := range []string{"DUQ_ENGINE", "DUQ_ENGINE_COMMAND", "DUQ_ENGINE_DIR", "DUQ_ENGINE_TIMEOUT", "DUQ_ENGINE_GRPC_ADDR"} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
-			if r := runCore(t, "rev", without(engineEnvironment(t), key), "engine"); r.code != 1 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, key) {
-				t.Errorf("duq engine left %+v, want 1 and one line naming %s", r, key)
-			}
+			refusedNaming(t, runCore(t, "rev", without(engineEnvironment(t), key), "engine"), 1, key)
 		})
 	}
 }
 
 func TestEngineRefusesAnUnknownEngineName(t *testing.T) {
 	t.Parallel()
-	if r := runCore(t, "rev", with(engineEnvironment(t), "DUQ_ENGINE", "nothing"), "engine"); r.code != 1 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "DUQ_ENGINE") {
-		t.Errorf("duq engine left %+v, want 1 and one line naming %s", r, "DUQ_ENGINE")
-	}
+	refusedNaming(t, runCore(t, "rev", with(engineEnvironment(t), "DUQ_ENGINE", "nothing"), "engine"), 1, "DUQ_ENGINE")
 }
 
 func TestEngineRefusesAnEngineWithoutARuntime(t *testing.T) {
@@ -97,9 +92,7 @@ func TestEngineRefusesAnEngineWithoutARuntime(t *testing.T) {
 
 func TestEngineRefusesARelativeEngineDirectory(t *testing.T) {
 	t.Parallel()
-	if r := runCore(t, "rev", with(engineEnvironment(t), "DUQ_ENGINE_DIR", "work"), "engine"); r.code != 1 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "DUQ_ENGINE_DIR") {
-		t.Errorf("duq engine left %+v, want 1 and one line naming %s", r, "DUQ_ENGINE_DIR")
-	}
+	refusedNaming(t, runCore(t, "rev", with(engineEnvironment(t), "DUQ_ENGINE_DIR", "work"), "engine"), 1, "DUQ_ENGINE_DIR")
 }
 
 // servedOn returns what the core opens outside its process when duq engine listens on lis and its health check dials
@@ -140,10 +133,7 @@ func TestEngineHealthcheckOfAnEngineThatDoesNotServe(t *testing.T) {
 	if err := lis.Close(); err != nil {
 		t.Fatal(err)
 	}
-	r := runCoreWith(t, servedOn(t, lis), "rev", map[string]string{"DUQ_ENGINE_GRPC_ADDR": ":9091"}, "engine", "healthcheck")
-	if r.code != 1 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "Unavailable") {
-		t.Errorf("duq engine healthcheck left %+v, want 1 and one line naming Unavailable", r)
-	}
+	refusedNaming(t, runCoreWith(t, servedOn(t, lis), "rev", map[string]string{"DUQ_ENGINE_GRPC_ADDR": ":9091"}, "engine", "healthcheck"), 1, "Unavailable")
 }
 
 // failingDatabase is what the core opens outside its process when its database cannot be opened: the run gets as far

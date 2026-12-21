@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -63,10 +62,7 @@ func TestAKeptSignInThatCannotBeReadNamesTheEnginesDirectory(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(env["DUQ_ENGINE_DIR"], "credential"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			r := runCore(t, "rev", env, "login", "--status")
-			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_DIR: ") || strings.Count(r.stderr, "\n") != 1 {
-				t.Errorf("duq login --status left %+v, want 2 and one line of duq: DUQ_ENGINE_DIR: ", r)
-			}
+			refusedNaming(t, runCore(t, "rev", env, "login", "--status"), 2, "duq: DUQ_ENGINE_DIR: ")
 		})
 	}
 }

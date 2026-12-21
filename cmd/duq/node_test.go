@@ -25,7 +25,7 @@ func TestTheCoreKeepsTheHashOfANodesKey(t *testing.T) {
 		t.Fatalf("duq node exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
 	}
 	sum := sha256.Sum256([]byte(nodeKey))
-	if value, err := store.Get(t.Context(), "node/alpha"); err != nil || value != hex.EncodeToString(sum[:]) {
+	if value, err := store.Get(t.Context(), secrets.Node("alpha")); err != nil || value != hex.EncodeToString(sum[:]) {
 		t.Errorf("the store holds %q, %v under node/alpha; want the SHA-256 of the key", value, err)
 	}
 }
@@ -39,7 +39,7 @@ func TestANodeKeyOfAWrongFormIsRefused(t *testing.T) {
 	if want := (ran{code: 1, stderr: "duq: the node's key is not 64 hexadecimal digits\n"}); r != want {
 		t.Errorf("duq node left %+v, want %+v", r, want)
 	}
-	if value, err := store.Get(t.Context(), "node/alpha"); !errors.Is(err, secrets.ErrNotFound) {
+	if value, err := store.Get(t.Context(), secrets.Node("alpha")); !errors.Is(err, secrets.ErrNotFound) {
 		t.Errorf("the store holds %q, %v under node/alpha; want ErrNotFound", value, err)
 	}
 }
@@ -53,7 +53,7 @@ func TestANodeNameOfAWrongFormIsRefused(t *testing.T) {
 	if want := (ran{code: 1, stderr: "duq: invalid node name\n"}); r != want {
 		t.Errorf("duq node left %+v, want %+v", r, want)
 	}
-	if value, err := store.Get(t.Context(), "node/Alpha.1"); !errors.Is(err, secrets.ErrNotFound) {
+	if value, err := store.Get(t.Context(), secrets.Node("Alpha.1")); !errors.Is(err, secrets.ErrNotFound) {
 		t.Errorf("the store holds %q, %v under node/Alpha.1; want ErrNotFound", value, err)
 	}
 }

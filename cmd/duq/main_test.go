@@ -183,7 +183,7 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 func keptCredential(t *testing.T) *secretstest.Memory {
 	t.Helper()
 	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/"+channelName, "credential"); err != nil {
+	if err := store.Put(t.Context(), secrets.Channel(channelName), "credential"); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -254,6 +254,15 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
+// refusedNaming fails the test unless the run r ended with code and one line of duq: that names named.
+func refusedNaming(t *testing.T, r ran, code int, named string) {
+	t.Helper()
+	if r.code != code || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, named) {
+		t.Errorf("the run left %+v; want %d and one line of duq: naming %s", r, code, named)
+	}
+}
+
 // withKeptCredential is inMemory with an empty identity and a kept credential of the channel the tests configure.
 func withKeptCredential(t *testing.T) outside {
 	t.Helper()
@@ -322,11 +331,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
-			r := runCoreWith(t, scenario.open(t), "rev", scenario.env)
-			if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-				!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, scenario.named) {
-				t.Errorf("the core exited with %d and the standard error %q; want 1 and one line of duq: naming %s", r.code, r.stderr, scenario.named)
-			}
+			refusedNaming(t, runCoreWith(t, scenario.open(t), "rev", scenario.env), 1, scenario.named)
 		})
 	}
 }
@@ -406,10 +411,7 @@ func TestTheLoginStatusOfAnUnknownEngineIsAnError(t *testing.T) {
 
 func TestLoginNamesAMissingRuntime(t *testing.T) {
 	t.Parallel()
-	r := runCore(t, "rev", coreEnvironment(t), "login")
-	if r.code != 1 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "DUQ_ENGINE_COMMAND") {
-		t.Errorf("duq login left %+v, want 1 and one line naming DUQ_ENGINE_COMMAND", r)
-	}
+	refusedNaming(t, runCore(t, "rev", coreEnvironment(t), "login"), 1, "DUQ_ENGINE_COMMAND")
 }
 
 func TestThePairingStatusWithoutAnOwnerIsOneAndSilent(t *testing.T) {
