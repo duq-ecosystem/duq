@@ -539,7 +539,7 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	}
 	wantCalls := []toolstest.Call{
 		{Name: "first", Arguments: json.RawMessage(`{"n":1}`)},
-		{Name: "second", Arguments: json.RawMessage{}},
+		{Name: "second", Arguments: json.RawMessage(`{}`)},
 		{Name: "second", Arguments: json.RawMessage(`{}`)},
 	}
 	if got := mem.Calls(); !reflect.DeepEqual(got, wantCalls) {
@@ -707,5 +707,38 @@ func TestReadStreamRejectsNegativeToolCallIndex(t *testing.T) {
 	stream := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c0\",\"function\":{\"name\":\"read\"}}]}}]}\n\ndata: [DONE]\n\n"
 	if _, err := readStream(strings.NewReader(stream), nil); err == nil {
 		t.Fatal("readStream accepted negative tool call index, want error")
+	}
+}
+
+func TestPipelineAStepsToolsAreCalledWithTheArgumentsJournaled(t *testing.T) {
+	t.Parallel()
+	tr := &streamTransport{
+		streams: []string{
+			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"list_notes\",\"arguments\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\n" +
+				"data: [DONE]\n\n",
+			"data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":3}}\n\n" +
+				"data: [DONE]\n\n",
+		},
+	}
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "list_notes"}, nil)
+
+	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+		System:   "sys",
+		Messages: []dialog.Message{said(dialog.User, "list the notes")},
+		Tools:    mem,
+	})
+
+	if err != nil {
+		t.Fatalf("Step returned error %v", err)
+	}
+	want := []toolstest.Call{{Name: "list_notes", Arguments: json.RawMessage(`{}`)}}
+	if got := mem.Calls(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("tool calls = %+v, want %+v", got, want)
+	}
+	if got := string(reply.Message.Parts[0].Arguments); got != `{}` {
+		t.Fatalf("the step's tool part holds the arguments %s, want {}", got)
 	}
 }

@@ -152,7 +152,7 @@ func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]me
 		var res tools.Result
 		var err error
 		if json.Valid(args) {
-			res, err = provider.Call(ctx, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
+			res, err = provider.Call(ctx, tc.Function.Name, args)
 		} else {
 			res = tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: not JSON", tc.Function.Name), IsError: true}
 			// The part keeps the text the model sent as a JSON string, so that the message stays JSON.

@@ -161,7 +161,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 	reply, err := c.reply(resp, parts)
 	if err != nil {
-		return engine.Reply{}, rt.cause(err)
+		return engine.Reply{}, err
 	}
 	reply.Session = session
 	return reply, nil
