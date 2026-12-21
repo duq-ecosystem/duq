@@ -151,12 +151,30 @@ func TestADialogueTheOwnerInterruptedEndsTheInstaller(t *testing.T) {
 
 func TestAStatusThatIsNeitherYesNorNoEndsTheInstaller(t *testing.T) {
 	t.Parallel()
-	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
-	failure := errors.New("exit status 2")
-	s.failed = map[string]error{"status login": failure}
-	err := install.Run(t.Context(), o)
-	if !errors.Is(err, failure) || slices.ContainsFunc(s.calls, func(c call) bool { return c.kind == "dialogue" || c.args == "up -d --wait" }) {
-		t.Errorf("the installer ended with %v after %v, want the status's error before the sign-in and the start", err, s.calls)
+	for _, command := range []string{"login", "pair"} {
+		o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
+		failure := errors.New("exit status 2")
+		s.no, s.failed = []string{command}, map[string]error{"status " + command: failure}
+		err := install.Run(t.Context(), o)
+		if !errors.Is(err, failure) || slices.ContainsFunc(s.calls, func(c call) bool {
+			return c.args == "duq "+command && c.kind == "dialogue" || c.args == "up -d --wait"
+		}) {
+			t.Errorf("on the status of %s the installer ended with %v after %v, want its error before its dialogue and the start",
+				command, err, s.calls)
+		}
+	}
+}
+
+func TestTheImageOfTheEnvironmentReplacesTheImageOfTheInstallation(t *testing.T) {
+	t.Parallel()
+	existing := with(installation(provider), "DUQ_IMAGE", "registry.example/duq:1")
+	o, _ := installer(t, existing, map[string]string{"DUQ_IMAGE": "registry.example/duq:2", "DUQ_HTTP_PORT": "9999"}, "", &strings.Builder{})
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+	if got := env(t, o.Dir); got["DUQ_IMAGE"] != "registry.example/duq:2" || got["DUQ_HTTP_PORT"] != existing["DUQ_HTTP_PORT"] {
+		t.Errorf("DUQ_IMAGE is %q and DUQ_HTTP_PORT %q, want the environment's image and the kept port %q",
+			got["DUQ_IMAGE"], got["DUQ_HTTP_PORT"], existing["DUQ_HTTP_PORT"])
 	}
 }
 
