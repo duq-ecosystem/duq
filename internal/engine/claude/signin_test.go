@@ -12,17 +12,13 @@ import (
 )
 
 // drawn returns the rows of a screen of rows × cols on which written was drawn.
-func drawn(t *testing.T, written string, rows, cols int) []string {
+func drawn(t *testing.T, written string, rows, cols int) [][]rune {
 	t.Helper()
 	screen := midterm.NewTerminal(rows, cols)
 	if _, err := screen.Write([]byte(written)); err != nil {
 		t.Fatal(err)
 	}
-	out := make([]string, 0, len(screen.Content))
-	for _, row := range screen.Content {
-		out = append(out, string(row))
-	}
-	return out
+	return screen.Content
 }
 
 func TestTheTokenIsReadOffTheScreenTheCLILeaves(t *testing.T) {
@@ -61,18 +57,14 @@ func TestTheOutputStopsReachingTheTerminalAtTheToken(t *testing.T) {
 	if out.String() != want {
 		t.Errorf("the terminal received %q, want %q", out.String(), want)
 	}
-	rows := make([]string, 0, len(screen.Content))
-	for _, row := range screen.Content {
-		rows = append(rows, string(row))
-	}
-	if got, ok := printedToken(rows); !ok || got != shown {
+	if got, ok := printedToken(screen.Content); !ok || got != shown {
 		t.Errorf("the token taken off the screen is %q, want %q", got, shown)
 	}
 }
 
 func TestNoTokenIsReadWhereTheCLIPrintedNone(t *testing.T) {
 	t.Parallel()
-	if token, ok := printedToken([]string{" Paste code here if prompted >", ""}); ok {
+	if token, ok := printedToken([][]rune{[]rune(" Paste code here if prompted >"), {}}); ok {
 		t.Fatalf("printedToken returned %q where the CLI printed no token", token)
 	}
 }

@@ -18,20 +18,25 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// Timed runs step within timeout. A step that fails once the time limit, not ctx, has ended returns
-// engine.ErrTimeout, joined with the error of stop, when it is set, which stops what the step left running.
+// Timed runs step within timeout. A step that fails once the time limit or ctx has ended returns engine.ErrTimeout,
+// or the error of ctx when ctx ended first, joined with the error of stop, when it is set, which stops what the step
+// left running.
 func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := step(limited)
-	if err != nil && limited.Err() != nil && ctx.Err() == nil {
-		var none T
-		if stop == nil {
-			return none, engine.ErrTimeout
-		}
-		return none, errors.Join(engine.ErrTimeout, stop())
+	if err == nil || limited.Err() == nil {
+		return out, err
 	}
-	return out, err
+	err = ctx.Err()
+	if err == nil {
+		err = engine.ErrTimeout
+	}
+	if stop != nil {
+		err = errors.Join(err, stop())
+	}
+	var none T
+	return none, err
 }
 
 // Process is a started runtime: its standard input and output, and how it is killed and waited for.
@@ -41,7 +46,7 @@ type Process struct {
 	// Stdout is the runtime's standard output; it reads to its end once the runtime has exited.
 	Stdout io.ReadCloser
 	kill   func() error
-	// asked is set once Kill, Stop or Close has asked the runtime to end: an exit after it is not logged.
+	// asked is set once Kill or Stop has asked the runtime to end: an exit after it is not logged.
 	asked atomic.Bool
 	// exited is closed once the wait has returned; err then holds its error.
 	exited chan struct{}
@@ -51,7 +56,7 @@ type Process struct {
 }
 
 // New returns the process of the streams, ended by kill and waited for by wait, which one goroutine calls. An exit
-// that neither Kill, Stop nor Close asked for is logged to log with the error of the wait.
+// that neither Kill nor Stop asked for is logged to log with the error of the wait.
 func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, log *slog.Logger) *Process {
 	p := &Process{Stdin: stdin, Stdout: stdout, kill: kill, exited: make(chan struct{})}
 	go func() {
@@ -142,20 +147,6 @@ func (p *Process) Kill() error {
 // Stop kills the process, waits until it has exited, also when the kill failed, and closes its output.
 func (p *Process) Stop() error {
 	err := p.Kill()
-	p.wait()
-	return errors.Join(err, p.Stdout.Close())
-}
-
-// Close closes the input of the process, waits until it has exited, without a kill, and closes its output.
-func (p *Process) Close() error {
-	p.asked.Store(true)
-	err := p.Stdin.Close()
-	p.wait()
-	return errors.Join(err, p.Stdout.Close())
-}
-
-// wait waits until the process has exited and the reader of its standard error has ended.
-func (p *Process) wait() {
 	<-p.exited
-	p.logging.Wait()
+	return errors.Join(err, p.Stdout.Close())
 }

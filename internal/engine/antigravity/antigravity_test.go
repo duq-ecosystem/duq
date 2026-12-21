@@ -16,7 +16,7 @@ func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 		})}
 	}
 	first := offered("Does a")
-	rt := &runtime{system: "System text.", mcpURL: first.url, toolsDigest: first.digest}
+	rt := &runtime{system: "System text.", mcp: first}
 
 	if !rt.serves("System text.", offered("Does a")) {
 		t.Fatal("the runtime is not kept for the same system text, address and tools")

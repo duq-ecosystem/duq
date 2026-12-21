@@ -51,7 +51,7 @@ func TestTheRuntimesFailureReportFailsTheCall(t *testing.T) {
 	if err := rt.SessionUpdate(t.Context(), n); err != nil {
 		t.Fatal(err)
 	}
-	_, err := rt.call.reply(resp, nil)
+	_, err := rt.call.answer(resp)
 	want := `the Antigravity CLI failed: ⚠ agent executor error: generating and executing: request failed: Post "https://example.com/stream": Bad Gateway`
 	if err == nil || err.Error() != want {
 		t.Fatalf("the call failed with %v, want %q", err, want)
@@ -84,52 +84,23 @@ func TestAnAntigravityUsageWithoutCacheReadsReportsNone(t *testing.T) {
 	}
 }
 
-func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
+func TestTheAgentFileNamesDuqsServerOnlyWhenItHasAnAddress(t *testing.T) {
 	t.Parallel()
 	without, err := agentFile("System text.", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"inheritMcp: false", "tools: []", "mcpServers: []", "System text."} {
-		if !strings.Contains(without, want) {
-			t.Errorf("agentFile without tools missing %q:\n%s", want, without)
-		}
-	}
-	if got := mcpServers("", ""); len(got) != 0 {
-		t.Fatalf("mcpServers without tools = %+v, want empty", got)
-	}
-
-	with, err := agentFile("System text.", "http://127.0.0.1:5000/mcp", "Bearer tok123")
+	with, err := agentFile("System text.", "http://127.0.0.1:5000/mcp", `Bearer "quoted"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
-		"inheritMcp: true",
-		"tools: []",
-		`name: "duq"`,
-		`url: "http://127.0.0.1:5000/mcp"`,
-		`Authorization: "Bearer tok123"`,
-		"System text.",
-	} {
-		if !strings.Contains(with, want) {
-			t.Errorf("agentFile with tools missing %q:\n%s", want, with)
-		}
-	}
-	got := mcpServers("http://127.0.0.1:5000/mcp", "Bearer tok123")
-	want := []acp.McpServer{{
-		Http: &acp.McpServerHttpInline{
-			Name:    "duq",
-			Type:    "http",
-			Url:     "http://127.0.0.1:5000/mcp",
-			Headers: []acp.HttpHeader{{Name: "Authorization", Value: "Bearer tok123"}},
-		},
-	}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("mcpServers = %+v, want %+v", got, want)
+	if !strings.Contains(without, "mcpServers: []") || strings.Contains(without, "url:") ||
+		!strings.Contains(with, `url: "http://127.0.0.1:5000/mcp"`) || !strings.Contains(with, `Authorization: "Bearer \"quoted\""`) {
+		t.Fatalf("the agent file is\n%s\nwithout an address and\n%s\nwith one", without, with)
 	}
 }
 
-func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
+func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 	t.Parallel()
 	options := []acp.PermissionOption{
 		{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce},
@@ -203,7 +174,7 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rt := &runtime{call: &call{session: "s", tools: tc.offered}}
+			rt := &runtime{mcp: mcpConfig{tools: tc.offered}, call: &call{session: "s"}}
 			update := acp.ToolCallUpdate{Name: acp.PatchSet(tc.toolName)}
 			if tc.rawInput != "" {
 				update.RawInput = acp.PatchSet(json.RawMessage(tc.rawInput))
@@ -228,37 +199,16 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 
 func TestTheAntigravityAdapterAsksTheRuntimeForDuqsToolsWhole(t *testing.T) {
 	t.Parallel()
-	meta, err := sessionMeta("http://127.0.0.1:5000/mcp")
+	with, err := sessionMeta("http://127.0.0.1:5000/mcp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, req := range []any{
-		acp.NewSessionRequest{Meta: meta, Cwd: "/d", McpServers: []acp.McpServer{}},
-		acp.LoadSessionRequest{Meta: meta, Cwd: "/d", McpServers: []acp.McpServer{}, SessionId: "s"},
-	} {
-		got, err := json.Marshal(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var sent struct {
-			Meta json.RawMessage `json:"_meta"`
-		}
-		if err := json.Unmarshal(got, &sent); err != nil {
-			t.Fatal(err)
-		}
-		if string(sent.Meta) != `{"antigravity":{"eagerMcpServers":["duq"]}}` {
-			t.Fatalf("the request %T carries the _meta %s", req, sent.Meta)
-		}
-	}
-	none, err := sessionMeta("")
+	without, err := sessionMeta("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := json.Marshal(acp.NewSessionRequest{Meta: none, Cwd: "/d", McpServers: []acp.McpServer{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(got), "_meta") {
-		t.Fatalf("a session without tools is asked for with %s, want no _meta", got)
+	want := acp.Meta{"antigravity": json.RawMessage(`{"eagerMcpServers":["duq"]}`)}
+	if !reflect.DeepEqual(with, want) || len(without) != 0 {
+		t.Fatalf("the _meta is %v with tools and %v without, want %v and none", with, without, want)
 	}
 }

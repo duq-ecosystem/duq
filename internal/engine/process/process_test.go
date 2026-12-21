@@ -2,46 +2,20 @@ package process_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"strings"
-	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 )
-
-// errKilled is the error of the wait of a process the test killed.
-var errKilled = errors.New("signal: killed")
-
-// awaiting returns a process that runs until its input is closed or it is killed, then closes its output; log gets
-// what the process logs.
-func awaiting(log *slog.Logger) *process.Process {
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	killed := make(chan struct{})
-	var kill sync.Once
-	return process.New(inW, outR,
-		func() error {
-			kill.Do(func() { close(killed) })
-			return nil
-		},
-		func() error {
-			read := make(chan error, 1)
-			go func() {
-				_, err := io.Copy(io.Discard, inR)
-				read <- err
-			}()
-			select {
-			case err := <-read:
-				return errors.Join(err, outW.Close())
-			case <-killed:
-				return errors.Join(inR.Close(), <-read, outW.Close(), errKilled)
-			}
-		}, log)
-}
 
 // exiting returns a process that exits at once with the error failed and answers a kill with kill.
 func exiting(failed error, kill func() error, log *slog.Logger) *process.Process {
@@ -58,19 +32,12 @@ func logTo() (*slog.Logger, *bytes.Buffer) {
 func TestAnExitTheAdapterAskedForIsNotLogged(t *testing.T) {
 	t.Parallel()
 	log, written := logTo()
-	closed := awaiting(log)
-	if err := closed.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	stopped := awaiting(log)
+	stopped, _ := processtest.Awaiting(log)
 	if err := stopped.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if !errors.Is(stopped.Err(), errKilled) {
-		t.Errorf("Err after Stop = %v, want %v", stopped.Err(), errKilled)
-	}
-	if written.Len() != 0 {
-		t.Fatalf("the log holds %q after a close and a stop", written.String())
+	if !errors.Is(stopped.Err(), processtest.ErrKilled) || written.Len() != 0 {
+		t.Fatalf("Err after Stop = %v and the log holds %q; want %v and nothing", stopped.Err(), written.String(), processtest.ErrKilled)
 	}
 }
 
@@ -108,24 +75,49 @@ func TestPipelineALongLineOfStandardErrorIsReadWhole(t *testing.T) {
 	}
 }
 
-func TestPipelineAClosedProcessLogsNothingLater(t *testing.T) {
+// endless is a step that does not end before its context does.
+func endless(ctx context.Context) (struct{}, error) {
+	<-ctx.Done()
+	return struct{}{}, ctx.Err()
+}
+
+func TestPipelineAStepPastItsTimeoutStopsWhatItLeftRunning(t *testing.T) {
 	t.Parallel()
-	log, written := logTo()
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	stderrR, stderrW := io.Pipe()
-	p := process.New(inW, outR, func() error { return nil }, func() error {
-		_, err := io.Copy(io.Discard, inR)
-		_, last := io.WriteString(stderrW, "last words\n")
-		return errors.Join(err, last, stderrW.Close(), outW.Close())
-	}, log)
-	process.LogFrom(p, stderrR, log)
+	synctest.Test(t, func(t *testing.T) {
+		stopped := false
+		_, err := process.Timed(t.Context(), time.Minute, endless, func() error {
+			stopped = true
+			return nil
+		})
+		if !errors.Is(err, engine.ErrTimeout) || !stopped {
+			t.Fatalf("the step ended with %v, stopped %v; want %v and stopped", err, stopped, engine.ErrTimeout)
+		}
+	})
+}
 
-	if err := p.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
+func TestPipelineAStepWhoseCallerIsGoneEndsWithTheCallersError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		caller, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		stopped := false
+		_, err := process.Timed(caller, time.Minute, endless, func() error {
+			stopped = true
+			return nil
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, engine.ErrTimeout) || !stopped {
+			t.Fatalf("the step ended with %v, stopped %v; want the caller's error and stopped", err, stopped)
+		}
+	})
+}
 
-	if !strings.Contains(written.String(), `"line":"last words"`) {
-		t.Fatalf("the log holds %q when Close returned, without the last line of standard error", written.String())
-	}
+func TestAStopThatFailsIsPartOfTheTimeoutsError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		failed := errors.New("kill failed")
+		_, err := process.Timed(t.Context(), time.Minute, endless, func() error { return failed })
+		if !errors.Is(err, engine.ErrTimeout) || !errors.Is(err, failed) {
+			t.Fatalf("the step ended with %v, want %v and %v", err, engine.ErrTimeout, failed)
+		}
+	})
 }

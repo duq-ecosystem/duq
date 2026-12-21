@@ -20,41 +20,46 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
-// mcpAllowedRule allows every tool of Duq's MCP server.
-const mcpAllowedRule = mcpbridge.ToolPrefix + "*"
+// errNoResult is the outcome of a call whose CLI exited without a result.
+var errNoResult = errors.New("the Claude CLI exited without a result.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 
-// errSessionLost is the outcome of a call in a session the CLI does not have.
-var errSessionLost = errors.New("the Claude CLI has no such session")
+// run is what a process of the CLI runs with: the system text, the session, and the path of the MCP configuration.
+type run struct {
+	system, session, mcpConfig string
+}
 
 // cli is one process of the CLI.
 type cli struct {
-	// system is the system text, session the session, and mcpConfig the MCP config path the process runs with.
-	system    string
-	session   string
-	mcpConfig string
-	proc      *process.Process
-	out       *bufio.Reader
+	run
+	proc *process.Process
+	out  *bufio.Reader
 }
 
-// start starts the process with the token, in the session: a new one when fresh, else the one to resume. The process
-// outlives ctx: it stops with stop or close.
-func start(ctx context.Context, cfg adapter.Config, token, system, session string, fresh bool, mcpConfig string) (*cli, error) {
-	cmd, err := command(context.WithoutCancel(ctx), cfg, token, arguments(cfg.Model, system, session, fresh, mcpConfig)...)
+// Process returns the process of the CLI.
+func (p *cli) Process() *process.Process { return p.proc }
+
+// start starts the process with the token for r: in the session of r when it names one, else in a new session.
+func start(cfg adapter.Config, token string, r run) (*cli, error) {
+	fresh := r.session == ""
+	if fresh {
+		r.session = uuid.NewV4().String()
+	}
+	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
+		return nil, err
+	}
+	// The process outlives the call that starts it: it stops with the engine's Stop or Close.
+	proc, err := process.Start(command(context.Background(), cfg, token, arguments(cfg.Model, r, fresh)...), cfg.Log)
 	if err != nil {
 		return nil, err
 	}
-	proc, err := process.Start(cmd, cfg.Log)
-	if err != nil {
-		return nil, err
-	}
-	return &cli{system: system, session: session, mcpConfig: mcpConfig, proc: proc, out: bufio.NewReader(proc.Stdout)}, nil
+	return &cli{run: r, proc: proc, out: bufio.NewReader(proc.Stdout)}, nil
 }
 
-// arguments returns the arguments of the CLI for the model and the system text in the session: a new one when fresh,
-// else the one to resume. The CLI writes the events of the call as they happen, with the words of the model's thinking,
-// which the CLI leaves out unless asked (--thinking-display is how the Agent SDK asks for it). When mcpConfig is set,
-// Duq's loopback MCP server is the sole allowed tool source.
-func arguments(model, system, session string, fresh bool, mcpConfig string) []string {
+// arguments returns the arguments of the CLI for the model and r: a new session when fresh, else the one to resume.
+// The CLI writes the events of the call as they happen, with the words of the model's thinking, which the CLI leaves
+// out unless asked (--thinking-display is how the Agent SDK asks for it). With an MCP configuration, Duq's loopback MCP
+// server is the sole allowed tool source.
+func arguments(model string, r run, fresh bool) []string {
 	sessionFlag := "--resume"
 	if fresh {
 		sessionFlag = "--session-id"
@@ -62,54 +67,35 @@ func arguments(model, system, session string, fresh bool, mcpConfig string) []st
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--thinking-display", "summarized",
-		"--model", model, "--system-prompt", system,
+		"--model", model, "--system-prompt", r.system,
 		"--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-		sessionFlag, session,
+		sessionFlag, r.session,
 	}
-	if mcpConfig != "" {
-		args = append(args, "--mcp-config", mcpConfig, "--allowedTools", mcpAllowedRule)
+	if r.mcpConfig != "" {
+		args = append(args, "--mcp-config", r.mcpConfig, "--allowedTools", mcpbridge.ToolPrefix+"*")
 	}
 	return args
 }
 
 // writeMCPConfig writes the CLI's MCP configuration file pointing to Duq's loopback bridge, which the CLI presents
-// authorization to.
-func writeMCPConfig(dir, url, authorization string) (string, error) {
+// authorization to, and returns its path.
+func writeMCPConfig(cfg adapter.Config, url, authorization string) (string, error) {
 	type server struct {
 		Type    string            `json:"type"`
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
 	}
-	cfg := struct {
-		MCPServers map[string]server `json:"mcpServers"`
-	}{
-		MCPServers: map[string]server{
-			mcpbridge.ServerName: {
-				Type:    "http",
-				URL:     url,
-				Headers: map[string]string{"Authorization": authorization},
-			},
-		},
-	}
-	data, err := json.Marshal(cfg)
+	data, err := json.Marshal(map[string]map[string]server{"mcpServers": {
+		mcpbridge.ServerName: {Type: "http", URL: url, Headers: map[string]string{"Authorization": authorization}},
+	}})
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "claude", "mcp.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(cliDir(cfg), 0o700); err != nil {
 		return "", err
 	}
+	path := filepath.Join(cliDir(cfg), "mcp.json")
 	return path, atomicfile.Write(path, data, 0o600)
-}
-
-// newSession returns a new session identifier, a random UUID of version 4.
-func newSession() string {
-	return uuid.NewV4().String()
-}
-
-// serves reports whether the process runs with the system text, MCP config path, and named session.
-func (p *cli) serves(system, session, mcpConfig string) bool {
-	return p.proc.Running() && p.system == system && session != "" && p.session == session && p.mcpConfig == mcpConfig
 }
 
 // textBlock is a text block of a user message.
@@ -251,21 +237,24 @@ func (p *progress) message() dialog.Message {
 	return engine.Message(p.thought, p.reasoning.String(), p.text.String())
 }
 
-// outcome returns the answer of a result line, or the error it names.
-func (l outputLine) outcome(reasoning string, toolParts []dialog.Part) (engine.Reply, error) {
+// outcome returns the answer of a result line with the reasoning streamed before it, or the error it names.
+func (l outputLine) outcome(reasoning string) (process.Answer, error) {
 	switch {
 	case l.StopReason == "max_tokens":
-		return engine.Reply{}, engine.ErrCutOff
+		return process.Answer{}, engine.ErrCutOff
 	case l.StopReason == "refusal":
-		return engine.Reply{}, engine.ErrRefused
+		return process.Answer{}, engine.ErrRefused
 	case l.IsError:
-		return engine.Reply{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
+		return process.Answer{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
+	case l.Result == "":
+		return process.Answer{}, engine.ErrNoText
 	case l.Usage == nil:
-		return engine.Reply{}, engine.ErrNoUsage
+		return process.Answer{}, engine.ErrNoUsage
 	}
 	u := l.Usage
-	return engine.Reply{
-		Message: engine.Message(reasoning != "", reasoning, l.Result, toolParts...),
+	return process.Answer{
+		Reasoning: reasoning,
+		Text:      l.Result,
 		Usage: dialog.Usage{
 			InputTokens:          u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
 			OutputTokens:         u.OutputTokens,

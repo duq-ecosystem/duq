@@ -8,7 +8,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
 )
 
-func TestSaveThenLoad(t *testing.T) {
+func TestASavedSecretIsLoaded(t *testing.T) {
 	t.Parallel()
 	c := file.New(t.TempDir())
 

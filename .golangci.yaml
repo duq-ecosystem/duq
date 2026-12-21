@@ -144,6 +144,9 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/tools$
         credentials-store:
           list-mode: strict
           files:
@@ -290,7 +293,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/charmbracelet/x/ansi
             - github.com/creack/pty
+            - github.com/google/uuid
             - github.com/muesli/cancelreader
             - github.com/vito/midterm
             - golang.org/x/term
@@ -303,6 +308,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/version$
             - github.com/modelcontextprotocol/go-sdk
         engine-native:
           list-mode: strict
@@ -324,6 +330,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/antigravity$
@@ -568,6 +575,7 @@ linters:
           files:
             - "**/internal/**"
             - "**/cmd/**"
+            - "!**/internal/engine/process/processtest/*.go"
             - "!$test"
             - "!**/internal/gen/**"
             - "!**/internal/*/*test/*.go"
