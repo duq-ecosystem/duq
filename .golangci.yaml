@@ -352,7 +352,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/mymmrac/telego
-            - github.com/yuin/goldmark
             - github.com/cenkalti/backoff/v5
             - github.com/duq-ecosystem/duq/internal/environment$
         channel-registry:
@@ -563,13 +562,6 @@ linters:
           deny:
             - pkg: github.com/mymmrac/telego
               desc: telego is used only in internal/channel/telegram (A-3)
-        goldmark:
-          files:
-            - $all
-            - "!**/internal/channel/telegram/**"
-          deny:
-            - pkg: github.com/yuin/goldmark
-              desc: goldmark is used only in internal/channel/telegram (A-3)
         charm:
           files:
             - $all

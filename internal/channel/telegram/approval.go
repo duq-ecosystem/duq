@@ -3,9 +3,9 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -28,11 +28,7 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	if err != nil {
 		return "", err
 	}
-	var messages []telego.InputRichMessage
-	for _, part := range split(approvalCard(card)) {
-		messages = append(messages, telego.InputRichMessage{Blocks: rich(part)})
-	}
-	sent, err := c.send(ctx, chatID, messages, &telego.InlineKeyboardMarkup{
+	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
 			{Text: "Approve", CallbackData: approvalData(card.ID, approvalApprove)},
 			{Text: "Reject", CallbackData: approvalData(card.ID, approvalReject)},
@@ -49,18 +45,35 @@ func approvalData(id, choice string) string {
 	return approvalPrefix + id + ":" + choice
 }
 
-// approvalCard returns the blocks of card: a paragraph of the tool's name bold and its description on the next line,
-// then its arguments as a pre-formatted block of JSON.
-func approvalCard(card channel.ApprovalCard) []block {
-	heading := block{kind: telego.BlockTypeParagraph, runs: []run{{text: card.Tool, marks: []*mark{{kind: telego.TextTypeBold}}}}}
+// approvalCard returns the rich messages of card, built as blocks so that Telegram parses nothing of it: a paragraph
+// of the tool's name bold and its description on the next line, then its arguments cut as a long text is, each part a
+// pre-formatted block of JSON in a message of its own, the first beside the paragraph.
+func approvalCard(card channel.ApprovalCard) []telego.InputRichMessage {
+	heading := card.Tool
+	var text telego.RichText = &telego.RichTextBold{Type: telego.TextTypeBold, Text: plain(card.Tool)}
 	if card.Description != "" {
-		heading.runs = append(heading.runs, run{text: "\n" + card.Description})
+		heading += "\n" + card.Description
+		text = &telego.RichTextList{text, plain("\n" + card.Description)}
 	}
+	messages := []telego.InputRichMessage{{Blocks: []telego.InputRichBlock{&telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}}}}
 	if card.Arguments == "" {
-		return []block{heading}
+		return messages
 	}
-	heading.runs = append(heading.runs, run{text: "\n\n"})
-	return []block{heading, {kind: telego.BlockTypePreformatted, language: "json", runs: []run{{text: card.Arguments}}}}
+	for i, part := range cut(card.Arguments, richLimit-len(utf16.Encode([]rune(heading))), false) {
+		pre := &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(part), Language: "json"}
+		if i == 0 {
+			messages[0].Blocks = append(messages[0].Blocks, pre)
+			continue
+		}
+		messages = append(messages, telego.InputRichMessage{Blocks: []telego.InputRichBlock{pre}})
+	}
+	return messages
+}
+
+// plain returns s as plain rich text.
+func plain(s string) *telego.RichTextPlain {
+	text := telego.RichTextPlain(s)
+	return &text
 }
 
 // ResolveApproval removes the inline keyboard from messageID at address. It treats Telegram's "message is not modified"
@@ -85,47 +98,7 @@ func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string
 	return err
 }
 
-// badRequest reports whether err is Telegram's 400 whose description holds text.
-func badRequest(err error, text string) bool {
-	apiErr := apiError(err)
-	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), text)
-}
-
-// takeCallback handles one callback query update: valid approval button presses and choice button presses in private
-// chats are handed to accept and acknowledged only after accept returns nil, a refusal of the acknowledgement as too
-// old counting as success; all other callback queries are ignored.
-func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
-	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
-		c.log.Info("update ignored", "update_id", updateID)
-		return nil
-	}
-	in := channel.Inbound{
-		ID:      strconv.Itoa(updateID),
-		Sender:  strconv.FormatInt(cq.From.ID, 10),
-		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
-	}
-	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
-		in.Choice = &channel.ChoicePress{ID: choice}
-	} else {
-		id, approved, ok := parseApprovalData(cq.Data)
-		if !ok {
-			c.log.Info("update ignored", "update_id", updateID)
-			return nil
-		}
-		in.Approval = &channel.ApprovalPress{ID: id, Approved: approved}
-	}
-	if err := accept(ctx, in); err != nil {
-		return err
-	}
-	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: cq.ID,
-	})
-	if err == nil || badRequest(err, "query is too old") {
-		return nil
-	}
-	return err
-}
-
+// parseApprovalData returns the card and the choice of the callback data of an approval button.
 func parseApprovalData(data string) (id string, approved, ok bool) {
 	rest, found := strings.CutPrefix(data, approvalPrefix)
 	if !found {
