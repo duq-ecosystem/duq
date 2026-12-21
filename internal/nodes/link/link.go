@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -22,8 +21,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
-
-var namePattern = regexp.MustCompile(nodes.NamePattern)
 
 // errDisconnected is the error of a request whose stream ended before the node answered.
 var errDisconnected = &nodes.RemoteError{Cause: "node disconnected"}
@@ -232,7 +229,7 @@ func (l *Link) authenticate(ctx context.Context) (string, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	name := first(md.Get("duq-node-name"))
 	key, bearer := strings.CutPrefix(first(md.Get("authorization")), "Bearer ")
-	if !bearer || !namePattern.MatchString(name) {
+	if !bearer || !nodes.ValidName(name) {
 		return "", errRefused
 	}
 	kept, err := l.store.Get(ctx, SecretName(name))

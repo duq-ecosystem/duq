@@ -1,6 +1,6 @@
 ## 1. The name of a node
 
-- [ ] 1.1 `nodes.ValidName` with the test of the `Pipeline:` scenario; the four packages call it and lose their compiled copies
+- [x] 1.1 `nodes.ValidName` with the test of the `Pipeline:` scenario; the four packages call it and lose their compiled copies
 
 ## 2. The tests
 

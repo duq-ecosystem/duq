@@ -4,10 +4,16 @@ package nodes
 import (
 	"context"
 	"errors"
+	"regexp"
 )
 
 // NamePattern is the pattern of a node name.
 const NamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
+
+var namePattern = regexp.MustCompile(NamePattern)
+
+// ValidName reports whether name is the name of a node.
+func ValidName(name string) bool { return namePattern.MatchString(name) }
 
 // KeyDigits is the number of hexadecimal digits of a node's key.
 const KeyDigits = 64
