@@ -79,7 +79,7 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 // onTerminal runs cmd on a pseudo-terminal of the size of the terminal in, passes what the owner types there to it
 // and what it prints to out until its screen shows the beginning of a token, and returns the last whole token its
 // screen showed, or "" when it showed none. A terminal program draws by moving the cursor, so its text is read off a
-// screen, not out of its output.
+// screen, not out of its output. Every return after cmd started kills cmd and waits for it.
 func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err error) {
 	size, err := pty.GetsizeFull(in)
 	if err != nil {
@@ -90,33 +90,37 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err er
 		return "", err
 	}
 	defer func() { err = errors.Join(err, term.Restore(int(in.Fd()), state)) }()
-	terminal, err := pty.StartWithSize(cmd, size)
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, terminal.Close()) }()
 	input, err := cancelreader.NewReader(in)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, input.Close()) }()
+	terminal, err := pty.StartWithSize(cmd, size)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, terminal.Close()) }()
+	defer func() {
+		if killed := cmd.Process.Kill(); !errors.Is(killed, os.ErrProcessDone) {
+			err = errors.Join(err, killed)
+		}
+		err = errors.Join(err, cmd.Wait())
+	}()
 	typed := make(chan error, 1)
 	go func() {
 		_, err := io.Copy(terminal, input)
 		typed <- err
 	}()
 	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
-	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
 	shown := &untilToken{out: out, screen: screen}
-	if _, err := io.Copy(shown, terminal); !errors.Is(err, syscall.EIO) {
-		return "", errors.Join(err, stopTyping(input, typed), cmd.Process.Kill(), cmd.Wait())
+	_, copied := io.Copy(shown, terminal)
+	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
+	if errors.Is(copied, syscall.EIO) {
+		copied = nil
 	}
 	// What the owner's terminal sends from now on is its next reader's, such as a terminal's late reply to a query of
 	// the CLI: the copy stops reading it.
-	if err := stopTyping(input, typed); err != nil {
-		return "", err
-	}
-	if err := cmd.Wait(); err != nil {
+	if err := errors.Join(copied, stopTyping(input, typed)); err != nil {
 		return "", err
 	}
 	return shown.token, nil
