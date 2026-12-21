@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/provision"
 )
 
@@ -25,21 +26,29 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	db, store, err := p.openStore(ctx)
+	if adapter.Install == nil {
+		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
+	}
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer db.close()
-	if adapter.Install == nil {
-		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
-	}
-	return provision.CredentialAccepted(ctx, store, name, func(ctx context.Context, credential string) (string, error) {
-		reason, refused, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
-		if !refused {
-			return "", err
-		}
-		return reason, err
+	return provision.CredentialAccepted(ctx, db.secrets, name, func(ctx context.Context, credential string) (string, error) {
+		return p.check(ctx, adapter.Install.Credential, credential, p.variable)
 	})
+}
+
+// check runs the check of the credential c on answer with the variables value returns, through the program's
+// transport, and returns the reason of a refusal, empty when it is accepted.
+func (p program) check(ctx context.Context, c channeladapter.Credential, answer string,
+	value func(context.Context, string) (string, error),
+) (string, error) {
+	reason, refused, err := c.Check(ctx, answer, value, p.open.transport)
+	if !refused {
+		return "", err
+	}
+	return reason, err
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing
@@ -53,12 +62,12 @@ func (p program) keepCredential(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	db, store, err := p.openStore(ctx)
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	return provision.KeepCredential(ctx, store, name, credential)
+	return provision.KeepCredential(ctx, db.secrets, name, credential)
 }
 
 // variable returns the variable key of the program's environment; an absent or empty one is an error that names it.

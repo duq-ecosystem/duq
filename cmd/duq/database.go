@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
-	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // databaseConfig names the core's database and the key of the store of secrets in it.
@@ -40,16 +39,15 @@ func (p program) openDatabase(ctx context.Context) (database, error) {
 	return db, nil
 }
 
-// openStore opens the core's database and applies its migrations, as the core does at its start, and returns it with
-// the store of secrets in it.
-func (p program) openStore(ctx context.Context) (database, secrets.Store, error) {
+// openStore opens the core's database and applies its migrations, as the core does at its start.
+func (p program) openStore(ctx context.Context) (database, error) {
 	db, err := p.openDatabase(ctx)
 	if err != nil {
-		return database{}, nil, err
+		return database{}, err
 	}
 	if err := db.migrate(ctx); err != nil {
 		db.close()
-		return database{}, nil, err
+		return database{}, err
 	}
-	return db, db.secrets, nil
+	return db, nil
 }

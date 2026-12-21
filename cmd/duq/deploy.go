@@ -23,7 +23,7 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, release, err := p.installation(dir)
+	release, err := p.stack(dir)
 	if err != nil {
 		return err
 	}

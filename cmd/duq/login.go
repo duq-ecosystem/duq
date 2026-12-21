@@ -73,11 +73,11 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	if credentials(adapter) != keptInStore {
 		return adapter, engineCfg, func() {}, nil
 	}
-	db, store, err := p.openStore(ctx)
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	engineCfg.Credentials = credentialsstore.New(store, cfg.Engine)
+	engineCfg.Credentials = credentialsstore.New(db.secrets, cfg.Engine)
 	return adapter, engineCfg, db.close, nil
 }
 

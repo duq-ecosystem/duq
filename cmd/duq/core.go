@@ -201,12 +201,12 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	db, store, err := p.openStore(ctx)
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	s, err := p.server(ctx, cfg, db, store, log)
+	s, err := p.server(ctx, cfg, db, log)
 	if err != nil {
 		return err
 	}
@@ -245,7 +245,8 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 // server builds the core of cfg on its database db and the store of secrets in it, store: the default channel, the
 // engine, the link of the nodes, the sign-ins and the agent, with the connectors as its tools and commands and the
 // engine command.
-func (p program) server(ctx context.Context, cfg setup, db database, store secrets.Store, log *slog.Logger) (*server, error) {
+func (p program) server(ctx context.Context, cfg setup, db database, log *slog.Logger) (*server, error) {
+	store := db.secrets
 	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, store, p.open.transport, log)
 	if err != nil {
 		return nil, err

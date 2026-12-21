@@ -20,10 +20,10 @@ func (p program) keepNodeKey(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	db, store, err := p.openStore(ctx)
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	return provision.NodeKey(ctx, store, name, key)
+	return provision.NodeKey(ctx, db.secrets, name, key)
 }

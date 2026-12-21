@@ -101,11 +101,11 @@ func (p program) pairing(ctx context.Context) (pairer, error) {
 	if adapter.Install == nil {
 		return pairer{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", name)
 	}
-	db, store, err := p.openStore(ctx)
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return pairer{}, err
 	}
-	ch, err := defaultChannel(ctx, name, adapter, p.env, store, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
+	ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
 	chPairing, ok := ch.(channel.Pairing)
 	if err == nil && !ok {
 		err = fmt.Errorf("the channel %s returned by its adapter does not implement the pairing", name)

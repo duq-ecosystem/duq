@@ -20,7 +20,7 @@ func (p program) switchEngine(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	o, _, err := p.installation(dir)
+	o, err := p.installation(dir)
 	if err != nil {
 		return err
 	}
