@@ -82,9 +82,12 @@ linters:
           list-mode: strict
           files:
             - "**/internal/channel/*.go"
+            - "**/internal/command/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
             - "**/internal/memory/*.go"
+            - "**/internal/nodes/*.go"
+            - "**/internal/secrets/*.go"
             - "**/internal/tools/*.go"
             - "**/internal/tasks/*.go"
             - "!$test"
