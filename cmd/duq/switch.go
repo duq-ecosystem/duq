@@ -24,5 +24,7 @@ func (p program) switchEngine(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return interrupted(ctx, install.Switch(ctx, o, args[0]))
+	return interrupted(ctx, install.Switch(ctx, install.SwitchOptions{
+		Dir: o.Dir, Out: o.Out, Err: o.Err, Home: o.Home, Stack: o.Stack, Engines: o.Engines, Channels: o.Channels,
+	}, args[0]))
 }

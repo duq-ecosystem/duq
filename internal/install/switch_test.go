@@ -19,7 +19,9 @@ func switched(t *testing.T, existing map[string]string, name string, runtime boo
 		}
 		s.calls = nil
 	}
-	return o, s, install.Switch(t.Context(), o, name)
+	return o, s, install.Switch(t.Context(), install.SwitchOptions{
+		Dir: o.Dir, Out: o.Out, Err: o.Err, Home: o.Home, Stack: o.Stack, Engines: o.Engines, Channels: o.Channels,
+	}, name)
 }
 
 func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {

@@ -3,14 +3,32 @@ package install
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
+
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
+
+// SwitchOptions is what a switch runs with.
+type SwitchOptions struct {
+	// Dir is the absolute path of the install directory.
+	Dir string
+	// Out and Err receive what the stack prints and the engine the installation is on.
+	Out, Err io.Writer
+	// Home is the home directory of the installing user, where the runtime of an engine is installed.
+	Home  string
+	Stack Stack
+	// Engines and Channels are the engine and channel adapters by name.
+	Engines  map[string]engineadapter.Adapter
+	Channels map[string]channeladapter.Adapter
+}
 
 // Switch switches the installation in the install directory to the engine named name: it writes .env with the engine
 // and the variables that follow from it, starts the stack and prints the engine. An installation already on the engine
 // is left as it is. It asks nothing; a check that fails ends it before .env is written, and a stack that does not
 // start ends it after.
-func Switch(ctx context.Context, o Options, name string) error {
+func Switch(ctx context.Context, o SwitchOptions, name string) error {
 	adapter, err := engineAdapter(o.Engines, name)
 	if err != nil {
 		return err
