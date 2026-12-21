@@ -2,6 +2,7 @@ package enginecommand_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"sync"
@@ -67,21 +68,13 @@ func (r *replies) Texts() []string {
 	return out
 }
 
-// assertNodeNotAsked checks that the core asked the node nothing.
-func assertNodeNotAsked(t *testing.T, n *switchingNode) {
-	t.Helper()
-	if requests := n.Requests(); len(requests) != 0 {
-		t.Errorf("the node is asked %q, want nothing", requests)
-	}
-}
-
 func TestTheMenuOffersEveryOtherEngine(t *testing.T) {
 	t.Parallel()
 	n := &switchingNode{Memory: nodestest.New()}
 	r := &replies{}
 
 	if err := n.command().Run(t.Context(), r.call()); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run() returned %v", err)
 	}
 
 	want := []command.Reply{{
@@ -90,9 +83,11 @@ func TestTheMenuOffersEveryOtherEngine(t *testing.T) {
 		Plain:   "Switch: /engine one, /engine two",
 	}}
 	if !reflect.DeepEqual(r.sent, want) {
-		t.Errorf("the owner is replied %+v, want %+v", r.sent, want)
+		t.Errorf("Run() replied %+v, want %+v", r.sent, want)
 	}
-	assertNodeNotAsked(t, n)
+	if requests := n.Requests(); len(requests) != 0 {
+		t.Errorf("Run() asked the node %q, want nothing", requests)
+	}
 }
 
 func TestTheEngineTheCoreRunsOnIsAnsweredWithoutTheNode(t *testing.T) {
@@ -101,13 +96,15 @@ func TestTheEngineTheCoreRunsOnIsAnsweredWithoutTheNode(t *testing.T) {
 	r := &replies{}
 
 	if err := n.command().Run(t.Context(), r.call("three")); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run() returned %v", err)
 	}
 
 	if got, want := r.Texts(), []string{"Engine: three"}; !slices.Equal(got, want) {
-		t.Errorf("the owner is replied %q, want %q", got, want)
+		t.Errorf("Run() replied %q, want %q", got, want)
 	}
-	assertNodeNotAsked(t, n)
+	if requests := n.Requests(); len(requests) != 0 {
+		t.Errorf("Run() asked the node %q, want nothing", requests)
+	}
 }
 
 func TestTheNodesErrorIsTold(t *testing.T) {
@@ -117,16 +114,16 @@ func TestTheNodesErrorIsTold(t *testing.T) {
 	r := &replies{}
 
 	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run() returned %v", err)
 	}
 
 	want := []string{"Switching the engine to two.", "Engine not switched: boom"}
 	if got := r.Texts(); !slices.Equal(got, want) {
-		t.Errorf("the owner is replied %q, want %q", got, want)
+		t.Errorf("Run() replied %q, want %q", got, want)
 	}
 	if requests, switched := n.Requests(), n.Switched(serverNode); !slices.Equal(requests, []string{"example:7"}) ||
 		!slices.Equal(switched, []string{"two"}) {
-		t.Errorf("the node is asked %q to switch to %q, want example:7 and two", requests, switched)
+		t.Errorf("Run() asked the node %q to switch to %q, want example:7 and two", requests, switched)
 	}
 }
 
@@ -136,12 +133,12 @@ func TestANodeThatIsNotConnectedIsTold(t *testing.T) {
 	r := &replies{}
 
 	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run() returned %v", err)
 	}
 
 	want := []string{"Switching the engine to two.", "Engine not switched: node not connected"}
 	if got := r.Texts(); !slices.Equal(got, want) {
-		t.Errorf("the owner is replied %q, want %q", got, want)
+		t.Errorf("Run() replied %q, want %q", got, want)
 	}
 }
 
@@ -152,12 +149,12 @@ func TestASwitchThatDidNotRestartTheCoreIsTold(t *testing.T) {
 	r := &replies{}
 
 	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run() returned %v", err)
 	}
 
 	want := []string{"Switching the engine to two.", "Engine not switched: the stack was not started again."}
 	if got := r.Texts(); !slices.Equal(got, want) {
-		t.Errorf("the owner is replied %q, want %q", got, want)
+		t.Errorf("Run() replied %q, want %q", got, want)
 	}
 }
 
@@ -178,10 +175,10 @@ func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
 	<-asked
 	cancel()
 
-	if err := <-ran; err == nil {
-		t.Error("Run returned nil, want an error that leaves the message unconfirmed")
+	if err := <-ran; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() returned %v, want %v, which leaves the message unconfirmed", err, context.Canceled)
 	}
 	if got, want := r.Texts(), []string{"Switching the engine to two."}; !slices.Equal(got, want) {
-		t.Errorf("the owner is replied %q, want %q", got, want)
+		t.Errorf("Run() replied %q, want %q", got, want)
 	}
 }
