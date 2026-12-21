@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -502,6 +503,49 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// silent is a provider that never answers: a request waits until its context ends.
+type silent struct{}
+
+func (silent) RoundTrip(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+// onSilent returns the configuration of the native engine with a time limit of one second on a provider that never
+// answers.
+func onSilent(credentials adapter.Credentials) adapter.Config {
+	return adapter.Config{Timeout: time.Second, Provider: adapter.Provider{URL: "http://provider.invalid", Transport: silent{}}, Credentials: credentials}
+}
+
+// Pipeline: A step that outlasts its time limit is the timeout.
+func TestAStepThatOutlastsItsTimeLimitIsTheTimeout(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		eng, err := native.New(onSilent(enginetest.Kept("sk-test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := eng.Step(t.Context(), asked("hi", nil)); !errors.Is(err, engine.ErrTimeout) {
+			t.Fatalf("Step returned %v, want %v", err, engine.ErrTimeout)
+		}
+	})
+}
+
+// Pipeline: A check that outlasts the engine's time limit fails as the timeout.
+func TestACheckOfAKeyThatOutlastsTheTimeLimitIsTheTimeout(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		kept := &enginetest.Credentials{}
+		d := &enginetest.Dialogue{Answers: []string{"sk-sent"}}
+		if err := native.Login(t.Context(), onSilent(kept), d, adapter.Terminal{}); !errors.Is(err, engine.ErrTimeout) {
+			t.Fatalf("Login returned %v, want %v", err, engine.ErrTimeout)
+		}
+		if _, ok, err := kept.Load(t.Context()); ok || err != nil {
+			t.Fatalf("the sign-in kept a key: %v, %v", ok, err)
+		}
+	})
 }
 
 func TestSignedInIsWhetherTheProviderAcceptsTheKeptKey(t *testing.T) {
