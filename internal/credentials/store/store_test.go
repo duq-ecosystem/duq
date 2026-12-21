@@ -21,11 +21,11 @@ func TestTheEngineCredentialsAreTheirRowOfTheStoreAndNoOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.New(secretStore, "example").Save(t.Context(), "K"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Save(%q) = %v; want nil", "K", err)
 	}
 	kept, keptErr := secretStore.Get(t.Context(), "engine/example")
 	other, otherErr := secretStore.Get(t.Context(), "channel/example")
 	if keptErr != nil || kept != "K" || otherErr != nil || other != "abc-secret" {
-		t.Errorf("engine/example is %q, %v and channel/example %q, %v; want %q and %q", kept, keptErr, other, otherErr, "K", "abc-secret")
+		t.Errorf("after Save, Get(engine/example) = %q, %v and Get(channel/example) = %q, %v; want %q, nil and %q, nil", kept, keptErr, other, otherErr, "K", "abc-secret")
 	}
 }
