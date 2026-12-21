@@ -3,13 +3,13 @@
 ### Requirement: The ports of the connectors and their application are two packages
 
 The package of the connectors' ports SHALL hold interfaces, values and their errors and SHALL import the standard
-library only. The application of the connectors SHALL be a package no adapter imports. Every interface of the
+library and the tools port, whose result a call of a server returns. The application of the connectors SHALL be a package no adapter imports. Every interface of the
 connectors SHALL have at most five methods.
 
 #### Scenario: Pipeline: The ports of the connectors import no application
 
 - **WHEN** the linter runs
-- **THEN** it refuses, in `internal/connectors`, an import of anything but the standard library, and refuses an
+- **THEN** it refuses, in `internal/connectors`, an import of anything but the standard library and `internal/tools`, and refuses an
   import of `internal/connectors/manager` anywhere but `cmd/duq`
 
 #### Scenario: Pipeline: A name that is no tool is an error result
