@@ -34,7 +34,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -52,7 +51,6 @@ type RuntimeConfig struct {
 
 type config struct {
 	HTTPAddr         string `env:"DUQ_HTTP_ADDR,required,notEmpty"`
-	PostgresDSN      string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
 	NodesAddr        string `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	NodeName         string `env:"DUQ_NODE_NAME,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty" positive:"true"`
@@ -60,7 +58,6 @@ type config struct {
 	ToolsSearch      int    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
 	ToolsListing     int    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty" positive:"true"`
 	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
-	StoreConfig
 	ConnectorsConfig
 	PublicConfig
 }
@@ -184,14 +181,6 @@ func (p program) core(ctx context.Context) error {
 	if err := cfg.PublicConfig.check(); err != nil {
 		return err
 	}
-	sealer, err := secretspg.NewSealer(cfg.StoreKey)
-	if err != nil {
-		return err
-	}
-	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
-	if err != nil {
-		return fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
-	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))
 	newEngine, err := p.coreEngine(cfg.Engine, log)
 	if err != nil {
@@ -201,12 +190,11 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	db, err := p.prepared(ctx, pgConfig)
+	db, store, err := p.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	store := db.secrets(sealer)
 	ch, eng, err := p.parts(ctx, store, channelName, channelAdapter, newEngine, log)
 	if err != nil {
 		return err
