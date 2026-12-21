@@ -23,7 +23,6 @@ import (
 var (
 	errNoResult = errors.New("the Claude CLI exited without a result.")           //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	errLimit    = errors.New("the Claude subscription's usage limit is reached.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	errClosed   = errors.New("the engine is closed")
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
 )
@@ -121,11 +120,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 // timed runs a call with the token within the time limit. A call that outlasts it stops the CLI, so that the next call
 // starts another.
 func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	reply, err := engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req, token) })
-	if errors.Is(err, engine.ErrTimeout) {
-		return engine.Reply{}, errors.Join(err, e.stop())
-	}
-	return reply, err
+	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req, token) }, e.stop)
 }
 
 // step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
@@ -169,7 +164,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (str
 // the token: in the session when one is named, in a new session when none is.
 func (e *Engine) process(system, session, token, mcpConfig string) (*process, bool, error) {
 	if e.closed {
-		return nil, false, errClosed
+		return nil, false, engine.ErrClosed
 	}
 	if p := e.proc; p != nil && p.serves(system, session, mcpConfig) {
 		return p, false, nil
@@ -248,8 +243,8 @@ func (e *Engine) result(p *process, line outputLine, reasoning, failure string) 
 	case failure == "rate_limit":
 		return engine.Reply{}, errLimit
 	}
-	parts := e.bridge.TakeParts()
-	if err := e.bridge.Err(); err != nil {
+	parts, err := e.bridge.Taken()
+	if err != nil {
 		return engine.Reply{}, err
 	}
 	reply, err := line.outcome(reasoning, parts)

@@ -17,7 +17,7 @@ func checkKey(ctx context.Context, cfg engine.Config, key string) error {
 		return list, do(ctx, &http.Client{Transport: cfg.Transport}, request{method: http.MethodGet, url: cfg.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
 			return json.NewDecoder(body).Decode(&list)
 		})
-	})
+	}, nil)
 	return err
 }
 

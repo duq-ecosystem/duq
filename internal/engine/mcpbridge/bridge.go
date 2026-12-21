@@ -174,6 +174,12 @@ func (b *Bridge) TakeParts() []dialog.Part {
 	return parts
 }
 
+// Taken returns the recorded tool parts of the finished step, as TakeParts does, and the first error its provider
+// returned, as Err does.
+func (b *Bridge) Taken() ([]dialog.Part, error) {
+	return b.TakeParts(), b.Err()
+}
+
 // listen starts the loopback HTTP server once and returns its MCP endpoint URL. Subsequent calls return the same URL so
 // a kept CLI process does not restart between turns.
 func (b *Bridge) listen(ctx context.Context) (string, error) {
