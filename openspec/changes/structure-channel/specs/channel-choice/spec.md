@@ -255,13 +255,13 @@ names is read from the installer's environment only and is never written to `.en
 - **THEN** it exits with 1 and one line that names `DUQ_DEFAULT_CHANNEL`
 
 ### Requirement: The libraries of channel-choice
-`internal/channel`, `internal/channel/adapter`, `internal/channel/registry` and `internal/channel/channeltest`
-SHALL use the standard library alone. The registry is a map written by hand, sorted by `maps` and `slices`: an
+`internal/channel`, `internal/channel/adapter` and `internal/channel/registry` SHALL use the standard library alone;
+`internal/channel/channeltest`, a `<port>test` package, has no import rule of its own (`A-3`). The registry is a map written by hand, sorted by `maps` and `slices`: an
 adapter is a package of this repository, and there is no plugin format (`A-17`).
 
 #### Scenario: Pipeline: A third-party import in a channel package without a platform fails the linter
 - **WHEN** the linter runs
-- **THEN** an import outside the standard library and this repository in one of those four packages fails it
+- **THEN** an import outside the standard library and this repository in one of those three packages fails it
 
 ### Requirement: The budget of channel-choice
 The lines of working code (no blank line, no comment) and of tests SHALL be at most: `internal/channel` 58 and 0;
