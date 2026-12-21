@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -49,10 +50,12 @@ func TestPipelineTheFirstDraftIsTheThinking(t *testing.T) {
 			return enginetest.Answer("ok")(ctx, req)
 		})
 
-		sent(t, ch, empty)
+		if got, want := ch.Calls(), []string{empty}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		close(release)
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
 	})
 }
@@ -76,9 +79,11 @@ func TestTheDraftShowsTheThinkingBesideWhatMayBeShown(t *testing.T) {
 		close(reports)
 
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
-		sent(t, ch, empty, "draft 4242 4:  | Plan", "draft 4242 4: Hello | Plan", "draft 4242 4: Hi | Plan", "draft 4242 4:  | Plan", "send 4242: Hi")
+		if got, want := ch.Calls(), []string{empty, "draft 4242 4:  | Plan", "draft 4242 4: Hello | Plan", "draft 4242 4: Hi | Plan", "draft 4242 4:  | Plan", "send 4242: Hi"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 	})
 }
 
@@ -102,9 +107,11 @@ func TestPipelineOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
 		release()
 		synctest.Wait()
 
-		sent(t, ch, empty, "draft 4242 4: One two three | ")
+		if got, want := ch.Calls(), []string{empty, "draft 4242 4: One two three | "}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
 	})
 }
@@ -127,9 +134,11 @@ func TestPipelineNoDraftAfterTheOutcome(t *testing.T) {
 		synctest.Wait()
 
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
-		sent(t, ch, empty, "send 4242: ok")
+		if got, want := ch.Calls(), []string{empty, "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 	})
 }
 
@@ -153,9 +162,11 @@ func TestPipelineADraftTheLimitsHoldEndsNothing(t *testing.T) {
 		synctest.Wait()
 
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
-		sent(t, ch, empty, "draft 4242 4: Hi | ", "send 4242: Hi")
+		if got, want := ch.Calls(), []string{empty, "draft 4242 4: Hi | ", "send 4242: Hi"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 	})
 }
 
@@ -171,8 +182,10 @@ func TestPipelineARefusedDraftFailsTheTurn(t *testing.T) {
 		})
 
 		if err := stop(); err != nil {
-			t.Fatal(err)
+			t.Errorf("Run() = %v; want nil", err)
 		}
-		sent(t, ch, empty, "send 4242: Turn failed: the live answer could not be shown: refused")
+		if got, want := ch.Calls(), []string{empty, "send 4242: Turn failed: the live answer could not be shown: refused"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 	})
 }

@@ -55,19 +55,21 @@ func TestPipelineTheGreetingIsAnInputLikeAnyOther(t *testing.T) {
 		asked, inputs, err := greetOn(t, p, current)
 
 		if err != nil || len(inputs) != 1 || !slices.Equal(asked, []string{""}) {
-			t.Fatalf("the run returned %v with the inputs %+v, the notes asked since %q; want the one input, asked since no version", err, inputs, asked)
+			t.Fatalf("Run() = %v with the inputs %+v, the notes asked since %q; want nil, the one input, asked since no version", err, inputs, asked)
 		}
 		if d := inputs[0]; d.Kind != kindVersion || d.Channel != "example" || d.Address != owner || d.User != "owner" ||
 			!strings.Contains(d.Message.Text(), "1.2.3.4") || !strings.Contains(d.Message.Text(), "Reads voice messages.") {
-			t.Fatalf("the input is %+v, want the version and its notes to the owner in example", d)
+			t.Errorf("the input is %+v; want the version and its notes to the owner in example", d)
 		}
 		if got := data(t, j, ownerGreeted); len(got) != 0 {
-			t.Fatalf("the journal holds %s, want no %s", got, ownerGreeted)
+			t.Errorf("the journal holds %s; want no %s", got, ownerGreeted)
 		}
-		if calls := eng.Requests(); len(calls) != 1 || lastSeen(eng) != inputs[0].Message.Text() {
-			t.Fatalf("the engine was called %d times, want once with the text of the input last", len(calls))
+		if calls := eng.Requests(); len(calls) != 1 || lastSeen(t, eng) != inputs[0].Message.Text() {
+			t.Errorf("the engine was asked %+v; want once with the text of the input last", calls)
 		}
-		sent(t, ch, "send 4242: ok")
+		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 	})
 }
 
@@ -78,23 +80,39 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 		before func(t *testing.T, j journal.Journal)
 		asked  []string
 	}{
-		{"a second start on the same version appends nothing", func(t *testing.T, j journal.Journal) {
-			t.Helper()
-			greet(t, j, current.Name)
-		}, []string{current.Name}},
-		{"the notes are asked since the last version greeted", func(t *testing.T, j journal.Journal) {
-			t.Helper()
-			greet(t, j, "1.1.0.0")
-			greet(t, j, "1.0.0.0")
-		}, []string{"1.0.0.0"}},
-		{"the greeted version is read by the kind", func(t *testing.T, j journal.Journal) {
-			t.Helper()
-			answered(t, j, kindMessage, "version:9.9.9.9", "notice", "ok", "")
-		}, []string{""}},
-		{"a journal with owner.greeted starts", func(t *testing.T, j journal.Journal) {
-			t.Helper()
-			add(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
-		}, []string{""}},
+		{
+			name: "a_second_start_on_the_same_version_appends_nothing",
+			before: func(t *testing.T, j journal.Journal) {
+				t.Helper()
+				greet(t, j, current.Name)
+			},
+			asked: []string{current.Name},
+		},
+		{
+			name: "the_notes_are_asked_since_the_last_version_greeted",
+			before: func(t *testing.T, j journal.Journal) {
+				t.Helper()
+				greet(t, j, "1.1.0.0")
+				greet(t, j, "1.0.0.0")
+			},
+			asked: []string{"1.0.0.0"},
+		},
+		{
+			name: "the_greeted_version_is_read_by_the_kind",
+			before: func(t *testing.T, j journal.Journal) {
+				t.Helper()
+				answered(t, j, kindMessage, "version:9.9.9.9", "notice", "ok", "")
+			},
+			asked: []string{""},
+		},
+		{
+			name: "a_journal_with_owner.greeted_starts",
+			before: func(t *testing.T, j journal.Journal) {
+				t.Helper()
+				add(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
+			},
+			asked: []string{""},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -103,7 +121,7 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 				c.before(t, j)
 
 				if asked, inputs, err := greetOn(t, pairedIn(t, j, "example"), current); err != nil || !slices.Equal(asked, c.asked) || len(inputs) != 1 {
-					t.Fatalf("the run returned %v with the notes asked since %q and the inputs %+v, want one input, asked since %q", err, asked, inputs, c.asked)
+					t.Errorf("Run() = %v with the notes asked since %q and the inputs %+v; want nil, one input, asked since %q", err, asked, inputs, c.asked)
 				}
 			})
 		})
@@ -120,7 +138,7 @@ func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 		_, inputs, err := greetOn(t, pairedIn(t, journaltest.New(), "example"), version)
 
 		if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Message.Text(), "Version 1.1.0.0:\nb\n\nVersion 1.2.0.0:\nc\n") {
-			t.Fatalf("the run returned %v with the inputs %+v, want the notes of 1.1.0.0 and then 1.2.0.0, each under its version", err, inputs)
+			t.Errorf("Run() = %v with the inputs %+v; want nil and the notes of 1.1.0.0 and then 1.2.0.0, each under its version", err, inputs)
 		}
 	})
 }
@@ -129,12 +147,13 @@ func TestPipelineNotesThatCannotBeReadStopTheCore(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		j := journaltest.New()
-		version := Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) { return nil, errors.New("version 1.2.3.4 has no notes") }}
+		failure := errors.New("version 1.2.3.4 has no notes")
+		version := Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) { return nil, failure }}
 
 		_, _, err := greetOn(t, pairedIn(t, j, "example"), version)
 
-		if err == nil || !strings.Contains(err.Error(), "version 1.2.3.4 has no notes") || len(read(t, j)) != 0 {
-			t.Fatalf("the run returned %v and the journal holds %d events, want the error of the notes and nothing", err, len(read(t, j)))
+		if !errors.Is(err, failure) || len(read(t, j)) != 0 {
+			t.Errorf("Run() = %v and the journal holds %d events; want %v and nothing", err, len(read(t, j)), failure)
 		}
 	})
 }
