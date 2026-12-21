@@ -32,6 +32,14 @@ func (a *Agent) answerConnectors(ctx context.Context, ch channel.Channel, m chan
 	return a.tell(ctx, ch, m, text)
 }
 
+// tell sends text to the address of the message m of ch.
+func (a *Agent) tell(ctx context.Context, ch channel.Channel, m channel.Inbound, text string) error {
+	if err := ch.Send(ctx, m.Address, text); err != nil {
+		return fmt.Errorf("message %s:%s: send %q: %w", ch.Name(), m.ID, text, err)
+	}
+	return nil
+}
+
 // Tell sends the text to the owner's account in the default channel, outside any turn and past the journal. Start
 // must have returned before.
 func (a *Agent) Tell(ctx context.Context, text string) error {
