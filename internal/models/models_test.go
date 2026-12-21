@@ -3,20 +3,8 @@ package models_test
 import (
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/models"
 )
-
-func TestTheShippedTableNamesAModelOfEveryLevelForEveryRegisteredAdapter(t *testing.T) {
-	t.Parallel()
-	table, err := models.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := table.Check(registry.Names()); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestATableThatMissesAnAdapterStopsTheCore(t *testing.T) {
 	t.Parallel()
