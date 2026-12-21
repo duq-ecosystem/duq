@@ -14,7 +14,7 @@
 ## 3. The rules
 
 - [x] 3.1 The import rules of `.golangci.yaml`; A-2 and A-3 of `docs/architecture.md`; the rows of `AGENTS.md`
-- [ ] 3.2 Build, linter, unit tests, integration tests, `buf lint`, `openspec validate --all --strict`; the count of working code before and after
+- [x] 3.2 Build, linter, unit tests, integration tests, `buf lint`, `openspec validate --all --strict`; the count of working code before and after
 
 ## 4. Production
 
