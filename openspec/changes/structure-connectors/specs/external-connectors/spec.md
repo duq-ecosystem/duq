@@ -536,8 +536,8 @@ and SSE transports), only in `internal/connectors/mcp`; the tables by `github.co
 
 The working code of the capability, lines that are neither blank nor comments, SHALL be at most:
 `internal/connectors` 136, `internal/connectors/manager` without `signin.go` 1 021, `internal/connectors/mcp/client.go`
-160, `internal/connectors/registry` 85, `internal/connectors/postgres` 119; 1 521 in all. Its tests SHALL be at most:
-the manager's 997, the client's 155, the registry's 85, `internal/connectors/connectorstest` 457; 1 694 in all.
+185, `internal/connectors/registry` 97, `internal/connectors/postgres` 119; 1 558 in all. Its tests SHALL be at most:
+the manager's 997, the client's 321, the registry's 115, `internal/connectors/connectorstest` 457; 1 890 in all.
 
 #### Scenario: A change of the connectors stays within the budget
 - **WHEN** a pull request that changes a package of the capability is read before it is merged

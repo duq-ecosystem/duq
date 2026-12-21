@@ -16,24 +16,33 @@ Lines are lines of working code: neither blank nor a comment. "Now" is `master` 
 |---|---|---|---|---|---|
 | `internal/connectors` | The ports `Store`, `ToolStore`, `Servers`, `Registry`, `Grants`, their values and errors, `ClientDocument` and the two public paths | `internal/tools` | the packages below, `internal/api`, `cmd/duq` | 125 → 136 | 0 → 0 |
 | `internal/connectors/manager` | The application: actions, catalogue, vault, provider of the tools, commands, sign-ins under way | `internal/connectors`, `internal/command`, `internal/secrets`, `internal/tools`, `internal/toolschema` | `cmd/duq` | 1 199 → 1 235 | 1 855 → 1 243 |
-| `internal/connectors/mcp` | The client of the servers, the port `Servers`, on the MCP Go SDK | `internal/connectors`, `internal/tools`, `internal/version`, `github.com/modelcontextprotocol/go-sdk`, `golang.org/x/oauth2` | `cmd/duq` | 300 → 275 | 503 → 270 |
-| `internal/connectors/registry` | The client of the MCP Registry, the port `Registry` | `internal/connectors` | `cmd/duq` | 108 → 85 | 117 → 85 |
+| `internal/connectors/mcp` | The client of the servers, the port `Servers`, on the MCP Go SDK | `internal/connectors`, `internal/tools`, `internal/version`, `github.com/modelcontextprotocol/go-sdk`, `golang.org/x/oauth2` | `cmd/duq` | 300 → 313 | 503 → 601 |
+| `internal/connectors/registry` | The client of the MCP Registry, the port `Registry` | `internal/connectors` | `cmd/duq` | 108 → 97 | 117 → 115 |
 | `internal/connectors/postgres` | The ports `Store` and `ToolStore` in the tables `connectors` and `connector_tools` | `internal/connectors`, `github.com/jackc/pgx/v5` | `cmd/duq`, `test/integration` | 114 → 119 | 0 → 0 (its tests are the contract suite, run by `test/integration`) |
 | `internal/connectors/connectorstest` | The contract of the two stores; the stores, the servers and the registry in memory | `internal/connectors`, `internal/tools` | test files | — | 313 → 457 |
-| `internal/discovery` | The wrapper of a `tools.Provider` that gives the deferred tools by a search, a description and a call | `internal/tools`, `internal/toolschema` | `cmd/duq` | 214 → 180 | 240 → 180 |
-| **In all** | | | | **2 060 → 2 030** | **3 028 → 2 235** |
+| `internal/discovery` | The wrapper of a `tools.Provider` that gives the deferred tools by a search, a description and a call | `internal/tools`, `internal/toolschema` | `cmd/duq` | 214 → 199 | 240 → 269 |
+| **In all** | | | | **2 060 → 2 099** | **3 028 → 2 685** |
 
-The targets of `internal/connectors`, `manager`, `postgres` and `connectorstest` are the lines on `clean` after
-review round 4, not the numbers first set (115, 1 050 and 900, 95, 330): closing the gaps cut less than estimated,
-and round 4 added what the code lacked — the check of the shipped list in `manager.New`, the refusal of a server
-with no name, the cut of a card between words, the transport of an `/sse` address, and their tests. The group's
-tests are now above its working code; the rows of `mcp`, `registry` and `discovery` are their owner's.
+The targets of `internal/connectors`, `manager`, `postgres` and `connectorstest` are the lines on `clean` after review
+round 4, not the numbers first set (115, 1 050 and 900, 95, 330): closing the gaps cut less than estimated, and round
+4 added what the code lacked — the check of the shipped list in `manager.New`, the refusal of a server with no name,
+the cut of a card between words, the transport of an `/sse` address, and their tests. The group's tests are now above
+its working code. The targets of `mcp`, `registry` and `discovery` are their lines on `clean` after gaps 2, 7 and 8
+were closed, not the numbers first set (275 and 270, 85 and 85, 180 and 180): the type switch of gap 7 names five
+kinds of content and refuses any other (sampling), where the marshalling it replaced read the kind from JSON in as
+many lines; round 4 added the transport of an `/sse` address, the log of a session's failed close and the fetch of a
+sign-in asked once in the client; the registry keeps the JSON of its answer (25 lines) whatever asks it; the
+discovery's listing tells the groups past `Limits.Listing` by their numbers of tools, and its composite literals name
+their fields. Their tests are above theirs because each scenario of the deltas that these packages hold keeps its own
+test: the client's sign-in (`signin_test.go`, 280) runs nine tests of `connector-sign-in` against an authorization
+server of the test, and the client's other tests (321) need an MCP server of the SDK in the test's process
+(`server_test.go`, 69).
 
 Dependencies point one way: `manager`, `mcp`, `registry`, `postgres` and `connectorstest` import
 `internal/connectors`, and none of them imports another. `internal/discovery` imports none of them: it knows a
 deferred tool, not a connector. `internal/toolschema` (new in `argument-check`: the standard library and
 `github.com/google/jsonschema-go`, imported only by `internal/discovery` and `internal/connectors/manager`) is not
-a package of this group; its lines, about 15, are in no number above.
+a package of this group; its lines, 21, are in no number above.
 
 Ports, each a requirement of the delta: `connectors.Store` (4 methods), `connectors.ToolStore` (3),
 `connectors.Servers` (3), `connectors.Registry` (2), `connectors.Grants` (2); `manager.SignIns` gives
@@ -50,7 +59,7 @@ Libraries: `github.com/modelcontextprotocol/go-sdk` v1.9.1, `golang.org/x/oauth2
 ### The budget against the share of 950 lines
 
 The share of this group in the repository's 5 000 lines is 950. The four capabilities do not fit it: the smallest
-numbers that can be defended from the code come to 2 030, 1 080 over. No capability is dropped to close the
+numbers that can be defended from the code come to 2 099, 1 149 over. No capability is dropped to close the
 difference; that is the owner's decision, and the numbers below are what each needs.
 
 | Package or file | Target | What the lines are, and why not fewer |
@@ -61,18 +70,18 @@ difference; that is the owner's decision, and the numbers below are what each ne
 | `manager/vault.go` | 120 | The keys and the grant of a connector as two secrets, the headers a server is sent, one renewal at a time. |
 | `manager/catalogue.go`, `name.go`, `text.go`, `command.go` | 240 | Where a server is found, what name and transport it takes and whether it can be shipped (125), the texts of a refresh and of the states (50), three commands with five forms (60). |
 | `manager/signin.go` | 214 | A sign-in under way: one link for two requests, the time before a link, the time of a sign-in, its end told once, the `state` known once. |
-| `mcp/client.go` | 160 | A session per call over two transports, the headers, the bounds of time, result and response, 401 and too-large by name. −22: the content's type read by a type switch (gap 7). |
-| `mcp/oauth.go` | 115 | The SDK's handler configured, the form of a grant, a token source that renews through `Grants`. |
-| `registry/registry.go` | 85 | Two requests and the JSON of the registry's answer (25 lines of struct). −15: `http.Client` with its `Timeout` in place of a context and `RoundTrip` (gap 8). |
+| `mcp/client.go` | 185 | A session per call over two transports, the headers, the bounds of time, result and response, 401 and too-large by name, a failed close logged with the server's host. The content's type read by a type switch (gap 7) names five kinds and refuses any other: it replaced the marshalling, not its lines. |
+| `mcp/oauth.go` | 128 | The SDK's handler configured, the form of a grant, a token source that renews through `Grants`, the fetch of a sign-in asked once. |
+| `registry/registry.go` | 97 | Two requests and the JSON of the registry's answer (25 lines of struct), ten lines of imports. `http.Client` with its `Timeout` in place of a context and `RoundTrip` (gap 8); 108 before it. |
 | `postgres/postgres.go` | 119 | Seven statements. |
-| `discovery/discovery.go` | 180 | Three tool definitions, the listing, the score, the record. −31: `check` is `toolschema.Check`; `Call` is one lookup and three short branches. |
+| `discovery/discovery.go` | 199 | Three tool definitions, the listing with the numbers of tools of the groups past its limit, the score, the record; composite literals with named fields. `check` is `toolschema.Check`. |
 
-By capability: `external-connectors` 1 521, `connector-sign-in` 329 (and about 75 of its lines in `vault.go` and
-the port, counted in `external-connectors`), `tool-discovery` 180, `connector-hardening` none of its own. The
+By capability: `external-connectors` 1 558, `connector-sign-in` 342 (and about 75 of its lines in `vault.go` and
+the port, counted in `external-connectors`), `tool-discovery` 199, `connector-hardening` none of its own. The
 share holds the discovery, the port, the two adapters of the stores and the registry, and a little over half of
 the manager.
 
-Tests: the rule "never more than the working code" does not hold for the group (2 235 against 2 030), nor for the
+Tests: the rule "never more than the working code" does not hold for the group (2 685 against 2 099), nor for the
 manager (1 243 against 1 235) and the port, whose tests are `connectorstest` — the contract suite and the three
 in-memory implementations every other test of the group uses in place of an adapter. Today the tests are 3 028 lines; most
 of the cut is `connector-rules` R-12 (the manager's tests on the ports in memory) and the tests of the client of
@@ -128,11 +137,11 @@ Each is a difference between the structure stated and the code, with the change 
    the request by a context of its own; `http.Client{Transport, Timeout}` does both. Closed by: none.
 9. **The linter's lists say what this change states.** One strict list per package of the table above, and the
    importers as stated. In flight: `linter-cover`, with the allow lists of `argument-check`.
-10. **Working code within the budget**, package by package as the table states: 2 060 → 2 030. Gaps 1, 2, 3, 4, 7
+10. **Working code within the budget**, package by package as the table states: 2 060 → 2 099. Gaps 1, 2, 3, 4, 7
     and 8 are most of it. In flight: `connector-rules` (to 2 061 by its own count; it moves rules, it does not
     cut).
-11. **Tests within the budget**: `manager` 1 855 → 1 243, `mcp` 503 → 270, `registry` 117 → 85, `discovery`
-    240 → 180, `connectorstest` 313 → 457. In flight: `connector-rules` R-11 and R-12 (the manager's tests to
+11. **Tests within the budget**: `manager` 1 855 → 1 243, `mcp` 503 → 601, `registry` 117 → 115, `discovery`
+    240 → 269, `connectorstest` 313 → 457. In flight: `connector-rules` R-11 and R-12 (the manager's tests to
     1 182), `dead-weight` (three tests deleted). Closed by: none for `mcp`, `registry` and `discovery`.
 
 ## Left to the owner, not decided here
@@ -141,7 +150,7 @@ Each is a difference between the structure stated and the code, with the change 
   name for the model and its set of characters, 200 characters of a description on a card, 500 of a description in
   a search (`connector-rules` R-13). The specs now state each number; whether one becomes a variable is the
   owner's word.
-- The share of 950 lines against the 2 030 the four capabilities need.
+- The share of 950 lines against the 2 099 the four capabilities need.
 
 ## Risks
 

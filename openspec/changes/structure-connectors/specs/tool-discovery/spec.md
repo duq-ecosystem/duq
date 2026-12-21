@@ -137,8 +137,8 @@ by hand: it is the rule of this capability, three for the name and one for the r
 
 ### Requirement: The budget of tool-discovery
 
-The working code of `internal/discovery`, lines that are neither blank nor comments, SHALL be at most 180, and its
-tests at most 180.
+The working code of `internal/discovery`, lines that are neither blank nor comments, SHALL be at most 199, and its
+tests at most 269.
 
 #### Scenario: A change of the discovery stays within the budget
 - **WHEN** a pull request that changes `internal/discovery` is read before it is merged
