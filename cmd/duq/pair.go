@@ -43,7 +43,11 @@ func (p program) pair(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	terminal := screen.ForPairing(screen.Terminal(p.in, p.out), p.in, p.out, p.environ)
+	display, err := screen.Measure(p.in, p.out, p.environ)
+	if err != nil {
+		return err
+	}
+	terminal := screen.ForPairing(display, p.in, p.out, p.environ)
 	if err := terminal.Link(ctx, ch.texts.Link, link); err != nil {
 		return err
 	}

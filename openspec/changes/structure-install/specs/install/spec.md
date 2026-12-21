@@ -267,8 +267,9 @@ options, and SHALL read no environment but the lookup it is given. Its importers
 
 ### Requirement: The package internal/install/screen
 
-`internal/install/screen` SHALL implement the installer's screen, the pairing's and the sign-in's, each styled and
-plain, and one function per screen that returns the styled one when it is given a terminal. It SHALL import the
+`internal/install/screen` SHALL implement the installer's, the pairing's and the sign-in's screen, styled and
+plain, one function each that returns the styled one on a terminal; `Measure` alone asks the kernel for the
+terminal, its size and colours. It SHALL import the
 standard library, `internal/install`, `charm.land/...`, `github.com/charmbracelet/colorprofile`,
 `github.com/boombuler/barcode` and `golang.org/x/term`, be imported only by `cmd/duq`, and take its environment
 from its caller.
@@ -351,8 +352,8 @@ type Check func(ctx context.Context, answer string) (problem string, err error)
 ### Requirement: The screens of the pairing and of a sign-in
 
 The screen of the pairing and the screen of a sign-in SHALL be interfaces declared by the code that calls them:
-`provision.Screen` for a sign-in, and the pairing's by the pairing's dialogue in `cmd/duq`. `internal/install/screen`
-implements both without importing their callers. `Refused` SHALL show the text of a refused attempt above the next
+`provision.Screen` for a sign-in; the pairing's caller in `cmd/duq` uses the method set `screen.ForPairing`
+returns. `internal/install/screen` imports neither caller. `Refused` SHALL show the text of a refused attempt above the next
 question; `Wait` SHALL show the line `run` returned, and nothing of its own when `run` failed on a plain screen.
 
 ```go

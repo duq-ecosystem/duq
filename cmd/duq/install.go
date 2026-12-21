@@ -51,11 +51,14 @@ func (p program) installation(dir string) (install.Options, error) {
 	if err != nil {
 		return install.Options{}, err
 	}
-	terminal := screen.Terminal(p.in, p.out)
+	display, err := screen.Measure(p.in, p.out, p.environ)
+	if err != nil {
+		return install.Options{}, err
+	}
 	return install.Options{
 		Dir: dir, Out: p.out, Err: p.err, Env: p.env, Home: home,
-		Screen:   screen.For(terminal, p.in, p.out, p.err, p.environ),
-		Stack:    compose.Stack{Host: p.host(dir), Terminal: terminal},
+		Screen:   screen.For(display, p.in, p.out, p.err, p.environ),
+		Stack:    compose.Stack{Host: p.host(dir), Terminal: display.Terminal},
 		Machine:  compose.Machine{Host: p.host(dir)},
 		Engines:  registry.Adapters(),
 		Channels: channelregistry.Adapters(),

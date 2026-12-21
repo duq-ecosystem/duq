@@ -1,136 +1,60 @@
-package screen
+package screen_test
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/creack/pty"
-	"github.com/vito/midterm"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/install/screen/screentest"
 )
 
-// display is a pseudo-terminal whose screen is read with a terminal emulator: a styled screen draws by moving the
-// cursor, so what it shows is read off the emulator, not out of its output.
+// display is a terminal in the test's process: the screen a styled screen draws on, and the keyboard that types into
+// it.
 type display struct {
-	// keyboard is the controlling side of the pseudo-terminal: what is written to it is typed.
-	keyboard *os.File
-	// tty is the side the styled screen runs on.
-	tty *os.File
-
-	mu      sync.Mutex
-	changed *sync.Cond
-	vt      *midterm.Terminal
-	// raw is every byte drawn on the display.
-	raw    strings.Builder
-	closed bool
+	*screentest.Screen
+	terminal screen.Display
+	keys     *io.PipeReader
+	keyboard *io.PipeWriter
 }
 
-// newDisplay opens a pseudo-terminal of 30 rows and 100 columns and starts reading what is drawn on it.
+// newDisplay returns a colour terminal of 30 rows and 100 columns.
 func newDisplay(t *testing.T) *display {
 	t.Helper()
-	return newDisplayOf(t, 30, 100)
+	return newDisplayOf(t, 30, 100, colorprofile.ANSI256)
 }
 
-// newDisplayOf opens a pseudo-terminal of rows and cols and starts reading what is drawn on it.
-func newDisplayOf(t *testing.T, rows, cols uint16) *display {
+// newDisplayOf returns a terminal of rows and cols with the colour profile.
+func newDisplayOf(t *testing.T, rows, cols int, profile colorprofile.Profile) *display {
 	t.Helper()
-	keyboard, tty, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pty.Setsize(tty, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
-		t.Fatal(err)
-	}
-	d := &display{keyboard: keyboard, tty: tty, vt: midterm.NewTerminal(int(rows), int(cols))}
-	d.changed = sync.NewCond(&d.mu)
-	read := make(chan struct{})
-	go func() {
-		defer close(read)
-		buf := make([]byte, 4096)
-		for {
-			n, err := keyboard.Read(buf)
-			d.mu.Lock()
-			d.raw.Write(buf[:n])
-			if _, werr := d.vt.Write(buf[:n]); werr != nil {
-				t.Error(werr)
-			}
-			d.closed = err != nil
-			d.changed.Broadcast()
-			d.mu.Unlock()
-			if err != nil {
-				return
-			}
-		}
-	}()
+	keys, keyboard := io.Pipe()
 	t.Cleanup(func() {
-		// Closing the terminal's side ends the read of the controlling side with EIO.
-		if err := tty.Close(); err != nil {
-			t.Error(err)
-		}
-		<-read
 		if err := keyboard.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	return d
+	return &display{Screen: screentest.New(rows, cols), keys: keys, keyboard: keyboard,
+		terminal: screen.Display{Terminal: true, Cols: cols, Rows: rows, Profile: profile}}
 }
 
-// screen returns the rows of the screen, without the spaces at their ends.
-func (d *display) screen() string {
-	rows := make([]string, 0, len(d.vt.Content))
-	for _, row := range d.vt.Content {
-		rows = append(rows, strings.TrimRight(string(row), " "))
-	}
-	return strings.TrimRight(strings.Join(rows, "\n"), "\n")
+// styled returns the installer's styled screen on the display.
+func (d *display) styled() install.Screen {
+	return screen.For(d.terminal, d.keys, d, nil, []string{"TERM=xterm-256color"})
 }
 
-// waitFor waits until the screen holds every one of texts and returns it.
-func (d *display) waitFor(t *testing.T, texts ...string) string {
-	t.Helper()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for {
-		screen := d.screen()
-		missing := false
-		for _, text := range texts {
-			missing = missing || !strings.Contains(screen, text)
-		}
-		if !missing {
-			return screen
-		}
-		if d.closed {
-			t.Fatalf("the screen holds no %q:\n%s", texts, screen)
-		}
-		d.changed.Wait()
-	}
-}
-
-// settled marks the end of what was drawn so far with a title sequence of the terminal, which leaves the screen as
-// it is, waits until the display has read up to it, and returns every byte drawn before it.
-func (d *display) settled(t *testing.T) string {
-	t.Helper()
-	const title = "settled"
-	marker := "\x1b]0;" + title + "\x07"
-	if _, err := io.WriteString(d.tty, marker); err != nil {
-		t.Fatal(err)
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for d.vt.Title != title {
-		if d.closed {
-			t.Fatalf("the display closed before it read the marker:\n%s", d.screen())
-		}
-		d.changed.Wait()
-	}
-	return strings.TrimSuffix(d.raw.String(), marker)
+// pairing returns the styled screen of the pairing on the display.
+func (d *display) pairing() interface {
+	Link(ctx context.Context, prompt, link string) error
+	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+} {
+	return screen.ForPairing(d.terminal, d.keys, d, []string{"TERM=xterm-256color"})
 }
 
 // typeKeys types keys on the display.
@@ -141,16 +65,16 @@ func (d *display) typeKeys(t *testing.T, keys string) {
 	}
 }
 
-// colour returns the styled screen on the display, in a colour terminal.
-func (d *display) colour() *Styled {
-	return NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color"})
+// rowOf returns the index of the row of the screen that is text, or -1.
+func (d *display) rowOf(text string) int {
+	return slices.IndexFunc(d.Rows(), func(row string) bool { return strings.TrimRight(row, " ") == text })
 }
 
-// styled returns the styled screen on the display, in a colour terminal, as the installer's screen.
-func (d *display) styled() install.Screen { return d.colour() }
-
-// pairing returns the styled screen on the display, in a colour terminal, as the pairing's screen.
-func (d *display) pairing() install.Pairing { return d.colour() }
+// answered is what a question returned.
+type answered struct {
+	text string
+	err  error
+}
 
 // The keys of a terminal.
 const (
@@ -164,18 +88,16 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.styled()
-	chosen := make(chan answer, 1)
+	chosen := make(chan answered, 1)
 	go func() {
 		name, err := s.Choose(t.Context(), "Engine", engines)
-		chosen <- answer{name, err}
+		chosen <- answered{name, err}
 	}()
-	d.waitFor(t, "Engine", "one — the first engine",
-		"two — the second engine", "three — the third engine")
+	d.WaitFor(t, "Engine", "one — the first engine", "two — the second engine", "three — the third engine")
 	d.typeKeys(t, arrowDown)
-	d.waitFor(t, "> two")
+	d.WaitFor(t, "> two")
 	d.typeKeys(t, enter)
-	got := <-chosen
-	if got.err != nil || got.text != "two" {
+	if got := <-chosen; got.err != nil || got.text != "two" {
 		t.Errorf("Choose returned %q and %v, want %q", got.text, got.err, "two")
 	}
 }
@@ -187,28 +109,41 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 	if err := s.Header(); err != nil {
 		t.Fatal(err)
 	}
-	asked := make(chan answer, 1)
+	asked := make(chan answered, 1)
 	go func() {
 		token, err := s.Ask(t.Context(), tokenQuestion, refusing)
-		asked <- answer{token, err}
+		asked <- answered{token, err}
 	}()
-	d.waitFor(t, "Duq", "Personal AI assistant. Setting up this server.",
-		"The chat bot token", "Create a bot and paste its token.")
+	d.WaitFor(t, "Duq", "Personal AI assistant. Setting up this server.", "The chat bot token", "Create a bot and paste its token.")
 	d.typeKeys(t, "bad"+enter)
-	d.waitFor(t, "The chat refused this token.")
+	d.WaitFor(t, "The chat refused this token.")
 	d.typeKeys(t, strings.Repeat(backspace, 3)+"good"+enter)
-	got := <-asked
-	if got.err != nil || got.text != "good" {
+	if got := <-asked; got.err != nil || got.text != "good" {
 		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "good")
+	}
+}
+
+func TestAStyledQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	failed := errors.New("channel unreachable")
+	asked := make(chan answered, 1)
+	go func() {
+		token, err := d.styled().Ask(t.Context(), tokenQuestion, func(context.Context, string) (string, error) { return "", failed })
+		asked <- answered{token, err}
+	}()
+	d.WaitFor(t, "The chat bot token")
+	d.typeKeys(t, "token"+enter)
+	if got := <-asked; !errors.Is(got.err, failed) {
+		t.Errorf("Ask returned %q and %v, want %v", got.text, got.err, failed)
 	}
 }
 
 func TestFailingStepShowsItsOutput(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := d.styled()
 	failed := errors.New("exit status 1")
-	err := s.Step(t.Context(), "Starting Duq", func(_ context.Context, stdout, _ io.Writer) error {
+	err := d.styled().Step(t.Context(), "Starting Duq", func(_ context.Context, stdout, _ io.Writer) error {
 		if _, err := fmt.Fprint(stdout, "boom\n"); err != nil {
 			return err
 		}
@@ -217,7 +152,7 @@ func TestFailingStepShowsItsOutput(t *testing.T) {
 	if !errors.Is(err, failed) {
 		t.Errorf("Step returned %v, want %v", err, failed)
 	}
-	d.waitFor(t, "✗ Starting Duq\nboom")
+	d.WaitFor(t, "✗ Starting Duq\nboom")
 }
 
 func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
@@ -235,7 +170,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 			return nil
 		})
 	}()
-	d.waitFor(t, "🦆", "Database")
+	d.WaitFor(t, "🦆", "Database")
 	close(release)
 	if err := <-stepped; err != nil {
 		t.Fatal(err)
@@ -243,55 +178,48 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	if err := s.Done("Duq is installed.", "It has written to you in the chat."); err != nil {
 		t.Fatal(err)
 	}
-	screen := d.waitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in the chat.")
-	if strings.Contains(screen, "noise") || strings.Contains(screen, "🦆") {
-		t.Errorf("the screen shows the output or the duck of a finished step:\n%s", screen)
+	text := d.WaitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in the chat.")
+	if strings.Contains(text, "noise") || strings.Contains(text, "🦆") {
+		t.Errorf("the screen shows the output or the duck of a finished step:\n%s", text)
 	}
-}
-
-func TestTheClosingWithoutANoteEndsWithItsTitle(t *testing.T) {
-	t.Parallel()
-	d := newDisplay(t)
-	if err := d.colour().Done("Duq is installed.", ""); err != nil {
+	if err := s.Done("Duq is installed.", ""); err != nil {
 		t.Fatal(err)
 	}
-	if raw := d.settled(t); !strings.HasSuffix(raw, "Duq is installed.\r\n") {
+	if raw := d.Raw(); !strings.HasSuffix(raw, "Duq is installed.\n") {
 		t.Errorf("the closing without a note drew %q, want nothing after its title's line", raw)
 	}
 }
 
 func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	t.Parallel()
-	d := newDisplay(t)
-	s := NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
+	d := newDisplayOf(t, 30, 100, colorprofile.Ascii)
 	release := make(chan struct{})
 	stepped := make(chan error, 1)
 	go func() {
-		stepped <- s.Step(t.Context(), "Node", func(context.Context, io.Writer, io.Writer) error {
+		stepped <- d.styled().Step(t.Context(), "Node", func(context.Context, io.Writer, io.Writer) error {
 			<-release
 			return nil
 		})
 	}()
-	screen := d.waitFor(t, "Node")
+	text := d.WaitFor(t, "Node")
 	close(release)
 	if err := <-stepped; err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(screen, "🦆") || !strings.ContainsAny(screen, "⣾⣽⣻⢿⡿⣟⣯⣷") {
-		t.Errorf("the running step without colours is not a braille spinner:\n%s", screen)
+	if strings.Contains(text, "🦆") || !strings.ContainsAny(text, "⣾⣽⣻⢿⡿⣟⣯⣷") {
+		t.Errorf("the running step without colours is not a braille spinner:\n%s", text)
 	}
 }
 
 func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := d.styled()
-	chosen := make(chan answer, 1)
+	chosen := make(chan answered, 1)
 	go func() {
-		name, err := s.Choose(t.Context(), "Engine", engines)
-		chosen <- answer{name, err}
+		name, err := d.styled().Choose(t.Context(), "Engine", engines)
+		chosen <- answered{name, err}
 	}()
-	d.waitFor(t, "three")
+	d.WaitFor(t, "three")
 	d.typeKeys(t, ctrlC)
 	if got := <-chosen; !errors.Is(got.err, install.ErrInterrupted) {
 		t.Errorf("Choose returned %q and %v, want %v", got.text, got.err, install.ErrInterrupted)
@@ -301,19 +229,18 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	s := d.styled()
 	// The installer's context, which the SIGINT of Ctrl-C cancels.
 	ctx, interrupt := context.WithCancel(t.Context())
 	var stopped bool
 	stepped := make(chan error, 1)
 	go func() {
-		stepped <- s.Step(ctx, "Starting Duq", func(ctx context.Context, _, _ io.Writer) error {
+		stepped <- d.styled().Step(ctx, "Starting Duq", func(ctx context.Context, _, _ io.Writer) error {
 			<-ctx.Done()
 			stopped = true
 			return ctx.Err()
 		})
 	}()
-	d.waitFor(t, "Starting Duq")
+	d.WaitFor(t, "Starting Duq")
 	interrupt()
 	if err := <-stepped; !errors.Is(err, context.Canceled) {
 		t.Errorf("Step returned %v, want %v", err, context.Canceled)
@@ -327,12 +254,22 @@ func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 // enhancements and Primary Device Attributes.
 var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
 
-func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
+func TestALineWithTheDuckIsAProgramWithoutInput(t *testing.T) {
 	t.Parallel()
 	for name, run := range map[string]func(t *testing.T, d *display) error{
 		"step": func(t *testing.T, d *display) error {
 			t.Helper()
 			return d.styled().Step(t.Context(), "Database", func(context.Context, io.Writer, io.Writer) error {
+				typed := make(chan error, 1)
+				go func() {
+					_, err := io.WriteString(d.keyboard, "typed"+enter)
+					typed <- err
+				}()
+				t.Cleanup(func() {
+					if err := <-typed; err != nil {
+						t.Error(err)
+					}
+				})
 				return nil
 			})
 		},
@@ -353,11 +290,16 @@ func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
 			if err := run(t, d); err != nil {
 				t.Fatal(err)
 			}
-			drawn := d.settled(t)
 			for _, query := range queries {
-				if strings.Contains(drawn, query) {
-					t.Errorf("the %s sent the terminal the query %q:\n%q", name, query, drawn)
+				if strings.Contains(d.Raw(), query) {
+					t.Errorf("the %s sent the terminal the query %q:\n%q", name, query, d.Raw())
 				}
+			}
+			if name != "step" {
+				return
+			}
+			if answer, err := d.styled().Ask(t.Context(), tokenQuestion, refusing); err != nil || answer != "typed" {
+				t.Errorf("the question after the step got %q and %v, want the keys typed during the step", answer, err)
 			}
 		})
 	}
@@ -367,7 +309,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	release := make(chan struct{})
@@ -378,15 +320,13 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 			return "Owner: Ann", nil
 		})
 	}()
-	d.waitFor(t, "Open this link in the chat:", "https://chat.example/start?ABCDEFGH", hint, "🦆",
-		"Waiting for you in the chat")
+	d.WaitFor(t, "Open this link in the chat:", pairingLink, hint, "🦆", "Waiting for you in the chat")
 	close(release)
 	if err := <-waited; err != nil {
 		t.Fatal(err)
 	}
-	screen := d.waitFor(t, "✓ Owner: Ann")
-	if strings.Contains(screen, "Waiting for you in the chat") {
-		t.Errorf("the screen still shows what was waited for:\n%s", screen)
+	if text := d.WaitFor(t, "✓ Owner: Ann"); strings.Contains(text, "Waiting for you in the chat") {
+		t.Errorf("the screen still shows what was waited for:\n%s", text)
 	}
 }
 
@@ -394,7 +334,7 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
@@ -406,16 +346,15 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 			return "", ctx.Err()
 		})
 	}()
-	d.waitFor(t, "Waiting for you in the chat")
+	d.WaitFor(t, "Waiting for you in the chat")
 	interrupt()
 	if err := <-waited; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Wait returned %v, want %v", err, context.Canceled)
 	}
-	if _, err := io.WriteString(d.tty, "duq: interrupted\n"); err != nil {
+	if _, err := io.WriteString(d, "duq: interrupted\n"); err != nil {
 		t.Fatal(err)
 	}
-	screen := d.waitFor(t, "duq: interrupted")
-	if !slices.Contains(strings.Split(screen, "\n"), "duq: interrupted") {
-		t.Errorf("the line printed after the interrupted wait shares a row:\n%s", screen)
+	if d.rowOf("duq: interrupted") < 0 {
+		t.Errorf("the line printed after the interrupted wait shares a row:\n%s", d.Text())
 	}
 }
