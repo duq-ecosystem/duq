@@ -21,7 +21,7 @@
 
 ## 5. The rules
 
-- [ ] 5.1 The rows of `AGENTS.md` that name a changed or removed thing
+- [x] 5.1 The rows of `AGENTS.md` that name a changed or removed thing
 - [ ] 5.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code is at least 300 lines below the count before
 
 ## 6. Production
