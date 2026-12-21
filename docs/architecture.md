@@ -29,11 +29,13 @@ connects to Duq by MCP or by A2A.
 - **A-1** Duq is one agent with one conversation and one owner. Everything that makes it Duq lives in P-1: the
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
-- **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `identity`, `journal`,
+- **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
   `secrets`, `nodes`, `memory`, `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); an adapter of a store
   that a port declares lies below the name of what it stores (`internal/secrets/postgres` implements
-  `secrets.Store`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration,
+  `secrets.Store`); `internal/api` is the inbound HTTP adapter of the core, and a command of the core is a value of
+  the port `command` the application is given (`internal/command/enginecommand`). The programs `cmd/duq` and
+  `cmd/duq-node` are composition roots: they read configuration,
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`; `internal/engine` also imports `internal/tools`. `internal/approval` imports the standard
@@ -44,7 +46,12 @@ connects to Duq by MCP or by A2A.
   `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other adapter and not
   `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
   `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
-  `internal/engine/antigravity`. `internal/models` imports the standard library only. `cmd/duq-node` imports
+  `internal/engine/antigravity`. `internal/engine/transcript` imports the standard library, `internal/dialog` and `internal/engine`, and is
+  imported only by `internal/engine/claude` and `internal/engine/antigravity`. `internal/command` imports the standard
+  library only; `internal/command/enginecommand` imports the standard library and `internal/command`.
+  `internal/credentials/store` imports the standard library, `internal/engine` and `internal/secrets`;
+  `internal/api` imports the standard library, `internal/nodes` and `internal/connectors`; both are imported only by
+  `cmd/duq`. `internal/models` imports the standard library only. `cmd/duq-node` imports
   `internal/gen`, `internal/version`, `internal/environment`, `internal/nodes` for its node name pattern and the digits of a node's key, and gRPC; `internal/nodes/link` is
   imported only by `cmd/duq`; nothing imports a `cmd` package. Third-party libraries: `pgx`
   only in `internal/journal/postgres`, `internal/secrets/postgres`, `internal/identity/postgres`,
