@@ -170,11 +170,17 @@ func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, erro
 	return toolsOf(list), err
 }
 
-// SetState sets the state of the tools of the connector name that tools names, in one statement.
+// SetState sets the state of the tools of the connector name that tools names, in one transaction; it changes
+// nothing and returns connectors.ErrNotFound when one of them is not kept.
 func (s *Store) SetState(ctx context.Context, name string, tools []string, st connectors.State) error {
-	_, err := s.pool.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
-		name, tools, st)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
+			name, tools, st)
+		if err == nil && tag.RowsAffected() != int64(len(slices.Compact(slices.Sorted(slices.Values(tools))))) {
+			return connectors.ErrNotFound
+		}
+		return err
+	})
 }
 
 // affected returns err, or connectors.ErrNotFound when the statement changed no row.

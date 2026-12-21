@@ -128,11 +128,18 @@ func cloneTools(tools []connectors.Tool) []connectors.Tool {
 func (s *Store) SetState(_ context.Context, name string, tools []string, st connectors.State) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e, ok := s.entries[name]; ok {
-		for i := range e.tools {
-			if slices.Contains(tools, e.tools[i].Name) {
-				e.tools[i].State = st
-			}
+	e, ok := s.entries[name]
+	if !ok {
+		return connectors.ErrNotFound
+	}
+	for _, tool := range tools {
+		if !slices.ContainsFunc(e.tools, func(t connectors.Tool) bool { return t.Name == tool }) {
+			return connectors.ErrNotFound
+		}
+	}
+	for i := range e.tools {
+		if slices.Contains(tools, e.tools[i].Name) {
+			e.tools[i].State = st
 		}
 	}
 	return nil

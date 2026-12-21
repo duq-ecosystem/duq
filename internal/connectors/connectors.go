@@ -81,6 +81,7 @@ type ToolStore interface {
 	SetTools(ctx context.Context, name string, tools []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)
-	// SetState sets the state of the tools of the connector name that tools names, in one statement.
+	// SetState sets the state of the tools of the connector name that tools names, all or none; ErrNotFound when the
+	// connector or one of the tools is not kept.
 	SetState(ctx context.Context, name string, tools []string, s State) error
 }

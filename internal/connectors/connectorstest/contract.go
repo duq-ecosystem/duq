@@ -27,6 +27,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 	t.Run("the connectors are listed by name", func(t *testing.T) { t.Parallel(); listedByName(t, open(t)) })
 	t.Run("set tools are read back by position and mark the connector connected", func(t *testing.T) { t.Parallel(); toolsReadBack(t, open(t)) })
 	t.Run("a state set is read back for that tool only", func(t *testing.T) { t.Parallel(); stateSet(t, open(t)) })
+	t.Run("a state set of an absent connector or tool is not found and changes nothing", func(t *testing.T) { t.Parallel(); stateOfTheAbsent(t, open(t)) })
 	t.Run("a state set during a refresh lands on its tool", func(t *testing.T) { t.Parallel(); stateDuringRefresh(t, open(t)) })
 	t.Run("a removed connector is gone with its tools, and a new one of its name has none", func(t *testing.T) { t.Parallel(); removed(t, open(t)) })
 }
@@ -34,7 +35,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 // sample returns a connector named name with two headers.
 func sample(name string) connectors.Connector {
 	return connectors.Connector{
-		Name: name, Title: "Title of " + name, URL: "https://" + name + ".example/mcp", Transport: "streamable-http",
+		Name: name, Title: "Title of " + name, URL: "https://" + name + ".example/mcp", Transport: connectors.StreamableHTTP,
 		Headers: []connectors.Header{
 			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
 			{Name: "X-Region", Description: "The region"},
@@ -52,7 +53,6 @@ func add(t *testing.T, s Stores, c connectors.Connector) {
 
 // addedReadBack checks that an added connector is read back as it was given, not connected.
 func addedReadBack(t *testing.T, s Stores) {
-	t.Helper()
 	want := sample("a")
 	want.Connected = true
 	add(t, s, want)
@@ -70,7 +70,6 @@ func addedReadBack(t *testing.T, s Stores) {
 
 // takenName checks that adding a connector of a taken name fails with ErrExists and changes nothing.
 func takenName(t *testing.T, s Stores) {
-	t.Helper()
 	first := sample("a")
 	add(t, s, first)
 	second := sample("a")
@@ -88,7 +87,6 @@ func takenName(t *testing.T, s Stores) {
 
 // listedByName checks that List returns every connector ordered by name.
 func listedByName(t *testing.T, s Stores) {
-	t.Helper()
 	if got, err := s.List(t.Context()); err != nil || len(got) != 0 {
 		t.Fatalf("List of an empty store returned %+v, %v; want none", got, err)
 	}
@@ -133,7 +131,6 @@ func readTools(t *testing.T, s Stores, name string) []connectors.Tool {
 // toolsReadBack checks that the set tools are read back by position, replace the earlier ones, and mark the
 // connector connected.
 func toolsReadBack(t *testing.T, s Stores) {
-	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "old", connectors.Free))
@@ -168,7 +165,6 @@ func setState(t *testing.T, s Stores, name string, st connectors.State, tools ..
 
 // stateSet checks that SetState changes the state of the tools it names only.
 func stateSet(t *testing.T, s Stores) {
-	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
@@ -185,10 +181,26 @@ func stateSet(t *testing.T, s Stores) {
 	}
 }
 
+// stateOfTheAbsent checks that SetState of an absent connector, or of a tool the connector does not have, is
+// ErrNotFound and changes no state.
+func stateOfTheAbsent(t *testing.T, s Stores) {
+	add(t, s, sample("a"))
+	setTools(t, s, "a", tool(0, "x", connectors.Asks))
+
+	absent := s.SetState(t.Context(), "b", []string{"x"}, connectors.Free)
+	unknown := s.SetState(t.Context(), "a", []string{"x", "w"}, connectors.Free)
+
+	if !errors.Is(absent, connectors.ErrNotFound) || !errors.Is(unknown, connectors.ErrNotFound) {
+		t.Fatalf("SetState of an absent connector and of an absent tool returned %v and %v, want ErrNotFound", absent, unknown)
+	}
+	if got := readTools(t, s, "a"); !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
+		t.Fatalf("Tools returned %+v, want x still asks", got)
+	}
+}
+
 // stateDuringRefresh checks that a state set before or after a refresh that reorders the tools lands on its tool,
 // and that the refresh keeps the state of a tool it does not change.
 func stateDuringRefresh(t *testing.T, s Stores) {
-	t.Helper()
 	add(t, s, sample("before"))
 	add(t, s, sample("after"))
 	for _, name := range []string{"before", "after"} {
@@ -210,7 +222,6 @@ func stateDuringRefresh(t *testing.T, s Stores) {
 
 // removed checks that Remove deletes the connector and its tools and leaves the others.
 func removed(t *testing.T, s Stores) {
-	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
 	setTools(t, s, "a", tool(0, "x", connectors.Free))
@@ -236,7 +247,6 @@ func removed(t *testing.T, s Stores) {
 
 // noHeaders checks that a connector that declares no header is read back with none.
 func noHeaders(t *testing.T, s Stores) {
-	t.Helper()
 	want := sample("a")
 	want.Headers = nil
 	add(t, s, want)
