@@ -23,13 +23,14 @@ func (in *intake) choose(ctx context.Context, ch channel.Channel, m channel.Inbo
 // runCommand runs the command c called by the message or press m of the owner in ch with the words, replying to the
 // address of m; its error names m and c.
 func (in *intake) runCommand(ctx context.Context, ch channel.Channel, m channel.Inbound, c command.Command, words []string) error {
+	id := origin(ch, m.ID)
 	err := c.Run(ctx, command.Call{
-		ID:    origin(ch, m.ID),
+		ID:    id,
 		Words: words,
 		Reply: func(ctx context.Context, r command.Reply) error { return reply(ctx, ch, m.Address, c.Name(), r) },
 	})
 	if err != nil {
-		return fmt.Errorf("message %s:%s: /%s: %w", ch.Name(), m.ID, c.Name(), err)
+		return fmt.Errorf("message %s: /%s: %w", id, c.Name(), err)
 	}
 	return nil
 }

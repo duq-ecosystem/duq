@@ -159,7 +159,7 @@ func (a *Agent) Start(ctx context.Context) error {
 	ap := &approvals{channels: a.cards, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger}
 	a.started = &startedParts{
 		place:   at,
-		intake:  &intake{identity: a.parts.Identity, commands: a.commands, place: at, ledger: a.ledger},
+		intake:  &intake{identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			engine: a.parts.Engine, limits: a.parts.Limits, channels: a.channels, ledger: a.ledger, approvals: ap,
