@@ -36,10 +36,11 @@ type API struct {
 	APIURL url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 }
 
-// Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
-func Adapter() adapter.Adapter {
+// Adapter returns the Telegram channel adapter: a bot, its token asked by the installer, its calls to Telegram
+// through transport.
+func Adapter(transport http.RoundTripper) adapter.Adapter {
 	return adapter.Adapter{
-		New: func(lookup func(string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (adapter.Checked, error) {
+		New: func(lookup func(string) (string, bool), credential string, log *slog.Logger) (adapter.Checked, error) {
 			var v variables
 			if err := environment.Parse(lookup, &v); err != nil {
 				return nil, err
@@ -53,7 +54,9 @@ func Adapter() adapter.Adapter {
 				Title:       "Telegram bot token",
 				Description: "Create a bot with @BotFather and paste its token.",
 				Prompt:      "Telegram bot token (create a bot with @BotFather): ",
-				Check:       checkToken,
+				Check: func(ctx context.Context, token string, lookup func(string) (string, bool)) (string, error) {
+					return checkToken(ctx, token, lookup, transport)
+				},
 			},
 			Texts: adapter.Texts{
 				Link:    "Open this link in Telegram",

@@ -110,7 +110,7 @@ func (p program) pairing(ctx context.Context) (pairer, error) {
 	if err != nil {
 		return pairer{}, err
 	}
-	ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
+	ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets, slog.New(slog.NewJSONHandler(p.err, nil)))
 	if err != nil {
 		db.close()
 		return pairer{}, err

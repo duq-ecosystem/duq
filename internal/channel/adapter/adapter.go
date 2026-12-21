@@ -5,7 +5,6 @@ package adapter
 import (
 	"context"
 	"log/slog"
-	"net/http"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -13,9 +12,9 @@ import (
 // Adapter is one channel adapter.
 type Adapter struct {
 	// New returns the channel, configured from the adapter's own variables of the environment that lookup returns and
-	// from its kept credential, without a call to the platform; its calls to the platform go through transport. An
-	// error names the variable or the credential.
-	New func(lookup func(key string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (Checked, error)
+	// from its kept credential, without a call to the platform; its calls to the platform go through the transport the
+	// adapter was built with. An error names the variable or the credential.
+	New func(lookup func(key string) (string, bool), credential string, log *slog.Logger) (Checked, error)
 	// Install is what the installer needs to pair the owner in the channel and make it the default one; nil for an
 	// adapter the installer does not offer.
 	Install *Install
@@ -48,8 +47,9 @@ type Credential struct {
 	Description string
 	Prompt      string
 	// Check returns the line to show when the platform refuses answer, empty when it accepts it, and an error when it
-	// cannot tell. lookup returns the variables of the configuration.
-	Check func(ctx context.Context, answer string, lookup func(key string) (string, bool), transport http.RoundTripper) (reason string, err error)
+	// cannot tell; it asks the platform through the transport the adapter was built with. lookup returns the variables
+	// of the configuration.
+	Check func(ctx context.Context, answer string, lookup func(key string) (string, bool)) (reason string, err error)
 }
 
 // Texts are what the installer and the pairing say about the channel.

@@ -295,7 +295,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 // engine command.
 func (p program) server(ctx context.Context, cfg setup, db database, log *slog.Logger) (*server, error) {
 	store := db.secrets
-	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, store, p.open.transport, log)
+	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, store, log)
 	if err != nil {
 		return nil, err
 	}

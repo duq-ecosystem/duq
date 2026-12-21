@@ -186,8 +186,7 @@ the call's error.
 
 ```go
 type Adapter struct {
-	New func(lookup func(string) (string, bool), credential string,
-		transport http.RoundTripper, log *slog.Logger) (Checked, error)
+	New     func(lookup func(string) (string, bool), credential string, log *slog.Logger) (Checked, error)
 	Install *Install
 }
 
@@ -204,19 +203,19 @@ no caller asserts it. `Check` returns an error that names the credential the pla
 calls it. `Install` is nil for an adapter the installer does not offer.
 
 #### Scenario: Pipeline: An adapter builds its channel without a call to the platform
-- **GIVEN** a transport that fails every request
-- **WHEN** an adapter's `New` is given its variables and a credential
+- **GIVEN** an adapter built with a transport that fails every request
+- **WHEN** its `New` is given its variables and a credential
 - **THEN** it returns the channel, and the transport was asked nothing
 
 ### Requirement: What an adapter declares to the installer
 `internal/channel/adapter` SHALL declare `Install{Description string; Credential Credential; Texts Texts}`,
 `Texts{Link, Waiting, Written string}` and `Credential{Variable, Title, Description, Prompt string; Check}`, where
-`Check` is `func(ctx context.Context, answer string, lookup func(key string) (string, bool), transport
-http.RoundTripper) (string, error)`: the line to show for a refused answer, or an error when it cannot tell.
+`Check` is `func(ctx context.Context, answer string, lookup func(key string) (string, bool)) (string, error)`: the
+line to show for a refused answer, or an error when it cannot tell, asked through the adapter's transport.
 
 #### Scenario: Pipeline: The check of a credential the platform cannot be asked about is an error
-- **GIVEN** a transport that fails every request
-- **WHEN** an adapter's `Check` is given an answer
+- **GIVEN** an adapter built with a transport that fails every request
+- **WHEN** its `Check` is given an answer
 - **THEN** it returns an error and no line
 
 #### Scenario: Pipeline: The check names an absent variable once

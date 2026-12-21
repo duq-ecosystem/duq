@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -23,7 +22,7 @@ func (p program) channelAdapter() (string, channeladapter.Adapter, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return "", channeladapter.Adapter{}, err
 	}
-	adapter, err := p.open.channels(cfg.DefaultChannel)
+	adapter, err := p.open.channels(cfg.DefaultChannel, p.open.transport)
 	if err != nil {
 		return "", channeladapter.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: %w", err)
 	}
@@ -31,9 +30,9 @@ func (p program) channelAdapter() (string, channeladapter.Adapter, error) {
 }
 
 // defaultChannel builds the channel named name through its adapter, from the adapter's own variables of the
-// environment lookup returns and the credential kept in store, with its calls through transport.
+// environment lookup returns and the credential kept in store.
 func defaultChannel(ctx context.Context, name string, adapter channeladapter.Adapter, lookup func(string) (string, bool),
-	store secrets.Store, transport http.RoundTripper, log *slog.Logger,
+	store secrets.Store, log *slog.Logger,
 ) (channeladapter.Checked, error) {
 	credential, err := store.Get(ctx, secrets.Channel(name))
 	if errors.Is(err, secrets.ErrNotFound) {
@@ -42,5 +41,5 @@ func defaultChannel(ctx context.Context, name string, adapter channeladapter.Ada
 	if err != nil {
 		return nil, err
 	}
-	return adapter.New(lookup, credential, transport, log)
+	return adapter.New(lookup, credential, log)
 }
