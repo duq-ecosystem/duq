@@ -47,10 +47,10 @@ type RuntimeConfig struct {
 // RuntimePlace is all of RuntimeConfig but the name of the engine: where the runtime is, the address of the model
 // provider and the seconds a step may take.
 type RuntimePlace struct {
-	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
-	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
-	EngineURL     string `env:"DUQ_ENGINE_URL"`
-	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty" positive:"true"`
+	EngineCommand        string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
+	EngineDir            string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	EngineURL            string `env:"DUQ_ENGINE_URL"`
+	EngineTimeoutSeconds int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty" positive:"true"`
 	// Path is the program's PATH, which a runtime is started with.
 	Path string `env:"PATH"`
 }
@@ -87,14 +87,14 @@ func (c PublicConfig) check() error {
 // MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
 // of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
-	RegistryURL   string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
-	Timeout       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty" positive:"true"`
-	SignInTimeout int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty" positive:"true"`
-	ToolsLimit    int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty" positive:"true"`
-	TextLimit     int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty" positive:"true"`
-	ResultLimit   int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty" positive:"true"`
-	BodyLimit     int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty" positive:"true"`
+	RegistryURL          string `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit          int    `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty" positive:"true"`
+	TimeoutSeconds       int    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty" positive:"true"`
+	SignInTimeoutSeconds int    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty" positive:"true"`
+	ToolsLimit           int    `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty" positive:"true"`
+	TextLimit            int    `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty" positive:"true"`
+	ResultLimit          int    `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty" positive:"true"`
+	BodyLimit            int64  `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty" positive:"true"`
 }
 
 // check returns an error that names the variable of a wrong value.
@@ -110,8 +110,8 @@ func (c ConnectorsConfig) check() error {
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
 	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
 ) (*manager.Manager, error) {
-	return manager.New(store, toolStore, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit, log),
-		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
+	return manager.New(store, toolStore, mcp.New(transport, time.Duration(c.TimeoutSeconds)*time.Second, c.ResultLimit, c.BodyLimit, log),
+		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.TimeoutSeconds)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
 // limits returns the limits of the context the configuration names.
@@ -164,7 +164,7 @@ func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, tr
 		Path:      c.Path,
 		URL:       c.EngineURL,
 		Transport: transport,
-		Timeout:   time.Duration(c.EngineTimeout) * time.Second,
+		Timeout:   time.Duration(c.EngineTimeoutSeconds) * time.Second,
 		Log:       log,
 	}, nil
 }
@@ -211,8 +211,8 @@ func (p program) core(ctx context.Context) error {
 		return err
 	}
 	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
-		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
+	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.TimeoutSeconds)*time.Second,
+		time.Duration(cfg.SignInTimeoutSeconds)*time.Second, s.tell)
 	defer s.signIns.Close()
 	if err := s.build(cfg, limits, eng, store, p.open.connectors); err != nil {
 		return errors.Join(err, eng.Close())

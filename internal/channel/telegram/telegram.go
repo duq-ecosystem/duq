@@ -47,8 +47,8 @@ type Limit struct {
 // variables are the channel's variables of the environment.
 type variables struct {
 	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
-	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-	PollGrace          int     `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty" positive:"true"`
+	PollTimeoutSeconds int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	PollGraceSeconds   int     `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty" positive:"true"`
 	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty" positive:"true"`
 	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty" positive:"true"`
 	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty" positive:"true"`
@@ -63,8 +63,8 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 	}
 	return Config{
 		APIURL:      v.APIURL.String(),
-		PollTimeout: time.Duration(v.PollTimeout) * time.Second,
-		PollGrace:   time.Duration(v.PollGrace) * time.Second,
+		PollTimeout: time.Duration(v.PollTimeoutSeconds) * time.Second,
+		PollGrace:   time.Duration(v.PollGraceSeconds) * time.Second,
 		DraftLimits: []Limit{
 			{Calls: v.DraftsShort, Within: time.Duration(v.DraftsShortSeconds) * time.Second},
 			{Calls: v.DraftsLong, Within: time.Duration(v.DraftsLongSeconds) * time.Second},
