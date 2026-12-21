@@ -171,8 +171,8 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	if want := `connectors_list: json: unknown field "server".`; err != nil || got != (tools.Result{Content: want}) {
 		t.Errorf("connectors_list returned %+v, %v; want %q", got, err, want)
 	}
-	if f.registry.Asked() != 0 {
-		t.Fatalf("the registry was asked %d requests, want none", f.registry.Asked())
+	if f.registry.Asked != 0 {
+		t.Fatalf("the registry was asked %d requests, want none", f.registry.Asked)
 	}
 	f.expectNoConnectors(t)
 }
@@ -219,7 +219,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 
 	text, frozen := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`)
 	notes.Remotes[0].URL = "https://other.example/mcp"
-	f.registry.Set(notes)
+	f.registry.Entries = []connectors.Entry{notes}
 	got, err := p.Call(t.Context(), "connectors_connect", frozen)
 
 	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization"; text != want {

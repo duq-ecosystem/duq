@@ -55,7 +55,7 @@ func newFixture(entries ...connectors.Entry) *fixture {
 func newFixtureAt(public string, entries ...connectors.Entry) *fixture {
 	f := &fixture{
 		store: connectorstest.New(), secrets: secretstest.New(), servers: connectorstest.NewServers(),
-		registry: connectorstest.NewRegistry(nil, entries...), told: make(chan string, 1),
+		registry: &connectorstest.Registry{Entries: entries}, told: make(chan string, 1),
 	}
 	f.signIns = manager.NewSignIns(public, timeout, signInTimeout, func(_ context.Context, text string) { f.told <- text })
 	f.manager = f.built(f.store, f.secrets, 200, 16384)
@@ -169,7 +169,7 @@ func TestASearchThatFindsNothingSaysSo(t *testing.T) {
 func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
-	f.registry = connectorstest.NewRegistry(errors.New("the registry answered 503 Service Unavailable"))
+	f.registry = &connectorstest.Registry{Err: errors.New("the registry answered 503 Service Unavailable")}
 
 	got := must(t)(f.built(f.store, f.secrets, 200, 16384).Search(t.Context(), "docs"))
 
@@ -291,9 +291,9 @@ func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *tes
 	must(t)(f.manager.Connect(t.Context(), "https://deepwiki.test/mcp"))
 
 	c, err := f.store.Get(t.Context(), "deepwiki")
-	if err != nil || c.Title != "DeepWiki" || c.URL != "https://deepwiki.test/mcp" || f.registry.Asked() != 0 {
+	if err != nil || c.Title != "DeepWiki" || c.URL != "https://deepwiki.test/mcp" || f.registry.Asked != 0 {
 		t.Fatalf("the store holds %+v, %v, and the registry was asked %d times; want deepwiki titled DeepWiki, the registry not asked",
-			c, err, f.registry.Asked())
+			c, err, f.registry.Asked)
 	}
 }
 

@@ -13,47 +13,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// selectConnector reads the columns of a connectorRow.
+// selectConnector reads the columns of a connectors.Connector by the names of its fields.
 const selectConnector = `SELECT name, title, url, transport, headers, connected_at IS NOT NULL AS connected FROM connectors`
 
-// selectTools reads the columns of a toolRow of the connector $1.
+// selectTools reads the columns of the connectors.Tool values of the connector $1 by the names of their fields.
 const selectTools = `SELECT position, name, description, input_schema, state FROM connector_tools WHERE connector = $1`
-
-// connectorRow is a row of the table connectors.
-type connectorRow struct {
-	Name      string              `db:"name"`
-	Title     string              `db:"title"`
-	URL       string              `db:"url"`
-	Transport string              `db:"transport"`
-	Headers   []connectors.Header `db:"headers"`
-	Connected bool                `db:"connected"`
-}
-
-func (r connectorRow) connector() connectors.Connector {
-	return connectors.Connector{
-		Name: r.Name, Title: r.Title, URL: r.URL, Transport: r.Transport, Headers: r.Headers, Connected: r.Connected,
-	}
-}
-
-// toolRow is a row of the table connector_tools.
-type toolRow struct {
-	Position    int              `db:"position"`
-	Name        string           `db:"name"`
-	Description string           `db:"description"`
-	InputSchema json.RawMessage  `db:"input_schema"`
-	State       connectors.State `db:"state"`
-}
-
-// toolsOf returns the tools of the rows.
-func toolsOf(rows []toolRow) []connectors.Tool {
-	out := make([]connectors.Tool, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, connectors.Tool{
-			Position: r.Position, Name: r.Name, Description: r.Description, InputSchema: r.InputSchema, State: r.State,
-		})
-	}
-	return out
-}
 
 // Store keeps the connectors and their tools.
 type Store struct {
@@ -93,11 +57,11 @@ func (s *Store) Get(ctx context.Context, name string) (connectors.Connector, err
 	if err != nil {
 		return connectors.Connector{}, err
 	}
-	r, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[connectorRow])
+	c, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[connectors.Connector])
 	if errors.Is(err, pgx.ErrNoRows) {
 		return connectors.Connector{}, connectors.ErrNotFound
 	}
-	return r.connector(), err
+	return c, err
 }
 
 // List returns every connector, by name.
@@ -106,12 +70,7 @@ func (s *Store) List(ctx context.Context) ([]connectors.Connector, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[connectorRow])
-	out := make([]connectors.Connector, 0, len(list))
-	for _, r := range list {
-		out = append(out, r.connector())
-	}
-	return out, err
+	return pgx.CollectRows(rows, pgx.RowToStructByName[connectors.Connector])
 }
 
 // Remove deletes the connector name; its tools go with it by the foreign key.
@@ -132,11 +91,10 @@ func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.To
 		if err != nil {
 			return err
 		}
-		read, err := pgx.CollectRows(rows, pgx.RowToStructByName[toolRow])
+		present, err := pgx.CollectRows(rows, pgx.RowToStructByName[connectors.Tool])
 		if err != nil {
 			return err
 		}
-		present := toolsOf(read)
 		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1`, name); err != nil {
 			return err
 		}
@@ -166,8 +124,7 @@ func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, erro
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[toolRow])
-	return toolsOf(list), err
+	return pgx.CollectRows(rows, pgx.RowToStructByName[connectors.Tool])
 }
 
 // SetState sets the state of the tools of the connector name that tools names, in one transaction; it changes

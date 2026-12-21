@@ -129,58 +129,31 @@ func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch conne
 	return server.Tools, nil
 }
 
-// Registry is the registry in memory.
+// Registry is the registry in memory, for one goroutine: its active entries, the error of every request when it is
+// not nil, and the number of the requests it was sent.
 type Registry struct {
-	mu      sync.Mutex
-	entries []connectors.Entry
-	err     error
-	asked   int
+	Entries []connectors.Entry
+	Err     error
+	Asked   int
 }
 
 var _ connectors.Registry = (*Registry)(nil)
 
-// NewRegistry returns the registry in memory of the active entries, which fails every request with err when it is not
-// nil.
-func NewRegistry(err error, entries ...connectors.Entry) *Registry {
-	return &Registry{entries: entries, err: err}
-}
-
-// Asked returns the number of the requests the registry was sent.
-func (r *Registry) Asked() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.asked
-}
-
-// Set replaces the entries of the registry.
-func (r *Registry) Set(entries ...connectors.Entry) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.entries = entries
-}
-
 // Search returns the entries whose name has the words.
 func (r *Registry) Search(_ context.Context, words string) ([]connectors.Entry, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.asked++
-	if r.err != nil {
-		return nil, r.err
-	}
-	return slices.DeleteFunc(slices.Clone(r.entries), func(e connectors.Entry) bool { return !strings.Contains(e.Name, words) }), nil
+	r.Asked++
+	return slices.DeleteFunc(slices.Clone(r.Entries), func(e connectors.Entry) bool { return !strings.Contains(e.Name, words) }), r.Err
 }
 
 // Get returns the entry of the name.
 func (r *Registry) Get(_ context.Context, name string) (connectors.Entry, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.asked++
-	i := slices.IndexFunc(r.entries, func(e connectors.Entry) bool { return e.Name == name })
+	r.Asked++
+	i := slices.IndexFunc(r.Entries, func(e connectors.Entry) bool { return e.Name == name })
 	switch {
-	case r.err != nil:
-		return connectors.Entry{}, r.err
+	case r.Err != nil:
+		return connectors.Entry{}, r.Err
 	case i < 0:
 		return connectors.Entry{}, fmt.Errorf("the registry has no %s", name)
 	}
-	return r.entries[i], nil
+	return r.Entries[i], nil
 }
