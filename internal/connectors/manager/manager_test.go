@@ -900,3 +900,18 @@ func TestPipelineARefreshFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
 		t.Fatalf("Refresh returned %q, %v; want no text and the store's error", got, err)
 	}
 }
+
+func TestPipelineARemovalThatFailsKeepsNoSecretWithoutItsConnector(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+
+	_, err := f.over(t, f.store, brokenSecrets{Memory: f.secrets, del: true}).Remove(t.Context(), "a")
+
+	if !errors.Is(err, errBroken) {
+		t.Fatalf("Remove returned %v, want the store's error", err)
+	}
+	if _, err := f.store.Get(t.Context(), "a"); err != nil {
+		t.Fatalf("the connector a is not kept (%v), want it kept", err)
+	}
+}
