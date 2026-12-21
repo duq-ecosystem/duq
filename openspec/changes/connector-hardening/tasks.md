@@ -11,7 +11,7 @@
 
 ## 3. Bounds
 
-- [ ] 3.1 The four variables, `choose`, `Client.Call`, the bounded body (scenarios of "What a server sends is
+- [x] 3.1 The four variables, `choose`, `Client.Call`, the bounded body (scenarios of "What a server sends is
       bounded"); `deploy/.env.example`
 
 ## 4. Cards and names

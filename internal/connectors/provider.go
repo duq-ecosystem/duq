@@ -220,6 +220,9 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		text, err := p.manager.unauthorized(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
 	}
+	if errors.Is(err, mcp.ErrTooLarge) {
+		return tools.Result{Content: connector.Title + " " + err.Error(), IsError: true}, nil
+	}
 	if err != nil {
 		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil //nolint:nilerr // a server that fails is a tool error for the model, not a failure of the core.
 	}

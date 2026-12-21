@@ -19,6 +19,12 @@ import (
 // timeout is the bound of one call in these tests.
 const timeout = 5 * time.Second
 
+// resultLimit and bodyLimit are the bounds of a call's result and of one response in these tests.
+const (
+	resultLimit = 100000
+	bodyLimit   = 10485760
+)
+
 // recorder keeps the headers of the requests a handler served.
 type recorder struct {
 	mu      sync.Mutex
@@ -58,7 +64,7 @@ func streamable(t *testing.T, server *sdk.Server) (*Client, *recorder) {
 	t.Helper()
 	rec := &recorder{}
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout), rec
+	return New(handlerTransport{t: t, handler: rec.wrap(handler)}, timeout, resultLimit, bodyLimit), rec
 }
 
 func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
@@ -90,7 +96,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	t.Parallel()
 	server := newServer(&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)})
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	client := New(handlerTransport{t: t, handler: handler}, timeout)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit)
 
 	got, err := client.Tools(t.Context(), Server{URL: "http://server.test/sse", Transport: "sse"})
 
@@ -122,7 +128,7 @@ func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 			})
-			client := New(handlerTransport{t: t, handler: handler}, timeout)
+			client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit)
 
 			_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: transport})
 
@@ -167,12 +173,30 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 	}
 }
 
+func TestALongResultIsCut(t *testing.T) {
+	t.Parallel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(&sdk.Tool{Name: "long", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "0123456789abcdefghijklmno"}}}, nil
+		})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit)
+
+	got, err := client.Call(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"long", json.RawMessage(`{}`))
+
+	if want := "0123456789… (cut: the result was 25 bytes)"; err != nil || got.Content != want {
+		t.Fatalf("Call returned %+v, %v; want %q", got, err, want)
+	}
+}
+
 func TestACallIsBoundedByTheTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		silent := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })
-		client := New(handlerTransport{t: t, handler: silent}, timeout)
+		client := New(handlerTransport{t: t, handler: silent}, timeout, resultLimit, bodyLimit)
 		start := time.Now()
 
 		_, err := client.Call(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"},

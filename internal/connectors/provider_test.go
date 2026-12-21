@@ -159,6 +159,22 @@ func TestACallOfAServerThatFailsIsAnErrorResult(t *testing.T) {
 	}
 }
 
+func TestAResponsePastTheBoundFailsTheCall(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "z")
+	f.serve("a.test").AddTool(sdkTool("z", "Does z"),
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: strings.Repeat("z", 1000)}}}, nil
+		})
+
+	got, err := connectors.NewProvider(f.bounded(t, 200, 16384, 1000)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
+
+	if want := (tools.Result{Content: "Title of a answered with more than 1000 bytes", IsError: true}); err != nil || got != want {
+		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
+	}
+}
+
 func TestTheManagingToolsRunTheActions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
