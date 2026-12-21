@@ -25,17 +25,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-// served is an engine.Engine of the test: its Step is the function step.
-type served struct {
-	step func(ctx context.Context, req engine.Request) (engine.Reply, error)
-}
-
-func (s served) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	return s.step(ctx, req)
-}
-
-func (served) Close() error { return nil }
-
 // client returns a Client of a Server that serves e, joined by bufconn.
 func client(t *testing.T, e engine.Engine) *Client {
 	t.Helper()
@@ -174,8 +163,10 @@ func TestStepWithoutWatchIgnoresWhatTheEngineReports(t *testing.T) {
 // Pipeline: Every error of the port crosses the engine service.
 func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 	t.Parallel()
-	for _, k := range kinds() {
-		named := k.named
+	for _, named := range []error{
+		engine.ErrSignedOut, engine.ErrNoText, engine.ErrCutOff, engine.ErrRefused,
+		engine.ErrTimeout, engine.ErrNoUsage, engine.ErrToolRejected, engine.ErrClosed,
+	} {
 		t.Run(named.Error(), func(t *testing.T) {
 			t.Parallel()
 			failed := fmt.Errorf("example: %w", named)
@@ -236,7 +227,7 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	t.Parallel()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, NewServer(served{}))
+	enginev1.RegisterEngineServiceServer(srv, NewServer(enginetest.New(nil)))
 	srv.Stop()
 	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
 		t.Fatalf("Serve: %v, want %v", err, grpc.ErrServerStopped)
@@ -518,10 +509,10 @@ func TestWatchDoesNotBlockTheServedEngine(t *testing.T) {
 func TestAProviderOfNoToolIsOfferedToTheServedEngine(t *testing.T) {
 	t.Parallel()
 	offered := make(chan bool, 1)
-	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		offered <- req.Tools != nil
 		return engine.Reply{}, nil
-	}})
+	}))
 	if _, err := c.Step(t.Context(), engine.Request{Tools: toolstest.New()}); err != nil {
 		t.Fatalf("Step: %v", err)
 	}
@@ -533,11 +524,11 @@ func TestAProviderOfNoToolIsOfferedToTheServedEngine(t *testing.T) {
 func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 	t.Parallel()
 	called := make(chan error, 1)
-	lis := serve(t, NewServer(served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	lis := serve(t, NewServer(enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		_, err := req.Tools.Call(ctx, "ping", json.RawMessage(`{}`))
 		called <- err
 		return engine.Reply{}, err
-	}}))
+	})))
 	stream, err := enginev1.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -552,5 +543,55 @@ func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 	}
 	if err := <-called; status.Code(err) != codes.InvalidArgument {
 		t.Errorf("the tool call returns %v, want InvalidArgument", err)
+	}
+}
+
+// Pipeline: Tool calls of one step that run at once get their own results.
+func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
+	t.Parallel()
+	lis := serve(t, NewServer(enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		results := make([]tools.Result, 2)
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, name := range []string{"first", "second"} {
+			wg.Go(func() { results[i], errs[i] = req.Tools.Call(ctx, name, json.RawMessage(`{}`)) })
+		}
+		wg.Wait()
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, results[0].Content+","+results[1].Content)}, errors.Join(errs...)
+	})))
+	stream, err := enginev1.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(&enginev1.RunRequest{Event: &enginev1.RunRequest_Start{Start: &enginev1.RunStart{OffersTools: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for len(ids) < 2 {
+		resp, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if call := resp.GetToolCall(); call != nil {
+			ids[call.GetName()] = call.GetId()
+		}
+	}
+	for _, name := range []string{"second", "first"} {
+		result := &enginev1.ToolResult{Id: ids[name], Content: "of " + name}
+		if err := stream.Send(&enginev1.RunRequest{Event: &enginev1.RunRequest_ToolResult{ToolResult: result}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for {
+		resp, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reply := resp.GetReply(); reply != nil {
+			if parts := reply.GetMessage().GetParts(); len(parts) != 1 || parts[0].GetContent() != "of first,of second" {
+				t.Errorf("the calls returned %v, want %q", parts, "of first,of second")
+			}
+			return
+		}
 	}
 }
