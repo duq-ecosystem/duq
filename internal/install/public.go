@@ -20,7 +20,7 @@ const (
 // its port.
 const (
 	loopback = "127.0.0.1"
-	Local    = "http://" + loopback + ":"
+	Local    = "http://" + loopback + ":" // NOSONAR: the loopback address of the core's own port on this host, which no TLS guards.
 )
 
 // public asks for the public address of Duq and, for an address, whether Duq serves it itself, and returns both;
