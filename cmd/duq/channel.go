@@ -25,7 +25,7 @@ func (p program) channelAdapter() (string, channel.Adapter, error) {
 	}
 	adapter, err := p.open.channels(cfg.DefaultChannel)
 	if err != nil {
-		return "", channel.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: no channel named %q is run by the core", cfg.DefaultChannel)
+		return "", channel.Adapter{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: %w", err)
 	}
 	return cfg.DefaultChannel, adapter, nil
 }

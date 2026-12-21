@@ -373,7 +373,7 @@ func assertExit(t *testing.T, r ran, code int, want string) {
 func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"))
-	assertExit(t, r, 1, `duq: DUQ_DEFAULT_CHANNEL: no channel named "nothing" is run by the core`)
+	assertExit(t, r, 1, `duq: DUQ_DEFAULT_CHANNEL: no channel adapter named "nothing"`)
 }
 
 func TestCoreRefusesToStartWithoutTheDefaultChannel(t *testing.T) {

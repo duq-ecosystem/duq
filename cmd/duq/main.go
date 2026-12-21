@@ -70,7 +70,8 @@ func run(p program, args []string) int {
 	defer stop()
 	err := p.run(ctx, args)
 	if err != nil && !errors.Is(err, errStatus) && !errors.Is(err, errInterruptedShown) {
-		fmt.Fprintf(p.err, "duq: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
+		// An error may span several lines, as the database driver's does; one line is printed.
+		fmt.Fprintf(p.err, "duq: %s\n", strings.Join(strings.Fields(err.Error()), " ")) //nolint:errcheck // the standard error is the last place an error is told
 	}
 	var coded *codedError
 	switch {
