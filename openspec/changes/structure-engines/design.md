@@ -19,17 +19,17 @@ Lines are working code without blank and comment lines, counted on `master` (now
 | `internal/engine` | The port of a model call | `dialog`, `tools`; no `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall` | anyone | 100 → 50 | 53 → 37 | `engine-native` |
 | `internal/engine/adapter` | What an engine adapter declares, with its sign-in's ports | `engine` | the adapters, `registry`, `process`, `enginetest`, `credentials/*`, `install`, `provision`, `cmd/duq` | 0 → 59 | 0 → 0 | `engine-native` |
 | `internal/engine/registry` | The adapters by name | `adapter`, the three adapters | `cmd/duq`, `install`, `provision` | 27 → 27 | 0 → 0 | `engine-native` |
-| `internal/engine/native` | The adapter of a model provider | `engine`, `adapter`, `process`, `dialog`, `tools` | `registry` | 495 → 488 | 693 → 488 | `engine-native` |
+| `internal/engine/native` | The adapter of a model provider | `engine`, `adapter`, `process`, `dialog`, `tools` | `registry` | 495 → 488 | 693 → 522 | `engine-native` |
 | `internal/credentials/store` | The key as a row of the store of secrets | `adapter`, `secrets` | `cmd/duq` | 30 → 31 | 60 → 28 | `engine-native` |
 | `internal/engine/enginetest` | The doubles of the engine's ports | `engine`, `adapter` | tests | 0 → 0 | 0 → 126 (116 of them the doubles) | `engine-native` |
-| `internal/engine/claude` | The adapter of the Claude Code CLI | `engine`, `adapter`, `process`, `mcpbridge`, `transcript`, `dialog`, `atomicfile`, `uuid`, `pty`, `midterm`, `x/ansi`, `cancelreader`, `x/term` | `registry` | 663 → 569 | 464 → 343 | `engine-claude` |
-| `internal/engine/process` | What the adapters of a runtime share: the bound of a step, a started runtime, the kept runtime | `engine`, `adapter`, `mcpbridge`, `dialog`, `tools` | `native` (`Timed` alone), `claude`, `antigravity` | 117 → 212 | 97 → 262 (37 of them `processtest`) | `engine-claude` |
-| `internal/engine/mcpbridge` | A step's tools offered to a runtime over MCP | `dialog`, `tools`, `version`, `github.com/modelcontextprotocol/go-sdk` | `process`, `claude`, `antigravity` | 229 → 200 | 349 → 237 | `engine-claude` |
+| `internal/engine/claude` | The adapter of the Claude Code CLI | `engine`, `adapter`, `process`, `mcpbridge`, `transcript`, `dialog`, `atomicfile`, `uuid`, `pty`, `midterm`, `x/ansi`, `cancelreader`, `x/term` | `registry` | 663 → 569 | 464 → 402 | `engine-claude` |
+| `internal/engine/process` | What the adapters of a runtime share: the bound of a step, a started runtime, the kept runtime | `engine`, `adapter`, `mcpbridge`, `dialog`, `tools` | `native` (`Timed` alone), `claude`, `antigravity` | 117 → 246 | 97 → 286 (78 of them `processtest`) | `engine-claude` |
+| `internal/engine/mcpbridge` | A step's tools offered to a runtime over MCP | `dialog`, `tools`, `version`, `github.com/modelcontextprotocol/go-sdk` | `process`, `claude`, `antigravity` | 229 → 200 | 349 → 223 | `engine-claude` |
 | `internal/engine/transcript` | The text of a conversation's history | `engine`, `dialog` | `claude`, `antigravity` | 66 → 68 | 72 → 71 | `engine-claude` |
-| `internal/engine/remote` | The engine port over gRPC | `engine`, `dialog`, `tools`, `internal/gen/duq/engine/v1`, `google.golang.org/grpc` | `cmd/duq` | 425 → 453 | 527 → 548 | `engine-isolation` |
-| `internal/engine/antigravity` | The adapter of the Antigravity CLI | `engine`, `adapter`, `process`, `mcpbridge`, `transcript`, `dialog`, `tools`, `atomicfile`, `github.com/coder/acp-go-sdk` | `registry` | 530 → 470 | 323 → 343 | `engine-isolation` |
-| `internal/credentials/file` | A runtime's sign-in in a file | `adapter`, `atomicfile` | `cmd/duq` | 37 → 37 | 76 → 37 | `engine-isolation` |
-| **The group** | | | | **2 719 → 2 664** | **2 714 → 2 520** | |
+| `internal/engine/remote` | The engine port over gRPC | `engine`, `dialog`, `tools`, `internal/gen/duq/engine/v1`, `google.golang.org/grpc` | `cmd/duq` | 425 → 453 | 527 → 531 | `engine-isolation` |
+| `internal/engine/antigravity` | The adapter of the Antigravity CLI | `engine`, `adapter`, `process`, `mcpbridge`, `transcript`, `dialog`, `tools`, `atomicfile`, `github.com/coder/acp-go-sdk` | `registry` | 530 → 470 | 323 → 335 | `engine-isolation` |
+| `internal/credentials/file` | A runtime's sign-in in a file | `adapter`, `atomicfile` | `cmd/duq` | 37 → 37 | 76 → 30 | `engine-isolation` |
+| **The group** | | | | **2 719 → 2 698** | **2 714 → 2 591** | |
 
 Outside the group's packages, stated in `engine-command` because that spec is in the group: `internal/command`
 (20 → 20, no tests) and `internal/command/enginecommand` (53 → 50, tests 157 → 50, and 20 of `commandtest`). The
@@ -43,7 +43,7 @@ knows `engine` alone.
 ### The share
 
 The group's share of the repository's 5 000 lines is 1 300. The smallest numbers that hold every capability sum to
-2 664: 1 364 above the share. Nothing in the group is hand-written where a library exists once the changes in flight
+2 698: 1 398 above the share. Nothing in the group is hand-written where a library exists once the changes in flight
 land, but the native adapter's client of the provider, kept by the owner's decision of 21.12.2026 for the reason
 `engine-native` states under its libraries; what remains is what three engines and one container boundary cost. By
 package (the parts are read off the files and rounded; the package's number is the budget):
@@ -79,6 +79,13 @@ adapters' field `spawn` starts in place of the program; the tests of `native` sh
 sign-in and the stream through `New`, `Step`, `Login` and `SignedIn` alone; `remote` gained the scenario of two tool
 calls answered out of order; `enginetest` holds the doubles every test shares in place of each test's own. No test
 was removed that is the only test of a scenario to reach a lower number.
+
+The fifth review moved them again. `process` grew by 34 lines: a runtime's standard error has its own pipe, read to
+its end by a read deadline and a drain when `Stop` closes it, so `Stop` returns though a child holds it and the last
+line is logged. The tests of `native` grew by 34 with the bound of a step and of a key's check. The bridge takes its
+listener from outside, so `processtest` holds `Bridge`, a listener in the test's process, and the tools path of
+`claude` and `antigravity` is tested through `Step`, which replaced the tests of their private functions: `claude`
+grew by 59, `antigravity` and `mcpbridge` shrank.
 
 ### How the budget is held
 

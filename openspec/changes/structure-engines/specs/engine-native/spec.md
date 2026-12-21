@@ -183,8 +183,8 @@ adapter sends with tool calls (`chat.go`).
 ### Requirement: The budget of engine-native
 Working code, without blank and comment lines, SHALL be at most: `internal/engine` 50, `internal/engine/adapter`
 59, `internal/engine/registry` 27, `internal/engine/native` 488, `internal/credentials/store` 31; 655 in all. Tests
-SHALL be at most: `internal/engine` 37, `internal/engine/native` 488, `internal/credentials/store` 28, the doubles
-of `internal/engine/enginetest` 116 and their test 10, none in `adapter` and `registry`; 679 in all.
+SHALL be at most: `internal/engine` 37, `internal/engine/native` 522, `internal/credentials/store` 28, the doubles
+of `internal/engine/enginetest` 116 and their test 10, none in `adapter` and `registry`; 713 in all.
 
 #### Scenario: A pull request to engine-native states its lines
 - **WHEN** a pull request changes a file of one of these packages

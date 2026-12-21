@@ -29,9 +29,9 @@ const ToolPrefix = "mcp__" + ServerName + "__"
 
 var errNoActiveStep = errors.New("no active step")
 
-// listen serves handler and returns its MCP endpoint URL and its close, which returns what ended it other than the
+// Listen serves handler and returns its MCP endpoint URL and its close, which returns what ended it other than the
 // close.
-type listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
+type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
 // step is one step: its provider, the tool parts its calls recorded, and the first error its provider returned.
 type step struct {
@@ -48,7 +48,7 @@ type Bridge struct {
 	server        *mcp.Server
 	// handler is the bearer-checked MCP HTTP handler.
 	handler http.Handler
-	listen  listen
+	listen  Listen
 
 	mu         sync.Mutex
 	registered []string
@@ -57,13 +57,9 @@ type Bridge struct {
 	close      func() error
 }
 
-// New creates a bridge on a loopback listener, protected by a fresh random bearer token of rand.Text, that logs to
-// log the error of a tool whose step ended before it.
-func New(log *slog.Logger) *Bridge {
-	return newBridge(log, loopback)
-}
-
-func newBridge(log *slog.Logger, listen listen) *Bridge {
+// New creates a bridge served by listen, protected by a fresh random bearer token of rand.Text, that logs to log the
+// error of a tool whose step ended before it.
+func New(log *slog.Logger, listen Listen) *Bridge {
 	b := &Bridge{
 		authorization: "Bearer " + rand.Text(),
 		log:           log,
@@ -85,8 +81,8 @@ func newBridge(log *slog.Logger, listen listen) *Bridge {
 	return b
 }
 
-// loopback serves handler on a listener of the loopback address.
-func loopback(ctx context.Context, handler http.Handler) (string, func() error, error) {
+// Loopback serves handler on a listener of the loopback address.
+func Loopback(ctx context.Context, handler http.Handler) (string, func() error, error) {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err

@@ -92,7 +92,12 @@ type Engine struct {
 
 // New returns the engine. The runtime starts with the first call.
 func New(cfg adapter.Config) (engine.Engine, error) {
-	return &Engine{Kept: process.NewKept[*runtime](cfg), cfg: cfg, spawn: process.Start}, nil
+	return newEngine(cfg, mcpbridge.Loopback), nil
+}
+
+// newEngine returns the engine of the configuration whose bridge listen serves.
+func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
+	return &Engine{Kept: process.NewKept[*runtime](cfg, mcpbridge.New(cfg.Log, listen)), cfg: cfg, spawn: process.Start}
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit

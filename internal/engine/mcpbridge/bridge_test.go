@@ -1,4 +1,4 @@
-package mcpbridge
+package mcpbridge_test
 
 import (
 	"bytes"
@@ -15,47 +15,28 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-// served is a bridge whose listener is the test's process: it keeps the handler the bridge serves.
+// served is a bridge whose listener is the test's process.
 type served struct {
-	*Bridge
-	handler http.Handler
+	*mcpbridge.Bridge
+	listener *processtest.Bridge
 }
 
 func serve(log *slog.Logger) *served {
-	s := &served{}
-	s.Bridge = newBridge(log, func(_ context.Context, handler http.Handler) (string, func() error, error) {
-		s.handler = handler
-		return "http://bridge.test/mcp", func() error { return nil }, nil
-	})
-	return s
-}
-
-// runtime is the transport of a runtime that presents authorization to the handler.
-type runtime struct {
-	handler       http.Handler
-	authorization string
-}
-
-func (r runtime) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("Authorization", r.authorization)
-	rec := httptest.NewRecorder()
-	r.handler.ServeHTTP(rec, req)
-	return rec.Result(), nil
+	listener := &processtest.Bridge{}
+	return &served{Bridge: mcpbridge.New(log, listener.Listen), listener: listener}
 }
 
 // connect connects a runtime to the tools of the offer.
-func (s *served) connect(t *testing.T, offer Offer) *mcp.ClientSession {
+func (s *served) connect(t *testing.T, offer mcpbridge.Offer) *mcp.ClientSession {
 	t.Helper()
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "runtime"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{
-		Endpoint:             offer.URL,
-		HTTPClient:           &http.Client{Transport: runtime{handler: s.handler, authorization: offer.Authorization}},
-		DisableStandaloneSSE: true,
-		MaxRetries:           -1,
+		Endpoint: offer.URL, HTTPClient: s.listener.Client(offer.Authorization), DisableStandaloneSSE: true, MaxRetries: -1,
 	}, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -85,6 +66,7 @@ func answering(content string, isError bool) toolstest.Handler {
 	}
 }
 
+// Pipeline: The bridge refuses a request without its bearer value.
 func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
@@ -98,10 +80,12 @@ func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 	for _, authorization := range []string{"", "Basic " + token, "Bearer deadbeef"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, offer.URL, nil)
 		req.Header.Set("Authorization", authorization)
-		rec := httptest.NewRecorder()
-		s.handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("the status with %q is %d, want %d", authorization, rec.Code, http.StatusUnauthorized)
+		resp, err := s.listener.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil || resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("the status with %q is %d, %v; want %d", authorization, resp.StatusCode, err, http.StatusUnauthorized)
 		}
 	}
 }
@@ -128,7 +112,7 @@ func TestAToolWhoseSchemaIsNotAnObjectIsNotOffered(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "bad", InputSchema: json.RawMessage(`{"type":"string"}`)}, nil)
-	if _, err := New(slog.New(slog.DiscardHandler)).Offer(t.Context(), provider); err == nil {
+	if _, err := serve(slog.New(slog.DiscardHandler)).Offer(t.Context(), provider); err == nil {
 		t.Fatal("a tool whose schema is a string was offered")
 	}
 }
@@ -232,7 +216,7 @@ func TestAnOfferOfNoToolsIsTheZeroOfferAndRemovesTheTools(t *testing.T) {
 
 	for _, provider := range []tools.Provider{nil, toolstest.New()} {
 		offer, err := s.Offer(t.Context(), provider)
-		if err != nil || !reflect.DeepEqual(offer, Offer{}) {
+		if err != nil || !reflect.DeepEqual(offer, mcpbridge.Offer{}) {
 			t.Fatalf("Offer of %v returned %+v, %v; want the zero Offer", provider, offer, err)
 		}
 	}
