@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/provision"
 )
 
@@ -26,7 +27,7 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if adapter.Install == nil {
-		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
+		return false, fmt.Errorf("%s: the channel %s declares no check of its credential", environment.Name(func(c *channelConfig) any { return &c.DefaultChannel }), name)
 	}
 	db, err := p.openStore(ctx)
 	if err != nil {

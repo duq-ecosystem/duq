@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+	"github.com/duq-ecosystem/duq/internal/environment"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/identity"
@@ -104,7 +105,7 @@ func (p program) pairing(ctx context.Context) (pairer, error) {
 		return pairer{}, err
 	}
 	if adapter.Install == nil {
-		return pairer{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", name)
+		return pairer{}, fmt.Errorf("%s: the channel %s cannot pair the owner", environment.Name(func(c *channelConfig) any { return &c.DefaultChannel }), name)
 	}
 	db, err := p.openStore(ctx)
 	if err != nil {
