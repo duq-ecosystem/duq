@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
@@ -122,7 +123,35 @@ func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) { //noli
 	image := builtImage(t)
 	dir := installation(t, image)
 	withOwner(t, dir, token)
-	interruptInstaller(t, image, dir, nil, []string{defaultCredential(t).Variable + "=" + token}, "API key of the model provider")
+	interruptInstaller(t, image, dir, nil, []string{defaultCredential(t).Variable + "=" + token}, signInQuestion(t, withoutRuntime(t)))
+}
+
+// errAsked ends the sign-in that firstQuestion is asked in.
+var errAsked = errors.New("asked")
+
+// firstQuestion is the dialogue of a sign-in that records the first question and ends the sign-in with errAsked.
+type firstQuestion struct {
+	question string
+}
+
+func (q *firstQuestion) Ask(_ context.Context, question string) (string, error) {
+	q.question = question
+	return "", errAsked
+}
+
+func (*firstQuestion) Check(context.Context, func(context.Context) error) error {
+	return errors.New("the sign-in checked an answer before it asked")
+}
+
+// signInQuestion returns the first question the sign-in of the engine adapter name asks in Duq's dialogue.
+func signInQuestion(t *testing.T, name string) string {
+	t.Helper()
+	d := &firstQuestion{}
+	err := engineregistry.Adapters()[name].Login(t.Context(), engineadapter.Config{}, d, engineadapter.Terminal{})
+	if !errors.Is(err, errAsked) {
+		t.Fatalf("the sign-in of %s ended with %v before its first question", name, err)
+	}
+	return d.question
 }
 
 // withOwner keeps token as the credential of the default channel of the installation in dir and pairs the owner 42
