@@ -128,19 +128,19 @@ func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(
 	c := newCore(t)
 	n := newNode("R")
 	for _, opened := range []struct{ name, key string }{
-		{"alpha", strings.Repeat("0", 64)},
-		{"beta", alphaKey},
-		{"Alpha.1", alphaKey},
+		{name: "alpha", key: strings.Repeat("0", 64)},
+		{name: "beta", key: alphaKey},
+		{name: "Alpha.1", key: alphaKey},
 	} {
 		if err := <-c.open(t, opened.name, opened.key, n).ended; status.Code(err) != codes.Unauthenticated {
-			t.Errorf("the tunnel of %s ends with %v, want Unauthenticated", opened.name, err)
+			t.Errorf("the tunnel of %s ends with %v; want the code %v", opened.name, err, codes.Unauthenticated)
 		}
 		if info, err := c.link.Info(t.Context(), opened.name, "0123"); !errors.Is(err, nodes.ErrNotConnected) {
-			t.Errorf("Info of %s returns %+v, %v; want ErrNotConnected", opened.name, info, err)
+			t.Errorf("Info(%q, %q) = %+v, %v; want %v", opened.name, "0123", info, err, nodes.ErrNotConnected)
 		}
 	}
 	if len(n.accepted) != 0 {
-		t.Error("a refused tunnel was told it is accepted")
+		t.Errorf("the node was told Accepted %d times; want none for a refused tunnel", len(n.accepted))
 	}
 }
 
@@ -154,11 +154,11 @@ func TestANodeThatDisconnectedIsNotConnected(t *testing.T) {
 		<-n.accepted
 		opened.close()
 		if err := <-opened.ended; status.Code(err) != codes.Canceled {
-			t.Fatalf("the tunnel ends with %v, want its close by the node", err)
+			t.Errorf("the tunnel ends with %v; want the code %v of its close by the node", err, codes.Canceled)
 		}
 		synctest.Wait()
 		if info, err := c.link.Info(t.Context(), "alpha", "0123"); !errors.Is(err, nodes.ErrNotConnected) {
-			t.Errorf("Info of a disconnected node returns %+v, %v; want ErrNotConnected", info, err)
+			t.Errorf("Info(%q, %q) of a disconnected node = %+v, %v; want %v", "alpha", "0123", info, err, nodes.ErrNotConnected)
 		}
 	})
 }
@@ -172,10 +172,10 @@ func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	c.open(t, "alpha", alphaKey, second)
 	<-second.accepted
 	if err := <-opened.ended; err != nil {
-		t.Errorf("the first tunnel ends with %v, want its close", err)
+		t.Errorf("the first tunnel ends with %v; want nil, its close", err)
 	}
 	if info, err := c.link.Info(t.Context(), "alpha", "0123"); err != nil || info.Version != "R2" {
-		t.Errorf("the answer is %+v, %v; want the second node's", info, err)
+		t.Errorf("Info(%q, %q) = %+v, %v; want the version %q of the second node, nil", "alpha", "0123", info, err, "R2")
 	}
 }
 
@@ -193,6 +193,6 @@ func TestARequestWaitingWhenTheTunnelEndsFailsAsDisconnected(t *testing.T) {
 	opened.close()
 	var remote *nodes.RemoteError
 	if err := <-answer; !errors.As(err, &remote) || remote.Cause != "node disconnected" {
-		t.Errorf("the switch returns %v, want the remote error node disconnected", err)
+		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "node disconnected")
 	}
 }
