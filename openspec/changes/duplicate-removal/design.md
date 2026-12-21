@@ -7,7 +7,7 @@ the code. The count of working code is taken by:
 
 ## Goals / Non-Goals
 
-Goal: every item below done, the count at least 300 lines lower, no behaviour changed. Non-goal: any item not listed.
+Goal: every item below done, the count at least 200 lines lower, no behaviour changed. Non-goal: any item not listed.
 
 ## Decisions
 
@@ -44,7 +44,8 @@ Goal: every item below done, the count at least 300 lines lower, no behaviour ch
    home directory (`install.go`, `switch.go`).
 3. `cmd/duq`: `pair --status`, `login --status` and `credential --status` end by one function
    `exitStatus(ok bool, err error) error`.
-4. `cmd/duq`: `parse` and `program.parts` leave; their one caller each does the work.
+4. `cmd/duq`: `parse` leaves; its callers call `environment.Parse`. `program.parts` stays: without it `core`
+   passes the linter's bound on the branches of one function.
 5. `cmd/duq-node`: `writeUnit` is `os.WriteFile` and `os.Chmod` with the mode 0644; `replaceWith` leaves.
 6. `telegram`: `Username` and `ErrTokenRefused` leave into `checkToken`.
 
@@ -52,12 +53,10 @@ Goal: every item below done, the count at least 300 lines lower, no behaviour ch
 
 Found by reading every file of the working code. Each item replaces copies by one declaration.
 
-1. `engine.Kept[P interface{ Stop() error }]` in `internal/engine/process.go`: the kept runtime of an adapter of a
-   vendor's CLI. `Get() (P, bool)`, `Set(P)`, `Stop() error` (stops and forgets the kept one; nil without one),
-   `Close() error` (marks closed, then `Stop`), `Closed() bool`; `engine.ErrClosed` is the one error of a closed
-   engine. `claude.Engine` and `antigravity.Engine` hold it in place of their fields `proc`/`rt` and `closed`, of
-   their methods `stop` and of their own `errClosed`. `engine.Timed` takes a function `stop func() error` and joins
-   its error to `ErrTimeout`; the two adapters lose that branch.
+1. `engine.ErrClosed` is the one error of a closed engine. `engine.Timed` takes a function `stop func() error` and
+   joins its error to `ErrTimeout`; the two adapters of a vendor's CLI lose that branch. The kept runtime stays a
+   field of each adapter: the Claude CLI is closed by the end of its input and the Antigravity CLI is stopped, so
+   one holder would change how one of them ends.
 2. `mcpbridge.Bridge.Taken() ([]dialog.Part, error)`: the parts of the step and the first error of the provider;
    the two adapters call it in place of `TakeParts` followed by `Err`.
 3. `dialog.TextMessage(role, text) dialog.Message`: the message of one text part; every place that writes that literal in
