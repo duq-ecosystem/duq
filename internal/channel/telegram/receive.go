@@ -38,7 +38,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 				AllowedUpdates: []string{"message", "callback_query"},
 			})
 			if rejectsToken(err) {
-				return nil, backoff.Permanent(err)
+				return nil, backoff.Permanent(refused(err))
 			}
 			return updates, err
 		},
@@ -50,7 +50,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
 		if err != nil {
-			return refused(err)
+			return err
 		}
 		for _, u := range updates {
 			if err := c.take(ctx, u, accept); err != nil {
