@@ -23,3 +23,4 @@
 
 Telegram's treatment of an open mark in a draft is not documented. The production scenario `A draft with an open
 mark is shown` is verified first after the deployment; a refusal reverts the change.
+- **D-7** `draft.go`: the pace is asked before the draft is built; a draft that must wait builds nothing.
