@@ -76,7 +76,7 @@ func (c *Client) session(ctx context.Context, s connectors.Server, work func(con
 	rt, err := c.open(ctx, s, refuse, work)
 	switch {
 	case err != nil && rt.exceeded.Load():
-		return fmt.Errorf("%w %d bytes", connectors.ErrTooLarge, c.body)
+		return fmt.Errorf("answered with more than %d bytes: %w", c.body, connectors.ErrTooLarge)
 	case err != nil && rt.unauthorized.Load():
 		return connectors.ErrUnauthorized
 	}

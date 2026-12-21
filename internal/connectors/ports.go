@@ -30,9 +30,8 @@ type Registry interface {
 // ErrUnauthorized is the error of a server that answered with the status 401.
 var ErrUnauthorized = errors.New("the server asks for a sign-in")
 
-// ErrTooLarge is the error of a server that answered with a response longer than the client's bound; the error of the
-// call names the bound after it.
-var ErrTooLarge = errors.New("answered with more than")
+// ErrTooLarge is the error of a server that answered with a response longer than the client's bound.
+var ErrTooLarge = errors.New("the answer is longer than Duq reads")
 
 // Server is where an MCP server is and what it is sent.
 type Server struct {

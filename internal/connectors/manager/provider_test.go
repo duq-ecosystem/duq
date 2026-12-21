@@ -188,7 +188,7 @@ func TestAResponsePastTheBoundFailsTheCall(t *testing.T) {
 
 	got, err := manager.NewProvider(f.bounded(t, 200, 16384, 1000)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
 
-	if want := (tools.Result{Content: "Title of a answered with more than 1000 bytes", IsError: true}); err != nil || got != want {
+	if want := (tools.Result{Content: "Title of a answered with more than 1000 bytes: the answer is longer than Duq reads", IsError: true}); err != nil || got != want {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
 	}
 }
