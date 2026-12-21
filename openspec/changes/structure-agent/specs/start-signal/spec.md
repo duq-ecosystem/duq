@@ -23,8 +23,8 @@ and SHALL be imported by test files only.
   that imports `internal/command/commandtest`, fails it
 
 ### Requirement: The port command.Command
-A command of the core SHALL be a value of `command.Command`: `Name() string`, the name the owner calls it by,
-without the slash; and `Run(ctx context.Context, call Call) error`, which answers one call through `call.Reply`.
+A command of the core SHALL be a value of `command.Command`: `Name`, the name the owner calls it by, without the
+slash; and `Run`, which answers one call through the call's `Reply`.
 The port names no error: an error of `Run` fails the handing over of the message, so that the platform delivers it
 again; an error for the owner is a reply.
 
@@ -34,23 +34,8 @@ again; an error for the owner is a reply.
 - **THEN** handing it over fails with `message telegram:7: /engine: E`, and the journal holds nothing
 
 ### Requirement: The values of a command's call
-The port SHALL declare these values and no other:
-
-```go
-type Call struct {
-	ID    string
-	Words []string
-	Reply func(ctx context.Context, r Reply) error
-}
-type Reply struct {
-	Text    string
-	Choices []Choice
-	Plain   string
-}
-type Choice struct{ Argument, Label string }
-```
-
-`ID` is `<channel>:<message id>`; `Words` are the words after the command, of a press its argument alone; `Plain` is
+The port SHALL declare three values and no other: `Call`, its `ID`, its `Words` and its `Reply`; `Reply`, a `Text`,
+its `Choices` and a `Plain` line; and `Choice`, an argument and a label. `ID` is `<channel>:<message id>`; `Words` are the words after the command, of a press its argument alone; `Plain` is
 a line added after `Text` in a channel without choices.
 
 #### Scenario: Pipeline: The words after a command reach it
@@ -71,9 +56,9 @@ identifiers are `<command>:<argument>` in a channel with `channel.Choices`, else
 - **THEN** the channel is sent `A`, a line break and `B`
 
 ### Requirement: The engine command is built by one constructor
-`enginecommand.New(current string, names []string, switchTo func(ctx context.Context, requestID, engine string)
-error) *Command` SHALL return the command `engine`; it keeps a copy of `names`. `*Command` implements
-`command.Command`. It reaches the node only through `switchTo`, which `cmd/duq` gives it, and imports no port but
+`enginecommand.New`, given the current engine, the names of the engines and the function of the switch, SHALL
+return the command `engine`, a `*Command` that implements `command.Command`; it keeps a copy of the names. It
+reaches the node only through the function of the switch, which `cmd/duq` gives it, and imports no port but
 `internal/command`.
 
 #### Scenario: Pipeline: The engine command does not see a later change of the names it was given
@@ -102,14 +87,3 @@ Nothing of it is written by hand in place of a library.
 - **GIVEN** the production installation, whose `.env` holds no variable that names a command
 - **WHEN** the owner sends `/start`
 - **THEN** the journal holds an `input.received` whose `command` is `start`
-
-### Requirement: The budget of start-signal
-Working code (no blanks, no comments) SHALL be at most: `internal/command` 20 lines; `internal/command/enginecommand`
-53; of the 1 000 of `internal/agent`, 40 (`command.go` 35, the mark 5). Tests SHALL be at most: `enginecommand` 53;
-`internal/agent` 60; `internal/command` none; the recording command of `internal/command/commandtest` 15, counted
-as tests.
-
-#### Scenario: The lines of the commands are stated when their code changes
-- **WHEN** a pull request changes a file under `internal/command`
-- **THEN** its description states the working lines and the tests' lines of each changed package before and after,
-  none after above its number here

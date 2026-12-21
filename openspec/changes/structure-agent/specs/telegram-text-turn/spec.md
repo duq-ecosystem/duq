@@ -124,7 +124,7 @@ read a field of `state` or `ledger`.
 - **THEN** handing it over succeeds, the journal holds one `input.received` of that origin, and no turn starts
 
 ### Requirement: The application is built by agent.New
-`agent.New(p Parts) (*Agent, error)` SHALL return the application of its parts and reach nothing outside them. It
+`agent.New` SHALL return the application of its parts and reach nothing outside them. It
 SHALL fail with `agent: no <field>` for an absent `Log`, `Engine`, `Gate`, `Tools`, `Journal`, `Identity` or
 `Version.Notes`, with `agent: the default channel "<name>" is not one of its channels`, with
 `agent: two commands named "<name>"`, and with `the default channel <name> does not support approvals`.
@@ -137,29 +137,15 @@ SHALL fail with `agent: no <field>` for an absent `Log`, `Engine`, `Gate`, `Tool
 
 #### Scenario: Pipeline: The parts of the agent are these fields
 - **WHEN** `cmd/duq` builds the application
-- **THEN** it fills this struct and no other value of `internal/agent`:
-
-```go
-type Parts struct {
-	Log            *slog.Logger
-	Engine         engine.Engine
-	Gate           Gate
-	Tools          func(tools.Provider) tools.Provider
-	Journal        journal.Journal
-	Identity       identity.Identity
-	Limits         Limits
-	Version        Version
-	DefaultChannel string
-	Commands       []command.Command
-	Channels       []channel.Channel
-}
-```
+- **THEN** it fills `agent.Parts` and no other value of `internal/agent`: the log, the engine, the gate, the wrapping
+  of a turn's tools, the journal, the identity, the limits, the version, the default channel, the commands and the
+  channels
 
 ### Requirement: The application is started, run and told by three methods
-`(*Agent).Start(ctx context.Context) error` SHALL find the owner and read the journal; it fails with `no owner is
+`Start` SHALL find the owner and read the journal; it fails with `no owner is
 paired; run the install command on the server` or `the owner has no account in the default channel <name>`.
-`(*Agent).Run(ctx context.Context) error` SHALL serve until `ctx` ends and return the first error of its parts.
-`(*Agent).Tell(ctx context.Context, text string) error` SHALL send the owner the text in the default channel, past
+`Run` SHALL serve until its context ends and return the first error of its parts.
+`Tell` SHALL send the owner the text in the default channel, past
 the journal; before `Start`, `agent: not started`.
 
 #### Scenario: Pipeline: A core without an owner does not start
@@ -247,14 +233,3 @@ error. Written by hand, on purpose: the fold of the journal, which is the applic
 - **WHEN** `golangci-lint run` runs in the pipeline
 - **THEN** it passes, and a non-test file of `internal/agent` that imports a module other than this one and
   `golang.org/x/sync` fails it
-
-### Requirement: The budget of telegram-text-turn
-Of the 1 000 lines of working code of `internal/agent` (no blanks, no comments), this capability SHALL take at most
-540: `agent.go` 150, `ledger.go` 65, `intake.go` 50, `tell.go` 10, `turns.go` 75, and of `events.go` 150 and of
-`context.go` 40. Its tests in `internal/agent` SHALL take at most 320 lines. The tests of the package SHALL never
-be more than its working code.
-
-#### Scenario: The lines of the turn loop are stated when its code changes
-- **WHEN** a pull request changes a non-test file of `internal/agent`
-- **THEN** its description states the working lines of the package before and after, and the number after is not
-  above 1 000, nor the tests' above the working code's

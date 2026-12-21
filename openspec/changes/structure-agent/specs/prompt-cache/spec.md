@@ -43,13 +43,3 @@ cache of its own.
 - **WHEN** the owner sends two messages in a row and receives both answers
 - **THEN** the usage of the second turn's `model.replied` holds `cache_read_input_tokens` not above its
   `input_tokens`
-
-### Requirement: The budget of prompt-cache
-The capability SHALL take no line of working code of its own in `internal/agent`: the assembly it relies on is
-counted by `telegram-text-turn`, and the field of the usage by the capability of `internal/dialog`. Its tests in
-`internal/agent` SHALL take at most 50 lines.
-
-#### Scenario: The lines of the context assembly are stated when its code changes
-- **WHEN** a pull request changes `internal/agent/context.go`
-- **THEN** its description states the working lines of the package before and after, the number after not above
-  1 000

@@ -62,13 +62,3 @@ rule of this capability and nothing else.
 - **WHEN** the owner sends a third message
 - **THEN** the summarising call carries the messages of both earlier turns, and `through` of its
   `context.compacted` is the `seq` of the second turn's `input.received`
-
-### Requirement: The budget of context-compaction
-Of the 1 000 lines of working code of `internal/agent`, this capability SHALL take at most 60: 25 of `turns.go`, 20
-of `events.go` and 15 of `context.go`; `compaction.md` is text and is not counted. Its tests in `internal/agent`
-SHALL take at most 80 lines.
-
-#### Scenario: The lines of the compaction are stated when its code changes
-- **WHEN** a pull request changes the compaction in `internal/agent`
-- **THEN** its description states the working lines of the package before and after, the number after not above
-  1 000

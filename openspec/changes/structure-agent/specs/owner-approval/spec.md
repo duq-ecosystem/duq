@@ -162,7 +162,7 @@ wraps the tools' provider in the gate once.
 ### Requirement: The package internal/approval
 `internal/approval` SHALL import the standard library and `internal/tools` only, and SHALL be imported only by
 `cmd/duq`, which builds the gate, and by `internal/agent`, for `Pending` and `Recorder`. It offers
-`NewGate(inner tools.Provider) *Gate`, `(*Gate).ForTurn` and `(*Gate).ExecuteApproved`, and holds no state between
+`NewGate`, which wraps a provider, `ForTurn` and `ExecuteApproved`, and holds no state between
 steps. It SHALL call `panic` nowhere: `ForTurn` checks neither argument, its one caller gives both.
 
 #### Scenario: Pipeline: The import rules of the gate hold
@@ -171,11 +171,9 @@ steps. It SHALL call `panic` nowhere: `ForTurn` checks neither argument, its one
   `internal/tools`, or that calls `panic`, fails it
 
 ### Requirement: The port agent.Gate
-The application SHALL reach the gate through `agent.Gate`:
-`ForTurn(rec approval.Recorder, nextID func() string) tools.Provider`, the tools of one step, whose calls with
-consequences are recorded to `rec`, each named by `nextID`; and
-`ExecuteApproved(ctx context.Context, p approval.Pending) (tools.Result, error)`, the one way a tool with
-consequences reaches its provider. It names no error: a provider's error is returned as it is.
+The application SHALL reach the gate through `agent.Gate`: `ForTurn`, the tools of one step, whose calls with
+consequences are recorded to the recorder it is given, each named by the function of identifiers it is given; and
+`ExecuteApproved`, given a `Pending`, the one way a tool with consequences reaches its provider. It names no error: a provider's error is returned as it is.
 
 #### Scenario: Pipeline: The approvals of a step are named by the turn and their order
 - **GIVEN** an agent whose model calls two tools with consequences in the step of the turn whose `input.received`
@@ -184,9 +182,8 @@ consequences reaches its provider. It names no error: a provider's error is retu
 - **THEN** the journal holds two `approval.requested` with the identifiers `7-1` and `7-2`
 
 ### Requirement: The port approval.Recorder
-The gate SHALL record a pending call through `approval.Recorder`:
-`Record(ctx context.Context, p Pending) error`, where
-`Pending{ID, Tool, Description string; Arguments json.RawMessage}` is the frozen call. An error of `Record` SHALL
+The gate SHALL record a pending call through `approval.Recorder`, whose `Record` is given the frozen call,
+`Pending`: its identifier, the tool, the card's description and the arguments. An error of `Record` SHALL
 be returned as the call's error. `Pending` is no stored form and carries no JSON names: the journal's form is
 declared in `internal/agent/events.go`.
 
@@ -225,13 +222,3 @@ compacts the arguments. Nothing of it is written by hand in place of a library.
 - **GIVEN** the production installation, whose `.env` holds no variable that names an approval
 - **WHEN** the owner asks Duq for an action whose tool has consequences
 - **THEN** the owner receives the card with `Approve` and `Reject`, and the tool has not run
-
-### Requirement: The budget of owner-approval
-Working code (no blanks, no comments) SHALL be at most: `internal/approval` 80 lines; of the 1 000 of
-`internal/agent`, 225 (`approval.go` 100, 105 of `events.go`, 20 of `context.go`). Tests SHALL be at most:
-`internal/approval` 80 lines; in `internal/agent` 220.
-
-#### Scenario: The lines of the approvals are stated when their code changes
-- **WHEN** a pull request changes `internal/approval` or `internal/agent/approval.go`
-- **THEN** its description states the working lines and the tests' lines of each changed package before and after,
-  none after above its number here

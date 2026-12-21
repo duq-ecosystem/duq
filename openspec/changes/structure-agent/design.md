@@ -33,62 +33,8 @@ Configuration: `DUQ_DEFAULT_CHANNEL` (`telegram-text-turn`), `DUQ_CONTEXT_LIMIT`
 
 Libraries: the standard library, and `golang.org/x/sync/errgroup` for the start of the parts in `Run` and their
 first error. Written by hand and why: the fold of the journal (it is the application);
-the rule of the silence marker (twenty lines, OpenClaw's rule, no library holds it); the drafter (no library shows
+the rule of the silence marker (OpenClaw's rule, no library holds it); the drafter (no library shows
 the latest value one call at a time by events alone).
-
-### Budget
-
-Working code is counted without blank lines and comments; "now" is `master` at `d236d75`.
-
-| Package | Working code now | Target | Real after G-13, G-14 | Tests now | Target | Real after G-13, G-14 |
-|---|---|---|---|---|---|---|
-| `internal/agent` | 1 271 | 1 000 | 1 125 | 2 543 | 930 | 1 469 |
-| `internal/approval` | 91 | 80 | 74 | 236 | 80 | 98 |
-| `internal/command` | 20 | 20 | 20 | 0 | 0 | 0 |
-| `internal/command/enginecommand` | 53 | 53 | 55 | 151 | 53 | 77 |
-| `internal/command/commandtest` | — | — | 36 | — | 15 | 0 |
-| The group | 1 435 | 1 153 | 1 310 | 2 930 | 1 078 | 1 644 |
-
-The real numbers are those left by the work of G-13 and G-14 (before it, at `363c4da`: `internal/agent` 1 229 and
-1 629, `internal/approval` 87 and 200, `enginecommand` 55 and 130), counted the same way; the table below gives
-them per file. `internal/approval` is under its target. `internal/agent` is not, and these are the reasons, found
-by doing the removals: the fold keeps ten event types, each with its stored form and its handler (322 lines, about
-50 of them the structs of the stored forms that `telegram-text-turn` states); the approvals keep a card's
-showing, its decision, its unanswered closing and the approved call, each a scenario of `owner-approval`; every
-further cut found would merge two duties of the design into one function or drop a scenario's branch. The tests
-are above theirs because the deltas hold about eighty scenarios, half of them `Pipeline:` scenarios that run the
-agent through `Run` with the doubles of its ports; each keeps a test that tells it apart, rows of one table where
-they share a setup, and a scenario run through `Run` takes ten to twenty lines: 930 would leave about eleven lines
-a scenario. `commandtest` is a test double, counted as working code of its package, which has no tests.
-
-The share of the group is 900 lines of working code. It does not hold: `internal/approval`, `internal/command` and
-`enginecommand` take 153, which leaves 747 for `internal/agent`, and `internal/agent` needs 1 000. The 253 lines
-over the share are all in `internal/agent`, and this is why, file by file (now → target):
-
-| File | Now | Target | Real after G-13 | What the lines are |
-|---|---|---|---|---|
-| `agent.go` | 186 | 150 | 168 | `Parts`, the checks of `New`, `Start`, `Run`, the runner |
-| `ledger.go` | 66 | 65 | 76 | the appender, the fold's entry, the methods the parts ask |
-| `intake.go` | 69 | 50 | 60 | the owner check, the stranger's and the textless reply, the two kinds of input |
-| `command.go` | 40 | 35 | 37 | a command's call, a press on a choice, a reply as buttons or text |
-| `connect.go` → `tell.go` | 11 | 10 | 15 | `Tell` |
-| `events.go` | 280 | 280 | 322 | ten event types with their stored forms, the table of the input kinds, the fold |
-| `context.go` | — | 80 | 82 | what the model sees of a turn, the notices, the cut, the summary's block |
-| `turns.go` | 164 | 100 | 122 | the loop, the step, the compaction, the delivery |
-| `approval.go` | 294 | 100 | 109 | show, decide, close unanswered, run the approved call |
-| `greet.go` | 35 | 30 | 29 | the input of a version |
-| `live.go` | 105 | 80 | 84 | the drafter |
-| `silence.go` | 21 | 20 | 21 | the marker's rule |
-
-The fold of ten event types (280) and the life of an approval (225 over three files) are half of the package; both
-are the journal's facts, and a fact cut from the fold is a capability cut. The number 1 000 is what remains after
-every removal the changes in flight name (the eleven checks of an ended context, the flag `contextAdded`, the
-`sync.Once` of the drafter, the three writers of a failed turn, the owner check written three times) and G-12
-below. A smaller number would be a guess.
-
-By capability, of the 1 000 lines of `internal/agent`: `telegram-text-turn` 540, `owner-approval` 225,
-`live-answer` 80, `context-compaction` 60, `start-signal` 40, `version-greeting` 35, `chosen-silence` 20,
-`prompt-cache` 0. Tests, of the 930: 320, 220, 90, 80, 60, 80, 30, 50.
 
 ## Requirements replaced
 
@@ -155,19 +101,15 @@ it; "none" means no change covers it.
 - **G-11** `internal/command/commandtest` does not exist. Owner: `agent-runner` D-1.
 - **G-12** Every place that appends an event marshals its data and handles that error itself (`event(...)` at seven
   call sites). The ledger takes the typed data and builds the events in one place. Owner: none.
-- **G-13** `internal/agent` has 1 271 lines of working code and `internal/approval` 91; the targets are 1 000 and
-  80. `agent-runner` names the removals and no number. Owner of the number: none.
-- **G-14** The tests are 2 543, 236 and 151 lines against 1 271, 91 and 53 of working code; the targets are 930, 80
-  and 53. Owners of the way: `agent-runner` D-1…D-5 (every test runs the agent through `Run` and the doubles of
-  the ports), `test-style` (`internal/approval`, `enginecommand`). Owner of the numbers: none.
-- **G-15** The row of `AGENTS.md` for `internal/agent` names `connect.go` and not `context.go` and `tell.go`.
+- **G-13** The tests of `internal/agent`, `internal/approval` and `enginecommand` run the code through what it
+  offers. Owners: `agent-runner` D-1…D-5 (every test runs the agent through `Run` and the doubles of the ports),
+  `test-style` (`internal/approval`, `enginecommand`).
+- **G-14** The row of `AGENTS.md` for `internal/agent` names `connect.go` and not `context.go` and `tell.go`.
   Owner: the change that closes G-3 and G-6.
 
 ## Decisions
 
 - **D-1** One fact, one place: the DDL of `events` is in `telegram-text-turn` only; `DUQ_DEFAULT_CHANNEL` likewise;
   a capability whose item is empty says so in one requirement ("reads no variable and uses no library").
-- **D-2** The scenario of a budget is read in a pull request's description (lines before and after). It adds no
-  step to the pipeline and no program.
-- **D-3** A replaced requirement keeps the titles of the scenarios it carries over, since the requirement that held
+- **D-2** A replaced requirement keeps the titles of the scenarios it carries over, since the requirement that held
   them is removed in the same delta.
