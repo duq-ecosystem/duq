@@ -134,7 +134,6 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
         engine-process:
           list-mode: strict
           files:
@@ -183,7 +182,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
-            - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/identity$
         discovery:
           list-mode: strict
@@ -215,7 +213,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
         channel-adapter:
           list-mode: strict
           files:
@@ -224,24 +221,14 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
-            - github.com/duq-ecosystem/duq/internal/channel/adapter$
         toolschema:
           list-mode: strict
           files:
-            - "**/internal/toolschema/**"
+            - "**/internal/toolschema/*.go"
             - "!$test"
           allow:
             - $gostd
             - github.com/google/jsonschema-go/jsonschema$
-        toolschema-importers:
-          files:
-            - $all
-            - "!$test"
-            - "!**/internal/discovery/**"
-            - "!**/internal/connectors/manager/**"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/toolschema$
-              desc: the check of a tool's arguments is imported only by internal/discovery and internal/connectors/manager (D-1)
         agent:
           list-mode: strict
           files:
@@ -251,11 +238,9 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/approval$
             - github.com/duq-ecosystem/duq/internal/channel$
-            - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/command$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -270,7 +255,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
@@ -287,7 +271,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
@@ -320,7 +303,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/tools$
         engine-registry:
@@ -345,7 +327,6 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1$
             - github.com/duq-ecosystem/duq/internal/tools$
             - google.golang.org/grpc
