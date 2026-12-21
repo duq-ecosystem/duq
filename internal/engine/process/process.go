@@ -3,14 +3,13 @@
 package process
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -67,47 +66,54 @@ func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, lo
 }
 
 // Start starts the runtime's cmd with pipes as its standard streams and writes every line it writes to its standard
-// error to log, and returns its process.
+// error to log, and returns its process. The wait of the process ends once every line has been written.
 func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
-	}
-	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
+	stderr := &lines{log: log}
+	cmd.Stdout, cmd.Stderr = stdoutW, stderr
 	stdin, err := cmd.StdinPipe()
 	if err == nil {
 		err = cmd.Start()
 	}
-	// The child holds its own copies of the write ends; the reads end when it exits.
-	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
+	// The child holds its own copy of the write end; the reads end when it exits.
+	err = errors.Join(err, stdoutW.Close())
 	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
+		return nil, errors.Join(err, stdoutR.Close())
 	}
-	p := New(stdin, stdoutR, cmd.Process.Kill, cmd.Wait, log)
-	go logLines(stderrR, log)
-	return p, nil
+	return New(stdin, stdoutR, cmd.Process.Kill, func() error {
+		err := cmd.Wait()
+		stderr.flush()
+		return err
+	}, log), nil
 }
 
-// logLines writes every line of the standard error stderr, of any length, to log until its end, and closes it.
-func logLines(stderr io.ReadCloser, log *slog.Logger) {
-	lines := bufio.NewReader(stderr)
-	var err error
-	for err == nil {
-		var line string
-		line, err = lines.ReadString('\n')
-		if line != "" {
-			log.Info("engine stderr", "line", strings.TrimSuffix(line, "\n"))
+// lines is the standard error of a runtime: it writes every line written to it, of any length, to its log.
+type lines struct {
+	log     *slog.Logger
+	partial []byte
+}
+
+// Write writes every line p completes to the log and keeps the rest.
+func (l *lines) Write(p []byte) (int, error) {
+	l.partial = append(l.partial, p...)
+	for {
+		line, rest, found := bytes.Cut(l.partial, []byte("\n"))
+		if !found {
+			return len(p), nil
 		}
+		l.log.Info("engine stderr", "line", string(line))
+		l.partial = rest
 	}
-	if errors.Is(err, io.EOF) {
-		err = nil
-	}
-	if err := errors.Join(err, stderr.Close()); err != nil {
-		log.Error("engine stderr", "error", err)
+}
+
+// flush writes the last line, one without a newline, to the log.
+func (l *lines) flush() {
+	if len(l.partial) > 0 {
+		l.log.Info("engine stderr", "line", string(l.partial))
+		l.partial = nil
 	}
 }
 

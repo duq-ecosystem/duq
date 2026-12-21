@@ -68,10 +68,36 @@ func TestPipelineALongLineOfStandardErrorIsReadWhole(t *testing.T) {
 	log, written := logTo()
 	long := strings.Repeat("x", 70000)
 
-	process.LogLines(io.NopCloser(strings.NewReader(long+"\nnext\n")), log)
+	stderr, _ := process.Stderr(log)
+
+	if _, err := io.Copy(stderr, strings.NewReader(long+"\nnext\n")); err != nil {
+		t.Fatal(err)
+	}
 
 	if !strings.Contains(written.String(), `"line":"`+long+`"`) || !strings.Contains(written.String(), `"line":"next"`) {
 		t.Fatalf("the log holds %d bytes without both lines: %.200q", written.Len(), written.String())
+	}
+}
+
+func TestPipelineAClosedProcessLogsNothingLater(t *testing.T) {
+	t.Parallel()
+	log, written := logTo()
+	stderr, flush := process.Stderr(log)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	p := process.New(inW, outR, func() error { return inR.CloseWithError(processtest.ErrKilled) }, func() error {
+		_, err := io.Copy(io.Discard, inR)
+		_, last := io.WriteString(stderr, "last words")
+		flush()
+		return errors.Join(err, last, outW.Close())
+	}, log)
+
+	if err := p.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	if !strings.Contains(written.String(), `"line":"last words"`) {
+		t.Fatalf("the log holds %q when Stop returned, without the last line of standard error", written.String())
 	}
 }
 
