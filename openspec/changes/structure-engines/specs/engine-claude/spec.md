@@ -11,8 +11,7 @@ code and no test of this repository is its subject.
 The capability SHALL be built of `internal/engine/claude` (the adapter of the Claude Code CLI),
 `internal/engine/process` (what the adapters of a runtime share), `internal/engine/mcpbridge` (a step's tools
 offered to a runtime over MCP), `internal/engine/transcript` (the text of a conversation's history) and the doubles
-`internal/engine/process/processtest`, each with one strict depguard rule in `.golangci.yaml` but `processtest`,
-which as a package of tests' doubles has none.
+`internal/engine/process/processtest`, each with one strict depguard rule in `.golangci.yaml`.
 
 #### Scenario: Pipeline: The linter holds the import rules of engine-claude
 - **WHEN** the pipeline runs `golangci-lint run`
