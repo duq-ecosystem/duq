@@ -78,19 +78,38 @@ linters:
           files:
             - "**/deploy/*.go"
             - "**/internal/atomicfile/*.go"
+            - "**/internal/models/*.go"
+            - "**/internal/version/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        port:
+          list-mode: strict
+          files:
             - "**/internal/channel/*.go"
             - "**/internal/command/*.go"
             - "**/internal/dialog/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
-            - "**/internal/models/*.go"
             - "**/internal/nodes/*.go"
             - "**/internal/secrets/*.go"
             - "**/internal/tools/*.go"
-            - "**/internal/version/*.go"
             - "!$test"
           allow:
             - $gostd
+          deny: &machine
+            - pkg: net$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: net/http$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: os$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: os/exec$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: database/sql$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: syscall$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
         engine:
           list-mode: strict
           files:
@@ -100,6 +119,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+          deny: *machine
         tools:
           list-mode: strict
           files:
@@ -109,6 +129,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
+          deny: *machine
         environment:
           list-mode: strict
           files:
@@ -191,19 +212,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
-          deny: &machine
-            - pkg: net$
-              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
-            - pkg: net/http$
-              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
-            - pkg: os$
-              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
-            - pkg: os/exec$
-              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
-            - pkg: database/sql$
-              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
-            - pkg: syscall$
-              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+          deny: *machine
         engine-adapter:
           list-mode: strict
           files:
@@ -417,6 +426,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+          deny: *machine
         connectors-mcp:
           list-mode: strict
           files:
