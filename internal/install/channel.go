@@ -57,7 +57,10 @@ func keepCredential(ctx context.Context, o Options, credential channel.Credentia
 		question := screen.Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt}
 		var err error
 		answer, err = o.Screen.Ask(ctx, question, func(ctx context.Context, answer string) (string, error) {
-			return credential.Check(ctx, answer, value, o.Transport)
+			if reason, refused, err := credential.Check(ctx, answer, value, o.Transport); refused || err != nil {
+				return reason, err
+			}
+			return "", nil
 		})
 		if err != nil {
 			return err

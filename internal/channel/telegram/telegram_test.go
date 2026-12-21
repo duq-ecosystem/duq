@@ -398,14 +398,22 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 	}
 }
 
-func TestTheInstallersCheckAsksTelegramThroughTheGivenTransport(t *testing.T) {
+func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	t.Parallel()
 	value := func(context.Context, string) (string, error) { return "https://api.telegram.invalid", nil }
+	known := &recorder{answer: func(string) (int, string) {
+		return http.StatusOK, `{"ok":true,"result":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}`
+	}}
+	token := "123456:" + strings.Repeat("a", 35)
 
-	refusal, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, &recorder{answer: rejected(http.StatusUnauthorized)})
+	reason, refused, err := Adapter().Install.Credential.Check(t.Context(), token, value, &recorder{answer: rejected(http.StatusUnauthorized)})
+	_, accepted, acceptedErr := Adapter().Install.Credential.Check(t.Context(), token, value, known)
 
-	if err != nil || refusal != tokenRefused {
-		t.Errorf("Check = %q, %v; want %q, nil", refusal, err, tokenRefused)
+	if err != nil || !refused || reason != tokenRefused {
+		t.Errorf("the check of a token Telegram rejects = %q, %v, %v; want %q, refused, nil", reason, refused, err, tokenRefused)
+	}
+	if acceptedErr != nil || accepted {
+		t.Errorf("the check of a token Telegram knows = refused %v, %v; want accepted, nil", accepted, acceptedErr)
 	}
 }
 
@@ -418,10 +426,10 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 		return "https://api.telegram.invalid", nil
 	}
 
-	refusal, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
+	_, refused, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
 
-	if err == nil || refusal != "" {
-		t.Fatalf("Check = %q, %v; want no line and an error", refusal, err)
+	if err == nil || refused {
+		t.Fatalf("Check = refused %v, %v; want an error", refused, err)
 	}
 }
 

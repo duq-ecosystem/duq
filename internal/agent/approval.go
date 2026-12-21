@@ -218,19 +218,19 @@ func (s *state) foldToolExecuted(t *turn, e journal.Event) error {
 	return nil
 }
 
-func (r *approvals) approvalsFor(name string) (channel.Approvals, error) {
-	ap, ok := r.channels[name]
+func (a *approvals) approvalsFor(name string) (channel.Approvals, error) {
+	ap, ok := a.channels[name]
 	if !ok {
 		return nil, fmt.Errorf(noApprovalsText, name)
 	}
 	return ap, nil
 }
 
-func (r *approvals) resolve(ctx context.Context, ap *openApproval) error {
+func (a *approvals) resolve(ctx context.Context, ap *openApproval) error {
 	if ap.messageID == "" {
 		return nil
 	}
-	apCh, err := r.approvalsFor(ap.Channel)
+	apCh, err := a.approvalsFor(ap.Channel)
 	if err != nil {
 		return err
 	}
@@ -243,39 +243,39 @@ func (r *approvals) resolve(ctx context.Context, ap *openApproval) error {
 	return nil
 }
 
-func (r *approvals) prepare(ctx context.Context, t *turn) (bool, error) {
+func (a *approvals) prepare(ctx context.Context, t *turn) (bool, error) {
 	if t.decided == nil {
-		ap := r.ledger.state.approval(t.input.ApprovalID)
+		ap := a.ledger.state.approval(t.input.ApprovalID)
 		if ap == nil {
 			finished, err := event(t.seq, turnFinished, finishedData{})
 			if err != nil {
 				return false, err
 			}
-			return false, r.ledger.start(ctx, t, finished)
+			return false, a.ledger.start(ctx, t, finished)
 		}
 		status := channel.ApprovalRejected
 		if t.input.Approved {
 			status = channel.ApprovalApproved
 		}
-		if decided, err := r.decide(ctx, t.seq, ap, status); !decided {
+		if decided, err := a.decide(ctx, t.seq, ap, status); !decided {
 			return false, err
 		}
 	}
 	if t.decided.status == channel.ApprovalApproved && t.executed == nil {
-		return r.executeApproved(ctx, t)
+		return a.executeApproved(ctx, t)
 	}
 	return true, nil
 }
 
-func (r *approvals) executeApproved(ctx context.Context, t *turn) (bool, error) {
-	res, err := r.execute(ctx, t.decided.Pending)
+func (a *approvals) executeApproved(ctx context.Context, t *turn) (bool, error) {
+	res, err := a.execute(ctx, t.decided.Pending)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, nil //nolint:nilerr // the context ended: the core is stopping.
 		}
-		return false, r.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
+		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
-	err = r.ledger.append(ctx, t.seq, toolExecuted, toolExecutedData{
+	err = a.ledger.append(ctx, t.seq, toolExecuted, toolExecutedData{
 		ID:      t.decided.ID,
 		Tool:    t.decided.Tool,
 		Content: res.Content,
@@ -286,9 +286,9 @@ func (r *approvals) executeApproved(ctx context.Context, t *turn) (bool, error) 
 
 // closeUnanswered closes every approval still undecided as unanswered by the turn t, and reports whether the turn
 // goes on.
-func (r *approvals) closeUnanswered(ctx context.Context, t *turn) (bool, error) {
-	for _, ap := range slices.Clone(r.ledger.state.approvals) {
-		if decided, err := r.decide(ctx, t.seq, ap, channel.ApprovalUnanswered); !decided {
+func (a *approvals) closeUnanswered(ctx context.Context, t *turn) (bool, error) {
+	for _, ap := range slices.Clone(a.ledger.state.approvals) {
+		if decided, err := a.decide(ctx, t.seq, ap, channel.ApprovalUnanswered); !decided {
 			return false, err
 		}
 	}
@@ -297,20 +297,20 @@ func (r *approvals) closeUnanswered(ctx context.Context, t *turn) (bool, error) 
 
 // decide clears the card of the approval ap and appends its approval.decided of status to the turn seq, and reports
 // whether the caller goes on: not after an error or once ctx has ended.
-func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status channel.ApprovalStatus) (bool, error) {
-	if err := r.resolve(ctx, ap); err != nil || ctx.Err() != nil {
+func (a *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status channel.ApprovalStatus) (bool, error) {
+	if err := a.resolve(ctx, ap); err != nil || ctx.Err() != nil {
 		return false, err
 	}
-	if err := r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: string(status)}); err != nil {
+	if err := a.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: string(status)}); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
+func (a *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
 	events := make([]journal.Event, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, requestedData(p, r.place.channel, r.place.address))
+		e, err := event(seq, approvalRequested, requestedData(p, a.place.channel, a.place.address))
 		if err != nil {
 			return nil, err
 		}
@@ -319,9 +319,9 @@ func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]jour
 	return events, nil
 }
 
-func (r *approvals) show(ctx context.Context, t *turn) error {
+func (a *approvals) show(ctx context.Context, t *turn) error {
 	for _, ap := range t.unshown() {
-		apCh, err := r.approvalsFor(ap.Channel)
+		apCh, err := a.approvalsFor(ap.Channel)
 		if err != nil {
 			return err
 		}
@@ -337,10 +337,10 @@ func (r *approvals) show(ctx context.Context, t *turn) error {
 			}
 			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
 		}
-		if err := r.ledger.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
+		if err := a.ledger.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
 			return err
 		}
-		r.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		a.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 	}
 	return nil
 }

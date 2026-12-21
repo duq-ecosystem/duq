@@ -102,7 +102,7 @@ func receiveRun(
 				return engine.Reply{}, err
 			}
 		case *enginev1.RunResponse_Failure:
-			return engine.Reply{}, failure{text: event.Failure.GetText(), named: named(event.Failure.GetKind())}
+			return engine.Reply{}, failureError{text: event.Failure.GetText(), named: named(event.Failure.GetKind())}
 		case *enginev1.RunResponse_Reply:
 			if err := stream.CloseSend(); err != nil {
 				return engine.Reply{}, reached(err)
@@ -341,15 +341,15 @@ func (t *remoteTools) Call(ctx context.Context, name string, arguments json.RawM
 	}
 }
 
-// failure is the error of a call the served engine failed: its text, and the port's error it is.
-type failure struct {
+// failureError is the error of a call the served engine failed: its text, and the port's error it is.
+type failureError struct {
 	text  string
 	named error
 }
 
-func (f failure) Error() string { return f.text }
+func (f failureError) Error() string { return f.text }
 
-func (f failure) Unwrap() error { return f.named }
+func (f failureError) Unwrap() error { return f.named }
 
 // kinds is the port's error each kind of failure names, in the order kindOf tries them.
 func kinds() []struct {

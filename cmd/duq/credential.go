@@ -40,8 +40,8 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 	case adapter.Install == nil:
 		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
 	}
-	refusal, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
-	return refusal == "", err
+	_, refused, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
+	return !refused, err
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing

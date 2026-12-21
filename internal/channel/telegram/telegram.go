@@ -118,7 +118,7 @@ func Adapter() channel.Adapter {
 
 // checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
 // bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
-func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
+func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, bool, error) {
 	var asked error
 	var a API
 	if err := environment.Parse(func(key string) (string, bool) {
@@ -126,17 +126,17 @@ func checkToken(ctx context.Context, token string, value func(context.Context, s
 		asked = err
 		return v, err == nil
 	}, &a); err != nil {
-		return "", errors.Join(asked, err)
+		return "", false, errors.Join(asked, err)
 	}
 	bot, err := newBot(token, a.APIURL.String(), transport)
 	if err != nil {
-		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
+		return tokenRefused, true, nil //nolint:nilerr // a token without the form of a token is refused.
 	}
 	_, err = bot.GetMe(ctx)
 	if rejectsToken(err) {
-		return tokenRefused, nil
+		return tokenRefused, true, nil
 	}
-	return "", err
+	return "", false, err
 }
 
 // Channel talks to the Telegram Bot API as one bot.
@@ -174,8 +174,8 @@ type caller struct {
 	token string
 }
 
-func (c caller) Call(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
-	resp, err := c.inner.Call(ctx, url, data)
+func (c caller) Call(ctx context.Context, address string, data *ta.RequestData) (*ta.Response, error) {
+	resp, err := c.inner.Call(ctx, address, data)
 	if err != nil {
 		return nil, &callError{text: strings.ReplaceAll(err.Error(), c.token, "<token>"), cause: err}
 	}

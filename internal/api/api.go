@@ -81,13 +81,15 @@ func writeJSON(log *slog.Logger, w http.ResponseWriter, r *http.Request, status 
 	}
 }
 
-// Health returns the handler of the health check: the build revision and whether the database answers ping.
+// Health returns the handler of the health check: the build revision and whether the database answers ping, whose
+// error it logs.
 func Health(log *slog.Logger, ping func(ctx context.Context) error, revision string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := health{Version: revision, Postgres: ping(r.Context()) == nil}
+		body := health{Version: revision, Postgres: true}
 		status := http.StatusOK
-		if !body.Postgres {
-			status = http.StatusServiceUnavailable
+		if err := ping(r.Context()); err != nil {
+			log.Error("database ping", "error", err)
+			body.Postgres, status = false, http.StatusServiceUnavailable
 		}
 		writeJSON(log, w, r, status, body)
 	})

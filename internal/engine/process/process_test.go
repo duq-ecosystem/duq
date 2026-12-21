@@ -107,3 +107,25 @@ func TestPipelineALongLineOfStandardErrorIsReadWhole(t *testing.T) {
 		t.Fatalf("the log holds %d bytes without both lines: %.200q", written.Len(), written.String())
 	}
 }
+
+func TestPipelineAClosedProcessLogsNothingLater(t *testing.T) {
+	t.Parallel()
+	log, written := logTo()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	stderrR, stderrW := io.Pipe()
+	p := process.New(inW, outR, func() error { return nil }, func() error {
+		_, err := io.Copy(io.Discard, inR)
+		_, last := io.WriteString(stderrW, "last words\n")
+		return errors.Join(err, last, stderrW.Close(), outW.Close())
+	}, log)
+	process.LogFrom(p, stderrR, log)
+
+	if err := p.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if !strings.Contains(written.String(), `"line":"last words"`) {
+		t.Fatalf("the log holds %q when Close returned, without the last line of standard error", written.String())
+	}
+}

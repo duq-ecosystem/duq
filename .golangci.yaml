@@ -63,6 +63,8 @@ linters:
         - pattern: ^print(ln)?$
         - pattern: ^log\.
         - pattern: ^os\.Exit$
+        - pattern: ^panic$
+          msg: code outside main returns an error
         - pattern: ^testing\.Short$
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
         - pattern: ^os\.(Environ|Getenv|LookupEnv)$
@@ -706,6 +708,10 @@ linters:
         linters:
           - forbidigo
         text: os\.Exit
+      - path: (_test\.go$|^cmd/)
+        linters:
+          - forbidigo
+        text: code outside main returns an error
       - path: ^test/(integration|compose)/main_test\.go$
         linters:
           - forbidigo

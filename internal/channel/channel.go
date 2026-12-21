@@ -153,9 +153,9 @@ type Credential struct {
 	Title       string
 	Description string
 	Prompt      string
-	// Check returns the line to show when the platform refuses answer, and an error when it cannot tell. value returns
-	// another variable of the configuration.
-	Check func(ctx context.Context, answer string, value func(ctx context.Context, key string) (string, error), transport http.RoundTripper) (string, error)
+	// Check reports whether the platform refuses answer, with the line to show, and an error when it cannot tell. value
+	// returns another variable of the configuration.
+	Check func(ctx context.Context, answer string, value func(ctx context.Context, key string) (string, error), transport http.RoundTripper) (reason string, refused bool, err error)
 }
 
 // Texts are what the installer and the pairing say about the channel.

@@ -35,10 +35,10 @@ type cli struct {
 	out       *bufio.Reader
 }
 
-// start starts the process with the token, in the session: a new one when fresh, else the one to resume.
-func start(cfg engine.Config, token, system, session string, fresh bool, mcpConfig string) (*cli, error) {
-	// The process outlives the call that starts it: it stops with stop or close.
-	cmd, err := command(context.Background(), cfg, token, arguments(cfg.Model, system, session, fresh, mcpConfig)...)
+// start starts the process with the token, in the session: a new one when fresh, else the one to resume. The process
+// outlives ctx: it stops with stop or close.
+func start(ctx context.Context, cfg engine.Config, token, system, session string, fresh bool, mcpConfig string) (*cli, error) {
+	cmd, err := command(context.WithoutCancel(ctx), cfg, token, arguments(cfg.Model, system, session, fresh, mcpConfig)...)
 	if err != nil {
 		return nil, err
 	}
