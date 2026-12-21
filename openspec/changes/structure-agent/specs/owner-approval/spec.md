@@ -77,8 +77,8 @@ tool and arguments of `approval.requested` through the gate, append `tool.execut
 
 ### Requirement: Reject, a repeated press and a stranger's press run no tool
 When the owner presses `Reject` on an open card, the core SHALL append `input.received` (`"kind": "approval"`,
-without `approved`, which reads as false), remove the buttons, append `approval.decided` with the status `rejected`, and call the model
-with `[rejected tool <tool> (<arguments>): the owner declined this action]`. A press on an approval that is not open
+no `approved`), clear the buttons, append `approval.decided` `rejected`, and call the model with
+`[rejected tool <tool> (<arguments>): the owner declined this action]`. A press on an approval that is not open
 SHALL call no tool and no model: its turn is `turn.started`, `turn.finished`, `answer.withheld`. A press of
 anyone but the owner SHALL be ignored, unstored.
 
