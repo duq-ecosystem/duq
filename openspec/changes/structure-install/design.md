@@ -34,50 +34,6 @@ Ports, stored data, variables and libraries are stated in the two spec deltas, o
 table; the files of the install directory; the secrets `channel/<adapter>` and `node/<name>` in the table `secrets`,
 whose DDL the capability `secrets` states.
 
-## Budget
-
-Working code is lines of `*.go` outside `_test.go` that are neither blank nor a comment; counted on `master` at
-`797e74b` (for the node and the link, also on `origin/node-tunnel-work`, in brackets).
-
-| Package | Working now | Tests now | Working budget | Tests budget |
-|---|---|---|---|---|
-| `internal/install` | 828 | 761 | 601 | 630 |
-| `internal/install/screen` | 501 | 1 017 | 489 | 993 (85 of them `screentest`) |
-| `internal/install/compose` | — (inside `internal/install`) | — | 134 | 0 (`test/compose`) |
-| `internal/provision` | — (115 in `cmd/duq`) | — | 55 | 55 |
-| `internal/publicaddress` | — (5 in `internal/install`) | — | 6 | 6 |
-| `deploy` | 4 | 0 | 4 | 0 |
-| `internal/nodes` | 23 | 19 | 32 | 32 |
-| `internal/nodes/nodestest` | 0 | 103 | 0 | 93 |
-| `internal/nodes/link` | 210 (117) | 322 (218) | 120 | 219 |
-| `internal/node` | — (102) | — (257) | 94 | 272 |
-| `cmd/duq-node` | 308 (202) | 518 (177) | 203 | 177 |
-| **Group** | **1 874** | **2 740** | **1 738** | **2 477** |
-
-The budgets are the lines the code holds after review round 4, where the first targets (520, 400, 110, 60, 30, 50,
-100, 80, 160; 1 470 working and 1 356 of tests) did not hold. Why, package by package:
-
-- `internal/install`, 601: the use cases hold every scenario of the delta; round 4 removed the repeated lookups of
-  the engine and the channel and the dead branches, and what is left is the resolution of `.env`, the steps and the
-  four ports. Its tests, 630, show each scenario through `install.Run`, `Switch` and `Deploy` on a stack in memory.
-- `internal/install/screen`, 489: `Measure` and `Display`, which keep the kernel out of the screen so that its tests
-  run in the test's process, and the method sets `ForPairing` and `ForSignIn` return in place of interfaces of
-  `internal/install`, cost what the removed `*os.File` code saved. Its tests, 993, are the scenarios of the screen
-  read off a terminal emulator; `screentest`, 85, is the one reader of it, shared with `test/compose`.
-- `internal/install/compose`, 134: seven calls of Docker and one HTTP request, each with its streams, its exit
-  status and the command line its failure names.
-- `internal/provision` 55, `internal/nodes` 32 and `internal/nodes/nodestest` 93: what the code holds; the contract
-  suite of `Nodes` and its nodes in memory are not smaller than the port's three calls with their errors.
-- `internal/nodes/link` 120, `internal/node` 94 and `cmd/duq-node` 203: what `grpctunnel` and the node's composition
-  root leave; the node's metadata and stop moved from `cmd/duq-node` into `node.Run` (four lines). The tests of
-  `node` (272) join the real link; those of `link` (172) keep a node of their own only for what the real node cannot
-  give.
-
-The group's share of the repository's 5 000 lines is 600; the group holds 1 738.
-
-What would bring the group nearer its share is the owner's to decide, not this change's: the removal of the choice
-"who serves the public address" (`client-interface`, about 90 lines of the installer and the screen).
-
 ## Decisions
 
 - **D-1** A requirement whose every scenario still holds is kept and not repeated. `install`: 19 kept, 3 made
@@ -88,9 +44,7 @@ What would bring the group nearer its share is the owner's to decide, not this c
   engine port), `The core looks up a connected node` (`internal/api`), `The core is given a node's key by a
   command` (its use case moves to `internal/provision`; its text is exact).
 - **D-3** The DDL of `secrets` is not copied: the capability `secrets` states it, and one fact has one place.
-- **D-4** The budget has no check in the pipeline: the owner forbade a second conveyor on 21.12.2026. The count is
-  in the pull request and is read with the change.
-- **D-5** A screen is declared by the code that calls it. The installer declares `Screen`; `internal/provision`
+- **D-4** A screen is declared by the code that calls it. The installer declares `Screen`; `internal/provision`
   declares the screen of a sign-in; the pairing's dialogue declares its own. `install-app` D-1 put all three into
   `internal/install`, where two of them have no caller.
 
@@ -105,7 +59,7 @@ No change in flight covers these; each has a task.
   `InCore`, `Status`, `Dialogue`) and `Machine` (`Run`, `Pull`, `CopyProgram`), as the delta states them.
 - **G-2** The deployment reads `GET /health` and `GET /nodes/<name>` with `net/http` inside `internal/install`,
   which D-8 of `install-app` forbids without saying where the request goes. It is the port `Core`
-  (`Version(ctx, port, path)`), implemented in `internal/install/compose` with the transport `cmd/duq` gives.
+  (`Version`, the version a port and a path of the core answer), implemented in `internal/install/compose` with the transport `cmd/duq` gives.
 - **G-3** `channel.Credential.Check` takes an `http.RoundTripper`, so the installer imports `net/http` to pass one
   through. The check takes the answer and the lookup of a variable; the transport is bound where `cmd/duq` builds
   the map of channel adapters.
@@ -122,10 +76,9 @@ No change in flight covers these; each has a task.
 - **G-7** `duq deploy` cuts `DUQ_IMAGE` at its last colon without knowing there is a tag: a reference with a
   registry port and no tag loses its repository. `duq deploy` refuses a `DUQ_IMAGE` that does not end in `:<tag>`,
   naming the variable.
-- **G-8** The tests are 2 740 lines over 1 874 of working code; after the changes in flight they stay above it in
-  `internal/install/screen` (1 017 over 501), `internal/node` (257 over 102) and `internal/nodes/link` (218 over
-  117). They are cut to the budget: one reader of the emulated screen in place of three copies, one joined pair of
-  link and node for both packages' tests, tables in place of a test per case.
+- **G-8** The tests repeat themselves in `internal/install/screen`, `internal/node` and `internal/nodes/link`. They
+  are cut: one reader of the emulated screen in place of three copies, one joined pair of link and node for both
+  packages' tests, tables in place of a test per case.
 - **G-9** `.golangci.yaml` has no strict rule for `internal/install/compose`, `internal/provision`,
   `internal/publicaddress`, `internal/node` and `internal/nodes/link`, and the rule of `cmd/duq-node` is lax. Each
   gets the allow list of its requirement, and each is added to the rule `unnamed` of `linter-cover`.
