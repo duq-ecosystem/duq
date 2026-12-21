@@ -10,6 +10,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // The text of this error is shown to the owner as sentences, so it ends with a period.
@@ -141,7 +142,7 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 func messages(req engine.Request) []message {
 	out := []message{{Role: "system", Content: req.System}}
 	if req.Summary != "" {
-		out = append(out, message{Role: string(dialog.User), Content: "<conversation_summary>\n" + req.Summary + "\n</conversation_summary>"})
+		out = append(out, message{Role: string(dialog.User), Content: engine.Summary(req.Summary)})
 	}
 	for _, m := range req.Messages {
 		if m.Role == dialog.Assistant && m.HasToolParts() {
@@ -181,7 +182,7 @@ func replayToolMessage(m dialog.Message) []message {
 			calls = append(calls, toolCall{
 				ID:       p.ID,
 				Type:     "function",
-				Function: functionCall{Name: p.Name, Arguments: string(toolCallArgs(string(p.Arguments)))},
+				Function: functionCall{Name: p.Name, Arguments: string(tools.Arguments(string(p.Arguments)))},
 			})
 		case dialog.ToolResponse:
 			if len(calls) > 0 {

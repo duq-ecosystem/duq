@@ -243,8 +243,8 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 	if err != nil || !res.IsError {
 		t.Fatalf("CallTool returned %+v, %v, want a tool error", res, err)
 	}
-	if !errors.Is(b.Err(), failed) {
-		t.Fatalf("Err returned %v, want %v", b.Err(), failed)
+	if !errors.Is(b.err(), failed) {
+		t.Fatalf("err returned %v, want %v", b.err(), failed)
 	}
 	parts := b.TakeParts()
 	if len(parts) != 2 || parts[0].Type != dialog.ToolCall || parts[1].Type != dialog.ToolResponse || !parts[1].IsError || parts[1].Content != "boom failed" {
@@ -253,8 +253,8 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 	if _, err := b.setStep(t.Context(), mem); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Err(); err != nil {
-		t.Fatalf("Err returned %v after the next step's offer, want nil", err)
+	if err := b.err(); err != nil {
+		t.Fatalf("err returned %v after the next step's offer, want nil", err)
 	}
 }
 
