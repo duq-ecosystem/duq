@@ -48,6 +48,9 @@ type toolExecutedData struct {
 	IsError bool   `json:"is_error"`
 }
 
+// noApprovalsText is the error of a start whose default channel does not implement channel.Approvals.
+const noApprovalsText = "the default channel %s does not support approvals"
+
 // approvals leads the approvals of the tools on the channels: it shows their cards, closes them when they are
 // decided or left unanswered, and runs an approved call.
 type approvals struct {

@@ -5,7 +5,6 @@ package agent
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,39 +13,17 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command"
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// systemText is the system text of Duq with the place of the silence marker.
-//
-//go:embed system.md
-var systemText string
-
-// system returns the system text of Duq, given to the model in every call.
-func system() string {
-	return fmt.Sprintf(systemText, silence)
-}
-
-// compaction is the instruction that has the model summarise the conversation before it.
-//
-//go:embed compaction.md
-var compaction string
-
-// stranger is the reply to a message of anybody but the owner.
-const stranger = "This is a private assistant. It does not talk to strangers."
-
 // errNoOwner stops the start of a core whose database has no owner.
 var errNoOwner = errors.New("no owner is paired; run the install command on the server")
 
 // noAccountText is the error of a start whose owner has no account in the default channel, with the channel's name.
 const noAccountText = "the owner has no account in the default channel %s"
-
-// noApprovalsText is the error of a start whose default channel does not implement channel.Approvals.
-const noApprovalsText = "the default channel %s does not support approvals"
 
 // Limits bound the context of a model call.
 type Limits struct {
@@ -63,13 +40,9 @@ type Gate interface {
 	ExecuteApproved(ctx context.Context, p approval.Pending) (tools.Result, error)
 }
 
-// Agent is Duq.
+// Agent is Duq: it builds its parts, starts them and runs them.
 type Agent struct {
-	engine   engine.Engine
-	gate     Gate
-	tools    func(tools.Provider) tools.Provider
 	identity identity.Identity
-	limits   Limits
 	channels map[string]channel.Channel
 	place    *place
 	// greeting tells the runner, once, to greet the owner on the version: Start signals it.
@@ -78,6 +51,7 @@ type Agent struct {
 	intake    *intake
 	greeter   *greeter
 	approvals *approvals
+	turns     *turns
 }
 
 // place is where the owner is told: the name of the default channel, the channel the owner is greeted in, the
@@ -155,12 +129,16 @@ func New(p Parts) (*Agent, error) {
 	}
 	owner := &place{channel: p.DefaultChannel}
 	l := &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)}
+	ap := &approvals{channels: cards, execute: p.Gate.ExecuteApproved, place: owner, ledger: l}
+	turnTools := func(rec approval.Recorder, nextID func() string) tools.Provider {
+		return p.Tools(p.Gate.ForTurn(rec, nextID))
+	}
 	return &Agent{
-		engine: p.Engine, gate: p.Gate, tools: p.Tools, identity: p.Identity, limits: p.Limits,
-		channels: byName, place: owner, greeting: make(chan struct{}, 1), ledger: l,
+		identity: p.Identity, channels: byName, place: owner, greeting: make(chan struct{}, 1), ledger: l,
 		intake:    &intake{identity: p.Identity, commands: commands, place: owner, ledger: l},
 		greeter:   &greeter{version: p.Version, place: owner, ledger: l},
-		approvals: &approvals{channels: cards, execute: p.Gate.ExecuteApproved, place: owner, ledger: l},
+		approvals: ap,
+		turns:     &turns{engine: p.Engine, tools: turnTools, limits: p.Limits, channels: byName, ledger: l, approvals: ap},
 	}, nil
 }
 
@@ -222,7 +200,7 @@ func (a *Agent) Start(ctx context.Context) error {
 // run is the runner: it advances the open turns, and waits for a wake-up when it cannot advance.
 func (a *Agent) run(ctx context.Context) error {
 	for {
-		if err := a.advance(ctx); err != nil {
+		if err := a.turns.advance(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil //nolint:nilerr // the context ended: the core is stopping.
 			}
@@ -244,167 +222,4 @@ func (a *Agent) run(ctx context.Context) error {
 			return err
 		}
 	}
-}
-
-// advance runs and delivers the open turns in order. It stops when none is left or when ctx ends; an answer that could
-// not be sent is an error.
-func (a *Agent) advance(ctx context.Context) error {
-	for len(a.ledger.state.open) > 0 && ctx.Err() == nil {
-		t := a.ledger.state.open[0]
-		if t.finished {
-			if err := a.deliver(ctx, t); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := a.step(ctx, t); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// step starts the turn, compacts the context when it has reached the limit, and gives the model the context. While it
-// runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails fails the turn. A
-// call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the turn again.
-func (a *Agent) step(ctx context.Context, t *turn) error {
-	if t.input.Kind == kindApproval {
-		proceed, err := a.approvals.prepare(ctx, t)
-		if err != nil || !proceed || ctx.Err() != nil {
-			return err
-		}
-	}
-	if t.input.Kind == kindMessage {
-		if err := a.approvals.closeUnanswered(ctx, t); err != nil || ctx.Err() != nil {
-			return err
-		}
-	}
-	if !t.started {
-		if err := a.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
-			return err
-		}
-	}
-	return a.runEngineStep(ctx, t)
-}
-
-func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
-	call, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	var live *drafter
-	if drafts, ok := a.channels[t.input.Channel].(channel.Drafts); ok {
-		live = startDrafter(call, cancel, drafts, t.input.Address, t.seq)
-	}
-	defer live.close()
-	if a.ledger.state.size >= a.limits.Tokens {
-		compacted, err := a.compact(ctx, call, t)
-		if err != nil || !compacted {
-			return err
-		}
-	}
-	var rec turnRecorder
-	var count int
-	nextID := func() string {
-		count++
-		return fmt.Sprintf("%d-%d", t.seq, count)
-	}
-	reply, err := a.engine.Step(call, engine.Request{
-		System:   system(),
-		Summary:  a.ledger.state.summary,
-		Messages: a.ledger.state.messages(t.seq),
-		Session:  a.ledger.state.session,
-		Watch:    live.watcher(),
-		Tools:    a.tools(a.gate.ForTurn(&rec, nextID)),
-	})
-	live.close()
-	err = failure(call, err)
-	switch {
-	case ctx.Err() != nil:
-		return nil
-	case err != nil:
-		return a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
-	}
-	replied, err := event(t.seq, modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})
-	if err != nil {
-		return err
-	}
-	reqs, err := a.approvals.requestEvents(t.seq, rec.pending)
-	if err != nil {
-		return err
-	}
-	finished, err := event(t.seq, turnFinished, finishedData{})
-	if err != nil {
-		return err
-	}
-	return a.ledger.appendAll(ctx, slices.Concat([]journal.Event{replied}, reqs, []journal.Event{finished})...)
-}
-
-// compact has the model summarise the turns of the context that started before the turn t but the latest
-// Limits.KeepTurns of them, or all of them when that leaves none, in the turn's call, and appends the summary. It
-// reports whether the turn goes on: a compaction that fails, or whose turn's draft failed, finishes the turn, and one
-// cut short by the end of ctx leaves nothing.
-func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
-	through, err := a.ledger.state.cut(t.seq, a.limits.KeepTurns)
-	if err != nil {
-		return false, err
-	}
-	instruction := dialog.TextMessage(dialog.User, compaction)
-	reply, err := a.engine.Step(call, engine.Request{
-		System:   system(),
-		Summary:  a.ledger.state.summary,
-		Messages: append(a.ledger.state.messages(through), instruction),
-	})
-	if ctx.Err() != nil {
-		return false, nil //nolint:nilerr // the context ended: the core is stopping.
-	}
-	var draftErr draftError
-	if failed := failure(call, err); errors.As(failed, &draftErr) {
-		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: failed.Error()})
-	}
-	if err != nil {
-		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: "context compaction failed: " + err.Error()})
-	}
-	if err := a.ledger.append(ctx, t.seq, contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}); err != nil {
-		return false, err
-	}
-	a.ledger.log.Info("context compacted", "request_id", t.origin)
-	return true, nil
-}
-
-// deliver sends the outcome of the finished turn through the channel of its input and appends its answer.delivered;
-// an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. An outcome that could
-// not be sent is an error and leaves the turn without answer.delivered, so that the next start of the core sends it
-// again from the journal; a send cut short by the end of ctx leaves the turn the same way.
-func (a *Agent) deliver(ctx context.Context, t *turn) error {
-	if !t.answered {
-		if err := a.deliverAnswer(ctx, t); err != nil || ctx.Err() != nil {
-			return err
-		}
-	}
-	return a.approvals.show(ctx, t)
-}
-
-func (a *Agent) deliverAnswer(ctx context.Context, t *turn) error {
-	ch, ok := a.channels[t.input.Channel]
-	if !ok {
-		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
-	}
-	text, sent := t.text()
-	if !sent {
-		if err := a.ledger.append(ctx, t.seq, answerWithheld, struct{}{}); err != nil {
-			return err
-		}
-		a.ledger.log.Info("answer withheld", "request_id", t.origin)
-		return nil
-	}
-	if err := ch.Send(ctx, t.input.Address, text); err != nil {
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // the context ended: the core is stopping.
-		}
-		return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
-	}
-	if err := a.ledger.append(ctx, t.seq, answerDelivered, struct{}{}); err != nil {
-		return err
-	}
-	a.ledger.log.Info("answer delivered", "request_id", t.origin)
-	return nil
 }
