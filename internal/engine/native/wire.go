@@ -48,23 +48,19 @@ type functionCall struct {
 }
 
 type toolCallDelta struct {
-	Index    int          `json:"index"`
-	ID       string       `json:"id"`
-	Type     string       `json:"type"`
-	Function functionCall `json:"function"`
+	toolCall
+	Index int `json:"index"`
 }
 
 type completionRequest struct {
-	Model         string           `json:"model"`
-	Messages      []message        `json:"messages"`
-	Tools         []toolDefinition `json:"tools,omitempty"`
-	Stream        bool             `json:"stream"`
-	StreamOptions streamOptions    `json:"stream_options"`
-}
-
-// streamOptions asks for the usage of the call in the last chunk of the stream.
-type streamOptions struct {
-	IncludeUsage bool `json:"include_usage"`
+	Model    string           `json:"model"`
+	Messages []message        `json:"messages"`
+	Tools    []toolDefinition `json:"tools,omitempty"`
+	Stream   bool             `json:"stream"`
+	// StreamOptions asks for the usage of the call in the last chunk of the stream.
+	StreamOptions struct {
+		IncludeUsage bool `json:"include_usage"`
+	} `json:"stream_options"`
 }
 
 // chunk is one event of the provider's stream: a piece of the model's message, or the usage of the call.
@@ -150,7 +146,7 @@ func messages(req engine.Request) []message {
 		out = append(out, message{Role: string(dialog.User), Content: "<conversation_summary>\n" + req.Summary + "\n</conversation_summary>"})
 	}
 	for _, m := range req.Messages {
-		if hasToolParts(m) {
+		if m.Role == dialog.Assistant && m.HasToolParts() {
 			out = append(out, replayToolMessage(m)...)
 			continue
 		}
@@ -162,15 +158,6 @@ func messages(req engine.Request) []message {
 		out = append(out, message{Role: string(m.Role), Content: m.Text()})
 	}
 	return out
-}
-
-func hasToolParts(m dialog.Message) bool {
-	if m.Role != dialog.Assistant {
-		return false
-	}
-	return slices.ContainsFunc(m.Parts, func(p dialog.Part) bool {
-		return p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse
-	})
 }
 
 func replayToolMessage(m dialog.Message) []message {

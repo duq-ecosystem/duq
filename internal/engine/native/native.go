@@ -71,9 +71,9 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	var total dialog.Usage
 	var toolParts []dialog.Part
 	for {
-		resp, err := e.complete(ctx, key, completionRequest{
-			Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true, StreamOptions: streamOptions{IncludeUsage: true},
-		}, req.Watch)
+		call := completionRequest{Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true}
+		call.StreamOptions.IncludeUsage = true
+		resp, err := e.complete(ctx, key, call, req.Watch)
 		if err != nil {
 			return engine.Reply{}, err
 		}

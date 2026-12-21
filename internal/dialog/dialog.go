@@ -4,6 +4,7 @@ package dialog
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -52,6 +53,11 @@ func (m Message) Text() string {
 		}
 	}
 	return b.String()
+}
+
+// HasToolParts reports whether the message holds a tool call or a tool response.
+func (m Message) HasToolParts() bool {
+	return slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Type == ToolCall || p.Type == ToolResponse })
 }
 
 // Usage is the token counts a model call reports. CacheReadInputTokens is the input tokens the runtime reported as
