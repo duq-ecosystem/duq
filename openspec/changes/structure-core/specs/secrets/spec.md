@@ -60,8 +60,8 @@ A secret SHALL be named `<kind>/<name>` by a function of `internal/secrets` and 
 - **THEN** the store holds `abc` under `secrets.Channel` of the default channel
 
 ### Requirement: The sealed value is a nonce followed by the sealing
-`postgres.NewSealer(key string) (*Sealer, error)` SHALL refuse a key that is not 64 hexadecimal digits with
-`DUQ_STORE_KEY is not 64 hexadecimal digits`. `Seal(name, value string) ([]byte, error)` SHALL return a fresh random
+`postgres.NewSealer(variable, key string) (*Sealer, error)` SHALL refuse a key that is not 64 hexadecimal digits
+with `<variable>: the key is not 64 hexadecimal digits`. `Seal(name, value string) []byte` SHALL return a fresh random
 nonce of 24 bytes followed by the value sealed by XChaCha20-Poly1305 with the name as additional data;
 `Open(name string, sealed []byte) (string, error)` SHALL fail with
 `the secret <name> does not open with DUQ_STORE_KEY: <cause>`.

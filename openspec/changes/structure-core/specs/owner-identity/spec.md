@@ -15,7 +15,7 @@ pairing of the owner, which imports the standard library, `internal/channel` and
 `identity.Identity` SHALL have `Resolve(ctx context.Context, channel, externalID string) (User, bool, error)`, the
 user of an account and whether there is one; `Owner(ctx context.Context) (User, []Account, bool, error)`, the owner,
 its accounts ordered by channel, and whether there is an owner; and
-`PairOwner(ctx context.Context, account Account) (User, error)`. A `User` SHALL hold `ID string` and `Owner bool`;
+`PairOwner(ctx context.Context, account Account) error`. A `User` SHALL hold `ID string` and `Owner bool`;
 an `Account` `Channel`, `ExternalID` and `Address`, each a `string`.
 
 #### Scenario: Pipeline: The owner is returned with the accounts of every channel
@@ -35,10 +35,11 @@ index `users_one_owner`, not by the code.
 - **THEN** the identity holds one user, the owner, with an account in each channel
 
 ### Requirement: The pairing of the owner is three functions
-`internal/pairing` SHALL offer `Code() (string, error)`, a new code;
-`Owner(ctx context.Context, ids identity.Identity, ch channel.Pairing, name, code string) (channel.Peer, error)`,
+`internal/pairing` SHALL offer `Code() string`, a new code;
+`Owner(ctx context.Context, ids Owners, ch channel.Pairing, name, code string) (channel.Peer, error)`, `Owners` being
+the `PairOwner` of the identity,
 which waits for the person who sends the code in the channel `name` and makes that person the owner; and
-`OwnerByIdentifier(ctx context.Context, ids identity.Identity, name, id string) error`, with `id` as the account's
+`OwnerByIdentifier(ctx context.Context, ids Owners, name, id string) error`, with `id` as the account's
 identifier and address. `cmd/duq` SHALL hold the flags and the screen only.
 
 #### Scenario: Pipeline: The person of an identifier becomes the owner with the identifier as the address
@@ -78,8 +79,7 @@ CREATE TABLE channel_accounts (
 The packages of the capability SHALL read no variable: `cmd/duq` reads `DUQ_DEFAULT_CHANNEL`, the registered
 channel adapter the owner is paired in, and `DUQ_POSTGRES_DSN`. Every statement SHALL go through
 `github.com/jackc/pgx/v5` (`pgx.BeginFunc`, `pgx.CollectRows`); the identifier of a user is made by `uuidv7()` of
-Postgres 18; a pairing code is made of `crypto/rand`. No library is used for the code: it is eight draws of one
-alphabet.
+Postgres 18; a pairing code is five bytes of `crypto/rand` written by `encoding/base32` in an alphabet without look-alikes.
 
 #### Scenario: Pipeline: A channel nobody registered cannot pair
 - **GIVEN** `DUQ_DEFAULT_CHANNEL=nobody`
