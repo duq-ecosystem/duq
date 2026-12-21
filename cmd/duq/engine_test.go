@@ -173,7 +173,7 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := e(secretstest.New())
+	eng, err := e.open(p, secretstest.New())
 	if err != nil {
 		t.Fatal(err)
 	}

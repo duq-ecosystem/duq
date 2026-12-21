@@ -73,18 +73,17 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	switch {
-	case adapter.Runtime:
-		engineCfg.Credentials = runtimeCredentials(adapter, engineCfg.Place.Dir)
-	case adapter.Credentials:
-		db, err := p.openStore(ctx)
-		if err != nil {
-			return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
-		}
-		engineCfg.Credentials = storeCredentials(adapter, cfg.Engine, db.secrets)
-		return adapter, engineCfg, db.close, nil
+	place := credentials(adapter)
+	if place != keptInStore {
+		engineCfg.Credentials = place.at(cfg.Engine, engineCfg.Place.Dir, nil)
+		return adapter, engineCfg, func() {}, nil
 	}
-	return adapter, engineCfg, func() {}, nil
+	db, err := p.openStore(ctx)
+	if err != nil {
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
+	}
+	engineCfg.Credentials = place.at(cfg.Engine, engineCfg.Place.Dir, db.secrets)
+	return adapter, engineCfg, db.close, nil
 }
 
 // runtimeError names the variable of the runtime's executable in the error of a runtime whose executable, command,
