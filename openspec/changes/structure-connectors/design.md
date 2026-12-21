@@ -44,7 +44,8 @@ nothing. Configuration: `DUQ_MCP_REGISTRY_URL`, `DUQ_CONNECTORS_SEARCH_LIMIT`, `
 `DUQ_CONNECTORS_RESULT_LIMIT`, `DUQ_CONNECTORS_BODY_LIMIT`, `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_ADDR`,
 `DUQ_TOOLS_SEARCH_LIMIT`, `DUQ_TOOLS_LISTING_LIMIT`, read by `cmd/duq` and given to the packages as values.
 Libraries: `github.com/modelcontextprotocol/go-sdk` v1.9.1, `golang.org/x/oauth2` v0.37.0,
-`github.com/jackc/pgx/v5` v5.13.0, `github.com/google/jsonschema-go` v0.4.3.
+`github.com/jackc/pgx/v5` v5.13.0, `github.com/google/jsonschema-go` v0.4.3, and `code.dny.dev/ssrf` v0.3.0 in
+`cmd/duq` for the refusal of an address that is not public (`edge-faults`).
 
 ### The budget against the share of 950 lines
 
