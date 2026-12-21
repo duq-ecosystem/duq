@@ -28,8 +28,8 @@ const (
 const asksFirst = " Every tool of a connected server asks the owner before each call until the owner says it may run " +
 	"freely. A key is never taken from the conversation: the owner sends /key <connector> <key> to Duq."
 
-// managing returns the tools that manage the connectors, in their order.
-func (p *Provider) managing() []tools.Tool {
+// managingTools returns the tools that manage the connectors, in their order.
+func (p *Provider) managingTools() []tools.Tool {
 	return []tools.Tool{
 		{
 			Name: toolSearch,
@@ -84,19 +84,39 @@ func (p *Provider) managing() []tools.Tool {
 // Provider gives the model the tools that manage the connectors and the tools of the connected servers.
 type Provider struct {
 	manager *Manager
+	// managing holds the tools that manage the connectors, in their order, and parsed each of them by its name.
+	managing []tools.Tool
+	parsed   map[string]parsedTool
+}
+
+// parsedTool is a tool that manages the connectors with what its schema names: the keys it takes and the ones it
+// requires.
+type parsedTool struct {
+	tool       tools.Tool
+	Properties map[string]json.RawMessage `json:"properties"`
+	Required   []string                   `json:"required"`
 }
 
 var _ tools.Provider = (*Provider)(nil)
 
 // NewProvider returns the provider of the tools of the connectors manager manages.
 func NewProvider(manager *Manager) *Provider {
-	return &Provider{manager: manager}
+	p := &Provider{manager: manager, parsed: map[string]parsedTool{}}
+	p.managing = p.managingTools()
+	for _, tool := range p.managing {
+		parsed := parsedTool{tool: tool}
+		if err := json.Unmarshal(tool.InputSchema, &parsed); err != nil {
+			panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
+		}
+		p.parsed[tool.Name] = parsed
+	}
+	return p
 }
 
 // List returns the tools that manage the connectors, then the tools of every connected server that are not off,
 // deferred, each of the group of its connector's name.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
-	list := p.managing()
+	list := slices.Clone(p.managing)
 	kept, err := p.manager.Tools(ctx)
 	for _, k := range kept {
 		c, t := k.Connector, k.Tool
@@ -157,7 +177,7 @@ func (m *Manager) Tools(ctx context.Context) ([]ServerTool, error) {
 // Call runs the tool name with the arguments; a name that is no tool is the result of an unknown tool. An approved
 // connection connects the connector its card resolved.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if !slices.ContainsFunc(p.managing(), func(t tools.Tool) bool { return t.Name == name }) {
+	if _, ok := p.parsed[name]; !ok {
 		return p.manager.Call(ctx, name, arguments)
 	}
 	if name == toolConnect {
@@ -176,7 +196,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 		Tools     []string `json:"tools"`
 		State     string   `json:"state"`
 	}
-	if _, wrong := p.parse(name, arguments, &args); wrong != "" {
+	if wrong := p.parse(name, arguments, &args); wrong != "" {
 		return tools.Result{Content: wrong}, nil
 	}
 	m := p.manager
@@ -197,18 +217,15 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	return tools.Result{Content: text}, err
 }
 
-// parse reads the arguments of the managing tool name into args, and returns the tool and why the arguments are
-// wrong, or "".
-func (p *Provider) parse(name string, arguments json.RawMessage, args any) (tools.Tool, string) {
-	list := p.managing()
-	tool := list[slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })]
-	if wrong := wrongArguments(tool, arguments); wrong != "" {
-		return tool, wrong
+// parse reads the arguments of the managing tool name into args, and returns why the arguments are wrong, or "".
+func (p *Provider) parse(name string, arguments json.RawMessage, args any) string {
+	if wrong := p.parsed[name].wrong(arguments); wrong != "" {
+		return wrong
 	}
 	if err := json.Unmarshal(arguments, args); err != nil {
-		return tool, "invalid arguments: " + err.Error()
+		return "invalid arguments: " + err.Error()
 	}
-	return tool, ""
+	return ""
 }
 
 // connectCard resolves the server of the arguments as Connect does, and returns the card of its connection and the
@@ -217,7 +234,7 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 	var args struct {
 		Server string `json:"server"`
 	}
-	if _, wrong := p.parse(toolConnect, arguments, &args); wrong != "" {
+	if wrong := p.parse(toolConnect, arguments, &args); wrong != "" {
 		return wrong, nil, nil
 	}
 	c, _, refused, err := p.manager.connector(ctx, args.Server)
@@ -244,8 +261,7 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 		Tools     []string `json:"tools"`
 		State     string   `json:"state"`
 	}
-	tool, wrong := p.parse(toolSetTools, arguments, &args)
-	if wrong != "" {
+	if wrong := p.parse(toolSetTools, arguments, &args); wrong != "" {
 		return wrong, nil, nil
 	}
 	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
@@ -257,34 +273,27 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	}
 	args.Tools = named
 	frozen, err := json.Marshal(args)
-	return tool.Description, frozen, err
+	return p.parsed[toolSetTools].tool.Description, frozen, err
 }
 
-// wrongArguments returns, for arguments that are not a JSON object, hold a key the schema of tool does not name, or
-// lack one it requires or give it empty, "<tool> takes <its arguments>; <what is wrong>."; otherwise "".
-func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
-	var schema struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-		Required   []string                   `json:"required"`
-	}
-	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
-		panic(fmt.Sprintf("the schema of %s: %v", tool.Name, err))
-	}
+// wrong returns, for arguments that are not a JSON object, hold a key the schema of the tool does not name, or lack one
+// it requires or give it empty, "<tool> takes <its arguments>; <what is wrong>."; otherwise "".
+func (t parsedTool) wrong(arguments json.RawMessage) string {
 	takes := "no arguments"
-	if len(schema.Properties) > 0 {
-		takes = strings.Join(slices.Sorted(maps.Keys(schema.Properties)), ", ")
+	if len(t.Properties) > 0 {
+		takes = strings.Join(slices.Sorted(maps.Keys(t.Properties)), ", ")
 	}
-	wrong := func(what string) string { return tool.Name + " takes " + takes + "; " + what + "." }
+	wrong := func(what string) string { return t.tool.Name + " takes " + takes + "; " + what + "." }
 	var args map[string]any
 	if json.Unmarshal(arguments, &args) != nil {
 		return wrong("the arguments are not a JSON object")
 	}
 	for _, key := range slices.Sorted(maps.Keys(args)) {
-		if _, ok := schema.Properties[key]; !ok {
+		if _, ok := t.Properties[key]; !ok {
 			return wrong("it does not take " + key)
 		}
 	}
-	for _, key := range schema.Required {
+	for _, key := range t.Required {
 		if value, ok := args[key].(string); !ok || value == "" {
 			return wrong(key + " is missing or empty")
 		}
