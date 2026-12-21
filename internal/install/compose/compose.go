@@ -34,7 +34,10 @@ type Stack struct {
 	Transport http.RoundTripper
 }
 
-var _ install.Release = Stack{}
+var (
+	_ install.Stack   = Stack{}
+	_ install.Release = Stack{}
+)
 
 // Compose runs docker compose for the install directory with args.
 func (s Stack) Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error {

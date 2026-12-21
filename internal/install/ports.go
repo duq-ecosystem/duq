@@ -85,10 +85,10 @@ type Stack interface {
 	Program(ctx context.Context, extra []string, stdout, stderr io.Writer, path string, args ...string) error
 }
 
-// Release is the stack of a deployment: besides the stack, the image of a commit, its program, and the version the
-// running programs report.
+// Release is what a deployment needs: the image of a commit, its program, and the version the running programs report.
 type Release interface {
-	Stack
+	// Program runs the program at path with args and the variables extra besides the stack's environment.
+	Program(ctx context.Context, extra []string, stdout, stderr io.Writer, path string, args ...string) error
 	// Pull pulls image.
 	Pull(ctx context.Context, image string) error
 	// CopyProgram replaces the file at path with the program duq of image.

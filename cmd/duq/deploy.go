@@ -23,9 +23,10 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	o, release, err := p.installation(dir)
+	_, release, err := p.installation(dir)
 	if err != nil {
 		return err
 	}
-	return interrupted(ctx, install.Deploy(ctx, o, release, args[0]))
+	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Release: release}
+	return interrupted(ctx, install.Deploy(ctx, o, args[0]))
 }
