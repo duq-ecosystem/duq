@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
@@ -214,6 +215,28 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	if len(calls) != 2 || calls[0].Name != "a_x" || string(calls[0].Arguments) != `{"q":1}` ||
 		calls[1].Name != "a_x" || string(calls[1].Arguments) != `{}` {
 		t.Fatalf("the provider was called %+v, want a_x with {\"q\":1}, then with {}", calls)
+	}
+}
+
+// recorded is the recorder of a turn's pending approvals.
+type recorded []approval.Pending
+
+func (r *recorded) Record(_ context.Context, p approval.Pending) error {
+	*r = append(*r, p)
+	return nil
+}
+
+func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Description: "Does x", Consequences: true, Deferred: true, Group: "a"}, nil)
+	var pending recorded
+	p := discovery.New(approval.NewGate(mem).ForTurn(&pending, func() string { return "1-1" }), limits)
+
+	call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+
+	if len(pending) != 1 || pending[0].Tool != "a_x" || string(pending[0].Arguments) != `{"q":1}` || len(mem.Calls()) != 0 {
+		t.Fatalf("tool_call recorded %+v and called %+v, want the pending a_x with {\"q\":1} and no call", pending, mem.Calls())
 	}
 }
 

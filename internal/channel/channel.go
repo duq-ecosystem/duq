@@ -22,6 +22,8 @@ type Inbound struct {
 	// Command is the name of the command of the messenger the message begins with, as its platform marks it, without
 	// the slash and without the bot's username; empty for a message that begins with none.
 	Command string
+	// Words are the words of the text after the command's name; none for a message that begins with no command.
+	Words []string
 	// Approval is the button press on an approval card; nil for a text message.
 	Approval *ApprovalPress
 	// Choice is the button press on a choice; nil for anything else.

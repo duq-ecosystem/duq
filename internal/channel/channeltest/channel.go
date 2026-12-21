@@ -152,9 +152,9 @@ func (c *Channel) SendApproval(_ context.Context, address string, card channel.A
 	return id, c.call("card %s: %s %s %s", address, card.ID, card.Tool, card.Arguments)
 }
 
-// ResolveApproval records "resolve <address> <message>: <status>".
-func (c *Channel) ResolveApproval(_ context.Context, address, messageID string, status channel.ApprovalStatus) error {
-	return c.call("resolve %s %s: %s", address, messageID, status)
+// ResolveApproval records "resolve <address> <message>".
+func (c *Channel) ResolveApproval(_ context.Context, address, messageID string) error {
+	return c.call("resolve %s %s", address, messageID)
 }
 
 // SendChoices records "choices <address>: <text> <choices>".

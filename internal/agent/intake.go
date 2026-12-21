@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command"
@@ -23,7 +22,7 @@ type intake struct {
 	identity identity.Identity
 	// commands are the commands of the core by name.
 	commands map[string]command.Command
-	place    *place
+	place    place
 	ledger   *ledger
 }
 
@@ -32,47 +31,39 @@ func (in *intake) receive(ctx context.Context, ch channel.Channel) error {
 	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error { return in.accept(ctx, ch, m) })
 }
 
-// accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
-// as its user and the name of its command, but a command of the core, which runs past the journal, and a message without
-// text, which is answered by the fixed reply and not kept; anybody else is sent the stranger's reply, and nothing of the
-// message is kept. A press on a choice is answered by choose. A reply that cannot be sent is an error, so that the
-// message is not confirmed.
+// accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with
+// the owner as its user and the name of its command, but a command of the core, which runs past the journal with the
+// words of the message, and a message without text, which is answered by the fixed reply and not kept; anybody else
+// is sent the stranger's reply, and nothing of the message is kept. A press on an approval card of the owner is
+// appended to the journal addressed to the owner in the default channel, where the cards are; a press on a choice is
+// answered by choose; a stranger's press is ignored. A reply that cannot be sent is an error, so that the message is
+// not confirmed.
 func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	user, known, err := in.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
 		return err
 	}
-	if m.Approval != nil {
-		if !known || !user.Owner {
-			return nil
-		}
+	byOwner := known && user.Owner
+	switch {
+	case m.Approval != nil && byOwner:
 		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-			Kind:       kindApproval,
-			Channel:    in.place.channel,
-			Address:    in.place.address,
-			User:       user.ID,
-			ApprovalID: m.Approval.ID,
-			Approved:   m.Approval.Approved,
+			Kind: kindApproval, Channel: in.place.channel, Address: in.place.address, User: user.ID,
+			ApprovalID: m.Approval.ID, Approved: m.Approval.Approved,
 		})
-	}
-	if m.Choice != nil {
-		return in.choose(ctx, ch, m, known && user.Owner)
-	}
-	if !known || !user.Owner {
+	case m.Approval != nil:
+		return nil
+	case m.Choice != nil:
+		return in.choose(ctx, ch, m, byOwner)
+	case !byOwner:
 		return answer(ctx, ch, m, stranger, "the stranger's reply")
-	}
-	if m.Text == "" {
+	case m.Text == "":
 		return answer(ctx, ch, m, onlyText, "the fixed reply")
 	}
 	if c, ok := in.commands[m.Command]; ok {
-		return in.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
+		return in.runCommand(ctx, ch, m, c, m.Words)
 	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind:    kindMessage,
-		Channel: ch.Name(),
-		Address: m.Address,
-		User:    user.ID,
-		Command: m.Command,
+		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
 }

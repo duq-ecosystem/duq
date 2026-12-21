@@ -344,12 +344,14 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		c.log.Info("update ignored", "update_id", u.UpdateID)
 		return nil
 	}
+	name, words := command(m)
 	return accept(ctx, channel.Inbound{
 		ID:      strconv.Itoa(u.UpdateID),
 		Sender:  strconv.FormatInt(m.From.ID, 10),
 		Address: strconv.FormatInt(m.Chat.ID, 10),
 		Text:    m.Text,
-		Command: command(m),
+		Command: name,
+		Words:   words,
 	})
 }
 
@@ -386,21 +388,21 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	return err
 }
 
-// command returns the name of the command m begins with: Telegram marks a command by a bot_command entity, and m begins
-// with one when that entity is at offset 0 (https://core.telegram.org/bots/api#messageentity). The name is the
-// entity's text, measured in UTF-16 code units, after the slash and without the bot's username after an "@". A
-// message without that entity, or whose entity does not lie inside its text, begins with no command, and its name is
-// empty.
-func command(m *telego.Message) string {
+// command returns the name of the command m begins with and the words of its text after the command: Telegram marks
+// a command by a bot_command entity, and m begins with one when that entity is at offset 0
+// (https://core.telegram.org/bots/api#messageentity). The name is the entity's text, measured in UTF-16 code units,
+// after the slash and without the bot's username after an "@". A message without that entity, or whose entity does not lie inside its text, begins with no command, and its name and
+// words are empty.
+func command(m *telego.Message) (string, []string) {
 	units := utf16.Encode([]rune(m.Text))
 	for _, e := range m.Entities {
 		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && 1 <= e.Length && e.Length <= len(units) {
 			marked := string(utf16.Decode(units[:e.Length]))
 			name, _, _ := strings.Cut(marked[1:], "@")
-			return name
+			return name, strings.Fields(string(utf16.Decode(units[e.Length:])))
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message
