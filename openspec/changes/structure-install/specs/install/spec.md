@@ -456,8 +456,8 @@ stops it). No variable has a default in code.
 
 The installer SHALL read, and never decide: `DUQ_IMAGE` (a reference that ends in `:<tag>`, whose tag `duq deploy`
 replaces by the commit), `DUQ_NODE_NAME`, `DUQ_HTTP_PORT` and `DUQ_PUBLIC_PORT` (ports on `127.0.0.1`). `duq install`
-SHALL refuse a `--dir` that is absent or not absolute. `install.sh` SHALL read `DUQ_IMAGE` and `DUQ_DIR`, which
-are `ghcr.io/duq-ecosystem/duq:latest` and `/opt/duq` when unset: the script is the one place of the two values.
+SHALL refuse a `--dir` that is absent or not absolute. `install.sh` SHALL default `DUQ_DIR` to `/opt/duq` and
+`DUQ_IMAGE` to `ghcr.io/duq-ecosystem/duq:latest`, the value `.env.example` holds too: the pipeline reads it there.
 
 #### Scenario: Pipeline: An install directory that is not absolute is refused
 - **WHEN** `duq install` runs without `--dir`, and with `--dir opt/duq`
