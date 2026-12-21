@@ -14,7 +14,7 @@ func newSealer(t *testing.T, key string) *postgres.Sealer {
 	t.Helper()
 	sealer, err := postgres.NewSealer("EXAMPLE_KEY", key)
 	if err != nil {
-		t.Fatalf("NewSealer() returned %v", err)
+		t.Fatalf("NewSealer(%q, key) = %v; want nil", "EXAMPLE_KEY", err)
 	}
 	return sealer
 }
@@ -24,11 +24,11 @@ func TestTwoSealingsOfOneValueDifferAndOpenWithTheirKeyAndName(t *testing.T) {
 	sealer := newSealer(t, testKey)
 	first, second := sealer.Seal("channel/example", "abc-secret"), sealer.Seal("channel/example", "abc-secret")
 	if bytes.Equal(first, second) {
-		t.Error("two sealings of one value are equal")
+		t.Errorf("Seal(%q, %q) twice = %x and %x; want two different sealings", "channel/example", "abc-secret", first, second)
 	}
 	for _, sealed := range [][]byte{first, second} {
 		if value, err := sealer.Open("channel/example", sealed); err != nil || value != "abc-secret" {
-			t.Errorf("a sealing opens to %q, %v; want %q", value, err, "abc-secret")
+			t.Errorf("Open(%q, sealed) = %q, %v; want %q, nil", "channel/example", value, err, "abc-secret")
 		}
 	}
 }
@@ -46,7 +46,7 @@ func TestASealedValueDoesNotOpenOtherwiseAndTheErrorNamesTheStoreKey(t *testing.
 	} {
 		value, err := newSealer(t, c.key).Open(c.name, c.sealed)
 		if err == nil || !strings.Contains(err.Error(), "EXAMPLE_KEY") {
-			t.Errorf("%s: opened to %q, %v; want an error that names EXAMPLE_KEY", name, value, err)
+			t.Errorf("%s: Open(%q, sealed) = %q, %v; want an error that names EXAMPLE_KEY", name, c.name, value, err)
 		}
 	}
 }
@@ -55,7 +55,7 @@ func TestAKeyThatIsNot64HexadecimalDigitsIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"", "abc", testKey[:63], testKey + "00", strings.Repeat("g", 64), " " + testKey[1:]} {
 		if _, err := postgres.NewSealer("EXAMPLE_KEY", key); err == nil || err.Error() != "EXAMPLE_KEY: the key is not 64 hexadecimal digits" {
-			t.Errorf("the key %q gives %v, want the error of the key's form", key, err)
+			t.Errorf("NewSealer(%q, %q) = %v; want the error %q", "EXAMPLE_KEY", key, err, "EXAMPLE_KEY: the key is not 64 hexadecimal digits")
 		}
 	}
 }
