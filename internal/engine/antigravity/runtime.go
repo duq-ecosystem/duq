@@ -85,7 +85,7 @@ func (rt *runtime) serves(system string, mcp mcpConfig) bool {
 func (rt *runtime) cause(err error) error {
 	select {
 	case <-rt.conn.Done():
-		if exited := rt.proc.Err(); exited != nil {
+		if exited := errors.Join(rt.proc.Kill(), rt.proc.Err()); exited != nil {
 			return fmt.Errorf("the engine exited: %w", exited)
 		}
 		return errors.New("the engine exited")
@@ -268,7 +268,7 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 }
 
 // allowsTool reports whether the tool call is of a tool offered by Duq's MCP server: the runtime's call_mcp_tool that
-// names the server and the tool in its input, or the tool's name with one of the prefixes a runtime gives it.
+// names the server and the tool in its input.
 func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
 	if len(offered) == 0 {
 		return false
@@ -277,30 +277,21 @@ func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
 	if !ok {
 		return false
 	}
-	if name == "call_mcp_tool" {
-		raw, ok := tc.RawInput.Value()
-		if !ok || len(raw) == 0 {
-			return false
-		}
-		var in struct {
-			ServerName string `json:"ServerName"`
-			ToolName   string `json:"ToolName"`
-		}
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return false
-		}
-		return in.ServerName == mcpbridge.ServerName && offered[in.ToolName]
+	if name != "call_mcp_tool" {
+		return false
 	}
-	for _, prefix := range []string{
-		mcpbridge.ToolPrefix,
-		"mcp_" + mcpbridge.ServerName + "_",
-		mcpbridge.ServerName + "/",
-	} {
-		if toolName, ok := strings.CutPrefix(name, prefix); ok {
-			return offered[toolName]
-		}
+	raw, ok := tc.RawInput.Value()
+	if !ok || len(raw) == 0 {
+		return false
 	}
-	return false
+	var in struct {
+		ServerName string `json:"ServerName"`
+		ToolName   string `json:"ToolName"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return false
+	}
+	return in.ServerName == mcpbridge.ServerName && offered[in.ToolName]
 }
 
 // selectOption answers a permission request with its option of the kind.
