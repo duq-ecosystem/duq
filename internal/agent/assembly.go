@@ -9,14 +9,21 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// systemText is the system text of Duq with the place of the silence marker.
+// The marks that precede the text of an owner's message the model is given, the same in the system text that tells
+// the model about them: the command of the messenger it was sent as, and an approval it left unanswered.
+const (
+	commandMark    = "command /"
+	unansweredMark = "unanswered approval for"
+)
+
+// systemText is the system text of Duq with the places of the silence marker and the marks.
 //
 //go:embed system.md
 var systemText string
 
 // system returns the system text of Duq, given to the model in every call.
 func system() string {
-	return fmt.Sprintf(systemText, silence)
+	return fmt.Sprintf(systemText, silence, commandMark, unansweredMark)
 }
 
 // compaction is the instruction that has the model summarise the conversation before it.
@@ -38,10 +45,10 @@ func (t *turn) messageSeen() dialog.Message {
 	}
 	var b strings.Builder
 	for _, ap := range t.unanswered {
-		fmt.Fprintf(&b, "[unanswered approval for %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]\n", ap.Tool, string(ap.Arguments))
+		fmt.Fprintf(&b, "[%s %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]\n", unansweredMark, ap.Tool, string(ap.Arguments))
 	}
 	if t.input.Command != "" {
-		fmt.Fprintf(&b, "[command /%s]\n", t.input.Command)
+		fmt.Fprintf(&b, "[%s%s]\n", commandMark, t.input.Command)
 	}
 	b.WriteString(t.input.Message.Text())
 	return dialog.TextMessage(t.input.Message.Role, b.String())
