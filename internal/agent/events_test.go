@@ -3,8 +3,11 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -94,19 +97,96 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 
 func TestTheContextIsCompactedWhenTheTokensOfTheLatestCallReachTheLimit(t *testing.T) {
 	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		limit int64
+		calls int
+	}{
+		{"the limit reached", 1250, 3},
+		{"Pipeline: The cache count does not change the size of the context", 1251, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
+				p := parts(t, ch.Approvals())
+				p.Limits = Limits{Tokens: c.limit}
+				eng := replying(func(string) (string, dialog.Usage, error) {
+					return "hello", dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, nil
+				})
+				p.Engine = eng
+
+				talk(t, ch, p, "hi", "again")
+
+				if got := eng.Requests(); len(got) != c.calls {
+					t.Fatalf("the engine was given %d calls, want %d", len(got), c.calls)
+				}
+			})
+		})
+	}
+}
+
+func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		limit int64
+		calls int
+	}{{10, 2}, {11, 1}} {
+		t.Run(strconv.FormatInt(c.limit, 10), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
+				p := parts(t, ch.Approvals())
+				p.Limits = Limits{Tokens: c.limit}
+				seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("hi")}))
+				add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+				add(t, p.Journal, stored(seq, modelReplied, `{"message":{"role":"assistant","parts":[{"type":"text","text":"hello"}]},"usage":{"input_tokens":7,"output_tokens":3},"session":"kept"}`))
+				add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+				add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
+				eng := replying(func(string) (string, dialog.Usage, error) { return "ok", dialog.Usage{}, nil })
+				p.Engine = eng
+
+				talk(t, ch, p, "again")
+
+				if got := eng.Requests(); len(got) != c.calls {
+					t.Fatalf("the engine was given %d calls at the limit %d, want %d", len(got), c.limit, c.calls)
+				}
+			})
+		})
+	}
+}
+
+func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Approvals())
-		p.Limits = Limits{Tokens: 1250}
-		eng := replying(func(string) (string, dialog.Usage, error) {
-			return "hello", dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, nil
+		p.Limits = Limits{Tokens: 100}
+		eng := replying(func(text string) (string, dialog.Usage, error) {
+			switch text {
+			case compaction:
+				return "summary", dialog.Usage{}, nil
+			case "second":
+				return "after second", dialog.Usage{InputTokens: 100}, nil
+			}
+			return "after " + text, dialog.Usage{}, nil
 		})
 		p.Engine = eng
 
-		talk(t, ch, p, "hi", "again")
+		talk(t, ch, p, "first", "second", "third")
 
-		if got := eng.Requests(); len(got) != 3 || got[1].Messages[len(got[1].Messages)-1].Text() != compaction {
-			t.Fatalf("the engine was given %d calls, want the first turn, the summarising call and the second turn", len(got))
+		want := []dialog.Message{user("first"), assistant("after first"), user("second"), assistant("after second"), user(compaction)}
+		if got := eng.Requests(); len(got) != 4 || !reflect.DeepEqual(got[2].Messages, want) {
+			t.Fatalf("the engine was given %d calls, want the summarising call third with %v", len(got), want)
+		}
+		var second int64
+		for _, e := range read(t, p.Journal) {
+			if e.Origin == "example:second" {
+				second = e.Seq
+			}
+		}
+		if got := data(t, p.Journal, contextCompacted); len(got) != 1 || !strings.Contains(got[0], fmt.Sprintf(`"through":%d,`, second)) {
+			t.Fatalf("the journal holds the compactions %s, want one through %d", got, second)
 		}
 	})
 }

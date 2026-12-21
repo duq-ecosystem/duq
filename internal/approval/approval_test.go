@@ -145,8 +145,8 @@ func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 		recorded  []string
 	}{
 		{"malformed arguments are refused", "delete_note", json.RawMessage(`{bad`), true, []toolstest.Call{}, []string{}},
-		{"no arguments are an empty object", "read_note", nil, false,
-			[]toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{}`)}}, []string{}},
+		{"Pipeline: A call without arguments is frozen as an empty object", "delete_note", nil, false,
+			[]toolstest.Call{}, []string{`{}`}},
 		{"white space is an empty object", "read_note", json.RawMessage("  \t "), false,
 			[]toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{}`)}}, []string{}},
 		{"gated arguments are compacted", "delete_note", json.RawMessage("{\n  \"path\": \"a.md\"\n}"), false,
