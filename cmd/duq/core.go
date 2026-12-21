@@ -66,22 +66,40 @@ type RuntimePlace struct {
 	Path          string                   `env:"PATH"`
 }
 
-// runtimeCredentials returns where the sign-in of an adapter with a runtime is kept: the file of the engine's
-// directory dir, or nowhere, nil, for an adapter that keeps nothing.
-func runtimeCredentials(adapter engineadapter.Adapter, dir string) engineadapter.Credentials {
-	if !adapter.Credentials {
-		return nil
+// signInPlace is where the sign-in of an engine is kept.
+type signInPlace int
+
+const (
+	// keptNowhere is the place of an adapter that keeps nothing of its sign-in.
+	keptNowhere signInPlace = iota
+	// keptInDir is the file of the engine's directory.
+	keptInDir
+	// keptInStore is the row of the engine in the store of secrets.
+	keptInStore
+)
+
+// credentials returns where the sign-in of adapter is kept: nowhere for an adapter that keeps nothing, the file of the
+// engine's directory for an adapter with a runtime, the store of secrets for any other.
+func credentials(adapter engineadapter.Adapter) signInPlace {
+	switch {
+	case !adapter.Credentials:
+		return keptNowhere
+	case adapter.Runtime:
+		return keptInDir
 	}
-	return dirCredentials{file.New(dir)}
+	return keptInStore
 }
 
-// storeCredentials returns where the sign-in of the adapter without a runtime named name is kept: its row of the store
-// of secrets store, or nowhere, nil, for an adapter that keeps nothing.
-func storeCredentials(adapter engineadapter.Adapter, name string, store secrets.Store) engineadapter.Credentials {
-	if !adapter.Credentials {
-		return nil
+// at returns the sign-in kept at the place for the engine named name: in the directory dir, or in store.
+func (place signInPlace) at(name, dir string, store secrets.Store) engineadapter.Credentials {
+	switch place {
+	case keptInDir:
+		return dirCredentials{file.New(dir)}
+	case keptInStore:
+		return credentialsstore.New(store, name)
+	case keptNowhere:
 	}
-	return credentialsstore.New(store, name)
+	return nil
 }
 
 // dirCredentials is the sign-in kept in the file of the engine's directory, whose errors name DUQ_ENGINE_DIR.
@@ -281,7 +299,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	eng, err := cfg.engine(store)
+	eng, err := cfg.engine.open(p, store)
 	if err != nil {
 		return nil, err
 	}
