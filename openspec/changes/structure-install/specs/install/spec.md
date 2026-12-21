@@ -284,9 +284,10 @@ place that builds a command line of Docker, of Docker Compose and of a host's pr
 environment it is built with and nothing of its own process, and asks the installed core over HTTP. It SHALL import the standard library, `internal/install` and
 `internal/atomicfile`, and SHALL be imported only by `cmd/duq`.
 
-#### Scenario: Pipeline: The installer on the real Docker Compose installs Duq
-- **WHEN** the tests of `test/compose` run the built `duq install` on the machine's Docker
-- **THEN** the stack is healthy and the node is installed, by the commands this package builds
+#### Scenario: Pipeline: The deployment installs Duq by the commands of compose
+- **WHEN** the pipeline deploys a commit of `master` with `duq deploy` on the production installation (`A-13`)
+- **THEN** the commit's `duq install` has ended with a healthy stack and an installed node, and `GET /health` and
+  `GET /nodes/<DUQ_NODE_NAME>` report the commit, by the commands this package builds
 
 ### Requirement: The packages internal/provision and internal/publicaddress
 
