@@ -39,7 +39,8 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	return strconv.Itoa(sent.MessageID), nil
 }
 
-// approvalData returns the callback data of the button of choice, approvalApprove or approvalReject, on the card id.
+// approvalData returns the callback data of the button of choice, approvalApprove or approvalReject, on the card id,
+// which holds no colon.
 func approvalData(id, choice string) string {
 	return approvalPrefix + id + ":" + choice
 }
@@ -116,23 +117,11 @@ func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string
 	return err
 }
 
-// parseApprovalData returns the card and the choice of the callback data of an approval button.
+// parseApprovalData returns the card and the choice of the callback data of an approval button; an identifier of a
+// card holds no colon.
 func parseApprovalData(data string) (id string, approved, ok bool) {
-	rest, found := strings.CutPrefix(data, approvalPrefix)
-	if !found {
-		return "", false, false
-	}
-	i := strings.LastIndexByte(rest, ':')
-	if i <= 0 {
-		return "", false, false
-	}
-	id = rest[:i]
-	switch rest[i+1:] {
-	case approvalApprove:
-		return id, true, true
-	case approvalReject:
-		return id, false, true
-	default:
-		return "", false, false
-	}
+	rest, prefixed := strings.CutPrefix(data, approvalPrefix)
+	id, choice, cut := strings.Cut(rest, ":")
+	ok = prefixed && cut && id != "" && (choice == approvalApprove || choice == approvalReject)
+	return id, choice == approvalApprove, ok
 }
