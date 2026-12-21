@@ -155,9 +155,9 @@ only the table of the sign-ins under way, which the SDK leaves to its caller.
 ### Requirement: The budget of connector-sign-in
 
 The working code of the capability, lines that are neither blank nor comments, SHALL be at most:
-`internal/connectors/manager/signin.go` 180 and `internal/connectors/mcp/oauth.go` 115; 295 in all. Its values in
+`internal/connectors/manager/signin.go` 214 and `internal/connectors/mcp/oauth.go` 115; 329 in all. Its values in
 `internal/connectors` and its lines of `vault.go` are counted in `external-connectors`. Its tests SHALL be at most:
-the manager's `signin_test.go` 175 and the client's `signin_test.go` 115; 290 in all.
+the manager's `signin_test.go` 246 and the client's `signin_test.go` 115; 361 in all.
 
 #### Scenario: A change of the sign-in stays within the budget
 - **WHEN** a pull request that changes one of these files is read before it is merged
