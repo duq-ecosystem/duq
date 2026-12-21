@@ -523,7 +523,7 @@ linters:
             - "!$test"
           allow:
             # The standard library without os, os/exec, net and syscall: the node's application reaches nothing of
-            # the machine; cmd/duq-node does (A-2).
+            # the machine; cmd/duq-node does (A-3).
             - context$
             - errors$
             - fmt$
@@ -531,7 +531,7 @@ linters:
             - sync$
             - sync/atomic$
             - time$
-            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
