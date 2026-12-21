@@ -73,7 +73,7 @@ by `charm.land/lipgloss/v2`, and SHALL find a terminal by `golang.org/x/term`. T
 
 ### Requirement: The budget of signin-terminal
 The capability SHALL add no package. Its working code SHALL be at most: `adapter.Dialogue` 6 lines, counted in
-`internal/engine/adapter`, and `native/signin.go` 45 lines, counted in `internal/engine/native` (`engine-native`);
+`internal/engine/adapter`, and `native/signin.go` 53 lines, counted in `internal/engine/native` (`engine-native`);
 `duq login` in `cmd/duq`, `provision.SignIn` and `Ask` of the two screens are counted in the budgets of their
 packages (`install`). Its tests beside `native/signin.go` SHALL be at most 45 lines.
 

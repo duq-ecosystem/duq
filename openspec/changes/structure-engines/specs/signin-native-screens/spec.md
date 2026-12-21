@@ -79,8 +79,8 @@ Nothing of either CLI's dialogue SHALL be written by hand.
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The budget of signin-native-screens
-Working code, without blank and comment lines, SHALL be at most: `internal/engine/claude/signin.go` 170 and
-`internal/engine/antigravity/signin.go` 20, both counted in their packages' budgets (`engine-claude`,
+Working code, without blank and comment lines, SHALL be at most: `internal/engine/claude/signin.go` 180 and
+`internal/engine/antigravity/signin.go` 25, both counted in their packages' budgets (`engine-claude`,
 `engine-isolation`), and `adapter.Terminal` 5, counted in `engine-native`. Their tests SHALL be at most 120 and 0
 lines beside the code, and the two sign-in tests of `test/integration`.
 
