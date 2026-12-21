@@ -45,6 +45,8 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_ENGINE_ADDR":                   "engine.invalid:9091",
 		"DUQ_CONTEXT_LIMIT":                 "150000",
 		"DUQ_CONTEXT_KEEP_TURNS":            "10",
+		"DUQ_TOOLS_SEARCH_LIMIT":            "5",
+		"DUQ_TOOLS_LISTING_LIMIT":           "4096",
 		"DUQ_DEFAULT_CHANNEL":               "telegram",
 		"DUQ_STORE_KEY":                     strings.Repeat("0123456789abcdef", 4),
 		"DUQ_MCP_REGISTRY_URL":              "http://registry.invalid",
@@ -267,6 +269,14 @@ func TestCoreRefusesAContextLimitOfZero(t *testing.T) {
 func TestCoreRefusesANegativeNumberOfKeptTurns(t *testing.T) {
 	t.Parallel()
 	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_CONTEXT_KEEP_TURNS", "-1")), "DUQ_CONTEXT_KEEP_TURNS")
+}
+
+func TestCoreRefusesToStartWithoutTheLimitsOfTheDiscovery(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"DUQ_TOOLS_SEARCH_LIMIT", "DUQ_TOOLS_LISTING_LIMIT"} {
+		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
+		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), name, "0")), name)
+	}
 }
 
 func TestCoreRefusesAnEngineTimeLimitOfZero(t *testing.T) {
