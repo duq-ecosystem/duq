@@ -17,7 +17,7 @@ does; it is ticked here when `master` has the stated shape.
 - [x] 1.12 G-12: the ledger builds the events of a step from their typed data in one place
 - [ ] 1.13 G-13: the working code of `internal/agent` is at most 1 000 lines, of `internal/approval` 80 (not reached: the real numbers and the reasons are in `design.md`, Budget)
 - [ ] 1.14 G-14: the tests of `internal/agent` are at most 930 lines, of `internal/approval` 80, of `enginecommand` 53, and run the code through what it offers (not reached: the real numbers and the reasons are in `design.md`, Budget)
-- [ ] 1.15 G-15: the rows of `AGENTS.md` for `internal/agent`, `internal/approval` and `internal/command` name the files and functions of the spec
+- [x] 1.15 G-15: the rows of `AGENTS.md` for `internal/agent`, `internal/approval` and `internal/command` name the files and functions of the spec
 
 ## 2. Archive
 
