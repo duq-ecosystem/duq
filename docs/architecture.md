@@ -70,7 +70,7 @@ connects to Duq by MCP or by A2A.
     `internal/engine/registry`; nothing under `internal/engine` calls `os.Environ`, `os.Getenv` or `os.LookupEnv`: an
     engine adapter reads nothing of the machine's environment past its configuration.
   - Other adapters: `internal/channel/telegram` imports the standard library, `internal/channel`, `internal/dialog`,
-    `internal/gen`, `internal/environment`, `telego`, `goldmark` and `github.com/cenkalti/backoff/v5`, and is
+    `internal/gen`, `internal/environment`, `telego` and `github.com/cenkalti/backoff/v5`, and is
     imported only by `internal/channel/registry`, which imports the standard library, `internal/channel` and it.
     `internal/credentials/store` imports the standard library, `internal/engine` and `internal/secrets`.
     `internal/secrets/postgres` imports the standard library, `internal/secrets`, `pgx` and
@@ -94,7 +94,7 @@ connects to Duq by MCP or by A2A.
     `internal/secrets/postgres` and `internal/connectors/postgres`. Nothing imports a `cmd` package.
   - Third-party libraries: `pgx` only in `internal/journal/postgres`, `internal/secrets/postgres`,
     `internal/identity/postgres`, `internal/connectors/postgres`, `internal/migrations` and `cmd/duq`; no client of
-    a message broker; `telego` and `goldmark` only in `internal/channel/telegram`; the ACP library only in
+    a message broker; `telego` only in `internal/channel/telegram`; the ACP library only in
     `internal/engine/antigravity`; `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` and
     `internal/connectors/mcp`; the Charm stack only in `internal/install/screen`.
   - The `<port>test` packages are imported by test files only; `os/exec` and `testcontainers-go` only by the tests

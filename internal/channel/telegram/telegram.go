@@ -46,13 +46,18 @@ type Limit struct {
 
 // variables are the channel's variables of the environment.
 type variables struct {
-	APIURL             url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
-	PollTimeout        int     `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
-	PollGrace          int     `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty" positive:"true"`
-	DraftsShort        int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty" positive:"true"`
-	DraftsShortSeconds int     `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty" positive:"true"`
-	DraftsLong         int     `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty" positive:"true"`
-	DraftsLongSeconds  int     `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty" positive:"true"`
+	API
+	PollTimeout        int `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty" positive:"true"`
+	PollGrace          int `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty" positive:"true"`
+	DraftsShort        int `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty" positive:"true"`
+	DraftsShortSeconds int `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty" positive:"true"`
+	DraftsLong         int `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty" positive:"true"`
+	DraftsLongSeconds  int `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty" positive:"true"`
+}
+
+// API is the variable of the Bot API's address, which the installer's check of a token reads too.
+type API struct {
+	APIURL url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
 }
 
 // readVariables reads the channel's variables from the environment lookup returns. An error names the variable.
@@ -80,9 +85,6 @@ const credentialName = "the credential of the channel " + Name
 
 // tokenRefused is the installer's line under a token Telegram does not know.
 const tokenRefused = "Telegram refused this token."
-
-// keyAPIURL is the variable of the Bot API's address, which the installer's check of a token asks for.
-const keyAPIURL = "DUQ_TELEGRAM_API_URL"
 
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
 func Adapter() channel.Adapter {
@@ -117,11 +119,16 @@ func Adapter() channel.Adapter {
 // checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
 // bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
 func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
-	apiURL, err := value(ctx, keyAPIURL)
-	if err != nil {
-		return "", err
+	var asked error
+	var a API
+	if err := environment.Parse(func(key string) (string, bool) {
+		v, err := value(ctx, key)
+		asked = err
+		return v, err == nil
+	}, &a); err != nil {
+		return "", errors.Join(asked, err)
 	}
-	bot, err := newBot(token, apiURL, transport)
+	bot, err := newBot(token, a.APIURL.String(), transport)
 	if err != nil {
 		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
 	}
@@ -213,7 +220,7 @@ func carries(text, code string) bool {
 func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error) {
 	offset := 0
 	for {
-		updates, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{
+		updates, err := c.poll(ctx, &telego.GetUpdatesParams{
 			Offset:         offset,
 			Timeout:        int(c.cfg.PollTimeout / time.Second),
 			AllowedUpdates: []string{"message"},
@@ -224,7 +231,7 @@ func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error)
 		for _, u := range updates {
 			offset = u.UpdateID + 1
 			if m := u.Message; private(m) && carries(m.Text, code) {
-				if _, err := c.bot.GetUpdates(ctx, &telego.GetUpdatesParams{Offset: offset, AllowedUpdates: []string{"message"}}); err != nil {
+				if _, err := c.poll(ctx, &telego.GetUpdatesParams{Offset: offset, Limit: 1, AllowedUpdates: []string{"message"}}); err != nil {
 					return channel.Peer{}, err
 				}
 				return channel.Peer{
@@ -235,6 +242,13 @@ func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error)
 			}
 		}
 	}
+}
+
+// poll asks Telegram for the updates params name, the call bounded by the long poll and its grace.
+func (c *Channel) poll(ctx context.Context, params *telego.GetUpdatesParams) ([]telego.Update, error) {
+	callCtx, cancel := context.WithTimeout(ctx, c.cfg.PollTimeout+c.cfg.PollGrace)
+	defer cancel()
+	return c.bot.GetUpdates(callCtx, params)
 }
 
 // private reports whether m is a message of a user in a private chat.
@@ -261,6 +275,13 @@ func apiError(err error) ta.Error {
 	return ta.Error{}
 }
 
+// badRequest reports whether err is Telegram's 400 whose description holds text: the Bot API tells such errors apart
+// by their description alone.
+func badRequest(err error, text string) bool {
+	apiErr := apiError(err)
+	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), text)
+}
+
 // Check asks Telegram who the bot is. Any failure is an error: a token Telegram rejects names the channel's
 // credential, any other failure names the call.
 func (c *Channel) Check(ctx context.Context) error {
@@ -278,19 +299,17 @@ func (c *Channel) Check(ctx context.Context) error {
 // Receive receives updates by long polling until ctx ends, and hands every private message and private approval
 // or choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
 // returned nil (and, for a callback query, after answerCallbackQuery succeeded). A failed call is repeated with the
-// same offset after a growing pause; a call that Telegram answers with 401 ends Receive with an error.
+// same offset after a growing pause; a call whose token Telegram rejects ends Receive with an error.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
 	for {
 		updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
-			callCtx, cancel := context.WithTimeout(ctx, c.cfg.PollTimeout+c.cfg.PollGrace)
-			defer cancel()
-			updates, err := c.bot.GetUpdates(callCtx, &telego.GetUpdatesParams{
+			updates, err := c.poll(ctx, &telego.GetUpdatesParams{
 				Offset:         offset,
 				Timeout:        int(c.cfg.PollTimeout / time.Second),
 				AllowedUpdates: []string{"message", "callback_query"},
 			})
-			if apiError(err).ErrorCode == http.StatusUnauthorized {
+			if rejectsToken(err) {
 				return nil, backoff.Permanent(err)
 			}
 			return updates, err
@@ -334,6 +353,39 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	})
 }
 
+// takeCallback handles one callback query update: valid approval button presses and choice button presses in private
+// chats are handed to accept and acknowledged only after accept returns nil, a refusal of the acknowledgement as too
+// old counting as success; all other callback queries are ignored.
+func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
+	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
+	}
+	in := channel.Inbound{
+		ID:      strconv.Itoa(updateID),
+		Sender:  strconv.FormatInt(cq.From.ID, 10),
+		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
+	}
+	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
+		in.Choice = &channel.ChoicePress{ID: choice}
+	} else {
+		id, approved, ok := parseApprovalData(cq.Data)
+		if !ok {
+			c.log.Info("update ignored", "update_id", updateID)
+			return nil
+		}
+		in.Approval = &channel.ApprovalPress{ID: id, Approved: approved}
+	}
+	if err := accept(ctx, in); err != nil {
+		return err
+	}
+	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
+	if err == nil || badRequest(err, "query is too old") {
+		return nil
+	}
+	return err
+}
+
 // command returns the name of the command m begins with: Telegram marks a command by a bot_command entity, and m begins
 // with one when that entity is at offset 0 (https://core.telegram.org/bots/api#messageentity). The name is the
 // entity's text, measured in UTF-16 code units, after the slash and without the bot's username after an "@". A
@@ -352,7 +404,8 @@ func command(m *telego.Message) string {
 }
 
 // richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message
-// limits (https://core.telegram.org/bots/api#rich-message-limits).
+// limits (https://core.telegram.org/bots/api#rich-message-limits), counted in UTF-16 code units, which are never fewer
+// than the characters.
 const richLimit = 32768
 
 // Send sends text, Markdown, to the chat whose decimal identifier is address, as Telegram renders it.

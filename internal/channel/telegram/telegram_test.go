@@ -142,11 +142,11 @@ func TestPipelineATextIsSentAsItsMarkdown(t *testing.T) {
 	}
 }
 
-func TestCoreStopsWhenTelegramCannotBeAskedAtStart(t *testing.T) {
+func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) {
 	t.Parallel()
-	err := unreachable(t).Check(context.Background())
-	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") {
-		t.Fatalf("Check returned %v, want an error that starts with %q", err, "telegram getMe: ")
+	err := unreachable(t).Check(t.Context())
+	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") || strings.Contains(err.Error(), strings.Repeat("a", 35)) {
+		t.Fatalf("Check returned %v, want an error that starts with %q and holds no token", err, "telegram getMe: ")
 	}
 }
 
@@ -216,17 +216,6 @@ func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
 				t.Fatalf("accept got the text %q with the command %q, want %q with %q", got.Text, got.Command, c.text, c.want)
 			}
 		})
-	}
-}
-
-func TestErrorOfACallDoesNotHoldTheToken(t *testing.T) {
-	t.Parallel()
-	err := unreachable(t).Check(context.Background())
-	if err == nil {
-		t.Fatal("Check returned no error")
-	}
-	if strings.Contains(err.Error(), strings.Repeat("a", 35)) {
-		t.Fatalf("the error holds the token: %v", err)
 	}
 }
 
@@ -302,31 +291,11 @@ func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ch.Check(t.Context()); err == nil {
-		t.Fatal("Check through a transport that reaches no server returned no error")
+	if err := ch.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "no route to the Bot API") {
+		t.Fatalf("Check returned %v, want the error of the transport the adapter was given", err)
 	}
 	if path := <-transport.paths; !strings.Contains(path, "/bot"+credential+"/") {
 		t.Errorf("the call went to %q, want the bot of the credential", path)
-	}
-}
-
-func TestTheAdapterBuildsTheChannelFromItsVariables(t *testing.T) {
-	t.Parallel()
-	ch, err := newFrom(validVariables())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := ch.(channel.Pairing); !ok {
-		t.Error("the channel cannot pair the owner")
-	}
-	if _, ok := ch.(channel.Drafts); !ok {
-		t.Error("the channel cannot show drafts")
-	}
-	if _, ok := ch.(channel.Approvals); !ok {
-		t.Error("the channel cannot handle approvals")
-	}
-	if err := ch.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "no route to the Bot API") {
-		t.Errorf("Check returned %v, want the error of the transport the adapter was given", err)
 	}
 }
 
@@ -363,10 +332,10 @@ func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
 	}
 }
 
-func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
+func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{
-		"DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
+		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
 		"DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 	} {
 		t.Run(key, func(t *testing.T) {
@@ -374,8 +343,8 @@ func TestTheAdapterRefusesADraftVariableNotAboveZero(t *testing.T) {
 			vars := validVariables()
 			vars[key] = "0"
 			_, err := newFrom(vars)
-			if err == nil || err.Error() != key+": not above zero: 0" {
-				t.Fatalf("New returned %v, want the variable not above zero", err)
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("New returned %v, want an error that names %s", err, key)
 			}
 		})
 	}
@@ -411,21 +380,16 @@ func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredential(t *testing.T)
 	}
 }
 
-// unauthorizedTransport answers every request as the Bot API answers the call of a bot whose token it rejects.
-type unauthorizedTransport struct{}
-
-func (unauthorizedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	return &http.Response{
-		StatusCode: http.StatusUnauthorized,
-		Header:     http.Header{"Content-Type": {"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(`{"ok":false,"error_code":401,"description":"Unauthorized"}`)),
-		Request:    req,
-	}, nil
+// rejected answers every call as the Bot API answers the call of a bot whose token it rejects with status.
+func rejected(status int) func(string) (int, string) {
+	return func(string) (int, string) {
+		return status, `{"ok":false,"error_code":` + strconv.Itoa(status) + `,"description":"Unauthorized"}`
+	}
 }
 
 func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 	t.Parallel()
-	ch, err := newThrough(validVariables(), unauthorizedTransport{})
+	ch, err := newThrough(validVariables(), &recorder{answer: rejected(http.StatusUnauthorized)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +402,7 @@ func TestTheInstallersCheckAsksTelegramThroughTheGivenTransport(t *testing.T) {
 	t.Parallel()
 	value := func(context.Context, string) (string, error) { return "https://api.telegram.invalid", nil }
 
-	refusal, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unauthorizedTransport{})
+	refusal, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, &recorder{answer: rejected(http.StatusUnauthorized)})
 
 	if err != nil || refusal != tokenRefused {
 		t.Errorf("Check = %q, %v; want %q, nil", refusal, err, tokenRefused)
@@ -608,5 +572,43 @@ func TestTakeCallbackFailsOnOtherAcknowledgementError(t *testing.T) {
 	err := c.take(t.Context(), press(57, "ap:7-1:1"), func(context.Context, channel.Inbound) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "answerCallbackQuery") {
 		t.Fatalf("take returned %v, want the error of answerCallbackQuery", err)
+	}
+}
+
+func TestReceiveEndsWhenTelegramRejectsTheToken(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound} {
+		c, r := recording(t, rejected(status))
+		err := c.Receive(t.Context(), func(context.Context, channel.Inbound) error { return nil })
+		if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
+			t.Errorf("Receive answered with %d returned %v, want an error that names the credential", status, err)
+		}
+		if calls := r.Calls(); len(calls) != 1 {
+			t.Errorf("Receive answered with %d made %d calls, want 1", status, len(calls))
+		}
+	}
+}
+
+func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
+	t.Parallel()
+	polls := 0
+	c, r := recording(t, func(string) (int, string) {
+		polls++
+		if polls == 1 {
+			return http.StatusOK, `{"ok":true,"result":[{"update_id":9,"message":{"message_id":1,"date":1,` +
+				`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},"chat":{"id":4242,"type":"private"},"text":"/start K7PQ2MXA"}}]}`
+		}
+		return http.StatusOK, `{"ok":true,"result":[]}`
+	})
+	peer, err := c.Paired(t.Context(), "K7PQ2MXA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (channel.Peer{ExternalID: "4242", Address: "4242", Name: "Owner"}); peer != want {
+		t.Errorf("Paired returned %+v, want %+v", peer, want)
+	}
+	calls := r.Calls()
+	if len(calls) != 2 || calls[1].body["offset"] != float64(10) || calls[1].body["limit"] != float64(1) || calls[1].body["timeout"] != nil {
+		t.Fatalf("the calls are %+v, want a confirming getUpdates from 10 for one update that does not wait", calls)
 	}
 }

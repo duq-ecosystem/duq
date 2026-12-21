@@ -98,7 +98,7 @@ func retryAfter(err error) (time.Duration, bool) {
 }
 
 // pace keeps, per chat and while the core runs, the times of the latest draft calls and the time before which a 429
-// forbade calls.
+// forbade calls. It counts the calls of each window exactly: a token bucket would allow a burst above Telegram's limit.
 type pace struct {
 	limits []Limit
 	// longest is the longest window of the limits: an older call counts for none.
