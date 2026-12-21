@@ -288,16 +288,18 @@ func (r *approvals) executeApproved(ctx context.Context, t *turn) (bool, error) 
 	return err == nil, err
 }
 
-func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
+// closeUnanswered closes every approval still undecided as unanswered by the turn t, and reports whether the turn
+// goes on.
+func (r *approvals) closeUnanswered(ctx context.Context, t *turn) (bool, error) {
 	for _, ap := range slices.Clone(r.ledger.state.approvals) {
 		if err := r.resolve(ctx, ap, channel.ApprovalUnanswered); err != nil || ctx.Err() != nil {
-			return err
+			return false, err
 		}
 		if err := r.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {

@@ -8,7 +8,7 @@
 
 ## 2. The tables
 
-- [ ] 2.1 What precedes a step by the kind of the input (D-3.1)
+- [x] 2.1 What precedes a step by the kind of the input (D-3.1)
 - [ ] 2.2 The fold of an event of a turn by its type (D-3.2)
 
 ## 3. The rules
