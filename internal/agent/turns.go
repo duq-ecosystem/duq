@@ -155,7 +155,7 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	text, sent := t.text()
 	if !sent {
-		if err := tr.ledger.append(ctx, t.seq, answerWithheld, struct{}{}); err != nil {
+		if err := tr.ledger.append(ctx, t.seq, answerWithheld, noData{}); err != nil {
 			return err
 		}
 		tr.ledger.log.Info("answer withheld", "request_id", t.origin)
@@ -164,7 +164,7 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	if err := ch.Send(ctx, t.input.Address, text); err != nil {
 		return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 	}
-	if err := tr.ledger.append(ctx, t.seq, answerDelivered, struct{}{}); err != nil {
+	if err := tr.ledger.append(ctx, t.seq, answerDelivered, noData{}); err != nil {
 		return err
 	}
 	tr.ledger.log.Info("answer delivered", "request_id", t.origin)

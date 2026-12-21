@@ -113,6 +113,9 @@ type finishedData struct {
 	Error string `json:"error,omitempty"`
 }
 
+// noData is the data of a turn.started, an answer.delivered and an answer.withheld: nothing.
+type noData struct{}
+
 // approvalRequestedData is the data of an approval.requested event: the pending call and where its card is shown.
 type approvalRequestedData struct {
 	ID          string          `json:"id"`

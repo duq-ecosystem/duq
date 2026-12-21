@@ -53,11 +53,11 @@ func asked(t *testing.T, j journal.Journal, id, arguments, shown string) {
 	seq := add(t, j, input(t, "example:asked-"+id, inputData{
 		Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, "please act"),
 	}))
-	add(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
+	add(t, j, mustEvent(t, seq, turnStarted, noData{}))
 	add(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, "Waiting.")}))
 	add(t, j, stored(seq, approvalRequested, requested(id, arguments)))
 	add(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	add(t, j, mustEvent(t, seq, answerDelivered, struct{}{}))
+	add(t, j, mustEvent(t, seq, answerDelivered, noData{}))
 	if shown != "" {
 		add(t, j, stored(seq, approvalShown, fmt.Sprintf(`{"id":%q,"message_id":%q}`, id, shown)))
 	}

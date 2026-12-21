@@ -73,7 +73,7 @@ func (l *ledger) fail(ctx context.Context, seq int64, err error) error {
 // append; with neither there is nothing to append.
 func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	if !t.started {
-		records = append([]record{{turnStarted, struct{}{}}}, records...)
+		records = append([]record{{turnStarted, noData{}}}, records...)
 	}
 	if len(records) == 0 {
 		return nil

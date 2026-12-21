@@ -63,7 +63,7 @@ func greet(t *testing.T, j journal.Journal, version string) {
 	t.Helper()
 	seq := add(t, j, input(t, versionOrigin+version, inputData{Kind: kindVersion, Channel: "example", Address: owner}))
 	add(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	add(t, j, mustEvent(t, seq, answerWithheld, struct{}{}))
+	add(t, j, mustEvent(t, seq, answerWithheld, noData{}))
 }
 
 // paired returns an identity whose owner has an account in each of the channels.
@@ -160,10 +160,10 @@ func answered(t *testing.T, j journal.Journal, k kind, origin, text, answer, ses
 	seq := add(t, j, input(t, origin, inputData{
 		Kind: k, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, text),
 	}))
-	add(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
+	add(t, j, mustEvent(t, seq, turnStarted, noData{}))
 	add(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, answer), Session: session}))
 	add(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
-	add(t, j, mustEvent(t, seq, answerDelivered, struct{}{}))
+	add(t, j, mustEvent(t, seq, answerDelivered, noData{}))
 }
 
 // read returns the events of the journal.
@@ -362,7 +362,7 @@ func TestAnAnswerThatCannotBeSentStopsTheCore(t *testing.T) {
 		ch.Fail(errUnreachable)
 		p := parts(t, ch.Approvals())
 		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner}))
-		add(t, p.Journal, mustEvent(t, seq, turnStarted, struct{}{}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
 		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, "answer")}))
 		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 
@@ -586,7 +586,7 @@ func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 		seq := add(t, p.Journal, input(t, "example:2", inputData{
 			Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, "second"),
 		}))
-		add(t, p.Journal, mustEvent(t, seq, turnStarted, struct{}{}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
 
 		if err := running(t, p)(); err != nil {
 			t.Fatal(err)
