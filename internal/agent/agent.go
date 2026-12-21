@@ -97,14 +97,15 @@ type startedParts struct {
 }
 
 // New returns the agent of the parts. It fails with an error that names what is wrong when a part is absent, the
-// default channel is not one of the channels or cannot show approvals, or two commands have one name.
+// default channel is not one of the channels or cannot show approvals, or two channels or two commands have one
+// name.
 func New(p Parts) (*Agent, error) {
 	for _, part := range []struct {
 		name   string
 		absent bool
 	}{
 		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Tools", p.Tools == nil},
-		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil},
+		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil}, {"Version.Notes", p.Version.Notes == nil},
 	} {
 		if part.absent {
 			return nil, fmt.Errorf("agent: no %s", part.name)
@@ -115,6 +116,9 @@ func New(p Parts) (*Agent, error) {
 		commands: map[string]command.Command{}, ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
 	}
 	for _, ch := range p.Channels {
+		if _, ok := a.channels[ch.Name()]; ok {
+			return nil, fmt.Errorf("agent: two channels named %q", ch.Name())
+		}
 		a.channels[ch.Name()] = ch
 		if cards, ok := ch.(channel.Approvals); ok {
 			a.cards[ch.Name()] = cards

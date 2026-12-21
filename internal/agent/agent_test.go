@@ -213,6 +213,7 @@ func TestNewRefusesAnAbsentPart(t *testing.T) {
 		"Log": func(p *Parts) { p.Log = nil }, "Engine": func(p *Parts) { p.Engine = nil },
 		"Gate": func(p *Parts) { p.Gate = nil }, "Tools": func(p *Parts) { p.Tools = nil },
 		"Journal": func(p *Parts) { p.Journal = nil }, "Identity": func(p *Parts) { p.Identity = nil },
+		"Version.Notes": func(p *Parts) { p.Version.Notes = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -252,6 +253,16 @@ func TestNewRefusesTwoCommandsOfOneName(t *testing.T) {
 
 	if a, err := New(p); a != nil || err == nil || !strings.Contains(err.Error(), `"probe"`) {
 		t.Fatalf("New returned %v, %v; want no agent and an error that names probe", a, err)
+	}
+}
+
+func TestNewRefusesTwoChannelsOfOneName(t *testing.T) {
+	t.Parallel()
+	p := parts(t, channeltest.New("example").Approvals())
+	p.Channels = append(p.Channels, channeltest.New("example").Plain())
+
+	if a, err := New(p); a != nil || err == nil || err.Error() != `agent: two channels named "example"` {
+		t.Fatalf("New returned %v, %v; want no agent and the error that two channels are named example", a, err)
 	}
 }
 
