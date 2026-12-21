@@ -26,7 +26,7 @@ func (p program) openDatabase(ctx context.Context) (database, error) {
 	}
 	if err := db.ping(ctx); err != nil {
 		db.close()
-		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %w", err)
+		return database{}, fmt.Errorf("%s: database unreachable: %w", environment.Name(func(c *databaseConfig) any { return &c.PostgresDSN }), err)
 	}
 	return db, nil
 }

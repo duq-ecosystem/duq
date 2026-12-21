@@ -140,6 +140,19 @@ func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
 	}
 }
 
+func TestNameIsTheVariableOfAFieldByItsTag(t *testing.T) {
+	t.Parallel()
+	for got, want := range map[string]string{
+		environment.Name(func(c *exported) any { return &c.Name }): "TEST_NAME",
+		environment.Name(func(c *exported) any { return &c.Port }): "TEST_PORT",
+		environment.Name(func(c *checked) any { return &c.Wait }):  "DUQ_WAIT",
+	} {
+		if got != want {
+			t.Errorf("Name = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestLookupReadsTheValueOfAVariableOfTheLines(t *testing.T) {
 	t.Parallel()
 	value := environment.Lookup([]string{"DUQ_A=1", "DUQ_B=x=y", "DUQ_EMPTY="})

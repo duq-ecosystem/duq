@@ -49,12 +49,43 @@ func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 		var parseErr env.ParseError
 		if errors.As(e, &parseErr) {
 			field, _ := reflect.TypeFor[T]().FieldByName(parseErr.Name)
-			name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
-			e = fmt.Errorf("%s: %w", name, parseErr.Err)
+			e = fmt.Errorf("%s: %w", variable(field), parseErr.Err)
 		}
 		errs = append(errs, e)
 	}
 	return errors.Join(errs...)
+}
+
+// Name returns the variable of the field of a configuration struct T whose address field returns, by its env tag,
+// so that an error about a value names it from the one place it is written.
+func Name[T any](field func(cfg *T) any) string {
+	cfg := new(T)
+	at := reflect.ValueOf(field(cfg)).Pointer()
+	name, ok := fieldAt(reflect.ValueOf(cfg).Elem(), at)
+	if !ok {
+		panic(fmt.Sprintf("no field of %T is at the address given", cfg)) //nolint:forbidigo // a function that returns no field of T is a defect of its caller's code, found by the first run of it.
+	}
+	return name
+}
+
+// fieldAt returns the variable of the field of the struct v, or of a struct it embeds, at the address at.
+func fieldAt(v reflect.Value, at uintptr) (string, bool) {
+	for i := range v.NumField() {
+		if field := v.Type().Field(i); field.Anonymous {
+			if name, ok := fieldAt(v.Field(i), at); ok {
+				return name, true
+			}
+		} else if v.Field(i).Addr().Pointer() == at {
+			return variable(field), true
+		}
+	}
+	return "", false
+}
+
+// variable returns the variable of field: the name of its env tag.
+func variable(field reflect.StructField) string {
+	name, _, _ := strings.Cut(field.Tag.Get("env"), ",")
+	return name
 }
 
 // Positive is an integer variable that must be above zero: a value that is not is refused when it is read.
