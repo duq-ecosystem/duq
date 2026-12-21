@@ -107,7 +107,7 @@ Covered by no change in flight:
   adapter's `New`.
 - **G-8** `.golangci.yaml`: the allow list of `internal/channel/telegram` loses `internal/dialog` and
   `internal/gen/`, which it does not import, and gains `internal/channel/adapter`; a strict rule
-  for `internal/channel/adapter`, and one for `internal/channel` that also denies the packages of the machine
+  for `internal/channel/adapter`, and `internal/channel` in the rule `port`, which also denies the packages of the machine
   (`net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`); `internal/channel/channeltest`, a `<port>test`
   package, has no rule (`A-3`); `internal/channel/registry` is refused outside
   `cmd/duq`.
