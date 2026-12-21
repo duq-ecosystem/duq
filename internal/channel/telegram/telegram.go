@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/cenkalti/backoff/v5"
 	"github.com/mymmrac/telego"
@@ -394,12 +393,12 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 // after the slash and without the bot's username after an "@". A message without that entity, or whose entity does not lie inside its text, begins with no command, and its name and
 // words are empty.
 func command(m *telego.Message) (string, []string) {
-	units := utf16.Encode([]rune(m.Text))
+	u := units(m.Text)
 	for _, e := range m.Entities {
-		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && 1 <= e.Length && e.Length <= len(units) {
-			marked := string(utf16.Decode(units[:e.Length]))
+		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && 1 <= e.Length && e.Length <= len(u) {
+			marked := decode(u[:e.Length])
 			name, _, _ := strings.Cut(marked[1:], "@")
-			return name, strings.Fields(string(utf16.Decode(units[e.Length:])))
+			return name, strings.Fields(decode(u[e.Length:]))
 		}
 	}
 	return "", nil
@@ -449,7 +448,7 @@ func (c *Channel) send(ctx context.Context, chatID int64, messages []telego.Inpu
 
 // markdown returns the rich messages of text, Markdown that Telegram renders: one for each part of its cut.
 func markdown(text string) []telego.InputRichMessage {
-	parts := cut(text, richLimit, true)
+	parts := cutMarkdown(text, richLimit)
 	messages := make([]telego.InputRichMessage, len(parts))
 	for i, part := range parts {
 		messages[i] = telego.InputRichMessage{Markdown: part}

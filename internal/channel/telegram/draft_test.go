@@ -22,8 +22,8 @@ func TestTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := thinkingLine(c.reasoning); got != c.want {
-				t.Fatalf("thinkingLine(%q) = %q, want %q", c.reasoning, got, c.want)
+			if got := thinkingParagraph(c.reasoning); got != c.want {
+				t.Fatalf("thinkingParagraph(%q) = %q, want %q", c.reasoning, got, c.want)
 			}
 		})
 	}

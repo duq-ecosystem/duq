@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -47,7 +46,7 @@ func approvalData(id, choice string) string {
 
 // approvalCard returns the rich messages of card, built as blocks so that Telegram parses nothing of it: a paragraph
 // of the tool's name bold and its description on the next line, then its arguments cut as a long text is, each part a
-// pre-formatted block of JSON in a message of its own, the first beside the paragraph.
+// pre-formatted block of JSON in a message of its own, the first beside the paragraph in the room the paragraph leaves.
 func approvalCard(card channel.ApprovalCard) []telego.InputRichMessage {
 	heading := card.Tool
 	var text telego.RichText = &telego.RichTextBold{Type: telego.TextTypeBold, Text: plain(card.Tool)}
@@ -56,18 +55,21 @@ func approvalCard(card channel.ApprovalCard) []telego.InputRichMessage {
 		text = &telego.RichTextList{text, plain("\n" + card.Description)}
 	}
 	messages := []telego.InputRichMessage{{Blocks: []telego.InputRichBlock{&telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}}}}
-	if card.Arguments == "" {
-		return messages
+	arguments := units(card.Arguments)
+	if room := richLimit - len(units(heading)); room > 0 && len(arguments) > 0 {
+		end := cutAt(arguments, 0, room)
+		messages[0].Blocks = append(messages[0].Blocks, preformatted(decode(arguments[:end])))
+		arguments = arguments[end:]
 	}
-	for i, part := range cut(card.Arguments, richLimit-len(utf16.Encode([]rune(heading))), false) {
-		pre := &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(part), Language: "json"}
-		if i == 0 {
-			messages[0].Blocks = append(messages[0].Blocks, pre)
-			continue
-		}
-		messages = append(messages, telego.InputRichMessage{Blocks: []telego.InputRichBlock{pre}})
+	for _, part := range cutText(decode(arguments), richLimit) {
+		messages = append(messages, telego.InputRichMessage{Blocks: []telego.InputRichBlock{preformatted(part)}})
 	}
 	return messages
+}
+
+// preformatted returns the pre-formatted block of JSON of part.
+func preformatted(part string) *telego.InputRichBlockPreformatted {
+	return &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(part), Language: "json"}
 }
 
 // plain returns s as plain rich text.

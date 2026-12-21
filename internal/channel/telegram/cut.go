@@ -8,35 +8,62 @@ import (
 // fence opens and closes a fenced code block of Markdown at the start of a line.
 const fence = "```"
 
-// cut returns the parts of text of at most limit UTF-16 code units each. A cut falls after the last line break inside
-// the limit; when there is none, at the limit, never inside a surrogate pair. When fenced, a part that a cut ends inside
-// a fenced code block ends with a line of the fence, and the next part begins with the block's opening line; the room
-// for those lines, a line break and the fence, is taken from the limit.
-func cut(text string, limit int, fenced bool) []string {
-	units := utf16.Encode([]rune(text))
+// units returns s in UTF-16 code units, the units Telegram measures a text in.
+func units(s string) []uint16 {
+	return utf16.Encode([]rune(s))
+}
+
+// decode returns the text of UTF-16 code units u.
+func decode(u []uint16) string {
+	return string(utf16.Decode(u))
+}
+
+// cutText returns the parts of text of at most limit UTF-16 code units each, none for an empty text. A cut falls after
+// the last line break inside the limit; when there is none, at the limit, never inside a surrogate pair.
+func cutText(text string, limit int) []string {
+	u := units(text)
+	var parts []string
+	for start := 0; start < len(u); {
+		end := cutAt(u, start, limit)
+		parts = append(parts, decode(u[start:end]))
+		start = end
+	}
+	return parts
+}
+
+// cutMarkdown returns the parts of text, Markdown, cut as cutText cuts, one empty part for an empty text. A part that a
+// cut ends inside a fenced code block ends with a line of the fence, and the next part begins with the block's opening
+// line, or with the fence alone when that line leaves no room in the limit; the room for those lines is taken from the
+// limit.
+func cutMarkdown(text string, limit int) []string {
+	u := units(text)
+	closing := len("\n" + fence)
 	var parts []string
 	var reopen []uint16
 	for start := 0; ; {
 		room := limit - len(reopen)
-		end := cutAt(units, start, room)
-		opening, inside := openBlock(units, end)
-		if fenced && inside && end < len(units) {
-			end = cutAt(units, start, room-len("\n"+fence))
-			opening, inside = openBlock(units, end)
+		end := cutAt(u, start, room)
+		opening, inside := openBlock(u, end)
+		if inside && end < len(u) {
+			end = cutAt(u, start, room-closing)
+			opening, inside = openBlock(u, end)
 		}
-		part := slices.Concat(reopen, units[start:end])
-		if end == len(units) {
-			return append(parts, string(utf16.Decode(part)))
+		part := slices.Concat(reopen, u[start:end])
+		if end == len(u) {
+			return append(parts, decode(part))
 		}
 		reopen = nil
-		if fenced && inside {
+		if inside {
 			if part[len(part)-1] != '\n' {
 				part = append(part, '\n')
 			}
-			part = append(part, utf16.Encode([]rune(fence))...)
+			part = append(part, units(fence)...)
+			if len(opening)+1+closing >= limit {
+				opening = units(fence)
+			}
 			reopen = slices.Concat(opening, []uint16{'\n'})
 		}
-		parts = append(parts, string(utf16.Decode(part)))
+		parts = append(parts, decode(part))
 		start = end
 	}
 }
@@ -72,7 +99,7 @@ func openBlock(units []uint16, end int) (opening []uint16, inside bool) {
 		if start > 0 && units[start-1] != '\n' {
 			continue
 		}
-		if string(utf16.Decode(units[start:min(start+len(fence), len(units))])) != fence {
+		if decode(units[start:min(start+len(fence), len(units))]) != fence {
 			continue
 		}
 		inside = !inside

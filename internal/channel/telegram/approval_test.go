@@ -124,3 +124,16 @@ func TestResolveApprovalRejectsInvalidAddressOrMessageID(t *testing.T) {
 		t.Error("ResolveApproval returned nil for invalid message identifier")
 	}
 }
+
+func TestPipelineACardWhoseDescriptionFillsAMessageIsSentWithItsArguments(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, sentMessages())
+	card := channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: strings.Repeat("a", richLimit), Arguments: `{"a":1}`}
+	if _, err := c.SendApproval(t.Context(), "4242", card); err != nil {
+		t.Fatal(err)
+	}
+	want := decoded(t, `{"chat_id":4242,"rich_message":{"blocks":[{"type":"pre","text":"{\"a\":1}","language":"json"}]},"reply_markup":`+buttons+`}`)
+	if calls := r.Calls(); len(calls) != 2 || !reflect.DeepEqual(calls[1].body, want) {
+		t.Fatalf("the calls are %.300v, want the heading and then the arguments with the buttons", calls)
+	}
+}
