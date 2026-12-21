@@ -59,7 +59,7 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	engineCfg.Credentials = runtimeCredentials(adapter, engineCfg.Place.Dir)
+	engineCfg.Credentials = credentials(adapter).at(cfg.Engine, engineCfg.Place.Dir, nil)
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
@@ -102,9 +102,20 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// coreEngine builds the engine that the core calls, given the store of secrets: for an adapter with a runtime, the
-// client of the engine port served for it; otherwise the adapter, which runs in this process.
-type coreEngine func(store secrets.Store) (engine.Engine, error)
+// coreEngine is the engine that the core calls: for an adapter with a runtime, the client of the engine port served
+// at remote; otherwise local, the adapter, which runs in this process, built with the store of secrets.
+type coreEngine struct {
+	remote string
+	local  func(store secrets.Store) (engine.Engine, error)
+}
+
+// open builds the engine, giving a local one the store of secrets.
+func (e coreEngine) open(p program, store secrets.Store) (engine.Engine, error) {
+	if e.local == nil {
+		return p.newRemoteEngine(e.remote)
+	}
+	return e.local(store)
+}
 
 // readCoreEngine reads from the environment the engine named name that the core calls: for an adapter with a runtime,
 // the address of its engine port, without DUQ_ENGINE_COMMAND and DUQ_ENGINE_DIR; otherwise the adapter's
@@ -112,28 +123,28 @@ type coreEngine func(store secrets.Store) (engine.Engine, error)
 func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, error) {
 	adapter, err := engineAdapter(name)
 	if err != nil {
-		return nil, err
+		return coreEngine{}, err
 	}
 	if adapter.Runtime {
 		var cfg remoteConfig
 		if err := environment.Parse(p.env, &cfg); err != nil {
-			return nil, err
+			return coreEngine{}, err
 		}
-		return func(secrets.Store) (engine.Engine, error) { return p.newRemoteEngine(cfg.EngineAddr) }, nil
+		return coreEngine{remote: cfg.EngineAddr}, nil
 	}
 	var cfg RuntimeConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
-		return nil, err
+		return coreEngine{}, err
 	}
 	engineCfg, err := p.engineConfig(name, cfg, adapter, log)
 	if err != nil {
-		return nil, err
+		return coreEngine{}, err
 	}
-	return func(store secrets.Store) (engine.Engine, error) {
+	return coreEngine{local: func(store secrets.Store) (engine.Engine, error) {
 		withSignIn := engineCfg
-		withSignIn.Credentials = storeCredentials(adapter, name, store)
+		withSignIn.Credentials = credentials(adapter).at(name, engineCfg.Place.Dir, store)
 		return adapter.New(withSignIn)
-	}, nil
+	}}, nil
 }
 
 // remoteEngine is the client of the engine port served at an address; Close closes its connection.
