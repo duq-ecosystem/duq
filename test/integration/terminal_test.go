@@ -45,11 +45,11 @@ func TestTheTerminalsLateReplyReachesTheNextReader(t *testing.T) {
 		}
 		queried <- nil
 		// What follows the query is read off, so that writes to the owner's terminal do not block.
-		io.Copy(io.Discard, shown) //nolint:errcheck,gosec // it ends when the owner's side is closed
+		io.Copy(io.Discard, shown) //nolint:errcheck,gosec // G104: its only error is the read of the owner's side closed when the test ends
 	}()
 	cfg := engineadapter.Config{Place: engineadapter.Place{Command: "/bin/sh", Dir: dir}}
 	if err := claude.Login(t.Context(), cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal}); err == nil {
-		t.Fatal("the sign-in of a runtime that printed no token succeeded")
+		t.Error("claude.Login with a runtime that printed no token = nil; want an error")
 	}
 	if err := <-queried; err != nil {
 		t.Fatalf("the owner's terminal ended without the query: %v", err)
@@ -72,6 +72,6 @@ func TestTheTerminalsLateReplyReachesTheNextReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(read) != reply {
-		t.Fatalf("the next reader of the terminal read %q, want the terminal's reply %q", read, reply)
+		t.Errorf("io.ReadFull of the terminal after claude.Login = %q; want the terminal's reply %q", read, reply)
 	}
 }

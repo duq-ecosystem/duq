@@ -125,7 +125,7 @@ func (p *proc) exit() int {
 	case errors.As(err, &exitErr):
 		return exitErr.ExitCode()
 	default:
-		p.t.Fatalf("wait: %v", err)
+		p.t.Fatalf("Wait() of %s = %v; want an exit status", p.cmd.Path, err)
 		return 0
 	}
 }

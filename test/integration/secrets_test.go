@@ -42,13 +42,13 @@ func TestAValueIsReadBackAndIsNotStoredReadable(t *testing.T) {
 	}
 	value, err := store.Get(t.Context(), "channel/example")
 	if err != nil || value != "abc-secret" {
-		t.Fatalf("the value read is %q, %v; want %q", value, err, "abc-secret")
+		t.Errorf("Get(%q) = %q, %v; want %q, nil", "channel/example", value, err, "abc-secret")
 	}
 	var sealed []byte
 	if err := pool.QueryRow(t.Context(), `SELECT sealed FROM secrets WHERE name = 'channel/example'`).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(sealed, []byte("abc-secret")) {
-		t.Error("the column sealed contains the value")
+		t.Errorf("the column sealed of channel/example after Put = %q; want it without the value", sealed)
 	}
 }

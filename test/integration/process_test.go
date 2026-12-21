@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,7 +40,7 @@ func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
 	lines := make(stderrLines, 4)
 	p, err := process.Start(exec.CommandContext(t.Context(), "sh", "-c", `sleep 30 & echo $!; printf 'first\nlast words' >&2; exec cat`), slog.New(lines))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("process.Start = _, %v; want nil", err)
 	}
 	said, err := bufio.NewReader(p.Stdout).ReadString('\n')
 	if err != nil {
@@ -55,44 +56,44 @@ func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
 		}
 	})
 	if line := <-lines; line != "first" {
-		t.Fatalf("the first line logged is %q, want %q", line, "first")
+		t.Errorf("the first line process.Start logged = %q; want %q", line, "first")
 	}
 
 	if err := p.Stop(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Stop() = %v; want nil", err)
 	}
 
 	if err := syscall.Kill(child, 0); err != nil {
-		t.Errorf("the child holding standard error ended before Stop returned: %v", err)
+		t.Errorf("kill(child, 0) after Stop = %v; want nil: the child holding standard error ended before Stop returned", err)
 	}
 	close(lines)
 	var later []string
 	for line := range lines {
 		later = append(later, line)
 	}
-	if len(later) != 1 || later[0] != "last words" {
-		t.Errorf("after the first line the log holds %q, want the last line alone", later)
+	if want := []string{"last words"}; !slices.Equal(later, want) {
+		t.Errorf("the lines logged after the first and Stop = %q; want %q", later, want)
 	}
 }
 
 // Pipeline: A runtime's last line of standard error is logged though it exited before Stop.
 func TestTheLastLineOfARuntimeThatExitedIsLogged(t *testing.T) {
 	t.Parallel()
-	for range 500 {
+	for i := range 500 {
 		lines := make(stderrLines, 1)
 		p, err := process.Start(exec.CommandContext(t.Context(), "sh", "-c", `printf 'last words' >&2`), slog.New(lines))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("run %d: process.Start = _, %v; want nil", i, err)
 		}
 		if err := p.Err(); err != nil {
-			t.Fatal(err)
+			t.Fatalf("run %d: Err() = %v; want nil", i, err)
 		}
 		if err := p.Stop(); err != nil {
-			t.Fatal(err)
+			t.Fatalf("run %d: Stop() = %v; want nil", i, err)
 		}
 		close(lines)
 		if line := <-lines; line != "last words" {
-			t.Fatalf("the log holds %q, want %q", line, "last words")
+			t.Fatalf("run %d: the line logged by Stop = %q; want %q", i, line, "last words")
 		}
 	}
 }
@@ -104,16 +105,16 @@ func TestALongLineOfStandardErrorIsReadWhole(t *testing.T) {
 	long := strings.Repeat("x", 70000)
 	p, err := process.Start(exec.CommandContext(t.Context(), "sh", "-c", `{ head -c 70000 /dev/zero | tr '\0' x; printf '\nnext\n'; } >&2`), slog.New(lines))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("process.Start = _, %v; want nil", err)
 	}
 	if err := p.Err(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Err() = %v; want nil", err)
 	}
 	if err := p.Stop(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Stop() = %v; want nil", err)
 	}
 	close(lines)
 	if first, second := <-lines, <-lines; first != long || second != "next" {
-		t.Fatalf("the log holds a line of %d bytes and %q, want %d bytes and %q", len(first), second, len(long), "next")
+		t.Errorf("the lines logged by Stop = %d bytes and %q; want %d bytes of x and %q", len(first), second, len(long), "next")
 	}
 }

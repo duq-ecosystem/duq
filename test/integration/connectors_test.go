@@ -37,11 +37,11 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	}
 
 	if _, err := manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil {
-		t.Fatalf("Connect returned %v", err)
+		t.Fatalf("Connect(%q) = _, %v; want nil", "https://srv.test/mcp", err)
 	}
 
 	tools, err := store.Tools(t.Context(), "srv-test")
 	if err != nil || len(tools) != 1 || tools[0].Name != "good" {
-		t.Fatalf("the store holds the tools %+v, %v; want good only", tools, err)
+		t.Errorf("Tools(%q) = %+v, %v; want the tool good alone, nil", "srv-test", tools, err)
 	}
 }
