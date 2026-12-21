@@ -6,15 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 	"github.com/duq-ecosystem/duq/internal/pairing"
-	"github.com/duq-ecosystem/duq/internal/secrets"
-	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
 // pairCommand declares the flags --status and --external-id of the command pair.
@@ -33,18 +28,18 @@ func (p program) pairCommand(flags *flag.FlagSet) func(context.Context) error {
 	}
 }
 
-// pair prints the link of a new pairing code in the default channel, waits for the person who sends the code there, makes that person
-// the owner and prints the person's name.
+// pair prints the link of a new pairing code in the default channel, waits for the person who sends the code there,
+// makes that person the owner and prints the person's name.
 func (p program) pair(ctx context.Context) error {
 	code, err := pairing.Code()
 	if err != nil {
 		return err
 	}
-	ids, ch, closeDatabase, err := p.pairing(ctx)
+	ch, err := p.pairing(ctx)
 	if err != nil {
 		return err
 	}
-	defer closeDatabase()
+	defer ch.close()
 	link, err := ch.Link(ctx, code)
 	if err != nil {
 		return err
@@ -54,7 +49,7 @@ func (p program) pair(ctx context.Context) error {
 		return err
 	}
 	return terminal.Wait(ctx, ch.texts.Waiting, func(ctx context.Context) (string, error) {
-		peer, err := pairing.Owner(ctx, ids, ch, ch.name, code)
+		peer, err := pairing.Owner(ctx, ch.ids, ch, ch.name, code)
 		return "Owner: " + peer.Name, err
 	})
 }
@@ -62,25 +57,21 @@ func (p program) pair(ctx context.Context) error {
 // pairByIdentifier makes the person known in the channel by the identifier id the owner, with id as the address, and
 // prints it. It asks nobody.
 func (p program) pairByIdentifier(ctx context.Context, id string) error {
-	ids, ch, closeDatabase, err := p.pairing(ctx)
+	ch, err := p.pairing(ctx)
 	if err != nil {
 		return err
 	}
-	defer closeDatabase()
-	if err := pairing.OwnerByIdentifier(ctx, ids, ch.name, id); err != nil {
+	defer ch.close()
+	if err := pairing.OwnerByIdentifier(ctx, ch.ids, ch.name, id); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(p.out, "Owner: %s\n", id)
 	return err
 }
 
-// paired reports whether an owner is paired.
+// paired reports whether an owner is paired. It applies no migration: it asks the database the core has prepared.
 func (p program) paired(ctx context.Context) (bool, error) {
-	var cfg databaseConfig
-	if err := environment.Parse(p.env, &cfg); err != nil {
-		return false, err
-	}
-	db, err := p.openDatabase(ctx, cfg)
+	db, err := p.openDatabase(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -89,77 +80,37 @@ func (p program) paired(ctx context.Context) (bool, error) {
 	return paired, err
 }
 
-// pairer is the default channel as the pairing uses it: its name, its pairing and its adapter's texts.
+// pairer is the default channel as the pairing uses it: its name, its pairing and its adapter's texts, with the
+// identity in the core's database and the closing of that database.
 type pairer struct {
 	channel.Pairing
 	name  string
 	texts channel.Texts
+	ids   identity.Identity
+	close func()
 }
 
-// pairing returns the identity in the core's database and the default channel, which must implement the pairing; the
-// returned function closes the database.
-func (p program) pairing(ctx context.Context) (identity.Identity, pairer, func(), error) {
+// pairing returns the default channel as the pairing uses it; the channel must implement the pairing.
+func (p program) pairing(ctx context.Context) (pairer, error) {
 	name, adapter, err := p.channelAdapter()
 	if err != nil {
-		return nil, pairer{}, nil, err
+		return pairer{}, err
+	}
+	if adapter.Install == nil {
+		return pairer{}, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", name)
 	}
 	db, store, err := p.openStore(ctx)
 	if err != nil {
-		return nil, pairer{}, nil, err
+		return pairer{}, err
 	}
 	ch, err := defaultChannel(ctx, name, adapter, p.env, store, p.open.transport, slog.New(slog.NewJSONHandler(p.err, nil)))
-	if err != nil {
-		db.close()
-		return nil, pairer{}, nil, err
-	}
 	chPairing, ok := ch.(channel.Pairing)
-	if !ok || adapter.Install == nil {
+	if err == nil && !ok {
+		err = fmt.Errorf("the channel %s returned by its adapter does not implement the pairing", name)
+	}
+	if err != nil {
 		db.close()
-		return nil, pairer{}, nil, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", ch.Name())
+		return pairer{}, err
 	}
-	return db.identity, pairer{Pairing: chPairing, name: ch.Name(), texts: adapter.Install.Texts}, db.close, nil
-}
-
-// StoreConfig is the key of the store of secrets: what the core and every command that opens the store need.
-type StoreConfig struct {
-	StoreKey string `env:"DUQ_STORE_KEY,required,notEmpty"`
-}
-
-// openStore opens the core's database and applies its migrations, and returns it with the store of secrets in it,
-// sealed under DUQ_STORE_KEY.
-func (p program) openStore(ctx context.Context) (database, secrets.Store, error) {
-	var cfg databaseConfig
-	if err := environment.Parse(p.env, &cfg); err != nil {
-		return database{}, nil, err
-	}
-	var key StoreConfig
-	if err := environment.Parse(p.env, &key); err != nil {
-		return database{}, nil, err
-	}
-	sealer, err := secretspg.NewSealer(key.StoreKey)
-	if err != nil {
-		return database{}, nil, err
-	}
-	db, err := p.openDatabase(ctx, cfg)
-	if err != nil {
-		return database{}, nil, err
-	}
-	return db, db.secrets(sealer), nil
-}
-
-// openDatabase opens the core's database and applies its migrations, as the core does at its start.
-func (p program) openDatabase(ctx context.Context, cfg databaseConfig) (database, error) {
-	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
-	if err != nil {
-		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
-	}
-	db, err := p.open.database(ctx, pgConfig)
-	if err != nil {
-		return database{}, err
-	}
-	if err := db.prepare(ctx); err != nil {
-		db.close()
-		return database{}, err
-	}
-	return db, nil
+	return pairer{Pairing: chPairing, name: name, texts: adapter.Install.Texts, ids: db.identity, close: db.close}, nil
 }

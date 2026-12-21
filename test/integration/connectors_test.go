@@ -36,7 +36,7 @@ func (h handled) RoundTrip(req *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
-func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
+func TestAToolPostgresCannotKeepIsLeftOutOfAConnection(t *testing.T) {
 	t.Parallel()
 	store := connectorspg.New(migratedPool(t))
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)

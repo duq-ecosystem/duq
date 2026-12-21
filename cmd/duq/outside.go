@@ -19,14 +19,16 @@ import (
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
+	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
 // outside opens what the core uses outside its process.
 type outside struct {
-	// database opens the core's database of cfg without a call to it.
-	database func(ctx context.Context, cfg *pgxpool.Config) (database, error)
+	// database opens the core's database of cfg, with the store of secrets in it sealed under storeKey, without a
+	// call to it.
+	database func(ctx context.Context, cfg *pgxpool.Config, storeKey string) (database, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
 	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
@@ -48,10 +50,9 @@ type database struct {
 	connectors connectors.Store
 	// connectorTools keeps the tools of the connectors.
 	connectorTools connectors.ToolStore
-	// secrets returns the store of secrets, sealed by sealer.
-	secrets func(sealer *secretspg.Sealer) secrets.Store
-	// prepare checks that the database answers and applies the migrations it does not have yet.
-	prepare func(ctx context.Context) error
+	secrets        secrets.Store
+	// migrate applies the migrations the database does not have yet.
+	migrate func(ctx context.Context) error
 	// ping checks that the database answers.
 	ping  func(ctx context.Context) error
 	close func()
@@ -83,8 +84,12 @@ func public(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// openPostgres returns the core's database in Postgres of cfg.
-func openPostgres(ctx context.Context, cfg *pgxpool.Config) (database, error) {
+// openPostgres returns the core's database in Postgres of cfg, with the store of secrets sealed under storeKey.
+func openPostgres(ctx context.Context, cfg *pgxpool.Config, storeKey string) (database, error) {
+	sealer, err := secretspg.NewSealer(storeKey)
+	if err != nil {
+		return database{}, err
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return database{}, err
@@ -95,8 +100,8 @@ func openPostgres(ctx context.Context, cfg *pgxpool.Config) (database, error) {
 		journal:        postgres.New(pool),
 		connectors:     connected,
 		connectorTools: connected,
-		secrets:        func(sealer *secretspg.Sealer) secrets.Store { return secretspg.New(pool, sealer) },
-		prepare:        func(ctx context.Context) error { return prepare(ctx, pool) },
+		secrets:        secretspg.New(pool, sealer),
+		migrate:        func(ctx context.Context) error { return migrations.Up(ctx, pool) },
 		ping:           pool.Ping,
 		close:          pool.Close,
 	}, nil

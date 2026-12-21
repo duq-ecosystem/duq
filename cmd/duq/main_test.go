@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,56 +14,88 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
-// channelName is the name of the channel the tests configure: the one adapter of the registry of channels.
-var channelName = registry.Names()[0]
+// channelName is the name of the channel the tests configure, whose adapter is exampleAdapter.
+const channelName = "example"
+
+// errNoPlatform is the answer of every call of the channel of exampleAdapter: no test reaches a platform.
+var errNoPlatform = errors.New("no platform")
+
+// channels returns exampleAdapter under channelName, and the registered channel adapter of any other name.
+func channels(name string) (channel.Adapter, error) {
+	if name != channelName {
+		return registry.Get(name)
+	}
+	return channel.Adapter{
+		New: func(lookup func(string) (string, bool), _ string, _ http.RoundTripper, _ *slog.Logger) (channel.Channel, error) {
+			if _, ok := lookup("DUQ_EXAMPLE_ADDRESS"); !ok {
+				return nil, errors.New("DUQ_EXAMPLE_ADDRESS is not set")
+			}
+			return exampleChannel{}, nil
+		},
+		Install: &channel.Install{},
+	}, nil
+}
+
+// exampleChannel is the channel of the tests, which pairs and reaches nobody.
+type exampleChannel struct{}
+
+func (exampleChannel) Name() string { return channelName }
+
+func (exampleChannel) Receive(context.Context, func(context.Context, channel.Inbound) error) error {
+	return errNoPlatform
+}
+
+func (exampleChannel) Send(context.Context, string, string) error { return errNoPlatform }
+
+func (exampleChannel) Check(context.Context) error { return errNoPlatform }
+
+func (exampleChannel) Link(context.Context, string) (string, error) { return "", errNoPlatform }
+
+func (exampleChannel) Paired(context.Context, string) (channel.Peer, error) {
+	return channel.Peer{}, errNoPlatform
+}
 
 // coreEnvironment is a valid configuration of the core whose database, platform and runtime no test reaches:
 // every test that uses it ends before the core contacts any of them.
 func coreEnvironment(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"DUQ_HTTP_ADDR":                     "127.0.0.1:0",
-		"DUQ_POSTGRES_DSN":                  "postgres://duq@database.invalid:5432/duq",
-		"DUQ_NODES_ADDR":                    "127.0.0.1:0",
-		"DUQ_NODE_NAME":                     "server",
-		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
-		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
-		"DUQ_TELEGRAM_POLL_GRACE":           "10",
-		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
-		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
-		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
-		"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS":  "30",
-		"DUQ_ENGINE":                        runtimeEngine(t),
-		"DUQ_ENGINE_COMMAND":                "/nonexistent/runtime",
-		"DUQ_ENGINE_DIR":                    t.TempDir(),
-		"DUQ_ENGINE_TIMEOUT":                "600",
-		"DUQ_ENGINE_ADDR":                   "engine.invalid:9091",
-		"DUQ_CONTEXT_LIMIT":                 "150000",
-		"DUQ_CONTEXT_KEEP_TURNS":            "10",
-		"DUQ_TOOLS_SEARCH_LIMIT":            "5",
-		"DUQ_TOOLS_LISTING_LIMIT":           "4096",
-		"DUQ_DEFAULT_CHANNEL":               channelName,
-		"DUQ_STORE_KEY":                     strings.Repeat("0123456789abcdef", 4),
-		"DUQ_MCP_REGISTRY_URL":              "http://registry.invalid",
-		"DUQ_CONNECTORS_SEARCH_LIMIT":       "10",
-		"DUQ_CONNECTORS_TIMEOUT":            "30",
-		"DUQ_CONNECTORS_SIGNIN_TIMEOUT":     "600",
-		"DUQ_CONNECTORS_TOOLS_LIMIT":        "200",
-		"DUQ_CONNECTORS_TEXT_LIMIT":         "16384",
-		"DUQ_CONNECTORS_RESULT_LIMIT":       "100000",
-		"DUQ_CONNECTORS_BODY_LIMIT":         "10485760",
-		"DUQ_PUBLIC_URL":                    "",
-		"DUQ_PUBLIC_ADDR":                   "127.0.0.1:0",
+		"DUQ_HTTP_ADDR":                 "127.0.0.1:0",
+		"DUQ_POSTGRES_DSN":              "postgres://duq@database.invalid:5432/duq",
+		"DUQ_NODES_ADDR":                "127.0.0.1:0",
+		"DUQ_NODE_NAME":                 "server",
+		"DUQ_EXAMPLE_ADDRESS":           "http://platform.invalid",
+		"DUQ_ENGINE":                    runtimeEngine(t),
+		"DUQ_ENGINE_COMMAND":            "/nonexistent/runtime",
+		"DUQ_ENGINE_DIR":                t.TempDir(),
+		"DUQ_ENGINE_TIMEOUT":            "600",
+		"DUQ_ENGINE_ADDR":               "engine.invalid:9091",
+		"DUQ_CONTEXT_LIMIT":             "150000",
+		"DUQ_CONTEXT_KEEP_TURNS":        "10",
+		"DUQ_TOOLS_SEARCH_LIMIT":        "5",
+		"DUQ_TOOLS_LISTING_LIMIT":       "4096",
+		"DUQ_DEFAULT_CHANNEL":           channelName,
+		"DUQ_STORE_KEY":                 strings.Repeat("0123456789abcdef", 4),
+		"DUQ_MCP_REGISTRY_URL":          "http://registry.invalid",
+		"DUQ_CONNECTORS_SEARCH_LIMIT":   "10",
+		"DUQ_CONNECTORS_TIMEOUT":        "30",
+		"DUQ_CONNECTORS_SIGNIN_TIMEOUT": "600",
+		"DUQ_CONNECTORS_TOOLS_LIMIT":    "200",
+		"DUQ_CONNECTORS_TEXT_LIMIT":     "16384",
+		"DUQ_CONNECTORS_RESULT_LIMIT":   "100000",
+		"DUQ_CONNECTORS_BODY_LIMIT":     "10485760",
+		"DUQ_PUBLIC_URL":                "",
+		"DUQ_PUBLIC_ADDR":               "127.0.0.1:0",
 	}
 }
 
@@ -95,14 +129,22 @@ func runCore(t *testing.T, revision string, env map[string]string, args ...strin
 // closedOutside is what the core opens outside its process when a test fails at any attempt to open it.
 func closedOutside(t *testing.T) outside {
 	t.Helper()
+	opened := func(what string) error {
+		t.Errorf("the run opened %s", what)
+		return errors.New("no " + what)
+	}
 	return outside{
-		database: func(context.Context, *pgxpool.Config) (database, error) {
-			t.Error("the run opened the database")
-			return database{}, errors.New("no database")
+		database: func(context.Context, *pgxpool.Config, string) (database, error) {
+			return database{}, opened("the database")
 		},
 		transport:  unreachableTransport{},
 		connectors: unreachableTransport{},
-		channels:   registry.Get,
+		channels:   channels,
+		executable: func() (string, error) { return "", opened("the program's path") },
+		engineListen: func(context.Context, string, string) (net.Listener, error) {
+			return nil, opened("the engine's listener")
+		},
+		engineDial: func(context.Context, string) (net.Conn, error) { return nil, opened("the engine's address") },
 	}
 }
 
@@ -117,22 +159,22 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 // secrets store, in memory.
 func inMemory(ids identity.Identity, store secrets.Store) outside {
 	return outside{
-		database: func(context.Context, *pgxpool.Config) (database, error) {
+		database: func(context.Context, *pgxpool.Config, string) (database, error) {
 			connected := connectorstest.New()
 			return database{
 				identity:       ids,
 				journal:        journaltest.New(),
 				connectors:     connected,
 				connectorTools: connected,
-				secrets:        func(*secretspg.Sealer) secrets.Store { return store },
-				prepare:        func(context.Context) error { return nil },
+				secrets:        store,
+				migrate:        func(context.Context) error { return nil },
 				ping:           func(context.Context) error { return nil },
 				close:          func() {},
 			}, nil
 		},
 		transport:  unreachableTransport{},
 		connectors: unreachableTransport{},
-		channels:   registry.Get,
+		channels:   channels,
 	}
 }
 
@@ -140,7 +182,7 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 func keptCredential(t *testing.T) *secretstest.Memory {
 	t.Helper()
 	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/"+channelName, "1:test-token-test-token-test-token-te"); err != nil {
+	if err := store.Put(t.Context(), "channel/"+channelName, "credential"); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -215,120 +257,79 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
-// assertOneLineError checks an exit with code 1 and one standard error line that starts with "duq: " and contains
-// want.
-func assertOneLineError(t *testing.T, r ran, want string) {
+// withKeptCredential is inMemory with an empty identity and a kept credential of the channel the tests configure.
+func withKeptCredential(t *testing.T) outside {
 	t.Helper()
-	if r.code != 1 {
-		t.Errorf("exit code %d, want 1", r.code)
+	return inMemory(identitytest.New(), keptCredential(t))
+}
+
+// withPostgres is closedOutside that opens the database in Postgres, as the core does.
+func withPostgres(t *testing.T) outside {
+	t.Helper()
+	open := closedOutside(t)
+	open.database = openPostgres
+	return open
+}
+
+func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
+	t.Parallel()
+	core := coreEnvironment(t)
+	provider := with(with(core, "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")
+	scenarios := []struct {
+		name  string
+		named string
+		env   map[string]string
+		open  func(t *testing.T) outside
+	}{
+		{"Core refuses to start without the database", "DUQ_POSTGRES_DSN", without(core, "DUQ_POSTGRES_DSN"), closedOutside},
+		{"Core refuses an address of the database it cannot parse", "DUQ_POSTGRES_DSN", with(core, "DUQ_POSTGRES_DSN", "not a dsn"), closedOutside},
+		{"Core refuses to start without the nodes' address", "DUQ_NODES_ADDR", without(core, "DUQ_NODES_ADDR"), closedOutside},
+		{"Pipeline: The core does not start without the node's name", "DUQ_NODE_NAME", without(core, "DUQ_NODE_NAME"), closedOutside},
+		{"Core refuses to start without the store key", "DUQ_STORE_KEY", without(core, "DUQ_STORE_KEY"), closedOutside},
+		{"Pipeline: Store key of a wrong form", "DUQ_STORE_KEY", with(core, "DUQ_STORE_KEY", "abc"), withPostgres},
+		{"Core refuses to start without the context limit", "DUQ_CONTEXT_LIMIT", without(core, "DUQ_CONTEXT_LIMIT"), closedOutside},
+		{"Core refuses a context limit of zero", "DUQ_CONTEXT_LIMIT", with(core, "DUQ_CONTEXT_LIMIT", "0"), closedOutside},
+		{"Core refuses a negative number of kept turns", "DUQ_CONTEXT_KEEP_TURNS", with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), closedOutside},
+		{"Core refuses to start without the search limit", "DUQ_TOOLS_SEARCH_LIMIT", without(core, "DUQ_TOOLS_SEARCH_LIMIT"), closedOutside},
+		{"Core refuses a search limit of zero", "DUQ_TOOLS_SEARCH_LIMIT", with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), closedOutside},
+		{"Core refuses to start without the listing limit", "DUQ_TOOLS_LISTING_LIMIT", without(core, "DUQ_TOOLS_LISTING_LIMIT"), closedOutside},
+		{"Core refuses a listing limit of zero", "DUQ_TOOLS_LISTING_LIMIT", with(core, "DUQ_TOOLS_LISTING_LIMIT", "0"), closedOutside},
+		{"Pipeline: A value that must be above zero is refused when it is read", "DUQ_ENGINE_TIMEOUT: not above zero: 0", with(provider, "DUQ_ENGINE_TIMEOUT", "0"), closedOutside},
+		{"Core refuses a provider's engine without an address", "DUQ_ENGINE_URL", with(provider, "DUQ_ENGINE_URL", ""), closedOutside},
+		{"Core refuses an unknown engine", "DUQ_ENGINE", with(core, "DUQ_ENGINE", "nothing"), closedOutside},
+		{"Core refuses to start without the registry's address", "DUQ_MCP_REGISTRY_URL", without(core, "DUQ_MCP_REGISTRY_URL"), closedOutside},
+		{"Core refuses a registry's address that is not one", "DUQ_MCP_REGISTRY_URL", with(core, "DUQ_MCP_REGISTRY_URL", "registry"), closedOutside},
+		{"Core refuses to start without the connectors' search limit", "DUQ_CONNECTORS_SEARCH_LIMIT", without(core, "DUQ_CONNECTORS_SEARCH_LIMIT"), closedOutside},
+		{"Core refuses a connectors' search limit of zero", "DUQ_CONNECTORS_SEARCH_LIMIT", with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "0"), closedOutside},
+		{"Core refuses to start without the connectors' time limit", "DUQ_CONNECTORS_TIMEOUT", without(core, "DUQ_CONNECTORS_TIMEOUT"), closedOutside},
+		{"Core refuses a connectors' time limit of zero", "DUQ_CONNECTORS_TIMEOUT", with(core, "DUQ_CONNECTORS_TIMEOUT", "0"), closedOutside},
+		{"Core refuses to start without the sign-ins' time limit", "DUQ_CONNECTORS_SIGNIN_TIMEOUT", without(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT"), closedOutside},
+		{"Core refuses a sign-ins' time limit of zero", "DUQ_CONNECTORS_SIGNIN_TIMEOUT", with(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT", "0"), closedOutside},
+		{"Core refuses to start without the bound of a server's tools", "DUQ_CONNECTORS_TOOLS_LIMIT", without(core, "DUQ_CONNECTORS_TOOLS_LIMIT"), closedOutside},
+		{"Core refuses a bound of a server's tools of zero", "DUQ_CONNECTORS_TOOLS_LIMIT", with(core, "DUQ_CONNECTORS_TOOLS_LIMIT", "0"), closedOutside},
+		{"Core refuses to start without the bound of a server's text", "DUQ_CONNECTORS_TEXT_LIMIT", without(core, "DUQ_CONNECTORS_TEXT_LIMIT"), closedOutside},
+		{"Core refuses a bound of a server's text of zero", "DUQ_CONNECTORS_TEXT_LIMIT", with(core, "DUQ_CONNECTORS_TEXT_LIMIT", "0"), closedOutside},
+		{"Core refuses to start without the bound of a call's result", "DUQ_CONNECTORS_RESULT_LIMIT", without(core, "DUQ_CONNECTORS_RESULT_LIMIT"), closedOutside},
+		{"Core refuses a bound of a call's result of zero", "DUQ_CONNECTORS_RESULT_LIMIT", with(core, "DUQ_CONNECTORS_RESULT_LIMIT", "0"), closedOutside},
+		{"Core refuses to start without the bound of a response", "DUQ_CONNECTORS_BODY_LIMIT", without(core, "DUQ_CONNECTORS_BODY_LIMIT"), closedOutside},
+		{"Core refuses a bound of a response of zero", "DUQ_CONNECTORS_BODY_LIMIT", with(core, "DUQ_CONNECTORS_BODY_LIMIT", "0"), closedOutside},
+		{"Core refuses to start without the public address", "DUQ_PUBLIC_URL", without(core, "DUQ_PUBLIC_URL"), closedOutside},
+		{"Core refuses a public address with a path", "DUQ_PUBLIC_URL", with(core, "DUQ_PUBLIC_URL", "https://duq.example/x"), closedOutside},
+		{"Core refuses a public address that is not HTTPS", "DUQ_PUBLIC_URL", with(core, "DUQ_PUBLIC_URL", "http://duq.example"), closedOutside},
+		{"Core refuses to start without the public listener's address", "DUQ_PUBLIC_ADDR", without(core, "DUQ_PUBLIC_ADDR"), closedOutside},
+		{"Core refuses to start without the engine's address", "DUQ_ENGINE_ADDR", without(core, "DUQ_ENGINE_ADDR"), closedOutside},
+		{"Core refuses to start without the default channel", "DUQ_DEFAULT_CHANNEL", without(core, "DUQ_DEFAULT_CHANNEL"), closedOutside},
+		{"A missing variable of the default channel stops the core", "DUQ_EXAMPLE_ADDRESS", without(core, "DUQ_EXAMPLE_ADDRESS"), withKeptCredential},
 	}
-	if !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 || !strings.HasSuffix(r.stderr, "\n") {
-		t.Errorf("stderr %q is not one line starting with %q", r.stderr, "duq: ")
-	}
-	if !strings.Contains(r.stderr, want) {
-		t.Errorf("stderr %q does not contain %q", r.stderr, want)
-	}
-}
-
-func TestCoreVariableAbsent(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_POSTGRES_DSN")), "DUQ_POSTGRES_DSN")
-}
-
-func TestCoreNamesAMissingNodesAddress(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NODES_ADDR")), "DUQ_NODES_ADDR")
-}
-
-func TestCoreNamesAMissingNodeName(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_NODE_NAME")), "DUQ_NODE_NAME")
-}
-
-func TestCoreNamesAMissingStoreKey(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_STORE_KEY")), "DUQ_STORE_KEY")
-}
-
-func TestCoreRefusesAStoreKeyOfAWrongForm(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_STORE_KEY", "abc")), "DUQ_STORE_KEY")
-}
-
-func TestCoreRefusesToStartWithoutTheContextLimit(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_CONTEXT_LIMIT")), "DUQ_CONTEXT_LIMIT")
-}
-
-func TestCoreRefusesAContextLimitOfZero(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_CONTEXT_LIMIT", "0")), "DUQ_CONTEXT_LIMIT")
-}
-
-func TestCoreRefusesANegativeNumberOfKeptTurns(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_CONTEXT_KEEP_TURNS", "-1")), "DUQ_CONTEXT_KEEP_TURNS")
-}
-
-func TestCoreRefusesToStartWithoutTheLimitsOfTheDiscovery(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"DUQ_TOOLS_SEARCH_LIMIT", "DUQ_TOOLS_LISTING_LIMIT"} {
-		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
-		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), name, "0")), name)
-	}
-}
-
-// Pipeline: A value that must be above zero is refused when it is read.
-func TestCoreRefusesAnEngineTimeLimitOfZero(t *testing.T) {
-	t.Parallel()
-	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")
-	assertOneLineError(t, runCore(t, "rev", with(env, "DUQ_ENGINE_TIMEOUT", "0")),
-		"DUQ_ENGINE_TIMEOUT: not above zero: 0")
-}
-
-func TestCoreRefusesAProviderEngineWithoutAnAddress(t *testing.T) {
-	t.Parallel()
-	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "")
-	assertOneLineError(t, runCore(t, "rev", env), "DUQ_ENGINE_URL")
-}
-
-func TestCoreRefusesToStartWithoutTheVariablesOfTheConnectors(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{
-		"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT", "DUQ_CONNECTORS_SIGNIN_TIMEOUT",
-		"DUQ_CONNECTORS_TOOLS_LIMIT", "DUQ_CONNECTORS_TEXT_LIMIT", "DUQ_CONNECTORS_RESULT_LIMIT", "DUQ_CONNECTORS_BODY_LIMIT",
-	} {
-		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
-	}
-}
-
-func TestCoreRefusesWrongValuesOfTheVariablesOfTheConnectors(t *testing.T) {
-	t.Parallel()
-	for name, value := range map[string]string{
-		"DUQ_MCP_REGISTRY_URL":          "registry",
-		"DUQ_CONNECTORS_SEARCH_LIMIT":   "0",
-		"DUQ_CONNECTORS_TIMEOUT":        "0",
-		"DUQ_CONNECTORS_SIGNIN_TIMEOUT": "0",
-		"DUQ_CONNECTORS_TOOLS_LIMIT":    "0",
-		"DUQ_CONNECTORS_TEXT_LIMIT":     "0",
-		"DUQ_CONNECTORS_RESULT_LIMIT":   "0",
-		"DUQ_CONNECTORS_BODY_LIMIT":     "0",
-	} {
-		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), name, value)), name)
-	}
-}
-
-func TestAPublicAddressThatIsNotAnHTTPSHostStopsTheCore(t *testing.T) {
-	t.Parallel()
-	for _, value := range []string{"https://duq.example/x", "http://duq.example"} {
-		assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_PUBLIC_URL", value)), "DUQ_PUBLIC_URL")
-	}
-}
-
-func TestCoreRefusesToStartWithoutTheVariablesOfThePublicAddress(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"DUQ_PUBLIC_URL", "DUQ_PUBLIC_ADDR"} {
-		assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), name)), name)
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			r := runCoreWith(t, scenario.open(t), "rev", scenario.env)
+			if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+				!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, scenario.named) {
+				t.Errorf("the core exited with %d and the standard error %q; want 1 and one line of duq: naming %s", r.code, r.stderr, scenario.named)
+			}
+		})
 	}
 }
 
@@ -336,119 +337,94 @@ func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 	t.Parallel()
 	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env)
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
-}
-
-func TestUnparseableDatabaseAddress(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_POSTGRES_DSN", "not a dsn")), "DUQ_POSTGRES_DSN")
-}
-
-func TestAMissingVariableOfTheDefaultChannelStopsTheCore(t *testing.T) {
-	t.Parallel()
-	open := inMemory(identitytest.New(), keptCredential(t))
-	assertOneLineError(t, runCoreWith(t, open, "rev", without(coreEnvironment(t), "DUQ_TELEGRAM_API_URL")), "DUQ_TELEGRAM_API_URL")
-}
-
-func TestUnknownEngineName(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing")), "DUQ_ENGINE")
-}
-
-// assertExit checks the exit code and that the standard error is the one line want.
-func assertExit(t *testing.T, r ran, code int, want string) {
-	t.Helper()
-	if r.code != code {
-		t.Errorf("exit code %d, want %d", r.code, code)
-	}
-	if r.stderr != want+"\n" {
-		t.Errorf("stderr %q, want %q", r.stderr, want+"\n")
+	if want := (ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}); r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
 	}
 }
 
 func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"))
-	assertExit(t, r, 1, `duq: DUQ_DEFAULT_CHANNEL: no channel named "nothing" is run by the core`)
-}
-
-func TestCoreRefusesToStartWithoutTheDefaultChannel(t *testing.T) {
-	t.Parallel()
-	assertOneLineError(t, runCore(t, "rev", without(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL")), "DUQ_DEFAULT_CHANNEL")
-}
-
-func TestCoreBuiltWithoutARevision(t *testing.T) {
-	t.Parallel()
-	assertExit(t, runCore(t, "", coreEnvironment(t)), 1, "duq: built without a revision")
-}
-
-func TestUnknownCoreSubcommand(t *testing.T) {
-	t.Parallel()
-	assertExit(t, runCore(t, "rev", coreEnvironment(t), "frobnicate"), 1, "duq: unknown command: frobnicate")
-}
-
-func TestExtraArgumentAfterHealthcheck(t *testing.T) {
-	t.Parallel()
-	assertExit(t, runCore(t, "rev", coreEnvironment(t), "healthcheck", "extra"), 1, "duq: unexpected argument: extra")
-}
-
-func TestExtraArgumentAfterLogin(t *testing.T) {
-	t.Parallel()
-	assertExit(t, runCore(t, "rev", coreEnvironment(t), "login", "extra"), 1, "duq: unexpected argument: extra")
-}
-
-func TestLoginStatusReportsAnError(t *testing.T) {
-	t.Parallel()
-	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login", "--status")
-	assertExit(t, r, 2, `duq: DUQ_ENGINE: no engine adapter named "nothing"`)
-}
-
-func TestExtraArgumentAfterInstall(t *testing.T) {
-	t.Parallel()
-	assertExit(t, runCore(t, "rev", nil, "install", "extra"), 1, "duq: unexpected argument: extra")
-}
-
-// TestLoginStartsWithoutTimeLimitsAndReportsAMissingRuntime runs duq login with the core's configuration, which holds
-// no time limit of a sign-in, so that it reaches the engine's runtime, whose executable does not exist.
-func TestLoginStartsWithoutTimeLimitsAndReportsAMissingRuntime(t *testing.T) {
-	t.Parallel()
-	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE_COMMAND", "/nonexistent/runtime"), "login")
-	assertOneLineError(t, r, "DUQ_ENGINE_COMMAND")
-}
-
-func TestPairingStatusWithoutAnOwner(t *testing.T) {
-	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), keptCredential(t)), "rev", coreEnvironment(t), "pair", "--status")
-	if r.code != 1 || r.stdout != "" || r.stderr != "" {
-		t.Fatalf("pair --status exited with %d, stdout %q, stderr %q; want 1 and nothing printed", r.code, r.stdout, r.stderr)
+	if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel named \"nothing\" is run by the core\n"}); r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
 	}
 }
 
-func TestPairingByAnIdentifier(t *testing.T) {
+func TestACoreBuiltWithoutARevisionDoesNotRun(t *testing.T) {
+	t.Parallel()
+	if r, want := runCore(t, "", coreEnvironment(t)), (ran{code: 1, stderr: "duq: built without a revision\n"}); r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
+	}
+}
+
+func TestAnUnknownCommandIsRefused(t *testing.T) {
+	t.Parallel()
+	if r, want := runCore(t, "rev", coreEnvironment(t), "frobnicate"), (ran{code: 1, stderr: "duq: unknown command: frobnicate\n"}); r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
+	}
+}
+
+func TestAnArgumentAfterACommandWithoutArgumentsIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"healthcheck", "login", "install", "credential", "engine"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			if r, want := runCore(t, "rev", coreEnvironment(t), command, "extra"), (ran{code: 1, stderr: "duq: unexpected argument: extra\n"}); r != want {
+				t.Errorf("duq %s extra left %+v, want %+v", command, r, want)
+			}
+		})
+	}
+}
+
+func TestTheLoginStatusOfAnUnknownEngineIsAnError(t *testing.T) {
+	t.Parallel()
+	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login", "--status")
+	if want := (ran{code: 2, stderr: "duq: DUQ_ENGINE: no engine adapter named \"nothing\"\n"}); r != want {
+		t.Errorf("duq login --status left %+v, want %+v", r, want)
+	}
+}
+
+func TestLoginNamesAMissingRuntime(t *testing.T) {
+	t.Parallel()
+	r := runCore(t, "rev", coreEnvironment(t), "login")
+	if r.code != 1 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "DUQ_ENGINE_COMMAND") {
+		t.Errorf("duq login left %+v, want 1 and one line naming DUQ_ENGINE_COMMAND", r)
+	}
+}
+
+func TestThePairingStatusWithoutAnOwnerIsOneAndSilent(t *testing.T) {
+	t.Parallel()
+	if r := runCoreWith(t, withKeptCredential(t), "rev", coreEnvironment(t), "pair", "--status"); r != (ran{code: 1}) {
+		t.Errorf("pair --status left %+v; want 1 and nothing printed", r)
+	}
+}
+
+func TestAPairingByAnIdentifierMakesThatPersonTheOwner(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()
 	env := coreEnvironment(t)
 
 	r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--external-id", "42")
 
-	if r.code != 0 || r.stdout != "Owner: 42\n" {
-		t.Fatalf("pair --external-id 42 exited with %d, stdout %q, stderr %q; want 0 and Owner: 42", r.code, r.stdout, r.stderr)
+	if r != (ran{stdout: "Owner: 42\n"}) {
+		t.Fatalf("pair --external-id 42 left %+v; want 0 and Owner: 42", r)
 	}
-	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r.code != 0 {
-		t.Fatalf("pair --status after the pairing exited with %d, stderr %q; want 0", r.code, r.stderr)
+	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r != (ran{}) {
+		t.Errorf("pair --status after the pairing left %+v; want 0 and nothing printed", r)
 	}
 }
 
-func TestCoreWithoutTheChannelsCredentialDoesNotStart(t *testing.T) {
+func TestWithoutTheChannelsCredentialTheCoreAndThePairingAreRefused(t *testing.T) {
 	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t))
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
-}
-
-func TestPairingWithoutTheChannelsCredentialIsRefused(t *testing.T) {
-	t.Parallel()
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "pair", "--external-id", "42")
-	assertExit(t, r, 1, "duq: the channel "+channelName+" has no credential; run the install command on the server")
+	want := ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}
+	for name, args := range map[string][]string{"core": nil, "pairing": {"pair", "--external-id", "42"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), args...); r != want {
+				t.Errorf("the run left %+v, want %+v", r, want)
+			}
+		})
+	}
 }
 
 func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
@@ -460,7 +436,9 @@ func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", coreEnvironment(t), append([]string{"switch"}, args...)...)
-			assertExit(t, r, 2, "duq: usage: duq switch <engine>")
+			if want := (ran{code: 2, stderr: "duq: usage: duq switch <engine>\n"}); r != want {
+				t.Errorf("duq switch left %+v, want %+v", r, want)
+			}
 		})
 	}
 }

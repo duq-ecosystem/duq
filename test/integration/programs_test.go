@@ -147,16 +147,10 @@ func closedPort(t *testing.T) string {
 	return port
 }
 
-// assertOneLineError checks an exit with code and one standard error line that starts with prefix and contains want.
-func assertOneLineError(t *testing.T, code, wantCode int, stderr, prefix, want string) {
-	t.Helper()
-	if code != wantCode {
-		t.Errorf("exit code %d, want %d", code, wantCode)
+// oneLine returns stderr without its line break when it is one line, and "" otherwise.
+func oneLine(stderr string) string {
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		return ""
 	}
-	if !strings.HasPrefix(stderr, prefix) || strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
-		t.Errorf("stderr %q is not one line starting with %q", stderr, prefix)
-	}
-	if !strings.Contains(stderr, want) {
-		t.Errorf("stderr %q does not contain %q", stderr, want)
-	}
+	return strings.TrimSuffix(stderr, "\n")
 }

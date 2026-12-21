@@ -53,11 +53,6 @@ func (p program) signedIn(ctx context.Context) (bool, error) {
 	return signedIn, runtimeError(err)
 }
 
-// databaseConfig names the core's database, for a sign-in that keeps what it obtains there.
-type databaseConfig struct {
-	PostgresDSN string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
-}
-
 // runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime, with the place of
 // its sign-in. When that place is the store of secrets, the core's database is opened and its migrations applied, as
 // the core does at its start; the returned function closes the database.
