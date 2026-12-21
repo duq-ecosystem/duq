@@ -66,14 +66,14 @@ func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMess
 	if i < 0 {
 		return tools.UnknownTool(name), nil
 	}
-	compact, err := normalizeArguments(arguments)
-	if err != nil {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, tools.Arguments(string(arguments))); err != nil {
 		return tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: %v", name, err), IsError: true}, nil
 	}
 	if list[i].Consequences {
-		return v.requestApproval(ctx, list[i], compact)
+		return v.requestApproval(ctx, list[i], compact.Bytes())
 	}
-	return v.gate.inner.Call(ctx, name, compact)
+	return v.gate.inner.Call(ctx, name, compact.Bytes())
 }
 
 // requestApproval records the call of tool with the arguments as pending, described by the tool's card when it has
@@ -90,23 +90,8 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 		}
 		description, arguments = card, frozen
 	}
-	pending := Pending{
-		ID:          v.nextID(),
-		Tool:        tool.Name,
-		Description: description,
-		Arguments:   arguments,
-	}
-	if err := v.rec.Record(ctx, pending); err != nil {
+	if err := v.rec.Record(ctx, Pending{ID: v.nextID(), Tool: tool.Name, Description: description, Arguments: arguments}); err != nil {
 		return tools.Result{}, err
 	}
 	return tools.Result{Content: confirmationRequested}, nil
-}
-
-// normalizeArguments returns the arguments of the call, as tools.Arguments gives them, compacted.
-func normalizeArguments(raw json.RawMessage) (json.RawMessage, error) {
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, tools.Arguments(string(raw))); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(buf.Bytes()), nil
 }
