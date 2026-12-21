@@ -17,7 +17,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -100,7 +100,7 @@ func Run(ctx context.Context, o Options) error {
 
 // closingNote returns the line under the closing of an installation whose default channel's installation is setup:
 // the channel's closing line when the run paired the owner, and none otherwise.
-func closingNote(setup *channel.Install, paired bool) string {
+func closingNote(setup *channeladapter.Install, paired bool) string {
 	if !paired {
 		return ""
 	}
@@ -111,7 +111,7 @@ func closingNote(setup *channel.Install, paired bool) string {
 // installation is setup, to the store of secrets unless it keeps one the platform accepts, gives the core the node's
 // key, and pairs the owner unless one is paired; existing and values are the variables of the existing .env and of the
 // written one. It returns whether it paired the owner.
-func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channel.Install) (bool, error) {
+func credentialAndOwner(ctx context.Context, o Options, existing, values map[string]string, setup *channeladapter.Install) (bool, error) {
 	kept, paired, err := databaseStep(ctx, o)
 	if err != nil {
 		return false, err

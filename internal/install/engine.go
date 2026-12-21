@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -37,19 +37,19 @@ func (c *config) url(ctx context.Context) (string, error) {
 }
 
 // adapter returns the chosen engine adapter.
-func (c *config) adapter(ctx context.Context) (engine.Adapter, error) {
+func (c *config) adapter(ctx context.Context) (engineadapter.Adapter, error) {
 	name, err := c.value(ctx, keyEngine)
 	if err != nil {
-		return engine.Adapter{}, err
+		return engineadapter.Adapter{}, err
 	}
 	return engineAdapter(name)
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
-func engineAdapter(name string) (engine.Adapter, error) {
+func engineAdapter(name string) (engineadapter.Adapter, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
-		return engine.Adapter{}, fmt.Errorf("%s: %w", keyEngine, err)
+		return engineadapter.Adapter{}, fmt.Errorf("%s: %w", keyEngine, err)
 	}
 	return adapter, nil
 }
@@ -117,7 +117,7 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 
 // runtimePath returns the path the vendor's installer of adapter puts the runtime's executable at in the home
 // directory home, and whether an executable file is there.
-func runtimePath(home string, adapter engine.Adapter) (string, bool) {
+func runtimePath(home string, adapter engineadapter.Adapter) (string, bool) {
 	path := filepath.Join(home, adapter.Setup.Executable)
 	return path, executable(path)
 }

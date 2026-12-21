@@ -12,13 +12,14 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
 // runtime is one process of the runtime and the connection to it.
 type runtime struct {
-	cfg              engine.Config
+	cfg              adapter.Config
 	system           string
 	mcpURL           string
 	mcpAuthorization string
@@ -58,7 +59,7 @@ func (c *call) message(toolParts ...dialog.Part) dialog.Message {
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with stop.
-func start(ctx context.Context, cfg engine.Config, system string, mcp mcpConfig) (*runtime, error) {
+func start(ctx context.Context, cfg adapter.Config, system string, mcp mcpConfig) (*runtime, error) {
 	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
 	proc, err := process.Start(cmd, cfg.Log)

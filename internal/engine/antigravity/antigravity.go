@@ -20,6 +20,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
@@ -64,13 +65,13 @@ const sessionNotFound = -32002
 const authenticationRequired = -32000
 
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
-func Adapter() engine.Adapter {
-	return engine.Adapter{
+func Adapter() adapter.Adapter {
+	return adapter.Adapter{
 		New:      New,
 		Login:    Login,
 		SignedIn: SignedIn,
 		Runtime:  true,
-		Setup: engine.Setup{
+		Setup: adapter.Setup{
 			Description: "Google Antigravity CLI, your Google account",
 			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 			Executable:  ".local/bin/agy",
@@ -80,7 +81,7 @@ func Adapter() engine.Adapter {
 
 // Engine runs calls on the Antigravity CLI.
 type Engine struct {
-	cfg    engine.Config
+	cfg    adapter.Config
 	rt     *runtime
 	bridge *mcpbridge.Bridge
 	closed bool
@@ -95,13 +96,13 @@ type mcpConfig struct {
 }
 
 // New returns the engine with its MCP bridge. The runtime starts with the first call.
-func New(cfg engine.Config) (engine.Engine, error) {
+func New(cfg adapter.Config) (engine.Engine, error) {
 	return &Engine{cfg: cfg, bridge: mcpbridge.New(cfg.Log)}, nil
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
 // status 0 means signed in, 1 signed out, and any other is an error.
-func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
+func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	err := command(ctx, cfg, "login", "--status").Run()
 	var exitErr *exec.ExitError
 	switch {
@@ -116,7 +117,7 @@ func SignedIn(ctx context.Context, cfg engine.Config) (bool, error) {
 
 // command returns the runtime's command with args, in the engine's directory, with the engine's environment and
 // none of this process's.
-func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
+func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
 	cmd.Dir = cfg.Dir
 	cmd.Env = []string{

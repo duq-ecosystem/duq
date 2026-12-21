@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/duq-ecosystem/duq/deploy"
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 )
 
@@ -170,7 +170,7 @@ func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, s
 }
 
 // defaultCredential returns the credential of the default channel of .env.example.
-func defaultCredential(t *testing.T) channel.Credential {
+func defaultCredential(t *testing.T) channeladapter.Credential {
 	t.Helper()
 	for _, line := range exampleEnv() {
 		if name, ok := strings.CutPrefix(line, "DUQ_DEFAULT_CHANNEL="); ok {
@@ -185,7 +185,7 @@ func defaultCredential(t *testing.T) channel.Credential {
 		}
 	}
 	t.Fatal(".env.example has no DUQ_DEFAULT_CHANNEL")
-	return channel.Credential{}
+	return channeladapter.Credential{}
 }
 
 // assertInterruptedOnce waits for the installer cmd on the terminal tty and requires that it ended with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -35,10 +35,10 @@ func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
 	t.Parallel()
 	s := &shownRefusals{}
 	attempts := 0
-	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
+	err := signInUntilAccepted(t.Context(), s, func(context.Context, engineadapter.Dialogue) error {
 		attempts++
 		if attempts < 3 {
-			return engine.RefusalError{Err: errors.New("the provider refused this key")}
+			return engineadapter.RefusalError{Err: errors.New("the provider refused this key")}
 		}
 		return nil
 	})
@@ -55,7 +55,7 @@ func TestAFailureThatIsNotARefusalEndsTheSignIn(t *testing.T) {
 	s := &shownRefusals{}
 	failure := errors.New("the runtime showed no sign-in link within 30 seconds")
 	attempts := 0
-	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
+	err := signInUntilAccepted(t.Context(), s, func(context.Context, engineadapter.Dialogue) error {
 		attempts++
 		return failure
 	})
@@ -136,11 +136,11 @@ func TestTheSignInOfAnEngineHasOnePlace(t *testing.T) {
 		opened++
 		return store, nil
 	}
-	none, err := cfg.credentials(engine.Adapter{}, open)
+	none, err := cfg.credentials(engineadapter.Adapter{}, open)
 	if err != nil || none != nil || opened != 0 {
 		t.Fatalf("without credentials the place is %v, %v, the store opened %d times; want nowhere and no store", none, err, opened)
 	}
-	inFile, err := cfg.credentials(engine.Adapter{Credentials: true, Runtime: true}, open)
+	inFile, err := cfg.credentials(engineadapter.Adapter{Credentials: true, Runtime: true}, open)
 	if err != nil || opened != 0 {
 		t.Fatalf("with a runtime the place errs with %v, the store opened %d times; want no store", err, opened)
 	}
@@ -150,7 +150,7 @@ func TestTheSignInOfAnEngineHasOnePlace(t *testing.T) {
 	if got := read(t, filepath.Join(cfg.EngineDir, "credential")); got != "file secret" {
 		t.Errorf("the file of the engine's directory holds %q, want %q", got, "file secret")
 	}
-	inStore, err := cfg.credentials(engine.Adapter{Credentials: true}, open)
+	inStore, err := cfg.credentials(engineadapter.Adapter{Credentials: true}, open)
 	if err != nil || opened != 1 {
 		t.Fatalf("without a runtime the place errs with %v, the store opened %d times; want the store once", err, opened)
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
@@ -93,7 +94,7 @@ func (p program) paired(ctx context.Context) (bool, error) {
 type pairer struct {
 	channel.Pairing
 	name  string
-	texts channel.Texts
+	texts channeladapter.Texts
 }
 
 // pairing returns the identity in the core's database and the default channel, which must implement the pairing; the

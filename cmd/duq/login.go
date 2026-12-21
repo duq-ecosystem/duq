@@ -11,7 +11,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
-	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -37,9 +37,11 @@ func (p program) login(ctx context.Context) error {
 		return interrupted(ctx, err)
 	}
 	defer closeDatabase()
-	owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
+	owner := engineadapter.Terminal{In: p.in, Out: p.out, Err: p.err}
 	return interrupted(ctx, runtimeError(signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out, p.environ),
-		func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d, owner) })))
+		func(ctx context.Context, d engineadapter.Dialogue) error {
+			return adapter.Login(ctx, engineCfg, d, owner)
+		})))
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
@@ -61,18 +63,18 @@ type databaseConfig struct {
 // runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime, with the place of
 // its sign-in. When that place is the store of secrets, the core's database is opened and its migrations applied, as
 // the core does at its start; the returned function closes the database.
-func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
+func (p program) runtimeAdapter(ctx context.Context) (engineadapter.Adapter, engineadapter.Config, func(), error) {
 	var cfg RuntimeConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	adapter, err := engineAdapter(cfg.Engine)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	engineCfg, err := cfg.engineConfig(adapter, slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	closeDatabase := func() {}
 	engineCfg.Credentials, err = cfg.credentials(adapter, func() (secrets.Store, error) {
@@ -84,7 +86,7 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 		return store, nil
 	})
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, nil, err
+		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	return adapter, engineCfg, closeDatabase, nil
 }
@@ -92,7 +94,7 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 // credentials returns where the sign-in of the configured engine, of adapter, is kept: nowhere for an adapter that
 // keeps nothing, the file of the engine's directory for an adapter with a runtime, and the store of secrets that store
 // returns otherwise; store is called only in the last case.
-func (c RuntimeConfig) credentials(adapter engine.Adapter, store func() (secrets.Store, error)) (engine.Credentials, error) {
+func (c RuntimeConfig) credentials(adapter engineadapter.Adapter, store func() (secrets.Store, error)) (engineadapter.Credentials, error) {
 	switch {
 	case !adapter.Credentials:
 		return nil, nil //nolint:nilnil // an adapter that keeps nothing has no place of its sign-in: its configuration holds no Credentials.
@@ -118,10 +120,10 @@ func runtimeError(err error) error {
 
 // signInUntilAccepted runs attempts of login through s until one ends otherwise than refused. The text of a refused
 // attempt is shown on s, and the next attempt starts.
-func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engine.Dialogue) error) error {
+func signInUntilAccepted(ctx context.Context, s screen.SignIn, login func(context.Context, engineadapter.Dialogue) error) error {
 	for {
 		err := login(ctx, s)
-		var refusal engine.RefusalError
+		var refusal engineadapter.RefusalError
 		if !errors.As(err, &refusal) {
 			return err
 		}

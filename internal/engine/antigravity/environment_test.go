@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
 // TestTheRuntimesCommandHoldsThreeVariables shows that none of the variables of the process that builds the command,
@@ -13,7 +13,7 @@ func TestTheRuntimesCommandHoldsThreeVariables(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	cmd := command(t.Context(), engine.Config{Command: "/runtime/agy", Dir: dir}, "acp")
+	cmd := command(t.Context(), adapter.Config{Command: "/runtime/agy", Dir: dir}, "acp")
 
 	want := []string{
 		"HOME=" + dir,

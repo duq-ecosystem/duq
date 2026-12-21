@@ -19,6 +19,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/api"
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
@@ -26,6 +27,7 @@ import (
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
@@ -131,35 +133,35 @@ func (c config) discover(turn tools.Provider) tools.Provider {
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
-func engineAdapter(name string) (engine.Adapter, error) {
+func engineAdapter(name string) (engineadapter.Adapter, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
-		return engine.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
+		return engineadapter.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
 	}
 	return adapter, nil
 }
 
 // engineConfig returns the configuration the engine adapter of the configuration, adapter, gets, with the model of
 // the level default.
-func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, transport http.RoundTripper) (engine.Config, error) {
+func (c RuntimeConfig) engineConfig(adapter engineadapter.Adapter, log *slog.Logger, transport http.RoundTripper) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
-		return engine.Config{}, err
+		return engineadapter.Config{}, err
 	}
 	model, err := table.Model(models.Default, c.Engine)
 	if err != nil {
-		return engine.Config{}, err
+		return engineadapter.Config{}, err
 	}
 	if !filepath.IsAbs(c.EngineCommand) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
+		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
 	}
 	if !filepath.IsAbs(c.EngineDir) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
+		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
 	}
 	if adapter.Setup.URL != "" && !webAddress(c.EngineURL) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
+		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
 	}
-	return engine.Config{
+	return engineadapter.Config{
 		Model:     model,
 		Command:   c.EngineCommand,
 		Dir:       c.EngineDir,
@@ -243,7 +245,7 @@ func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store
 
 // parts builds the default channel named name through its adapter, and the engine by newEngine, both with what they
 // keep in store.
-func (p program) parts(ctx context.Context, store secrets.Store, name string, chAdapter channel.Adapter,
+func (p program) parts(ctx context.Context, store secrets.Store, name string, chAdapter channeladapter.Adapter,
 	newEngine func(secrets.Store) (engine.Engine, error), log *slog.Logger,
 ) (channel.Channel, engine.Engine, error) {
 	ch, err := defaultChannel(ctx, name, chAdapter, p.env, store, p.open.transport, log)

@@ -6,7 +6,7 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -64,14 +64,14 @@ func (p program) keepCredential(ctx context.Context) error {
 
 // channelStore returns the name of the default channel, its adapter and the store of secrets in the core's database,
 // with the schema applied; the returned function closes the database.
-func (p program) channelStore(ctx context.Context) (string, channel.Adapter, secrets.Store, func(), error) {
+func (p program) channelStore(ctx context.Context) (string, channeladapter.Adapter, secrets.Store, func(), error) {
 	name, adapter, err := p.channelAdapter()
 	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
+		return "", channeladapter.Adapter{}, nil, nil, err
 	}
 	db, store, err := p.openStore(ctx)
 	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
+		return "", channeladapter.Adapter{}, nil, nil, err
 	}
 	return name, adapter, store, db.close, nil
 }

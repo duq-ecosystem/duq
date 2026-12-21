@@ -15,6 +15,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -87,8 +88,8 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 // unreachable returns the configuration of a provider no request reaches, so that a check of a key fails at once.
-func unreachable() engine.Config {
-	return engine.Config{URL: "http://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
+func unreachable() adapter.Config {
+	return adapter.Config{URL: "http://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
 }
 
 // answers is a sign-in dialogue in which the owner types the given answers in order. It records the errors of the
@@ -115,7 +116,7 @@ func (a *answers) Ask(_ context.Context, question string) (string, error) {
 func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 	t.Parallel()
 	d := &answers{given: []string{"sk-sent"}}
-	err := Login(t.Context(), unreachable(), d, engine.Terminal{})
+	err := Login(t.Context(), unreachable(), d, adapter.Terminal{})
 	if want := []string{"API key of the model provider"}; !slices.Equal(d.asked, want) {
 		t.Fatalf("the sign-in asked %q, want %q", d.asked, want)
 	}
@@ -211,7 +212,7 @@ func (s *streamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func newTestEngine(tr http.RoundTripper) engine.Engine {
-	eng, err := New(engine.Config{
+	eng, err := New(adapter.Config{
 		Model:       "test-model",
 		URL:         "http://provider.invalid",
 		Timeout:     time.Minute,

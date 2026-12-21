@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
 // Credentials keeps the secret of the engine whose directory is dir.
@@ -18,7 +18,7 @@ type Credentials struct {
 	dir string
 }
 
-var _ engine.Credentials = (*Credentials)(nil)
+var _ adapter.Credentials = (*Credentials)(nil)
 
 // New returns the credentials kept in the directory dir.
 func New(dir string) *Credentials {

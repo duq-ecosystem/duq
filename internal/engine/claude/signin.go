@@ -29,7 +29,7 @@ import (
 	"github.com/vito/midterm"
 	"golang.org/x/term"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
 var (
@@ -53,7 +53,7 @@ var (
 // Login runs "<CLI> setup-token" on a pseudo-terminal of the size of the owner's terminal that passes it through, reads
 // the token off the CLI's screen while it runs, and, within the dialogue's check, checks it by one step of the CLI with it
 // and keeps it. The CLI's sign-in is a dialogue of its own, so Login needs a terminal.
-func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.Terminal) error {
+func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, t adapter.Terminal) error {
 	if !term.IsTerminal(int(t.In.Fd())) {
 		return errNoTerminal
 	}
