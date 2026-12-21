@@ -223,7 +223,7 @@ the agent's gate records its approvals in that order and takes no calls at once.
 ### Requirement: The budget of engine-isolation
 Working code, without blank and comment lines, SHALL be at most: `internal/engine/remote` 453,
 `internal/engine/antigravity` 470, of which `signin.go` 25, `internal/credentials/file` 37; 960 in all; generated
-code is not counted. Tests SHALL be at most: `remote` 548, `antigravity` 343, `credentials/file` 37; 928 in all.
+code is not counted. Tests SHALL be at most: `remote` 531, `antigravity` 335, `credentials/file` 30; 896 in all.
 
 #### Scenario: A pull request to engine-isolation states its lines
 - **WHEN** a pull request changes a file of one of these packages

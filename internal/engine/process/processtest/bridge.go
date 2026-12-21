@@ -1,0 +1,54 @@
+package processtest
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+)
+
+// Bridge is the listener of an mcpbridge.Bridge in the test's process: it keeps the handler the bridge serves, which
+// a runtime of the test reaches through it as through an http.RoundTripper.
+type Bridge struct {
+	mu      sync.Mutex
+	handler http.Handler
+}
+
+// Listen is the bridge's mcpbridge.Listen: it keeps handler and answers at an address no network serves.
+func (b *Bridge) Listen(_ context.Context, handler http.Handler) (string, func() error, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.handler = handler
+	return "http://bridge.test/mcp", func() error { return nil }, nil
+}
+
+// RoundTrip serves req by the kept handler.
+func (b *Bridge) RoundTrip(req *http.Request) (*http.Response, error) {
+	b.mu.Lock()
+	handler := b.handler
+	b.mu.Unlock()
+	if handler == nil {
+		return nil, errors.New("the bridge does not listen")
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
+// Client returns the HTTP client of a runtime that presents authorization to the bridge.
+func (b *Bridge) Client(authorization string) *http.Client {
+	return &http.Client{Transport: presenting{bridge: b, authorization: authorization}}
+}
+
+// presenting is the transport of a runtime that presents authorization to the bridge.
+type presenting struct {
+	bridge        *Bridge
+	authorization string
+}
+
+func (p presenting) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", p.authorization)
+	return p.bridge.RoundTrip(req)
+}

@@ -39,9 +39,9 @@ type Kept[R Runtime] struct {
 	closed  bool
 }
 
-// NewKept returns the frame of the configuration, with no runtime started.
-func NewKept[R Runtime](cfg adapter.Config) *Kept[R] {
-	return &Kept[R]{timeout: cfg.Timeout, bridge: mcpbridge.New(cfg.Log)}
+// NewKept returns the frame of the configuration that offers a step's tools through bridge, with no runtime started.
+func NewKept[R Runtime](cfg adapter.Config, bridge *mcpbridge.Bridge) *Kept[R] {
+	return &Kept[R]{timeout: cfg.Timeout, bridge: bridge}
 }
 
 // Run runs step within the timeout, with the tools of provider offered to the runtime, and returns the reply of its

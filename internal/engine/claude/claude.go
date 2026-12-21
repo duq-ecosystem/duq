@@ -84,7 +84,7 @@ func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 
 // check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
 func check(ctx context.Context, cfg adapter.Config, token string) error {
-	e := newEngine(cfg)
+	e := newEngine(cfg, mcpbridge.Loopback)
 	_, err := e.timed(ctx, engine.Request{
 		System:   "Answer in one word.",
 		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "Hello")},
@@ -102,12 +102,12 @@ type Engine struct {
 
 // New returns the engine. The CLI starts with the first call.
 func New(cfg adapter.Config) (engine.Engine, error) {
-	return newEngine(cfg), nil
+	return newEngine(cfg, mcpbridge.Loopback), nil
 }
 
-// newEngine returns the engine of the configuration.
-func newEngine(cfg adapter.Config) *Engine {
-	return &Engine{Kept: process.NewKept[*cli](cfg), cfg: cfg, spawn: process.Start}
+// newEngine returns the engine of the configuration whose bridge listen serves.
+func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
+	return &Engine{Kept: process.NewKept[*cli](cfg, mcpbridge.New(cfg.Log, listen)), cfg: cfg, spawn: process.Start}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
