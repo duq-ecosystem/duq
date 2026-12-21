@@ -508,13 +508,42 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment, internal/atomicfile and internal/nodes for its name pattern only (A-3, D-6)
+              desc: cmd/duq-node imports internal/node, internal/version, internal/environment, internal/atomicfile and internal/nodes for its name pattern only (A-3)
           allow:
             - github.com/duq-ecosystem/duq/internal/atomicfile$
-            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/duq-ecosystem/duq/internal/node$
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/environment$
+        node:
+          list-mode: strict
+          files:
+            - "**/internal/node/**"
+            - "!$test"
+          allow:
+            # The standard library without os, os/exec, net and syscall: the node's application reaches nothing of
+            # the machine; cmd/duq-node does (A-2).
+            - context$
+            - errors$
+            - fmt$
+            - log/slog$
+            - math/rand/v2$
+            - sync$
+            - sync/atomic$
+            - time$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
+        grpctunnel:
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/node/**"
+            - "!**/internal/nodes/link/**"
+          deny:
+            - pkg: github.com/jhump/grpctunnel
+              desc: the tunnel of the nodes is used only by internal/node and internal/nodes/link (A-3)
         cmd:
           files:
             - $all

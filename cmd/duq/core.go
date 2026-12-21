@@ -28,7 +28,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
-	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
@@ -267,7 +266,7 @@ type server struct {
 	db  database
 	// ch is the default channel, the one channel the core runs.
 	ch channel.Channel
-	// nodes serves the streams of the nodes and asks the nodes through them.
+	// nodes accepts the tunnels of the nodes and asks the nodes through them.
 	nodes *link.Link
 	// signIns are the sign-ins to the servers of the connectors.
 	signIns *manager.SignIns
@@ -296,8 +295,8 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err != nil {
 		return err
 	}
-	linkServer := grpc.NewServer()
-	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
+	linkServer := grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
+	linkServer.RegisterService(s.nodes.Service())
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
 	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))

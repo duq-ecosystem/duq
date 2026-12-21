@@ -5,3 +5,8 @@ lint:
 breaking:
   use:
     - FILE
+  ignore_only:
+    # Retired: the frames of LinkService; the core calls NodeService over a reverse tunnel (node-tunnel).
+    FILE_NO_DELETE:
+      - duq/node/v1/link.proto
+      - duq/node/v1/info.proto

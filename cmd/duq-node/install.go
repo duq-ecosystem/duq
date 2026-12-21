@@ -31,9 +31,9 @@ Restart=always
 WantedBy=multi-user.target
 `
 
-// Install writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
+// install writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
 // reloads systemd, enables the unit, and restarts it; each systemctl call writes its standard error to stderr.
-func Install(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
+func install(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
 	if envFile == "" {
 		return errors.New("--env-file is required")
 	}
