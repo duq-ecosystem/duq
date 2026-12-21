@@ -1,4 +1,4 @@
-package connectors
+package manager
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -35,7 +36,7 @@ func (v *vault) keys(ctx context.Context, name string) (map[string]string, error
 
 // headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
 // every required header that is not asked of the owner.
-func (v *vault) headers(ctx context.Context, c Connector) (map[string]string, error) {
+func (v *vault) headers(ctx context.Context, c connectors.Connector) (map[string]string, error) {
 	headers, err := v.keys(ctx, c.Name)
 	if err != nil {
 		return nil, err
@@ -49,18 +50,18 @@ func (v *vault) headers(ctx context.Context, c Connector) (map[string]string, er
 }
 
 // server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
-func (v *vault) server(ctx context.Context, c Connector) (Server, error) {
+func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.Server, error) {
 	headers, err := v.headers(ctx, c)
 	if err != nil {
-		return Server{}, err
+		return connectors.Server{}, err
 	}
-	s := Server{URL: c.URL, Transport: c.Transport, Headers: headers}
+	s := connectors.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
 	g, err := v.grant(ctx, c.Name)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return s, nil
 	case err != nil:
-		return Server{}, err
+		return connectors.Server{}, err
 	}
 	s.OAuth = v.oauth(c.Name, g)
 	return s, nil
@@ -73,15 +74,15 @@ func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error)
 
 // oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none; the connector's
 // renewals are made one at a time, each from the grant kept last.
-func (v *vault) oauth(name string, g json.RawMessage) *OAuth {
+func (v *vault) oauth(name string, g json.RawMessage) *connectors.OAuth {
 	v.mu.Lock()
 	if _, ok := v.renewals[name]; !ok {
 		v.renewals[name] = &sync.Mutex{}
 	}
 	renewals := v.renewals[name]
 	v.mu.Unlock()
-	return &OAuth{
-		Client: ClientDocument(v.publicURL), Grant: g, Keep: v.keep(name), Renewals: renewals,
+	return &connectors.OAuth{
+		Client: connectors.ClientDocument(v.publicURL), Grant: g, Keep: v.keep(name), Renewals: renewals,
 		Kept: func(ctx context.Context) (json.RawMessage, error) { return v.grant(ctx, name) },
 	}
 }
@@ -134,11 +135,11 @@ func secretName(name string) string {
 
 // waiting returns the first header of c that is required and asked of the owner and has no kept value in keys, and
 // whether there is one.
-func waiting(c Connector, keys map[string]string) (Header, bool) {
+func waiting(c connectors.Connector, keys map[string]string) (connectors.Header, bool) {
 	for _, h := range c.Headers {
 		if _, kept := keys[h.Name]; h.Required && asked(h.Value) && !kept {
 			return h, true
 		}
 	}
-	return Header{}, false
+	return connectors.Header{}, false
 }

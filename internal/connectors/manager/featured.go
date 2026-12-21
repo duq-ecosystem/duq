@@ -1,9 +1,11 @@
-package connectors
+package manager
 
 import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
 // featuredJSON is the list of the servers shipped with Duq, told first.
@@ -13,7 +15,7 @@ var featuredJSON []byte
 
 // Featured is a server of the list shipped with Duq.
 type Featured struct {
-	Connector
+	connectors.Connector
 	Description string `json:"description"`
 }
 

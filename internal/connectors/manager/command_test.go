@@ -1,4 +1,4 @@
-package connectors_test
+package manager_test
 
 import (
 	"context"
@@ -8,12 +8,13 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
 
 // run runs the command of the manager named name with the words and returns the text it replied.
-func run(t *testing.T, manager *connectors.Manager, name, words string) string {
+func run(t *testing.T, m *manager.Manager, name, words string) string {
 	t.Helper()
-	commands := manager.Commands()
+	commands := m.Commands()
 	i := slices.IndexFunc(commands, func(c command.Command) bool { return c.Name() == name })
 	if i < 0 {
 		t.Fatalf("the manager has no command %s", name)

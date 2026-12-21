@@ -21,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/discovery"
@@ -104,9 +105,9 @@ func (c ConnectorsConfig) check() error {
 // manager returns the manager of the connectors in store, with their keys and sign-ins in keys, signed in to by
 // signIns, that reaches the servers and the registry through transport.
 func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, transport http.RoundTripper,
-	signIns *connectors.SignIns,
-) (*connectors.Manager, error) {
-	return connectors.NewManager(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit),
+	signIns *manager.SignIns,
+) (*manager.Manager, error) {
+	return manager.New(store, mcp.New(transport, time.Duration(c.Timeout)*time.Second, c.ResultLimit, c.BodyLimit),
 		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
@@ -211,7 +212,7 @@ func (p program) core(ctx context.Context) error {
 		return err
 	}
 	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = connectors.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
+	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
 		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
 	if err := s.build(cfg, limits, eng, store, p.open.connectors); err != nil {
 		return errors.Join(err, eng.Close())
@@ -223,7 +224,7 @@ func (p program) core(ctx context.Context) error {
 // build builds the agent of the core on eng, with the connectors of the core, kept in store and reached through
 // transport, as its tools and commands, and the engine command.
 func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store secrets.Store, transport http.RoundTripper) error {
-	manager, err := cfg.manager(s.db.connectors, store, transport, s.signIns)
+	connected, err := cfg.manager(s.db.connectors, store, transport, s.signIns)
 	if err != nil {
 		return err
 	}
@@ -231,10 +232,10 @@ func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Tools: cfg.discover,
+		Log: s.log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
 		Journal:  s.db.journal,
 		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: s.ch.Name(), Commands: append(manager.Commands(), engineCommand), Channels: []channel.Channel{s.ch},
+		DefaultChannel: s.ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{s.ch},
 	})
 	return err
 }
@@ -270,7 +271,7 @@ type server struct {
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
 	// signIns are the sign-ins to the servers of the connectors.
-	signIns *connectors.SignIns
+	signIns *manager.SignIns
 	// agent is Duq, which run starts. It is built with the sign-ins, whose tell reaches the owner through it.
 	agent *agent.Agent
 	// revision is the build revision the core reports.

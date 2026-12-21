@@ -1,4 +1,4 @@
-package connectors_test
+package manager_test
 
 import (
 	"context"
@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -352,7 +353,7 @@ func TestAFailingTokenEndpointIsNotASignOut(t *testing.T) {
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, "t0", "1999-01-01T00:00:00Z")
 
-		got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+		got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 		if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of srv did not answer: ") {
 			t.Fatalf("Call returned %+v, %v; want the call's error", got, err)
@@ -396,7 +397,7 @@ func TestTheTokenGoesWithEveryCallAndNowhereElse(t *testing.T) {
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, "t1", never)
 
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 	if err != nil || got.Content != "done" {
 		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
@@ -421,7 +422,7 @@ func TestARenewedTokenIsKept(t *testing.T) {
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, "t1", "2000-01-01T00:00:00Z")
 
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 	if err != nil || got.Content != "done" {
 		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
@@ -448,7 +449,7 @@ func TestTwoCallsRenewOnce(t *testing.T) {
 		f.protect(t, []string{"t2"}, sdkTool("find", "Finds"))
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, "t1", "1999-01-01T00:00:00Z")
-		p := connectors.NewProvider(f.manager)
+		p := manager.NewProvider(f.manager)
 
 		var wg sync.WaitGroup
 		results := make([]string, 2)
@@ -494,7 +495,7 @@ func TestACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, "t0", "1999-01-01T00:00:00Z")
 
-		got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+		got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 		if err != nil {
 			t.Fatal(err)
@@ -592,7 +593,7 @@ func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 				f.keep(t, "srv", connectors.Free, "find")
 				f.grant(t, "t0", "1999-01-01T00:00:00Z")
 
-				got, err := connectors.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+				got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 				if err != nil {
 					t.Fatal(err)
