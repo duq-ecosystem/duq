@@ -144,7 +144,7 @@ func TestPipelineATextIsSentAsItsMarkdown(t *testing.T) {
 func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) {
 	t.Parallel()
 	err := unreachable(t).Check(t.Context())
-	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") || strings.Contains(err.Error(), strings.Repeat("a", 35)) {
+	if err == nil || !strings.HasPrefix(err.Error(), "telegram getMe: ") || strings.Contains(err.Error(), credential) {
 		t.Fatalf("Check returned %v, want an error that starts with %q and holds no token", err, "telegram getMe: ")
 	}
 }
