@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
-	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
@@ -114,26 +113,11 @@ type finishedData struct {
 	Error string `json:"error,omitempty"`
 }
 
-// approvalRequestedData is the data of an approval.requested event.
+// approvalRequestedData is the data of an approval.requested event: the pending call and where its card is shown.
 type approvalRequestedData struct {
-	ID          string          `json:"id"`
-	Tool        string          `json:"tool"`
-	Description string          `json:"description"`
-	Arguments   json.RawMessage `json:"arguments"`
-	Channel     string          `json:"channel"`
-	Address     string          `json:"address"`
-}
-
-// requestedData returns the data of the approval.requested of the pending call p shown at the address of the channel.
-func requestedData(p approval.Pending, channel, address string) approvalRequestedData {
-	return approvalRequestedData{
-		ID: p.ID, Tool: p.Tool, Description: p.Description, Arguments: p.Arguments, Channel: channel, Address: address,
-	}
-}
-
-// pending returns the pending call the approval.requested d records.
-func (d approvalRequestedData) pending() approval.Pending {
-	return approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments}
+	approval.Pending
+	Channel string `json:"channel"`
+	Address string `json:"address"`
 }
 
 // approvalShownData is the data of an approval.shown event.
@@ -142,11 +126,20 @@ type approvalShownData struct {
 	MessageID string `json:"message_id"`
 }
 
+// decision is how an approval was decided, as an approval.decided keeps it.
+type decision string
+
+// The decisions of an approval: by the owner's press, or left unanswered by the owner's next message.
+const (
+	approved   decision = "approved"
+	rejected   decision = "rejected"
+	unanswered decision = "unanswered"
+)
+
 // approvalDecidedData is the data of an approval.decided event.
 type approvalDecidedData struct {
-	ID string `json:"id"`
-	// Status is the channel.ApprovalStatus of the decision.
-	Status string `json:"status"`
+	ID     string   `json:"id"`
+	Status decision `json:"status"`
 }
 
 // toolExecutedData is the data of a tool.executed event.
@@ -205,7 +198,7 @@ type openApproval struct {
 // decidedApproval records the approval decided on a kindApproval turn.
 type decidedApproval struct {
 	approval.Pending
-	status channel.ApprovalStatus
+	status decision
 }
 
 // text is what the owner is sent once the turn has finished, and whether anything is sent.
@@ -484,8 +477,7 @@ func (s *state) decided(t *turn, e journal.Event) error {
 	if err != nil {
 		return err
 	}
-	status := channel.ApprovalStatus(d.Status)
-	if status != channel.ApprovalApproved && status != channel.ApprovalRejected && status != channel.ApprovalUnanswered {
+	if d.Status != approved && d.Status != rejected && d.Status != unanswered {
 		return fmt.Errorf("unknown approval status %q", d.Status)
 	}
 	ap := s.approval(d.ID)
@@ -497,11 +489,11 @@ func (s *state) decided(t *turn, e journal.Event) error {
 	if asking := s.turn(ap.turn); asking != nil {
 		s.closeIfComplete(asking)
 	}
-	if status == channel.ApprovalUnanswered {
+	if d.Status == unanswered {
 		t.unanswered = append(t.unanswered, *ap)
 		return nil
 	}
-	t.decided = &decidedApproval{Pending: ap.pending(), status: status}
+	t.decided = &decidedApproval{Pending: ap.Pending, status: d.Status}
 	return nil
 }
 

@@ -60,16 +60,6 @@ type Drafts interface {
 // ErrDraftLater is the outcome of a draft the platform's limits do not allow now; a later one may be shown.
 var ErrDraftLater = errors.New("the platform allows no draft now")
 
-// ApprovalStatus is the terminal state of an approval card.
-type ApprovalStatus string
-
-// The terminal states of an approval card.
-const (
-	ApprovalApproved   ApprovalStatus = "approved"
-	ApprovalRejected   ApprovalStatus = "rejected"
-	ApprovalUnanswered ApprovalStatus = "unanswered"
-)
-
 // ApprovalCard is a confirmation prompt for a tool call awaiting the owner's decision.
 type ApprovalCard struct {
 	ID          string

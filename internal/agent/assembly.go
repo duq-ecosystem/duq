@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
@@ -52,7 +51,7 @@ func (t *turn) messageSeen() dialog.Message {
 // of an approved call, its outcome.
 func (t *turn) approvalNotice() dialog.Message {
 	d := t.decided
-	if d.status == channel.ApprovalRejected {
+	if d.status == rejected {
 		return dialog.TextMessage(dialog.User, fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments)))
 	}
 	outcome := "executed"

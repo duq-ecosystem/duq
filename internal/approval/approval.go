@@ -13,7 +13,8 @@ import (
 
 const confirmationRequested = "Confirmation requested from the owner in the chat; the action has not run yet."
 
-// Pending holds a frozen tool call waiting for the owner's explicit confirmation.
+// Pending holds a frozen tool call waiting for the owner's explicit confirmation. Its JSON names are those the
+// journal keeps of it.
 type Pending struct {
 	ID          string          `json:"id"`
 	Tool        string          `json:"tool"`

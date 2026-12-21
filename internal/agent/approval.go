@@ -46,7 +46,7 @@ func nothingBefore(context.Context, *turn) error { return nil }
 // closeUnanswered closes every approval still undecided as unanswered by the turn t.
 func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
 	for _, ap := range r.ledger.pending() {
-		if err := r.decide(ctx, t.seq, ap, channel.ApprovalUnanswered); err != nil {
+		if err := r.decide(ctx, t.seq, ap, unanswered); err != nil {
 			return err
 		}
 	}
@@ -76,9 +76,9 @@ func (r *approvals) decidePress(ctx context.Context, t *turn) (bool, error) {
 	if ap == nil {
 		return false, nil
 	}
-	status := channel.ApprovalRejected
+	status := rejected
 	if t.input.Approved {
-		status = channel.ApprovalApproved
+		status = approved
 	}
 	return true, r.decide(ctx, t.seq, ap, status)
 }
@@ -94,7 +94,7 @@ func (r *approvals) endWithoutStep(ctx context.Context, t *turn) error {
 
 // runApproved runs the approved call of the turn t once and appends its outcome; a call that fails fails the turn.
 func (r *approvals) runApproved(ctx context.Context, t *turn) error {
-	if t.decided.status != channel.ApprovalApproved || t.executed != nil {
+	if t.decided.status != approved || t.executed != nil {
 		return nil
 	}
 	res, err := r.execute(ctx, t.decided.Pending)
@@ -107,11 +107,11 @@ func (r *approvals) runApproved(ctx context.Context, t *turn) error {
 }
 
 // decide clears the card of the approval ap and appends its approval.decided as status to the turn seq.
-func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status channel.ApprovalStatus) error {
+func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status decision) error {
 	if err := r.resolve(ctx, ap); err != nil {
 		return err
 	}
-	return r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: string(status)})
+	return r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status})
 }
 
 // resolve clears the buttons of the card of the approval ap, when it was shown.
@@ -143,7 +143,7 @@ func (r *approvals) cards(name string) (channel.Approvals, error) {
 func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
 	events := make([]journal.Event, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, requestedData(p, r.place.channel, r.place.address))
+		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: r.place.channel, Address: r.place.address})
 		if err != nil {
 			return nil, err
 		}
