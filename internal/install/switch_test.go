@@ -1,6 +1,7 @@
 package install_test
 
 import (
+	"io"
 	"maps"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func switched(t *testing.T, existing map[string]string, name string, runtime boo
 		s.calls = nil
 	}
 	return o, s, install.Switch(t.Context(), install.SwitchOptions{
-		Dir: o.Dir, Out: o.Out, Err: o.Err, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+		Dir: o.Dir, Out: io.Discard, Err: io.Discard, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
 	}, name)
 }
 
