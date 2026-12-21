@@ -56,7 +56,8 @@ connects to Duq by MCP or by A2A.
     `github.com/google/jsonschema-go/jsonschema`. `internal/command/enginecommand` imports the standard library and
     `internal/command`.
   - Engine adapters, besides the standard library, `internal/engine`, `internal/dialog` and `internal/tools`:
-    `internal/engine/native` imports `internal/engine/process`; `internal/engine/claude` imports
+    `internal/engine/native` imports `internal/engine/process` and `github.com/openai/openai-go/v4`, which nothing
+    else imports; `internal/engine/claude` imports
     `internal/engine/process`, `internal/engine/mcpbridge`, `internal/engine/transcript`, `internal/atomicfile`,
     `github.com/creack/pty`, `github.com/muesli/cancelreader`, `github.com/vito/midterm` and `golang.org/x/term`;
     `internal/engine/antigravity` imports `internal/engine/process`, `internal/engine/mcpbridge`,

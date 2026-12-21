@@ -1,7 +1,10 @@
 ## Decisions
 
-- **D-1 The client.** `New` builds `openai.NewClient(option.WithBaseURL(cfg.URL), option.WithHTTPClient(&http.Client{Transport: cfg.Transport}), option.WithMaxRetries(0))`;
-  the key of a step is given by `option.WithAPIKey` on the call. The adapter's timeout stays `process.Timed`.
+- **D-1 The client.** `New` builds `openai.NewChatCompletionService` and the sign-in `openai.NewModelService` from
+  `option.WithBaseURL(cfg.URL), option.WithHTTPClient(&http.Client{Transport: cfg.Transport}), option.WithMaxRetries(0)`
+  alone: `openai.NewClient` adds the `OPENAI_*` variables of the machine's environment, which no engine adapter reads
+  (`A-3`). The key of a step is given by `option.WithAPIKey` on the call. The adapter's timeout stays `process.Timed`.
+  The library sends a key over `https` only: an `http` address of a provider fails the call with the library's error.
 - **D-2 A completion.** `complete` calls `Chat.Completions.NewStreaming` with `stream_options.include_usage`, feeds
   each chunk to a `ChatCompletionAccumulator`, and reports to the watcher after each chunk the reasoning and the
   content so far, as `engine.Message` builds them. A stream that ends without a finish reason fails the call as now.
