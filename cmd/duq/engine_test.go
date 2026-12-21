@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"testing"
+	"testing/synctest"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
@@ -266,4 +267,55 @@ func TestTheCoresEngineWithoutARuntimeRunsInItsProcess(t *testing.T) {
 			}
 		})
 	}
+}
+
+// heldStep is an engine.Engine of the test whose step runs until release is closed, and whose Close closes closed.
+type heldStep struct{ started, release, closed chan struct{} }
+
+func (e heldStep) Step(context.Context, engine.Request) (engine.Reply, error) {
+	close(e.started)
+	<-e.release
+	return engine.Reply{}, nil
+}
+
+func (e heldStep) Close() error {
+	close(e.closed)
+	return nil
+}
+
+func TestPipelineAStopWaitsForTheStep(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		lis := bufconn.Listen(1 << 20)
+		eng := heldStep{started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
+		ctx, stop := context.WithCancel(t.Context())
+		served := make(chan error, 1)
+		go func() { served <- serveOn(ctx, lis, eng) }()
+		client, err := program{open: servedOn(t, lis)}.remoteEngine("engine:9091")
+		if err != nil {
+			t.Fatal(err)
+		}
+		stepped := make(chan error, 1)
+		go func() {
+			_, err := client.Step(t.Context(), engine.Request{})
+			stepped <- err
+		}()
+		<-eng.started
+
+		stop()
+		synctest.Wait()
+
+		select {
+		case <-eng.closed:
+			t.Error("the engine was closed while its step ran")
+		default:
+		}
+		close(eng.release)
+		if err := <-stepped; err == nil {
+			t.Error("the step's call ended without an error, although the service stopped under it")
+		}
+		if err := errors.Join(<-served, client.Close()); err != nil {
+			t.Error(err)
+		}
+	})
 }

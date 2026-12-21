@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 
 	"google.golang.org/grpc"
@@ -44,8 +45,7 @@ func (p program) engine(ctx context.Context, args []string) error {
 }
 
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
-// runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM; then it
-// stops at once.
+// runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM.
 func (p program) serveEngine(ctx context.Context) error {
 	var cfg engineConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
@@ -73,7 +73,13 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(fmt.Errorf("DUQ_ENGINE_GRPC_ADDR: %w", err), eng.Close())
 	}
-	server := grpc.NewServer()
+	return serveOn(ctx, lis, eng)
+}
+
+// serveOn serves the engine port of eng and gRPC's health service on lis until ctx ends; then it closes its
+// connections at once, and closes eng after every step it serves has returned.
+func serveOn(ctx context.Context, lis net.Listener, eng engine.Engine) error {
+	server := grpc.NewServer(grpc.WaitForHandlers(true))
 	enginev1.RegisterEngineServiceServer(server, remote.NewServer(eng))
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
 	stop := context.AfterFunc(ctx, server.Stop)
