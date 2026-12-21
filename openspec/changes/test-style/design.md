@@ -9,3 +9,5 @@
 - **D-4** One package per commit, each with the unit tests of that package green before and after; no test is
   deleted, and no non-test file changes. The number of test functions and of subtests before and after is reported
   and is equal.
+- **D-5** Every `//nolint` of a test file states the reason that holds for that line; one whose reason is another
+  line's or no longer holds is removed with what it excused.
