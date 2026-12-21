@@ -179,22 +179,30 @@ func (a *Agent) Start(ctx context.Context) error {
 }
 
 // Run greets the owner on the version, then serves until ctx ends, and returns once everything it started has
-// stopped. It returns the first error. Start must have returned before.
+// stopped. It returns the first error; it alone turns an error after the end of ctx, of any of its parts, into the
+// core's stop. Start must have returned before.
 func (a *Agent) Run(ctx context.Context) error {
 	if a.started == nil {
 		return errNotStarted
 	}
 	parts, work := errgroup.WithContext(ctx)
-	parts.Go(func() error { return a.run(work) })
+	part := func(serve func() error) {
+		parts.Go(func() error {
+			if err := serve(); ctx.Err() == nil {
+				return err
+			}
+			return nil // the one place that turns an error after the end of ctx into the core's stop (D-6).
+		})
+	}
+	part(func() error { return a.run(work) })
 	for _, ch := range a.channels {
-		parts.Go(func() error { return a.started.intake.receive(work, ch) })
+		part(func() error { return a.started.intake.receive(work, ch) })
 	}
 	return parts.Wait()
 }
 
 // run is the runner: it greets the owner, then advances the open turns, waits for a wake-up when it cannot advance,
-// and reads what the journal has new, until ctx ends. It alone turns an error after the end of ctx into the core's
-// stop.
+// and reads what the journal has new, until ctx ends.
 func (a *Agent) run(ctx context.Context) error {
 	err := a.started.greeter.greet(ctx)
 	for err == nil {
@@ -206,9 +214,6 @@ func (a *Agent) run(ctx context.Context) error {
 				err = a.ledger.refresh(ctx)
 			}
 		}
-	}
-	if ctx.Err() != nil {
-		return nil //nolint:nilerr // the one place that turns an error after the end of ctx into the core's stop (D-6).
 	}
 	return err
 }

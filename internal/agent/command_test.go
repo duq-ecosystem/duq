@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -34,6 +35,38 @@ func commanding(t *testing.T, ch *channeltest.Channel, view channel.Channel, pro
 		t.Fatal(err)
 	}
 	return probe.Calls(), typesAfter(t, p.Journal, greeting)
+}
+
+// stopping is a command that stops the core while it is being run, as a switch of the engine does, and fails with the
+// error of the ended context.
+type stopping struct{ stop context.CancelFunc }
+
+func (stopping) Name() string { return "probe" }
+
+func (s stopping) Run(ctx context.Context, _ command.Call) error {
+	s.stop()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestACommandThatStopsTheCoreEndsTheRunWithoutAnError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		p.Commands = []command.Command{stopping{cancel}}
+		a := started(t, p)
+		ran := make(chan error, 1)
+		go func() { ran <- a.Run(ctx) }()
+		synctest.Wait()
+
+		if err := ch.Hand(probeCall("8")); !errors.Is(err, context.Canceled) {
+			t.Fatalf("the message was confirmed with %v, want it unconfirmed by the stop", err)
+		}
+		if err := <-ran; err != nil {
+			t.Fatalf("Run returned %v, want nil for the stop of the core", err)
+		}
+	})
 }
 
 func TestPipelineTheAgentRunsACommandItWasGivenPastTheJournal(t *testing.T) {
