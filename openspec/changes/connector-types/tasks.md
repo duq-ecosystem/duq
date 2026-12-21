@@ -8,7 +8,7 @@
 
 ## 3. The rules
 
-- [ ] 3.1 The row of `internal/connectors` in `AGENTS.md`
+- [x] 3.1 The row of `internal/connectors` in `AGENTS.md`
 - [ ] 3.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code is at most 40 lines above the count before
 
 ## 4. Production
