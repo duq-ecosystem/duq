@@ -167,7 +167,7 @@
 
 - [x] 21.1 The spec delta of this change holds, as MODIFIED requirements copied whole from `openspec/specs/` with only the sentence of D-2 replaced, every requirement that quotes the old text of a rejected tool (`telegram-text-turn`, `architecture` twice, `engine-native`)
 - [x] 21.2 `AGENTS.md`, `docs/architecture.md`, `deploy/.env.example` state what changed
-- [ ] 21.3 Build, linter with `0 issues`, unit tests, integration tests, `test/compose`, `govulncheck`, `buf lint` and `buf breaking`, `openspec validate --all --strict`
+- [x] 21.3 Build, linter with `0 issues`, unit tests, integration tests, `test/compose`, `govulncheck`, `buf lint` and `buf breaking`, `openspec validate --all --strict`
 - [ ] 21.4 The count of 1.0 again: the total is smaller than before; the pull request holds the table of every package before and after
 
 ## 22. Production
