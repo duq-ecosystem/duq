@@ -244,6 +244,50 @@ func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 	}
 }
 
+// copying is an http.ResponseWriter that copies what it writes into body.
+type copying struct {
+	http.ResponseWriter
+	body *bytes.Buffer
+}
+
+func (c copying) Write(p []byte) (int, error) {
+	c.body.Write(p)
+	return c.ResponseWriter.Write(p)
+}
+
+// callResponse returns the bytes of the response that carries the result of the tool answering text.
+func callResponse(t *testing.T, text string) int64 {
+	t.Helper()
+	handler := serving(text, &sdk.StreamableHTTPOptions{JSONResponse: true})
+	var mu sync.Mutex
+	var size int64
+	measuring := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body := &bytes.Buffer{}
+		handler.ServeHTTP(copying{ResponseWriter: w, body: body}, req)
+		if strings.Contains(body.String(), text) {
+			mu.Lock()
+			size = int64(body.Len())
+			mu.Unlock()
+		}
+	})
+	if _, err := callTool(t, New(handlerTransport{t: t, handler: measuring}, timeout, resultLimit, bodyLimit, discard)); err != nil {
+		t.Fatal(err)
+	}
+	return size
+}
+
+func TestPipelineAResponseOfExactlyTheBoundIsRead(t *testing.T) {
+	t.Parallel()
+	text := "z" + strings.Repeat("z", int(1000-callResponse(t, "z")))
+
+	got, err := callTool(t, New(handlerTransport{t: t, handler: serving(text, &sdk.StreamableHTTPOptions{JSONResponse: true})},
+		timeout, resultLimit, 1000, discard))
+
+	if size := callResponse(t, text); err != nil || got.Content != text || size != 1000 {
+		t.Fatalf("Call of a response of %d bytes returned %+v, %v; want the text of a response of 1000 bytes", size, got, err)
+	}
+}
+
 func TestALongResultIsCut(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, text, want string }{
