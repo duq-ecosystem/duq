@@ -264,8 +264,8 @@ adapter is a package of this repository, and there is no plugin format (`A-17`).
 - **THEN** an import outside the standard library and this repository in one of those four packages fails it
 
 ### Requirement: The budget of channel-choice
-The lines of working code (no blank line, no comment) and of tests SHALL be at most: `internal/channel` 60 and 0;
-`internal/channel/adapter` 30 and 0; `internal/channel/registry` 25 and 0; `internal/channel/channeltest` 0 and 60,
+The lines of working code (no blank line, no comment) and of tests SHALL be at most: `internal/channel` 58 and 0;
+`internal/channel/adapter` 35 and 0; `internal/channel/registry` 18 and 0; `internal/channel/channeltest` 0 and 120,
 the whole package counted as tests.
 
 #### Scenario: Pipeline: The channel packages stay inside their budget
