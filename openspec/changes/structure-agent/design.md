@@ -40,33 +40,37 @@ the latest value one call at a time by events alone).
 
 Working code is counted without blank lines and comments; "now" is `master` at `d236d75`.
 
-| Package | Working code now | Target | Tests now | Target |
-|---|---|---|---|---|
-| `internal/agent` | 1 271 | 1 000 | 2 543 | 930 |
-| `internal/approval` | 91 | 80 | 236 | 80 |
-| `internal/command` | 20 | 20 | 0 | 0 |
-| `internal/command/enginecommand` | 53 | 53 | 151 | 53 |
-| `internal/command/commandtest` | — | — | — | 15 |
-| The group | 1 435 | 1 153 | 2 930 | 1 078 |
+| Package | Working code now | Target | Real at `59eab7a` | Tests now | Target | Real at `59eab7a` |
+|---|---|---|---|---|---|---|
+| `internal/agent` | 1 271 | 1 000 | 1 226 | 2 543 | 930 | 1 629 |
+| `internal/approval` | 91 | 80 | 87 | 236 | 80 | 200 |
+| `internal/command` | 20 | 20 | 20 | 0 | 0 | 0 |
+| `internal/command/enginecommand` | 53 | 53 | 55 | 151 | 53 | 130 |
+| `internal/command/commandtest` | — | — | — | — | 15 | 36 |
+| The group | 1 435 | 1 153 | 1 388 | 2 930 | 1 078 | 1 995 |
+
+The real numbers are `origin/clean` at `59eab7a`, counted the same way. They are above the targets because the
+removals that reach the targets are tasks 1.13 and 1.14, still open (G-13, G-14: no owner of the number), and the
+tests grew by the five `Pipeline:` scenarios that review round 4 found asserted by nothing.
 
 The share of the group is 900 lines of working code. It does not hold: `internal/approval`, `internal/command` and
 `enginecommand` take 153, which leaves 747 for `internal/agent`, and `internal/agent` needs 1 000. The 253 lines
 over the share are all in `internal/agent`, and this is why, file by file (now → target):
 
-| File | Now | Target | What the lines are |
-|---|---|---|---|
-| `agent.go` | 186 | 150 | `Parts`, the checks of `New`, `Start`, `Run`, the runner |
-| `ledger.go` | 66 | 65 | the appender, the fold's entry, the methods the parts ask |
-| `intake.go` | 69 | 50 | the owner check, the stranger's and the textless reply, the two kinds of input |
-| `command.go` | 40 | 35 | a command's call, a press on a choice, a reply as buttons or text |
-| `connect.go` → `tell.go` | 11 | 10 | `Tell` |
-| `events.go` | 280 | 280 | ten event types with their stored forms, the table of the input kinds, the fold |
-| `context.go` | — | 80 | what the model sees of a turn, the notices, the cut, the summary's block |
-| `turns.go` | 164 | 100 | the loop, the step, the compaction, the delivery |
-| `approval.go` | 294 | 100 | show, decide, close unanswered, run the approved call |
-| `greet.go` | 35 | 30 | the input of a version |
-| `live.go` | 105 | 80 | the drafter |
-| `silence.go` | 21 | 20 | the marker's rule |
+| File | Now | Target | Real at `59eab7a` | What the lines are |
+|---|---|---|---|---|
+| `agent.go` | 186 | 150 | 167 | `Parts`, the checks of `New`, `Start`, `Run`, the runner |
+| `ledger.go` | 66 | 65 | 82 | the appender, the fold's entry, the methods the parts ask |
+| `intake.go` | 69 | 50 | 57 | the owner check, the stranger's and the textless reply, the two kinds of input |
+| `command.go` | 40 | 35 | 42 | a command's call, a press on a choice, a reply as buttons or text |
+| `connect.go` → `tell.go` | 11 | 10 | 15 | `Tell` |
+| `events.go` | 280 | 280 | 363 | ten event types with their stored forms, the table of the input kinds, the fold |
+| `context.go` | — | 80 | 82 | what the model sees of a turn, the notices, the cut, the summary's block |
+| `turns.go` | 164 | 100 | 135 | the loop, the step, the compaction, the delivery |
+| `approval.go` | 294 | 100 | 128 | show, decide, close unanswered, run the approved call |
+| `greet.go` | 35 | 30 | 35 | the input of a version |
+| `live.go` | 105 | 80 | 99 | the drafter |
+| `silence.go` | 21 | 20 | 21 | the marker's rule |
 
 The fold of ten event types (280) and the life of an approval (225 over three files) are half of the package; both
 are the journal's facts, and a fact cut from the fold is a capability cut. The number 1 000 is what remains after
