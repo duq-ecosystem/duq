@@ -58,7 +58,8 @@ type Request struct {
 
 // Reply is the outcome of one call.
 type Reply struct {
-	// Message has the role assistant: a reasoning part when the model thought, then a text part.
+	// Message has the role assistant: a reasoning part when the model thought, then the tool parts of the step in the
+	// order they ran, each call followed by its response, then a text part.
 	Message dialog.Message
 	// Usage is as the runtime reports for this call.
 	Usage dialog.Usage
@@ -66,12 +67,14 @@ type Reply struct {
 	Session string
 }
 
-// Message returns the model's message: a reasoning part when it thought, then a text part when text is not empty.
-func Message(thought bool, reasoning, text string) dialog.Message {
+// Message returns the model's message: a reasoning part when it thought, then the tool parts of the step, then a text
+// part when text is not empty.
+func Message(thought bool, reasoning, text string, toolParts ...dialog.Part) dialog.Message {
 	m := dialog.Message{Role: dialog.Assistant}
 	if thought {
 		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: reasoning})
 	}
+	m.Parts = append(m.Parts, toolParts...)
 	if text != "" {
 		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: text})
 	}

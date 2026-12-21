@@ -226,6 +226,7 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 	}
 }
 
+// Pipeline: A reply has its parts in the port's order.
 func TestReplyPlacesToolPartsBetweenReasoningAndText(t *testing.T) {
 	t.Parallel()
 	c := &call{session: "s"}

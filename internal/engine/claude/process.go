@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -347,12 +346,9 @@ func (l outputLine) outcome(reasoning string, toolParts []dialog.Part) (engine.R
 	case l.Usage == nil:
 		return engine.Reply{}, engine.ErrNoUsage
 	}
-	message := engine.Message(reasoning != "", reasoning, l.Result)
-	// The text is the last part.
-	message.Parts = slices.Insert(message.Parts, len(message.Parts)-1, toolParts...)
 	u := l.Usage
 	return engine.Reply{
-		Message: message,
+		Message: engine.Message(reasoning != "", reasoning, l.Result, toolParts...),
 		Usage: dialog.Usage{
 			InputTokens:          u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
 			OutputTokens:         u.OutputTokens,
