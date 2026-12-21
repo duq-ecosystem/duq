@@ -44,7 +44,7 @@ func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
 	d.WaitFor(t, "The answer is empty.")
 	d.typeKeys(t, "code#state"+enter)
 	if got := <-asked; got.err != nil || got.text != "code#state" {
-		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "code#state")
+		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %q, nil", got.text, got.err, "code#state")
 	}
 }
 
@@ -61,13 +61,13 @@ func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 	d.WaitFor(t, "sk-")
 	d.typeKeys(t, ctrlC)
 	if got := <-asked; !errors.Is(got.err, install.ErrInterrupted) {
-		t.Errorf("Ask returned %q and %v, want %v", got.text, got.err, install.ErrInterrupted)
+		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %v", got.text, got.err, install.ErrInterrupted)
 	}
 	if _, err := io.WriteString(d, "next\n"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("writing a line after the question: %v", err)
 	}
 	if d.rowOf("next") < 0 {
-		t.Errorf("the answer is not a row of its own:\n%s", d.Text())
+		t.Errorf("Ask interrupted left the cursor so that the next line shares a row; want a row of its own:\n%s", d.Text())
 	}
 }
 
@@ -76,10 +76,10 @@ func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
 	var out strings.Builder
 	code, err := plainSignIn("\n  \ncode#state\n", &out).Ask(t.Context(), signInQuestion)
 	if err != nil || code != "code#state" {
-		t.Errorf("Ask returned %q and %v, want %q", code, err, "code#state")
+		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %q, nil", code, err, "code#state")
 	}
 	if want := strings.Repeat(signInQuestion+": ", 3); out.String() != want {
-		t.Errorf("the plain screen wrote %q, want %q", out.String(), want)
+		t.Errorf("Ask wrote %q; want %q", out.String(), want)
 	}
 }
 
@@ -89,7 +89,7 @@ func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
 	s := d.signIn()
 	const refusal = "the provider refused this key"
 	if err := s.Refused(t.Context(), refusal); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Refused(ctx, refusal) = %v; want nil", err)
 	}
 	asked := make(chan answered, 1)
 	go func() {
@@ -97,14 +97,14 @@ func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
 		asked <- answered{code, err}
 	}()
 	if text := d.WaitFor(t, signInQuestion); strings.Index(text, refusal) > strings.Index(text, signInQuestion) {
-		t.Errorf("the refusal is not above the question:\n%s", text)
+		t.Errorf("Refused, then Ask, drew the refusal under the question; want it above:\n%s", text)
 	}
 	if d.rowOf("✗ "+refusal) < 0 {
-		t.Errorf("the refusal is not a row of its own:\n%s", d.Text())
+		t.Errorf("Refused drew the refusal on a shared row; want a row of its own:\n%s", d.Text())
 	}
 	d.typeKeys(t, "key"+enter)
 	if got := <-asked; got.err != nil || got.text != "key" {
-		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "key")
+		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %q, nil", got.text, got.err, "key")
 	}
 }
 
@@ -113,13 +113,13 @@ func TestThePlainRefusalAndCheckAreLines(t *testing.T) {
 	var out strings.Builder
 	s := plainSignIn("", &out)
 	if err := s.Refused(t.Context(), "the provider refused this key"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Refused(ctx, refusal) = %v; want nil", err)
 	}
 	if err := s.Check(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Check(ctx, run) = %v; want nil", err)
 	}
 	if got, want := out.String(), "the provider refused this key\nSigned in\n"; got != want {
-		t.Errorf("the plain refusal and check printed %q, want %q", got, want)
+		t.Errorf("Refused and Check printed %q; want %q", got, want)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestTheCheckOfTheAnswerTurnsThenShowsSignedIn(t *testing.T) {
 	d.WaitFor(t, "🦆", "Checking the answer")
 	close(release)
 	if err := <-checked; err != nil {
-		t.Fatal(err)
+		t.Fatalf("Check(ctx, run) = %v; want nil", err)
 	}
 	d.WaitFor(t, "✓ Signed in")
 }
@@ -147,7 +147,7 @@ func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
 	d := newDisplay(t)
 	failed := errors.New("the provider refused this key")
 	if err := d.signIn().Check(t.Context(), func(context.Context) error { return failed }); !errors.Is(err, failed) {
-		t.Errorf("Check returned %v, want %v", err, failed)
+		t.Errorf("Check(ctx, run) = %v; want %v", err, failed)
 	}
 	d.WaitFor(t, "✗ Checking the answer")
 }

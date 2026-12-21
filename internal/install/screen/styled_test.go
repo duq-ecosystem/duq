@@ -37,7 +37,7 @@ func newDisplayOf(t *testing.T, rows, cols int, profile colorprofile.Profile) *d
 	keys, keyboard := io.Pipe()
 	t.Cleanup(func() {
 		if err := keyboard.Close(); err != nil {
-			t.Error(err)
+			t.Errorf("closing the keyboard: %v", err)
 		}
 	})
 	return &display{Screen: screentest.New(rows, cols), keys: keys, keyboard: keyboard,
@@ -61,7 +61,7 @@ func (d *display) pairing() interface {
 func (d *display) typeKeys(t *testing.T, keys string) {
 	t.Helper()
 	if _, err := io.WriteString(d.keyboard, keys); err != nil {
-		t.Fatal(err)
+		t.Fatalf("typing %q: %v", keys, err)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 	d.WaitFor(t, "> two")
 	d.typeKeys(t, enter)
 	if got := <-chosen; got.err != nil || got.text != "two" {
-		t.Errorf("Choose returned %q and %v, want %q", got.text, got.err, "two")
+		t.Errorf("Choose(ctx, Engine, engines) = %q, %v; want %q, nil", got.text, got.err, "two")
 	}
 }
 
@@ -107,7 +107,7 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 	d := newDisplay(t)
 	s := d.styled()
 	if err := s.Header(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Header() = %v; want nil", err)
 	}
 	asked := make(chan answered, 1)
 	go func() {
@@ -119,7 +119,7 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 	d.WaitFor(t, "The chat refused this token.")
 	d.typeKeys(t, strings.Repeat(backspace, 3)+"good"+enter)
 	if got := <-asked; got.err != nil || got.text != "good" {
-		t.Errorf("Ask returned %q and %v, want %q", got.text, got.err, "good")
+		t.Errorf("Ask(ctx, tokenQuestion, refusing) = %q, %v; want %q, nil", got.text, got.err, "good")
 	}
 }
 
@@ -135,7 +135,7 @@ func TestAStyledQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
 	d.WaitFor(t, "The chat bot token")
 	d.typeKeys(t, "token"+enter)
 	if got := <-asked; !errors.Is(got.err, failed) {
-		t.Errorf("Ask returned %q and %v, want %v", got.text, got.err, failed)
+		t.Errorf("Ask(ctx, tokenQuestion, check) = %q, %v; want %v", got.text, got.err, failed)
 	}
 }
 
@@ -150,7 +150,7 @@ func TestFailingStepShowsItsOutput(t *testing.T) {
 		return failed
 	})
 	if !errors.Is(err, failed) {
-		t.Errorf("Step returned %v, want %v", err, failed)
+		t.Errorf("Step(ctx, Starting Duq, command) = %v; want %v", err, failed)
 	}
 	d.WaitFor(t, "✗ Starting Duq\nboom")
 }
@@ -173,20 +173,20 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	d.WaitFor(t, "🦆", "Database")
 	close(release)
 	if err := <-stepped; err != nil {
-		t.Fatal(err)
+		t.Fatalf("Step(ctx, Database, command) = %v; want nil", err)
 	}
 	if err := s.Done("Duq is installed.", "It has written to you in the chat."); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Done(title, note) = %v; want nil", err)
 	}
 	text := d.WaitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in the chat.")
 	if strings.Contains(text, "noise") || strings.Contains(text, "🦆") {
-		t.Errorf("the screen shows the output or the duck of a finished step:\n%s", text)
+		t.Errorf("Step and Done left the output or the duck of a finished step; want neither:\n%s", text)
 	}
 	if err := s.Done("Duq is installed.", ""); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Done(title, \"\") = %v; want nil", err)
 	}
 	if raw := d.Raw(); !strings.HasSuffix(raw, "Duq is installed.\n") {
-		t.Errorf("the closing without a note drew %q, want nothing after its title's line", raw)
+		t.Errorf("Done(title, \"\") drew %q; want nothing after its title's line", raw)
 	}
 }
 
@@ -204,10 +204,10 @@ func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	text := d.WaitFor(t, "Node")
 	close(release)
 	if err := <-stepped; err != nil {
-		t.Fatal(err)
+		t.Fatalf("Step(ctx, Node, command) = %v; want nil", err)
 	}
 	if strings.Contains(text, "🦆") || !strings.ContainsAny(text, "⣾⣽⣻⢿⡿⣟⣯⣷") {
-		t.Errorf("the running step without colours is not a braille spinner:\n%s", text)
+		t.Errorf("Step without colours drew no braille spinner or the duck; want a braille spinner:\n%s", text)
 	}
 }
 
@@ -222,7 +222,7 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 	d.WaitFor(t, "three")
 	d.typeKeys(t, ctrlC)
 	if got := <-chosen; !errors.Is(got.err, install.ErrInterrupted) {
-		t.Errorf("Choose returned %q and %v, want %v", got.text, got.err, install.ErrInterrupted)
+		t.Errorf("Choose(ctx, Engine, engines) = %q, %v; want %v", got.text, got.err, install.ErrInterrupted)
 	}
 }
 
@@ -243,10 +243,10 @@ func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 	d.WaitFor(t, "Starting Duq")
 	interrupt()
 	if err := <-stepped; !errors.Is(err, context.Canceled) {
-		t.Errorf("Step returned %v, want %v", err, context.Canceled)
+		t.Errorf("Step(interrupted ctx, Starting Duq, command) = %v; want %v", err, context.Canceled)
 	}
 	if !stopped {
-		t.Error("Step returned before its command stopped")
+		t.Error("Step returned before its command stopped; want after")
 	}
 }
 
@@ -256,8 +256,13 @@ var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
 
 func TestALineWithTheDuckIsAProgramWithoutInput(t *testing.T) {
 	t.Parallel()
-	for name, run := range map[string]func(t *testing.T, d *display) error{
-		"step": func(t *testing.T, d *display) error {
+	for _, c := range []struct {
+		name string
+		run  func(t *testing.T, d *display) error
+		// typed is whether run types keys, which the question after it gets.
+		typed bool
+	}{
+		{name: "step", typed: true, run: func(t *testing.T, d *display) error {
 			t.Helper()
 			return d.styled().Step(t.Context(), "Database", func(context.Context, io.Writer, io.Writer) error {
 				typed := make(chan error, 1)
@@ -267,39 +272,39 @@ func TestALineWithTheDuckIsAProgramWithoutInput(t *testing.T) {
 				}()
 				t.Cleanup(func() {
 					if err := <-typed; err != nil {
-						t.Error(err)
+						t.Errorf("typing during the step: %v", err)
 					}
 				})
 				return nil
 			})
-		},
-		"wait": func(t *testing.T, d *display) error {
+		}},
+		{name: "wait", run: func(t *testing.T, d *display) error {
 			t.Helper()
 			return d.pairing().Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
 				return "Owner: Ann", nil
 			})
-		},
-		"check": func(t *testing.T, d *display) error {
+		}},
+		{name: "check", run: func(t *testing.T, d *display) error {
 			t.Helper()
 			return d.signIn().Check(t.Context(), func(context.Context) error { return nil })
-		},
+		}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			d := newDisplay(t)
-			if err := run(t, d); err != nil {
-				t.Fatal(err)
+			if err := c.run(t, d); err != nil {
+				t.Fatalf("the %s = %v; want nil", c.name, err)
 			}
 			for _, query := range queries {
 				if strings.Contains(d.Raw(), query) {
-					t.Errorf("the %s sent the terminal the query %q:\n%q", name, query, d.Raw())
+					t.Errorf("the %s sent the terminal the query %q; want none:\n%q", c.name, query, d.Raw())
 				}
 			}
-			if name != "step" {
+			if !c.typed {
 				return
 			}
 			if answer, err := d.styled().Ask(t.Context(), tokenQuestion, refusing); err != nil || answer != "typed" {
-				t.Errorf("the question after the step got %q and %v, want the keys typed during the step", answer, err)
+				t.Errorf("Ask(ctx, tokenQuestion, refusing) after the %s = %q, %v; want the keys typed during it, nil", c.name, answer, err)
 			}
 		})
 	}
@@ -310,7 +315,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	d := newDisplay(t)
 	s := d.pairing()
 	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
 	}
 	release := make(chan struct{})
 	waited := make(chan error, 1)
@@ -323,10 +328,10 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	d.WaitFor(t, "Open this link in the chat:", pairingLink, hint, "🦆", "Waiting for you in the chat")
 	close(release)
 	if err := <-waited; err != nil {
-		t.Fatal(err)
+		t.Fatalf("Wait(ctx, title, run) = %v; want nil", err)
 	}
 	if text := d.WaitFor(t, "✓ Owner: Ann"); strings.Contains(text, "Waiting for you in the chat") {
-		t.Errorf("the screen still shows what was waited for:\n%s", text)
+		t.Errorf("Wait left what was waited for on the screen; want it replaced by the returned line:\n%s", text)
 	}
 }
 
@@ -335,7 +340,7 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	d := newDisplay(t)
 	s := d.pairing()
 	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
 	}
 	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
 	ctx, interrupt := context.WithCancel(t.Context())
@@ -349,12 +354,12 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	d.WaitFor(t, "Waiting for you in the chat")
 	interrupt()
 	if err := <-waited; !errors.Is(err, context.Canceled) {
-		t.Fatalf("Wait returned %v, want %v", err, context.Canceled)
+		t.Errorf("Wait(interrupted ctx, title, run) = %v; want %v", err, context.Canceled)
 	}
 	if _, err := io.WriteString(d, "duq: interrupted\n"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("writing a line after the wait: %v", err)
 	}
 	if d.rowOf("duq: interrupted") < 0 {
-		t.Errorf("the line printed after the interrupted wait shares a row:\n%s", d.Text())
+		t.Errorf("Wait interrupted left the cursor so that the next line shares a row; want a row of its own:\n%s", d.Text())
 	}
 }
