@@ -220,7 +220,7 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 	if _, wrong := p.parse(toolConnect, arguments, &args); wrong != "" {
 		return wrong, nil, nil
 	}
-	c, refused, err := p.manager.connector(ctx, args.Server)
+	c, _, refused, err := p.manager.connector(ctx, args.Server)
 	if refused != "" || err != nil {
 		return refused, nil, err
 	}

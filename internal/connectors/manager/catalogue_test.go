@@ -27,12 +27,12 @@ func TestPipelineAShippedServerResolvesWithoutTheRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := featured[0]
-	got, err := manager.Resolve(t.Context(), registry.New(transport, "https://registry.test", 10, time.Minute), f.Name,
-		func(string, string) bool { return false })
+	got, failed, err := manager.Resolve(t.Context(), registry.New(transport, "https://registry.test", 10, time.Minute), f.Name,
+		func(string, string) (bool, error) { return false, nil })
 	want := connectors.Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}
-	if err != nil || got.Name != want.Name || got.Title != want.Title || got.URL != want.URL ||
+	if err != nil || failed != nil || got.Name != want.Name || got.Title != want.Title || got.URL != want.URL ||
 		got.Transport != want.Transport || transport.asked != 0 {
 		t.Fatalf("resolve(%q) = %+v, %v, the registry asked %d times; want %+v and the registry not asked",
-			f.Name, got, err, transport.asked, want)
+			f.Name, got, errors.Join(failed, err), transport.asked, want)
 	}
 }

@@ -29,31 +29,43 @@ func (c *catalogue) shipped(name string) bool {
 	return slices.ContainsFunc(c.featured, func(f featured) bool { return f.Name == name })
 }
 
-// search returns the servers of the registry whose name has the query.
-func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Entry, error) {
-	return c.registry.Search(ctx, query)
-}
-
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry. taken reports whether a kept connector has a name at another address than url.
-func (c *catalogue) resolve(ctx context.Context, server string, taken func(name, url string) bool) (connectors.Connector, error) {
+// a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
+// address, which elsewhere reports. failed is the failure of the server's address or of the registry, err the core's.
+func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(name, url string) (bool, error)) (
+	resolved connectors.Connector, failed, err error,
+) {
 	if i := slices.IndexFunc(c.featured, func(f featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
-		return c.featured[i].Connector, nil
+		return c.featured[i].Connector, nil, nil
 	}
 	if strings.HasPrefix(server, "https://") {
-		u, err := url.Parse(server)
-		if err != nil {
-			return connectors.Connector{}, err
+		u, parsed := url.Parse(server)
+		if parsed != nil {
+			return connectors.Connector{}, parsed, nil
 		}
-		return connectors.Connector{Name: connectorName(u.Host), Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}, nil
+		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}
+		resolved.Name, err = c.free(connectorName(u.Host), connectorName(u.Host+"-"+u.Path), server, elsewhere)
+		return resolved, nil, err
 	}
-	e, err := c.registry.Get(ctx, server)
-	if err != nil {
-		return connectors.Connector{}, err
+	e, unknown := c.registry.Get(ctx, server)
+	if unknown != nil {
+		return connectors.Connector{}, unknown, nil
 	}
-	// A name is taken by a shipped server, or by a kept connector at another address.
-	return connectors.Connector{
-		Name:  entryName(e.Name, func(name string) bool { return c.shipped(name) || taken(name, e.URL) }),
-		Title: title(e), URL: e.URL, Transport: e.Transport, Headers: e.Headers,
-	}, nil
+	resolved = connectors.Connector{Title: title(e), URL: e.URL, Transport: e.Transport, Headers: e.Headers}
+	first, second := entryNames(e.Name)
+	resolved.Name, err = c.free(first, second, e.URL, elsewhere)
+	return resolved, nil, err
+}
+
+// free returns first, or second when first is taken by a shipped server or, as elsewhere reports, by a kept connector
+// at another address than at.
+func (c *catalogue) free(first, second, at string, elsewhere func(name, url string) (bool, error)) (string, error) {
+	if c.shipped(first) {
+		return second, nil
+	}
+	taken, err := elsewhere(first, at)
+	if taken {
+		return second, err
+	}
+	return first, err
 }

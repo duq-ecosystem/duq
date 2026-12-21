@@ -65,7 +65,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 		}
 	}
 	if query != "" {
-		entries, err := m.catalogue.search(ctx, query)
+		entries, err := m.catalogue.registry.Search(ctx, query)
 		if err != nil {
 			lines = append(lines, "The registry did not answer: "+err.Error())
 		}
@@ -99,48 +99,66 @@ func asked(headers []connectors.Header) []connectors.Header {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, refused, err := m.connector(ctx, server)
-	if refused != "" || err != nil {
+	c, kept, refused, err := m.connector(ctx, server)
+	switch {
+	case refused != "" || err != nil:
 		return refused, err
+	case kept:
+		return m.finish(ctx, c)
 	}
 	return m.connect(ctx, c)
 }
 
-// connector returns the kept connector of the server, or the one it resolves to, or why Duq does not connect it.
-func (m *Manager) connector(ctx context.Context, server string) (connectors.Connector, string, error) {
+// connector returns the kept connector of the server, reporting it kept, or the one it resolves to, or why Duq does
+// not connect it.
+func (m *Manager) connector(ctx context.Context, server string) (connectors.Connector, bool, string, error) {
 	c, err := m.store.Get(ctx, server)
 	if !errors.Is(err, connectors.ErrNotFound) {
-		return c, "", err
+		return c, err == nil, "", err
 	}
-	resolved, unknown := m.catalogue.resolve(ctx, server, func(name, at string) bool {
+	resolved, unknown, err := m.catalogue.resolve(ctx, server, func(name, at string) (bool, error) {
 		kept, err := m.store.Get(ctx, name)
-		return err == nil && kept.URL != at
+		if errors.Is(err, connectors.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && kept.URL != at, err
 	})
-	if unknown != nil {
-		return c, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
+	switch {
+	case err != nil:
+		return c, false, "", err
+	case unknown != nil:
+		return c, false, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
 	if refused := address(resolved.URL); refused != "" {
-		return c, server + " is not an address Duq connects to: " + refused, nil
+		return c, false, server + " is not an address Duq connects to: " + refused, nil
 	}
 	for _, h := range resolved.Headers {
 		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
-			return c, resolved.Title + " declares the header " + h.Name +
+			return c, false, resolved.Title + " declares the header " + h.Name +
 				" with more than one value to fill; Duq does not connect it.", nil
 		}
 	}
-	return resolved, "", nil
+	return resolved, false, "", nil
 }
 
-// connect keeps the connector c, unless one of its name is kept, and connects it.
+// connect keeps the resolved connector c, not connected, and connects it. When one of its name is kept, it goes on
+// with that one at the same address, and at another address says so.
 func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, error) {
-	c, err := m.kept(ctx, c)
-	if err != nil {
+	err := m.store.Add(ctx, c)
+	if !errors.Is(err, connectors.ErrExists) {
+		if err != nil {
+			return "", err
+		}
+		return m.finish(ctx, c)
+	}
+	kept, err := m.store.Get(ctx, c.Name)
+	switch {
+	case err != nil:
 		return "", err
+	case kept.URL != c.URL:
+		return c.Name + " is connected at another address: " + kept.URL + ".", nil
 	}
-	if c.Connected {
-		return c.Title + " is already connected.", nil
-	}
-	return m.finish(ctx, c)
+	return m.finish(ctx, kept)
 }
 
 // address returns why raw is not an address Duq connects to: one of https with a host, without user information, a
@@ -160,18 +178,12 @@ func address(raw string) string {
 	return ""
 }
 
-// kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.
-func (m *Manager) kept(ctx context.Context, c connectors.Connector) (connectors.Connector, error) {
-	err := m.store.Add(ctx, c)
-	if errors.Is(err, connectors.ErrExists) {
-		return m.store.Get(ctx, c.Name)
-	}
-	return c, err
-}
-
-// finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
-// and keeps them, each asking the owner.
+// finish says that the kept connector c is connected, or asks for the key of its first header that waits for one, or
+// reads the tools of c and keeps them, each asking the owner.
 func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, error) {
+	if c.Connected {
+		return c.Title + " is already connected.", nil
+	}
 	keys, err := m.vault.keys(ctx, c.Name)
 	if err != nil {
 		return "", err
