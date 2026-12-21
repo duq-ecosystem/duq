@@ -4,7 +4,7 @@
 
 ## 2. The tests
 
-- [ ] 2.1 The tests of the secrets and of `internal/credentials/store` name no adapter (D-2)
+- [x] 2.1 The tests of the secrets and of `internal/credentials/store` name no adapter (D-2)
 - [ ] 2.2 The tests of `cmd/duq` take the channel's name from the registry (D-2)
 
 ## 3. One role per file
