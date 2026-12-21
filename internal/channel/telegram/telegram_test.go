@@ -51,18 +51,23 @@ func TestCoreStopsWhenTelegramCannotBeAskedAtStart(t *testing.T) {
 	}
 }
 
-func TestUnsentFixedReplyLeavesTheUpdateUnconfirmed(t *testing.T) {
+func TestATextlessPrivateMessageIsHandedOverWithAnEmptyText(t *testing.T) {
 	t.Parallel()
 	update := telego.Update{UpdateID: 7, Message: &telego.Message{
 		From: &telego.User{ID: sender},
 		Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate},
 	}}
-	accept := func(context.Context, channel.Inbound) error {
-		t.Error("a message without text reached accept")
+	var got []channel.Inbound
+	accept := func(_ context.Context, m channel.Inbound) error {
+		got = append(got, m)
 		return nil
 	}
-	if err := unreachable(t).take(context.Background(), update, accept); err == nil {
-		t.Fatal("take returned nil after the fixed reply could not be sent")
+	if err := unreachable(t).take(context.Background(), update, accept); err != nil {
+		t.Fatal(err)
+	}
+	want := []channel.Inbound{{ID: "7", Sender: "4242", Address: "4242"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("accept got %+v, want %+v", got, want)
 	}
 }
 

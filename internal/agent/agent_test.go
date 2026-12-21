@@ -275,6 +275,58 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	}
 }
 
+func TestAStrangersTextlessMessageGetsTheStrangersReply(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := &plainChannel{name: "example"}
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
+
+	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := ch.Sent(), []sentText{{address: "41", text: stranger}}; !slices.Equal(got, want) {
+		t.Errorf("the stranger is sent %q, want the stranger's reply", sentTexts(got))
+	}
+	if got := types(t, j); len(got) != 0 {
+		t.Errorf("the journal holds %v, want nothing", got)
+	}
+}
+
+func TestTheOwnersTextlessMessageGetsTheFixedReply(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := &plainChannel{name: "example"}
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
+
+	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := ch.Sent(), []sentText{{address: owner, text: onlyText}}; !slices.Equal(got, want) {
+		t.Errorf("the owner is sent %q, want the fixed reply", sentTexts(got))
+	}
+	if got := types(t, j); len(got) != 0 {
+		t.Errorf("the journal holds %v, want nothing", got)
+	}
+}
+
+func TestUnsentFixedReplyLeavesTheUpdateUnconfirmed(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	ch := newRefusingChannel()
+	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
+
+	err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner})
+
+	if err == nil || !strings.Contains(err.Error(), "send the fixed reply") || !errors.Is(err, errUnreachable) {
+		t.Fatalf("accept returned %v, want the error of sending the fixed reply", err)
+	}
+	if got := types(t, j); len(got) != 0 {
+		t.Fatalf("the journal holds %v, want nothing", got)
+	}
+}
+
 func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()

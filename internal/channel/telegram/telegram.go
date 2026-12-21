@@ -275,10 +275,7 @@ func (c *Channel) Check(ctx context.Context) error {
 	}
 }
 
-// onlyText is the reply to a message in a private chat that has no text.
-const onlyText = "Only text messages are supported."
-
-// Receive receives updates by long polling until ctx ends, and hands every private text message and private approval
+// Receive receives updates by long polling until ctx ends, and hands every private message and private approval
 // or choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
 // returned nil (and, for a callback query, after answerCallbackQuery succeeded). A failed call is repeated with the
 // same offset after a growing pause; a call that Telegram answers with 401 ends Receive with an error.
@@ -317,9 +314,8 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	}
 }
 
-// take acts on one update: a private approval or choice callback query or a text in a private chat goes to accept with its
-// sender, a private message without text gets the fixed reply, and every other update is ignored. A fixed reply that
-// could not be sent is an error, so that the update is not confirmed.
+// take acts on one update: a private approval or choice callback query or a message in a private chat, with its text or
+// with an empty one, goes to accept with its sender, and every other update is ignored.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
 	if cq := u.CallbackQuery; cq != nil {
 		return c.takeCallback(ctx, u.UpdateID, cq, accept)
@@ -327,12 +323,6 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	m := u.Message
 	if !private(m) {
 		c.log.Info("update ignored", "update_id", u.UpdateID)
-		return nil
-	}
-	if m.Text == "" {
-		if _, err := c.send(ctx, m.Chat.ID, format(onlyText), nil); err != nil {
-			return fmt.Errorf("update %d: send the fixed reply: %w", u.UpdateID, err)
-		}
 		return nil
 	}
 	return accept(ctx, channel.Inbound{
