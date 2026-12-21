@@ -22,6 +22,9 @@ import (
 // errNoOwner stops the start of a core whose database has no owner.
 var errNoOwner = errors.New("no owner is paired; run the install command on the server")
 
+// errNotStarted is the error of Run and Tell called before Start has returned.
+var errNotStarted = errors.New("agent: not started")
+
 // Limits bound the context of a model call.
 type Limits struct {
 	// Tokens is the size of the context at which it is compacted.
@@ -128,7 +131,7 @@ func New(p Parts) (*Agent, error) {
 		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
 	}
 	if _, ok := a.cards[p.DefaultChannel]; !ok {
-		return nil, fmt.Errorf("agent: the default channel %q does not support approvals", p.DefaultChannel)
+		return nil, fmt.Errorf("the default channel %s does not support approvals", p.DefaultChannel)
 	}
 	for _, c := range p.Commands {
 		if _, ok := a.commands[c.Name()]; ok {
@@ -182,7 +185,7 @@ func (a *Agent) Start(ctx context.Context) error {
 // stopped. It returns the first error. Start must have returned before.
 func (a *Agent) Run(ctx context.Context) error {
 	if a.started == nil {
-		return errors.New("agent: Run before Start")
+		return errNotStarted
 	}
 	work, stop := context.WithCancel(ctx)
 	defer stop()

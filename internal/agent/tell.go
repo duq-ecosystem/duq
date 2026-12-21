@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 )
 
@@ -10,7 +9,7 @@ import (
 // Start has returned it is an error.
 func (a *Agent) Tell(ctx context.Context, text string) error {
 	if a.started == nil {
-		return errors.New("agent: Tell before Start")
+		return errNotStarted
 	}
 	at := a.started.place
 	if err := a.channels[at.channel].Send(ctx, at.address, text); err != nil {

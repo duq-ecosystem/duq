@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -41,8 +42,8 @@ func TestATellBeforeTheStartIsAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.Tell(t.Context(), "Hello."); err == nil || len(ch.Calls()) != 0 {
-		t.Fatalf("Tell returned %v and the channel was called %q, want an error and no call", err, ch.Calls())
+	if err := a.Tell(t.Context(), "Hello."); !errors.Is(err, errNotStarted) || len(ch.Calls()) != 0 {
+		t.Fatalf("Tell returned %v and the channel was called %q, want agent: not started and no call", err, ch.Calls())
 	}
 }
 
@@ -54,7 +55,7 @@ func TestARunBeforeTheStartIsAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.Run(t.Context()); err == nil || len(ch.Calls()) != 0 {
-		t.Fatalf("Run returned %v and the channel was called %q, want an error and no call", err, ch.Calls())
+	if err := a.Run(t.Context()); !errors.Is(err, errNotStarted) || len(ch.Calls()) != 0 {
+		t.Fatalf("Run returned %v and the channel was called %q, want agent: not started and no call", err, ch.Calls())
 	}
 }

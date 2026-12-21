@@ -241,7 +241,7 @@ func TestPipelineNewRefusesADefaultChannelThatCannotShowApprovals(t *testing.T) 
 	t.Parallel()
 	p := parts(t, channeltest.New("plain").Plain())
 
-	if a, err := New(p); a != nil || err == nil || err.Error() != `agent: the default channel "plain" does not support approvals` {
+	if a, err := New(p); a != nil || err == nil || err.Error() != "the default channel plain does not support approvals" {
 		t.Fatalf("New returned %v, %v; want no agent and the error that the default channel plain does not support approvals", a, err)
 	}
 }
