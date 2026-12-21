@@ -85,7 +85,6 @@ type Embedded struct {
 }
 
 // Pipeline: A variable that must be above zero is refused where it is read.
-// Pipeline: A value that must be above zero is refused when it is read.
 func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

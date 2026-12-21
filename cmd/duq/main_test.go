@@ -26,13 +26,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
-// channelName is the name of the channel the tests configure, whose adapter is exampleAdapter.
+// channelName is the name of the channel the tests configure, whose adapter channels returns.
 const channelName = "example"
 
-// errNoPlatform is the answer of every call of the channel of exampleAdapter: no test reaches a platform.
+// errNoPlatform is the answer of every call of exampleChannel: no test reaches a platform.
 var errNoPlatform = errors.New("no platform")
 
-// channels returns exampleAdapter under channelName, and the registered channel adapter of any other name.
+// channels returns under channelName the adapter of exampleChannel, and the registered channel adapter of any other
+// name.
 func channels(name string) (channeladapter.Adapter, error) {
 	if name != channelName {
 		return registry.Get(name)
