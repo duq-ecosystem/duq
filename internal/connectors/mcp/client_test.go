@@ -90,11 +90,11 @@ func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 		{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Tools returned %s, %v; want %s", got, err, want)
+		t.Errorf("Tools() = %s, %v; want %s, nil", got, err, want)
 	}
 	for _, h := range rec.all() {
 		if h.Get("X-Key") != "k" {
-			t.Fatalf("a request had the headers %v, want X-Key: k", h)
+			t.Errorf("Tools() sent a request with the headers %v; want X-Key: k", h)
 		}
 	}
 }
@@ -109,7 +109,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Tools returned %s, %v; want %s", got, err, want)
+		t.Errorf("Tools() over SSE = %s, %v; want %s, nil", got, err, want)
 	}
 }
 
@@ -120,10 +120,10 @@ func TestAnUnknownTransportIsAnError(t *testing.T) {
 	_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "websocket"})
 
 	if err == nil || err.Error() != `unknown transport "websocket"` {
-		t.Fatalf("Tools returned %v, want the unknown transport named", err)
+		t.Errorf("Tools() over websocket = %v; want the error %q", err, `unknown transport "websocket"`)
 	}
 	if len(rec.all()) != 0 {
-		t.Fatalf("the server was sent %d requests, want none", len(rec.all()))
+		t.Errorf("Tools() over websocket sent the server %d requests; want none", len(rec.all()))
 	}
 }
 
@@ -140,7 +140,7 @@ func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 			_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: transport})
 
 			if !errors.Is(err, connectors.ErrUnauthorized) {
-				t.Fatalf("Tools returned %v, want ErrUnauthorized", err)
+				t.Errorf("Tools() over %s = %v; want %v", transport, err, connectors.ErrUnauthorized)
 			}
 		})
 	}
@@ -173,13 +173,13 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 
 	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link]\n[resource]\nsecond", IsError: true}
 	if err != nil || got != want {
-		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
+		t.Errorf("Call(%q) = %+v, %v; want %+v, nil", "z.1", got, err, want)
 	}
 	if string(arguments) != `{"q":1}` {
-		t.Fatalf("the server was given the arguments %s, want {\"q\":1}", arguments)
+		t.Errorf("Call(%q) gave the server the arguments %s; want %s", "z.1", arguments, `{"q":1}`)
 	}
 	if h := rec.all(); len(h) == 0 || h[len(h)-1].Get("X-Key") != "k" {
-		t.Fatalf("the requests had the headers %v, want X-Key: k", h)
+		t.Errorf("Call(%q) sent requests with the headers %v; want X-Key: k on the last", "z.1", h)
 	}
 }
 
@@ -228,7 +228,7 @@ func TestAResultWithAContentOfSamplingIsAnError(t *testing.T) {
 	got, err := callTool(t, New(handlerTransport{t: t, handler: swap}, timeout, resultLimit, bodyLimit, discard))
 
 	if want := "a tool's result holds a content of the type *mcp.ToolUseContent"; err == nil || err.Error() != want {
-		t.Fatalf("Call returned %+v, %v; want the error %q", got, err, want)
+		t.Errorf("Call(%q) = %+v, %v; want the error %q", "tool", got, err, want)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 
 	want := "answered with more than 1000 bytes: the answer is longer than Duq reads"
 	if !errors.Is(err, connectors.ErrTooLarge) || err.Error() != want {
-		t.Fatalf("Call returned %v, want ErrTooLarge as %q", err, want)
+		t.Errorf("Call(%q) = %v; want %v as %q", "tool", err, connectors.ErrTooLarge, want)
 	}
 }
 
@@ -271,7 +271,7 @@ func callResponse(t *testing.T, text string) int64 {
 		}
 	})
 	if _, err := callTool(t, New(handlerTransport{t: t, handler: measuring}, timeout, resultLimit, bodyLimit, discard)); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Call(%q) = %v; want nil", "tool", err)
 	}
 	return size
 }
@@ -284,15 +284,15 @@ func TestPipelineAResponseOfExactlyTheBoundIsRead(t *testing.T) {
 		timeout, resultLimit, 1000, discard))
 
 	if size := callResponse(t, text); err != nil || got.Content != text || size != 1000 {
-		t.Fatalf("Call of a response of %d bytes returned %+v, %v; want the text of a response of 1000 bytes", size, got, err)
+		t.Errorf("Call(%q) of a response of %d bytes = %+v, %v; want the content %q of a response of 1000 bytes, nil", "tool", size, got, err, text)
 	}
 }
 
 func TestALongResultIsCut(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, text, want string }{
-		{"Pipeline: A long result is cut", "0123456789abcdefghijklmno", "0123456789… (cut: the result was 25 bytes)"},
-		{"Pipeline: A result is cut between characters", "012345678éabc", "012345678… (cut: the result was 14 bytes)"},
+		{name: "pipeline_a_long_result_is_cut", text: "0123456789abcdefghijklmno", want: "0123456789… (cut: the result was 25 bytes)"},
+		{name: "pipeline_a_result_is_cut_between_characters", text: "012345678éabc", want: "012345678… (cut: the result was 14 bytes)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -301,7 +301,7 @@ func TestALongResultIsCut(t *testing.T) {
 			got, err := callTool(t, New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit, discard))
 
 			if err != nil || got.Content != c.want {
-				t.Fatalf("Call returned %+v, %v; want %q", got, err, c.want)
+				t.Errorf("Call(%q) of a result of %q = %+v, %v; want the content %q, nil", "tool", c.text, got, err, c.want)
 			}
 		})
 	}
@@ -320,7 +320,7 @@ func TestACallIsBoundedByTheTimeout(t *testing.T) {
 
 		close(release)
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) < timeout {
-			t.Fatalf("Call returned %v after %v, want the deadline of %v", err, time.Since(start), timeout)
+			t.Errorf("Call(%q) = %v after %v; want %v after %v", "slow", err, time.Since(start), context.DeadlineExceeded, timeout)
 		}
 	})
 }
@@ -346,11 +346,11 @@ func TestTheWorkOfASessionWhoseCloseFailsIsItsResult(t *testing.T) {
 
 	got, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"})
 
-	if err != nil || len(got) != 1 || got[0].Name != "a" {
-		t.Fatalf("Tools returned %+v, %v; want the tool a", got, err)
+	if want := []connectors.Definition{{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Tools() = %s, %v; want %s, nil", got, err, want)
 	}
 	if line := logged.String(); !strings.Contains(line, `"level":"ERROR"`) || !strings.Contains(line, "server.test") ||
 		!strings.Contains(line, "the close was refused") {
-		t.Fatalf("the log holds %q, want the failed close at the level error with the host", line)
+		t.Errorf("Tools() logged %q; want the failed close at the level error with the host", line)
 	}
 }
