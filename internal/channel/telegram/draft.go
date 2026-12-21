@@ -47,7 +47,7 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftParams, bool) {
 	answer := split(format(d.Text))[0]
 	blocks := rich(answer)
-	if line := cut(thinkingLine(d.Thinking), richLimit-utf8.RuneCountInString(textOf(answer))); line != "" {
+	if line := shorten(thinkingLine(d.Thinking), richLimit-utf8.RuneCountInString(textOf(answer))); line != "" {
 		thinking := &telego.InputRichBlockThinking{Type: telego.BlockTypeThinking, Text: plain(line)}
 		blocks = append([]telego.InputRichBlock{thinking}, blocks...)
 	}
@@ -71,8 +71,8 @@ func thinkingLine(reasoning string) string {
 	return ""
 }
 
-// cut returns line cut to length characters, the last of them '…' when it was longer; nothing when length is none.
-func cut(line string, length int) string {
+// shorten returns line cut to length characters, the last of them '…' when it was longer; nothing when length is none.
+func shorten(line string, length int) string {
 	if utf8.RuneCountInString(line) <= length {
 		return line
 	}

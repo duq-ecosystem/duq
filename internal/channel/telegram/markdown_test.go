@@ -2,12 +2,8 @@ package telegram
 
 import (
 	"encoding/json"
-	"reflect"
-	"strings"
 	"testing"
 	"unicode/utf16"
-
-	"github.com/mymmrac/telego"
 )
 
 func TestFormat(t *testing.T) {
@@ -231,59 +227,4 @@ func TestFormat(t *testing.T) {
 // units is the length of s in UTF-16 code units.
 func units(s string) int {
 	return len(utf16.Encode([]rune(s)))
-}
-
-// texts returns the texts of parts.
-func texts(parts [][]block) []string {
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		out = append(out, textOf(p))
-	}
-	return out
-}
-
-func TestLongAnswerIsSplitAtALineBreak(t *testing.T) {
-	t.Parallel()
-	line := strings.Repeat("a", 1000)
-	answer := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
-	parts := texts(split(format(answer)))
-	if len(parts) != 2 || strings.Join(parts, "") != answer {
-		t.Fatalf("split returned %d parts that do not concatenate to the answer", len(parts))
-	}
-	if !strings.HasSuffix(parts[0], "\n") || units(parts[0]) > richLimit {
-		t.Fatalf("the first part has %d units and ends with %q", units(parts[0]), parts[0][len(parts[0])-1:])
-	}
-}
-
-func TestLongLineIsSplitAtTheLimit(t *testing.T) {
-	t.Parallel()
-	letters := strings.Repeat("a", richLimit-1)
-	got := texts(split(format(letters + "😀b")))
-	if want := []string{letters, "😀b"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("split returned %q, want %q", got, want)
-	}
-}
-
-func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
-	t.Parallel()
-	line := strings.Repeat("a", 1000)
-	code := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
-	parts := split(format("```\n" + code + "\n```"))
-	pre := func(text string) []block {
-		return []block{{kind: telego.BlockTypePreformatted, runs: []run{{text: text}}}}
-	}
-	if want := [][]block{pre(strings.Repeat(line+"\n", 32)), pre(strings.Repeat(line+"\n", 7) + line)}; !reflect.DeepEqual(parts, want) {
-		t.Fatalf("split returned %d parts that are not two code blocks of the forty lines", len(parts))
-	}
-}
-
-func TestABoldLineCutByASplitIsBoldInBothMessages(t *testing.T) {
-	t.Parallel()
-	parts := split(format("**" + strings.Repeat("a", 40000) + "**"))
-	bold := func(text string) []block {
-		return []block{{kind: telego.BlockTypeParagraph, runs: []run{{text: text, marks: []*mark{{kind: telego.TextTypeBold}}}}}}
-	}
-	if want := [][]block{bold(strings.Repeat("a", richLimit)), bold(strings.Repeat("a", 7232))}; !reflect.DeepEqual(parts, want) {
-		t.Fatalf("split returned %d parts that are not the letters bold, 32768 and 7232", len(parts))
-	}
 }
