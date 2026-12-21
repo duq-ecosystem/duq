@@ -95,3 +95,17 @@ func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *test
 		})
 	}
 }
+
+func TestACommandOfTheInstallerRunsWithTheEnvironmentOfItsOptions(t *testing.T) {
+	t.Parallel()
+	for _, environ := range [][]string{{"PATH=/bin", "HOME=/home/owner"}, nil} {
+		cmd := command(t.Context(), Options{Dir: "/srv/duq", Environ: environ}, []string{"docker", "compose"})
+		if cmd.Env == nil || !slices.Equal(cmd.Env, environ) {
+			t.Errorf("the command runs with the environment %q, want %q and nothing inherited", cmd.Env, environ)
+		}
+	}
+	cmd := deployCommand(t.Context(), DeployOptions{Environ: []string{"PATH=/bin"}}, []string{"DUQ_IMAGE=duq:1"}, "duq")
+	if want := []string{"PATH=/bin", "DUQ_IMAGE=duq:1"}; !slices.Equal(cmd.Env, want) {
+		t.Errorf("the deployment's command runs with the environment %q, want %q", cmd.Env, want)
+	}
+}
