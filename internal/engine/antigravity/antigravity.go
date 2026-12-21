@@ -5,9 +5,6 @@ package antigravity
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -25,7 +22,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // settingsDir is the name the runtime keeps this adapter's settings under.
@@ -160,26 +156,12 @@ func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.O
 // running returns the running runtime process, starting one when there is none, the last one has exited, or it was
 // started with another system text, MCP bridge address or offered tools.
 func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
-	digest := toolsDigest(offer.Tools)
-	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer.URL, digest) }, func() (*runtime, error) {
+	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer) }, func() (*runtime, error) {
 		if err := writeFiles(e.cfg.Place.Dir, system, offer.URL, offer.Authorization); err != nil {
 			return nil, err
 		}
-		return e.start(ctx, system, offer, digest)
+		return e.start(ctx, system, offer)
 	})
-}
-
-// toolsDigest returns the hex SHA-256 over the name, description and input schema of each tool, in the order given.
-func toolsDigest(listed []tools.Tool) string {
-	h := sha256.New()
-	for _, tl := range listed {
-		for _, field := range []string{tl.Name, tl.Description, string(tl.InputSchema)} {
-			// Each field is preceded by its length, so that no two lists of tools give the same bytes.
-			h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(field))))
-			h.Write([]byte(field))
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 // agentFile returns the agent file that replaces the runtime's own agent, with the system text and Duq's MCP server at
