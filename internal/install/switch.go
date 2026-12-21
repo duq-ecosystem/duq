@@ -6,7 +6,6 @@ import (
 	"io"
 	"path/filepath"
 
-	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
@@ -19,9 +18,8 @@ type SwitchOptions struct {
 	// Home is the home directory of the installing user, where the runtime of an engine is installed.
 	Home  string
 	Stack Stack
-	// Engines and Channels are the engine and channel adapters by name.
-	Engines  map[string]engineadapter.Adapter
-	Channels map[string]channeladapter.Adapter
+	// Engines are the engine adapters by name.
+	Engines map[string]engineadapter.Adapter
 }
 
 // Switch switches the installation in the install directory to the engine named name: it writes .env with the engine
@@ -52,7 +50,7 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 			value, ok := env[key]
 			return value, ok
 		})
-		text, err := c.text(o.Engines, o.Channels)
+		text, err := c.text(adapter)
 		if err != nil {
 			return err
 		}

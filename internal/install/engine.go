@@ -84,17 +84,13 @@ func channelInstall(channels map[string]channeladapter.Adapter, name string) (*c
 	return adapter.Install, nil
 }
 
-// installRuntime runs the vendor's installer of the runtime of the engine of c, unless it has none or the current
-// runtime is an executable file, and keeps the path of the runtime it installed in c.
-func installRuntime(ctx context.Context, o Options, c configuration) error {
-	adapter, err := engineAdapter(o.Engines, c.value(keyEngine))
-	if err != nil {
-		return fmt.Errorf("%s: %w", keyEngine, err)
-	}
+// installRuntime runs the vendor's installer of the runtime of the engine adapter, unless it has none or the current
+// runtime of c is an executable file, and keeps the path of the runtime it installed in c.
+func installRuntime(ctx context.Context, o Options, c configuration, adapter engineadapter.Adapter) error {
 	if current, _ := c.current(keyRuntime); !placed(adapter).runtime || executable(current) {
 		return nil
 	}
-	err = o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {
+	err := o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {
 		return o.Machine.Run(ctx, []string{"HOME=" + o.Home}, stdout, stderr, "sh", "-c", adapter.Setup.Install)
 	})
 	if err != nil {

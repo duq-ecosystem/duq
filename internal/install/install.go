@@ -63,19 +63,15 @@ func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
 		return err
 	}
-	values, err := configure(ctx, o)
+	values, adapter, setup, err := configure(ctx, o)
 	if err != nil {
 		return err
-	}
-	setup, err := channelInstall(o.Channels, values[keyDefaultChannel])
-	if err != nil {
-		return fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
 	paired, err := credentialAndOwner(ctx, o, setup, values)
 	if err != nil {
 		return err
 	}
-	place := placed(o.Engines[values[keyEngine]])
+	place := placed(adapter)
 	if err := signIn(ctx, o, place); err != nil {
 		return err
 	}
@@ -101,25 +97,38 @@ func Run(ctx context.Context, o Options) error {
 	return o.Screen.Done(closing, setup.Texts.Written)
 }
 
-// configure writes compose.yaml and .env into the install directory, with what the installation lacks found out, and
-// returns the variables of .env.
-func configure(ctx context.Context, o Options) (map[string]string, error) {
+// configure writes compose.yaml and .env into the install directory, with what the installation lacks found out and
+// the runtime of its engine installed, and returns the variables of .env, the engine adapter and the installation of
+// the default channel. A name of neither, or a default channel that does not implement the pairing, ends it before
+// .env is written, with an error that names the variable.
+func configure(ctx context.Context, o Options) (map[string]string, engineadapter.Adapter, *channeladapter.Install, error) {
+	var adapter engineadapter.Adapter
 	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
-		return nil, err
+		return nil, adapter, nil, err
 	}
 	existing, err := installed(o.Dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, adapter, nil, err
 	}
 	c := newConfiguration(existing, o.Env)
 	if err := find(ctx, o, c); err != nil {
-		return nil, err
+		return nil, adapter, nil, err
 	}
-	text, err := c.text(o.Engines, o.Channels)
+	setup, err := channelInstall(o.Channels, c.value(keyDefaultChannel))
 	if err != nil {
-		return nil, err
+		return nil, adapter, nil, fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
-	return parseEnv(text), replace(filepath.Join(o.Dir, ".env"), text)
+	if adapter, err = engineAdapter(o.Engines, c.value(keyEngine)); err != nil {
+		return nil, adapter, nil, fmt.Errorf("%s: %w", keyEngine, err)
+	}
+	if err := installRuntime(ctx, o, c, adapter); err != nil {
+		return nil, adapter, nil, err
+	}
+	text, err := c.text(adapter)
+	if err != nil {
+		return nil, adapter, nil, err
+	}
+	return parseEnv(text), adapter, setup, replace(filepath.Join(o.Dir, ".env"), text)
 }
 
 // credentialAndOwner brings the database up, hands the credential of the default channel, whose installation is
@@ -170,8 +179,8 @@ func signIn(ctx context.Context, o Options, p placement) error {
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among
-// the channels that implement the pairing, for the engine, and for the public address, installs the runtime of an
-// engine that has one, and generates the database password, the key of the store and the node's key.
+// the channels that implement the pairing, for the engine, and for the public address, and generates the database
+// password, the key of the store and the node's key.
 func find(ctx context.Context, o Options, c configuration) error {
 	if _, ok := c.current(keyDefaultChannel); !ok {
 		name, err := choose(ctx, o.Screen, "Channel", o.Channels, func(a channeladapter.Adapter) (string, bool) {
@@ -200,9 +209,6 @@ func find(ctx context.Context, o Options, c configuration) error {
 			return err
 		}
 		c.found[keyPublicURL], c.found[keyPublicEdge] = address, strconv.FormatBool(edge)
-	}
-	if err := installRuntime(ctx, o, c); err != nil {
-		return err
 	}
 	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: 32, keyNodeKey: nodes.KeyDigits / 2} {
 		if _, ok := c.current(key); !ok {

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/duq-ecosystem/duq/deploy"
@@ -94,14 +93,7 @@ func (c configuration) value(key string) string {
 // the host of DUQ_PUBLIC_URL, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT of the loopback interface, DUQ_PUBLIC_EDGE without
 // an address and DUQ_ENGINE_RUNTIME for an engine without one are those of .env.example, and DUQ_ENGINE_URL is the
 // engine's own without a current one.
-func (c configuration) text(engines map[string]engineadapter.Adapter, channels map[string]channeladapter.Adapter) (string, error) {
-	adapter, err := engineAdapter(engines, c.value(keyEngine))
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", keyEngine, err)
-	}
-	if _, err := channelInstall(channels, c.value(keyDefaultChannel)); err != nil {
-		return "", fmt.Errorf("%s: %w", keyDefaultChannel, err)
-	}
+func (c configuration) text(adapter engineadapter.Adapter) (string, error) {
 	place := placed(adapter)
 	address, edge := c.value(keyPublicURL), c.example[keyPublicEdge]
 	if address != "" {
