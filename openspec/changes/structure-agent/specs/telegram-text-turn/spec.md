@@ -103,7 +103,7 @@ one place that builds the application from adapters.
 ### Requirement: The package internal/agent imports ports only
 `internal/agent` SHALL import the standard library, `internal/dialog`, `internal/approval` and the port packages
 `internal/engine`, `internal/channel`, `internal/command`, `internal/identity`, `internal/journal` and
-`internal/tools`, and nothing else: no adapter, no `internal/engine/adapter`, no `internal/channel/adapter`, and none
+`internal/tools`, and of the libraries `golang.org/x/sync/errgroup`, and nothing else: no adapter, no `internal/engine/adapter`, no `internal/channel/adapter`, and none
 of `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`. Only `cmd/duq` SHALL import it.
 
 #### Scenario: Pipeline: The import rules of the application hold
@@ -238,14 +238,14 @@ turn that is not open, SHALL stop the start with an error that names its `seq`.
   `DUQ_DEFAULT_CHANNEL: no channel named "nothing" is run by the core`
 
 ### Requirement: The libraries of telegram-text-turn
-`internal/agent` SHALL use the standard library only: `encoding/json` for the stored forms, `log/slog` for its log
-lines, `embed` for its texts. Written by hand, on purpose: the start of the parts in `Run`, three goroutines and
-the first error, since the library for it would be a new direct dependency for twenty lines; and the fold of the
-journal, which is the application itself.
+`internal/agent` SHALL use the standard library, `encoding/json` for the stored forms, `log/slog` for its log
+lines, `embed` for its texts, and `golang.org/x/sync/errgroup` for the start of the parts in `Run` and their first
+error. Written by hand, on purpose: the fold of the journal, which is the application itself.
 
-#### Scenario: Pipeline: The application imports no library
+#### Scenario: Pipeline: The application imports no library but errgroup
 - **WHEN** `golangci-lint run` runs in the pipeline
-- **THEN** it passes, and a non-test file of `internal/agent` that imports a module other than this one fails it
+- **THEN** it passes, and a non-test file of `internal/agent` that imports a module other than this one and
+  `golang.org/x/sync` fails it
 
 ### Requirement: The budget of telegram-text-turn
 Of the 1 000 lines of working code of `internal/agent` (no blanks, no comments), this capability SHALL take at most

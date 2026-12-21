@@ -7,7 +7,7 @@ this change states.
 
 | Package | Its one duty | May import | Imported only by |
 |---|---|---|---|
-| `internal/agent` | The application: moves an input into the journal, runs the turns one at a time, assembles the context, delivers the answers | the standard library, `internal/dialog`, `internal/approval`, the ports `internal/engine`, `internal/channel`, `internal/command`, `internal/identity`, `internal/journal`, `internal/tools` | `cmd/duq` |
+| `internal/agent` | The application: moves an input into the journal, runs the turns one at a time, assembles the context, delivers the answers | the standard library, `golang.org/x/sync/errgroup`, `internal/dialog`, `internal/approval`, the ports `internal/engine`, `internal/channel`, `internal/command`, `internal/identity`, `internal/journal`, `internal/tools` | `cmd/duq` |
 | `internal/approval` | The gate every tool call passes: a tool with consequences is recorded as a pending call and runs only as an approved one | the standard library, `internal/tools` | `cmd/duq` (builds it), `internal/agent` (`Pending`, `Recorder`) |
 | `internal/command` | The port of the core's own commands: `Command`, `Call`, `Reply`, `Choice` | the standard library | `internal/agent`, `internal/command/enginecommand`, `internal/connectors/manager`, `cmd/duq` |
 | `internal/command/enginecommand` | The command `/engine` | the standard library, `internal/command` | `cmd/duq` |
@@ -31,8 +31,8 @@ Configuration: `DUQ_DEFAULT_CHANNEL` (`telegram-text-turn`), `DUQ_CONTEXT_LIMIT`
 (`context-compaction`), all read by `cmd/duq`; the four `DUQ_TELEGRAM_DRAFTS_*` of the Telegram adapter
 (`live-answer`). The packages of the group read no variable.
 
-Libraries: the standard library only. Written by hand and why: the start of the parts in `Run` (a library would be
-a new direct dependency for twenty lines, `agent-runner` D-12); the fold of the journal (it is the application);
+Libraries: the standard library, and `golang.org/x/sync/errgroup` for the start of the parts in `Run` and their
+first error. Written by hand and why: the fold of the journal (it is the application);
 the rule of the silence marker (twenty lines, OpenClaw's rule, no library holds it); the drafter (no library shows
 the latest value one call at a time by events alone).
 

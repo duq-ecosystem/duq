@@ -48,8 +48,7 @@ Code of `internal/agent`:
   name is cut, the port `channel.Inbound` carrying them, so that no index can panic.
 - **D-11** `turns`: the identifier of an approval is made by `approvals`; the draft is closed once and
   `drafter.once` is gone; `compact` takes one context; `runEngineStep` builds its events in a function of its own.
-- **D-12** Kept, with the reason: the hand-written start of the parts (three goroutines and the first error; the
-  library would be a new direct dependency for twenty lines); `owner.greeted` (a requirement of the spec
+- **D-12** Kept, with the reason: `owner.greeted` (a requirement of the spec
   `version-greeting`); the form of the unknown-kind error (a spec's literal).
 
 `internal/api`:

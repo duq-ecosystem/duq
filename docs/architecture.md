@@ -86,7 +86,7 @@ connects to Duq by MCP or by A2A.
     - `internal/toolschema`: the standard library; `github.com/google/jsonschema-go/jsonschema`.
     - `internal/agent`: the standard library but `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`;
       `internal/approval`, `internal/channel`, `internal/command`, `internal/dialog`, `internal/engine`,
-      `internal/identity`, `internal/journal`, `internal/tools`.
+      `internal/identity`, `internal/journal`, `internal/tools`, `golang.org/x/sync/errgroup`.
     - `internal/engine/antigravity`: the standard library; `internal/atomicfile`, `internal/dialog`, `internal/engine`,
       `internal/engine/adapter`, `internal/engine/mcpbridge`, `internal/engine/process`, `internal/engine/transcript`,
       `internal/tools`, `github.com/coder/acp-go-sdk`.
