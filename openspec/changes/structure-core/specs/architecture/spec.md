@@ -91,9 +91,10 @@ failed sign-in, SHALL end it with one line `duq: <error>` and the exit code 1.
 
 ### Requirement: The table of models names every level for every adapter
 `internal/models/models.json` SHALL be the only place that names a model: for each of the levels `default`, `cheap`
-and `strong`, the model of every registered engine adapter and of no other. The core SHALL check the table against
-the registered adapters at its start, SHALL make every call on the model of the level `default` of its engine, and
-SHALL read no model from its environment.
+and `strong`, the model of every registered engine adapter and of no other. The process that runs the engine, the
+core for an engine without a runtime and `duq engine` for one with, SHALL check the table against the registered
+adapters at its start and make every call on the model of the level `default`; none SHALL read a model from its
+environment.
 
 #### Scenario: Core calls the model of the default level
 - **GIVEN** a running core
