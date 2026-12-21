@@ -18,27 +18,27 @@ func CredentialsContract(t *testing.T, newCredentials func(t *testing.T) adapter
 		want    string
 		kept    bool
 	}{
-		{name: "nothing is kept"},
-		{name: "a saved secret is loaded", saved: "T", want: "T", kept: true},
-		{name: "a removed secret is no longer kept", saved: "T", removed: true},
-		{name: "a removal of nothing is no error", removed: true},
+		{name: "nothing_kept"},
+		{name: "saved_secret_loaded", saved: "T", want: "T", kept: true},
+		{name: "removed_secret_not_kept", saved: "T", removed: true},
+		{name: "removal_of_nothing", removed: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			credentials := newCredentials(t)
 			if c.saved != "" {
 				if err := credentials.Save(t.Context(), c.saved); err != nil {
-					t.Fatalf("Save: %v", err)
+					t.Fatalf("Save(%q): %v", c.saved, err)
 				}
 			}
 			if c.removed {
 				if err := credentials.Remove(t.Context()); err != nil {
-					t.Fatalf("Remove: %v", err)
+					t.Fatalf("Remove(): %v", err)
 				}
 			}
 			secret, kept, err := credentials.Load(t.Context())
 			if err != nil || kept != c.kept || secret != c.want {
-				t.Errorf("Load = %q, %v, %v; want %q, %v, nil", secret, kept, err, c.want, c.kept)
+				t.Errorf("Load() = %q, %v, %v; want %q, %v, nil", secret, kept, err, c.want, c.kept)
 			}
 		})
 	}
