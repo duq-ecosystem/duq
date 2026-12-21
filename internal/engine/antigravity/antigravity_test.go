@@ -216,19 +216,18 @@ func TestTheRuntimesChunksBecomeReports(t *testing.T) {
 
 func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 	t.Parallel()
-	digest := func(description string) string {
-		return toolsDigest([]tools.Tool{
+	offer := func(description string) mcpbridge.Offer {
+		return mcpbridge.Offer{URL: "http://127.0.0.1:5000/mcp", Tools: []tools.Tool{
 			{Name: "a", Description: description, InputSchema: json.RawMessage(`{"type":"object"}`)},
 			{Name: "b", Description: "Does b", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		})
+		}}
 	}
-	const url = "http://127.0.0.1:5000/mcp"
-	rt := &runtime{system: "System text.", offer: mcpbridge.Offer{URL: url}, digest: digest("Does a")}
+	rt := &runtime{system: "System text.", offer: offer("Does a")}
 
-	if !rt.serves("System text.", url, digest("Does a")) {
+	if !rt.serves("System text.", offer("Does a")) {
 		t.Fatal("the runtime is not kept for the same system text, address and tools")
 	}
-	if rt.serves("System text.", url, digest("Does a otherwise")) {
+	if rt.serves("System text.", offer("Does a otherwise")) {
 		t.Fatal("the runtime is kept for a tool of another description")
 	}
 }
