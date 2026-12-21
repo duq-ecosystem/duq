@@ -2,7 +2,7 @@
 
 - [ ] 1.1 G-1: the ports `Stack` (`Compose`, `InCore`, `Status`, `Dialogue`) and `Machine` (`Run`, `Pull`, `CopyProgram`) in `internal/install`, implemented in `internal/install/compose`; the tests of `A status that is neither yes nor no stops the installer`, `An interrupted dialogue in the container ends the installer as an interruption`, `The installer of a runtime runs with the home directory it is given`, `The runtime's service is removed before the stack starts`, on a stack in memory
 - [ ] 1.2 G-2: the port `Core` and its implementation; `internal/install` imports no `net/http`
-- [ ] 1.3 G-3: `Credential.Check` without the transport, bound in `cmd/duq`; the tests of `A credential the store keeps and the platform accepts is not asked for` and `The credential reaches the core on standard input only`
+- [x] 1.3 G-3: `Credential.Check` without the transport, bound in `cmd/duq`; the tests of `A credential the store keeps and the platform accepts is not asked for` and `The credential reaches the core on standard input only`
 - [ ] 1.4 G-4: `Dialogue.Tell` on both screens; the test of `The forwarding line is told through the screen`
 - [ ] 1.5 G-5: the styled screen built of a reader, a writer, a size and a colour profile; its tests without a kernel pseudo-terminal
 - [ ] 1.6 G-6: `backoff.Retry` in `internal/node`; the test of `The pause of the node stops growing at the ceiling of the backoff`; `pause` and its `nolint` deleted

@@ -35,12 +35,12 @@ var errNoPlatform = errors.New("no platform")
 
 // channels returns under channelName the adapter of a channel in memory whose every call fails, which pairs and
 // reaches nobody, and the registered channel adapter of any other name.
-func channels(name string) (channeladapter.Adapter, error) {
+func channels(name string, transport http.RoundTripper) (channeladapter.Adapter, error) {
 	if name != channelName {
-		return registry.Get(name)
+		return registry.Get(name, transport)
 	}
 	return channeladapter.Adapter{
-		New: func(lookup func(string) (string, bool), _ string, _ http.RoundTripper, _ *slog.Logger) (channeladapter.Checked, error) {
+		New: func(lookup func(string) (string, bool), _ string, _ *slog.Logger) (channeladapter.Checked, error) {
 			if _, ok := lookup("DUQ_EXAMPLE_ADDRESS"); !ok {
 				return nil, errors.New("DUQ_EXAMPLE_ADDRESS is not set")
 			}
@@ -345,8 +345,8 @@ func listening(t *testing.T) outside {
 		t.Fatal(err)
 	}
 	open := inMemory(ids, keptCredential(t))
-	open.channels = func(string) (channeladapter.Adapter, error) {
-		return channeladapter.Adapter{New: func(func(string) (string, bool), string, http.RoundTripper, *slog.Logger) (channeladapter.Checked, error) {
+	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
+		return channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
 			return channeltest.New(channelName), nil
 		}}, nil
 	}

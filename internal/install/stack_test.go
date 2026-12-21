@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,7 +107,7 @@ func channels() map[string]channeladapter.Adapter {
 	return map[string]channeladapter.Adapter{
 		chat: {Install: &channeladapter.Install{Description: "a chat", Texts: channeladapter.Texts{Written: written},
 			Credential: channeladapter.Credential{Variable: credential, Title: "Chat token", Prompt: "Chat token: ",
-				Check: func(_ context.Context, answer string, _ func(string) (string, bool), _ http.RoundTripper) (string, error) {
+				Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
 					if answer != "abc" {
 						return "refused", nil
 					}
@@ -131,9 +130,6 @@ func installer(t *testing.T, existing, env map[string]string, answers string, ou
 		Screen:   screen.NewPlain(strings.NewReader(answers), out, out),
 		Engines:  engines(),
 		Channels: channels(),
-		Check: func(ctx context.Context, c channeladapter.Credential, answer string, lookup func(string) (string, bool)) (string, error) {
-			return c.Check(ctx, answer, lookup, nil)
-		},
 	}
 	s := &stack{runtimePath: filepath.Join(o.Home, engines()[withRuntime].Setup.Executable)}
 	o.Stack, o.Machine = s, s

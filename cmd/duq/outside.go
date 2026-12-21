@@ -33,8 +33,8 @@ type outside struct {
 	transport http.RoundTripper
 	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
 	connectors http.RoundTripper
-	// channels returns the channel adapter registered under a name.
-	channels func(name string) (channeladapter.Adapter, error)
+	// channels returns the channel adapter registered under a name, its calls through a transport.
+	channels func(name string, transport http.RoundTripper) (channeladapter.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
 	// listen listens on TCP at an address: the core's three, and the one duq engine serves the engine port at.
