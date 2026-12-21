@@ -42,12 +42,12 @@ Working code is counted without blank lines and comments; "now" is `master` at `
 
 | Package | Working code now | Target | Real after G-13, G-14 | Tests now | Target | Real after G-13, G-14 |
 |---|---|---|---|---|---|---|
-| `internal/agent` | 1 271 | 1 000 | 1 116 | 2 543 | 930 | 1 434 |
+| `internal/agent` | 1 271 | 1 000 | 1 125 | 2 543 | 930 | 1 469 |
 | `internal/approval` | 91 | 80 | 74 | 236 | 80 | 98 |
 | `internal/command` | 20 | 20 | 20 | 0 | 0 | 0 |
 | `internal/command/enginecommand` | 53 | 53 | 55 | 151 | 53 | 77 |
 | `internal/command/commandtest` | — | — | 36 | — | 15 | 0 |
-| The group | 1 435 | 1 153 | 1 301 | 2 930 | 1 078 | 1 609 |
+| The group | 1 435 | 1 153 | 1 310 | 2 930 | 1 078 | 1 644 |
 
 The real numbers are those left by the work of G-13 and G-14 (before it, at `363c4da`: `internal/agent` 1 229 and
 1 629, `internal/approval` 87 and 200, `enginecommand` 55 and 130), counted the same way; the table below gives
@@ -67,15 +67,15 @@ over the share are all in `internal/agent`, and this is why, file by file (now �
 
 | File | Now | Target | Real after G-13 | What the lines are |
 |---|---|---|---|---|
-| `agent.go` | 186 | 150 | 163 | `Parts`, the checks of `New`, `Start`, `Run`, the runner |
+| `agent.go` | 186 | 150 | 168 | `Parts`, the checks of `New`, `Start`, `Run`, the runner |
 | `ledger.go` | 66 | 65 | 76 | the appender, the fold's entry, the methods the parts ask |
 | `intake.go` | 69 | 50 | 60 | the owner check, the stranger's and the textless reply, the two kinds of input |
 | `command.go` | 40 | 35 | 37 | a command's call, a press on a choice, a reply as buttons or text |
 | `connect.go` → `tell.go` | 11 | 10 | 15 | `Tell` |
 | `events.go` | 280 | 280 | 322 | ten event types with their stored forms, the table of the input kinds, the fold |
 | `context.go` | — | 80 | 82 | what the model sees of a turn, the notices, the cut, the summary's block |
-| `turns.go` | 164 | 100 | 120 | the loop, the step, the compaction, the delivery |
-| `approval.go` | 294 | 100 | 107 | show, decide, close unanswered, run the approved call |
+| `turns.go` | 164 | 100 | 122 | the loop, the step, the compaction, the delivery |
+| `approval.go` | 294 | 100 | 109 | show, decide, close unanswered, run the approved call |
 | `greet.go` | 35 | 30 | 29 | the input of a version |
 | `live.go` | 105 | 80 | 84 | the drafter |
 | `silence.go` | 21 | 20 | 21 | the marker's rule |
