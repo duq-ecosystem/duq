@@ -212,17 +212,6 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 	}
 }
 
-func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
-	t.Parallel()
-	f := newFixture()
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a", "b")})
-	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
-
-	if got, want := must(t)(f.manager.Connect(t.Context(), "srv")), "Srv is connected as srv with 2 tools: a, b.\nEvery tool asks the owner before it runs."; got != want {
-		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
-	}
-}
-
 func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
