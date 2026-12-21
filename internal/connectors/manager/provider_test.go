@@ -244,6 +244,30 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	}
 }
 
+func TestAnAddressIsConnectedOverTheTransportItsPathNames(t *testing.T) {
+	t.Parallel()
+	for address, transport := range map[string]string{
+		"https://srv.test/sse": connectors.SSE,
+		"https://srv.test/mcp": connectors.StreamableHTTP,
+	} {
+		f := newFixture(t)
+		f.servers.Serve(address, connectorstest.Server{Tools: definitions("find")})
+		p := manager.NewProvider(f.manager)
+
+		text, frozen, _ := card(t, p, "connectors_connect", `{"server":"`+address+`"}`)
+		if _, err := p.Call(t.Context(), "connectors_connect", frozen); err != nil {
+			t.Fatal(err)
+		}
+
+		if want := "Connect srv.test — " + address + " (" + transport + ")"; text != want {
+			t.Errorf("the card is %q, want %q", text, want)
+		}
+		if asked := f.servers.Requests(address); len(asked) != 1 || asked[0].Server.Transport != transport {
+			t.Errorf("the server at %s was asked %+v, want its tools over %s", address, asked, transport)
+		}
+	}
+}
+
 func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

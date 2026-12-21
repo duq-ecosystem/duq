@@ -62,8 +62,8 @@ func remote(e connectors.Entry) (connectors.Remote, bool) {
 	return e.Remotes[i], true
 }
 
-// resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
-// a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
+// resolve returns the connector of the server: a name or an address of the shipped list, another https address, of
+// the transport SSE when its path ends in /sse and StreamableHTTP otherwise, or a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
 // address, which elsewhere reports. failed is the failure of the server's address, of the registry, or of a server
 // that has no name Duq can give it; err the core's.
 func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(name, url string) (bool, error)) (
@@ -79,6 +79,9 @@ func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(n
 			return connectors.Connector{}, parsed, nil
 		}
 		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}
+		if strings.HasSuffix(u.Path, "/"+connectors.SSE) {
+			resolved.Transport = connectors.SSE
+		}
 		first, second = connectorName(u.Host), connectorName(u.Host+"-"+u.Path)
 	} else {
 		e, unknown := c.registry.Get(ctx, server)

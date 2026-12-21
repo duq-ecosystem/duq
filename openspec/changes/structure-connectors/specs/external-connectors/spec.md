@@ -155,6 +155,15 @@ SHALL be left out and named after `Left out:`.
 - **WHEN** `connectors_connect` is called with `context7`
 - **THEN** its text is `Context7 is already connected.`, and the server is asked nothing
 
+### Requirement: An address names its transport
+
+An `https://` address that is neither a shipped server's nor a registry server's SHALL be connected over `sse` when
+its path ends in `/sse`, and over `streamable-http` otherwise; its card SHALL name that transport.
+
+#### Scenario: Pipeline: An address is connected over the transport its path names
+- **WHEN** `connectors_connect` is called with `https://srv.test/sse` and with `https://srv.test/mcp`
+- **THEN** the cards end with `(sse)` and `(streamable-http)`, and each server's tools are read over that transport
+
 ### Requirement: A connector's name is made from the server's
 
 A connector's name SHALL be the host of an address, or the part of a registry name after its last slash: in lower
