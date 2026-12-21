@@ -112,23 +112,38 @@ func asked(value string) bool {
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
-	c, err := m.store.Get(ctx, server)
-	if errors.Is(err, ErrNotFound) {
-		resolved, unknown := m.resolve(ctx, server)
-		if unknown != nil {
-			return server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
-		}
-		if refused := address(resolved.URL); refused != "" {
-			return server + " is not an address Duq connects to: " + refused, nil
-		}
-		for _, h := range resolved.Headers {
-			if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
-				return resolved.Title + " declares the header " + h.Name +
-					" with more than one value to fill; Duq does not connect it.", nil
-			}
-		}
-		c, err = m.kept(ctx, resolved)
+	c, refused, err := m.connector(ctx, server)
+	if refused != "" || err != nil {
+		return refused, err
 	}
+	return m.connect(ctx, c)
+}
+
+// connector returns the kept connector of the server, or the one it resolves to, or why Duq does not connect it.
+func (m *Manager) connector(ctx context.Context, server string) (Connector, string, error) {
+	c, err := m.store.Get(ctx, server)
+	if !errors.Is(err, ErrNotFound) {
+		return c, "", err
+	}
+	resolved, unknown := m.resolve(ctx, server)
+	if unknown != nil {
+		return c, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
+	}
+	if refused := address(resolved.URL); refused != "" {
+		return c, server + " is not an address Duq connects to: " + refused, nil
+	}
+	for _, h := range resolved.Headers {
+		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
+			return c, resolved.Title + " declares the header " + h.Name +
+				" with more than one value to fill; Duq does not connect it.", nil
+		}
+	}
+	return resolved, "", nil
+}
+
+// connect keeps the connector c, unless one of its name is kept, and connects it.
+func (m *Manager) connect(ctx context.Context, c Connector) (string, error) {
+	c, err := m.kept(ctx, c)
 	if err != nil {
 		return "", err
 	}

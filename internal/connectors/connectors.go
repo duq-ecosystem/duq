@@ -17,24 +17,24 @@ var ErrNotFound = errors.New("no such connector")
 
 // Header is a header a server declares.
 type Header struct {
-	Name        string
-	Description string
+	Name        string `json:"name"`
+	Description string `json:"description"`
 	// Value is the declared value: a constant sent as it is, a template with one {variable} placeholder for the
 	// owner's key, or empty when the owner's key is the whole value.
-	Value    string
-	Required bool
+	Value    string `json:"value"`
+	Required bool   `json:"required"`
 }
 
 // Connector is a connected MCP server.
 type Connector struct {
-	Name  string
-	Title string
-	URL   string
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
 	// Transport is "streamable-http" or "sse".
-	Transport string
-	Headers   []Header
+	Transport string   `json:"transport"`
+	Headers   []Header `json:"headers"`
 	// Connected reports whether the server's tools were read.
-	Connected bool
+	Connected bool `json:"connected"`
 }
 
 // State is how a tool of a server runs.

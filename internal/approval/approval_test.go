@@ -91,6 +91,36 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 	}
 }
 
+func TestTheCardOfAToolIsWhatTheOwnerApproves(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{
+		Name: "connect", Description: "Connect a server", Consequences: true,
+		Card: func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, error) {
+			if string(arguments) == `{"server":"unknown"}` {
+				return "unknown is not known", nil, nil
+			}
+			return "Connect Notes", json.RawMessage(`{"server":"notes","connector":"resolved"}`), nil
+		},
+	}, nil)
+	rec := &spyRecorder{}
+	view := approval.NewGate(mem).ForTurn(rec, func() string { return "1-1" })
+
+	refused, refusedErr := view.Call(t.Context(), "connect", json.RawMessage(`{"server":"unknown"}`))
+	asked, askedErr := view.Call(t.Context(), "connect", json.RawMessage(`{"server":"notes"}`))
+
+	if want := (tools.Result{Content: "unknown is not known", IsError: true}); refusedErr != nil || refused != want {
+		t.Fatalf("the refused call returned %+v, %v; want %+v", refused, refusedErr, want)
+	}
+	if askedErr != nil || asked.IsError {
+		t.Fatalf("the asked call returned %+v, %v; want a confirmation requested", asked, askedErr)
+	}
+	if len(rec.recorded) != 1 || rec.recorded[0].Description != "Connect Notes" ||
+		string(rec.recorded[0].Arguments) != `{"server":"notes","connector":"resolved"}` {
+		t.Fatalf("recorded %+v, want the card and its frozen arguments once", rec.recorded)
+	}
+}
+
 func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()

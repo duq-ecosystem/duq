@@ -85,11 +85,21 @@ func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMess
 	return v.gate.inner.Call(ctx, name, compact)
 }
 
+// requestApproval records the call of tool with the arguments as pending, described by the tool's card when it has
+// one, or answers the model with the card's refusal.
 func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+	description := tool.Description
+	if tool.Card != nil {
+		card, frozen, err := tool.Card(ctx, arguments)
+		if err != nil || frozen == nil {
+			return tools.Result{Content: card, IsError: true}, err
+		}
+		description, arguments = card, frozen
+	}
 	pending := Pending{
 		ID:          v.nextID(),
 		Tool:        tool.Name,
-		Description: tool.Description,
+		Description: description,
 		Arguments:   arguments,
 	}
 	if err := v.rec.Record(ctx, pending); err != nil {

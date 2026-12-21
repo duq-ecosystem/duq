@@ -30,7 +30,7 @@ func New(pool *pgxpool.Pool) *Store {
 
 // Add keeps the connector, not connected, or returns connectors.ErrExists when its name is taken.
 func (s *Store) Add(ctx context.Context, c connectors.Connector) error {
-	headers, err := json.Marshal(c.Headers) //nolint:musttag // the kept rows hold the field names; a tag would rename them.
+	headers, err := json.Marshal(c.Headers)
 	if err != nil {
 		return err
 	}
