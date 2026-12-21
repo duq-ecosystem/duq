@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -118,21 +117,13 @@ const (
 		`"additionalProperties":false}`
 )
 
-// setToolsSchema returns the input schema of connectors_set_tools.
+// setToolsSchema returns the input schema of connectors_set_tools, whose state is one of the states of a tool.
 func setToolsSchema() string {
+	states, _ := json.Marshal(connectors.States()) //nolint:errcheck // a slice of strings always marshals.
 	return `{"type":"object","properties":{` +
 		`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
 		`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
-		`"state":{"type":"string","enum":` + stateEnum() + `}},"required":["connector","state"],"additionalProperties":false}`
-}
-
-// stateEnum returns the states of a tool as a JSON array.
-func stateEnum() string {
-	quoted := make([]string, 0, len(connectors.States()))
-	for _, s := range connectors.States() {
-		quoted = append(quoted, strconv.Quote(string(s)))
-	}
-	return "[" + strings.Join(quoted, ",") + "]"
+		`"state":{"type":"string","enum":` + string(states) + `}},"required":["connector","state"],"additionalProperties":false}`
 }
 
 // noArguments are the arguments of a managing tool that takes none.
