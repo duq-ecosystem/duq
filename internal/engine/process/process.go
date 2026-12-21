@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -45,6 +46,8 @@ type Process struct {
 	// exited is closed once the wait has returned; err then holds its error.
 	exited chan struct{}
 	err    error
+	// logging is the reader of the standard error, which Stop and Close wait for after the exit.
+	logging sync.WaitGroup
 }
 
 // New returns the process of the streams, ended by kill and waited for by wait, which one goroutine calls. An exit
@@ -82,8 +85,14 @@ func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	if err != nil {
 		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
-	go logLines(stderrR, log)
-	return New(stdin, stdoutR, cmd.Process.Kill, cmd.Wait, log), nil
+	p := New(stdin, stdoutR, cmd.Process.Kill, cmd.Wait, log)
+	p.logFrom(stderrR, log)
+	return p, nil
+}
+
+// logFrom writes every line of the standard error stderr of p to log until its end.
+func (p *Process) logFrom(stderr io.ReadCloser, log *slog.Logger) {
+	p.logging.Go(func() { logLines(stderr, log) })
 }
 
 // logLines writes every line of the standard error stderr, of any length, to log until its end, and closes it.
@@ -133,19 +142,23 @@ func (p *Process) Kill() error {
 	return nil
 }
 
-// Stop kills the process, waits until it has exited, and closes its output.
+// Stop kills the process, waits until it has exited, also when the kill failed, and closes its output.
 func (p *Process) Stop() error {
-	if err := p.Kill(); err != nil {
-		return err
-	}
-	<-p.exited
-	return p.Stdout.Close()
+	err := p.Kill()
+	p.wait()
+	return errors.Join(err, p.Stdout.Close())
 }
 
 // Close closes the input of the process, waits until it has exited, without a kill, and closes its output.
 func (p *Process) Close() error {
 	p.asked.Store(true)
 	err := p.Stdin.Close()
-	<-p.exited
+	p.wait()
 	return errors.Join(err, p.Stdout.Close())
+}
+
+// wait waits until the process has exited and the reader of its standard error has ended.
+func (p *Process) wait() {
+	<-p.exited
+	p.logging.Wait()
 }
