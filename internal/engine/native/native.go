@@ -84,9 +84,6 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if len(offered) == 0 {
 			return engine.Reply{}, engine.ErrToolRejected
 		}
-		if resp.Usage == nil {
-			return engine.Reply{}, engine.ErrNoUsage
-		}
 		total = addUsage(total, resp.Usage)
 		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, resp.Choices[0].Message)
 		if err != nil {
@@ -108,6 +105,9 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 		resp, read = readStream(body, watch)
 		return read
 	})
+	if err == nil && resp.Usage == nil {
+		return completionResponse{}, engine.ErrNoUsage
+	}
 	return resp, err
 }
 

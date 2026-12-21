@@ -23,13 +23,10 @@ import (
 
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	t.Parallel()
-	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
-	resp, err := readStream(strings.NewReader(stream), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resp.reply(dialog.Usage{}, nil); !errors.Is(err, engine.ErrNoUsage) {
-		t.Fatalf("reply returned %v, want %v", err, engine.ErrNoUsage)
+	tr := &streamTransport{streams: []string{"data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"}}
+	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{said(dialog.User, "ping")}})
+	if !errors.Is(err, engine.ErrNoUsage) {
+		t.Fatalf("Step returned %v, want %v", err, engine.ErrNoUsage)
 	}
 }
 
