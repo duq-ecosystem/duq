@@ -160,11 +160,6 @@ func (p program) openDatabase(ctx context.Context, cfg databaseConfig) (database
 	if err != nil {
 		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
 	}
-	return p.prepared(ctx, pgConfig)
-}
-
-// prepared opens the core's database of pgConfig and applies its migrations.
-func (p program) prepared(ctx context.Context, pgConfig *pgxpool.Config) (database, error) {
 	db, err := p.open.database(ctx, pgConfig)
 	if err != nil {
 		return database{}, err
