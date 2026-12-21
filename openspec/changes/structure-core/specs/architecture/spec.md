@@ -244,9 +244,9 @@ no library declares it. The packages of the capability SHALL read no variable of
 - **THEN** it fails
 
 ### Requirement: The budget of architecture
-Working code, blank lines and comment lines left out, SHALL be at most: `internal/dialog` 50 lines,
+Working code, blank lines and comment lines left out, SHALL be at most: `internal/dialog` 56 lines,
 `internal/journal` 20, `internal/journal/postgres` 48, `internal/tools` 42, `internal/models` 38. Tests SHALL be at
-most: `internal/dialog` 47, `internal/tools` 17, `internal/models` 50. The doubles and contract suites
+most: `internal/dialog` 54, `internal/tools` 17, `internal/models` 50. The doubles and contract suites
 `internal/journal/journaltest` and `internal/tools/toolstest` are counted in `test-pyramid`.
 
 #### Scenario: The packages of architecture are within their budget

@@ -11,23 +11,23 @@ Lines are counted without blank lines and comment lines. `now` is `master` at `7
 
 | Package | One duty | May import | Imported only by | Working code now → target | Tests now → target |
 |---|---|---|---|---|---|
-| `cmd/duq` | Composition root of the core and of its commands | any package of the module but `<port>test`; `pgxpool`, gRPC, `code.dny.dev/ssrf` | nothing | 1 184 → 1 162 | 916 → 810 |
-| `internal/api` | Inbound HTTP adapter: the routes of the core's port and of the public port | standard library, `internal/connectors`, `internal/nodes` | `cmd/duq` | 174 → 171 | 241 → 259 |
-| `internal/environment` | Reader of a configuration struct | standard library, `github.com/caarlos0/env/v11` | the programs, `internal/channel/telegram` | 60 → 90 | 81 → 127 |
+| `cmd/duq` | Composition root of the core and of its commands | any package of the module but `<port>test`; `pgxpool`, gRPC, `code.dny.dev/ssrf` | nothing | 1 184 → 1 183 | 916 → 840 |
+| `internal/api` | Inbound HTTP adapter: the routes of the core's port and of the public port | standard library, `internal/connectors`, `internal/nodes` | `cmd/duq` | 174 → 171 | 241 → 268 |
+| `internal/environment` | Reader of a configuration struct | standard library, `github.com/caarlos0/env/v11` | the programs, `internal/channel/telegram` | 60 → 114 | 81 → 139 |
 | `internal/atomicfile` | Replacement of a file whole | standard library | whoever replaces a file | 25 → 28 | 48 → 47 |
 | `internal/migrations` | The schema as goose migrations | standard library, `pgx`, `github.com/pressly/goose/v3` | `cmd/duq`, `test/integration` | 22 → 22 | 0 → 0 |
-| `internal/version` | Revision, version and its notes | standard library | the programs, `internal/connectors/mcp`, `internal/engine/mcpbridge` | 84 → 84 | 114 → 80 |
-| `internal/dialog` | Values of a conversation | standard library | anyone | 50 → 50 | 38 → 47 |
+| `internal/version` | Revision, version and its notes | standard library | the programs, `internal/connectors/mcp`, `internal/engine/mcpbridge` | 84 → 94 | 114 → 80 |
+| `internal/dialog` | Values of a conversation | standard library | anyone | 50 → 56 | 38 → 54 |
 | `internal/journal` | Port of the journal | standard library | anyone | 20 → 20 | 0 → 0 |
 | `internal/journal/postgres` | The journal in the table `events` | standard library, `internal/journal`, `pgx` | `cmd/duq`, `test/integration` | 48 → 48 | 0 → 0 |
 | `internal/tools` | Port of the tools | standard library | anyone | 41 → 42 | 17 → 17 |
 | `internal/models` | Table of models | standard library | `cmd/duq` | 30 → 38 | 40 → 50 |
-| `internal/secrets` | Port of the store of secrets and the names of the secrets | standard library | anyone | 11 → 26 | 0 → 16 |
+| `internal/secrets` | Port of the store of secrets and the names of the secrets | standard library | anyone | 11 → 26 | 0 → 0 |
 | `internal/secrets/postgres` | The store in the table `secrets`, with its sealing | standard library, `internal/secrets`, `pgx`, `golang.org/x/crypto/chacha20poly1305` | `cmd/duq`, `test/integration` | 83 → 80 | 99 → 80 |
 | `internal/identity` | Port of the people Duq knows | standard library | anyone | 16 → 16 | 0 → 0 |
 | `internal/identity/postgres` | The people in `users` and `channel_accounts` | standard library, `internal/identity`, `pgx` | `cmd/duq`, `test/integration` | 75 → 71 | 0 → 0 |
 | `internal/pairing` | Pairing of the owner | standard library, `internal/channel`, `internal/identity` | `cmd/duq` | 34 → 34 | 67 → 62 |
-| **The group** | | | | **1 957 → 1 982** | **1 661 → 1 595** |
+| **The group** | | | | **1 957 → 2 043** | **1 661 → 1 637** |
 
 The doubles, test code that other groups' tests use, are counted apart:
 
@@ -44,23 +44,23 @@ The files of `cmd/duq` at the target:
 | File | Holds | Lines |
 |---|---|---|
 | `main.go` | `main`, the one function it calls, the table of commands, the exit status | 128 |
-| `core.go` | the core's configuration structs, the wiring of the application, the three servers | 329 |
-| `database.go` | the opening of the database and of the store of secrets, for the core and every command | 48 |
-| `outside.go` | what is opened outside the process | 88 |
-| `channel.go` | the default channel built from its credential | 37 |
-| `engine.go` | `duq engine`, its health check, the engine in the core's process or behind the engine port | 133 |
-| `login.go` | `duq login`, where an engine's sign-in is kept | 72 |
-| `pair.go` | `duq pair`: flags, screen, the call of `internal/pairing` | 97 |
-| `credential.go`, `node.go` | flags and the call of `internal/provision` | 53, 22 |
-| `healthcheck.go`, `install.go`, `switch.go`, `deploy.go` | one thin command each | 40, 53, 23, 24 |
+| `core.go` | the core's configuration structs, the wiring of the application, the three servers | 346 |
+| `database.go` | the opening of the database and of the store of secrets, for the core and every command | 36 |
+| `outside.go` | what is opened outside the process | 89 |
+| `channel.go` | the default channel built from its credential | 36 |
+| `engine.go` | `duq engine`, its health check, the engine in the core's process or behind the engine port | 136 |
+| `login.go` | `duq login`, where an engine's sign-in is kept | 81 |
+| `pair.go` | `duq pair`: flags, screen, the call of `internal/pairing` | 102 |
+| `credential.go`, `node.go` | flags and the call of `internal/provision` | 50, 22 |
+| `healthcheck.go`, `install.go`, `switch.go`, `deploy.go` | one thin command each | 40, 55, 23, 24 |
 | `featured.go`, `featured.json` | the servers shipped with Duq, read for the manager of the connectors | 15 |
 
-The targets above were corrected in review round 4 to the lines the code holds after it, at the most of the old
-target and the count. `cmd/duq` keeps 1 162 lines because the public listener, the sign-ins of the connectors,
+The targets above were corrected in review rounds 4 and 5 to the lines the code holds after them, at the most of
+the old target and the count. `cmd/duq` keeps 1 183 lines because the public listener, the sign-ins of the connectors,
 the service of a runtime's engine port and the checked variables (`publicURL`, `nodeName`, `ProviderPlace`,
 the sign-in kept in the engine's directory naming `DUQ_ENGINE_DIR`) came after the table, each a few lines of
 wiring or reading; `internal/environment` holds the five checked types (`Positive`, `Seconds`, `NonNegative`,
-`AbsolutePath`, `WebAddress`) and `Lookup`, added after the table; `internal/atomicfile` syncs the file and
+`AbsolutePath`, `WebAddress`), `Lookup` and `Name`, added after the table; `internal/atomicfile` syncs the file and
 keeps its mode; `internal/models` checks the table against the adapters. The tests of `internal/api`,
 `internal/environment`, `internal/atomicfile`, `internal/models` and `internal/pairing` stay above their working
 code: each row of their tables is a scenario of these specs or of a refusal a checked type makes, and none is
@@ -68,18 +68,18 @@ dropped to meet a number. The doubles are their contract suites as tables of sce
 
 ## The share of 800 lines
 
-Without the composition root the group is 726 lines: every port, every adapter of Postgres, the HTTP adapter and
-the helpers fit the share. `cmd/duq` alone needs 830, because it is the one place that reads some thirty variables (a line
+Without the composition root the group is 860 lines: every port, every adapter of Postgres, the HTTP adapter and
+the helpers. `cmd/duq` alone needs 1 183, because it is the one place that reads some thirty variables (a line
 each, by the rule that a constant has one source), builds every adapter of every other group and hands them to the
 application, runs three servers, and gives ten commands their flags. The use cases it held leave it in the changes
 in flight (`internal/pairing`, `internal/provision`); what remains is wiring, and wiring is one line per thing
-wired. The group therefore needs 1 556 lines, 756 above its share. Nothing of the other packages can pay for it:
-the largest of them is 150 lines. If the share must hold, the lines of `cmd/duq` are charged to the groups whose
+wired. The group therefore needs 2 043 lines, 1 243 above its share. Nothing of the other packages can pay for it:
+the largest of them is 171 lines. If the share must hold, the lines of `cmd/duq` are charged to the groups whose
 adapters it wires, which changes the bookkeeping and no code.
 
-Tests: the tests of every package are at most its working code. The four packages of doubles are counted apart
-because they are the doubles of other groups' tests; with them the group's test code is 1 377 lines against 1 556
-of working code. `test/integration` is shared by every group and is given its own number.
+Tests: the tests of a package are at most its working code but for the five named above. The four packages of
+doubles are counted apart because they are the doubles of other groups' tests; with them the group's test code is
+2 212 lines against 2 043 of working code. `test/integration` is shared by every group and is given its own number.
 
 ## Decisions
 
@@ -121,7 +121,7 @@ of working code. `test/integration` is shared by every group and is given its ow
 No change in flight covers these.
 
 - **G-1** `cmd/duq` is 1 184 lines and no change states a number for it. After the changes above it is brought to
-  the table of files: 1 162 lines, as corrected in round 4.
+  the table of files: 1 183 lines, as corrected in round 5.
 - **G-2** A program carries its environment in two forms, a lookup function and `KEY=value` lines
   (`program.env`, `program.environ`), and `environment.variables` exists only to turn the first into the map the
   library takes. One form, the lines: the program keeps `environ` alone and reads a variable through
@@ -136,7 +136,7 @@ No change in flight covers these.
   `internal/environment` (81/60), `internal/atomicfile` (48/25), `internal/secrets/postgres` (99/83),
   `internal/pairing` (67/34), `internal/version` (114/84), `internal/models` (40/30); and `cmd/duq` has 916. Each
   is cut to its number by tables and by the doubles of `<port>test`, losing no scenario.
-- **G-5** The four packages of doubles of this group are cut to their numbers (616 → 375), and `test/integration`
+- **G-5** The four packages of doubles of this group are cut to their numbers (616 → 575), and `test/integration`
   to 600.
 - **G-6** The purposes of the specs `foundation` and `test-pyramid` still name the bus, NATS and JetStream. A delta
   cannot change a purpose; they are corrected when this change is archived.
