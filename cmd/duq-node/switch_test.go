@@ -8,7 +8,7 @@ import (
 func TestSwitchIsGivenOnlyTheHomeDirectoryAndThePath(t *testing.T) {
 	t.Parallel()
 	env := map[string]string{
-		"HOME": "/home/owner", "PATH": "/usr/local/bin:/usr/bin", "DUQ_ENGINE": "claude", "DUQ_NODE_KEY": "key",
+		"HOME": "/home/owner", "PATH": "/usr/local/bin:/usr/bin", "DUQ_ENGINE": "two", "DUQ_NODE_KEY": "key",
 	}
 	lookup := func(key string) (string, bool) {
 		value, ok := env[key]

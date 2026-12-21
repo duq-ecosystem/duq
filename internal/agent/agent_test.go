@@ -22,7 +22,7 @@ import (
 // discard is the log of the agents of these tests.
 var discard = slog.New(slog.DiscardHandler)
 
-// owner is the Telegram identifier and chat of the owner in these tests.
+// owner is the identifier and chat of the owner in these tests.
 const owner = "4242"
 
 // errUnreachable is the failure of every call of a refusingChannel.
@@ -47,7 +47,7 @@ func (*refusingChannel) ResolveApproval(context.Context, string, string, channel
 	return errUnreachable
 }
 
-// paired returns an identity in memory with the owner paired in Telegram.
+// paired returns an identity in memory with the owner paired in the channel example.
 func paired(t *testing.T) *identitytest.Identity {
 	t.Helper()
 	ids := identitytest.New()

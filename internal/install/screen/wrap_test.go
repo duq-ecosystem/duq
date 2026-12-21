@@ -12,7 +12,7 @@ import (
 // and a long authorization link with its whole query.
 var wrapLinks = []string{
 	pairingLink,
-	"https://claude.ai/oauth/authorize?IQG7wbt3qd8GY81vBYVfH7RGKCyU6q1h9TV-XEWNRTN0",
+	"https://auth.test/oauth/authorize?IQG7wbt3qd8GY81vBYVfH7RGKCyU6q1h9TV-XEWNRTN0",
 	"https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=000000000000-" +
 		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.apps.googleusercontent.com&code_challenge=" +
 		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=" +

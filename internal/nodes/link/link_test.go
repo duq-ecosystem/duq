@@ -291,10 +291,10 @@ func TestASwitchRequestIsAnsweredByTheConnectedNode(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
 	stream := c.welcomed(t, alphaKey)
-	answer := c.switchEngine(t, "alpha", "0123", "claude")
+	answer := c.switchEngine(t, "alpha", "0123", "two")
 	got := switchRequest(t, stream)
-	if got.GetRequestId() != "0123" || got.GetEngine() != "claude" {
-		t.Errorf("the node is asked with the identifier %q and the engine %q, want 0123 and claude",
+	if got.GetRequestId() != "0123" || got.GetEngine() != "two" {
+		t.Errorf("the node is asked with the identifier %q and the engine %q, want 0123 and two",
 			got.GetRequestId(), got.GetEngine())
 	}
 	switchReply(t, stream, &nodev1.EngineSwitchResult{RequestId: got.GetRequestId()})
@@ -307,7 +307,7 @@ func TestASwitchThatFailsOnTheNodeReturnsItsText(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
 	stream := c.welcomed(t, alphaKey)
-	answer := c.switchEngine(t, "alpha", "0123", "claude")
+	answer := c.switchEngine(t, "alpha", "0123", "two")
 	switchReply(t, stream, &nodev1.EngineSwitchResult{RequestId: switchRequest(t, stream).GetRequestId(), Error: "boom"})
 	var remote *nodes.RemoteError
 	if err := <-answer; !errors.As(err, &remote) || remote.Cause != "boom" {
@@ -319,7 +319,7 @@ func TestASwitchThatWaitsWhenTheStreamEndsFailsAsDisconnected(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
 	stream := c.welcomed(t, alphaKey)
-	answer := c.switchEngine(t, "alpha", "0123", "claude")
+	answer := c.switchEngine(t, "alpha", "0123", "two")
 	switchRequest(t, stream)
 	disconnect(t, stream)
 	var remote *nodes.RemoteError

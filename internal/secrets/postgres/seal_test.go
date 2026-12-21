@@ -42,7 +42,7 @@ func TestASealedValueDoesNotOpenUnderAnotherName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if value, err := sealer.Open("engine/native", sealed); err == nil {
+	if value, err := sealer.Open("engine/example", sealed); err == nil {
 		t.Errorf("the value opened under another name to %q", value)
 	}
 }

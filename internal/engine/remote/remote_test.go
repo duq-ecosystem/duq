@@ -165,7 +165,7 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 	} {
 		t.Run(named.Error(), func(t *testing.T) {
 			t.Parallel()
-			failed := fmt.Errorf("claude: %w", named)
+			failed := fmt.Errorf("example: %w", named)
 			c := client(t, served{step: func(context.Context, engine.Request) (engine.Reply, error) {
 				return engine.Reply{}, failed
 			}})
@@ -183,7 +183,7 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 
 func TestAnotherErrorKeepsItsText(t *testing.T) {
 	t.Parallel()
-	failed := errors.New("claude: the runtime exited with status 2")
+	failed := errors.New("example: the runtime exited with status 2")
 	c := client(t, served{step: func(context.Context, engine.Request) (engine.Reply, error) {
 		return engine.Reply{}, failed
 	}})
