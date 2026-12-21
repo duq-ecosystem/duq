@@ -1,4 +1,11 @@
-## ADDED Requirements
+# connector-hardening Specification
+
+## Purpose
+
+What the owner connects cannot reach past what they were shown. This spec states where a connection may go, what
+the owner is shown before one, and the bounds on what a connected MCP server sends back.
+
+## Requirements
 
 ### Requirement: A server's answer never stops the core
 
