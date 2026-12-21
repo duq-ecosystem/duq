@@ -240,13 +240,13 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	}
 }
 
-func TestArgumentsThatDoNotFitTheSchemaCallNothing(t *testing.T) {
+func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`)}, nil)
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":` +
+		`{"page":{"type":"object","properties":{"size":{"type":"integer","minimum":1}},"required":["size"]}},"required":["page"]}`)}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":{"page":{"size":0}}}`)
 	if !res.IsError || !strings.HasPrefix(res.Content, "a_x: ") {
 		t.Fatalf("tool_call returned %+v, want an error that begins with a_x: ", res)
 	}
