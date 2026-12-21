@@ -9,7 +9,7 @@
       the name of an argument", "A search returns no more than the limit", "A search that finds nothing and a
       query without a word say so")
 - [x] 1.5 `tool_describe` (scenario "A description is the kept definition")
-- [ ] 1.6 `tool_call` (scenarios "A call reaches the tool with its arguments", "Arguments that do not fit the
+- [x] 1.6 `tool_call` (scenarios "A call reaches the tool with its arguments", "Arguments that do not fit the
       schema call nothing", "A name that is not found calls nothing")
 
 ## 2. The connectors and the agent

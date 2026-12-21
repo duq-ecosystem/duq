@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -105,9 +107,11 @@ func (p *provider) listing(all []tools.Tool) string {
 	return strings.Join(lines, "\n")
 }
 
-// Call runs a tool of the discovery, or the tool name of inner.
+// Call runs a tool of the discovery, or the tool name of inner. tool_describe and tool_call answer a name that is not
+// a deferred tool of inner with an error result; tool_call checks the arguments against the tool's input schema
+// before it calls the tool of inner.
 func (p *provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if name != toolSearch && name != toolDescribe {
+	if name != toolSearch && name != toolDescribe && name != toolCall {
 		return p.inner.Call(ctx, name, arguments)
 	}
 	all, err := p.inner.List(ctx)
@@ -118,7 +122,8 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 		return p.search(all, arguments)
 	}
 	var args struct {
-		Name string `json:"name"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
 	}
 	i := -1
 	if json.Unmarshal(arguments, &args) == nil {
@@ -126,6 +131,15 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 	}
 	if i < 0 {
 		return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
+	}
+	if name == toolCall {
+		if len(args.Arguments) == 0 {
+			args.Arguments = json.RawMessage(`{}`)
+		}
+		if wrong := check(all[i], args.Arguments); wrong != "" {
+			return tools.Result{Content: args.Name + ": " + wrong, IsError: true}, nil
+		}
+		return p.inner.Call(ctx, args.Name, args.Arguments)
 	}
 	text, err := json.Marshal(struct {
 		Name        string          `json:"name"`
@@ -204,6 +218,22 @@ func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		More  int     `json:"more"`
 	}{records, len(matches) - shown})
 	return tools.Result{Content: string(text)}, err
+}
+
+// check returns why the arguments do not fit the input schema of t, or ""; a schema that does not resolve is not
+// checked against.
+func check(t tools.Tool, arguments json.RawMessage) string {
+	var schema jsonschema.Schema
+	var instance any
+	if json.Unmarshal(schemaOf(t), &schema) != nil || json.Unmarshal(arguments, &instance) != nil {
+		return ""
+	}
+	if resolved, err := schema.Resolve(nil); err == nil {
+		if err := resolved.Validate(instance); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
 }
 
 // schemaOf returns the input schema of t, EmptySchema when it has none.
