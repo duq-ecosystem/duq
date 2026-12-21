@@ -37,7 +37,7 @@ func compare(before, after []connectors.Tool) (added, changed, gone []string) {
 		switch {
 		case j < 0:
 			added = append(added, t.Name)
-		case !before[j].Unchanged(t):
+		case !unchanged(before[j], t):
 			changed = append(changed, t.Name)
 		}
 	}
