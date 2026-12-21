@@ -50,18 +50,18 @@ var _ tools.Provider = (*Provider)(nil)
 func NewProvider(manager *Manager) *Provider {
 	p := &Provider{manager: manager}
 	p.managing = []managing{
-		{tools.Tool{
+		manage(tools.Tool{
 			Name: toolSearch,
 			Description: "Search the MCP servers Duq can connect: the servers shipped with Duq that are not connected " +
 				"yet, then the servers of the official MCP Registry whose name has the query. An empty query lists " +
 				"the shipped servers only." + asksFirst,
 			InputSchema: json.RawMessage(searchSchema),
-		}, decoded(toolSearch, searchSchema, func(ctx context.Context, a searchArguments) (string, error) { return manager.Search(ctx, a.Query) })},
-		{tools.Tool{
+		}, func(ctx context.Context, a searchArguments) (string, error) { return manager.Search(ctx, a.Query) }),
+		manage(tools.Tool{
 			Name:        toolList,
 			Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
 			InputSchema: json.RawMessage(listSchema),
-		}, decoded(toolList, listSchema, func(ctx context.Context, _ noArguments) (string, error) { return manager.List(ctx) })},
+		}, func(ctx context.Context, _ noArguments) (string, error) { return manager.List(ctx) }),
 		{tools.Tool{
 			Name: toolConnect,
 			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
@@ -73,31 +73,31 @@ func NewProvider(manager *Manager) *Provider {
 			text, err := p.connect(ctx, arguments)
 			return tools.Result{Content: text}, err
 		}},
-		{tools.Tool{
+		manage(tools.Tool{
 			Name:         toolSetTools,
 			Description:  setToolsText,
-			InputSchema:  json.RawMessage(setToolsSchema()),
+			InputSchema:  setToolsSchema(),
 			Consequences: true,
 			Card:         p.setToolsCard,
-		}, decoded(toolSetTools, setToolsSchema(), func(ctx context.Context, a setToolsArguments) (string, error) {
+		}, func(ctx context.Context, a setToolsArguments) (string, error) {
 			return manager.SetTools(ctx, a.Connector, a.Tools, a.State)
-		})},
-		{tools.Tool{
+		}),
+		manage(tools.Tool{
 			Name: toolRefresh,
 			Description: "Read the tools of a connected server again and tell what is new, changed and gone. A new or " +
 				"changed tool asks the owner again." + asksFirst,
 			InputSchema: json.RawMessage(connectorSchema),
-		}, decoded(toolRefresh, connectorSchema, func(ctx context.Context, a connectorArguments) (string, error) {
+		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Refresh(ctx, a.Connector)
-		})},
-		{tools.Tool{
+		}),
+		manage(tools.Tool{
 			Name:         toolRemove,
 			Description:  "Remove a connected server with its tools and its key. The owner confirms it first." + asksFirst,
 			InputSchema:  json.RawMessage(connectorSchema),
 			Consequences: true,
-		}, decoded(toolRemove, connectorSchema, func(ctx context.Context, a connectorArguments) (string, error) {
+		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Remove(ctx, a.Connector)
-		})},
+		}),
 	}
 	return p
 }
@@ -118,12 +118,12 @@ const (
 )
 
 // setToolsSchema returns the input schema of connectors_set_tools, whose state is one of the states of a tool.
-func setToolsSchema() string {
+func setToolsSchema() json.RawMessage {
 	states, _ := json.Marshal(connectors.States()) //nolint:errcheck // a slice of strings always marshals.
-	return `{"type":"object","properties":{` +
+	return json.RawMessage(`{"type":"object","properties":{` +
 		`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
 		`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
-		`"state":{"type":"string","enum":` + string(states) + `}},"required":["connector","state"],"additionalProperties":false}`
+		`"state":{"type":"string","enum":` + string(states) + `}},"required":["connector","state"],"additionalProperties":false}`)
 }
 
 // noArguments are the arguments of a managing tool that takes none.
@@ -151,31 +151,31 @@ type setToolsArguments struct {
 	State     string   `json:"state"`
 }
 
-// decode checks the arguments of the managing tool name against its schema by toolschema.Check and reads them into a
-// T, and returns why they are wrong, "<tool>: <reason>", or "".
-func decode[T any](name, schema string, raw json.RawMessage) (T, string, error) {
+// decode checks the arguments of the managing tool against its schema by toolschema.Check and reads them into a T,
+// and returns why they are wrong, "<tool>: <reason>", or "".
+func decode[T any](tool tools.Tool, raw json.RawMessage) (T, string, error) {
 	var args T
-	reason, err := toolschema.Check(json.RawMessage(schema), raw)
+	reason, err := toolschema.Check(tool.InputSchema, raw)
 	if err != nil {
 		return args, "", err
 	}
 	if reason != "" {
-		return args, name + ": " + reason, nil
+		return args, tool.Name + ": " + reason, nil
 	}
 	return args, "", json.Unmarshal(raw, &args)
 }
 
-// decoded returns the run of the managing tool name that gives action its decoded arguments, or answers why they
-// are wrong with an error result.
-func decoded[T any](name, schema string, action func(context.Context, T) (string, error)) func(context.Context, json.RawMessage) (tools.Result, error) {
-	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-		args, wrong, err := decode[T](name, schema, raw)
+// manage returns the managing tool with the run that gives action the arguments decoded against the tool's schema,
+// or answers why they are wrong with an error result.
+func manage[T any](tool tools.Tool, action func(context.Context, T) (string, error)) managing {
+	return managing{tool: tool, run: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+		args, wrong, err := decode[T](tool, raw)
 		if err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		text, err := action(ctx, args)
 		return tools.Result{Content: text}, err
-	}
+	}}
 }
 
 // List returns the tools that manage the connectors, then the tools of every connected server that are not off,
@@ -244,11 +244,21 @@ func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 
 // Call runs the tool name with the arguments; a name that is no tool is the result of an unknown tool.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	i := slices.IndexFunc(p.managing, func(m managing) bool { return m.tool.Name == name })
+	i := p.index(name)
 	if i < 0 {
 		return p.manager.call(ctx, name, arguments)
 	}
 	return p.managing[i].run(ctx, arguments)
+}
+
+// index returns the place of the managing tool name, or -1.
+func (p *Provider) index(name string) int {
+	return slices.IndexFunc(p.managing, func(m managing) bool { return m.tool.Name == name })
+}
+
+// managed returns the managing tool name, whose card reads its arguments by its schema.
+func (p *Provider) managed(name string) tools.Tool {
+	return p.managing[p.index(name)].tool
 }
 
 // connect connects the connector the card of an approved connection resolved and froze in the arguments.
@@ -265,7 +275,7 @@ func (p *Provider) connect(ctx context.Context, arguments json.RawMessage) (stri
 // connectCard resolves the server of the arguments as Connect does, and returns the card of its connection and the
 // arguments with the resolved connector, or why Duq does not connect it.
 func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
-	args, wrong, err := decode[connectArguments](toolConnect, connectSchema, arguments)
+	args, wrong, err := decode[connectArguments](p.managed(toolConnect), arguments)
 	if err != nil || wrong != "" {
 		return "", nil, wrong, err
 	}
@@ -288,7 +298,7 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 // setToolsCard returns the tool's description as the card, and the arguments with the names of every tool of the
 // connector when they name none.
 func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
-	args, wrong, err := decode[setToolsArguments](toolSetTools, setToolsSchema(), arguments)
+	args, wrong, err := decode[setToolsArguments](p.managed(toolSetTools), arguments)
 	if err != nil || wrong != "" {
 		return "", nil, wrong, err
 	}
