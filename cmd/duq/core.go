@@ -40,7 +40,13 @@ import (
 
 // RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
 type RuntimeConfig struct {
-	Engine        string `env:"DUQ_ENGINE,required,notEmpty"`
+	Engine string `env:"DUQ_ENGINE,required,notEmpty"`
+	RuntimePlace
+}
+
+// RuntimePlace is all of RuntimeConfig but the name of the engine: where the runtime is, the address of the model
+// provider and the seconds a step may take.
+type RuntimePlace struct {
 	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
 	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
 	EngineURL     string `env:"DUQ_ENGINE_URL"`
@@ -122,31 +128,36 @@ func (c config) discover(turn tools.Provider) tools.Provider {
 	return discovery.New(turn, discovery.Limits{Search: c.ToolsSearch, Listing: c.ToolsListing})
 }
 
-// adapter returns the engine adapter the configuration names and the configuration it gets, with the model of the
-// level default.
-func (c RuntimeConfig) adapter(log *slog.Logger, transport http.RoundTripper) (engine.Adapter, engine.Config, error) {
-	adapter, err := registry.Get(c.Engine)
+// engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
+func engineAdapter(name string) (engine.Adapter, error) {
+	adapter, err := registry.Get(name)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE: %w", err)
+		return engine.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
 	}
+	return adapter, nil
+}
+
+// engineConfig returns the configuration the engine adapter of the configuration, adapter, gets, with the model of
+// the level default.
+func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, transport http.RoundTripper) (engine.Config, error) {
 	table, err := models.Load()
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, err
+		return engine.Config{}, err
 	}
 	model, err := table.Model(models.Default, c.Engine)
 	if err != nil {
-		return engine.Adapter{}, engine.Config{}, err
+		return engine.Config{}, err
 	}
 	if !filepath.IsAbs(c.EngineCommand) {
-		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
+		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
 	}
 	if !filepath.IsAbs(c.EngineDir) {
-		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
+		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
 	}
 	if adapter.Setup.URL != "" && !webAddress(c.EngineURL) {
-		return engine.Adapter{}, engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
+		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
 	}
-	return adapter, engine.Config{
+	return engine.Config{
 		Model:     model,
 		Command:   c.EngineCommand,
 		Dir:       c.EngineDir,
