@@ -136,9 +136,10 @@ connects to Duq by MCP or by A2A.
 - **A-13** A scenario is verified on the production installation against the real Telegram, the real engine runtimes
   and the real model provider before its change is archived. A defect found there is fixed before the capability is
   called done.
-- **A-14** No program, server or file imitates a system outside this repository: no double, fake, stub or mock of
-  Telegram, an engine runtime, a model provider, systemd, Docker or any other. An in-memory implementation of a port
-  of this repository, kept in the package `<port>test` beside the port, is not such an imitation. CI never calls a
+- **A-14** The working code holds no stub: nothing a program of Duq is built from imitates a system outside this
+  repository (Telegram, an engine runtime, a model provider, systemd, Docker or any other). The rule is about the
+  working code, not about tests: a test answers for an outside system with what the test prepares, through the
+  `http.RoundTripper` or the in-memory port it gives the code. CI never calls a
   real model or a real platform. Its tests are unit tests (one process; no database, broker, container, other
   program, network or sleep), except the integration tests of `test/integration` and `test/compose`, which start
   the Postgres and Docker Compose they need, once.

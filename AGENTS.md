@@ -191,7 +191,7 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
   listener (the loopback address included), sleeps, writes a file outside `t.TempDir()`, reads the machine's
   environment, or depends on the order of tests. No container per test or per package, no embedded database or
   broker, no mocking framework.
-- Write a program, server or file that imitates a system outside this repository (`A-14`): no double, fake, stub or
-  mock of Telegram, an engine runtime, a model provider, systemd, Docker or any other. Verify that behaviour on the
-  production installation.
+- Put a stub into the working code (`A-14`): nothing a program of Duq is built from imitates Telegram, an engine
+  runtime, a model provider, systemd, Docker or any other system outside this repository. A test may answer for an
+  outside system with what it prepares.
 - Depend on a specific model runtime outside its adapter (`A-11`).
