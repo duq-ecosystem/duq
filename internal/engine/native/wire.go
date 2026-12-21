@@ -212,7 +212,8 @@ type request struct {
 }
 
 // do sends r and gives the body of a 200 response to read. The status 401 is engine.ErrSignedOut, 402 errBalance, and
-// any other but 200 an error with the provider's message.
+// any other but 200 an error with the provider's message, joined, when its body cannot be read, with the error of
+// reading it.
 func do(ctx context.Context, client *http.Client, r request, read func(io.Reader) error) (err error) {
 	req, err := http.NewRequestWithContext(ctx, r.method, r.url, r.body)
 	if err != nil {
@@ -234,8 +235,9 @@ func do(ctx context.Context, client *http.Client, r request, read func(io.Reader
 		return errBalance
 	}
 	var failure providerError
-	if err := json.NewDecoder(resp.Body).Decode(&failure); err != nil || failure.Error.Message == "" {
+	unread := json.NewDecoder(resp.Body).Decode(&failure)
+	if unread != nil || failure.Error.Message == "" {
 		failure.Error.Message = http.StatusText(resp.StatusCode)
 	}
-	return fmt.Errorf("the model provider answered %d: %s", resp.StatusCode, failure.Error.Message)
+	return errors.Join(fmt.Errorf("the model provider answered %d: %s", resp.StatusCode, failure.Error.Message), unread)
 }

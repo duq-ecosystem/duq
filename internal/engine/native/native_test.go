@@ -335,6 +335,27 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}
 }
 
+// failingTransport answers every request with its status and body.
+type failingTransport struct {
+	status int
+	body   string
+}
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: f.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(f.body))}, nil
+}
+
+func TestAFailedResponseWhoseBodyCannotBeReadSaysSo(t *testing.T) {
+	t.Parallel()
+	_, err := newTestEngine(failingTransport{status: http.StatusBadGateway, body: "<html>Bad Gateway</html>"}).Step(t.Context(), engine.Request{
+		Messages: []dialog.Message{said(dialog.User, "hi")},
+	})
+	want := "the model provider answered 502: Bad Gateway\ninvalid character '<' looking for beginning of value"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Step returned %v, want %q", err, want)
+	}
+}
+
 // Pipeline: A reply has its parts in the port's order.
 func TestTheNativeReplyHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
 	t.Parallel()
