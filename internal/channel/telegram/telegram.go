@@ -74,8 +74,10 @@ func readVariables(lookup func(string) (string, bool)) (Config, error) {
 	}, nil
 }
 
-// credentialName names the channel's kept credential in an error.
-const credentialName = "the credential of the channel " + Name
+// refused returns err, an error of the bot's token, naming the channel's kept credential.
+func refused(err error) error {
+	return fmt.Errorf("the credential of the channel %s: %w", Name, err)
+}
 
 // Channel talks to the Telegram Bot API as one bot.
 type Channel struct {
@@ -89,7 +91,7 @@ type Channel struct {
 func New(cfg Config, log *slog.Logger) (*Channel, error) {
 	bot, err := newBot(cfg.Token, cfg.APIURL, cfg.Transport)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", credentialName, err)
+		return nil, refused(err)
 	}
 	return &Channel{cfg: cfg, bot: bot, log: log, pace: newPace(cfg.DraftLimits)}, nil
 }
@@ -164,7 +166,7 @@ func (c *Channel) Check(ctx context.Context) error {
 	case err == nil:
 		return nil
 	case rejectsToken(err):
-		return fmt.Errorf("%s: %w", credentialName, err)
+		return refused(err)
 	default:
 		return fmt.Errorf("telegram getMe: %w", err)
 	}

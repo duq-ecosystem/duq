@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +50,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", credentialName, err)
+			return refused(err)
 		}
 		for _, u := range updates {
 			if err := c.take(ctx, u, accept); err != nil {
