@@ -2,14 +2,14 @@
 
 The owner found every capability spec wrong on 21.12.2026: a spec states what the owner observes and leaves unsaid
 how the code is built, so an implementer still has to decide the packages, the ports, what is stored, the variables,
-the libraries and the size. The specs of the engines are rewritten to the form that leaves no such question.
+and the libraries. The specs of the engines are rewritten to the form that leaves no such question.
 
 ## What Changes
 
 - Every spec of the group gains, as requirements with scenarios: its packages (path, one duty, what each may import,
-  who alone may import it), one requirement per port with the Go signatures and the errors by name, what it stores
-  (the DDL verbatim, the names of secrets and files), every configuration variable with its type and what refuses it,
-  the libraries by module path with what stays written by hand, and the budget of lines per package.
+  who alone may import it), one requirement per port with what it offers and the errors by name, what it stores
+  (the tables, the names of secrets and files), every configuration variable with its type and what refuses it,
+  and the libraries by module path with what stays written by hand.
 - The structure stated is the target the changes in flight leave (`port-purity`, `native-sdk`, `engine-runtimes`,
   `node-tunnel`, `install-app`, `agent-runner`, `secret-names`, `linter-cover`), not the present layout.
 - Seven requirements are removed. Three state a past deployment or an absence a past change left
@@ -31,7 +31,7 @@ None.
 ### Modified Capabilities
 
 - `engine-native`: the port of a model call, the adapter's declaration, the registry, the native adapter and the key
-  in the store of secrets are stated as packages, ports, stored, configuration, libraries and budget.
+  in the store of secrets are stated as packages, ports, stored, configuration and libraries.
 - `engine-claude`: the Claude adapter, the shared runtime frame, the MCP bridge and the transcript are stated so.
 - `engine-isolation`: the remote engine, the file of a runtime's sign-in and the Antigravity adapter are stated so;
   three requirements are replaced; the Antigravity adapter's behaviour is added.
@@ -49,9 +49,8 @@ file `credential`, mode 0600, of the engine's directory on the volume `engine-da
 
 ## What is deliberately absent
 
-No step of the pipeline, no check program, no acceptance step and no key is added: the budget is held by the two
-numbers a pull request already states and by the lead's reading of it, the import rules by the linter that already
-runs. No mechanism (timer, limit, retry, cache, queue, table, flag, filter) is added to any spec.
+No step of the pipeline, no check program, no acceptance step and no key is added: the import rules are held by the
+linter that already runs. No mechanism (timer, limit, retry, cache, queue, table, flag, filter) is added to any spec.
 
 ## Impact
 

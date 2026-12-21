@@ -37,8 +37,8 @@ Only the engine adapters, `internal/engine/registry`, `internal/engine/process`,
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The package internal/engine/registry lists the adapters
-`internal/engine/registry` SHALL hold the one map of the engine adapters by name and `Get(name string)
-(adapter.Adapter, error)`, `Names() []string`, sorted, and `Adapters() map[string]adapter.Adapter`. It SHALL be the
+`internal/engine/registry` SHALL hold the one map of the engine adapters by name, with `Get`, the adapter of a name,
+`Names`, the names sorted, and `Adapters`, the map. It SHALL be the
 only importer of `internal/engine/native`, `internal/engine/claude` and `internal/engine/antigravity`, and only
 `cmd/duq`, `internal/install` and `internal/provision` SHALL import it.
 
@@ -63,8 +63,8 @@ read no file and no variable.
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The package internal/credentials/store keeps the key in the store of secrets
-`internal/credentials/store` SHALL hold `New(store secrets.Store, adapter string) *Credentials`, the row
-`secrets.Engine(adapter)` of the store of secrets as the port `adapter.Credentials`. It SHALL import the standard
+`internal/credentials/store` SHALL offer the row `secrets.Engine(adapter)` of the store of secrets as the port
+`adapter.Credentials`. It SHALL import the standard
 library, `internal/engine/adapter` and `internal/secrets`; only `cmd/duq` SHALL import it.
 
 #### Scenario: Pipeline: The key is kept under the engine's name and nothing else is touched
@@ -83,7 +83,7 @@ and `Dialogue`. Only tests SHALL import it, and no test file SHALL declare anoth
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The port engine.Engine
-`engine.Engine` SHALL be `Step(ctx context.Context, req Request) (Reply, error)` and `Close() error`. The caller
+`engine.Engine` SHALL offer `Step`, one step of a request to its reply, and `Close`. The caller
 never runs two steps at once. `Step` SHALL end with the reply or an error; the errors it names are `ErrSignedOut`,
 `ErrNoText`, `ErrCutOff`, `ErrRefused`, `ErrTimeout`, `ErrNoUsage`, `ErrToolRejected` and `ErrClosed`, and, of a
 client that did not reach the engine, `ErrUnreachable`. A step after `Close` of an engine that keeps a runtime SHALL
@@ -95,27 +95,24 @@ be `ErrClosed`.
 - **THEN** it returns an error that is `engine.ErrTimeout` to `errors.Is`
 
 ### Requirement: The request and the reply of a step
-`engine.Request` SHALL hold `System string`, `Summary string`, `Messages []dialog.Message`, `Session string`, `Watch
-func(dialog.Message)` and `Tools tools.Provider`; `engine.Reply` SHALL hold `Message dialog.Message`, `Usage
-dialog.Usage` and `Session string`. `Message(thought bool, reasoning, text string, toolParts ...dialog.Part)
-dialog.Message` SHALL be the one builder of the model's message: reasoning, tool parts, text.
+`engine.Request` SHALL carry the system text, the summary, the messages, the session, the watcher of the model's
+message so far and the step's tools; `engine.Reply` SHALL carry the model's message, the usage and the session.
+`engine.Message` SHALL be the one builder of the model's message: reasoning, tool parts, text.
 
 #### Scenario: Pipeline: The one builder of the model's message orders its parts
 - **WHEN** `engine.Message` is given a reasoning, two tool parts and a text
 - **THEN** the message has the role assistant and the parts reasoning, call, response, text, in this order
 
 ### Requirement: The one builder of a tool call and its response
-`dialog.ToolCalled(id, name string, arguments json.RawMessage, content string, isError bool) []dialog.Part` SHALL be
-the one builder of a tool call followed by its response, used by `native` and `mcpbridge` alike.
+`dialog.ToolCalled` SHALL be the one builder of a tool call followed by its response, used by `native` and `mcpbridge` alike.
 
 #### Scenario: Pipeline: A tool call is followed by its response
 - **WHEN** `dialog.ToolCalled` is given a call's identifier, name, arguments and an error's text
 - **THEN** it returns the call part and then the response part of the same identifier and name, marked as an error
 
 ### Requirement: The port adapter.Credentials
-`adapter.Credentials` SHALL be `Load(ctx context.Context) (string, bool, error)`, which returns the kept secret and
-whether there is one, `Save(ctx context.Context, secret string) error`, which keeps it in place of the kept one, and
-`Remove(ctx context.Context) error`, after which nothing is kept; a removal of nothing is no error. It names no error
+`adapter.Credentials` SHALL offer `Load`, which returns the kept secret and whether there is one, `Save`, which keeps
+a secret in place of the kept one, and `Remove`, after which nothing is kept; a removal of nothing is no error. It names no error
 of its own.
 
 #### Scenario: Pipeline: A step without a kept key is signed out
@@ -124,11 +121,10 @@ of its own.
 - **THEN** it returns `engine.ErrSignedOut`, and the provider is asked nothing
 
 ### Requirement: The declaration of an engine adapter
-`adapter.Adapter` SHALL hold `New func(Config) (engine.Engine, error)`, `Login func(ctx context.Context, cfg Config,
-d Dialogue, t Terminal) error`, `SignedIn func(ctx context.Context, cfg Config) (bool, error)`, `Credentials bool`,
-`Runtime bool` and `Setup Setup`. `Config` SHALL hold `Model string`, `Timeout time.Duration`, `Log *slog.Logger`,
-`Credentials Credentials`, `Place Place` (`Command`, `Dir`, `Path string`) and `Provider Provider` (`URL string`,
-`Transport http.RoundTripper`).
+`adapter.Adapter` SHALL declare an adapter's constructor `New`, its sign-in `Login` and the check `SignedIn`,
+whether its sign-in is kept (`Credentials`), whether it starts a runtime (`Runtime`), and its `Setup`. `Config` SHALL
+give every adapter its model, time limit, log and credentials, an adapter with a runtime its `Place` (the command,
+the directory and the `PATH`), and an adapter without one its `Provider` (the URL and the transport).
 
 #### Scenario: Pipeline: The native adapter is given no place of a runtime
 - **WHEN** the configuration of the engine `native` is read from an environment with neither `DUQ_ENGINE_COMMAND`
@@ -178,14 +174,3 @@ adapter sends with tool calls (`chat.go`).
 - **GIVEN** a transport whose stream carries `reasoning_content` chunks and then content chunks
 - **WHEN** a step runs with a watcher
 - **THEN** the watcher receives messages with the reasoning so far and then the text so far, and the reply holds both
-
-### Requirement: The budget of engine-native
-Working code, without blank and comment lines, SHALL be at most: `internal/engine` 50, `internal/engine/adapter`
-59, `internal/engine/registry` 27, `internal/engine/native` 488, `internal/credentials/store` 31; 655 in all. Tests
-SHALL be at most: `internal/engine` 37, `internal/engine/native` 522, `internal/credentials/store` 28, the doubles
-of `internal/engine/enginetest` 116 and their test 10, none in `adapter` and `registry`; 713 in all.
-
-#### Scenario: A pull request to engine-native states its lines
-- **WHEN** a pull request changes a file of one of these packages
-- **THEN** its description gives the lines of working code and of tests of the package before and after, and the
-  lead merges it only when neither is above its number here

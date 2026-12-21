@@ -60,7 +60,7 @@ adapters; it SHALL record the tool parts of a step. It SHALL import the standard
 - **THEN** each is answered 401, and no tool is called
 
 ### Requirement: The package internal/engine/transcript is the text of a history
-`internal/engine/transcript` SHALL hold the one function `Prompt(req engine.Request, fresh bool) []string`: one text
+`internal/engine/transcript` SHALL hold the one function `Prompt`, which gives of a request and whether the session is fresh one text
 per message after the last assistant message, preceded in a fresh session by the summary and by
 `<conversation_history>` of the earlier messages with their tool parts. It SHALL import the standard library,
 `internal/engine` and `internal/dialog`; only `claude` and `antigravity` SHALL import it.
@@ -72,11 +72,10 @@ per message after the last assistant message, preceded in a fresh session by the
   user's text; the second returns the user's text alone
 
 ### Requirement: The interface process.Runtime and the frame Kept
-`process.Runtime` SHALL be `comparable` with `Process() *Process`. `Kept[R Runtime]` SHALL offer `NewKept[R](cfg
-adapter.Config, bridge *mcpbridge.Bridge) *Kept[R]`, `Run(ctx, provider tools.Provider, step func(context.Context,
-mcpbridge.Offer) (Answer, error)) (engine.Reply, error)`,
-`Running(serves func(R) bool, start func() (R, error)) (R, error)`, `Stop() error`
-and `Close() error`. After `Close`, `Run` SHALL return `engine.ErrClosed` and run no step.
+`process.Runtime` SHALL be a comparable runtime that gives its `Process`. `Kept`, built by `NewKept` with the
+adapter's configuration and its bridge, SHALL offer `Run`, which runs one step with the bridge's offer of the step's
+tools; `Running`, the kept runtime when it serves the step, else a new one started in its place; `Stop`; and `Close`.
+After `Close`, `Run` SHALL return `engine.ErrClosed` and run no step.
 
 #### Scenario: Pipeline: A kept runtime is started again when it does not serve the step
 - **GIVEN** a kept runtime of the doubles of `processtest`
@@ -86,9 +85,9 @@ and `Close() error`. After `Close`, `Run` SHALL return `engine.ErrClosed` and ru
   returns `engine.ErrClosed` without running its step
 
 ### Requirement: A started runtime
-`process.Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error)` SHALL start the runtime with pipes and log every
-line of its standard error, of any length, as `engine stderr`. `Process` SHALL offer `Stdin`, `Stdout`, `Running()
-bool`, `Err() error`, `Kill() error` and `Stop() error`; an exit neither `Kill` nor `Stop` asked for SHALL be logged
+`process.Start` SHALL start a runtime's command with pipes and log every line of its standard error, of any length,
+as `engine stderr`. `Process` SHALL offer its input and output, whether it runs, the error of its wait (`Err`),
+`Kill` and `Stop`; an exit neither `Kill` nor `Stop` asked for SHALL be logged
 once as `engine exited` with `status`.
 
 #### Scenario: Pipeline: An exit nobody asked for is logged and an asked one is not
@@ -114,10 +113,9 @@ standard error SHALL be logged after it.
 - **THEN** the log holds `last words` every time
 
 ### Requirement: The bridge of a step
-`mcpbridge.New(log *slog.Logger, listen Listen) *Bridge` SHALL make a bridge served by `listen` with a fresh random
-bearer value, the text of `crypto/rand.Text`. `Offer(ctx context.Context, provider tools.Provider) (Offer, error)`
-SHALL make the provider's tools the step's and return `URL`, `Authorization` and `Tools`, the zero value when there
-are none. `Close() error` SHALL stop the server.
+`mcpbridge.New` SHALL make a bridge served by the listener it is given, with a fresh random bearer value, the text
+of `crypto/rand.Text`. `Offer` SHALL make a provider's tools the step's and return the bridge's URL, the
+`Authorization` value and the tools, nothing when there are none. `Close` SHALL stop the server.
 
 #### Scenario: Pipeline: The bridge refuses a request without its bearer value
 - **GIVEN** a bridge that offers a step's tools
@@ -125,7 +123,7 @@ are none. `Close() error` SHALL stop the server.
 - **THEN** it is answered with the status 401
 
 ### Requirement: Taken ends the step of the bridge
-`Taken() ([]dialog.Part, error)` SHALL end the step and return its parts and the first error its provider returned.
+`Taken` SHALL end the step and return its parts and the first error its provider returned.
 
 #### Scenario: Pipeline: A tool called outside a step is refused
 - **GIVEN** a bridge whose step was taken
@@ -165,14 +163,3 @@ only the CLI's stream-json lines and the token's reading off the screen, a worka
 - **GIVEN** the sign-in's pass-through after the token has appeared on the CLI's screen
 - **WHEN** the CLI's output brings a control sequence in two writes, with text around it
 - **THEN** the owner's terminal receives the sequence whole and none of the text
-
-### Requirement: The budget of engine-claude
-Working code, without blank and comment lines, SHALL be at most: `internal/engine/claude` 569, of which `signin.go`
-180; `internal/engine/process` 246; `internal/engine/mcpbridge` 200; `internal/engine/transcript` 68; 1 083 in all.
-Tests SHALL be at most: `claude` 402, `process` 208 and its doubles `processtest` 78, `mcpbridge` 223, `transcript`
-71; 982 in all.
-
-#### Scenario: A pull request to engine-claude states its lines
-- **WHEN** a pull request changes a file of one of these packages
-- **THEN** its description gives the lines of working code and of tests of the package before and after, and the
-  lead merges it only when neither is above its number here

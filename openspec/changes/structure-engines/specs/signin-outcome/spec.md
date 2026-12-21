@@ -11,9 +11,9 @@ engine: its texts `Checking the answer` and `Signed in` are the same for every o
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The check of a dialogue
-`Check(ctx context.Context, run func(ctx context.Context) error) error` SHALL call `run` once, with a context that
-ends when `ctx` ends or the owner interrupts, show that the answer is being checked while `run` runs, show the
-outcome, and return `run`'s error unchanged, so that a `RefusalError` stays one to `errors.As`. It names no error of
+`Check` of a dialogue SHALL call the work it is given once, with a context that ends when the caller's ends or the
+owner interrupts, show that the answer is being checked while the work runs, show the outcome, and return the work's
+error unchanged, so that a `RefusalError` stays one to `errors.As`. It names no error of
 its own but the interruption.
 
 #### Scenario: Pipeline: The check returns the error of what it ran
@@ -23,7 +23,7 @@ its own but the interruption.
 
 ### Requirement: What signin-outcome stores
 The capability SHALL store nothing: the outcome of a check is shown and returned, and is written to no table, file
-or log. What a successful check keeps is kept by the adapter inside `run`, through `adapter.Credentials`.
+or log. What a successful check keeps is kept by the adapter inside the checked work, through `adapter.Credentials`.
 
 #### Scenario: Pipeline: A failed check keeps nothing
 - **GIVEN** the native engine's sign-in with credentials in memory, and a provider that answers 500
@@ -32,7 +32,7 @@ or log. What a successful check keeps is kept by the adapter inside `run`, throu
 
 ### Requirement: The configuration of signin-outcome
 The capability SHALL read no variable of its own. The one bound of a check is the engine's `DUQ_ENGINE_TIMEOUT`
-(`engine-native`), applied by the adapter inside `run`; the screen SHALL add no time limit and no delay to it.
+(`engine-native`), applied by the adapter inside the checked work; the screen SHALL add no time limit and no delay to it.
 
 #### Scenario: Pipeline: A check that outlasts the engine's time limit fails as the timeout
 - **GIVEN** the native engine's sign-in with a time limit of one second on the fake clock, and a provider that never
@@ -48,14 +48,3 @@ movement and no timer SHALL be written by hand; the plain screen SHALL use `fmt`
 #### Scenario: Pipeline: The Charm stack is used by the screen only
 - **WHEN** a file outside `internal/install/screen` imports `charm.land/bubbletea/v2`
 - **THEN** the linter fails the pipeline
-
-### Requirement: The budget of signin-outcome
-The capability SHALL add no package and no file. Its working code is `Check` of the two screens, at most 45 lines,
-counted in the budget of `internal/install/screen` (`install`), and the calls of `Check` in the three adapters,
-counted in theirs. Its tests SHALL be at most 45 lines, in `internal/install/screen` and
-`internal/engine/native`.
-
-#### Scenario: A pull request to the check of a sign-in states its lines
-- **WHEN** a pull request changes `Check` of a sign-in screen
-- **THEN** its description gives the lines of working code of `internal/install/screen` before and after, and the
-  lead merges it only when they are not above that package's number

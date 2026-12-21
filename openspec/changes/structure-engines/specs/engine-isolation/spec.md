@@ -147,8 +147,7 @@ import the standard library, `google.golang.org/grpc`, `internal/gen/duq/engine/
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The package internal/credentials/file keeps a runtime's sign-in
-`internal/credentials/file` SHALL hold `New(dir string) *Credentials`: the file `credential` of `dir` as the
-port `adapter.Credentials`, written whole by `atomicfile.Write` with the mode 0600. It SHALL import the standard
+`internal/credentials/file` SHALL offer the file `credential` of the engine's directory as the port `adapter.Credentials`, written whole by `atomicfile.Write` with the mode 0600. It SHALL import the standard
 library, `internal/atomicfile` and `internal/engine/adapter`; only `cmd/duq` SHALL import it.
 
 #### Scenario: Pipeline: The file of a sign-in is imported by the composition root only
@@ -166,8 +165,9 @@ standard library, `github.com/coder/acp-go-sdk`, `internal/engine`, `adapter`, `
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The service EngineService
-`proto/duq/engine/v1/engine.proto` SHALL declare `service EngineService { rpc Run(stream RunRequest) returns (stream
-RunResponse); }`. `RunRequest` SHALL be one of `RunStart` (system, summary, messages, session, tools, `offers_tools`)
+`proto/duq/engine/v1/engine.proto` SHALL declare the service `EngineService` with its one RPC `Run`, which takes a
+stream of `RunRequest` and returns a stream of `RunResponse`. `RunRequest` SHALL be one of `RunStart` (system,
+summary, messages, session, tools, `offers_tools`)
 and `ToolResult`; `RunResponse` one of the watched `Message`, `ToolCall`, `Reply` and `Failure` (`FailureKind`,
 text). One `Run` SHALL be one step.
 
@@ -177,9 +177,9 @@ text). One `Run` SHALL be one step.
 - **THEN** the served engine's request has a provider, and it lists no tool
 
 ### Requirement: The client and the server of the remote engine
-`remote.NewClient(conn grpc.ClientConnInterface) *Client` SHALL be an `engine.Engine` whose `Step` fails with
-`engine.ErrUnreachable` when gRPC finds the call `Unavailable` and whose `Close` does nothing. `remote.NewServer(e
-engine.Engine) *Server` SHALL serve `Run` from `e`. A `Failure` SHALL carry the kind of the port's named error and
+The client `remote.NewClient` builds over a gRPC connection SHALL be an `engine.Engine` whose `Step` fails with
+`engine.ErrUnreachable` when gRPC finds the call `Unavailable` and whose `Close` does nothing. The server of
+`remote.NewServer` SHALL serve `Run` from the engine it is given. A `Failure` SHALL carry the kind of the port's named error and
 its text; a tool result no call waits for SHALL end the stream with `InvalidArgument`.
 
 #### Scenario: Pipeline: A tool result nobody waits for ends the step
@@ -231,13 +231,3 @@ the agent's gate records its approvals in that order and takes no calls at once.
 - **GIVEN** an engine served over gRPC whose step calls two tools at the same time
 - **WHEN** the step runs through the client
 - **THEN** the caller's provider runs the second call only after the first has returned
-
-### Requirement: The budget of engine-isolation
-Working code, without blank and comment lines, SHALL be at most: `internal/engine/remote` 453,
-`internal/engine/antigravity` 470, of which `signin.go` 25, `internal/credentials/file` 37; 960 in all; generated
-code is not counted. Tests SHALL be at most: `remote` 531, `antigravity` 335, `credentials/file` 30; 896 in all.
-
-#### Scenario: A pull request to engine-isolation states its lines
-- **WHEN** a pull request changes a file of one of these packages
-- **THEN** its description gives the lines of working code and of tests of the package before and after, and the
-  lead merges it only when neither is above its number here
