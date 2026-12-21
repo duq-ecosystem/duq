@@ -12,6 +12,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -47,8 +48,8 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	}
 	transport := handled{sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
 		&sdk.StreamableHTTPOptions{JSONResponse: true})}
-	manager, err := connectors.NewManager(store, mcp.New(transport, time.Minute, 100000, 10485760),
-		registry.New(transport, "https://registry.test", 1, time.Minute), secretstest.New(), connectors.NewSignIns("", time.Minute, time.Minute, nil), 200, 16384)
+	manager, err := manager.New(store, mcp.New(transport, time.Minute, 100000, 10485760),
+		registry.New(transport, "https://registry.test", 1, time.Minute), secretstest.New(), manager.NewSignIns("", time.Minute, time.Minute, nil), 200, 16384)
 	if err != nil {
 		t.Fatal(err)
 	}

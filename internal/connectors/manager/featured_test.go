@@ -1,4 +1,4 @@
-package connectors
+package manager
 
 import (
 	"net/url"

@@ -1,4 +1,4 @@
-package connectors_test
+package manager_test
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -31,7 +32,7 @@ func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	list, err := connectors.NewProvider(f.manager).List(t.Context())
+	list, err := manager.NewProvider(f.manager).List(t.Context())
 
 	names, consequences := marks(list)
 	want := []string{"connectors_search", "connectors_list", "connectors_connect", "connectors_set_tools",
@@ -57,7 +58,7 @@ func TestTheProviderKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(t *testing.T) tools.Provider {
 		t.Helper()
-		return connectors.NewProvider(newFixture(t).manager)
+		return manager.NewProvider(newFixture(t).manager)
 	})
 }
 
@@ -70,7 +71,7 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 	}
 	f.keep(t, "a", connectors.Asks, "z.1")
 
-	list, err := connectors.NewProvider(f.manager).List(t.Context())
+	list, err := manager.NewProvider(f.manager).List(t.Context())
 
 	if err != nil || len(list) != 8 {
 		t.Fatalf("List returned %d tools, %v; want the six managing tools and two", len(list), err)
@@ -102,7 +103,7 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil
 		})
 
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{"q":1}`))
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{"q":1}`))
 
 	if err != nil || got != (tools.Result{Content: "done"}) {
 		t.Fatalf("Call returned %+v, %v; want the server's text", got, err)
@@ -141,7 +142,7 @@ func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 
 	connected := must(t)(f.manager.Connect(t.Context(), "io.example/docs"))
 	read := expectVersion("when its tools were read", 0)
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "docs_find", json.RawMessage(`{}`))
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "docs_find", json.RawMessage(`{}`))
 	expectVersion("when the tool was called", read)
 
 	if want := "Title of io.example/docs is connected as docs with 1 tools: find.\nEvery tool asks the owner before it runs."; connected != want {
@@ -157,7 +158,7 @@ func TestACallOfAServerThatFailsIsAnErrorResult(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z.1")
 
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{}`))
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{}`))
 
 	if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of a did not answer: ") {
 		t.Fatalf("Call returned %+v, %v; want an error result that names the server", got, err)
@@ -173,7 +174,7 @@ func TestAResponsePastTheBoundFailsTheCall(t *testing.T) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: strings.Repeat("z", 1000)}}}, nil
 		})
 
-	got, err := connectors.NewProvider(f.bounded(t, 200, 16384, 1000)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
+	got, err := manager.NewProvider(f.bounded(t, 200, 16384, 1000)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
 
 	if want := (tools.Result{Content: "Title of a answered with more than 1000 bytes", IsError: true}); err != nil || got != want {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
@@ -185,7 +186,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	f := newFixture(t)
 	f.connectAllFeaturedBut(t)
 	f.serve("srv.test", sdkTool("find", "Finds"))
-	p := connectors.NewProvider(f.manager)
+	p := manager.NewProvider(f.manager)
 	for _, c := range []struct{ tool, arguments, want string }{
 		{"connectors_search", `{"query":""}`, `Nothing found for "".`},
 		{"connectors_connect", `{"server":"https://srv.test/mcp"}`, "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."},
@@ -220,7 +221,7 @@ func TestNoConnectorIsNamedConnectors(t *testing.T) {
 func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	p := connectors.NewProvider(f.manager)
+	p := manager.NewProvider(f.manager)
 	for _, c := range []struct{ arguments, want string }{
 		{`{"name":"context7"}`, "connectors_connect takes server; it does not take name."},
 		{`{"server":""}`, "connectors_connect takes server; server is missing or empty."},
@@ -245,7 +246,7 @@ func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Asks, "x")
 
-	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "connectors_set_tools",
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "connectors_set_tools",
 		json.RawMessage(`{"connector":"a","tools":["x"]}`))
 
 	want := "connectors_set_tools takes connector, state, tools; state is missing or empty."
@@ -258,7 +259,7 @@ func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
 }
 
 // card returns the card and the frozen arguments of a call of the tool name of p with the arguments.
-func card(t *testing.T, p *connectors.Provider, name, arguments string) (string, json.RawMessage) {
+func card(t *testing.T, p *manager.Provider, name, arguments string) (string, json.RawMessage) {
 	t.Helper()
 	list, err := p.List(t.Context())
 	if err != nil {
@@ -280,7 +281,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	notes := strings.Replace(registryEntry("io.example/notes", `[{"type":"streamable-http","url":"https://notes.example/mcp",`+
 		`"headers":[{"name":"Authorization","description":"The token","isRequired":true}]}]`), "Title of io.example/notes", "Notes", 1)
 	f := newFixture(t, notes)
-	p := connectors.NewProvider(f.manager)
+	p := manager.NewProvider(f.manager)
 
 	text, frozen := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`)
 	f.hosts.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -307,7 +308,7 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Asks, "a", "b")
 	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"), sdkTool("c", "Does c"))
-	p := connectors.NewProvider(f.manager)
+	p := manager.NewProvider(f.manager)
 
 	text, frozen := card(t, p, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
 	must(t)(f.manager.Refresh(t.Context(), "srv"))
@@ -339,7 +340,7 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text, frozen := card(t, connectors.NewProvider(f.manager), "srv_x", `{"q":1}`)
+	text, frozen := card(t, manager.NewProvider(f.manager), "srv_x", `{"q":1}`)
 
 	if want := "Notes (notes.example): x\n" + first[:400]; text != want || string(frozen) != `{"q":1}` {
 		t.Fatalf("the card is %q with the arguments %s, want %q with {\"q\":1}", text, frozen, want)

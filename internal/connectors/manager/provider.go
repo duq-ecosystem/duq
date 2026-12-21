@@ -1,4 +1,4 @@
-package connectors
+package manager
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -96,9 +97,9 @@ func NewProvider(manager *Manager) *Provider {
 // deferred, each of the group of its connector's name.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	list := p.managing()
-	err := p.each(ctx, func(c Connector, t Tool) bool {
+	err := p.each(ctx, func(c connectors.Connector, t connectors.Tool) bool {
 		list = append(list, tools.Tool{
-			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
+			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == connectors.Asks,
 			Card: serverCard(c, t), Deferred: true, Group: c.Name,
 		})
 		return false
@@ -111,7 +112,7 @@ const cardLine = 200
 
 // serverCard returns the card of the tool t of the server of c: the connector's title, its host and the tool, then
 // the first line of the tool's description cut at cardLine characters; the arguments are frozen as they are given.
-func serverCard(c Connector, t Tool) func(context.Context, json.RawMessage) (string, json.RawMessage, error) {
+func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context, json.RawMessage) (string, json.RawMessage, error) {
 	return func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, error) {
 		u, err := url.Parse(c.URL)
 		if err != nil {
@@ -127,7 +128,7 @@ func serverCard(c Connector, t Tool) func(context.Context, json.RawMessage) (str
 
 // each calls visit with every tool that is not off of every connector, by the connector's name and the tool's
 // position, until visit returns true.
-func (p *Provider) each(ctx context.Context, visit func(Connector, Tool) bool) error {
+func (p *Provider) each(ctx context.Context, visit func(connectors.Connector, connectors.Tool) bool) error {
 	list, err := p.manager.store.List(ctx)
 	if err != nil {
 		return err
@@ -138,7 +139,7 @@ func (p *Provider) each(ctx context.Context, visit func(Connector, Tool) bool) e
 			return err
 		}
 		for _, t := range kept {
-			if t.State != Off && visit(c, t) {
+			if t.State != connectors.Off && visit(c, t) {
 				return nil
 			}
 		}
@@ -154,7 +155,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	}
 	if name == toolConnect {
 		var frozen struct {
-			Connector Connector `json:"connector"`
+			Connector connectors.Connector `json:"connector"`
 		}
 		if err := json.Unmarshal(arguments, &frozen); err != nil {
 			return tools.Result{}, err
@@ -244,7 +245,7 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	}
 	if len(args.Tools) == 0 {
 		kept, err := p.manager.store.Tools(ctx, args.Connector)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, connectors.ErrNotFound) {
 			return notConnected(args.Connector), nil, nil
 		}
 		if err != nil {
@@ -294,9 +295,9 @@ func wrongArguments(tool tools.Tool, arguments json.RawMessage) string {
 // sign-in again, is an error result, and an unknown name is an error.
 func (p *Provider) serverCall(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	var found bool
-	var connector Connector
-	var tool Tool
-	err := p.each(ctx, func(c Connector, t Tool) bool {
+	var connector connectors.Connector
+	var tool connectors.Tool
+	err := p.each(ctx, func(c connectors.Connector, t connectors.Tool) bool {
 		connector, tool, found = c, t, toolName(c.Name, t.Name) == name
 		return found
 	})
@@ -311,11 +312,11 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		return tools.Result{}, err
 	}
 	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
-	if errors.Is(err, ErrUnauthorized) {
+	if errors.Is(err, connectors.ErrUnauthorized) {
 		text, err := p.manager.unauthorized(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
 	}
-	if errors.Is(err, ErrTooLarge) {
+	if errors.Is(err, connectors.ErrTooLarge) {
 		return tools.Result{Content: connector.Title + " " + err.Error(), IsError: true}, nil
 	}
 	if err != nil {

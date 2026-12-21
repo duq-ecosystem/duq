@@ -1,8 +1,10 @@
-package connectors
+package manager
 
 import (
 	"slices"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
 // serverLine returns the line of a server in a search.
@@ -15,7 +17,7 @@ func serverLine(name, title, description string, key bool) string {
 }
 
 // title returns the title of the registry entry e, or its name when it has none.
-func title(e Entry) string {
+func title(e connectors.Entry) string {
 	if e.Title == "" {
 		return e.Name
 	}
@@ -29,9 +31,9 @@ func notConnected(name string) string {
 
 // compare returns the names of the tools of after that before has not, of those that changed, and of the tools of
 // before that after has not.
-func compare(before, after []Tool) (added, changed, gone []string) {
+func compare(before, after []connectors.Tool) (added, changed, gone []string) {
 	for _, t := range after {
-		j := slices.IndexFunc(before, func(b Tool) bool { return b.Name == t.Name })
+		j := slices.IndexFunc(before, func(b connectors.Tool) bool { return b.Name == t.Name })
 		switch {
 		case j < 0:
 			added = append(added, t.Name)
@@ -40,7 +42,7 @@ func compare(before, after []Tool) (added, changed, gone []string) {
 		}
 	}
 	for _, b := range before {
-		if !slices.ContainsFunc(after, func(t Tool) bool { return t.Name == b.Name }) {
+		if !slices.ContainsFunc(after, func(t connectors.Tool) bool { return t.Name == b.Name }) {
 			gone = append(gone, b.Name)
 		}
 	}

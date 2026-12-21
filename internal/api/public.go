@@ -5,12 +5,13 @@ import (
 	"net/http"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
 
 // Public returns the routes of the public listener of the public address publicURL: what the owner's browser
 // and the authorization servers reach, and nothing else: the document of the client, which an installation without
 // a public address does not serve, and the callback of signIns.
-func Public(log *slog.Logger, publicURL string, signIns *connectors.SignIns) http.Handler {
+func Public(log *slog.Logger, publicURL string, signIns *manager.SignIns) http.Handler {
 	mux := http.NewServeMux()
 	if publicURL != "" {
 		document := connectors.ClientDocument(publicURL)

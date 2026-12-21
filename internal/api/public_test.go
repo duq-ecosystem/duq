@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/api"
-	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
 
 // askPublic serves GET path by the routes of the public listener of the public address publicURL and returns the
@@ -19,7 +19,7 @@ import (
 func askPublic(publicURL, path string) *httptest.ResponseRecorder {
 	log := slog.New(slog.DiscardHandler)
 	rec := httptest.NewRecorder()
-	signIns := connectors.NewSignIns(publicURL, time.Minute, time.Minute, func(context.Context, string) {})
+	signIns := manager.NewSignIns(publicURL, time.Minute, time.Minute, func(context.Context, string) {})
 	api.WithRequestID(log, api.Public(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	return rec
 }

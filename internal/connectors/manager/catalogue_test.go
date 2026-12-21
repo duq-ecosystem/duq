@@ -1,4 +1,4 @@
-package connectors_test
+package manager_test
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
 
@@ -21,12 +22,12 @@ func (u *unasked) RoundTrip(*http.Request) (*http.Response, error) {
 func TestPipelineAShippedServerResolvesWithoutTheRegistry(t *testing.T) {
 	t.Parallel()
 	transport := &unasked{}
-	featured, err := connectors.LoadFeatured()
+	featured, err := manager.LoadFeatured()
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := featured[0]
-	got, err := connectors.Resolve(t.Context(), registry.New(transport, "https://registry.test", 10, time.Minute), f.Name,
+	got, err := manager.Resolve(t.Context(), registry.New(transport, "https://registry.test", 10, time.Minute), f.Name,
 		func(string, string) bool { return false })
 	want := connectors.Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}
 	if err != nil || got.Name != want.Name || got.Title != want.Title || got.URL != want.URL ||

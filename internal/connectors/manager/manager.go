@@ -1,4 +1,6 @@
-package connectors
+// Package manager is the application of the connectors: the actions that manage the MCP servers the owner connected,
+// the sign-ins to them, the commands over them, and the provider of their tools.
+package manager
 
 import (
 	"context"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -25,8 +28,8 @@ const streamableHTTP = "streamable-http"
 // Manager holds the actions over the connectors. Each returns the text told to the owner; a failure of a server or of
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
-	store     Store
-	client    Servers
+	store     connectors.Store
+	client    connectors.Servers
 	catalogue *catalogue
 	vault     *vault
 	signIns   *SignIns
@@ -34,10 +37,10 @@ type Manager struct {
 	tools, text int
 }
 
-// NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
+// New returns the manager of the connectors in store, reached by client, found in the shipped list and in
 // the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, that keeps at most
 // tools tools of a server, each with a description and a schema of at most text bytes.
-func NewManager(store Store, client Servers, reg Registry, keys secrets.Store, signIns *SignIns,
+func New(store connectors.Store, client connectors.Servers, reg connectors.Registry, keys secrets.Store, signIns *SignIns,
 	tools, text int,
 ) (*Manager, error) {
 	found, err := newCatalogue(reg)
@@ -57,7 +60,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 	for _, f := range m.catalogue.featured {
 		_, err := m.store.Get(ctx, f.Name)
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, connectors.ErrNotFound):
 			lines = append(lines, serverLine(f.Name, f.Title, f.Description, false))
 		case err != nil:
 			return "", err
@@ -79,8 +82,8 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 }
 
 // needsKey reports whether one of the headers is required and asked of the owner.
-func needsKey(headers []Header) bool {
-	return slices.ContainsFunc(headers, func(h Header) bool { return h.Required && asked(h.Value) })
+func needsKey(headers []connectors.Header) bool {
+	return slices.ContainsFunc(headers, func(h connectors.Header) bool { return h.Required && asked(h.Value) })
 }
 
 // asked reports whether a header declared with the value is asked of the owner: the value is empty or has a
@@ -100,9 +103,9 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 }
 
 // connector returns the kept connector of the server, or the one it resolves to, or why Duq does not connect it.
-func (m *Manager) connector(ctx context.Context, server string) (Connector, string, error) {
+func (m *Manager) connector(ctx context.Context, server string) (connectors.Connector, string, error) {
 	c, err := m.store.Get(ctx, server)
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, connectors.ErrNotFound) {
 		return c, "", err
 	}
 	resolved, unknown := m.catalogue.resolve(ctx, server, func(name, at string) bool {
@@ -125,7 +128,7 @@ func (m *Manager) connector(ctx context.Context, server string) (Connector, stri
 }
 
 // connect keeps the connector c, unless one of its name is kept, and connects it.
-func (m *Manager) connect(ctx context.Context, c Connector) (string, error) {
+func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, error) {
 	c, err := m.kept(ctx, c)
 	if err != nil {
 		return "", err
@@ -154,9 +157,9 @@ func address(raw string) string {
 }
 
 // kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.
-func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
+func (m *Manager) kept(ctx context.Context, c connectors.Connector) (connectors.Connector, error) {
 	err := m.store.Add(ctx, c)
-	if errors.Is(err, ErrExists) {
+	if errors.Is(err, connectors.ErrExists) {
 		return m.store.Get(ctx, c.Name)
 	}
 	return c, err
@@ -164,7 +167,7 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
 // and keeps them, each asking the owner.
-func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
+func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, error) {
 	keys, err := m.vault.keys(ctx, c.Name)
 	if err != nil {
 		return "", err
@@ -177,7 +180,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	switch {
 	case err != nil:
 		return "", err
-	case errors.Is(failed, ErrUnauthorized):
+	case errors.Is(failed, connectors.ErrUnauthorized):
 		return m.unauthorized(ctx, c, false)
 	case failed != nil:
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
@@ -187,7 +190,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 
 // unauthorized answers a server of c that asks for a sign-in, at its connection or, again, at a call of a tool: it
 // starts a sign-in, or says why Duq cannot sign in. A connection that cannot be signed in is dropped.
-func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (string, error) {
+func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, again bool) (string, error) {
 	var text string
 	switch {
 	case m.signIns.publicURL == "":
@@ -206,7 +209,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
 // the connection, which names the tools without their descriptions.
-func (m *Manager) connected(ctx context.Context, c Connector, definitions []Definition) (string, error) {
+func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (string, error) {
 	kept, left := m.choose(c, definitions)
 	names := make([]string, 0, len(kept))
 	for _, t := range kept {
@@ -224,7 +227,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []Defi
 }
 
 // definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
-func (m *Manager) definitions(ctx context.Context, c Connector) (definitions []Definition, failed, err error) {
+func (m *Manager) definitions(ctx context.Context, c connectors.Connector) (definitions []connectors.Definition, failed, err error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return nil, nil, err
@@ -237,8 +240,8 @@ func (m *Manager) definitions(ctx context.Context, c Connector) (definitions []D
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
 // one's, a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8, a tool
 // whose description or schema is longer than the manager's text, and the tools past the manager's tools.
-func (m *Manager) choose(c Connector, definitions []Definition) ([]Tool, []string) {
-	var kept []Tool
+func (m *Manager) choose(c connectors.Connector, definitions []connectors.Definition) ([]connectors.Tool, []string) {
+	var kept []connectors.Tool
 	var left []string
 	seen := map[string]bool{}
 	for _, d := range definitions {
@@ -250,8 +253,8 @@ func (m *Manager) choose(c Connector, definitions []Definition) ([]Tool, []strin
 			continue
 		}
 		seen[model] = true
-		kept = append(kept, Tool{
-			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: Asks,
+		kept = append(kept, connectors.Tool{
+			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: connectors.Asks,
 		})
 	}
 	return kept, left
@@ -294,7 +297,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if told != "" || err != nil {
 		return told, err
 	}
-	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
+	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
 		return "There is no state " + state + ": a tool asks, is free or is off.", nil
 	}
 	kept, err := m.store.Tools(ctx, connector)
@@ -307,11 +310,11 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 		}
 	}
 	for _, name := range tools {
-		if !slices.ContainsFunc(kept, func(t Tool) bool { return t.Name == name }) {
+		if !slices.ContainsFunc(kept, func(t connectors.Tool) bool { return t.Name == name }) {
 			return c.Title + " has no tool " + name + ".", nil
 		}
 	}
-	if err := m.store.SetState(ctx, connector, tools, State(state)); err != nil {
+	if err := m.store.SetState(ctx, connector, tools, connectors.State(state)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(tools), state), nil
@@ -388,9 +391,9 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 }
 
 // known returns the kept connector name, or the text unknown when there is none.
-func (m *Manager) known(ctx context.Context, name, unknown string) (Connector, string, error) {
+func (m *Manager) known(ctx context.Context, name, unknown string) (connectors.Connector, string, error) {
 	c, err := m.store.Get(ctx, name)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, connectors.ErrNotFound) {
 		return c, unknown, nil
 	}
 	return c, "", err

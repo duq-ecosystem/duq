@@ -1,4 +1,4 @@
-package connectors_test
+package manager_test
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -68,11 +69,11 @@ const (
 // fixture is a Manager over stores in memory, the hosts and their handlers, and the texts its sign-ins told the
 // owner.
 type fixture struct {
-	manager *connectors.Manager
+	manager *manager.Manager
 	store   *connectorstest.Store
 	secrets *secretstest.Memory
 	hosts   *hosts
-	signIns *connectors.SignIns
+	signIns *manager.SignIns
 	told    chan string
 }
 
@@ -106,16 +107,16 @@ func newFixtureAt(t *testing.T, public string, entries ...string) *fixture {
 		w.WriteHeader(http.StatusNotFound)
 	})
 	f := &fixture{store: connectorstest.New(), secrets: secretstest.New(), hosts: h, told: make(chan string, 1)}
-	f.signIns = connectors.NewSignIns(public, timeout, signInTimeout, func(_ context.Context, text string) { f.told <- text })
+	f.signIns = manager.NewSignIns(public, timeout, signInTimeout, func(_ context.Context, text string) { f.told <- text })
 	f.manager = f.bounded(t, 200, 16384, 10485760)
 	return f
 }
 
 // bounded returns a Manager over the fixture's stores and hosts that keeps at most tools tools of a server, each
 // with a description and a schema of at most text bytes, and reads at most body bytes of one response of a server.
-func (f *fixture) bounded(t *testing.T, tools, text int, body int64) *connectors.Manager {
+func (f *fixture) bounded(t *testing.T, tools, text int, body int64) *manager.Manager {
 	t.Helper()
-	m, err := connectors.NewManager(f.store, mcp.New(f.hosts, timeout, 100000, body),
+	m, err := manager.New(f.store, mcp.New(f.hosts, timeout, 100000, body),
 		registry.New(f.hosts, "https://"+registryHost, 10, timeout), f.secrets, f.signIns, tools, text)
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +154,7 @@ func registryEntry(name, remotes string) string {
 // connectAllFeaturedBut keeps a connector of every shipped server but the ones named.
 func (f *fixture) connectAllFeaturedBut(t *testing.T, names ...string) {
 	t.Helper()
-	list, err := connectors.LoadFeatured()
+	list, err := manager.LoadFeatured()
 	if err != nil {
 		t.Fatal(err)
 	}

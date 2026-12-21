@@ -1,10 +1,11 @@
-package connectors
+package manager
 
 import (
 	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -12,8 +13,8 @@ import (
 func TestPipelineAServerIsReachedWithItsKeptKey(t *testing.T) {
 	t.Parallel()
 	v := newVault(secretstest.New(), "https://duq.example")
-	c := Connector{Name: "a", URL: "https://a.example/mcp", Transport: streamableHTTP,
-		Headers: []Header{{Name: "X-Key", Value: "Bearer {key}", Required: true}}}
+	c := connectors.Connector{Name: "a", URL: "https://a.example/mcp", Transport: streamableHTTP,
+		Headers: []connectors.Header{{Name: "X-Key", Value: "Bearer {key}", Required: true}}}
 	if err := v.setKeys(t.Context(), c.Name, map[string]string{"X-Key": "Bearer k"}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package connectors
+package manager
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
 // SignIns are the sign-ins to MCP servers under way, kept in memory only, and what a sign-in needs: the public
@@ -29,7 +31,7 @@ type SignIns struct {
 
 // callback is what the authorization server sent to the redirect address: an authorization, or the error it gave.
 type callback struct {
-	authorization Authorization
+	authorization connectors.Authorization
 	err           error
 }
 
@@ -78,11 +80,11 @@ func (p *signIn) ended() bool {
 // fetch returns the fetch of the sign-in p: it keeps the state of the link, gives p the link, and waits for the
 // callback of the state or the end of ctx. The SDK asks again within the same session after a fetch that failed, as
 // it falls back from server/discover to initialize: a fetch after one that failed fails with its error at once.
-func (s *SignIns) fetch(p *signIn) Fetch {
-	return func(ctx context.Context, link string) (Authorization, error) {
+func (s *SignIns) fetch(p *signIn) connectors.Fetch {
+	return func(ctx context.Context, link string) (connectors.Authorization, error) {
 		u, err := url.Parse(link)
 		if err != nil {
-			return Authorization{}, err
+			return connectors.Authorization{}, err
 		}
 		state := u.Query().Get("state")
 		got := make(chan callback, 1)
@@ -94,7 +96,7 @@ func (s *SignIns) fetch(p *signIn) Fetch {
 		}
 		s.mu.Unlock()
 		if failed != nil {
-			return Authorization{}, failed
+			return connectors.Authorization{}, failed
 		}
 		p.give(link, "")
 		var c callback
@@ -150,7 +152,7 @@ func (s *SignIns) end(name string, p *signIn) {
 // begin starts a sign-in to the server of c, at its connection or, again, at a call of a tool, or joins the one under
 // way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended before
 // one.
-func (m *Manager) begin(ctx context.Context, c Connector, again bool) (string, error) {
+func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool) (string, error) {
 	p, signing, started := m.signIns.join(ctx, c.Name)
 	if started {
 		go m.signIn(signing, c, again, p)
@@ -176,7 +178,7 @@ var errLate = errors.New("its sign-in did not start in time")
 // signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
 // within the start. It tells the owner its end when it gave a link, and otherwise gives its end to the request that
 // started it, dropping a connection that did not sign in.
-func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn) {
+func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool, p *signIn) {
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
 	starting, stop := context.WithTimeout(started, m.signIns.start)
@@ -215,7 +217,7 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 }
 
 // signedIn signs in to the server of c by p and returns the text of its end.
-func (m *Manager) signedIn(ctx context.Context, c Connector, again bool, p *signIn) (string, error) {
+func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, again bool, p *signIn) (string, error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return "", err
@@ -258,7 +260,7 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
 		return
 	}
-	got <- callback{authorization: Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
+	got <- callback{authorization: connectors.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
 	page(w, http.StatusOK, "Signed in. Return to the chat with Duq.")
 }
 

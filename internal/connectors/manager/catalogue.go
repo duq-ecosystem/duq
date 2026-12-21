@@ -1,20 +1,22 @@
-package connectors
+package manager
 
 import (
 	"context"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
 // catalogue is where a server is found: the list shipped with Duq and the registry.
 type catalogue struct {
-	registry Registry
+	registry connectors.Registry
 	featured []Featured
 }
 
 // newCatalogue returns the catalogue of the shipped list and of the registry reg.
-func newCatalogue(reg Registry) (*catalogue, error) {
+func newCatalogue(reg connectors.Registry) (*catalogue, error) {
 	featured, err := loadFeatured()
 	if err != nil {
 		return nil, err
@@ -28,29 +30,29 @@ func (c *catalogue) shipped(name string) bool {
 }
 
 // search returns the servers of the registry whose name has the query.
-func (c *catalogue) search(ctx context.Context, query string) ([]Entry, error) {
+func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Entry, error) {
 	return c.registry.Search(ctx, query)
 }
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
 // a name of the registry. taken reports whether a kept connector has a name at another address than url.
-func (c *catalogue) resolve(ctx context.Context, server string, taken func(name, url string) bool) (Connector, error) {
+func (c *catalogue) resolve(ctx context.Context, server string, taken func(name, url string) bool) (connectors.Connector, error) {
 	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		return c.featured[i].Connector, nil
 	}
 	if strings.HasPrefix(server, "https://") {
 		u, err := url.Parse(server)
 		if err != nil {
-			return Connector{}, err
+			return connectors.Connector{}, err
 		}
-		return Connector{Name: connectorName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
+		return connectors.Connector{Name: connectorName(u.Host), Title: u.Host, URL: server, Transport: streamableHTTP}, nil
 	}
 	e, err := c.registry.Get(ctx, server)
 	if err != nil {
-		return Connector{}, err
+		return connectors.Connector{}, err
 	}
 	// A name is taken by a shipped server, or by a kept connector at another address.
-	return Connector{
+	return connectors.Connector{
 		Name:  entryName(e.Name, func(name string) bool { return c.shipped(name) || taken(name, e.URL) }),
 		Title: title(e), URL: e.URL, Transport: e.Transport, Headers: e.Headers,
 	}, nil
