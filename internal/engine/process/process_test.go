@@ -34,10 +34,10 @@ func TestAnExitTheAdapterAskedForIsNotLogged(t *testing.T) {
 	log, written := logTo()
 	stopped, _ := processtest.Awaiting(log, io.Discard)
 	if err := stopped.Stop(); err != nil {
-		t.Fatalf("Stop: %v", err)
+		t.Fatalf("Stop() = %v; want nil", err)
 	}
 	if !errors.Is(stopped.Err(), processtest.ErrKilled) || written.Len() != 0 {
-		t.Fatalf("Err after Stop = %v and the log holds %q; want %v and nothing", stopped.Err(), written.String(), processtest.ErrKilled)
+		t.Errorf("Err() after Stop() = %v and the log holds %q; want %v and an empty log", stopped.Err(), written.String(), processtest.ErrKilled)
 	}
 }
 
@@ -47,19 +47,19 @@ func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 	failed := errors.New("exit status 2")
 	p := exiting(failed, func() error { return os.ErrProcessDone }, log)
 	if !errors.Is(p.Err(), failed) {
-		t.Errorf("Err = %v, want %v", p.Err(), failed)
+		t.Errorf("Err() = %v; want %v", p.Err(), failed)
 	}
 	if p.Running() {
-		t.Error("Running after the exit = true")
+		t.Error("Running() after the exit = true; want false")
 	}
 	if err := p.Kill(); err != nil {
-		t.Errorf("Kill after the exit = %v, want nil", err)
+		t.Errorf("Kill() after the exit = %v; want nil", err)
 	}
 	if err := p.Stdout.Close(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Stdout.Close() = %v; want nil", err)
 	}
 	if !strings.Contains(written.String(), `"msg":"engine exited"`) || !strings.Contains(written.String(), "exit status 2") {
-		t.Fatalf("the log holds %q, without the exit and its error", written.String())
+		t.Errorf("the log holds %q; want the line engine exited with exit status 2", written.String())
 	}
 }
 
@@ -78,7 +78,7 @@ func TestPipelineAStepPastItsTimeoutStopsWhatItLeftRunning(t *testing.T) {
 			return nil
 		})
 		if !errors.Is(err, engine.ErrTimeout) || !stopped {
-			t.Fatalf("the step ended with %v, stopped %v; want %v and stopped", err, stopped, engine.ErrTimeout)
+			t.Errorf("Timed(endless) = %v, stopped %v; want %v and stopped", err, stopped, engine.ErrTimeout)
 		}
 	})
 }
@@ -94,7 +94,7 @@ func TestPipelineAStepWhoseCallerIsGoneEndsWithTheCallersError(t *testing.T) {
 			return nil
 		})
 		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, engine.ErrTimeout) || !stopped {
-			t.Fatalf("the step ended with %v, stopped %v; want the caller's error and stopped", err, stopped)
+			t.Errorf("Timed(endless) past the caller's deadline = %v, stopped %v; want %v, not %v, and stopped", err, stopped, context.DeadlineExceeded, engine.ErrTimeout)
 		}
 	})
 }
@@ -105,7 +105,7 @@ func TestAStopThatFailsIsPartOfTheTimeoutsError(t *testing.T) {
 		failed := errors.New("kill failed")
 		_, err := process.Timed(t.Context(), time.Minute, endless, func() error { return failed })
 		if !errors.Is(err, engine.ErrTimeout) || !errors.Is(err, failed) {
-			t.Fatalf("the step ended with %v, want %v and %v", err, engine.ErrTimeout, failed)
+			t.Errorf("Timed(endless) with a failing stop = %v; want %v and %v", err, engine.ErrTimeout, failed)
 		}
 	})
 }

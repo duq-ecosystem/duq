@@ -49,10 +49,10 @@ func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 	again, againErr := runningFor(k, "a")
 	other, otherErr := runningFor(k, "b")
 	if err := errors.Join(firstErr, againErr, otherErr); err != nil || again != first || other == first || first.proc.Running() {
-		t.Fatalf("the runtimes are %p, %p, %p, %v; want the first kept for its key and stopped for another", first, again, other, err)
+		t.Fatalf("Running(a), Running(a), Running(b) = %p, %p, %p, %v; want the first kept for its key and stopped for another", first, again, other, err)
 	}
 	if err := k.Close(); err != nil || other.proc.Running() {
-		t.Fatalf("Close returned %v and left the runtime running %v", err, other.proc.Running())
+		t.Errorf("Close() = %v and the runtime running %v; want nil and stopped", err, other.proc.Running())
 	}
 	ran := false
 	_, err := k.Run(t.Context(), toolstest.New(), func(context.Context, mcpbridge.Offer) (process.Answer, error) {
@@ -60,7 +60,7 @@ func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 		return process.Answer{}, nil
 	})
 	if !errors.Is(err, engine.ErrClosed) || ran {
-		t.Fatalf("a step after Close got %v and ran %v, want %v before the step", err, ran, engine.ErrClosed)
+		t.Errorf("Run after Close() = %v and ran the step %v; want %v before the step", err, ran, engine.ErrClosed)
 	}
 }
 
@@ -72,11 +72,11 @@ func TestARuntimeThatExitedIsStartedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := first.proc.Kill(); err != nil || !errors.Is(first.proc.Err(), processtest.ErrKilled) {
-		t.Fatalf("Kill returned %v and the wait %v, want nil and %v", err, first.proc.Err(), processtest.ErrKilled)
+		t.Fatalf("Kill() = %v and the wait %v; want nil and %v", err, first.proc.Err(), processtest.ErrKilled)
 	}
 	again, err := runningFor(k, "a")
 	if err != nil || again == first {
-		t.Fatalf("the runtime after an exit is %p, %v; want another than %p", again, err, first)
+		t.Errorf("Running(a) after the exit = %p, %v; want a runtime other than %p", again, err, first)
 	}
 	if err := k.Close(); err != nil {
 		t.Fatal(err)
@@ -97,11 +97,11 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 		ran      bool
 		failed   bool
 	}{
-		{name: "an answer", provider: toolstest.New(), ran: true, want: engine.Reply{
+		{name: "answer", provider: toolstest.New(), ran: true, want: engine.Reply{
 			Message: engine.Message(true, "thinking", "Hello."), Usage: answer.Usage, Session: "s",
 		}},
-		{name: "a failed step", provider: toolstest.New(), err: failed, ran: true, failed: true},
-		{name: "tools that cannot be offered", provider: unoffered, failed: true},
+		{name: "failed_step", provider: toolstest.New(), err: failed, ran: true, failed: true},
+		{name: "tools_not_offered", provider: unoffered, failed: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -110,12 +110,12 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 			reply, err := k.Run(t.Context(), c.provider, func(_ context.Context, offer mcpbridge.Offer) (process.Answer, error) {
 				ran = true
 				if !reflect.DeepEqual(offer, mcpbridge.Offer{}) {
-					t.Errorf("the step was offered %+v, want nothing", offer)
+					t.Errorf("Run offered the step %+v; want mcpbridge.Offer{}", offer)
 				}
 				return answer, c.err
 			})
 			if ran != c.ran || !reflect.DeepEqual(reply, c.want) || (err != nil) != c.failed || !errors.Is(err, c.err) && c.err != nil {
-				t.Fatalf("Run ran the step %v and returned %+v, %v; want %v, %+v and a failure %v", ran, reply, err, c.ran, c.want, c.failed)
+				t.Errorf("Run ran the step %v and returned %+v, %v; want %v, %+v and a failure %v", ran, reply, err, c.ran, c.want, c.failed)
 			}
 		})
 	}
