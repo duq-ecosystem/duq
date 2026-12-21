@@ -19,8 +19,10 @@ type SwitchOptions struct {
 	Engine string
 	// Home is the home directory of the user.
 	Home string
-	Out  io.Writer
-	Err  io.Writer
+	// Environ is the environment, as KEY=value lines, that the commands of the switch run with.
+	Environ []string
+	Out     io.Writer
+	Err     io.Writer
 }
 
 // Switch switches the installation in the install directory to the engine: it writes .env with the engine and the
@@ -35,7 +37,7 @@ func Switch(ctx context.Context, o SwitchOptions) error {
 		if err := replace(filepath.Join(o.Dir, ".env"), text); err != nil {
 			return err
 		}
-		options := Options{Dir: o.Dir}
+		options := Options{Dir: o.Dir, Environ: o.Environ}
 		start, err := starting(o.Dir, o.Engine)
 		if err != nil {
 			return err

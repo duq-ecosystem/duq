@@ -271,12 +271,20 @@ func inCore(ctx context.Context, o Options, stdin string, args ...string) *exec.
 	return cmd
 }
 
-// command returns the command of args, run in the install directory on the installer's streams.
+// command returns the command of args, run in the install directory on the installer's streams with the installer's
+// environment.
 func command(ctx context.Context, o Options, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // G204: the installer's commands are named by this package.
 	cmd.Dir = o.Dir
+	cmd.Env = environment(o.Environ)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.In, o.Out, o.Err
 	return cmd
+}
+
+// environment returns the environment of a command the installer starts: the lines of environ, then those of extra.
+// It is never nil, so that a command inherits nothing of the installer's process.
+func environment(environ []string, extra ...string) []string {
+	return append(append(make([]string, 0, len(environ)+len(extra)), environ...), extra...)
 }
 
 // replace replaces the file at path whole with content, with the mode 0600 whatever the umask.

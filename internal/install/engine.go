@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -100,7 +99,7 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 	err = c.o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {
 		cmd := exec.CommandContext(ctx, "sh", "-c", adapter.Setup.Install) //nolint:gosec // G204: the runtime's install script is the adapter's own.
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = c.o.In, stdout, stderr
-		cmd.Env = append(slices.Clip(c.o.Environ), "HOME="+c.o.Home)
+		cmd.Env = environment(c.o.Environ, "HOME="+c.o.Home)
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("sh -c %q: %w", adapter.Setup.Install, err)
 		}

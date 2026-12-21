@@ -48,7 +48,7 @@ func Deploy(ctx context.Context, o DeployOptions) error {
 	if err := replaceProgram(ctx, o, image, program); err != nil {
 		return err
 	}
-	if err := runCommand(deployCommand(ctx, o, append(o.Environ, keyImage+"="+image), program, "install", "--dir", o.Dir)); err != nil {
+	if err := runCommand(deployCommand(ctx, o, []string{keyImage + "=" + image}, program, "install", "--dir", o.Dir)); err != nil {
 		return err
 	}
 	if env, err = installed(o.Dir); err != nil {
@@ -108,12 +108,12 @@ func copyProgram(ctx context.Context, o DeployOptions, image, path string) (err 
 	return runCommand(deployCommand(ctx, o, nil, "docker", "cp", "--quiet", container+":/usr/local/bin/duq", path))
 }
 
-// deployCommand returns the command of name and args, on the deployment's writers and without a terminal, with environ
-// as its environment, or that of the deployment when environ is nil.
-func deployCommand(ctx context.Context, o DeployOptions, environ []string, name string, args ...string) *exec.Cmd {
+// deployCommand returns the command of name and args, on the deployment's writers and without a terminal, with the
+// environment of the deployment and the lines of extra.
+func deployCommand(ctx context.Context, o DeployOptions, extra []string, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the deployment's commands are named by this package.
 	cmd.Dir = o.Dir
-	cmd.Env = environ
+	cmd.Env = environment(o.Environ, extra...)
 	cmd.Stdout, cmd.Stderr = o.Out, o.Err
 	return cmd
 }
