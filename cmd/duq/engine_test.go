@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
+	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 
@@ -206,6 +207,25 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	reply, err := eng.Step(t.Context(), engine.Request{})
 	if err != nil || reply.Message.Text() != "served" {
 		t.Errorf("the step returned %q, %v; want the served engine's answer", reply.Message.Text(), err)
+	}
+}
+
+func TestTheRuntimeIsGivenThePathOfTheProgram(t *testing.T) {
+	t.Parallel()
+	env := with(runtimeEnvironment(t, runtimeEngine(t)), "PATH", "/runtime/bin")
+	var cfg RuntimeConfig
+	if err := environment.Parse(func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	}, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, engineCfg, err := cfg.adapter(slog.New(slog.DiscardHandler), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engineCfg.Path != "/runtime/bin" {
+		t.Errorf("the engine's configuration has the PATH %q, want %q", engineCfg.Path, "/runtime/bin")
 	}
 }
 

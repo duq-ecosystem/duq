@@ -45,6 +45,8 @@ type RuntimeConfig struct {
 	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
 	EngineURL     string `env:"DUQ_ENGINE_URL"`
 	EngineTimeout int    `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty" positive:"true"`
+	// Path is the program's PATH, which a runtime is started with.
+	Path string `env:"PATH"`
 }
 
 type config struct {
@@ -150,6 +152,7 @@ func (c RuntimeConfig) adapter(log *slog.Logger, transport http.RoundTripper) (e
 		Model:     model,
 		Command:   c.EngineCommand,
 		Dir:       c.EngineDir,
+		Path:      c.Path,
 		URL:       c.EngineURL,
 		Transport: transport,
 		Timeout:   time.Duration(c.EngineTimeout) * time.Second,
