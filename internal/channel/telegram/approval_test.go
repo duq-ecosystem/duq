@@ -506,8 +506,10 @@ func TestTakeCallbackFailsOnOtherAcknowledgementError(t *testing.T) {
 	}
 }
 
-func TestSendApprovalSendsLongCardInPartsWithButtonsUnderTheLast(t *testing.T) {
-	t.Parallel()
+// richSends returns a channel whose every call must be sendRichMessage, answered with the message 100 plus its number,
+// and the bodies of its calls in order.
+func richSends(t *testing.T) (*Channel, *[]map[string]any) {
+	t.Helper()
 	var bodies []map[string]any
 	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if method := req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:]; method != "sendRichMessage" {
@@ -525,13 +527,23 @@ func TestSendApprovalSendsLongCardInPartsWithButtonsUnderTheLast(t *testing.T) {
 		id := 100 + len(bodies)
 		return apiResponse(req, http.StatusOK, `{"ok":true,"result":{"message_id":`+strconv.Itoa(id)+`,"date":1,"chat":{"id":4242,"type":"private"}}}`), nil
 	}))
-	line := strings.Repeat("a", 1000) + "\n"
+	return c, &bodies
+}
+
+// longLine is a line of a long text: 32 of them fit in one rich message, 33 do not.
+var longLine = strings.Repeat("a", 1000) + "\n"
+
+func TestSendApprovalSendsLongCardInPartsWithButtonsUnderTheLast(t *testing.T) {
+	t.Parallel()
+	c, sent := richSends(t)
+	line := longLine
 	card := channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: "Writes a note", Arguments: strings.Repeat(line, 40)}
 
 	msgID, err := c.SendApproval(context.Background(), "4242", card)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bodies := *sent
 	if len(bodies) != 2 {
 		t.Fatalf("sendRichMessage called %d times, want 2", len(bodies))
 	}

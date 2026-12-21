@@ -59,6 +59,26 @@ func TestSendChoicesSendsOneMessageWithOneRowOfButtons(t *testing.T) {
 	}
 }
 
+func TestPipelineALongTextWithChoicesIsCutAsAnAnswerIs(t *testing.T) {
+	t.Parallel()
+	c, sent := richSends(t)
+
+	if err := c.SendChoices(context.Background(), "4242", strings.Repeat(longLine, 40), []channel.Choice{{ID: "engine:claude", Label: "claude"}}); err != nil {
+		t.Fatal(err)
+	}
+	bodies := *sent
+	if len(bodies) != 2 {
+		t.Fatalf("sendRichMessage called %d times, want 2", len(bodies))
+	}
+	if markup, ok := bodies[0]["reply_markup"]; ok {
+		t.Errorf("first part has reply_markup %#v, want none", markup)
+	}
+	wantMarkup := decoded(t, `{"inline_keyboard":[[{"text":"claude","callback_data":"ch:engine:claude"}]]}`)
+	if !reflect.DeepEqual(bodies[1]["reply_markup"], wantMarkup) {
+		t.Errorf("last part reply_markup = %#v, want %#v", bodies[1]["reply_markup"], wantMarkup)
+	}
+}
+
 func TestAPressOnAChoiceIsHandedToTheCoreAndAnsweredAfter(t *testing.T) {
 	t.Parallel()
 	var events []string

@@ -7,7 +7,7 @@
 
 ## 2. The Telegram adapter
 
-- [ ] 2.1 The test of `Pipeline: A long text with choices is cut as an answer is`; `SendChoices` through `send`; `plain` in the draft (D-5)
+- [x] 2.1 The test of `Pipeline: A long text with choices is cut as an answer is`; `SendChoices` through `send`; `plain` in the draft (D-5)
 
 ## 3. The rules
 
