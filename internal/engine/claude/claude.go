@@ -152,7 +152,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (str
 	if err != nil || offer.URL == "" {
 		return "", false, err
 	}
-	path, err := writeMCPConfig(e.cfg.Dir, offer.URL, offer.Token)
+	path, err := writeMCPConfig(e.cfg.Dir, offer.URL, offer.Authorization)
 	if err != nil {
 		return "", false, err
 	}

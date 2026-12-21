@@ -99,7 +99,7 @@ func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
 		t.Fatalf("mcpServers without tools = %+v, want empty", got)
 	}
 
-	with, err := agentFile("System text.", "http://127.0.0.1:5000/mcp", "tok123")
+	with, err := agentFile("System text.", "http://127.0.0.1:5000/mcp", "Bearer tok123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestAgentFileAndMCPServersReflectToolsPresence(t *testing.T) {
 			t.Errorf("agentFile with tools missing %q:\n%s", want, with)
 		}
 	}
-	got := mcpServers("http://127.0.0.1:5000/mcp", "tok123")
+	got := mcpServers("http://127.0.0.1:5000/mcp", "Bearer tok123")
 	want := []acp.McpServer{{
 		Http: &acp.McpServerHttpInline{
 			Name:    "duq",

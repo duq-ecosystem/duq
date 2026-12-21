@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,13 +18,13 @@ import (
 )
 
 type handlerRoundTripper struct {
-	handler http.Handler
-	token   string
+	handler       http.Handler
+	authorization string
 }
 
 func (rt handlerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
-	clone.Header.Set("Authorization", "Bearer "+rt.token)
+	clone.Header.Set("Authorization", rt.authorization)
 	rec := httptest.NewRecorder()
 	rt.handler.ServeHTTP(rec, clone)
 	return rec.Result(), nil
@@ -35,7 +36,7 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 	transport := &mcp.StreamableClientTransport{
 		Endpoint: "http://127.0.0.1/mcp",
 		HTTPClient: &http.Client{
-			Transport: handlerRoundTripper{handler: b.handler(), token: b.token},
+			Transport: handlerRoundTripper{handler: b.handler(), authorization: b.authorization},
 		},
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
@@ -55,8 +56,9 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 	t.Parallel()
 	b := New()
-	if len(b.token) != 64 {
-		t.Fatalf("token length = %d, want 64 hex chars", len(b.token))
+	token, ok := strings.CutPrefix(b.authorization, "Bearer ")
+	if !ok || len(token) != 64 {
+		t.Fatalf("authorization = %q, want Bearer and 64 hex chars", b.authorization)
 	}
 
 	cases := []struct {
@@ -64,7 +66,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 		auth string
 	}{
 		{name: "missing"},
-		{name: "wrong scheme", auth: "Basic " + b.token},
+		{name: "wrong scheme", auth: "Basic " + token},
 		{name: "wrong token", auth: "Bearer deadbeef"},
 	}
 	for _, tc := range cases {

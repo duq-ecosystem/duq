@@ -84,9 +84,9 @@ type Engine struct {
 }
 
 type mcpConfig struct {
-	url   string
-	token string
-	tools map[string]bool
+	url           string
+	authorization string
+	tools         map[string]bool
 	// digest is the toolsDigest of the offered tools.
 	digest string
 }
@@ -176,7 +176,7 @@ func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcp
 	for _, tl := range offer.Tools {
 		names[tl.Name] = true
 	}
-	return mcpConfig{url: offer.URL, token: offer.Token, tools: names, digest: toolsDigest(offer.Tools)}, nil
+	return mcpConfig{url: offer.URL, authorization: offer.Authorization, tools: names, digest: toolsDigest(offer.Tools)}, nil
 }
 
 // Close stops the runtime process and the MCP bridge.
@@ -207,7 +207,7 @@ func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*ru
 	if err := e.stop(); err != nil {
 		return nil, err
 	}
-	if err := writeFiles(e.cfg.Dir, system, mcp.url, mcp.token); err != nil {
+	if err := writeFiles(e.cfg.Dir, system, mcp.url, mcp.authorization); err != nil {
 		return nil, err
 	}
 	rt, err := start(ctx, e.cfg, system, mcp)
@@ -232,8 +232,8 @@ func toolsDigest(listed []tools.Tool) string {
 }
 
 // agentFile returns the agent file that replaces the runtime's own agent, with the system text and Duq's MCP server at
-// mcpURL, when it is not empty.
-func agentFile(system, mcpURL, mcpToken string) (string, error) {
+// mcpURL, which the runtime presents authorization to, when it is not empty.
+func agentFile(system, mcpURL, authorization string) (string, error) {
 	tmpl, err := template.New("agent").Funcs(template.FuncMap{"json": func(v string) (string, error) {
 		quoted, err := json.Marshal(v)
 		return string(quoted), err
@@ -243,16 +243,16 @@ func agentFile(system, mcpURL, mcpToken string) (string, error) {
 	}
 	var file strings.Builder
 	err = tmpl.Execute(&file, map[string]string{
-		"Name": agentName, "Server": mcpbridge.ServerName, "URL": mcpURL, "Authorization": "Bearer " + mcpToken, "System": system,
+		"Name": agentName, "Server": mcpbridge.ServerName, "URL": mcpURL, "Authorization": authorization, "System": system,
 	})
 	return file.String(), err
 }
 
 // writeFiles replaces the settings file and the agent file the runtime reads.
-func writeFiles(dir, system, mcpURL, mcpToken string) error {
+func writeFiles(dir, system, mcpURL, authorization string) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
 	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	agent, err := agentFile(system, mcpURL, mcpToken)
+	agent, err := agentFile(system, mcpURL, authorization)
 	if err != nil {
 		return err
 	}
