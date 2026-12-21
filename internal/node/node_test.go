@@ -274,12 +274,14 @@ func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
 	c.link(t)
-	failure := errors.New("no socket")
-	n := start(t, c, alphaKey, nil, &readiness{failure: failure})
-	if err := <-n.ended; !errors.Is(err, failure) {
-		t.Errorf("the node stops with %v, want the failure of its readiness", err)
+	n := start(t, c, alphaKey, nil, &readiness{failure: errors.New("no socket")})
+	if err := <-n.ended; err == nil || err.Error() != "readiness notification: no socket" {
+		t.Errorf("the node stops with %v, want readiness notification: no socket", err)
 	}
 	n.ended <- nil
+	if opened := len(c.opened); opened != 1 {
+		t.Errorf("the node opened %d tunnels, want one", opened)
+	}
 	if len(n.out) != 0 {
 		t.Errorf("the node logged %q, want no ready line", <-n.out)
 	}
