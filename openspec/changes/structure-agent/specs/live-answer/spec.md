@@ -42,8 +42,7 @@ far and what `silence.go` lets be shown.
 
 ### Requirement: A failed draft ends the model call by its cause
 A draft that fails with anything but `channel.ErrDraftLater` SHALL cancel the context of the turn's model call with
-the cause `draftError`, whose text is `the live answer could not be shown: <error>` and which unwraps to the
-channel's error. The turn's failure SHALL be that cause, whatever the engine returned. `channel.ErrDraftLater` is
+the cause `draftError`, whose text is `the live answer could not be shown: <error>`. The turn's failure SHALL be that cause, whatever the engine returned. `channel.ErrDraftLater` is
 no failure: the next report tries again.
 
 #### Scenario: Pipeline: A draft the platform holds back does not fail the turn
