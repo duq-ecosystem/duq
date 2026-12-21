@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -81,16 +82,27 @@ func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	if err != nil {
 		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
-	go func() {
-		lines := bufio.NewScanner(stderrR)
-		for lines.Scan() {
-			log.Info("engine stderr", "line", lines.Text())
-		}
-		if err := errors.Join(lines.Err(), stderrR.Close()); err != nil {
-			log.Error("engine stderr", "error", err)
-		}
-	}()
+	go logLines(stderrR, log)
 	return New(stdin, stdoutR, cmd.Process.Kill, cmd.Wait, log), nil
+}
+
+// logLines writes every line of the standard error stderr, of any length, to log until its end, and closes it.
+func logLines(stderr io.ReadCloser, log *slog.Logger) {
+	lines := bufio.NewReader(stderr)
+	var err error
+	for err == nil {
+		var line string
+		line, err = lines.ReadString('\n')
+		if line != "" {
+			log.Info("engine stderr", "line", strings.TrimSuffix(line, "\n"))
+		}
+	}
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	if err := errors.Join(err, stderr.Close()); err != nil {
+		log.Error("engine stderr", "error", err)
+	}
 }
 
 // Exited is closed once the process has exited.

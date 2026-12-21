@@ -96,3 +96,15 @@ func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 		t.Fatalf("the log holds %q, without the exit and its error", written.String())
 	}
 }
+
+func TestPipelineALongLineOfStandardErrorIsReadWhole(t *testing.T) {
+	t.Parallel()
+	log, written := logTo()
+	long := strings.Repeat("x", 70000)
+
+	process.LogLines(io.NopCloser(strings.NewReader(long+"\nnext\n")), log)
+
+	if !strings.Contains(written.String(), `"line":"`+long+`"`) || !strings.Contains(written.String(), `"line":"next"`) {
+		t.Fatalf("the log holds %d bytes without both lines: %.200q", written.Len(), written.String())
+	}
+}

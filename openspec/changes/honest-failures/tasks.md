@@ -11,7 +11,7 @@
 ## 2. Engines
 
 - [x] 2.1 The test of `A late error of a tool does not fail the next step`; D-7
-- [ ] 2.2 The test of `A long line of standard error is read whole`; D-8
+- [x] 2.2 The test of `A long line of standard error is read whole`; D-8
 - [ ] 2.3 D-9; the test of `A step's tools are called with the arguments journaled`, D-10
 - [ ] 2.4 D-11
 
