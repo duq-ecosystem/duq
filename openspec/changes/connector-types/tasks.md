@@ -4,7 +4,7 @@
 
 ## 2. The vault
 
-- [ ] 2.1 `vault` with the moved methods, `setKeys` and `forget` (D-2), with the tests of the scenarios `A server is reached with its kept key` and `Forgetting a server removes its key and its grant`; `access.go` becomes `vault.go`; `Manager`, `provider.go` and `signin.go` use it; the fields `secrets`, `mu`, `renewals` leave `Manager`
+- [x] 2.1 `vault` with the moved methods, `setKeys` and `forget` (D-2), with the tests of the scenarios `A server is reached with its kept key` and `Forgetting a server removes its key and its grant`; `access.go` becomes `vault.go`; `Manager`, `provider.go` and `signin.go` use it; the fields `secrets`, `mu`, `renewals` leave `Manager`
 
 ## 3. The rules
 

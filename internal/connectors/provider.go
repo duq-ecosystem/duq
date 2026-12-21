@@ -307,7 +307,7 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 	if !found {
 		return tools.Result{}, fmt.Errorf("unknown tool %q", name)
 	}
-	server, err := p.manager.server(ctx, connector)
+	server, err := p.manager.vault.server(ctx, connector)
 	if err != nil {
 		return tools.Result{}, err
 	}

@@ -2,14 +2,12 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -32,13 +30,10 @@ type Manager struct {
 	store     Store
 	client    *mcp.Client
 	catalogue *catalogue
-	secrets   secrets.Store
+	vault     *vault
 	signIns   *SignIns
 	// tools is the most tools kept of a server, and text the most bytes of a tool's description and of its schema.
 	tools, text int
-	// renewals holds the mutex each connector's token is renewed under; mu guards it.
-	mu       sync.Mutex
-	renewals map[string]*sync.Mutex
 }
 
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
@@ -52,8 +47,8 @@ func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secr
 		return nil, err
 	}
 	return &Manager{
-		store: store, client: client, catalogue: found, secrets: keys, signIns: signIns, tools: tools, text: text,
-		renewals: map[string]*sync.Mutex{},
+		store: store, client: client, catalogue: found, vault: newVault(keys, signIns.publicURL), signIns: signIns,
+		tools: tools, text: text,
 	}, nil
 }
 
@@ -172,7 +167,7 @@ func (m *Manager) kept(ctx context.Context, c Connector) (Connector, error) {
 // finish asks for the key of the first header of the kept connector c that waits for one, or reads the tools of c
 // and keeps them, each asking the owner.
 func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
-	keys, err := m.keys(ctx, c.Name)
+	keys, err := m.vault.keys(ctx, c.Name)
 	if err != nil {
 		return "", err
 	}
@@ -180,7 +175,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
 			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
 	}
-	s, err := m.server(ctx, c)
+	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return "", err
 	}
@@ -234,7 +229,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 
 // read reads the tools of the server of c, chosen.
 func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
-	s, err := m.server(ctx, c)
+	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -279,7 +274,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	keys, err := m.keys(ctx, name)
+	keys, err := m.vault.keys(ctx, name)
 	if err != nil {
 		return "", err
 	}
@@ -288,11 +283,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 		return nothingAsks, nil
 	}
 	keys[h.Name] = fill(h.Value, key)
-	value, err := json.Marshal(keys)
-	if err != nil {
-		return "", err
-	}
-	if err := m.secrets.Put(ctx, secretName(name), string(value)); err != nil {
+	if err := m.vault.setKeys(ctx, name, keys); err != nil {
 		return "", err
 	}
 	return m.finish(ctx, c)
@@ -391,7 +382,7 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 	}
 	var lines []string
 	for _, c := range list {
-		keys, err := m.keys(ctx, c.Name)
+		keys, err := m.vault.keys(ctx, c.Name)
 		if err != nil {
 			return "", err
 		}
@@ -413,4 +404,12 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		}
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// drop deletes the connector name, its tools, its secret and its sign-in.
+func (m *Manager) drop(ctx context.Context, name string) error {
+	if err := m.store.Remove(ctx, name); err != nil {
+		return err
+	}
+	return m.vault.forget(ctx, name)
 }

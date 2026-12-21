@@ -218,11 +218,11 @@ func (m *Manager) signIn(ctx context.Context, c Connector, again bool, p *signIn
 
 // signedIn signs in to the server of c by p and returns the text of its end.
 func (m *Manager) signedIn(ctx context.Context, c Connector, again bool, p *signIn) (string, error) {
-	s, err := m.server(ctx, c)
+	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return "", err
 	}
-	s.OAuth = m.oauth(c.Name, nil)
+	s.OAuth = m.vault.oauth(c.Name, nil)
 	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
 	switch {
 	case err != nil:
