@@ -24,13 +24,13 @@ func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
 	}
 
 	if _, err := pool.Exec(t.Context(), `INSERT INTO users (owner) VALUES (true)`); err == nil {
-		t.Fatal("the database accepted a second owner")
+		t.Error("Exec(INSERT INTO users (owner) VALUES (true)) after PairOwner = nil; want the refusal of a second owner")
 	}
 	var owners int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM users WHERE owner`).Scan(&owners); err != nil {
 		t.Fatal(err)
 	}
 	if owners != 1 {
-		t.Fatalf("the database holds %d owners, want 1", owners)
+		t.Errorf("SELECT count(*) FROM users WHERE owner = %d; want 1", owners)
 	}
 }

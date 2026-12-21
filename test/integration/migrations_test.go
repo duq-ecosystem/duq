@@ -54,20 +54,20 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 	pool := newPool(t)
 
 	if err := migrations.Up(t.Context(), pool); err != nil {
-		t.Fatal(err)
+		t.Fatalf("the first migrations.Up = %v; want nil", err)
 	}
 	want := []string{"channel_accounts", "connector_tools", "connectors", "events", "goose_db_version", "secrets", "users"}
 	if got := tables(t, pool); !slices.Equal(got, want) {
-		t.Fatalf("the first run left the tables %v, want %v", got, want)
+		t.Errorf("the tables after the first migrations.Up = %v; want %v", got, want)
 	}
 	columns, versions := schema(t, pool)
 	if err := migrations.Up(t.Context(), pool); err != nil {
-		t.Fatal(err)
+		t.Fatalf("the second migrations.Up = %v; want nil", err)
 	}
 
 	againColumns, againVersions := schema(t, pool)
 	if !slices.Equal(againColumns, columns) || !slices.Equal(againVersions, versions) {
-		t.Fatalf("the second run changed the schema from %v and the versions %v to %v and %v",
+		t.Errorf("the second migrations.Up changed the columns %v and the versions %v to %v and %v; want them unchanged",
 			columns, versions, againColumns, againVersions)
 	}
 }

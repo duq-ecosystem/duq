@@ -90,10 +90,10 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	shown := bufio.NewReader(owner)
 	readUntil(t, shown, "https://claude.ai/oauth/authorize?")
 	// What the CLI draws until it stops is read off, so that its writes to the owner's terminal do not block.
-	go io.Copy(io.Discard, shown) //nolint:errcheck // it ends when the owner's side is closed
+	go io.Copy(io.Discard, shown) //nolint:errcheck // its only error is the read of the owner's side closed when the test ends
 	stop()
 	if err := <-ended; err == nil {
-		t.Error("the sign-in stopped at the CLI's link succeeded")
+		t.Error("claude.Login stopped at the CLI's link = nil; want an error")
 	}
 }
 
@@ -118,22 +118,22 @@ func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil(t, shown, "Error: ")
-	go io.Copy(io.Discard, shown) //nolint:errcheck // it ends when the owner's side is closed
+	go io.Copy(io.Discard, shown) //nolint:errcheck // its only error is the read of the owner's side closed when the test ends
 	if err := <-ended; err == nil {
-		t.Error("the sign-in with a made-up code succeeded")
+		t.Error("antigravity.Login with a made-up code = nil; want an error")
 	}
 	signedIn, err := antigravity.SignedIn(t.Context(), cfg)
 	if err != nil || signedIn {
-		t.Errorf("the status after a made-up code is signed in %v, %v; want signed out", signedIn, err)
+		t.Errorf("antigravity.SignedIn after a made-up code = %v, %v; want false, nil", signedIn, err)
 	}
 
 	link := regexp.MustCompile(`https://\S+`).FindString(before)
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" || u.Host != "accounts.google.com" || u.Path != "/o/oauth2/auth" {
-		t.Fatalf("the link %q is not a Google authorization address", link)
+		t.Fatalf("antigravity.Login showed the link %q (%v); want an address of https://accounts.google.com/o/oauth2/auth", link, err)
 	}
 	redirect, err := url.Parse(u.Query().Get("redirect_uri"))
 	if err != nil || redirect.Host != "antigravity.google" {
-		t.Errorf("the link %q does not return to antigravity.google", link)
+		t.Errorf("antigravity.Login showed the link %q whose redirect_uri is %v (%v); want one on antigravity.google", link, redirect, err)
 	}
 }

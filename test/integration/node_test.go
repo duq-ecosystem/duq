@@ -59,7 +59,7 @@ func TestTheSwitchIsGivenOnlyTheHomeDirectoryAndThePath(t *testing.T) {
 	}
 	var remote *nodes.RemoteError
 	if err := l.SwitchEngine(t.Context(), "alpha", "0123", "two"); !errors.As(err, &remote) {
-		t.Fatalf("the switch returns %v, want the remote error of the program duq", err)
+		t.Fatalf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError of the program duq", "alpha", "0123", "two", err)
 	}
 	// The shell adds PWD of its own.
 	given := slices.DeleteFunc(strings.Split(remote.Cause, "\n"), func(line string) bool {
@@ -67,6 +67,6 @@ func TestTheSwitchIsGivenOnlyTheHomeDirectoryAndThePath(t *testing.T) {
 	})
 	slices.Sort(given)
 	if want := []string{"HOME=" + home, "PATH=/usr/bin:/bin"}; !slices.Equal(given, want) {
-		t.Errorf("the switch is given %q, want %q", given, want)
+		t.Errorf("the environment SwitchEngine gives the program duq = %q; want %q", given, want)
 	}
 }
