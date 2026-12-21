@@ -45,7 +45,7 @@ func TestTheHistoryHoldsTheToolPartsEachOnALine(t *testing.T) {
 		"thanks",
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("Prompt(req, true) =\n%q\nwant\n%q", got, want)
+		t.Errorf("Prompt(req, true) =\n%q\nwant\n%q", got, want)
 	}
 }
 
@@ -67,13 +67,13 @@ func TestAFreshSessionIsGivenTheSummaryAndTheHistory(t *testing.T) {
 		"next",
 	}
 	if got := transcript.Prompt(textOnly, true); !slices.Equal(got, want) {
-		t.Fatalf("Prompt(req, true) = %q, want %q", got, want)
+		t.Errorf("Prompt(req, true) = %q; want %q", got, want)
 	}
 }
 
 func TestAKeptSessionIsGivenOnlyTheMessagesAfterTheLastAnswer(t *testing.T) {
 	t.Parallel()
 	if got := transcript.Prompt(textOnly, false); !slices.Equal(got, []string{"next"}) {
-		t.Fatalf("Prompt(req, false) = %q, want [\"next\"]", got)
+		t.Errorf("Prompt(req, false) = %q; want [\"next\"]", got)
 	}
 }
