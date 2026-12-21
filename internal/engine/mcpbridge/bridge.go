@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,8 +26,6 @@ const ServerName = "duq"
 
 // ToolPrefix is the prefix a runtime gives the name of each of Duq's tools: mcp__<server>__<tool>.
 const ToolPrefix = "mcp__" + ServerName + "__"
-
-const tokenBytes = 32
 
 var errNoActiveStep = errors.New("no active step")
 
@@ -60,17 +57,15 @@ type Bridge struct {
 	close      func() error
 }
 
-// New creates a bridge on a loopback listener, protected by a fresh random 32-byte bearer token, that logs to log the
-// error of a tool whose step ended before it.
+// New creates a bridge on a loopback listener, protected by a fresh random bearer token of rand.Text, that logs to
+// log the error of a tool whose step ended before it.
 func New(log *slog.Logger) *Bridge {
 	return newBridge(log, loopback)
 }
 
 func newBridge(log *slog.Logger, listen listen) *Bridge {
-	raw := make([]byte, tokenBytes)
-	_, _ = rand.Read(raw) // It never returns an error.
 	b := &Bridge{
-		authorization: "Bearer " + hex.EncodeToString(raw),
+		authorization: "Bearer " + rand.Text(),
 		log:           log,
 		listen:        listen,
 		server: mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: version.Version()}, &mcp.ServerOptions{
