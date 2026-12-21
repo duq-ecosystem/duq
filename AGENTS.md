@@ -92,6 +92,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/install` | `duq install`, `duq switch` and `duq deploy`; it reaches the environment and the network only through its options | Changing what the installer, the switch or the deployment does |
 | `internal/install/compose` | The port `Stack` of the installer on Docker Compose: the one place where the installer starts a program, with the environment it is given; imported only by `cmd/duq` | Changing how the installer runs a command |
 | `internal/install/screen` | The installer's terminal | Changing what the installer shows |
+| `internal/install/screen/screentest` | The terminal emulator (`github.com/vito/midterm`) a screen's drawing is read off; imported by the tests of `internal/install/screen` and `test/compose` only | Testing what a screen shows |
 | `internal/provision` | What the core's commands keep for an installation: the channel's credential and its check, the hash of a node's key, the engine's sign-in until the provider accepts it; `cmd/duq` parses the flags and opens the store; imported only by `cmd/duq` | Changing `duq credential`, `duq node` or the sign-in loop |
 | `internal/publicaddress` | The rule of `DUQ_PUBLIC_URL` (`Valid`), for the core's configuration and the installer's answer | Changing what a public address is |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |

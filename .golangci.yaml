@@ -513,6 +513,13 @@ linters:
             - github.com/charmbracelet/colorprofile
             - github.com/boombuler/barcode
             - golang.org/x/term
+        install-screentest:
+          list-mode: strict
+          files:
+            - "**/internal/install/screen/screentest/*.go"
+          allow:
+            - $gostd
+            - github.com/vito/midterm
         duq-node:
           list-mode: strict
           files:
@@ -734,6 +741,7 @@ linters:
             - "!**/internal/identity/postgres/*.go"
             - "!**/internal/install/*.go"
             - "!**/internal/install/screen/*.go"
+            - "!**/internal/install/screen/screentest/*.go"
             - "!**/internal/journal/*.go"
             - "!**/internal/journal/postgres/*.go"
             - "!**/internal/migrations/*.go"
