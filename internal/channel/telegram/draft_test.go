@@ -202,6 +202,14 @@ func draftOf(t *testing.T, answer string) string {
 	return sentMarkdown(t, r.Calls())
 }
 
+func TestPipelineADraftWithItsMarksClosedFitsInOneMessage(t *testing.T) {
+	t.Parallel()
+	answer := "**" + strings.Repeat("a", richLimit-2)
+	if got := draftOf(t, answer); len(units(got)) > richLimit {
+		t.Fatalf("the draft of an answer of %d units with an open mark has %d units, more than the limit", richLimit, len(units(got)))
+	}
+}
+
 func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, answer, want string }{
