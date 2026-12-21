@@ -72,11 +72,9 @@ type Gate interface {
 
 // Agent is Duq.
 type Agent struct {
-	log      *slog.Logger
 	engine   engine.Engine
 	gate     Gate
 	tools    func(tools.Provider) tools.Provider
-	journal  journal.Journal
 	identity identity.Identity
 	limits   Limits
 	version  Version
@@ -91,11 +89,7 @@ type Agent struct {
 	address string
 	// greeting tells the runner, once, to greet the owner on the version: Start signals it.
 	greeting chan struct{}
-	// wake tells the runner that the journal has new inputs. It holds at most one signal: the runner reads everything
-	// new on each.
-	wake chan struct{}
-	// state is owned by the runner.
-	state state
+	ledger   *ledger
 }
 
 // Version is the version the core runs and the notes of the versions up to it.
@@ -159,9 +153,10 @@ func New(p Parts) (*Agent, error) {
 		commands[c.Name()] = c
 	}
 	return &Agent{
-		log: p.Log, engine: p.Engine, gate: p.Gate, tools: p.Tools, journal: p.Journal, identity: p.Identity, limits: p.Limits,
+		engine: p.Engine, gate: p.Gate, tools: p.Tools, identity: p.Identity, limits: p.Limits,
 		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel,
-		commands: commands, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+		commands: commands, greeting: make(chan struct{}, 1),
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
 	}, nil
 }
 
@@ -205,11 +200,11 @@ func (a *Agent) Start(ctx context.Context) error {
 		return errNoOwner
 	}
 	a.owner = user.ID
-	if err := a.refresh(ctx); err != nil {
+	if err := a.ledger.refresh(ctx); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(a.state.open, func(t *turn) bool { return t.started && !t.finished }) {
-		a.state.session = ""
+	if slices.ContainsFunc(a.ledger.state.open, func(t *turn) bool { return t.started && !t.finished }) {
+		a.ledger.state.session = ""
 	}
 	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.defaultChannel })
 	if i < 0 {
@@ -224,7 +219,7 @@ func (a *Agent) Start(ctx context.Context) error {
 // channel, whose text gives the model the notes of every version after the last one greeted. The journal keeps one
 // input of an origin, so the owner is greeted once on a version.
 func (a *Agent) greet(ctx context.Context) error {
-	notes, err := a.version.Notes(a.state.lastVersion)
+	notes, err := a.version.Notes(a.ledger.state.lastVersion)
 	if err != nil {
 		return err
 	}
@@ -236,7 +231,7 @@ func (a *Agent) greet(ctx context.Context) error {
 		fmt.Fprintf(&told, "Version %s:\n%s\n", n.Version, n.Text)
 	}
 	text := fmt.Sprintf(versionNote, a.version.Name, a.version.Name, told.String())
-	return a.put(ctx, versionOrigin+a.version.Name, inputData{
+	return a.ledger.put(ctx, versionOrigin+a.version.Name, inputData{
 		Kind:    kindVersion,
 		Channel: a.defaultChannel,
 		Address: a.address,
@@ -263,7 +258,7 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 		if !known || !user.Owner {
 			return nil
 		}
-		return a.put(ctx, ch.Name()+":"+m.ID, inputData{
+		return a.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
 			Kind:       kindApproval,
 			Channel:    a.defaultChannel,
 			Address:    a.address,
@@ -284,7 +279,7 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 	if c, ok := a.commands[m.Command]; ok {
 		return a.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
 	}
-	return a.put(ctx, ch.Name()+":"+m.ID, inputData{
+	return a.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
 		Kind:    kindMessage,
 		Channel: ch.Name(),
 		Address: m.Address,
@@ -292,29 +287,6 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 		Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
-}
-
-// put appends the input.received of the origin with the data to the journal and wakes the runner. An origin the
-// journal holds is a repeat: it changes nothing and wakes nobody.
-func (a *Agent) put(ctx context.Context, origin string, data inputData) error {
-	e, err := event(0, inputReceived, data)
-	if err != nil {
-		return err
-	}
-	e.Origin = origin
-	err = a.journal.Append(ctx, e)
-	if errors.Is(err, journal.ErrDuplicate) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	a.log.Info("input received", "request_id", origin)
-	select {
-	case a.wake <- struct{}{}:
-	default:
-	}
-	return nil
 }
 
 // run is the runner: it advances the open turns, and waits for a wake-up when it cannot advance.
@@ -329,13 +301,13 @@ func (a *Agent) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-a.wake:
+		case <-a.ledger.wake:
 		case <-a.greeting:
 			if err := a.greet(ctx); err != nil {
 				return err
 			}
 		}
-		if err := a.refresh(ctx); err != nil {
+		if err := a.ledger.refresh(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil //nolint:nilerr // the context ended: the core is stopping.
 			}
@@ -347,8 +319,8 @@ func (a *Agent) run(ctx context.Context) error {
 // advance runs and delivers the open turns in order. It stops when none is left or when ctx ends; an answer that could
 // not be sent is an error.
 func (a *Agent) advance(ctx context.Context) error {
-	for len(a.state.open) > 0 && ctx.Err() == nil {
-		t := a.state.open[0]
+	for len(a.ledger.state.open) > 0 && ctx.Err() == nil {
+		t := a.ledger.state.open[0]
 		if t.finished {
 			if err := a.deliver(ctx, t); err != nil {
 				return err
@@ -378,7 +350,7 @@ func (a *Agent) step(ctx context.Context, t *turn) error {
 		}
 	}
 	if !t.started {
-		if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
+		if err := a.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
 			return err
 		}
 	}
@@ -393,7 +365,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 		live = startDrafter(call, cancel, drafts, t.input.Address, t.seq)
 	}
 	defer live.close()
-	if a.state.size >= a.limits.Tokens {
+	if a.ledger.state.size >= a.limits.Tokens {
 		compacted, err := a.compact(ctx, call, t)
 		if err != nil || !compacted {
 			return err
@@ -407,9 +379,9 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 	}
 	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),
-		Summary:  a.state.summary,
-		Messages: a.state.messages(t.seq),
-		Session:  a.state.session,
+		Summary:  a.ledger.state.summary,
+		Messages: a.ledger.state.messages(t.seq),
+		Session:  a.ledger.state.session,
 		Watch:    live.watcher(),
 		Tools:    a.tools(a.gate.ForTurn(&rec, nextID)),
 	})
@@ -419,7 +391,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 	case ctx.Err() != nil:
 		return nil
 	case err != nil:
-		return a.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
+		return a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
 	replied, err := event(t.seq, modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})
 	if err != nil {
@@ -433,10 +405,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 	if err != nil {
 		return err
 	}
-	if err := a.journal.Append(ctx, slices.Concat([]journal.Event{replied}, reqs, []journal.Event{finished})...); err != nil {
-		return err
-	}
-	return a.refresh(ctx)
+	return a.ledger.appendAll(ctx, slices.Concat([]journal.Event{replied}, reqs, []journal.Event{finished})...)
 }
 
 // compact has the model summarise the turns of the context that started before the turn t but the latest
@@ -444,30 +413,30 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 // reports whether the turn goes on: a compaction that fails, or whose turn's draft failed, finishes the turn, and one
 // cut short by the end of ctx leaves nothing.
 func (a *Agent) compact(ctx, call context.Context, t *turn) (bool, error) {
-	through, err := a.state.cut(t.seq, a.limits.KeepTurns)
+	through, err := a.ledger.state.cut(t.seq, a.limits.KeepTurns)
 	if err != nil {
 		return false, err
 	}
 	instruction := dialog.TextMessage(dialog.User, compaction)
 	reply, err := a.engine.Step(call, engine.Request{
 		System:   system(),
-		Summary:  a.state.summary,
-		Messages: append(a.state.messages(through), instruction),
+		Summary:  a.ledger.state.summary,
+		Messages: append(a.ledger.state.messages(through), instruction),
 	})
 	if ctx.Err() != nil {
 		return false, nil //nolint:nilerr // the context ended: the core is stopping.
 	}
 	var draftErr draftError
 	if failed := failure(call, err); errors.As(failed, &draftErr) {
-		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: failed.Error()})
+		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: failed.Error()})
 	}
 	if err != nil {
-		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: "context compaction failed: " + err.Error()})
+		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: "context compaction failed: " + err.Error()})
 	}
-	if err := a.append(ctx, t.seq, contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}); err != nil {
+	if err := a.ledger.append(ctx, t.seq, contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}); err != nil {
 		return false, err
 	}
-	a.log.Info("context compacted", "request_id", t.origin)
+	a.ledger.log.Info("context compacted", "request_id", t.origin)
 	return true, nil
 }
 
@@ -491,10 +460,10 @@ func (a *Agent) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	text, sent := t.text()
 	if !sent {
-		if err := a.append(ctx, t.seq, answerWithheld, struct{}{}); err != nil {
+		if err := a.ledger.append(ctx, t.seq, answerWithheld, struct{}{}); err != nil {
 			return err
 		}
-		a.log.Info("answer withheld", "request_id", t.origin)
+		a.ledger.log.Info("answer withheld", "request_id", t.origin)
 		return nil
 	}
 	if err := ch.Send(ctx, t.input.Address, text); err != nil {
@@ -503,30 +472,9 @@ func (a *Agent) deliverAnswer(ctx context.Context, t *turn) error {
 		}
 		return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 	}
-	if err := a.append(ctx, t.seq, answerDelivered, struct{}{}); err != nil {
+	if err := a.ledger.append(ctx, t.seq, answerDelivered, struct{}{}); err != nil {
 		return err
 	}
-	a.log.Info("answer delivered", "request_id", t.origin)
+	a.ledger.log.Info("answer delivered", "request_id", t.origin)
 	return nil
-}
-
-// append appends one event of the turn and reads the journal.
-func (a *Agent) append(ctx context.Context, seq int64, eventType string, data any) error {
-	e, err := event(seq, eventType, data)
-	if err != nil {
-		return err
-	}
-	if err := a.journal.Append(ctx, e); err != nil {
-		return err
-	}
-	return a.refresh(ctx)
-}
-
-// refresh folds the events appended since the last read into the state.
-func (a *Agent) refresh(ctx context.Context) error {
-	events, err := a.journal.Read(ctx, a.state.last)
-	if err != nil {
-		return err
-	}
-	return a.state.fold(events)
 }
