@@ -2,7 +2,7 @@
 
 ### Requirement: What the standard library gives is not written again
 
-The six places named in the change `small-wheels` SHALL use the standard library or the library already in use.
+The five places named in the change `small-wheels` SHALL use the standard library or the library already in use.
 
 #### Scenario: Pipeline: A value that must be above zero is refused when it is read
 
