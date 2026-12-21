@@ -12,8 +12,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/native"
 )
 
-// adapters returns the engine adapters by name.
-func adapters() map[string]adapter.Adapter {
+// Adapters returns the engine adapters by name.
+func Adapters() map[string]adapter.Adapter {
 	return map[string]adapter.Adapter{
 		"antigravity": antigravity.Adapter(),
 		"claude":      claude.Adapter(),
@@ -23,7 +23,7 @@ func adapters() map[string]adapter.Adapter {
 
 // Get returns the adapter registered under name.
 func Get(name string) (adapter.Adapter, error) {
-	a, ok := adapters()[name]
+	a, ok := Adapters()[name]
 	if !ok {
 		return adapter.Adapter{}, fmt.Errorf("no engine adapter named %q", name)
 	}
@@ -32,5 +32,5 @@ func Get(name string) (adapter.Adapter, error) {
 
 // Names returns the names of the registered adapters, sorted.
 func Names() []string {
-	return slices.Sorted(maps.Keys(adapters()))
+	return slices.Sorted(maps.Keys(Adapters()))
 }

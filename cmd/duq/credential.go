@@ -2,15 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 
-	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/provision"
 )
-
-// errEmptyCredential is the error of a standard input that holds no credential.
-var errEmptyCredential = errors.New("the credential is empty")
 
 // credentialCommand declares the flag --status of the command credential.
 func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) error {
@@ -34,28 +30,24 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer db.close()
-	credential, err := store.Get(ctx, secrets.Channel(name))
-	switch {
-	case errors.Is(err, secrets.ErrNotFound):
-		return false, nil
-	case err != nil:
-		return false, err
-	case adapter.Install == nil:
+	if adapter.Install == nil {
 		return false, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s declares no check of its credential", name)
 	}
-	_, refused, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
-	return !refused, err
+	return provision.CredentialAccepted(ctx, store, name, func(ctx context.Context, credential string) (string, error) {
+		reason, refused, err := adapter.Install.Credential.Check(ctx, credential, p.variable, p.open.transport)
+		if !refused {
+			return "", err
+		}
+		return reason, err
+	})
 }
 
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing
-// line break, refuses an empty value and keeps it in the store of secrets.
+// line break, and keeps it in the store of secrets.
 func (p program) keepCredential(ctx context.Context) error {
 	credential, err := p.line()
 	if err != nil {
 		return err
-	}
-	if credential == "" {
-		return errEmptyCredential
 	}
 	name, _, err := p.channelAdapter()
 	if err != nil {
@@ -66,7 +58,7 @@ func (p program) keepCredential(ctx context.Context) error {
 		return err
 	}
 	defer db.close()
-	return store.Put(ctx, secrets.Channel(name), credential)
+	return provision.KeepCredential(ctx, store, name, credential)
 }
 
 // variable returns the variable key of the program's environment; an absent or empty one is an error that names it.

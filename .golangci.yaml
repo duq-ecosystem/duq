@@ -471,12 +471,48 @@ linters:
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
-            - github.com/duq-ecosystem/duq/internal/channel/registry$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
-            - github.com/duq-ecosystem/duq/internal/engine/registry$
-            - github.com/duq-ecosystem/duq/internal/install/screen$
-            - golang.org/x/term
+            - github.com/duq-ecosystem/duq/internal/publicaddress$
+        install-outside:
+          files:
+            - "**/internal/install/*.go"
+            - "!$test"
+          deny:
+            - pkg: os/exec
+              desc: the installer starts a program through its port Stack (A-3)
+            - pkg: net$
+              desc: the installer reaches the network through its ports (A-3)
+            - pkg: net/http$
+              desc: the installer reaches the network through its ports (A-3)
+        install-compose:
+          list-mode: strict
+          files:
+            - "**/internal/install/compose/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/install$
+        provision:
+          list-mode: strict
+          files:
+            - "**/internal/provision/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            - github.com/duq-ecosystem/duq/internal/install$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+        publicaddress:
+          list-mode: strict
+          files:
+            - "**/internal/publicaddress/*.go"
+            - "!$test"
+          allow:
+            - $gostd
         install-screen:
           list-mode: strict
           files:
@@ -484,6 +520,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/install$
             - charm.land/huh/v2
             - charm.land/bubbletea/v2
             - charm.land/bubbles/v2
@@ -556,7 +593,10 @@ linters:
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/identity/postgres$
             - github.com/duq-ecosystem/duq/internal/install$
+            - github.com/duq-ecosystem/duq/internal/install/compose$
             - github.com/duq-ecosystem/duq/internal/install/screen$
+            - github.com/duq-ecosystem/duq/internal/provision$
+            - github.com/duq-ecosystem/duq/internal/publicaddress$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/journal/postgres$
             - github.com/duq-ecosystem/duq/internal/migrations$
@@ -622,6 +662,9 @@ linters:
             - "!**/internal/secrets/postgres/*.go"
             - "!**/internal/tools/*.go"
             - "!**/internal/toolschema/*.go"
+            - "!**/internal/install/compose/*.go"
+            - "!**/internal/provision/*.go"
+            - "!**/internal/publicaddress/*.go"
             - "!**/internal/node/*.go"
             - "!**/internal/engine/adapter/*.go"
             - "!**/internal/channel/adapter/*.go"

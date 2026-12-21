@@ -1,19 +1,20 @@
 package install
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
-	"io/fs"
+	"fmt"
+	"net/url"
 	"os"
-	"slices"
+	"path/filepath"
 	"strings"
+
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/duq-ecosystem/duq/deploy"
 )
 
-// The variables the installer finds out or needs to find out others.
+// The variables the installer finds out or derives.
 const (
 	keyImage    = "DUQ_IMAGE"
 	keyPassword = "DUQ_POSTGRES_PASSWORD" //nolint:gosec // G101: the name of a variable, not a credential.
@@ -37,144 +38,125 @@ const (
 	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
 )
 
-// config resolves the value of every variable of .env.example by the order of preference: the existing .env, the
-// environment, what the installer finds out, .env.example. COMPOSE_PROFILES is always what the chosen engine and
-// DUQ_PUBLIC_EDGE decide, and DUQ_PUBLIC_HOST the host of DUQ_PUBLIC_URL. DUQ_IMAGE prefers the environment, so that a
-// second run upgrades; DUQ_ENGINE prefers it too, so that a run switches the engine, and then the existing values of
-// the variables of the engine are not used.
-type config struct {
-	o        Options
+// noRuntime is the path of the runtime's executable for an engine adapter without a runtime.
+const noRuntime = "/dev/null"
+
+// configuration is what .env is resolved from: the existing .env, the environment, and what the installer found out
+// in this run.
+type configuration struct {
 	existing map[string]string
+	env      func(key string) (string, bool)
+	found    map[string]string
 	example  map[string]string
-	// values holds the values resolved so far.
-	values map[string]string
 }
 
-// configure returns the text of the new .env, given the variables of the existing one: the lines of .env.example, each
-// KEY=value line with its value.
-func configure(ctx context.Context, o Options, existing map[string]string) (string, error) {
-	c := &config{o: o, existing: existing, example: parseEnv(deploy.EnvExample), values: map[string]string{}}
+func newConfiguration(existing map[string]string, env func(string) (string, bool)) configuration {
+	return configuration{existing: existing, env: env, found: map[string]string{}, example: parseEnv(deploy.EnvExample)}
+}
+
+// current returns the value the installation has of key, by the order of preference: the environment first for
+// DUQ_IMAGE, so that a run upgrades, and for DUQ_ENGINE, so that a run switches the engine; then the existing .env, then
+// the environment. The existing .env of another engine gives no variable of the engine, and an empty public address
+// is not kept: it is asked for again.
+func (c configuration) current(key string) (string, bool) {
+	value, inEnv := c.env(key)
+	if inEnv && (key == keyImage || key == keyEngine) {
+		return value, true
+	}
+	kept, ok := c.existing[key]
+	switch key {
+	case keyURL, keyRuntime:
+		ok = ok && c.value(keyEngine) == c.existing[keyEngine]
+	case keyPublicURL:
+		ok = ok && kept != ""
+	}
+	if ok {
+		return kept, true
+	}
+	return value, inEnv
+}
+
+// value returns the value of key: what the installer found out, else the current one, else that of .env.example.
+func (c configuration) value(key string) string {
+	if value, ok := c.found[key]; ok {
+		return value
+	}
+	if value, ok := c.current(key); ok {
+		return value
+	}
+	return c.example[key]
+}
+
+// text returns the text of .env: the lines of .env.example, each variable with its value. The variables the installer
+// derives are never kept: COMPOSE_PROFILES follows the placement of the engine and DUQ_PUBLIC_EDGE, DUQ_PUBLIC_HOST is
+// the host of DUQ_PUBLIC_URL, DUQ_PUBLIC_EDGE is false without an address, DUQ_ENGINE_RUNTIME is noRuntime for an
+// engine without one, and DUQ_ENGINE_URL is the engine's own without a current one.
+func (c configuration) text(engines map[string]engineadapter.Adapter) (string, error) {
+	adapter, err := engineAdapter(engines, c.value(keyEngine))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", keyEngine, err)
+	}
+	place := placed(adapter)
+	address, edge := c.value(keyPublicURL), "false"
+	if address != "" {
+		edge = c.value(keyPublicEdge)
+	}
+	if edge != "true" && edge != "false" {
+		return "", fmt.Errorf("%s: not true or false: %q", keyPublicEdge, edge)
+	}
+	host, err := url.Parse(address)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", keyPublicURL, err)
+	}
+	derived := map[string]string{keyPublicEdge: edge, keyPublicHost: host.Host, keyProfiles: place.profiles(edge == "true")}
+	if !place.runtime {
+		derived[keyRuntime] = noRuntime
+	}
+	if _, ok := c.current(keyURL); !ok {
+		derived[keyURL] = adapter.Setup.URL
+	}
 	var out strings.Builder
 	for line := range strings.Lines(deploy.EnvExample) {
-		key, _, isVariable := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
-		if !isVariable || strings.HasPrefix(line, "#") {
+		key, _, ok := variable(line)
+		if !ok {
 			out.WriteString(line)
 			continue
 		}
-		value, err := c.value(ctx, key)
-		if err != nil {
-			return "", err
+		value, ok := derived[key]
+		if !ok {
+			value = c.value(key)
 		}
 		out.WriteString(key + "=" + value + "\n")
 	}
 	return out.String(), nil
 }
 
-// value returns the value of the variable key, resolving it on first use.
-func (c *config) value(ctx context.Context, key string) (string, error) {
-	if value, ok := c.values[key]; ok {
-		return value, nil
-	}
-	value, err := c.resolve(ctx, key)
-	if err != nil {
-		return "", err
-	}
-	c.values[key] = value
-	return value, nil
+// random returns n random bytes in hexadecimal: the database password, the key of the store and the node's key.
+func random(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
-func (c *config) resolve(ctx context.Context, key string) (string, error) {
-	if value, ok := c.o.Env(key); ok && (key == keyImage || key == keyEngine) {
-		return value, nil
-	}
-	if key == keyRuntime {
-		return c.runtime(ctx)
-	}
-	if key == keyProfiles {
-		return c.profiles(ctx)
-	}
-	if key == keyPublicHost {
-		return c.publicHost(ctx)
-	}
-	if key == keyPublicEdge {
-		return c.publicEdge(ctx)
-	}
-	return c.preferred(ctx, key)
+// installed returns the variables of the .env of the install directory dir.
+func installed(dir string) (map[string]string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, ".env")) //nolint:gosec // G304: the .env of the install directory the owner named.
+	return parseEnv(string(data)), err
 }
 
-// preferred returns the value of the variable key by the order of preference after the variables the installer
-// derives: the existing .env, the environment, what the installer finds out, .env.example.
-func (c *config) preferred(ctx context.Context, key string) (string, error) {
-	if value, ok := c.kept(key); ok {
-		return value, nil
-	}
-	if value, ok := c.o.Env(key); ok {
-		return value, nil
-	}
-	if find, ok := c.finders()[key]; ok {
-		return find(ctx)
-	}
-	return c.example[key], nil
-}
-
-// kept returns the value of the variable key in the existing .env, unless the environment switches the engine and key
-// is a variable of the engine: the provider's address or the runtime. An empty public address is not kept: it is asked
-// for again.
-func (c *config) kept(key string) (string, bool) {
-	engine, named := c.o.Env(keyEngine)
-	if named && engine != c.existing[keyEngine] && slices.Contains([]string{keyURL, keyRuntime}, key) {
-		return "", false
-	}
-	value, ok := c.existing[key]
-	if key == keyPublicURL && value == "" {
-		return "", false
-	}
-	return value, ok
-}
-
-// finders returns what finds out the value of a variable, by variable.
-func (c *config) finders() map[string]func(context.Context) (string, error) {
-	return map[string]func(context.Context) (string, error){
-		keyPassword:       random(16),
-		keyStoreKey:       random(32),
-		keyNodeKey:        random(32),
-		keyDefaultChannel: c.channel,
-		keyEngine:         c.engine,
-		keyURL:            c.url,
-		keyPublicURL:      c.publicURL,
-	}
-}
-
-// random returns what generates n random bytes in hexadecimal: the database password, the key of the store and the
-// node's key.
-func random(n int) func(context.Context) (string, error) {
-	return func(context.Context) (string, error) {
-		b := make([]byte, n)
-		rand.Read(b)
-		return hex.EncodeToString(b), nil
-	}
-}
-
-// readEnv returns the variables of the .env file at path, or none when there is no such file.
-func readEnv(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: the .env of the install directory the owner named.
-	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return parseEnv(string(data)), nil
-}
-
-// parseEnv returns the variables of the KEY=value lines of text; other lines are comments or empty.
+// parseEnv returns the variables of the lines of text.
 func parseEnv(text string) map[string]string {
 	vars := map[string]string{}
 	for line := range strings.Lines(text) {
-		line = strings.TrimSuffix(line, "\n")
-		if key, value, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+		if key, value, ok := variable(line); ok {
 			vars[key] = value
 		}
 	}
 	return vars
+}
+
+// variable returns the key and the value of a KEY=value line of .env; other lines are comments or empty.
+func variable(line string) (key, value string, ok bool) {
+	key, value, ok = strings.Cut(strings.TrimSuffix(line, "\n"), "=")
+	return key, value, ok && !strings.HasPrefix(line, "#")
 }

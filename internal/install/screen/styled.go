@@ -19,6 +19,8 @@ import (
 	"github.com/boombuler/barcode/qr"
 	"github.com/charmbracelet/colorprofile"
 	"golang.org/x/term"
+
+	"github.com/duq-ecosystem/duq/internal/install"
 )
 
 // The colours of the styled screen, ANSI 256 colours.
@@ -45,28 +47,31 @@ const linkID = "id=duq-link"
 const qrQuietZone = 2
 
 // linkRows is the number of rows of a link besides its QR code: the prompt, the link, the hint, and two rows of what
-// follows: for the pairing, the empty line and the wait's line; for a sign-in, the title and the field of the code.
+// follows in the pairing, the only caller of Link: the empty line and the wait's line.
 const linkRows = 5
 
 // paddleInterval is the time between two frames of the paddling duck.
 const paddleInterval = 120 * time.Millisecond
 
-// styled draws the installer on a terminal with the Charm stack.
-type styled struct {
+// Styled draws the installer on a terminal with the Charm stack.
+type Styled struct {
 	in, out *os.File
 	environ []string
+	// profile is the colour profile of the terminal.
+	profile colorprofile.Profile
 	// lines writes what is printed outside a program, in the colours the terminal shows.
 	lines io.Writer
 }
 
-// newStyled returns the styled screen on the terminals in and out, whose colours are found out from environ.
-func newStyled(in, out *os.File, environ []string) *styled {
-	return &styled{in: in, out: out, environ: environ, lines: colorprofile.NewWriter(out, environ)}
+// NewStyled returns the styled screen on the terminals in and out, whose colours are found out from environ.
+func NewStyled(in, out *os.File, environ []string) *Styled {
+	return &Styled{in: in, out: out, environ: environ, profile: colorprofile.Detect(out, environ),
+		lines: colorprofile.NewWriter(out, environ)}
 }
 
 // styledSignIn is the styled screen of a sign-in: its own Ask, Refused and Check.
 type styledSignIn struct {
-	*styled
+	*Styled
 }
 
 // Refused shows the text after a cross, on a line of its own.
@@ -86,11 +91,11 @@ func (s styledSignIn) Check(ctx context.Context, run func(ctx context.Context) e
 
 // Ask shows an input field with the question as its title, which stays with a problem under it while it is empty.
 func (s styledSignIn) Ask(ctx context.Context, question string) (string, error) {
-	return s.styled.Ask(ctx, Question{Title: question}, notEmpty)
+	return s.Styled.Ask(ctx, install.Question{Title: question}, notEmpty)
 }
 
 // Header shows the wordmark and what the installer does.
-func (s *styled) Header() error {
+func (s *Styled) Header() error {
 	wordmark := lipgloss.NewStyle().Bold(true).Foreground(accent).Render("Duq")
 	line := lipgloss.NewStyle().Foreground(dim).Render("Personal AI assistant. Setting up this server.")
 	_, err := fmt.Fprintf(s.lines, "%s\n%s\n\n", wordmark, line)
@@ -98,7 +103,7 @@ func (s *styled) Header() error {
 }
 
 // Choose shows a menu of the options, each with its description.
-func (s *styled) Choose(ctx context.Context, question string, options []Option) (string, error) {
+func (s *Styled) Choose(ctx context.Context, question string, options []install.Option) (string, error) {
 	var name string
 	choices := make([]huh.Option[string], 0, len(options))
 	for _, option := range options {
@@ -112,7 +117,7 @@ func (s *styled) Choose(ctx context.Context, question string, options []Option) 
 
 // Ask shows an input field. A problem of check is shown under the field, which stays; an error of check lets the
 // field through and ends the question.
-func (s *styled) Ask(ctx context.Context, question Question, check Check) (string, error) {
+func (s *Styled) Ask(ctx context.Context, question install.Question, check install.Check) (string, error) {
 	var answer string
 	var failed error
 	validate := func(value string) error {
@@ -141,7 +146,7 @@ func (s *styled) Ask(ctx context.Context, question Question, check Check) (strin
 
 // form runs a form of the one field on the terminal. WithProgramOptions replaces the options of the program, so it
 // comes before WithInput and WithOutput, which add to them.
-func (s *styled) form(ctx context.Context, field huh.Field) error {
+func (s *Styled) form(ctx context.Context, field huh.Field) error {
 	err := huh.NewForm(huh.NewGroup(field)).
 		WithProgramOptions(tea.WithEnvironment(s.environ)).
 		WithTheme(huh.ThemeFunc(theme)).
@@ -152,7 +157,7 @@ func (s *styled) form(ctx context.Context, field huh.Field) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, huh.ErrUserAborted):
-		return ErrInterrupted
+		return install.ErrInterrupted
 	}
 	return err
 }
@@ -179,7 +184,7 @@ func theme(isDark bool) *huh.Styles {
 // Step runs run with one buffer for its output while the spinner turns, then shows a check mark, or a cross and the
 // buffer. When ctx is cancelled, as the SIGINT of Ctrl-C does, run is stopped and the step returns ctx's error once
 // run has returned, without a line of its own.
-func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
+func (s *Styled) Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
 	var output bytes.Buffer
 	failed, err := s.spin(ctx, title, func(ctx context.Context) (string, error) {
 		return title, run(ctx, &output, &output)
@@ -194,8 +199,8 @@ func (s *styled) Step(ctx context.Context, title string, run func(ctx context.Co
 // Link shows the prompt; the link alone on its line in the accent colour, a hyperlink to the link; the hint; and a QR
 // code of the link where the terminal shows colours and has room for it. Where the terminal keeps no escape sequence,
 // it shows the prompt and the link alone.
-func (s *styled) Link(_ context.Context, prompt, link string) error {
-	if colorprofile.Detect(s.out, s.environ) <= colorprofile.NoTTY {
+func (s *Styled) Link(_ context.Context, prompt, link string) error {
+	if s.profile <= colorprofile.NoTTY {
 		_, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link)
 		return err
 	}
@@ -217,8 +222,8 @@ func hyperlinkTo(link, text string) string {
 
 // qrCode returns the rows of the QR code of link, each ended by a line end, or nothing where the terminal shows no
 // colours or has no room for the code and the rest of the link.
-func (s *styled) qrCode(link string) (string, error) {
-	if colorprofile.Detect(s.out, s.environ) <= colorprofile.ASCII {
+func (s *Styled) qrCode(link string) (string, error) {
+	if s.profile <= colorprofile.ASCII {
 		return "", nil
 	}
 	code, err := qr.Encode(link, qr.L, qr.Auto)
@@ -265,14 +270,14 @@ func halfBlock(upper, lower bool) rune {
 // Wait runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
 // cross with the title. When ctx is cancelled, as the SIGINT of Ctrl-C does, run is stopped and the wait returns
 // ctx's error once run has returned, without a line of its own.
-func (s *styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
+func (s *Styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
 	_, err := s.spin(ctx, title, run)
 	return err
 }
 
 // spin runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
 // cross with the title. It reports whether it was run that failed, with run's error.
-func (s *styled) spin(ctx context.Context, title string, run func(ctx context.Context) (string, error)) (failed bool, err error) {
+func (s *Styled) spin(ctx context.Context, title string, run func(ctx context.Context) (string, error)) (failed bool, err error) {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
 	result := make(chan finished, 1)
@@ -310,8 +315,8 @@ func (s *styled) spin(ctx context.Context, title string, run func(ctx context.Co
 }
 
 // spinner returns the paddling duck, or the braille dot where the terminal shows no colours and so, likely, no emoji.
-func (s *styled) spinner() spinner.Spinner {
-	if colorprofile.Detect(s.out, s.environ) <= colorprofile.ASCII {
+func (s *Styled) spinner() spinner.Spinner {
+	if s.profile <= colorprofile.ASCII {
 		return spinner.Dot
 	}
 	return spinner.Spinner{
@@ -320,8 +325,14 @@ func (s *styled) spinner() spinner.Spinner {
 	}
 }
 
+// Line shows text as a line of its own.
+func (s *Styled) Line(text string) error {
+	_, err := fmt.Fprintln(s.lines, text)
+	return err
+}
+
 // Done shows a check mark with the title, and the note dim under it unless the note is empty.
-func (s *styled) Done(title, note string) error {
+func (s *Styled) Done(title, note string) error {
 	if _, err := fmt.Fprintln(s.lines, mark(true, title)); err != nil || note == "" {
 		return err
 	}

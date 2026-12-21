@@ -29,9 +29,9 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
-	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/publicaddress"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -99,7 +99,7 @@ type PublicConfig struct {
 
 // check returns an error that names the variable of a wrong value.
 func (c PublicConfig) check() error {
-	if c.URL != "" && !install.PublicURL(c.URL) {
+	if c.URL != "" && !publicaddress.Valid(c.URL) {
 		return fmt.Errorf("DUQ_PUBLIC_URL: not empty or https://<host> without a path: %q", c.URL)
 	}
 	return nil

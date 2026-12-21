@@ -19,14 +19,15 @@ import (
 	"syscall"
 	"testing"
 
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+
 	"github.com/creack/pty"
 	"github.com/vito/midterm"
 	"golang.org/x/sys/unix"
 
 	"github.com/duq-ecosystem/duq/deploy"
-	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
-	engines "github.com/duq-ecosystem/duq/internal/engine/registry"
+	engineregistry "github.com/duq-ecosystem/duq/internal/engine/registry"
 )
 
 // terminalScreen is what programs draw on a pseudo-terminal, read with a terminal emulator.
@@ -114,29 +115,53 @@ func installer(t *testing.T, image, dir string) string {
 }
 
 func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	// The credential of the environment is kept without a question, so the installer reaches the key question.
-	interruptInstaller(t, nil, []string{defaultCredential(t).Variable + "=123456:" + strings.Repeat("A", 35)},
-		"API key of the model provider")
+	// The installation has an owner, and the credential of the environment is kept without a question, so the
+	// installer reaches the key question.
+	token := "123456:" + strings.Repeat("A", 35)
+	image := builtImage(t)
+	dir := installation(t, image)
+	withOwner(t, dir, token)
+	interruptInstaller(t, image, dir, nil, []string{defaultCredential(t).Variable + "=" + token}, "API key of the model provider")
+}
+
+// withOwner keeps token as the credential of the default channel of the installation in dir and pairs the owner 42
+// there, as an installation that has an owner.
+func withOwner(t *testing.T, dir, token string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(deploy.Compose), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		stdin string
+		args  []string
+	}{{token, []string{"credential"}}, {"", []string{"pair", "--external-id", "42"}}} {
+		cmd := exec.CommandContext(t.Context(), "docker", append([]string{"compose", "--project-directory", dir, "run", "--rm", "-T", //nolint:gosec // G204: the commands of the test.
+			"duq"}, step.args...)...)
+		cmd.Stdin = strings.NewReader(step.stdin)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("duq %s: %v\n%s", step.args, err, out)
+		}
+	}
 }
 
 func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
 	// The terminal is the installer's controlling terminal, as a login's is: Ctrl-C there is the SIGINT of its line
 	// discipline.
-	interruptInstaller(t, &syscall.SysProcAttr{Setsid: true, Setctty: true}, nil, "Database")
+	image := builtImage(t)
+	interruptInstaller(t, image, installation(t, image), &syscall.SysProcAttr{Setsid: true, Setctty: true}, nil, "Database")
 }
 
 func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	interruptInstaller(t, nil, nil, "✓ Database", defaultCredential(t).Title)
+	image := builtImage(t)
+	interruptInstaller(t, image, installation(t, image), nil, nil, "✓ Database", defaultCredential(t).Title)
 }
 
-// interruptInstaller starts the installer of an installation of the built image on a pseudo-terminal, with the
-// variables env and the process attributes attr, waits until the screen holds each of shown in turn, presses Ctrl-C
-// and requires that the installer ends interrupted once. A cleanup closes both sides of the terminal and waits until
-// the screen is no longer read.
-func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, shown ...string) {
+// interruptInstaller starts the installer of image of the installation in dir on a pseudo-terminal, with the variables env and the process attributes attr, waits until the screen holds each
+// of shown in turn and presses Ctrl-C. It requires that the installer ends with 130, the terminal has its echo and
+// line editing back, and it shows `duq: interrupted` once, on a line of its own. A cleanup closes both sides of the
+// terminal and waits until the screen is no longer read.
+func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAttr, env []string, shown ...string) {
 	t.Helper()
-	image := builtImage(t)
-	dir := installation(t, image)
 	keyboard, tty, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -155,20 +180,18 @@ func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, s
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
-	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE="+providerEngine(t)), env...)
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	for _, text := range shown {
-		t.Logf("the screen holds %q:\n%s", text, screen.waitFor(t, text))
+		screen.waitFor(t, text)
 	}
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}
-	// The installer ends with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`
-	// once, on a line of its own.
 	err = cmd.Wait()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
@@ -185,30 +208,10 @@ func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, s
 	if err := tty.Close(); err != nil {
 		t.Fatal(err)
 	}
-	after := screen.untilClosed()
-	t.Logf("the terminal after Ctrl-C:\n%s", after)
-	if got := strings.Count(after, "duq: interrupted"); got != 1 {
-		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
+	shownLast := screen.untilClosed()
+	if got := strings.Count(shownLast, "duq: interrupted"); got != 1 || !slices.Contains(strings.Split(shownLast, "\n"), "duq: interrupted") {
+		t.Errorf("the terminal shows `duq: interrupted` %d times, want once on a line of its own:\n%s", got, shownLast)
 	}
-	if !slices.Contains(strings.Split(after, "\n"), "duq: interrupted") {
-		t.Errorf("`duq: interrupted` is not on a line of its own")
-	}
-}
-
-// providerEngine returns the name of a registered engine adapter without a runtime.
-func providerEngine(t *testing.T) string {
-	t.Helper()
-	for _, name := range engines.Names() {
-		adapter, err := engines.Get(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !adapter.Runtime {
-			return name
-		}
-	}
-	t.Fatal("every engine adapter has a runtime")
-	return ""
 }
 
 // defaultCredential returns the credential of the default channel of .env.example.
@@ -230,17 +233,17 @@ func defaultCredential(t *testing.T) channeladapter.Credential {
 	return channeladapter.Credential{}
 }
 
-// installation returns an install directory whose .env names an owner identifier, an engine without a runtime, a key of the
-// store, a key of the node and a public address served by the owner's web server, of image: the installer pairs the
-// owner without Telegram, asks for the key in the core's container, and asks nothing of the public address.
+// installation returns an install directory whose .env names an engine without a runtime, a key of the store, a key of
+// the node and a public address served by the owner's web server, of image: the installer asks for the key in the
+// core's container, and asks nothing of the public address.
 func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
-	lines := append(exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
-		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE": providerEngine(t),
-		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_ENGINE_RUNTIME": "/dev/null", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key,
-		"DUQ_PUBLIC_URL": "https://duq.example"}), "DUQ_TELEGRAM_OWNER_ID=42")
+	lines := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
+		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE": withoutRuntime(t),
+		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key,
+		"DUQ_PUBLIC_URL": "https://duq.example"})
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -306,6 +309,18 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 	if stderr.String() != "duq: interrupted\n" {
 		t.Errorf("stderr %q, want %q", stderr.String(), "duq: interrupted\n")
 	}
+}
+
+// withoutRuntime returns the name of an engine adapter without a runtime.
+func withoutRuntime(t *testing.T) string {
+	t.Helper()
+	for name, adapter := range engineregistry.Adapters() {
+		if !adapter.Runtime {
+			return name
+		}
+	}
+	t.Fatal("every engine adapter has a runtime")
+	return ""
 }
 
 // offeredChannels returns the names of the channel adapters the installer offers, in the order of its menu.
