@@ -39,10 +39,10 @@ func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
 		return nil
 	})
 	if err != nil || attempts != 3 {
-		t.Fatalf("the sign-in ended with %v after %d attempts, want success after 3", err, attempts)
+		t.Errorf("SignIn() = %v after %d attempts; want nil after 3", err, attempts)
 	}
 	if want := []string{"the provider refused this key", "the provider refused this key"}; !slices.Equal(s.refused, want) {
-		t.Errorf("the screen was shown %q, want %q", s.refused, want)
+		t.Errorf("SignIn() showed the refusals %q; want %q", s.refused, want)
 	}
 }
 
@@ -56,6 +56,6 @@ func TestAFailureThatIsNotARefusalEndsTheSignIn(t *testing.T) {
 		return failure
 	})
 	if !errors.Is(err, failure) || attempts != 1 || len(s.refused) != 0 {
-		t.Fatalf("the sign-in ended with %v after %d attempts and showed %q, want the failure after one", err, attempts, s.refused)
+		t.Errorf("SignIn() = %v after %d attempts, showing %q; want %v after one, showing none", err, attempts, s.refused, failure)
 	}
 }
