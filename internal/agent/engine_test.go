@@ -49,15 +49,6 @@ func newEngineCore(t *testing.T, n *switchingNode, ch channel.Channel) (*Agent, 
 	return newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Engines: n.engines(), Channels: []channel.Channel{ch}}), j
 }
 
-// sentTexts returns the texts of sent, in order.
-func sentTexts(sent []sentText) []string {
-	out := make([]string, 0, len(sent))
-	for _, s := range sent {
-		out = append(out, s.text)
-	}
-	return out
-}
-
 func TestAChannelWithoutButtonsGetsTheCommandsAsText(t *testing.T) {
 	t.Parallel()
 	n := &switchingNode{Memory: nodestest.New()}
@@ -71,33 +62,6 @@ func TestAChannelWithoutButtonsGetsTheCommandsAsText(t *testing.T) {
 	if got := ch.Sent(); !slices.Equal(got, want) {
 		t.Errorf("the owner is sent %q, want %q", sentTexts(got), sentTexts(want))
 	}
-}
-
-// shownChoices records one channel.Choices.SendChoices call.
-type shownChoices struct {
-	address string
-	text    string
-	choices []channel.Choice
-}
-
-// choiceChannel implements channel.Channel and channel.Choices.
-type choiceChannel struct {
-	plainChannel
-	mu    sync.Mutex
-	shown []shownChoices
-}
-
-func (c *choiceChannel) SendChoices(_ context.Context, address, text string, choices []channel.Choice) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.shown = append(c.shown, shownChoices{address: address, text: text, choices: choices})
-	return nil
-}
-
-func (c *choiceChannel) Shown() []shownChoices {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.shown)
 }
 
 func TestAChannelWithButtonsGetsAButtonForEveryOtherEngine(t *testing.T) {
