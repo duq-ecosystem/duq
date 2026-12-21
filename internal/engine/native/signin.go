@@ -16,7 +16,7 @@ import (
 func checkKey(ctx context.Context, cfg adapter.Config, key string) error {
 	_, err := process.Timed(ctx, cfg.Timeout, func(ctx context.Context) (struct{}, error) {
 		var list struct{}
-		return list, do(ctx, &http.Client{Transport: cfg.Transport}, request{method: http.MethodGet, url: cfg.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
+		return list, do(ctx, &http.Client{Transport: cfg.Provider.Transport}, request{method: http.MethodGet, url: cfg.Provider.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
 			return json.NewDecoder(body).Decode(&list)
 		})
 	}, nil)

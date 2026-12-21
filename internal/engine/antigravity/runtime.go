@@ -151,7 +151,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 		_, err = rt.conn.LoadSession(ctx, acp.LoadSessionRequest{
 			Meta:       meta,
 			SessionId:  acp.SessionId(session),
-			Cwd:        rt.cfg.Dir,
+			Cwd:        rt.cfg.Place.Dir,
 			McpServers: servers,
 		})
 		switch {
@@ -161,7 +161,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 			return "", false, err
 		}
 	}
-	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Dir, McpServers: servers})
+	resp, err := rt.conn.NewSession(ctx, acp.NewSessionRequest{Meta: meta, Cwd: rt.cfg.Place.Dir, McpServers: servers})
 	if err != nil {
 		return "", false, err
 	}

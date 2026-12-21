@@ -75,7 +75,7 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := adapter.Config{Command: "/nonexistent/claude", Dir: t.TempDir()}
+	cfg := adapter.Config{Place: adapter.Place{Command: "/nonexistent/claude", Dir: t.TempDir()}}
 	err = Login(t.Context(), cfg, nil, adapter.Terminal{In: in, Out: out, Err: out})
 	if closeErr := errors.Join(in.Close(), out.Close()); closeErr != nil {
 		t.Fatal(closeErr)

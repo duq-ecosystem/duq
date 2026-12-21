@@ -27,22 +27,34 @@ type Credentials interface {
 type Config struct {
 	// Model is the runtime's identifier of the model.
 	Model string
-	// Command is the absolute path of the runtime's executable.
-	Command string
-	// Dir is the absolute path of the directory that holds everything the runtime stores.
-	Dir string
-	// Path is the value of PATH a runtime is started with.
-	Path string
-	// URL is the address of the model provider, for an adapter that calls one.
-	URL string
-	// Transport carries the calls to the model provider, for an adapter that calls one.
-	Transport http.RoundTripper
 	// Timeout is the longest a call may take.
 	Timeout time.Duration
 	// Log receives what the runtime reports outside its protocol.
 	Log *slog.Logger
 	// Credentials keeps what the sign-in handed to Duq, for an adapter that uses it.
 	Credentials Credentials
+	// Place is where the runtime is, for an adapter that starts one.
+	Place Place
+	// Provider is the model provider, for an adapter that calls one.
+	Provider Provider
+}
+
+// Place is where a vendor's runtime is.
+type Place struct {
+	// Command is the absolute path of the runtime's executable.
+	Command string
+	// Dir is the absolute path of the directory that holds everything the runtime stores.
+	Dir string
+	// Path is the value of PATH the runtime is started with.
+	Path string
+}
+
+// Provider is the model provider an adapter calls.
+type Provider struct {
+	// URL is the address of the model provider.
+	URL string
+	// Transport carries the calls to the model provider.
+	Transport http.RoundTripper
 }
 
 // Dialogue is where a sign-in talks to the owner on Duq's own screen of the installation's terminal.

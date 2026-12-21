@@ -119,7 +119,7 @@ func TestTheMCPFlagsArePassedExactlyWhenAConfigurationIsGiven(t *testing.T) {
 
 func TestTheMCPConfigurationNamesTheBridgeInAFileOfItsOwnerOnly(t *testing.T) {
 	t.Parallel()
-	cfg := adapter.Config{Dir: t.TempDir()}
+	cfg := adapter.Config{Place: adapter.Place{Dir: t.TempDir()}}
 	path, err := writeMCPConfig(cfg, "http://127.0.0.1:4321/mcp", "Bearer secret-token")
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestTheMCPConfigurationNamesTheBridgeInAFileOfItsOwnerOnly(t *testing.T) {
 	}
 	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	want := `{"mcpServers":{"duq":{"type":"http","url":"http://127.0.0.1:4321/mcp","headers":{"Authorization":"Bearer secret-token"}}}}`
-	if err != nil || string(data) != want || info.Mode().Perm() != 0o600 || path != filepath.Join(cfg.Dir, "claude", "mcp.json") {
+	if err != nil || string(data) != want || info.Mode().Perm() != 0o600 || path != filepath.Join(cfg.Place.Dir, "claude", "mcp.json") {
 		t.Fatalf("the file %s of mode %o holds %s, %v; want %s of mode 600", path, info.Mode().Perm(), data, err, want)
 	}
 }

@@ -13,7 +13,7 @@ func TestTheRuntimesCommandHoldsThreeVariables(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	cmd := command(t.Context(), adapter.Config{Command: "/runtime/agy", Dir: dir}, "acp")
+	cmd := command(t.Context(), adapter.Config{Place: adapter.Place{Command: "/runtime/agy", Dir: dir}}, "acp")
 
 	want := []string{
 		"HOME=" + dir,

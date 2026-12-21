@@ -176,19 +176,19 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, 
 		}
 	}
 	engineCfg := engineadapter.Config{
-		Model: model, URL: cfg.EngineURL, Transport: p.open.transport, Log: log,
-		Timeout: cfg.EngineTimeout.Duration(),
+		Model: model, Log: log, Timeout: cfg.EngineTimeout.Duration(),
 	}
 	if !adapter.Runtime {
+		engineCfg.Provider = engineadapter.Provider{URL: cfg.EngineURL, Transport: p.open.transport}
 		return engineCfg, nil
 	}
 	var place RuntimePlace
 	if err := environment.Parse(p.env, &place); err != nil {
 		return engineadapter.Config{}, err
 	}
-	engineCfg.Command, engineCfg.Dir, engineCfg.Path = string(place.EngineCommand), string(place.EngineDir), place.Path
+	engineCfg.Place = engineadapter.Place{Command: string(place.EngineCommand), Dir: string(place.EngineDir), Path: place.Path}
 	if credentials(adapter) == keptInFile {
-		engineCfg.Credentials = file.New(engineCfg.Dir)
+		engineCfg.Credentials = file.New(engineCfg.Place.Dir)
 	}
 	return engineCfg, nil
 }

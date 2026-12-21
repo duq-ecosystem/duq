@@ -81,7 +81,7 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	cfg := engineadapter.Config{Command: command, Dir: t.TempDir()}
+	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}
 	ended := make(chan error, 1)
 	go func() {
 		ended <- claude.Login(ctx, cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
@@ -106,7 +106,7 @@ func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	command := installed(t, antigravity.Adapter().Setup)
 	owner, terminal := ownersTerminal(t)
 
-	cfg := engineadapter.Config{Command: command, Dir: t.TempDir()}
+	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}
 	ended := make(chan error, 1)
 	go func() {
 		ended <- antigravity.Login(t.Context(), cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})

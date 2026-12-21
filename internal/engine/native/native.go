@@ -41,7 +41,7 @@ type Engine struct {
 
 // New returns the engine.
 func New(cfg adapter.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Transport}}, nil
+	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Provider.Transport}}, nil
 }
 
 // Close closes the idle connections to the provider.
@@ -103,7 +103,7 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 		return completionResponse{}, err
 	}
 	var resp completionResponse
-	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
+	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.Provider.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
 		var read error
 		resp, read = readStream(body, watch)
 		return read

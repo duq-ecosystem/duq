@@ -45,7 +45,7 @@ func Adapter() adapter.Adapter {
 }
 
 // cliDir returns the CLI's own directory, <Dir>/claude.
-func cliDir(cfg adapter.Config) string { return filepath.Join(cfg.Dir, "claude") }
+func cliDir(cfg adapter.Config) string { return filepath.Join(cfg.Place.Dir, "claude") }
 
 // workDir returns the directory the CLI runs in.
 func workDir(cfg adapter.Config) string { return filepath.Join(cliDir(cfg), "work") }
@@ -53,11 +53,11 @@ func workDir(cfg adapter.Config) string { return filepath.Join(cliDir(cfg), "wor
 // command returns the CLI's command with args, in its work directory, with exactly the environment the adapter gives
 // the CLI; the token is part of it when it is not empty.
 func command(ctx context.Context, cfg adapter.Config, token string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
+	cmd := exec.CommandContext(ctx, cfg.Place.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
 	cmd.Dir = workDir(cfg)
 	cmd.Env = []string{
-		"HOME=" + cfg.Dir,
-		"PATH=" + cfg.Path,
+		"HOME=" + cfg.Place.Dir,
+		"PATH=" + cfg.Place.Path,
 		"CLAUDE_CONFIG_DIR=" + cliDir(cfg),
 		// The context is Duq's: the CLI neither compacts it nor adds a memory to it.
 		"DISABLE_AUTO_COMPACT=1",

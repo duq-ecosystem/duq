@@ -123,10 +123,10 @@ func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 // command returns the runtime's command with args, in the engine's directory, with the engine's environment and
 // none of this process's.
 func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, cfg.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
-	cmd.Dir = cfg.Dir
+	cmd := exec.CommandContext(ctx, cfg.Place.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
+	cmd.Dir = cfg.Place.Dir
 	cmd.Env = []string{
-		"HOME=" + cfg.Dir,
+		"HOME=" + cfg.Place.Dir,
 		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
 		"AGY_CLI_AUTO_COMPACT_OVERRIDE=100%",
 	}
@@ -179,7 +179,7 @@ func offered(offer mcpbridge.Offer) mcpConfig {
 // started with another system text, MCP bridge address or offered tools.
 func (e *Engine) running(ctx context.Context, system string, mcp mcpConfig) (*runtime, error) {
 	return e.Running(func(rt *runtime) bool { return rt.serves(system, mcp) }, func() (*runtime, error) {
-		if err := writeFiles(e.cfg.Dir, system, mcp.url, mcp.authorization); err != nil {
+		if err := writeFiles(e.cfg.Place.Dir, system, mcp.url, mcp.authorization); err != nil {
 			return nil, err
 		}
 		return start(ctx, e.cfg, system, mcp)

@@ -90,7 +90,7 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 
 // unreachable returns the configuration of a provider no request reaches, so that a check of a key fails at once.
 func unreachable() adapter.Config {
-	return adapter.Config{URL: "http://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
+	return adapter.Config{Timeout: time.Minute, Provider: adapter.Provider{URL: "http://provider.invalid", Transport: unreachableTransport{}}}
 }
 
 func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
@@ -186,9 +186,8 @@ func (s *streamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func newTestEngine(tr http.RoundTripper) engine.Engine {
 	eng, err := New(adapter.Config{
 		Model:       "test-model",
-		URL:         "http://provider.invalid",
 		Timeout:     time.Minute,
-		Transport:   tr,
+		Provider:    adapter.Provider{URL: "http://provider.invalid", Transport: tr},
 		Credentials: enginetest.Kept("sk-test"),
 	})
 	if err != nil {

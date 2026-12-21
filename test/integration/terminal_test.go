@@ -47,7 +47,7 @@ func TestTheTerminalsLateReplyReachesTheNextReader(t *testing.T) {
 		// What follows the query is read off, so that writes to the owner's terminal do not block.
 		io.Copy(io.Discard, shown) //nolint:errcheck,gosec // it ends when the owner's side is closed
 	}()
-	cfg := engineadapter.Config{Command: "/bin/sh", Dir: dir}
+	cfg := engineadapter.Config{Place: engineadapter.Place{Command: "/bin/sh", Dir: dir}}
 	if err := claude.Login(t.Context(), cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal}); err == nil {
 		t.Fatal("the sign-in of a runtime that printed no token succeeded")
 	}
