@@ -613,35 +613,42 @@ func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 	}
 }
 
-// sentMarkdown returns the Markdown of the rich message of the one call of calls.
-func sentMarkdown(t *testing.T, calls []call) string {
+// markdownOf returns the Markdown of the rich message of each of calls.
+func markdownOf(t *testing.T, calls []call) []string {
 	t.Helper()
-	if len(calls) != 1 {
-		t.Fatalf("the calls are %+v, want one", calls)
+	texts := make([]string, 0, len(calls))
+	for _, c := range calls {
+		message, ok := c.body["rich_message"].(map[string]any)
+		if !ok {
+			t.Fatalf("the call %+v sends no rich message", c)
+		}
+		markdown, ok := message["markdown"].(string)
+		if !ok {
+			t.Fatalf("the rich message %v holds no Markdown", message)
+		}
+		texts = append(texts, markdown)
 	}
-	message, ok := calls[0].body["rich_message"].(map[string]any)
-	if !ok {
-		t.Fatalf("the call %+v sends no rich message", calls[0])
+	return texts
+}
+
+// sent returns the Markdown of each rich message Send posts for text.
+func sent(t *testing.T, text string) []string {
+	t.Helper()
+	c, r := recording(t, sentMessages())
+	if err := c.Send(t.Context(), "4242", text); err != nil {
+		t.Fatal(err)
 	}
-	markdown, ok := message["markdown"].(string)
-	if !ok {
-		t.Fatalf("the rich message %v holds no Markdown", message)
-	}
-	return markdown
+	return markdownOf(t, r.Calls())
 }
 
 func TestALineBreakInsideAParagraphReachesTelegramAsALineBreak(t *testing.T) {
 	t.Parallel()
 	const text = "first\nsecond\n\n- item\n- item\n\n```\ncode\nmore\n```"
 	const want = "first  \nsecond\n\n- item  \n- item\n\n```\ncode\nmore\n```"
-	c, r := recording(t, sentMessages())
-	if err := c.Send(t.Context(), "4242", text); err != nil {
-		t.Fatal(err)
+	if got := sent(t, text); len(got) != 1 || got[0] != want {
+		t.Fatalf("the messages are %q, want %q", got, want)
 	}
-	if got := sentMarkdown(t, r.Calls()); got != want {
-		t.Fatalf("the message is %q, want %q", got, want)
-	}
-	if got := draftOf(t, text); got != want {
+	if got := draftOf(t, channel.Draft{Text: text}); got != want {
 		t.Fatalf("the draft is %q, want %q", got, want)
 	}
 }
