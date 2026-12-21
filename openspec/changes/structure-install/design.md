@@ -20,7 +20,7 @@ after `node-tunnel` (its scenario `Pipeline: A second tunnel of a name closes th
 | `internal/provision` | What `duq credential`, `duq node` and `duq login` do; declares `Screen` of a sign-in | `internal/secrets`, `internal/nodes`, `internal/engine/adapter` | `cmd/duq` |
 | `internal/publicaddress` | `Valid(address string) bool` | — | `cmd/duq`, `internal/install` |
 | `deploy` | `compose.yaml` and `.env.example`, embedded | — | `internal/install`, `test/compose` |
-| `internal/nodes` | The port `Nodes`, its errors, the form of a node's name and key, `KeyHash` | — | the core's side, `cmd/duq-node`, `internal/provision` |
+| `internal/nodes` | The port `Nodes`, its errors, the form of a node's name and key, `KeyHash` | — | the core's side, `cmd/duq-node`, `internal/provision`, `internal/install` (`KeyDigits` of the generated key) |
 | `internal/nodes/link` | `Nodes` over the tunnels the nodes open; the check of a node's key | `internal/nodes`, `internal/secrets`, `internal/gen`, gRPC, `github.com/jhump/grpctunnel` | `cmd/duq` |
 | `internal/nodes/nodestest` | The contract of `Nodes` and the nodes in memory | `internal/nodes` | test files |
 | `internal/node` | The node's application: `NodeService`, the loop of the tunnel; declares `Installation`, `Readiness` | `internal/gen`, gRPC, `github.com/jhump/grpctunnel`, `github.com/cenkalti/backoff/v5`; no `os`, `os/exec`, `net`, `syscall` | `cmd/duq-node` |
