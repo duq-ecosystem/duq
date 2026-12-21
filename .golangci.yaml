@@ -96,6 +96,73 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+        command:
+          list-mode: strict
+          files:
+            - "**/internal/command/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        command-engine:
+          list-mode: strict
+          files:
+            - "**/internal/command/enginecommand/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/command$
+        engine-transcript:
+          list-mode: strict
+          files:
+            - "**/internal/engine/transcript/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+        transcript:
+          files:
+            - $all
+            - "!**/internal/engine/transcript/**"
+            - "!**/internal/engine/claude/**"
+            - "!**/internal/engine/antigravity/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/transcript
+              desc: the history text of a CLI adapter is imported only by the adapters of a vendor's CLI (A-3)
+        credentials-store:
+          list-mode: strict
+          files:
+            - "**/internal/credentials/store/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+        credentials-store-importers:
+          files:
+            - $all
+            - "!**/internal/credentials/store/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/credentials/store
+              desc: the engine's credentials in the store of secrets are imported only by cmd/duq, the composition root (A-3)
+        api:
+          list-mode: strict
+          files:
+            - "**/internal/api/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+        api-importers:
+          files:
+            - $all
+            - "!**/internal/api/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/api
+              desc: the inbound HTTP adapter is imported only by cmd/duq, the composition root (A-3)
         approval:
           list-mode: strict
           files:
