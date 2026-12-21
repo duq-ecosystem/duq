@@ -291,17 +291,31 @@ func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 }
 
 // TestTheNodePausesBeforeItOpensItsTunnelAgain runs on the fake clock of the bubble against a core that ends every
-// stream at once with an error that is not a refused key.
+// stream at once with an error that is not a refused key: the pause grows from gRPC's first one and stops growing at
+// the ceiling of its backoff.
 func TestTheNodePausesBeforeItOpensItsTunnelAgain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c := newCore(t, status.Error(codes.Internal, "the store failed"))
 		start(t, c, nil, &readiness{})
-		opened := []time.Time{<-c.opened, <-c.opened, <-c.opened}
-		if first, second := opened[1].Sub(opened[0]), opened[2].Sub(opened[1]); first <= 0 ||
-			second < backoff.DefaultConfig.BaseDelay {
-			t.Errorf("the node opened its tunnel again after %v and %v, want a pause each time and the later one "+
-				"not shorter than %v", first, second, backoff.DefaultConfig.BaseDelay)
+		cfg := backoff.DefaultConfig
+		ceiling := time.Duration(float64(cfg.MaxDelay) * (1 + cfg.Jitter))
+		floor := time.Duration(float64(cfg.MaxDelay) * (1 - cfg.Jitter))
+		last := <-c.opened
+		var pauses []time.Duration
+		for range 20 {
+			opened := <-c.opened
+			pauses = append(pauses, opened.Sub(last))
+			last = opened
+		}
+		for i, pause := range pauses {
+			if pause <= 0 || pause > ceiling {
+				t.Errorf("pause %d is %v, want one above 0 and not above %v", i, pause, ceiling)
+			}
+		}
+		if pauses[1] < cfg.BaseDelay || pauses[len(pauses)-1] < floor {
+			t.Errorf("the pauses are %v, want the second not shorter than %v and the last at the ceiling, not shorter "+
+				"than %v", pauses, cfg.BaseDelay, floor)
 		}
 	})
 }
