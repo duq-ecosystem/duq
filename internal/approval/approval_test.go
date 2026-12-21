@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -43,15 +44,15 @@ func TestToolWithoutConsequencesRunsFreely(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Call returned error %v", err)
 	}
-	if res.Content != "daily contents" || res.IsError {
-		t.Fatalf("Call returned %+v, want daily contents without error", res)
+	if want := (tools.Result{Content: "daily contents"}); res != want {
+		t.Errorf("Call returned %+v, want %+v", res, want)
 	}
-	calls := mem.Calls()
-	if len(calls) != 1 || calls[0].Name != "read_note" || string(calls[0].Arguments) != `{"path":"daily.md"}` {
-		t.Fatalf("underlying Calls = %+v, want one read_note call with {\"path\":\"daily.md\"}", calls)
+	want := []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)}}
+	if calls := mem.Calls(); !reflect.DeepEqual(calls, want) {
+		t.Errorf("underlying Calls = %+v, want %+v", calls, want)
 	}
 	if len(rec.recorded) != 0 {
-		t.Fatalf("recorded %+v, want no approval requests", rec.recorded)
+		t.Errorf("recorded %+v, want no approval requests", rec.recorded)
 	}
 }
 
@@ -73,21 +74,16 @@ func TestToolWithConsequencesNeverBypassesGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Call returned error %v", err)
 	}
-	if res.IsError {
-		t.Fatalf("Call returned error result %+v, want IsError=false", res)
-	}
-	if !strings.Contains(res.Content, "Confirmation requested") || !strings.Contains(res.Content, "has not run") {
-		t.Fatalf("Call returned %q, want confirmation requested and not run notice", res.Content)
+	if res.IsError || !strings.Contains(res.Content, "Confirmation requested") || !strings.Contains(res.Content, "has not run") {
+		t.Errorf("Call returned %+v, want a confirmation requested and a not run notice without IsError", res)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
-		t.Fatalf("underlying Calls = %+v, want zero calls", calls)
+		t.Errorf("underlying Calls = %+v, want zero calls", calls)
 	}
-	if len(rec.recorded) != 1 {
-		t.Fatalf("recorded %d requests, want 1", len(rec.recorded))
-	}
-	got := rec.recorded[0]
-	if got.ID != "7-1" || got.Tool != "delete_note" || got.Description != "Delete a note" || string(got.Arguments) != `{"path":"secret.md"}` {
-		t.Fatalf("recorded request = %+v (args %s), want id=7-1 tool=delete_note desc=Delete a note args={\"path\":\"secret.md\"}", got, got.Arguments)
+	want := []approval.Pending{{ID: "7-1", Tool: "delete_note", Description: "Delete a note",
+		Arguments: json.RawMessage(`{"path":"secret.md"}`)}}
+	if !reflect.DeepEqual(rec.recorded, want) {
+		t.Errorf("recorded %+v, want %+v", rec.recorded, want)
 	}
 }
 
@@ -110,14 +106,15 @@ func TestTheCardOfAToolIsWhatTheOwnerApproves(t *testing.T) {
 	asked, askedErr := view.Call(t.Context(), "connect", json.RawMessage(`{"server":"notes"}`))
 
 	if want := (tools.Result{Content: "unknown is not known", IsError: true}); refusedErr != nil || refused != want {
-		t.Fatalf("the refused call returned %+v, %v; want %+v", refused, refusedErr, want)
+		t.Errorf("Call of the unknown server returned %+v, %v; want %+v, nil", refused, refusedErr, want)
 	}
 	if askedErr != nil || asked.IsError {
-		t.Fatalf("the asked call returned %+v, %v; want a confirmation requested", asked, askedErr)
+		t.Errorf("Call of a known server returned %+v, %v; want a confirmation requested", asked, askedErr)
 	}
-	if len(rec.recorded) != 1 || rec.recorded[0].Description != "Connect Notes" ||
-		string(rec.recorded[0].Arguments) != `{"server":"notes","connector":"resolved"}` {
-		t.Fatalf("recorded %+v, want the card and its frozen arguments once", rec.recorded)
+	want := []approval.Pending{{ID: "1-1", Tool: "connect", Description: "Connect Notes",
+		Arguments: json.RawMessage(`{"server":"notes","connector":"resolved"}`)}}
+	if !reflect.DeepEqual(rec.recorded, want) {
+		t.Errorf("recorded %+v, want %+v", rec.recorded, want)
 	}
 }
 
@@ -133,13 +130,13 @@ func TestUnknownToolIsRefusedWithoutCallingProvider(t *testing.T) {
 		t.Fatalf("Call returned error %v", err)
 	}
 	if !res.IsError || !strings.Contains(res.Content, "drop_db") {
-		t.Fatalf("Call returned %+v, want IsError=true naming drop_db", res)
+		t.Errorf("Call returned %+v, want IsError=true naming drop_db", res)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
-		t.Fatalf("underlying Calls = %+v, want zero calls", calls)
+		t.Errorf("underlying Calls = %+v, want zero calls", calls)
 	}
 	if len(rec.recorded) != 0 {
-		t.Fatalf("recorded %+v, want no approval requests", rec.recorded)
+		t.Errorf("recorded %+v, want no approval requests", rec.recorded)
 	}
 }
 
@@ -158,10 +155,10 @@ func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 		t.Fatalf("Call returned error %v", err)
 	}
 	if !res.IsError || !strings.Contains(res.Content, "delete_note") {
-		t.Fatalf("Call returned %+v, want IsError=true naming delete_note", res)
+		t.Errorf("Call returned %+v, want IsError=true naming delete_note", res)
 	}
 	if len(mem.Calls()) != 0 || len(rec.recorded) != 0 {
-		t.Fatalf("malformed call reached provider (%+v) or recorder (%+v)", mem.Calls(), rec.recorded)
+		t.Errorf("malformed call reached provider (%+v) or recorder (%+v)", mem.Calls(), rec.recorded)
 	}
 
 	if _, err := view.Call(t.Context(), "list_notes", nil); err != nil {
@@ -170,16 +167,16 @@ func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 	if _, err := view.Call(t.Context(), "list_notes", json.RawMessage("  \t ")); err != nil {
 		t.Fatalf("Call(whitespace) returned error %v", err)
 	}
-	calls := mem.Calls()
-	if len(calls) != 2 || string(calls[0].Arguments) != `{}` || string(calls[1].Arguments) != `{}` {
-		t.Fatalf("normalized calls = %+v, want both {}", calls)
+	want := []toolstest.Call{{Name: "list_notes", Arguments: json.RawMessage(`{}`)}, {Name: "list_notes", Arguments: json.RawMessage(`{}`)}}
+	if calls := mem.Calls(); !reflect.DeepEqual(calls, want) {
+		t.Errorf("underlying Calls = %+v, want %+v", calls, want)
 	}
 
 	if _, err := view.Call(t.Context(), "delete_note", json.RawMessage("{\n  \"path\": \"a.md\"\n}")); err != nil {
 		t.Fatalf("Call(pretty) returned error %v", err)
 	}
 	if len(rec.recorded) != 1 || string(rec.recorded[0].Arguments) != `{"path":"a.md"}` {
-		t.Fatalf("recorded = %+v, want compacted arguments {\"path\":\"a.md\"}", rec.recorded)
+		t.Errorf("recorded %+v, want compacted arguments {\"path\":\"a.md\"}", rec.recorded)
 	}
 }
 
@@ -204,14 +201,13 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExecuteApproved returned error %v", err)
 	}
-	if res.Content != `deleted {"path":"old.md"}` || res.IsError {
-		t.Fatalf("ExecuteApproved returned %+v, want deleted {\"path\":\"old.md\"}", res)
+	if want := (tools.Result{Content: `deleted {"path":"old.md"}`}); res != want {
+		t.Errorf("ExecuteApproved returned %+v, want %+v", res, want)
 	}
-	calls := mem.Calls()
-	if len(calls) != 1 || calls[0].Name != "delete_note" || string(calls[0].Arguments) != `{"path":"old.md"}` {
-		t.Fatalf("underlying Calls = %+v, want one delete_note call with frozen arguments", calls)
+	want := []toolstest.Call{{Name: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
+	if calls := mem.Calls(); !reflect.DeepEqual(calls, want) {
+		t.Errorf("underlying Calls = %+v, want %+v", calls, want)
 	}
-
 }
 
 func TestRecorderFailureNeverCallsProvider(t *testing.T) {
@@ -222,10 +218,10 @@ func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 	sentinel := errors.New("record failed")
 	view := approval.NewGate(mem).ForTurn(&spyRecorder{err: sentinel}, func() string { return "1-1" })
 	if _, err := view.Call(t.Context(), "delete_note", json.RawMessage(`{}`)); !errors.Is(err, sentinel) {
-		t.Fatalf("Call returned %v, want %v", err, sentinel)
+		t.Errorf("Call returned %v, want %v", err, sentinel)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
-		t.Fatalf("underlying Calls = %+v, want zero calls", calls)
+		t.Errorf("underlying Calls = %+v, want zero calls", calls)
 	}
 }
 
@@ -233,14 +229,14 @@ func TestForTurnRequiresRecorderAndID(t *testing.T) {
 	t.Parallel()
 	gate := approval.NewGate(toolstest.New())
 	for name, forTurn := range map[string]func(){
-		"nil recorder": func() { gate.ForTurn(nil, func() string { return "1-1" }) },
-		"nil nextID":   func() { gate.ForTurn(&spyRecorder{}, nil) },
+		"NilRecorder": func() { gate.ForTurn(nil, func() string { return "1-1" }) },
+		"NilNextID":   func() { gate.ForTurn(&spyRecorder{}, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			defer func() {
 				if recover() == nil {
-					t.Fatal("ForTurn did not panic")
+					t.Error("ForTurn() returned, want a panic")
 				}
 			}()
 			forTurn()
