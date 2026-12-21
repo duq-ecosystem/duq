@@ -54,14 +54,17 @@ func approvalCard(card channel.ApprovalCard) []telego.InputRichMessage {
 		heading += "\n" + card.Description
 		text = &telego.RichTextList{text, plain("\n" + card.Description)}
 	}
-	messages := []telego.InputRichMessage{{Blocks: []telego.InputRichBlock{&telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}}}}
+	first := []telego.InputRichBlock{&telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}}
 	arguments := units(card.Arguments)
 	if room := richLimit - len(units(heading)); room > 0 && len(arguments) > 0 {
 		end := cutAt(arguments, 0, room)
-		messages[0].Blocks = append(messages[0].Blocks, preformatted(decode(arguments[:end])))
+		first = append(first, preformatted(decode(arguments[:end])))
 		arguments = arguments[end:]
 	}
-	for _, part := range cutText(decode(arguments), richLimit) {
+	parts := cutText(decode(arguments))
+	messages := make([]telego.InputRichMessage, 0, 1+len(parts))
+	messages = append(messages, telego.InputRichMessage{Blocks: first})
+	for _, part := range parts {
 		messages = append(messages, telego.InputRichMessage{Blocks: []telego.InputRichBlock{preformatted(part)}})
 	}
 	return messages

@@ -48,7 +48,7 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 // of the thinking, its &, < and > written as entities, then the first message of the final answer; nothing when there
 // is nothing to show. The paragraph is cut so that it and the answer's first message fit in one rich message.
 func richDraft(d channel.Draft) string {
-	answer := cutMarkdown(d.Text, richLimit)[0]
+	answer := cutMarkdown(d.Text)[0]
 	thinking := shorten(thinkingParagraph(d.Thinking), richLimit-len(units(answer)))
 	if thinking == "" && strings.TrimSpace(answer) == "" {
 		return ""

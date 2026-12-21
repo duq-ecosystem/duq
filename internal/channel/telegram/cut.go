@@ -18,13 +18,13 @@ func decode(u []uint16) string {
 	return string(utf16.Decode(u))
 }
 
-// cutText returns the parts of text of at most limit UTF-16 code units each, none for an empty text. A cut falls after
+// cutText returns the parts of text of at most richLimit UTF-16 code units each, none for an empty text. A cut falls after
 // the last line break inside the limit; when there is none, at the limit, never inside a surrogate pair.
-func cutText(text string, limit int) []string {
+func cutText(text string) []string {
 	u := units(text)
 	var parts []string
 	for start := 0; start < len(u); {
-		end := cutAt(u, start, limit)
+		end := cutAt(u, start, richLimit)
 		parts = append(parts, decode(u[start:end]))
 		start = end
 	}
@@ -33,15 +33,15 @@ func cutText(text string, limit int) []string {
 
 // cutMarkdown returns the parts of text, Markdown, cut as cutText cuts, one empty part for an empty text. A part that a
 // cut ends inside a fenced code block ends with a line of the fence, and the next part begins with the block's opening
-// line, or with the fence alone when that line leaves no room in the limit; the room for those lines is taken from the
-// limit.
-func cutMarkdown(text string, limit int) []string {
+// line, or with the fence alone when that line leaves no room in richLimit; the room for those lines is taken from
+// richLimit.
+func cutMarkdown(text string) []string {
 	u := units(text)
 	closing := len("\n" + fence)
 	var parts []string
 	var reopen []uint16
 	for start := 0; ; {
-		room := limit - len(reopen)
+		room := richLimit - len(reopen)
 		end := cutAt(u, start, room)
 		opening, inside := openBlock(u, end)
 		if inside && end < len(u) {
@@ -58,7 +58,7 @@ func cutMarkdown(text string, limit int) []string {
 				part = append(part, '\n')
 			}
 			part = append(part, units(fence)...)
-			if len(opening)+1+closing >= limit {
+			if len(opening)+1+closing >= richLimit {
 				opening = units(fence)
 			}
 			reopen = slices.Concat(opening, []uint16{'\n'})
