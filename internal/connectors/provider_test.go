@@ -144,7 +144,7 @@ func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 	got, err := connectors.NewProvider(f.manager).Call(t.Context(), "docs_find", json.RawMessage(`{}`))
 	expectVersion("when the tool was called", read)
 
-	if want := "Title of io.example/docs is connected as docs.\nfind: Finds\nEvery tool asks the owner before it runs."; connected != want {
+	if want := "Title of io.example/docs is connected as docs with 1 tools: find.\nEvery tool asks the owner before it runs."; connected != want {
 		t.Fatalf("Connect returned %q, want %q", connected, want)
 	}
 	if err != nil || got != (tools.Result{Content: "found"}) {
@@ -188,7 +188,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	p := connectors.NewProvider(f.manager)
 	for _, c := range []struct{ tool, arguments, want string }{
 		{"connectors_search", `{"query":""}`, `Nothing found for "".`},
-		{"connectors_connect", `{"server":"https://srv.test/mcp"}`, "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."},
+		{"connectors_connect", `{"server":"https://srv.test/mcp"}`, "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."},
 		{"connectors_set_tools", `{"connector":"srv-test","tools":["find"],"state":"free"}`, "srv.test: 1 tools set to free."},
 		{"connectors_refresh", `{"connector":"srv-test"}`, "srv.test: new none; changed none; gone none."},
 		{"connectors_remove", `{"connector":"srv-test"}`, "srv.test is removed."},
@@ -212,7 +212,7 @@ func TestNoConnectorIsNamedConnectors(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://connectors/mcp"))
 
-	if !strings.HasPrefix(got, "connectors is connected as connectors-mcp.") {
+	if !strings.HasPrefix(got, "connectors is connected as connectors-mcp with ") {
 		t.Fatalf("Connect returned %q", got)
 	}
 }

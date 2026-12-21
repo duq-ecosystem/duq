@@ -261,19 +261,17 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 }
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
-// the connection.
+// the connection, which names the tools without their descriptions.
 func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
 	kept, left := m.choose(c, definitions)
-	lines := make([]string, 0, len(kept))
+	names := make([]string, 0, len(kept))
 	for _, t := range kept {
-		first, _, _ := strings.Cut(t.Description, "\n")
-		lines = append(lines, t.Name+": "+first)
+		names = append(names, t.Name)
 	}
 	if err := m.store.SetTools(ctx, c.Name, kept); err != nil {
 		return "", err
 	}
-	text := []string{c.Title + " is connected as " + c.Name + "."}
-	text = append(text, lines...)
+	text := []string{fmt.Sprintf("%s is connected as %s with %d tools: %s.", c.Title, c.Name, len(kept), strings.Join(names, ", "))}
 	if len(left) > 0 {
 		text = append(text, "Left out: "+strings.Join(left, ", "))
 	}

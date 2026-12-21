@@ -205,7 +205,7 @@ func TestTheCallbackFinishesTheConnection(t *testing.T) {
 		rec := f.callback(url.Values{"state": {state}, "code": {"code"}})
 
 		expectPage(t, rec, http.StatusOK, "Signed in. Return to the chat with Duq.")
-		want := "srv.test is connected as srv-test.\nfind: Finds\nEvery tool asks the owner before it runs."
+		want := "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."
 		if told := <-f.told; told != want {
 			t.Fatalf("the owner was told %q, want %q", told, want)
 		}
@@ -575,7 +575,7 @@ func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "srv"))
 
-	if want := "Srv is connected as srv.\nfind: Finds\nEvery tool asks the owner before it runs."; got != want {
+	if want := "Srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; got != want {
 		t.Fatalf("Connect returned %q, want %q", got, want)
 	}
 }
