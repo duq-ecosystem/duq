@@ -86,20 +86,12 @@ connectors' manager.
 
 ### Requirement: The port tools.Provider as the discovery wraps it
 
-`internal/discovery` SHALL declare no port: `New` takes a `tools.Provider` and its `Limits` and returns a
-`*Provider`, which is a `tools.Provider`. `List` returns the error of the wrapped `List`. `Call` of a name that is not one of the three
+`internal/discovery` SHALL declare no port: `New` wraps a `tools.Provider` with its `Limits`, the most tools
+of a search and the most bytes of the listing, and returns a `tools.Provider`. `List` returns the error of the wrapped `List`. `Call` of a name that is not one of the three
 tools SHALL be passed to the wrapped provider unchanged, and `tool_call` SHALL call the wrapped provider under the
 found tool's own name; an error the wrapped provider returns is returned as it is.
 
 #### Scenario: Pipeline: The discovery keeps the contract of a tools provider
-- **GIVEN** the declarations
-  ```go
-  type Limits struct {
-      Search  int
-      Listing int
-  }
-  func New(inner tools.Provider, limits Limits) *Provider
-  ```
 - **WHEN** the contract suite of `toolstest` runs against the discovery over the provider in memory
 - **THEN** every case passes
 
@@ -127,20 +119,10 @@ the variable.
 ### Requirement: The libraries of tool-discovery
 
 The arguments of a call SHALL be checked against the tool's schema by `github.com/google/jsonschema-go`, through
-`toolschema.Check(schema, arguments json.RawMessage) (reason string, err error)`. The score of a search is written
+`toolschema.Check`, which gives the reason a call is refused or an error for a schema it cannot read. The score of a search is written
 by hand: it is the rule of this capability, three for the name and one for the rest, and no library holds it.
 
 #### Scenario: Pipeline: Arguments are checked through the whole schema
 - **GIVEN** the deferred tool `a_x` whose schema requires, in the object `page`, the integer `size` of at least 1
 - **WHEN** `tool_call` is called with `{"name":"a_x","arguments":{"page":{"size":0}}}`
 - **THEN** the result is an error that begins with `a_x: `, and `a_x` has not run
-
-### Requirement: The budget of tool-discovery
-
-The working code of `internal/discovery`, lines that are neither blank nor comments, SHALL be at most 199, and its
-tests at most 269.
-
-#### Scenario: A change of the discovery stays within the budget
-- **WHEN** a pull request that changes `internal/discovery` is read before it is merged
-- **THEN** its description gives the lines of working code and of tests of the package before and after, and
-  neither is above its number

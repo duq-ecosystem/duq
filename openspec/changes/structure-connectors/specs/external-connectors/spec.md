@@ -364,20 +364,10 @@ another one of them but `internal/connectors`.
 
 `connectors.Store` SHALL keep the connectors by four methods. `Add` keeps a connector, not connected, and returns
 `ErrExists` when its name is taken. `Get` returns the connector of a name, or `ErrNotFound`. `List` returns every
-connector, by name. `Remove` deletes a connector with its tools, or returns `ErrNotFound`. A `Connector` holds
-`Name`, `Title`, `URL`, `Transport` (`streamable-http` or `sse`), `Headers` and `Connected`; `Connected` SHALL be
-set by the store alone, never from JSON.
+connector, by name. `Remove` deletes a connector with its tools, or returns `ErrNotFound`. A connector's transport
+is `streamable-http` or `sse`; whether it is connected SHALL be set by the store alone, never from JSON.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract in memory
-- **GIVEN** the port
-  ```go
-  type Store interface {
-      Add(ctx context.Context, c Connector) error
-      Get(ctx context.Context, name string) (Connector, error)
-      List(ctx context.Context) ([]Connector, error)
-      Remove(ctx context.Context, name string) error
-  }
-  ```
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
 - **THEN** every case passes: a connector added is read back not connected, a taken name is `ErrExists`, the list
   is by name, a removed connector and its tools are `ErrNotFound`
@@ -386,18 +376,9 @@ set by the store alone, never from JSON.
 
 `connectors.ToolStore` SHALL keep the tools of a connector by three methods. `ReplaceTools` gives `replace` the
 present tools, keeps what it returns and marks the connector connected, as one change no `SetState` falls into. `Tools` returns the tools by position. `SetState` sets the state of the named tools, all or none. Each
-returns `ErrNotFound` for a connector, and `SetState` for a tool, that is not kept. A `Tool` holds `Position`,
-`Name`, `Description`, `InputSchema` and `State`.
+returns `ErrNotFound` for a connector, and `SetState` for a tool, that is not kept.
 
 #### Scenario: Pipeline: The store of tools keeps its contract in memory
-- **GIVEN** the port
-  ```go
-  type ToolStore interface {
-      ReplaceTools(ctx context.Context, name string, replace func(present []Tool) []Tool) error
-      Tools(ctx context.Context, name string) ([]Tool, error)
-      SetState(ctx context.Context, name string, tools []string, s State) error
-  }
-  ```
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
 - **THEN** every case passes: the tools set are read back by position, `replace` is given the present tools, a state is
   set for all the named tools or none, and `SetState` of an absent connector or tool is `ErrNotFound`
@@ -407,18 +388,9 @@ returns `ErrNotFound` for a connector, and `SetState` for a tool, that is not ke
 `connectors.Servers` SHALL be what Duq asks of a connected server, by three methods. `Tools` returns the tools the
 server lists, every page. `Call` calls one tool with its arguments. `SignIn` is stated in `connector-sign-in`.
 Each SHALL return `ErrUnauthorized` for a server that answered 401 and an error that wraps `ErrTooLarge` for a
-response past the client's bound. A `Server` holds `URL`, `Transport`, `Headers` and `OAuth`; a `Definition`
-`Name`, `Description` and `InputSchema`.
+response past the client's bound.
 
 #### Scenario: Pipeline: The client of the servers names what a server answered
-- **GIVEN** the port
-  ```go
-  type Servers interface {
-      Tools(ctx context.Context, s Server) ([]Definition, error)
-      Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, error)
-      SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error)
-  }
-  ```
 - **WHEN** the client of `internal/connectors/mcp` reads the tools of a server of two pages, of one that answers
   401, and of one whose response is past the bound
 - **THEN** it returns the tools of both pages, sent the server's headers; `ErrUnauthorized`; and an error for which
@@ -428,18 +400,10 @@ response past the client's bound. A `Server` holds `URL`, `Transport`, `Headers`
 
 `connectors.Registry` SHALL be where a server is found by its name, by two methods. `Search` returns the active
 servers whose name has the words, each with every remote the registry gives; `Get` returns the latest version of
-one server, or an error when the registry does not hold it or it is not active. An `Entry` holds `Name`, `Title`,
-`Description` and `Remotes`; a `Remote` `Transport`, `URL` and `Headers`. Which remote Duq connects SHALL be
+one server, or an error when the registry does not hold it or it is not active. Which remote Duq connects SHALL be
 decided by the manager.
 
 #### Scenario: Pipeline: The client of the registry keeps the active servers with their remotes
-- **GIVEN** the port
-  ```go
-  type Registry interface {
-      Search(ctx context.Context, words string) ([]Entry, error)
-      Get(ctx context.Context, name string) (Entry, error)
-  }
-  ```
 - **WHEN** the client of `internal/connectors/registry` searches a registry that answers an active entry with two
   remotes and a deleted one, and gets the deleted one
 - **THEN** the search returns the active entry with both remotes and their headers, and the get returns an error
@@ -452,14 +416,6 @@ managing tools and of the kept tools; and `Commands`, the values of the port `co
 and `key`. The shipped servers SHALL be loaded by `cmd/duq`, from `cmd/duq/featured.json`.
 
 #### Scenario: Pipeline: The provider of the connectors keeps the contract of a tools provider
-- **GIVEN** the constructors
-  ```go
-  func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers,
-      reg connectors.Registry, featured []Featured, keys secrets.Store, signIns *SignIns, config Config,
-      tell func(ctx context.Context, text string)) (*Manager, error)
-  func NewProvider(manager *Manager) *Provider
-  func (m *Manager) Commands() []command.Command
-  ```
 - **WHEN** the contract suite of `toolstest` runs against the provider over the ports in memory
 - **THEN** every case passes
 
@@ -531,15 +487,3 @@ and SSE transports), only in `internal/connectors/mcp`; the tables by `github.co
   reads the tools of one of the SSE transport
 - **THEN** the first server receives `tools/call` with the tool's name and arguments, and the second answers its
   tools
-
-### Requirement: The budget of external-connectors
-
-The working code of the capability, lines that are neither blank nor comments, SHALL be at most:
-`internal/connectors` 136, `internal/connectors/manager` without `signin.go` 1 021, `internal/connectors/mcp/client.go`
-185, `internal/connectors/registry` 110, `internal/connectors/postgres` 119; 1 571 in all. Its tests SHALL be at most:
-the manager's 997, the client's 357, the registry's 115, `internal/connectors/connectorstest` 457; 1 926 in all.
-
-#### Scenario: A change of the connectors stays within the budget
-- **WHEN** a pull request that changes a package of the capability is read before it is merged
-- **THEN** its description gives the lines of working code and of tests of that package before and after, and
-  neither is above its number
