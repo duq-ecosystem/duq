@@ -111,8 +111,8 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// reply returns the model's message with toolParts, with its usage added to total, or the error its finish reason, its
-// empty text or its missing usage names.
+// reply returns the model's message with toolParts, with its usage added to total, or the error its missing choice, its
+// finish reason or its missing usage names.
 func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
 	if len(r.Choices) == 0 {
 		return engine.Reply{}, engine.ErrNoText
@@ -126,9 +126,6 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 		return engine.Reply{}, engine.ErrRefused
 	default:
 		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
-	}
-	if choice.Message.Content == "" {
-		return engine.Reply{}, engine.ErrNoText
 	}
 	if r.Usage == nil {
 		return engine.Reply{}, engine.ErrNoUsage
