@@ -41,6 +41,8 @@ type turns struct {
 	channels  map[string]channel.Channel
 	ledger    *ledger
 	approvals *approvals
+	// before is what runs before the step of a turn by the kind of its input, and reports whether the step goes on.
+	before map[kind]func(context.Context, *turn) (bool, error)
 }
 
 // advance runs and delivers the open turns in order. It stops when none is left or when ctx ends; an answer that could
@@ -65,14 +67,9 @@ func (tr *turns) advance(ctx context.Context) error {
 // runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails fails the turn. A
 // call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the turn again.
 func (tr *turns) step(ctx context.Context, t *turn) error {
-	if t.input.Kind == kindApproval {
-		proceed, err := tr.approvals.prepare(ctx, t)
+	if before, ok := tr.before[t.input.Kind]; ok {
+		proceed, err := before(ctx, t)
 		if err != nil || !proceed || ctx.Err() != nil {
-			return err
-		}
-	}
-	if t.input.Kind == kindMessage {
-		if err := tr.approvals.closeUnanswered(ctx, t); err != nil || ctx.Err() != nil {
 			return err
 		}
 	}

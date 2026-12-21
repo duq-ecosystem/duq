@@ -138,7 +138,10 @@ func New(p Parts) (*Agent, error) {
 		intake:    &intake{identity: p.Identity, commands: commands, place: owner, ledger: l},
 		greeter:   &greeter{version: p.Version, place: owner, ledger: l},
 		approvals: ap,
-		turns:     &turns{engine: p.Engine, tools: turnTools, limits: p.Limits, channels: byName, ledger: l, approvals: ap},
+		turns: &turns{
+			engine: p.Engine, tools: turnTools, limits: p.Limits, channels: byName, ledger: l, approvals: ap,
+			before: map[kind]func(context.Context, *turn) (bool, error){kindApproval: ap.prepare, kindMessage: ap.closeUnanswered},
+		},
 	}, nil
 }
 
