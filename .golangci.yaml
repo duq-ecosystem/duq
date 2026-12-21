@@ -204,8 +204,10 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -218,8 +220,10 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -245,8 +249,27 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+        engine-process:
+          list-mode: strict
+          files:
+            - "**/internal/engine/process/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+        engine-process-importers:
+          files:
+            - $all
+            - "!**/internal/engine/process/**"
+            - "!**/internal/engine/native/**"
+            - "!**/internal/engine/claude/**"
+            - "!**/internal/engine/antigravity/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/process$
+              desc: what the engine adapters share is imported only by internal/engine/native, internal/engine/claude and internal/engine/antigravity (A-3)
         engine-remote:
           list-mode: strict
           files:

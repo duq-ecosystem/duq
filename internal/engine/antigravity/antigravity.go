@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -17,8 +18,10 @@ import (
 
 	"github.com/coder/acp-go-sdk"
 
+	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -127,7 +130,7 @@ func command(ctx context.Context, cfg engine.Config, args ...string) *exec.Cmd {
 // Step gives the context to the runtime in the session of the request, or in a session built from the context. A call
 // that outlasts the time limit stops the runtime, so that the next call starts another.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	return engine.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, e.stop)
+	return process.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, e.stop)
 }
 
 // step runs a call without its time limit.
@@ -192,7 +195,7 @@ func (e *Engine) stop() error {
 	}
 	rt := e.rt
 	e.rt = nil
-	return rt.stop()
+	return rt.proc.Stop()
 }
 
 // runtime returns the running runtime process, starting one when there is none, the last one has exited, or it was
@@ -201,7 +204,7 @@ func (e *Engine) runtime(ctx context.Context, system string, mcp mcpConfig) (*ru
 	if e.closed {
 		return nil, engine.ErrClosed
 	}
-	if e.rt != nil && e.rt.running() && e.rt.serves(system, mcp) {
+	if e.rt != nil && e.rt.proc.Running() && e.rt.serves(system, mcp) {
 		return e.rt, nil
 	}
 	if err := e.stop(); err != nil {
@@ -256,7 +259,15 @@ func writeFiles(dir, system, mcpURL, authorization string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(engine.WritePrivate(settingsPath, []byte(settings)), engine.WritePrivate(agentPath, []byte(agent)))
+	for path, data := range map[string]string{settingsPath: settings, agentPath: agent} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		if err := atomicfile.Write(path, []byte(data), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // blocks returns the prompt of a call as text blocks.

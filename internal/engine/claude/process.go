@@ -8,16 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 
+	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
 // mcpAllowedRule allows every tool of Duq's MCP server.
@@ -26,59 +25,28 @@ const mcpAllowedRule = mcpbridge.ToolPrefix + "*"
 // errSessionLost is the outcome of a call in a session the CLI does not have.
 var errSessionLost = errors.New("the Claude CLI has no such session")
 
-// process is one process of the CLI.
-type process struct {
-	log *slog.Logger
+// cli is one process of the CLI.
+type cli struct {
 	// system is the system text, session the session, and mcpConfig the MCP config path the process runs with.
 	system    string
 	session   string
 	mcpConfig string
-	run       started
-	stdout    io.ReadCloser
+	proc      *process.Process
 	out       *bufio.Reader
-	// ended is set once the adapter has asked the process to end: an exit after it is not reported.
-	ended atomic.Bool
-	// exited is closed once the process has exited.
-	exited chan struct{}
 }
 
 // start starts the process with the token, in the session: a new one when fresh, else the one to resume.
-func start(cfg engine.Config, token, system, session string, fresh bool, mcpConfig string) (*process, error) {
+func start(cfg engine.Config, token, system, session string, fresh bool, mcpConfig string) (*cli, error) {
 	// The process outlives the call that starts it: it stops with stop or close.
 	cmd, err := command(context.Background(), cfg, token, arguments(cfg.Model, system, session, fresh, mcpConfig)...)
 	if err != nil {
 		return nil, err
 	}
-	p, err := launch(cfg.Log, func() (started, error) { return startCommand(cmd, cfg.Log) })
+	proc, err := process.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
-	p.system, p.session, p.mcpConfig = system, session, mcpConfig
-	return p, nil
-}
-
-// started is a started process: its standard input and output, how it is killed, and its wait, which returns once it
-// has exited and its output is closed.
-type started struct {
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	kill   func() error
-	wait   func() error
-}
-
-// startCommand starts cmd with pipes as its standard streams; its standard error goes to log.
-func startCommand(cmd *exec.Cmd, log *slog.Logger) (started, error) {
-	stdin, stdout, err := engine.Start(cmd, log)
-	if err != nil {
-		return started{}, err
-	}
-	kill := func() error {
-		if err := cmd.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
-			return err
-		}
-		return nil
-	}
-	return started{stdin: stdin, stdout: stdout, kill: kill, wait: cmd.Wait}, nil
+	return &cli{system: system, session: session, mcpConfig: mcpConfig, proc: proc, out: bufio.NewReader(proc.Stdout)}, nil
 }
 
 // arguments returns the arguments of the CLI for the model and the system text in the session: a new one when fresh,
@@ -127,24 +95,10 @@ func writeMCPConfig(dir, url, authorization string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "claude", "mcp.json")
-	return path, engine.WritePrivate(path, data)
-}
-
-// launch starts a process of the CLI with run; log gets the exit the adapter did not ask for.
-func launch(log *slog.Logger, run func() (started, error)) (*process, error) {
-	r, err := run()
-	if err != nil {
-		return nil, err
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
 	}
-	p := &process{log: log, run: r, stdout: r.stdout, out: bufio.NewReader(r.stdout), exited: make(chan struct{})}
-	go func() {
-		status := r.wait()
-		if !p.ended.Load() {
-			p.log.Info("engine exited", "status", status)
-		}
-		close(p.exited)
-	}()
-	return p, nil
+	return path, atomicfile.Write(path, data, 0o600)
 }
 
 // newSession returns a new session identifier, a random UUID of version 4.
@@ -156,42 +110,9 @@ func newSession() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// running reports whether the process has not exited.
-func (p *process) running() bool {
-	select {
-	case <-p.exited:
-		return false
-	default:
-		return true
-	}
-}
-
 // serves reports whether the process runs with the system text, MCP config path, and named session.
-func (p *process) serves(system, session, mcpConfig string) bool {
-	return p.running() && p.system == system && session != "" && p.session == session && p.mcpConfig == mcpConfig
-}
-
-// kill kills the process, unless it has exited.
-func (p *process) kill() {
-	p.ended.Store(true)
-	if err := p.run.kill(); err != nil {
-		p.log.Error("engine kill", "error", err)
-	}
-}
-
-// stop kills the process and waits until it has exited.
-func (p *process) stop() error {
-	p.kill()
-	<-p.exited
-	return p.stdout.Close()
-}
-
-// close closes the input of the process and waits until it has exited.
-func (p *process) close() error {
-	p.ended.Store(true)
-	err := p.run.stdin.Close()
-	<-p.exited
-	return errors.Join(err, p.stdout.Close())
+func (p *cli) serves(system, session, mcpConfig string) bool {
+	return p.proc.Running() && p.system == system && session != "" && p.session == session && p.mcpConfig == mcpConfig
 }
 
 // textBlock is a text block of a user message.
@@ -211,7 +132,7 @@ type userLine struct {
 }
 
 // send writes the texts to the input as one user message.
-func (p *process) send(texts []string) error {
+func (p *cli) send(texts []string) error {
 	line := userLine{Type: "user"}
 	line.Message.Role = "user"
 	for _, text := range texts {
@@ -221,7 +142,7 @@ func (p *process) send(texts []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.run.stdin.Write(append(data, '\n'))
+	_, err = p.proc.Stdin.Write(append(data, '\n'))
 	return err
 }
 
@@ -267,7 +188,7 @@ type outputLine struct {
 }
 
 // next reads the next line of the output; the end of the output is errNoResult.
-func (p *process) next() (outputLine, error) {
+func (p *cli) next() (outputLine, error) {
 	var line outputLine
 	data, err := p.out.ReadBytes('\n')
 	switch {
