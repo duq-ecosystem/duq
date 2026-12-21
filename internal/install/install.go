@@ -82,7 +82,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	node := filepath.Join(o.Dir, "duq-node")
-	start, err := starting(o, values[keyEngine])
+	start, err := starting(o.Dir, values[keyEngine])
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	err = o.Screen.Step(ctx, "Node", commands(o,
-		compose(o, "cp", "duq:/usr/local/bin/duq-node", node),
+		compose(o.Dir, "cp", "duq:/usr/local/bin/duq-node", node),
 		[]string{node, "install", "--env-file", filepath.Join(o.Dir, ".env")},
 	))
 	if err != nil {
@@ -156,7 +156,7 @@ func signIn(ctx context.Context, o Options, name string) error {
 	if err != nil {
 		return err
 	}
-	signedIn, err := done(ctx, o, loginStatus(o, service), o.Out, o.Err)
+	signedIn, err := done(ctx, o, loginStatus(o.Dir, service), o.Out, o.Err)
 	if err != nil || signedIn {
 		return err
 	}
@@ -178,21 +178,21 @@ func engineService(name string) (string, error) {
 
 // starting returns the commands that start the stack for the engine named name. For an adapter without a runtime
 // they first remove the runtime's service, which Docker Compose leaves running once its profile is not active.
-func starting(o Options, name string) ([][]string, error) {
+func starting(dir, name string) ([][]string, error) {
 	service, err := engineService(name)
 	if err != nil {
 		return nil, err
 	}
-	up := compose(o, "up", "-d", "--wait")
+	up := compose(dir, "up", "-d", "--wait")
 	if service == "engine" {
 		return [][]string{up}, nil
 	}
-	return [][]string{compose(o, "--profile", "runtime", "rm", "--stop", "--force", "engine"), up}, nil
+	return [][]string{compose(dir, "--profile", "runtime", "rm", "--stop", "--force", "engine"), up}, nil
 }
 
-// loginStatus returns the command that asks the engine in service whether it is signed in.
-func loginStatus(o Options, service string) []string {
-	return quiet(o, "run", "--rm", "-T", service, "login", "--status")
+// loginStatus returns the command that asks the engine in service of the install directory dir whether it is signed in.
+func loginStatus(dir, service string) []string {
+	return quiet(dir, "run", "--rm", "-T", service, "login", "--status")
 }
 
 // done runs the status command of args with its output on stdout and stderr, and reports whether it answers that the
@@ -221,7 +221,7 @@ func dialogue(ctx context.Context, o Options, step []string) error {
 	} else {
 		run = append(run, "-T")
 	}
-	args := quiet(o, append(run, step...)...)
+	args := quiet(o.Dir, append(run, step...)...)
 	err := command(ctx, o, args).Run()
 	var exitErr *exec.ExitError
 	switch {
@@ -255,14 +255,14 @@ func commands(o Options, args ...[]string) func(ctx context.Context, stdout, std
 	}
 }
 
-// compose returns the docker compose command line with args for the install directory.
-func compose(o Options, args ...string) []string {
-	return append([]string{"docker", "compose", "--project-directory", o.Dir}, args...)
+// compose returns the docker compose command line with args for the install directory dir.
+func compose(dir string, args ...string) []string {
+	return append([]string{"docker", "compose", "--project-directory", dir}, args...)
 }
 
-// quiet returns the docker compose command line with args for the install directory, without progress lines.
-func quiet(o Options, args ...string) []string {
-	return compose(o, append([]string{"--progress", "quiet"}, args...)...)
+// quiet returns the docker compose command line with args for the install directory dir, without progress lines.
+func quiet(dir string, args ...string) []string {
+	return compose(dir, append([]string{"--progress", "quiet"}, args...)...)
 }
 
 // command returns the command of args, run in the install directory on the installer's streams.

@@ -63,9 +63,8 @@ func TestTheEngineIsAskedInTheServiceThatRunsIt(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			o := Options{Dir: "/srv/duq"}
 			in, err := engineService(name)
-			got := loginStatus(o, in)
+			got := loginStatus("/srv/duq", in)
 			want := []string{"docker", "compose", "--project-directory", "/srv/duq", "--progress", "quiet",
 				"run", "--rm", "-T", service, "login", "--status"}
 			if err != nil || !slices.Equal(got, want) {
@@ -89,7 +88,7 @@ func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *test
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, err := starting(Options{Dir: "/srv/duq"}, name)
+			got, err := starting("/srv/duq", name)
 			if err != nil || !slices.EqualFunc(got, want, slices.Equal) {
 				t.Errorf("the start's commands are %q, %v; want %q", got, err, want)
 			}

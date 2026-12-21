@@ -36,7 +36,7 @@ func Switch(ctx context.Context, o SwitchOptions) error {
 			return err
 		}
 		options := Options{Dir: o.Dir}
-		start, err := starting(options, o.Engine)
+		start, err := starting(o.Dir, o.Engine)
 		if err != nil {
 			return err
 		}
