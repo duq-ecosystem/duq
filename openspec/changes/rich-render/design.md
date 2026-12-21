@@ -13,9 +13,10 @@ of Markdown is shown as.
 
 ### D-1. The form
 
-A text is a list of blocks. A block is a paragraph, a pre-formatted block with its language, or a quotation holding
-blocks. The text of a paragraph is a flat list of runs; a run is a string with its marks: bold, italic,
-strikethrough, code, and the address of a link. No offsets and no UTF-16 positions are kept in the form.
+A text is a list of blocks. A block is a paragraph, a pre-formatted block with its language, or a quotation. The
+text of a block is a flat list of runs; a run is a string with its marks: bold, italic, strikethrough, code, and the
+address of a link. A quotation holds the runs of one paragraph, as a quotation of the Bot API did before: code and
+a quotation inside it end it, and it opens again after them. No offsets and no UTF-16 positions are kept in the form.
 
 ### D-2. From Markdown to the form
 
