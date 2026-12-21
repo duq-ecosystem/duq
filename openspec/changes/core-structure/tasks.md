@@ -24,7 +24,7 @@
 ## 5. The rules
 
 - [x] 5.1 `docs/architecture.md` `A-2`, `A-3`; the depguard rules of `.golangci.yaml`; the rows of `AGENTS.md`
-- [ ] 5.2 Build, linter, unit tests, integration tests, `govulncheck`, `openspec validate --all --strict`
+- [x] 5.2 Build, linter, unit tests, integration tests, `govulncheck`, `openspec validate --all --strict`
 
 ## 6. Production
 
