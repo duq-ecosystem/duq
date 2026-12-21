@@ -9,7 +9,7 @@
 
 - [x] 2.1 D-6, D-7, D-8
 - [x] 2.2 D-9
-- [ ] 2.3 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code and of `nolint` directives before and after
+- [x] 2.3 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code and of `nolint` directives before and after
 
 ## 3. Production
 
