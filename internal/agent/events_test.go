@@ -1,14 +1,18 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
 	"strconv"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 )
 
 func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
@@ -244,5 +248,65 @@ func TestTheModelSeesTheMarkOfACommand(t *testing.T) {
 	}
 	if got := c.state.messages(through); !reflect.DeepEqual(got, want[:2]) {
 		t.Fatalf("the summarising call summarises %v, want the turn of the command as its call sent it, %v", got, want[:2])
+	}
+}
+
+// Pipeline: The events read what was stored before.
+func TestTheEventsReadWhatWasStoredBefore(t *testing.T) {
+	t.Parallel()
+	const (
+		requested = `{"id":"1-1","tool":"delete_note","description":"Deletes a note.","arguments":{"path":"old.md"},"channel":"primary","address":"42"}`
+		shown     = `{"id":"1-1","message_id":"7"}`
+		decided   = `{"id":"1-1","status":"approved"}`
+	)
+	ctx := context.Background()
+	j := journaltest.New()
+	in := mustEvent(t, 0, inputReceived, inputData{Kind: kindMessage, Channel: "primary", Address: "42", Message: textOf(dialog.User, "delete old.md")})
+	in.Origin = "primary:1"
+	asked := appendEvent(t, j, in)
+	appendEvent(t, j, mustEvent(t, asked, turnStarted, struct{}{}))
+	appendEvent(t, j, mustEvent(t, asked, modelReplied, repliedData{Message: textOf(dialog.Assistant, "Waiting."), Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}))
+	appendEvent(t, j, journal.Event{Turn: asked, Type: approvalRequested, Data: json.RawMessage(requested)})
+	appendEvent(t, j, mustEvent(t, asked, turnFinished, finishedData{}))
+	appendEvent(t, j, mustEvent(t, asked, answerDelivered, struct{}{}))
+	appendEvent(t, j, journal.Event{Turn: asked, Type: approvalShown, Data: json.RawMessage(shown)})
+	press := mustEvent(t, 0, inputReceived, inputData{Kind: kindApproval, Channel: "primary", Address: "42", ApprovalID: "1-1", Approved: true})
+	press.Origin = "primary:2"
+	pressed := appendEvent(t, j, press)
+	appendEvent(t, j, mustEvent(t, pressed, turnStarted, struct{}{}))
+
+	l := &ledger{log: discard, journal: j, wake: make(chan struct{}, 1)}
+	l.state.kinds = map[kind]inputKind{kindMessage: {}, kindApproval: {start: (*state).addApprovalContext, seen: (*turn).approvalNotice}}
+	if err := l.refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ap := l.state.approval("1-1")
+	if ap == nil || !ap.shown || ap.messageID != "7" || ap.Tool != "delete_note" || ap.Description != "Deletes a note." ||
+		string(ap.Arguments) != `{"path":"old.md"}` || ap.Channel != "primary" || ap.Address != "42" {
+		t.Fatalf("the open approval is %+v, want 1-1 of delete_note shown as 7 at primary 42", ap)
+	}
+	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
+	r := &approvals{channels: map[string]channel.Approvals{"primary": primary}, place: &place{channel: "primary", address: "42"}, ledger: l}
+	if goOn, err := r.decide(ctx, pressed, ap, channel.ApprovalApproved); !goOn || err != nil {
+		t.Fatalf("decide returned %v, %v", goOn, err)
+	}
+	if len(l.state.approvals) != 0 {
+		t.Fatalf("%d approvals are open after approval.decided, want none", len(l.state.approvals))
+	}
+	decision := l.state.turn(pressed)
+	want := approval.Pending{ID: "1-1", Tool: "delete_note", Description: "Deletes a note.", Arguments: json.RawMessage(`{"path":"old.md"}`)}
+	if decision == nil || decision.decided == nil || !reflect.DeepEqual(decision.decided.Pending, want) || decision.decided.status != channel.ApprovalApproved {
+		t.Fatalf("the turn of the press holds %+v, want %+v approved", decision, want)
+	}
+
+	again, err := r.requestEvents(asked, []approval.Pending{decision.decided.Pending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shownAgain := mustEvent(t, asked, approvalShown, approvalShownData{ID: ap.ID, MessageID: ap.messageID})
+	decidedAgain := eventsOfType(t, j, approvalDecided)
+	stored := []string{string(again[0].Data), string(shownAgain.Data), string(decidedAgain[0].Data)}
+	if want := []string{requested, shown, decided}; !slices.Equal(stored, want) {
+		t.Fatalf("the facts are stored as %q, want %q", stored, want)
 	}
 }
