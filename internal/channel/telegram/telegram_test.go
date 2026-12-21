@@ -612,3 +612,36 @@ func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 		t.Fatalf("the calls are %+v, want a long poll of DUQ_TELEGRAM_POLL_TIMEOUT, then a confirming getUpdates from 10 for one update that does not wait", calls)
 	}
 }
+
+// sentMarkdown returns the Markdown of the rich message of the one call of calls.
+func sentMarkdown(t *testing.T, calls []call) string {
+	t.Helper()
+	if len(calls) != 1 {
+		t.Fatalf("the calls are %+v, want one", calls)
+	}
+	message, ok := calls[0].body["rich_message"].(map[string]any)
+	if !ok {
+		t.Fatalf("the call %+v sends no rich message", calls[0])
+	}
+	markdown, ok := message["markdown"].(string)
+	if !ok {
+		t.Fatalf("the rich message %v holds no Markdown", message)
+	}
+	return markdown
+}
+
+func TestALineBreakInsideAParagraphReachesTelegramAsALineBreak(t *testing.T) {
+	t.Parallel()
+	const text = "first\nsecond\n\n- item\n- item\n\n```\ncode\nmore\n```"
+	const want = "first  \nsecond\n\n- item  \n- item\n\n```\ncode\nmore\n```"
+	c, r := recording(t, sentMessages())
+	if err := c.Send(t.Context(), "4242", text); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentMarkdown(t, r.Calls()); got != want {
+		t.Fatalf("the message is %q, want %q", got, want)
+	}
+	if got := draftOf(t, text); got != want {
+		t.Fatalf("the draft is %q, want %q", got, want)
+	}
+}

@@ -191,3 +191,13 @@ func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
 		}
 	}
 }
+
+// draftOf returns the Markdown of the rich message Draft sends to Telegram for the answer.
+func draftOf(t *testing.T, answer string) string {
+	t.Helper()
+	c, r := recording(t, func(string) (int, string) { return http.StatusOK, acknowledged })
+	if err := c.Draft(t.Context(), "42", 7, channel.Draft{Text: answer}); err != nil {
+		t.Fatal(err)
+	}
+	return sentMarkdown(t, r.Calls())
+}
