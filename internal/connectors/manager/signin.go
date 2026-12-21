@@ -4,27 +4,19 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// SignIns are the sign-ins to MCP servers under way, kept in memory only, and what a sign-in needs: the public
-// address of Duq, the time a sign-in may take to give its link and in all, and tell, which sends the owner a text in
-// the default channel.
+// SignIns are the sign-ins to MCP servers under way, kept in memory only, each ended when the core stops.
 type SignIns struct {
-	publicURL string
-	start     time.Duration
-	timeout   time.Duration
-	tell      func(ctx context.Context, text string)
-
 	mu sync.Mutex
+	// stopped reports that the core stopped: a sign-in begun after it ends at once.
+	stopped bool
 	// states holds, by the state of its link, where the callback of a sign-in under way gives what it was sent.
 	states map[string]chan callback
 	// under holds the sign-in under way of a connector, by the connector's name.
 	under map[string]*signIn
-	// running counts the sign-ins started, which Close waits for.
-	running sync.WaitGroup
 }
 
 // callback is what the authorization server sent to the redirect address: an authorization, or the error it gave.
@@ -33,13 +25,20 @@ type callback struct {
 	err           error
 }
 
-// NewSignIns returns the sign-ins of Duq at the public address publicURL, or of an installation without one when it
-// is empty, each ended when it gave no link after start or did not end after timeout, that tell the owner their end
-// by tell.
-func NewSignIns(publicURL string, start, timeout time.Duration, tell func(ctx context.Context, text string)) *SignIns {
-	return &SignIns{
-		publicURL: publicURL, start: start, timeout: timeout, tell: tell, states: map[string]chan callback{},
-		under: map[string]*signIn{},
+// NewSignIns returns the sign-ins of the core that runs in run, each ended, telling nothing, when run ends.
+func NewSignIns(run context.Context) *SignIns {
+	s := &SignIns{states: map[string]chan callback{}, under: map[string]*signIn{}}
+	context.AfterFunc(run, s.stop)
+	return s
+}
+
+// stop ends every sign-in under way and every one begun after it.
+func (s *SignIns) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = true
+	for _, p := range s.under {
+		p.stop()
 	}
 }
 
@@ -106,7 +105,7 @@ func (s *SignIns) fetch(p *signIn) connectors.Fetch {
 }
 
 // join returns the sign-in under way of the connector name, or a new one with the context it runs in, made of ctx
-// without its end, and reports whether it is new.
+// without its end, ended already when the core stopped, and reports whether it is new.
 func (s *SignIns) join(ctx context.Context, name string) (*signIn, context.Context, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -114,6 +113,9 @@ func (s *SignIns) join(ctx context.Context, name string) (*signIn, context.Conte
 		return p, nil, false
 	}
 	signing, stop := context.WithCancel(context.WithoutCancel(ctx))
+	if s.stopped {
+		stop()
+	}
 	p := &signIn{stop: stop, ready: make(chan struct{})}
 	s.under[name] = p
 	return p, signing, true
@@ -172,16 +174,6 @@ func (s *SignIns) Refuse(state, code string) (reason string, known bool) {
 	return err.Error(), true
 }
 
-// Close ends every sign-in under way and waits until each has ended.
-func (s *SignIns) Close() {
-	s.mu.Lock()
-	for _, p := range s.under {
-		p.stop()
-	}
-	s.mu.Unlock()
-	s.running.Wait()
-}
-
 // refusal is the error an authorization server sent to the redirect address.
 type refusal string
 
@@ -195,7 +187,7 @@ func (r refusal) Error() string {
 func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool) (string, error) {
 	p, signing, started := m.signIns.join(ctx, c.Name)
 	if started {
-		m.signIns.running.Go(func() { m.signIn(signing, c, again, p) })
+		go m.signIn(signing, c, again, p)
 	}
 	select {
 	case <-p.ready:
@@ -216,22 +208,23 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool)
 var errLate = errors.New("its sign-in did not start in time")
 
 // signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
-// within the start. A sign-in ended by forget, which cancels ctx, tells nothing. Otherwise it tells the owner its end
+// within the start. A sign-in ended by forget or by the core's stop, which cancel ctx, tells nothing. Otherwise it tells the owner its end
 // when it gave a link, and gives its end to the request that started it, dropping a connection that did not sign in.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool, p *signIn) {
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
-	starting, stop := context.WithTimeout(started, m.signIns.start)
+	starting, stop := context.WithTimeout(started, m.config.SignInStart)
 	defer stop()
 	context.AfterFunc(starting, func() {
 		if !p.linked() {
 			late(errLate)
 		}
 	})
-	signing, cancel := context.WithTimeout(started, m.signIns.timeout)
+	signing, cancel := context.WithTimeout(started, m.config.SignInTimeout)
 	defer cancel()
 	text, err := m.signedIn(signing, c, again, p)
 	if ctx.Err() != nil {
+		m.signIns.end(c.Name, p)
 		p.give("", "")
 		return
 	}
@@ -239,7 +232,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool
 	linked := p.linked()
 	text = signInEnd(signing, c, linked, text, err)
 	if linked {
-		m.signIns.tell(ctx, text)
+		m.tell(ctx, text)
 		return
 	}
 	if err != nil && !again {

@@ -157,6 +157,27 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 	})
 }
 
+func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture()
+		f.signingServer()
+		must(t)(f.manager.Connect(t.Context(), signing))
+
+		f.stop()
+		synctest.Wait()
+
+		select {
+		case told := <-f.told:
+			t.Fatalf("the owner was told %q, want nothing", told)
+		default:
+		}
+		if f.code("1") {
+			t.Fatal("the state of the link is known after the core stopped, want it unknown")
+		}
+	})
+}
+
 // grant keeps the sign-in g of the connector srv.
 func (f *fixture) grant(t *testing.T, g string) {
 	t.Helper()

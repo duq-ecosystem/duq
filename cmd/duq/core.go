@@ -124,10 +124,11 @@ type ConnectorsConfig struct {
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns, that tells the shipped servers first, reaches the servers and the registry
-// through transport and logs to log.
+// in keys, signed in to by signIns of Duq at the public address publicURL, that tells the shipped servers first,
+// reaches the servers and the registry through transport, tells the owner the end of a sign-in by tell and logs to log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
-	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
+	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, tell func(ctx context.Context, text string),
+	log *slog.Logger,
 ) (*manager.Manager, error) {
 	shipped, err := featured()
 	if err != nil {
@@ -136,7 +137,10 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 	timeout := c.Timeout.Duration()
 	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
 		connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout), shipped, keys, signIns,
-		int(c.ToolsLimit), int(c.TextLimit)), nil
+		manager.Config{
+			PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
+			Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
+		}, tell), nil
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
@@ -251,8 +255,8 @@ func (p program) server(ctx context.Context, cfg setup, db database, store secre
 		return nil, err
 	}
 	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = manager.NewSignIns(cfg.URL, cfg.Timeout.Duration(), cfg.SignInTimeout.Duration(), s.tell)
-	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, log)
+	s.signIns = manager.NewSignIns(ctx)
+	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, cfg.URL, s.tell, log)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
 	}

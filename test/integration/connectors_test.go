@@ -29,7 +29,7 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 		{Name: "b\x00d", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}})
 	manager := manager.New(store, store, servers, &connectorstest.Registry{}, nil, secretstest.New(),
-		manager.NewSignIns("", time.Minute, time.Minute, nil), 200, 16384)
+		manager.NewSignIns(t.Context()), manager.Config{SignInStart: time.Minute, SignInTimeout: time.Minute, Tools: 200, Text: 16384}, nil)
 
 	if _, err := manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil {
 		t.Fatalf("Connect returned %v", err)

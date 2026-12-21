@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -31,19 +32,30 @@ type Manager struct {
 	catalogue *catalogue
 	vault     *vault
 	signIns   *SignIns
-	// tools is the most tools kept of a server, and text the most bytes of a tool's description and of its schema.
-	tools, text int
+	config    Config
+	// tell sends the owner a text in the default channel.
+	tell func(ctx context.Context, text string)
+}
+
+// Config is how the manager connects the servers.
+type Config struct {
+	// PublicURL is the public address of Duq, empty for an installation without one.
+	PublicURL string
+	// SignInStart is the time a sign-in may take to give its link, and SignInTimeout the time it may take in all.
+	SignInStart, SignInTimeout time.Duration
+	// Tools is the most tools kept of a server, and Text the most bytes of a tool's description and of its schema.
+	Tools, Text int
 }
 
 // New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
 // shipped list featured and in the registry, with their keys and sign-ins in the store of secrets, signed in to by
-// signIns, that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
+// signIns, configured by config, that tells the owner the end of a sign-in by tell.
 func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
-	featured []Featured, keys secrets.Store, signIns *SignIns, tools, text int,
+	featured []Featured, keys secrets.Store, signIns *SignIns, config Config, tell func(ctx context.Context, text string),
 ) *Manager {
 	return &Manager{
 		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
-		vault: newVault(keys, signIns.publicURL), signIns: signIns, tools: tools, text: text,
+		vault: newVault(keys, config.PublicURL), signIns: signIns, config: config, tell: tell,
 	}
 }
 
@@ -207,7 +219,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, again bool) (string, error) {
 	var text string
 	switch {
-	case m.signIns.publicURL == "":
+	case m.config.PublicURL == "":
 		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
 			"run the install command again and give one."
 	case c.Transport != connectors.StreamableHTTP:
@@ -262,7 +274,7 @@ func (m *Manager) choose(c connectors.Connector, definitions []connectors.Defini
 		model := toolName(c.Name, d.Name)
 		text := d.Name + d.Description + string(d.InputSchema)
 		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
-			len(d.Description) > m.text || len(d.InputSchema) > m.text || len(kept) == m.tools {
+			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || len(kept) == m.config.Tools {
 			left = append(left, d.Name)
 			continue
 		}

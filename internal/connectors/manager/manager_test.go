@@ -43,7 +43,10 @@ type fixture struct {
 	servers  *connectorstest.Servers
 	registry *connectorstest.Registry
 	signIns  *manager.SignIns
+	public   string
 	told     chan string
+	// stop ends the context the sign-ins run in, as the core's stop does.
+	stop context.CancelFunc
 }
 
 // newFixture returns the fixture of Duq at publicURL whose registry holds the entries.
@@ -55,9 +58,10 @@ func newFixture(entries ...connectors.Entry) *fixture {
 func newFixtureAt(public string, entries ...connectors.Entry) *fixture {
 	f := &fixture{
 		store: connectorstest.New(), secrets: secretstest.New(), servers: connectorstest.NewServers(),
-		registry: &connectorstest.Registry{Entries: entries}, told: make(chan string, 1),
+		registry: &connectorstest.Registry{Entries: entries}, public: public, told: make(chan string, 1),
 	}
-	f.signIns = manager.NewSignIns(public, timeout, signInTimeout, func(_ context.Context, text string) { f.told <- text })
+	run, stop := context.WithCancel(context.Background())
+	f.signIns, f.stop = manager.NewSignIns(run), stop
 	f.manager = f.built(f.store, f.secrets, 200, 16384)
 	return f
 }
@@ -65,7 +69,9 @@ func newFixtureAt(public string, entries ...connectors.Entry) *fixture {
 // built returns a Manager of the fixture over the store of connectors store and the store of secrets keys, that keeps
 // at most tools tools of a server, each with a description and a schema of at most text bytes.
 func (f *fixture) built(store connectors.Store, keys secrets.Store, tools, text int) *manager.Manager {
-	return manager.New(store, f.store, f.servers, f.registry, shipped, keys, f.signIns, tools, text)
+	return manager.New(store, f.store, f.servers, f.registry, shipped, keys, f.signIns, manager.Config{
+		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
+	}, func(_ context.Context, text string) { f.told <- text })
 }
 
 // definitions returns the definitions of the tools of the names, each described as Does <name>.
