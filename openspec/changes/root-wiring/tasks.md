@@ -6,7 +6,7 @@
 
 ## 2. The installer
 
-- [ ] 2.1 `Environ` and `Transport` in the options; the screen takes the environment; the linter's forbidden calls under `internal/install` (D-4)
+- [x] 2.1 `Environ` and `Transport` in the options; the screen takes the environment; the linter's forbidden calls under `internal/install` (D-4)
 - [ ] 2.2 `compose`, `starting`, `configure` take what they use (D-4)
 - [ ] 2.3 `runtimePath`, the one lookup of the adapter, `runCommand`, `inCore`, `interrupted`, `adapter.Runtime` (D-5)
 

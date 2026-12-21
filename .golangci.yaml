@@ -65,6 +65,10 @@ linters:
         - pattern: ^os\.Exit$
         - pattern: ^testing\.Short$
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
+        - pattern: ^os\.(Environ|Getenv)$
+          msg: the installer takes the environment from its options
+        - pattern: ^http\.(DefaultTransport|DefaultClient)$
+          msg: the installer takes the HTTP transport from its options
     depguard:
       rules:
         dialog:
@@ -674,6 +678,10 @@ linters:
           - gocognit
           - funlen
           - gochecknoglobals
+      - path-except: ^internal/install/
+        linters:
+          - forbidigo
+        text: the installer takes the (environment|HTTP transport) from its options
       - path: ^cmd/[^/]+/main\.go$
         linters:
           - forbidigo

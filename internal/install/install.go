@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,10 @@ type Options struct {
 	Err io.Writer
 	// Env looks a variable up in the environment.
 	Env func(string) (string, bool)
+	// Environ is the same environment as KEY=value lines: what a program the installer starts runs with.
+	Environ []string
+	// Transport carries the installer's HTTP calls.
+	Transport http.RoundTripper
 	// Home is the home directory of the installing user.
 	Home string
 	// Screen shows the questions and the steps.

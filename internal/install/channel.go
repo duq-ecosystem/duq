@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os/exec"
 	"strings"
 
@@ -59,7 +58,7 @@ func keepCredential(ctx context.Context, o Options, credential channel.Credentia
 		question := screen.Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt}
 		var err error
 		answer, err = o.Screen.Ask(ctx, question, func(ctx context.Context, answer string) (string, error) {
-			return credential.Check(ctx, answer, value, http.DefaultTransport)
+			return credential.Check(ctx, answer, value, o.Transport)
 		})
 		if err != nil {
 			return err
