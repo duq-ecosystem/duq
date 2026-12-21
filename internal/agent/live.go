@@ -57,7 +57,6 @@ type drafter struct {
 	changed chan struct{}
 	stop    chan struct{}
 	done    chan struct{}
-	once    sync.Once
 }
 
 // startDrafter starts showing the draft id at the address through drafts, beginning with the empty draft of a turn
@@ -77,8 +76,9 @@ func startDrafter(call context.Context, cancel context.CancelCauseFunc, drafts c
 	return d
 }
 
-// run shows the latest message on every signal until the stop or a failed draft, whose error it returns. A draft the
-// channel's limits hold is not a failure: the next signal tries again.
+// run shows the latest message on every signal until the stop or a failed draft, whose error it returns; once the call
+// has ended, cancelling it with that error changes nothing. A draft the channel's limits hold is not a failure: the
+// next signal tries again.
 func (d *drafter) run(call context.Context) error {
 	for {
 		select {
@@ -94,11 +94,7 @@ func (d *drafter) run(call context.Context) error {
 		d.mu.Lock()
 		m := d.latest
 		d.mu.Unlock()
-		err := d.drafts.Draft(call, d.address, d.id, draftOf(m))
-		switch {
-		case call.Err() != nil:
-			return nil //nolint:nilerr // the call ended: the drafter stops without a failure.
-		case err != nil && !errors.Is(err, channel.ErrDraftLater):
+		if err := d.drafts.Draft(call, d.address, d.id, draftOf(m)); err != nil && !errors.Is(err, channel.ErrDraftLater) {
 			return err
 		}
 	}
@@ -124,10 +120,11 @@ func (d *drafter) watcher() func(dialog.Message) {
 }
 
 // close stops the drafter and waits until it has stopped: a draft call on its way completes, and none starts after.
+// It is called once.
 func (d *drafter) close() {
 	if d == nil {
 		return
 	}
-	d.once.Do(func() { close(d.stop) })
+	close(d.stop)
 	<-d.done
 }

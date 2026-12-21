@@ -1,0 +1,112 @@
+package agent
+
+import (
+	_ "embed"
+	"fmt"
+	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+)
+
+// systemText is the system text of Duq with the place of the silence marker.
+//
+//go:embed system.md
+var systemText string
+
+// system returns the system text of Duq, given to the model in every call.
+func system() string {
+	return fmt.Sprintf(systemText, silence)
+}
+
+// compaction is the instruction that has the model summarise the conversation before it.
+//
+//go:embed compaction.md
+var compaction string
+
+// entry is a message of the context with the seq of the input.received of its turn.
+type entry struct {
+	turn    int64
+	message dialog.Message
+}
+
+// messageSeen returns the message of a turn of a message or a version as the model sees it: preceded by the notice of
+// every approval it left unanswered and by the mark of its command.
+func (t *turn) messageSeen() dialog.Message {
+	if len(t.unanswered) == 0 && t.input.Command == "" {
+		return t.input.Message
+	}
+	var b strings.Builder
+	for _, ap := range t.unanswered {
+		fmt.Fprintf(&b, "[unanswered approval for %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]\n", ap.Tool, string(ap.Arguments))
+	}
+	if t.input.Command != "" {
+		fmt.Fprintf(&b, "[command /%s]\n", t.input.Command)
+	}
+	b.WriteString(t.input.Message.Text())
+	return dialog.TextMessage(t.input.Message.Role, b.String())
+}
+
+// approvalNotice returns the message of a turn of an approval as the model sees it: the notice of its decision and,
+// of an approved call, its outcome.
+func (t *turn) approvalNotice() dialog.Message {
+	d := t.decided
+	if d.status == channel.ApprovalRejected {
+		return dialog.TextMessage(dialog.User, fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments)))
+	}
+	outcome := "executed"
+	if t.executed.IsError {
+		outcome = "error"
+	}
+	return dialog.TextMessage(dialog.User, fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, t.executed.Content))
+}
+
+// messages returns the messages of the context of the turns up to the one whose input.received has the seq through.
+func (s *state) messages(through int64) []dialog.Message {
+	var out []dialog.Message
+	for _, e := range s.context {
+		if e.turn <= through {
+			out = append(out, e.message)
+		}
+	}
+	return out
+}
+
+// full reports whether the context has reached the size of the limit.
+func (s *state) full(limit int64) bool { return s.size >= limit }
+
+// request returns the model call of the turn seq: the system text, the summary, the context up to the turn and the
+// engine session.
+func (s *state) request(seq int64) engine.Request {
+	return engine.Request{System: system(), Summary: summary(s.summary), Messages: s.messages(seq), Session: s.session}
+}
+
+// summarising returns the call that has the model summarise the turns of the context that started before the turn
+// current but the latest keep of them, or all of them when that leaves none, and the seq of the latest turn it
+// summarises. A context without a turn before current has nothing to summarise, and summarising fails.
+func (s *state) summarising(current int64, keep int) (engine.Request, int64, error) {
+	var turns []int64
+	for _, e := range s.context {
+		if e.turn < current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
+			turns = append(turns, e.turn)
+		}
+	}
+	if len(turns) == 0 {
+		return engine.Request{}, 0, fmt.Errorf("the context holds no turn before turn %d to summarise", current)
+	}
+	through := turns[len(turns)-1]
+	if len(turns) > keep {
+		through = turns[len(turns)-keep-1]
+	}
+	messages := append(s.messages(through), dialog.TextMessage(dialog.User, compaction))
+	return engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}, through, nil
+}
+
+// summary returns the block of the conversation's summary given to the model before the messages; empty for none.
+func summary(text string) string {
+	if text == "" {
+		return ""
+	}
+	return "<conversation_summary>\n" + text + "\n</conversation_summary>"
+}

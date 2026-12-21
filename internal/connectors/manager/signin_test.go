@@ -108,10 +108,10 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 		f.signingServer()
 		must(t)(f.manager.Connect(t.Context(), signing))
 
-		known, err := f.signIns.Refuse("1", "access_denied")
+		reason, known := f.signIns.Refuse("1", "access_denied")
 
-		if !known || err == nil || err.Error() != "the service refused: access_denied" {
-			t.Fatalf("Refuse returned %v, %v; want the state known and the refusal", known, err)
+		if !known || reason != "the service refused: access_denied" {
+			t.Fatalf("Refuse returned %q, %v; want the refusal and the state known", reason, known)
 		}
 		if told, want := <-f.told, "srv.test did not sign in: the service refused: access_denied"; told != want {
 			t.Fatalf("the owner was told %q, want %q", told, want)

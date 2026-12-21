@@ -11,35 +11,35 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/api"
+	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
-// checkHealth serves GET /health by the core's handler of the revision R on the database ping pings, logging to log,
-// and returns the response.
-func checkHealth(log *slog.Logger, ping func(context.Context) error) *httptest.ResponseRecorder {
-	h := api.Health(log, ping, "R")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", nil))
-	return rec
-}
-
-func TestHealthWithTheDatabaseReachable(t *testing.T) {
+func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 	t.Parallel()
-	rec := checkHealth(slog.New(slog.DiscardHandler), func(context.Context) error { return nil })
+	for _, c := range []struct {
+		name   string
+		ping   error
+		status int
+		body   string
+		logged string
+	}{
+		{name: "reachable", ping: nil, status: http.StatusOK, body: `{"version":"R","postgres":true}`},
+		{name: "unreachable", ping: errors.New("connection refused"), status: http.StatusServiceUnavailable, body: `{"version":"R","postgres":false}`, logged: `"level":"ERROR","msg":"database ping","error":"connection refused"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var log bytes.Buffer
+			h := api.Core(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return c.ping }, "R", nodestest.New())
+			rec := httptest.NewRecorder()
 
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"version":"R","postgres":true}` {
-		t.Fatalf("GET /health answered %d %q, want 200 {\"version\":\"R\",\"postgres\":true}", rec.Code, rec.Body.String())
-	}
-}
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil))
 
-func TestHealthWithTheDatabaseUnreachableLogsTheError(t *testing.T) {
-	t.Parallel()
-	var log bytes.Buffer
-	rec := checkHealth(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return errors.New("connection refused") })
-
-	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"version":"R","postgres":false}` {
-		t.Fatalf("GET /health answered %d %q, want 503 {\"version\":\"R\",\"postgres\":false}", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(log.String(), `"level":"ERROR"`) || !strings.Contains(log.String(), `"error":"connection refused"`) {
-		t.Fatalf("the log holds %q, want the ping's error at the level error", log.String())
+			if rec.Code != c.status || strings.TrimSpace(rec.Body.String()) != c.body {
+				t.Errorf("GET /health = %d %q, want %d %q", rec.Code, rec.Body.String(), c.status, c.body)
+			}
+			if !strings.Contains(log.String(), c.logged) {
+				t.Errorf("the log holds %q, want %q in it", log.String(), c.logged)
+			}
+		})
 	}
 }

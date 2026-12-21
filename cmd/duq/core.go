@@ -362,10 +362,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 func (s *server) servers(ctx context.Context) (httpServer, publicServer *http.Server, linkServer *grpc.Server) {
 	linkServer = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
 	linkServer.RegisterService(s.nodes.Service())
-	mux := http.NewServeMux()
-	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
-	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))
-	return s.httpServer(ctx, mux), s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns)), linkServer
+	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns)), linkServer
 }
 
 // tell sends the owner the text in the default channel, and logs a text it could not send: a sign-in that ends
@@ -376,10 +373,10 @@ func (s *server) tell(ctx context.Context, text string) {
 	}
 }
 
-// httpServer returns the HTTP server of the routes of mux, whose requests live in ctx.
-func (s *server) httpServer(ctx context.Context, mux http.Handler) *http.Server {
+// httpServer returns the HTTP server of the routes, whose requests live in ctx.
+func (s *server) httpServer(ctx context.Context, routes http.Handler) *http.Server {
 	return &http.Server{ //nolint:gosec // G112: both ports are published on loopback only; the public requests are taken by the edge or the owner's web server in front of the public port.
-		Handler:     api.WithRequestID(s.log, mux),
+		Handler:     routes,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 }

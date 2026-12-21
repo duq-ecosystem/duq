@@ -19,6 +19,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
@@ -103,11 +104,11 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 		Session: "session-2",
 	}
 	received := make(chan engine.Request, 1)
-	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		req.Watch = nil
 		received <- req
 		return want, nil
-	}})
+	}))
 
 	got, err := c.Step(t.Context(), sent)
 	if err != nil {
@@ -131,11 +132,11 @@ func TestTheLastReportedMessageAlwaysArrives(t *testing.T) {
 		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
 		Usage:   dialog.Usage{InputTokens: 3, OutputTokens: 1},
 	}
-	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		req.Watch(thinking)
 		req.Watch(writing)
 		return want, nil
-	}})
+	}))
 
 	var watched []dialog.Message
 	got, err := c.Step(t.Context(), engine.Request{
@@ -156,10 +157,10 @@ func TestTheLastReportedMessageAlwaysArrives(t *testing.T) {
 func TestStepWithoutWatchIgnoresWhatTheEngineReports(t *testing.T) {
 	t.Parallel()
 	want := engine.Reply{Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}}}
-	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		req.Watch(want.Message)
 		return want, nil
-	}})
+	}))
 
 	got, err := c.Step(t.Context(), engine.Request{})
 	if err != nil {
@@ -178,9 +179,9 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 		t.Run(named.Error(), func(t *testing.T) {
 			t.Parallel()
 			failed := fmt.Errorf("example: %w", named)
-			c := client(t, served{step: func(context.Context, engine.Request) (engine.Reply, error) {
+			c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
 				return engine.Reply{}, failed
-			}})
+			}))
 
 			_, err := c.Step(t.Context(), engine.Request{})
 			if !errors.Is(err, named) {
@@ -196,9 +197,9 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 func TestAnotherErrorKeepsItsText(t *testing.T) {
 	t.Parallel()
 	failed := errors.New("example: the runtime exited with status 2")
-	c := client(t, served{step: func(context.Context, engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
 		return engine.Reply{}, failed
-	}})
+	}))
 
 	_, err := c.Step(t.Context(), engine.Request{})
 	if err == nil || err.Error() != failed.Error() {
@@ -210,12 +211,12 @@ func TestCancelledStepIsCancelledInTheServedEngine(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{})
 	cancelled := make(chan struct{})
-	c := client(t, served{step: func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
 		close(entered)
 		<-ctx.Done()
 		close(cancelled)
 		return engine.Reply{}, ctx.Err()
-	}})
+	}))
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)
 	go func() {
@@ -273,7 +274,7 @@ func TestForwardsToolListingsAndCalls(t *testing.T) {
 	}
 	var gotList []tools.Tool
 	var gotPing, gotFail tools.Result
-	c := client(t, served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		if req.Tools == nil {
 			return engine.Reply{}, errors.New("req.Tools is nil")
 		}
@@ -291,7 +292,7 @@ func TestForwardsToolListingsAndCalls(t *testing.T) {
 			return engine.Reply{}, err
 		}
 		return want, nil
-	}})
+	}))
 
 	got, err := c.Step(t.Context(), engine.Request{
 		Messages: []dialog.Message{{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "ping"}}}},
@@ -330,11 +331,11 @@ func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 		return tools.Result{}, boom
 	})
 	serverErr := make(chan error, 1)
-	c := client(t, served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		_, err := req.Tools.Call(ctx, "ping", json.RawMessage(`{}`))
 		serverErr <- err
 		return engine.Reply{}, err
-	}})
+	}))
 
 	_, err := c.Step(t.Context(), engine.Request{Tools: provider})
 	if !errors.Is(err, boom) {
@@ -392,10 +393,10 @@ func (p failingListProvider) Call(context.Context, string, json.RawMessage) (too
 func TestToolListErrorFailsStep(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("cannot list tools")
-	c := client(t, served{step: func(context.Context, engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
 		t.Error("served engine should not be called when List fails")
 		return engine.Reply{}, nil
-	}})
+	}))
 
 	_, err := c.Step(t.Context(), engine.Request{Tools: failingListProvider{err: boom}})
 	if !errors.Is(err, boom) {
@@ -415,11 +416,11 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 		return tools.Result{}, ctx.Err()
 	})
 	serverErr := make(chan error, 1)
-	c := client(t, served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		_, err := req.Tools.Call(ctx, "wait", json.RawMessage(`{}`))
 		serverErr <- err
 		return engine.Reply{}, err
-	}})
+	}))
 
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)
@@ -447,7 +448,7 @@ func TestToolCallsAreAnsweredWhileMessagesAreReported(t *testing.T) {
 	provider.Add(tools.Tool{Name: "ping"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: string(args)}, nil
 	})
-	c := client(t, served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() {
@@ -475,7 +476,7 @@ func TestToolCallsAreAnsweredWhileMessagesAreReported(t *testing.T) {
 		return engine.Reply{
 			Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "ok"}}},
 		}, nil
-	}})
+	}))
 
 	var watched []string
 	reply, err := c.Step(t.Context(), engine.Request{
@@ -498,13 +499,13 @@ func TestWatchDoesNotBlockTheServedEngine(t *testing.T) {
 	reported := make(chan struct{})
 	large := dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: strings.Repeat("a", 1<<20)}}}
 	want := engine.Reply{Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "done"}}}}
-	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
 		for range 16 {
 			req.Watch(large)
 		}
 		close(reported)
 		return want, nil
-	}})
+	}))
 	got, err := c.Step(t.Context(), engine.Request{Watch: func(dialog.Message) { <-reported }})
 	if err != nil {
 		t.Fatalf("Step: %v", err)

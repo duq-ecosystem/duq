@@ -3,12 +3,15 @@ package agent
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"testing"
 	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 )
 
 // written is an assistant message with the reasoning, when not empty, and the text, when not empty.
@@ -50,148 +53,139 @@ func TestTheDraftOfAMessage(t *testing.T) {
 	}
 }
 
-// shownDraft is one draft call: its address, id and draft.
-type shownDraft struct {
-	address string
-	id      int64
-	draft   channel.Draft
+// drafting runs the agent on the channel with drafts whose engine's step is the step, and has it take the owner's
+// message, the turn 4; stop ends the run and returns what Run returned.
+func drafting(t *testing.T, ch *channeltest.Channel, step enginetest.Step) (stop func() error) {
+	t.Helper()
+	p := parts(t, ch.Drafts())
+	p.Engine = enginetest.New(step)
+	stop = running(t, p)
+	say(t, ch, message("7", "hello"))
+	return stop
 }
 
-// drafts is a channel.Drafts that runs a function for every draft.
-type drafts func(ctx context.Context, address string, id int64, d channel.Draft) error
+// empty is the line of the first draft of the turn 4, which has written nothing yet.
+const empty = "draft 4242 4:  | "
 
-func (f drafts) Draft(ctx context.Context, address string, id int64, d channel.Draft) error {
-	return f(ctx, address, id, d)
-}
-
-// recorded returns drafts that record every call and return what answer returns for it, the number of calls before it
-// given; and the record.
-func recorded(answer func(n int) error) (drafts, *[]shownDraft) {
-	var calls []shownDraft
-	return func(_ context.Context, address string, id int64, d channel.Draft) error {
-		calls = append(calls, shownDraft{address, id, d})
-		return answer(len(calls) - 1)
-	}, &calls
-}
-
-// none is the answer of a draft that was shown.
-func none(int) error { return nil }
-
-func TestTheFirstDraftIsTheThinking(t *testing.T) {
+func TestPipelineTheFirstDraftIsTheThinking(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f, calls := recorded(none)
-		d := startDrafter(t.Context(), func(error) {}, f, "42", 7)
-		synctest.Wait()
-		d.close()
-		if want := []shownDraft{{"42", 7, channel.Draft{}}}; !reflect.DeepEqual(*calls, want) {
-			t.Fatalf("the drafts are %v, want %v", *calls, want)
-		}
-	})
-}
-
-func TestOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
 		release := make(chan struct{})
-		f, calls := recorded(func(n int) error {
-			if n == 0 {
-				<-release
-			}
-			return nil
-		})
-		d := startDrafter(t.Context(), func(error) {}, f, "42", 7)
-		synctest.Wait()
-		d.watch(written("", "One"))
-		d.watch(written("", "One two"))
-		d.watch(written("", "One two three"))
-		close(release)
-		synctest.Wait()
-		d.close()
-		want := []shownDraft{{"42", 7, channel.Draft{}}, {"42", 7, channel.Draft{Text: "One two three"}}}
-		if !reflect.DeepEqual(*calls, want) {
-			t.Fatalf("the drafts are %v, want %v", *calls, want)
-		}
-	})
-}
-
-func TestNoDraftAfterTheOutcome(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		release := make(chan struct{})
-		f, calls := recorded(func(int) error {
+		stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 			<-release
-			return nil
+			return enginetest.Answer("ok")(ctx, req)
 		})
-		d := startDrafter(t.Context(), func(error) {}, f, "42", 7)
-		synctest.Wait()
-		d.watch(written("", "Late"))
-		closed := make(chan struct{})
-		go func() {
-			d.close()
-			close(closed)
-		}()
-		synctest.Wait()
+
+		if got := ch.Calls(); !slices.Equal(got, []string{empty}) {
+			t.Errorf("while the model writes the channel was called %q, want %q", got, empty)
+		}
 		close(release)
-		<-closed
-		if want := []shownDraft{{"42", 7, channel.Draft{}}}; !reflect.DeepEqual(*calls, want) {
-			t.Fatalf("the drafts are %v, want %v", *calls, want)
+		if err := stop(); err != nil {
+			t.Fatal(err)
 		}
 	})
 }
 
-func TestADraftTheLimitsHoldEndsNothing(t *testing.T) {
+func TestPipelineOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		f, calls := recorded(func(n int) error {
-			if n == 0 {
-				return channel.ErrDraftLater
+		ch := channeltest.New("example")
+		release := ch.Hold()
+		write := make(chan struct{})
+		stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			<-write
+			for _, text := range []string{"One", "One two", "One two three"} {
+				req.Watch(written("", text))
 			}
-			return nil
+			<-ctx.Done()
+			return engine.Reply{}, ctx.Err()
 		})
-		var cause error
-		d := startDrafter(t.Context(), func(err error) { cause = err }, f, "42", 7)
+
+		write <- struct{}{}
 		synctest.Wait()
-		d.watch(written("", "Hi"))
+		release()
 		synctest.Wait()
-		d.close()
-		want := []shownDraft{{"42", 7, channel.Draft{}}, {"42", 7, channel.Draft{Text: "Hi"}}}
-		if !reflect.DeepEqual(*calls, want) || cause != nil {
-			t.Fatalf("the drafts are %v and the cause %v, want %v and none", *calls, cause, want)
+
+		if got, want := ch.Calls(), []string{empty, "draft 4242 4: One two three | "}; !slices.Equal(got, want) {
+			t.Errorf("the channel was called %q, want %q", got, want)
+		}
+		if err := stop(); err != nil {
+			t.Fatal(err)
 		}
 	})
 }
 
-func TestAFailedDraftEndsTheCall(t *testing.T) {
+func TestPipelineNoDraftAfterTheOutcome(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		refused := errors.New("refused")
-		f, calls := recorded(func(int) error { return refused })
-		call, cancel := context.WithCancelCause(t.Context())
-		d := startDrafter(call, cancel, f, "42", 7)
+		ch := channeltest.New("example")
+		release := ch.Hold()
+		write := make(chan struct{})
+		stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			<-write
+			req.Watch(written("", "Late"))
+			return enginetest.Answer("ok")(ctx, req)
+		})
+
+		write <- struct{}{}
 		synctest.Wait()
-		d.watch(written("", "Hi"))
+		release()
 		synctest.Wait()
-		d.close()
-		if len(*calls) != 1 {
-			t.Errorf("the drafts are %v, want the first one only", *calls)
+
+		if err := stop(); err != nil {
+			t.Fatal(err)
 		}
-		err := failure(call, nil)
-		if err == nil || err.Error() != "the live answer could not be shown: refused" {
-			t.Fatalf("the failure of the call is %v, want the failed draft", err)
+		if got, want := ch.Calls(), []string{empty, "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel was called %q, want %q", got, want)
 		}
 	})
 }
 
-func TestARefusedDraftFailsTheTurn(t *testing.T) {
+func TestPipelineADraftTheLimitsHoldEndsNothing(t *testing.T) {
 	t.Parallel()
-	engineErr := errors.New("signal: killed")
-	call, cancel := context.WithCancelCause(t.Context())
-	if err := failure(call, engineErr); !errors.Is(err, engineErr) {
-		t.Errorf("the failure of a call without a failed draft is %v, want %v", err, engineErr)
-	}
-	cancel(draftError{errors.New("E")})
-	if err := failure(call, engineErr); err == nil || err.Error() != "the live answer could not be shown: E" {
-		t.Fatalf("the failure of a call whose draft failed is %v, want the draft's", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		ch.Fail(channel.ErrDraftLater)
+		write := make(chan struct{})
+		stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			<-write
+			req.Watch(written("", "Hi"))
+			<-write
+			return enginetest.Answer("Hi")(ctx, req)
+		})
+
+		ch.Fail(nil)
+		write <- struct{}{}
+		synctest.Wait()
+		write <- struct{}{}
+		synctest.Wait()
+
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := ch.Calls(), []string{empty, "draft 4242 4: Hi | ", "send 4242: Hi"}; !slices.Equal(got, want) {
+			t.Errorf("the channel was called %q, want %q", got, want)
+		}
+	})
+}
+
+func TestPipelineARefusedDraftFailsTheTurn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		ch.Fail(errors.New("refused"))
+		stop := drafting(t, ch, func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+			<-ctx.Done()
+			ch.Fail(nil)
+			return engine.Reply{}, errors.New("signal: killed")
+		})
+
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := ch.Calls(), []string{empty, "send 4242: Turn failed: the live answer could not be shown: refused"}; !slices.Equal(got, want) {
+			t.Errorf("the channel was called %q, want %q", got, want)
+		}
+	})
 }

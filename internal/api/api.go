@@ -5,43 +5,44 @@ package api
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 )
 
-type requestIDKey struct{}
+// requestIDHeader is the header that carries the identifier of a request in its response.
+const requestIDHeader = "X-Request-Id"
 
-// requestID returns the identifier WithRequestID stored in ctx.
-func requestID(ctx context.Context) string {
-	id, ok := ctx.Value(requestIDKey{}).(string)
-	if !ok {
-		panic("request without an identifier")
-	}
-	return id
+// Core returns the routes of the core's HTTP listener, each request with its identifier: the health check of the
+// build revision and of the database ping pings, and the lookup of a node of nodes.
+func Core(log *slog.Logger, ping func(ctx context.Context) error, revision string, nodes informer) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", health(log, ping, revision))
+	mux.Handle("GET /nodes/{name}", lookup(nodes))
+	return withRequestID(log, mux)
 }
 
-// WithRequestID gives every request a fresh identifier, returns it in X-Request-Id, and writes the "http request"
+// withRequestID gives every request a fresh identifier, returns it in X-Request-Id, and writes the "http request"
 // line before the response goes out.
-func WithRequestID(log *slog.Logger, next http.Handler) http.Handler {
+func withRequestID(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b := make([]byte, 16)
-		if _, err := rand.Read(b); err != nil {
-			panic(err)
-		}
-		id := hex.EncodeToString(b)
-		w.Header().Set("X-Request-Id", id)
+		id := rand.Text()
+		w.Header().Set(requestIDHeader, id)
 		rec := &recorder{ResponseWriter: w, log: log, request: r, id: id}
-		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
+		next.ServeHTTP(rec, r)
 		if !rec.wroteHeader {
 			rec.WriteHeader(http.StatusOK)
 		}
 	})
 }
 
+// requestID returns the identifier withRequestID gave the request whose response w writes.
+func requestID(w http.ResponseWriter) string {
+	return w.Header().Get(requestIDHeader)
+}
+
 // recorder writes the "http request" line on the first WriteHeader or Write, except for a GET /health answered
-// with 200.
+// with 200, and logs a write that fails.
 type recorder struct {
 	http.ResponseWriter
 	log         *slog.Logger
@@ -64,38 +65,38 @@ func (rec *recorder) Write(b []byte) (int, error) {
 	if !rec.wroteHeader {
 		rec.WriteHeader(http.StatusOK)
 	}
-	return rec.ResponseWriter.Write(b)
+	n, err := rec.ResponseWriter.Write(b)
+	if err != nil {
+		rec.log.Error("http write failed", "request_id", rec.id, "error", err)
+	}
+	return n, err
 }
 
-// Unwrap returns the writer the recorder wraps, so that http.ResponseController reaches its other interfaces.
-func (rec *recorder) Unwrap() http.ResponseWriter {
-	return rec.ResponseWriter
-}
+// Unwrap returns the response writer the recorder wraps, for http.ResponseController.
+func (rec *recorder) Unwrap() http.ResponseWriter { return rec.ResponseWriter }
 
-// writeJSON writes body as JSON with the given status, and logs a failed write.
-func writeJSON(log *slog.Logger, w http.ResponseWriter, r *http.Request, status int, body any) {
+// writeJSON writes body as JSON with the given status; the recorder logs a failed write.
+func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		log.Error("http write failed", "request_id", requestID(r.Context()), "error", err)
-	}
+	json.NewEncoder(w).Encode(body) //nolint:errcheck,errchkjson,gosec // the recorder logs a failed write; nobody else is told.
 }
 
-// Health returns the handler of the health check: the build revision and whether the database answers ping, whose
-// error it logs.
-func Health(log *slog.Logger, ping func(ctx context.Context) error, revision string) http.Handler {
+// health returns the handler of the health check: the build revision and whether the database answers ping, whose
+// error is logged to log.
+func health(log *slog.Logger, ping func(ctx context.Context) error, revision string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := health{Version: revision, Postgres: true}
+		body := healthBody{Version: revision, Postgres: true}
 		status := http.StatusOK
 		if err := ping(r.Context()); err != nil {
 			log.Error("database ping", "error", err)
 			body.Postgres, status = false, http.StatusServiceUnavailable
 		}
-		writeJSON(log, w, r, status, body)
+		writeJSON(w, status, body)
 	})
 }
 
-type health struct {
+type healthBody struct {
 	Version  string `json:"version"`
 	Postgres bool   `json:"postgres"`
 }

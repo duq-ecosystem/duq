@@ -14,25 +14,25 @@ import (
 type SignIns interface {
 	// Authorize gives the sign-in of the state the authorization.
 	Authorize(state string, a connectors.Authorization) bool
-	// Refuse gives the sign-in of the state the error code the authorization server sent, with the error the sign-in
-	// ends with.
-	Refuse(state, code string) (bool, error)
+	// Refuse gives the sign-in of the state the error code the authorization server sent, and returns the reason the
+	// sign-in ends with.
+	Refuse(state, code string) (reason string, known bool)
 }
 
-// Public returns the routes of the public listener of the public address publicURL: what the owner's browser
-// and the authorization servers reach, and nothing else: the document of the client, which an installation without
-// a public address does not serve, and the callback of signIns.
+// Public returns the routes of the public listener of the public address publicURL, each request with its identifier:
+// what the owner's browser and the authorization servers reach, and nothing else: the document of the client, which
+// an installation without a public address does not serve, and the callback of signIns.
 func Public(log *slog.Logger, publicURL string, signIns SignIns) http.Handler {
 	mux := http.NewServeMux()
 	if publicURL != "" {
 		document := connectors.ClientDocument(publicURL)
 		// The Client ID Metadata Document of Duq.
-		mux.HandleFunc("GET "+connectors.ClientPath, func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(log, w, r, http.StatusOK, document)
+		mux.HandleFunc("GET /oauth/client.json", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, document)
 		})
 	}
-	mux.Handle("GET "+connectors.CallbackPath, callback(signIns))
-	return mux
+	mux.Handle("GET /oauth/callback", callback(signIns))
+	return withRequestID(log, mux)
 }
 
 // callback returns the handler of the callback of the sign-ins: it gives the sign-in of the state, once, what the
@@ -49,8 +49,8 @@ func callback(signIns SignIns) http.HandlerFunc {
 			}, code) {
 				code = "invalid_request"
 			}
-			if ok, err := signIns.Refuse(state, code); ok {
-				page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
+			if reason, known := signIns.Refuse(state, code); known {
+				page(w, http.StatusOK, "Not signed in: "+reason+". Return to the chat with Duq.")
 				return
 			}
 		} else if signIns.Authorize(state, connectors.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}) {
@@ -61,12 +61,10 @@ func callback(signIns SignIns) http.HandlerFunc {
 	}
 }
 
-// page answers the owner's browser with the status and the text.
+// page answers the owner's browser with the status and the text; the recorder logs a failed write.
 func page(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	if _, err := io.WriteString(w, text); err != nil { //nolint:gosec // G705: plain text the browser does not sniff.
-		panic(http.ErrAbortHandler)
-	}
+	io.WriteString(w, text) //nolint:errcheck,gosec // the recorder logs a failed write; G705: plain text the browser does not sniff.
 }

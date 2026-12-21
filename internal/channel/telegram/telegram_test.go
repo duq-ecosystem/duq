@@ -175,26 +175,27 @@ func commandEntity(offset, length int) []telego.MessageEntity {
 	return []telego.MessageEntity{{Type: telego.EntityTypeBotCommand, Offset: offset, Length: length}}
 }
 
-func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
+func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		text     string
 		entities []telego.MessageEntity
 		want     string
+		words    []string
 	}{
-		{"bare start", "/start", commandEntity(0, 6), "start"},
-		{"start with the bot's username", "/start@duq_bot", commandEntity(0, 14), "start"},
-		{"start with the bot's username and text", "/start@duq_bot hello", commandEntity(0, 14), "start"},
-		{"start with text", "/start hello", commandEntity(0, 6), "start"},
-		{"start with a deep link parameter", "/start K7PQ2MXA", commandEntity(0, 6), "start"},
-		{"another command", "/help", commandEntity(0, 5), "help"},
-		{"start without an entity", "/start", nil, ""},
-		{"slash without an entity", "/notacommand", nil, ""},
-		{"command not at offset 0", "hi /start", commandEntity(3, 6), ""},
-		{"plain text", "hello", nil, ""},
-		{"entity longer than the text", "/start", commandEntity(0, 9), ""},
-		{"entity of no length", "/start", commandEntity(0, 0), ""},
+		{"bare start", "/start", commandEntity(0, 6), "start", nil},
+		{"start with the bot's username", "/start@duq_bot", commandEntity(0, 14), "start", nil},
+		{"start with the bot's username and text", "/start@duq_bot hello", commandEntity(0, 14), "start", []string{"hello"}},
+		{"start with text", "/start hello", commandEntity(0, 6), "start", []string{"hello"}},
+		{"start with a deep link parameter", "/start K7PQ2MXA", commandEntity(0, 6), "start", []string{"K7PQ2MXA"}},
+		{"another command", "/help", commandEntity(0, 5), "help", nil},
+		{"start without an entity", "/start", nil, "", nil},
+		{"slash without an entity", "/notacommand", nil, "", nil},
+		{"command not at offset 0", "hi /start", commandEntity(3, 6), "", nil},
+		{"plain text", "hello", nil, "", nil},
+		{"entity longer than the text", "/start", commandEntity(0, 9), "", nil},
+		{"entity of no length", "/start", commandEntity(0, 0), "", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -212,8 +213,8 @@ func TestAMessageCarriesTheNameOfItsCommand(t *testing.T) {
 			if err := unreachable(t).take(context.Background(), update, accept); err != nil {
 				t.Fatal(err)
 			}
-			if got.Text != c.text || got.Command != c.want {
-				t.Fatalf("accept got the text %q with the command %q, want %q with %q", got.Text, got.Command, c.text, c.want)
+			if got.Text != c.text || got.Command != c.want || !slices.Equal(got.Words, c.words) {
+				t.Fatalf("accept got the text %q with the command %q and the words %q, want %q with %q and %q", got.Text, got.Command, got.Words, c.text, c.want, c.words)
 			}
 		})
 	}
