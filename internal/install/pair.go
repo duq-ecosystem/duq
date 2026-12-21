@@ -11,11 +11,11 @@ import (
 func databaseStep(ctx context.Context, o Options) (kept, paired bool, err error) {
 	err = o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
 		var err error
-		kept, err = done(ctx, o, compose(o, "run", "--rm", "-T", "duq", "credential", "--status"), stdout, stderr)
+		kept, err = done(ctx, o, compose(o.Dir, "run", "--rm", "-T", "duq", "credential", "--status"), stdout, stderr)
 		if err != nil {
 			return err
 		}
-		paired, err = done(ctx, o, compose(o, "run", "--rm", "-T", "duq", "pair", "--status"), stdout, stderr)
+		paired, err = done(ctx, o, compose(o.Dir, "run", "--rm", "-T", "duq", "pair", "--status"), stdout, stderr)
 		return err
 	})
 	return kept, paired, err
