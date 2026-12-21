@@ -18,7 +18,7 @@ import (
 func askPublic(publicURL, path string) *httptest.ResponseRecorder {
 	log := slog.New(slog.DiscardHandler)
 	rec := httptest.NewRecorder()
-	signIns := connectors.NewSignIns(publicURL, time.Minute, func(context.Context, string) {})
+	signIns := connectors.NewSignIns(publicURL, time.Minute, time.Minute, func(context.Context, string) {})
 	withRequestID(log, publicRoutes(log, publicURL, signIns)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	return rec
 }
