@@ -65,9 +65,9 @@ func (s Stack) Compose(ctx context.Context, args []string, stdout, stderr io.Wri
 	return s.run(ctx, s.In, stdout, stderr, nil, "docker", append([]string{"compose", "--project-directory", s.Dir}, args...)...)
 }
 
-// InCore runs duq with args in a new container of the service duq.
+// InCore runs duq with args in a new container of the core's service.
 func (s Stack) InCore(ctx context.Context, stdin string, args ...string) error {
-	return s.run(ctx, strings.NewReader(stdin), s.Out, s.Err, nil, "docker", oneOff(s.Dir, false, "duq", args...)...)
+	return s.run(ctx, strings.NewReader(stdin), s.Out, s.Err, nil, "docker", oneOff(s.Dir, false, install.CoreService, args...)...)
 }
 
 // Status runs duq <command> --status in a new container of the service and reads its exit status as yes or no.
@@ -148,7 +148,7 @@ func (m Machine) CopyProgram(ctx context.Context, image, path string) (err error
 // Version returns the version of the JSON object that GET of path at the port on the loopback interface answers
 // with 200.
 func (c Core) Version(ctx context.Context, port, path string) (version string, err error) {
-	url := "http://" + install.Loopback + ":" + port + path
+	url := install.Local + port + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return "", err

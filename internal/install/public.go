@@ -16,11 +16,11 @@ const (
 	edgeQuestion  = "Does Duq serve this address itself?"
 )
 
-// Loopback is the address of the machine's loopback interface, and local the start of an HTTP address on it, before
+// loopback is the address of the machine's loopback interface, and Local the start of an HTTP address on it, before
 // its port.
 const (
-	Loopback = "127.0.0.1"
-	local    = "http://" + Loopback + ":"
+	loopback = "127.0.0.1"
+	Local    = "http://" + loopback + ":"
 )
 
 // public asks for the public address of Duq and, for an address, whether Duq serves it itself, and returns both;
@@ -34,7 +34,7 @@ func public(ctx context.Context, s Screen, port string) (address string, edge bo
 	if edge, err = askEdge(ctx, s); err != nil || edge {
 		return address, edge, err
 	}
-	return address, false, s.Tell("Forward " + address + "/oauth/ to " + local + port)
+	return address, false, s.Tell("Forward " + address + "/oauth/ to " + Local + port)
 }
 
 // askAddress asks for the public address of Duq. Input that has ended answers it empty: a deployment, which runs the

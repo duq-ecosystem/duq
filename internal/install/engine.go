@@ -14,6 +14,9 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
+// CoreService is the service of the stack that runs the core.
+const CoreService = "duq"
+
 // The service of the stack that runs a vendor's runtime, and the profile of the stack that holds it.
 const (
 	runtimeService = "engine"
@@ -33,7 +36,7 @@ func placed(adapter engineadapter.Adapter) placement {
 	if adapter.Runtime {
 		return placement{service: runtimeService, profile: runtimeProfile, runtime: true}
 	}
-	return placement{service: "duq"}
+	return placement{service: CoreService}
 }
 
 // profiles returns the Compose profiles of the stack, joined by a comma: the engine's, and edge when Duq serves its

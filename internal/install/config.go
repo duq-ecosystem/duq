@@ -115,7 +115,7 @@ func (c configuration) text(engines map[string]engineadapter.Adapter, channels m
 		return "", fmt.Errorf("%s: %w", keyPublicURL, err)
 	}
 	derived := map[string]string{keyPublicEdge: edge, keyPublicHost: host.Host, keyProfiles: place.profiles(edge == "true"),
-		keyNodeCoreAddr: Loopback + ":" + c.value(keyNodesPort)}
+		keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
 	if !place.runtime {
 		derived[keyRuntime] = c.example[keyRuntime]
 	}

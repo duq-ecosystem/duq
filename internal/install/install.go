@@ -87,7 +87,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	node := filepath.Join(o.Dir, "duq-node")
 	err = o.Screen.Step(ctx, "Node", func(ctx context.Context, stdout, stderr io.Writer) error {
-		if err := o.Stack.Compose(ctx, []string{"cp", "duq:/usr/local/bin/duq-node", node}, stdout, stderr); err != nil {
+		if err := o.Stack.Compose(ctx, []string{"cp", CoreService + ":/usr/local/bin/duq-node", node}, stdout, stderr); err != nil {
 			return err
 		}
 		return o.Machine.Run(ctx, nil, stdout, stderr, node, "install", "--env-file", filepath.Join(o.Dir, ".env"))
@@ -131,10 +131,10 @@ func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.In
 		var err error
 		// Docker Compose starts the database for the container of the core, which is asked whether the store of
 		// secrets keeps a credential of the default channel the platform accepts, and whether an owner is paired.
-		if kept, err = o.Stack.Status(ctx, "duq", "credential", stdout, stderr); err != nil {
+		if kept, err = o.Stack.Status(ctx, CoreService, "credential", stdout, stderr); err != nil {
 			return err
 		}
-		paired, err = o.Stack.Status(ctx, "duq", "pair", stdout, stderr)
+		paired, err = o.Stack.Status(ctx, CoreService, "pair", stdout, stderr)
 		return err
 	})
 	if err != nil {
@@ -155,7 +155,7 @@ func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.In
 	if paired {
 		return false, nil
 	}
-	return true, o.Stack.Dialogue(ctx, "duq", "pair")
+	return true, o.Stack.Dialogue(ctx, CoreService, "pair")
 }
 
 // signIn asks the engine, in the service of p that runs it, whether it is signed in and, when it answers that it is
