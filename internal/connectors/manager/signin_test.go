@@ -202,6 +202,33 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	}
 }
 
+func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
+	f.keep(t, "srv", connectors.Free, "find")
+	f.grant(t, `{"token":"t1"}`)
+	if _, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
+	var given []string
+	for range 2 {
+		if err := grants.Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
+			given = append(given, string(kept))
+			return json.RawMessage(`{"token":"t2"}`), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kept, err := f.secrets.Get(t.Context(), "oauth/srv")
+
+	if want := []string{`{"token":"t1"}`, `{"token":"t2"}`}; err != nil || kept != `{"token":"t2"}` || !reflect.DeepEqual(given, want) {
+		t.Fatalf("the renewals were given %q and the grant kept is %s, %v; want %q and the grant of t2", given, kept, err, want)
+	}
+}
+
 func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

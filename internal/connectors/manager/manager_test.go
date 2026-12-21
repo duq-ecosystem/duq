@@ -368,6 +368,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 }
 
+// TestTheKeyFillsTheDeclaredValue shows Pipeline: A server is reached with its kept key, too.
 func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
@@ -549,6 +550,8 @@ func TestARefreshOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
 	}
 }
 
+// TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn shows Pipeline: Forgetting a server removes its key and
+// its grant, too.
 func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
@@ -698,5 +701,33 @@ func TestPipelineARemovalThatFailsKeepsNoSecretWithoutItsConnector(t *testing.T)
 	}
 	if _, err := f.store.Get(t.Context(), "a"); err != nil {
 		t.Fatalf("the connector a is not kept (%v), want it kept", err)
+	}
+}
+
+func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ server, title, want string }{
+		{"io.github.upstash/context8", "Title of io.github.upstash/context8", "context8"},
+		{"com.example/My_Docs.Server", "Title of com.example/My_Docs.Server", "my-docs-server"},
+		{"io.example/--Weather--", "Title of io.example/--Weather--", "weather"},
+		{"io.example/a-very-long-server-name-of-docs", "Title of io.example/a-very-long-server-name-of-docs", "a-very-long-server-name"},
+		{"io.example/abcdefghijklmnopqrstuvw-xyz", "Title of io.example/abcdefghijklmnopqrstuvw-xyz", "abcdefghijklmnopqrstuvw"},
+		{"https://mcp.docs.test/mcp", "mcp.docs.test", "mcp-docs-test"},
+		{"https://connectors/mcp", "connectors", "connectors-mcp"},
+		{"https://refresh/mcp", "refresh", "refresh-mcp"},
+		{"https://remove/mcp", "remove", "remove-mcp"},
+	} {
+		t.Run(c.want, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(entry(c.server, "https://srv.test/mcp"))
+			f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a")})
+			f.servers.Serve(c.server, connectorstest.Server{Tools: definitions("a")})
+
+			got := must(t)(f.manager.Connect(t.Context(), c.server))
+
+			if want := c.title + " is connected as " + c.want + " with 1 tools: a."; !strings.HasPrefix(got, want) {
+				t.Fatalf("Connect returned %q, want it to begin with %q", got, want)
+			}
+		})
 	}
 }
