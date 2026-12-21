@@ -131,11 +131,8 @@ any of them.
   and `test/compose`
 
 ### Requirement: The contract suite of a port is one function
-Each package `<port>test` SHALL offer `New()`, the in-memory implementation, and one function of the suite:
-`journaltest.Contract(t *testing.T, open func(t *testing.T) journal.Journal)`,
-`identitytest.Contract(t *testing.T, open func(t *testing.T) identity.Identity)`,
-`secretstest.Contract(t *testing.T, open func(t *testing.T) secrets.Store)` and
-`toolstest.Contract(t *testing.T, open func(t *testing.T) tools.Provider)`. A suite SHALL be a table of named
+Each package `<port>test` SHALL offer `New()`, the in-memory implementation, and one function of the suite,
+`Contract`, which runs every scenario of the port on an implementation the test opens for it. A suite SHALL be a table of named
 scenarios and SHALL name no adapter.
 
 #### Scenario: Pipeline: The double of every port of core keeps its contract
@@ -161,14 +158,3 @@ standard library.
 #### Scenario: Pipeline: A unit test waits by the fake clock
 - **WHEN** the linter checks a test file that calls `time.Sleep`
 - **THEN** it fails
-
-### Requirement: The budget of test-pyramid
-The tests of a package SHALL be at most its working code, but for `internal/api`, `internal/environment`,
-`internal/atomicfile`, `internal/models` and `internal/pairing`, whose budgets bound their tests. Blank and comment
-lines left out, the doubles SHALL be at most: `journaltest` 152 lines, `identitytest` 169, `secretstest` 104,
-`toolstest` 150; `test/integration` 600. `test/compose` is counted in `install`.
-
-#### Scenario: The packages of test-pyramid are within their budget
-- **GIVEN** the commit the production installation runs
-- **WHEN** the lines of each of these packages are counted, blank lines and comment lines left out
-- **THEN** none is above its number

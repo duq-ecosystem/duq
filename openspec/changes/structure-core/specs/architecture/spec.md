@@ -151,20 +151,19 @@ The packages `journaltest` and `toolstest` SHALL be imported by test files only.
 
 ### Requirement: The values of a conversation
 `internal/dialog` SHALL declare `Role` (`user`, `assistant`), `PartType` (`text`, `reasoning`, `tool_call`,
-`tool_call_response`), `Part`, `Message` with `Text() string` and `HasToolParts() bool`,
-`TextMessage(role Role, text string) Message`, and `Usage` with `InputTokens`, `OutputTokens` and
-`CacheReadInputTokens`, each an `int64`. Their JSON SHALL be the stored form of a message and SHALL keep its keys.
+`tool_call_response`), `Part`, `Message` with its text and whether it holds a tool part (`HasToolParts`),
+`TextMessage`, the message of one text part, and `Usage`, the input tokens, the output tokens and the input tokens
+read from a prompt cache. Their JSON SHALL be the stored form of a message and SHALL keep its keys.
 
 #### Scenario: Pipeline: A message with a tool part says so
 - **WHEN** `HasToolParts` is asked of a message of one text part, and of a message that holds a `tool_call` part
 - **THEN** it answers false for the first and true for the second
 
 ### Requirement: The port journal
-`journal.Journal` SHALL have `Append(ctx context.Context, events ...Event) error`, which adds the events in order,
-all or none, and returns `journal.ErrDuplicate` when the journal holds an event's `Origin`; and
-`Read(ctx context.Context, after int64) ([]Event, error)`, which returns the events with `Seq` above `after`, in
-order. An `Event` SHALL hold `Seq int64`, `Time time.Time`, `Turn int64`, `Type string`, `Origin string` and
-`Data json.RawMessage`; the journal assigns `Seq` and `Time`.
+`journal.Journal` SHALL have `Append`, which adds events in order, all or none, and returns `journal.ErrDuplicate`
+when the journal holds an event's `Origin`; and `Read`, which returns the events with `Seq` above a given one, in
+order. An `Event` SHALL hold its sequence, its time, its turn, its type, its origin and its JSON data; the journal
+assigns `Seq` and `Time`.
 
 #### Scenario: Pipeline: An append with a held origin adds none of its events
 - **GIVEN** a journal that holds an `input.received` with the origin `o`
@@ -172,31 +171,29 @@ order. An `Event` SHALL hold `Seq int64`, `Time time.Time`, `Turn int64`, `Type 
 - **THEN** it returns `journal.ErrDuplicate`, and the journal holds what it held
 
 ### Requirement: The port tools
-`tools.Provider` SHALL have `List(ctx context.Context) ([]Tool, error)` and
-`Call(ctx context.Context, name string, arguments json.RawMessage) (Result, error)`. A call of a name the provider
+`tools.Provider` SHALL have `List`, the tools it offers, and `Call`, the call of a tool by its name with its
+arguments. A call of a name the provider
 does not offer SHALL return `tools.UnknownTool(name)` and no error; an error SHALL mean a failure of the core, not
 of the tool. `Tool.Schema()` SHALL give `tools.EmptySchema` for a tool that names no schema, and
-`tools.Arguments(raw string)` an empty object for a blank text.
+`tools.Arguments` an empty object for a blank text.
 
 #### Scenario: Pipeline: Every provider answers an unknown name with one result
 - **WHEN** the contract suite of the tools port calls a name the provider does not offer
 - **THEN** the result is `tools.UnknownTool` of that name, an error result, and the call returns no error
 
 ### Requirement: The value of a tool
-`tools.Tool` SHALL hold `Name`, `Description`, `InputSchema json.RawMessage`, `Consequences bool`, `Deferred bool`,
-`Group string` and `Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage,
-refused string, err error)`, nil for a tool without a card: the text the owner approves, the arguments the approved
-call runs with, and the refusal of a call that is not asked. `tools.Result` SHALL hold `Content string` and
-`IsError bool`.
+`tools.Tool` SHALL hold its name, description, input schema, its marks `Consequences` and `Deferred`, its `Group`
+and its `Card`, absent for a tool without a card, which gives for a call the text the owner approves, the arguments
+the approved call runs with, or the refusal of a call that is not asked. `tools.Result` SHALL hold its content and
+whether it is an error.
 
 #### Scenario: Pipeline: A refusal of a card is told apart from its text
 - **WHEN** the card of a tool with consequences returns a refusal for a call
 - **THEN** the gate answers the model with the refusal as an error result, and asks the owner nothing
 
 ### Requirement: The table of models is read by one package
-`internal/models` SHALL declare `Level` with `Default`, `Cheap` and `Strong`; `Table`, a
-`map[Level]map[string]string`; `Load() (Table, error)`, which reads the embedded `models.json`; and
-`Table.Check(adapters []string) error`, which fails unless every level names a model for exactly those adapters.
+`internal/models` SHALL declare `Level` with `Default`, `Cheap` and `Strong`; `Table`, the model of every adapter for
+each level; `Load`, which reads the embedded `models.json`; and `Table.Check`, which, given adapters' names, fails unless every level names a model for exactly those adapters.
 `cmd/duq` SHALL call `Check` with the names of the registry of engine adapters.
 
 #### Scenario: Pipeline: The shipped table passes the check of the registered adapters
@@ -242,14 +239,3 @@ no library declares it. The packages of the capability SHALL read no variable of
 #### Scenario: Pipeline: pgx is refused outside the packages that keep state
 - **WHEN** the linter checks a file of `internal/agent` that imports `github.com/jackc/pgx/v5`
 - **THEN** it fails
-
-### Requirement: The budget of architecture
-Working code, blank lines and comment lines left out, SHALL be at most: `internal/dialog` 56 lines,
-`internal/journal` 20, `internal/journal/postgres` 48, `internal/tools` 42, `internal/models` 38. Tests SHALL be at
-most: `internal/dialog` 54, `internal/tools` 17, `internal/models` 50. The doubles and contract suites
-`internal/journal/journaltest` and `internal/tools/toolstest` are counted in `test-pyramid`.
-
-#### Scenario: The packages of architecture are within their budget
-- **GIVEN** the commit the production installation runs
-- **WHEN** the lines of each of these packages are counted, blank lines and comment lines left out
-- **THEN** none is above its number
