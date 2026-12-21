@@ -69,12 +69,12 @@ func newCore(t *testing.T) core {
 	return core{link: l, stub: tunnelpb.NewTunnelServiceClient(conn)}
 }
 
-// node is the service of a node the test serves over its tunnel: it tells each call to the test, answers the
-// information request with alpha and version, and the switch with failure, or, when block is set, once it is closed.
+// node is the service of a node the test serves over its tunnel where the node of internal/node cannot give the case:
+// it tells its acceptance and each switch to the test, answers the information request with alpha and version, and
+// the switch, when block is set, once it is closed. The node of internal/node is joined to the link in its tests.
 type node struct {
 	nodev1.UnimplementedNodeServiceServer
 	version  string
-	failure  error
 	block    chan struct{}
 	accepted chan struct{}
 	asked    chan string
@@ -89,8 +89,7 @@ func (n *node) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.Accep
 	return &nodev1.AcceptedResponse{}, nil
 }
 
-func (n *node) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
-	n.asked <- r.GetRequestId()
+func (n *node) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	return &nodev1.InfoResponse{Name: "alpha", Version: n.version}, nil
 }
 
@@ -99,7 +98,7 @@ func (n *node) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*
 	if n.block != nil {
 		<-n.block
 	}
-	return &nodev1.SwitchEngineResponse{}, n.failure
+	return &nodev1.SwitchEngineResponse{}, nil
 }
 
 // tunnel is one tunnel a node opened: ended receives the end of its serving, close ends it from the node's side.
@@ -124,13 +123,6 @@ func (c core) open(t *testing.T, name, key string, n *node) tunnel {
 	return tunnel{ended: ended, close: cancel}
 }
 
-func TestAnAcceptedTunnelIsToldToTheNode(t *testing.T) {
-	t.Parallel()
-	n := newNode("R")
-	newCore(t).open(t, "alpha", alphaKey, n)
-	<-n.accepted
-}
-
 func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
@@ -149,21 +141,6 @@ func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(
 	}
 	if len(n.accepted) != 0 {
 		t.Error("a refused tunnel was told it is accepted")
-	}
-}
-
-func TestARequestIsAnsweredByTheConnectedNode(t *testing.T) {
-	t.Parallel()
-	c := newCore(t)
-	n := newNode("R")
-	c.open(t, "alpha", alphaKey, n)
-	<-n.accepted
-	info, err := c.link.Info(t.Context(), "alpha", "0123")
-	if err != nil || info != (nodes.Info{Name: "alpha", Version: "R"}) {
-		t.Errorf("the answer is %+v, %v; want name alpha and version R", info, err)
-	}
-	if asked := <-n.asked; asked != "0123" {
-		t.Errorf("the node is asked with the identifier %q, want 0123", asked)
 	}
 }
 
@@ -199,33 +176,6 @@ func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	}
 	if info, err := c.link.Info(t.Context(), "alpha", "0123"); err != nil || info.Version != "R2" {
 		t.Errorf("the answer is %+v, %v; want the second node's", info, err)
-	}
-}
-
-func TestASwitchRequestIsAnsweredByTheConnectedNode(t *testing.T) {
-	t.Parallel()
-	c := newCore(t)
-	n := newNode("R")
-	c.open(t, "alpha", alphaKey, n)
-	<-n.accepted
-	if err := c.link.SwitchEngine(t.Context(), "alpha", "0123", "two"); err != nil {
-		t.Errorf("the switch returns %v, want nil", err)
-	}
-	if asked := <-n.asked; asked != "0123 two" {
-		t.Errorf("the node is asked %q, want the identifier 0123 and the engine two", asked)
-	}
-}
-
-func TestASwitchThatFailsOnTheNodeReturnsItsText(t *testing.T) {
-	t.Parallel()
-	c := newCore(t)
-	n := newNode("R")
-	n.failure = errors.New("boom")
-	c.open(t, "alpha", alphaKey, n)
-	<-n.accepted
-	var remote *nodes.RemoteError
-	if err := c.link.SwitchEngine(t.Context(), "alpha", "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
-		t.Errorf("the switch returns %v, want the remote error boom", err)
 	}
 }
 

@@ -18,57 +18,39 @@ import (
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
 
-// core serves the tunnel service to the node in the test's process: it hands every tunnel it accepts to the test, and
-// ends every stream with refusal when that is set.
+// core is the core's server in the test's process: opened receives the time of every stream a node opens on it.
 type core struct {
 	listener *bufconn.Listener
-	refusal  error
-	// opened receives the time of every stream the node opens.
-	opened  chan time.Time
-	tunnels chan grpctunnel.TunnelChannel
+	opened   chan time.Time
 }
 
 // newIdleCore returns a core whose listener nothing serves yet: a dial to it waits.
-func newIdleCore(refusal error) *core {
-	return &core{
-		listener: bufconn.Listen(1 << 20), refusal: refusal, opened: make(chan time.Time, 8),
-		tunnels: make(chan grpctunnel.TunnelChannel, 8),
-	}
+func newIdleCore() *core {
+	return &core{listener: bufconn.Listen(1 << 20), opened: make(chan time.Time, 32)}
 }
 
-func newCore(t *testing.T, refusal error) *core {
+// serve serves the tunnel service impl of desc on the core's listener behind interceptor until the test ends.
+func (c *core) serve(t *testing.T, interceptor grpc.StreamServerInterceptor, desc *grpc.ServiceDesc, impl any) {
 	t.Helper()
-	c := newIdleCore(refusal)
-	c.serve(t)
-	return c
-}
-
-// serve serves the tunnel service on the core's listener until the test ends.
-func (c *core) serve(t *testing.T) {
-	t.Helper()
-	handler := grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
-		OnReverseTunnelOpen: func(ch grpctunnel.TunnelChannel) { c.tunnels <- ch },
-	})
-	server := grpc.NewServer(grpc.StreamInterceptor(
+	server := grpc.NewServer(grpc.ChainStreamInterceptor(
 		func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error {
 			c.opened <- time.Now()
-			if c.refusal != nil {
-				return c.refusal
-			}
 			return h(srv, ss)
-		}))
-	tunnelpb.RegisterTunnelServiceServer(server, handler.Service())
+		}, interceptor))
+	server.RegisterService(desc, impl)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(c.listener) }()
 	t.Cleanup(func() {
@@ -79,11 +61,35 @@ func (c *core) serve(t *testing.T) {
 	})
 }
 
-// tunnel waits for the next tunnel the core accepts and returns the client of the node's service over it.
-func (c *core) tunnel(t *testing.T) (grpctunnel.TunnelChannel, nodev1.NodeServiceClient) {
+// link serves on c the link of the core, on a store that holds the hash of alphaKey under node/alpha, as the core
+// serves it, and returns it.
+func (c *core) link(t *testing.T) *link.Link {
 	t.Helper()
-	ch := <-c.tunnels
-	return ch, nodev1.NewNodeServiceClient(ch)
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), nodes.KeyHash(alphaKey)); err != nil {
+		t.Fatal(err)
+	}
+	l := link.New(store)
+	desc, impl := l.Service()
+	c.serve(t, l.Authenticate, desc, impl)
+	return l
+}
+
+// tunnels serves on c, where the link cannot give the case, a tunnel service that hands every tunnel to the test and
+// ends every stream with refusal when it is set.
+func (c *core) tunnels(t *testing.T, refusal error) chan grpctunnel.TunnelChannel {
+	t.Helper()
+	tunnels := make(chan grpctunnel.TunnelChannel, 8)
+	handler := grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
+		OnReverseTunnelOpen: func(ch grpctunnel.TunnelChannel) { tunnels <- ch },
+	})
+	c.serve(t, func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error {
+		if refusal != nil {
+			return refusal
+		}
+		return h(srv, ss)
+	}, &tunnelpb.TunnelService_ServiceDesc, handler.Service())
+	return tunnels
 }
 
 // lines receives each line the node logs; the node's logger writes one line per call.
@@ -117,9 +123,9 @@ type running struct {
 	ended chan error
 }
 
-// start runs the node alpha with switched as its installation and ready as its readiness, connected to c, and stops
-// it when the test ends.
-func start(t *testing.T, c *core, switched installation, ready *readiness) *running {
+// start runs the node alpha with key, switched as its installation and ready as its readiness, connected to c, and
+// stops it when the test ends.
+func start(t *testing.T, c *core, key string, switched installation, ready *readiness) *running {
 	t.Helper()
 	conn, err := grpc.NewClient("passthrough:///core",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return c.listener.DialContext(ctx) }),
@@ -130,7 +136,7 @@ func start(t *testing.T, c *core, switched installation, ready *readiness) *runn
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
 	ctx, stop := context.WithCancel(context.Background())
 	service := node.NewService("alpha", "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
-	go func() { r.ended <- node.Run(ctx, conn, service, alphaKey) }()
+	go func() { r.ended <- node.Run(ctx, conn, service, key) }()
 	t.Cleanup(func() {
 		stop()
 		if err := <-r.ended; err != nil {
@@ -153,44 +159,55 @@ func (r *running) line(t *testing.T) map[string]any {
 	return fields
 }
 
-// accepted tells the node over client that its tunnel is accepted and waits for its ready line.
-func (r *running) accepted(t *testing.T, client nodev1.NodeServiceClient) {
+// accepted waits for the line the node logs when the core has accepted its tunnel, and fails when the node stops first.
+func (r *running) accepted(t *testing.T) {
 	t.Helper()
-	if _, err := client.Accepted(t.Context(), &nodev1.AcceptedRequest{}); err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-r.ended:
+		r.ended <- nil
+		t.Fatalf("the node stopped with %v before the core accepted its tunnel", err)
+	case shown := <-r.out:
+		r.out <- shown
 	}
 	if line := r.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
 		t.Fatalf("line %v, want msg ready and name alpha", line)
 	}
 }
 
-func TestTheNodeOpensItsTunnelWithItsNameAndKey(t *testing.T) {
+func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	t.Parallel()
-	c := newCore(t, nil)
-	start(t, c, nil, &readiness{})
-	ch, _ := c.tunnel(t)
-	md, _ := metadata.FromIncomingContext(ch.Context())
-	if name, auth := md.Get(nodes.NameHeader), md.Get(nodes.KeyHeader); len(name) != 1 || name[0] != "alpha" ||
-		len(auth) != 1 || auth[0] != nodes.KeyScheme+alphaKey {
-		t.Errorf("duq-node-name %q and authorization %q, want alpha and the bearer of the key", name, auth)
+	c := newIdleCore()
+	l := c.link(t)
+	n := start(t, c, alphaKey, nil, &readiness{})
+	n.accepted(t)
+	info, err := l.Info(t.Context(), "alpha", "0123")
+	if err != nil || info != (nodes.Info{Name: "alpha", Version: "R"}) {
+		t.Errorf("the answer is %+v, %v; want name alpha and version R", info, err)
+	}
+	if line := n.line(t); line["msg"] != "info request" || line["request_id"] != "0123" {
+		t.Errorf("line %v, want msg info request and request_id 0123", line)
 	}
 }
 
 // TestAnAcceptedNodeSendsItsReadinessOnce runs on the fake clock of the bubble: the node pauses before it opens its
-// tunnel again.
+// tunnel again. The tunnel is closed by the core, which the link does only for a second node of the name.
 func TestAnAcceptedNodeSendsItsReadinessOnce(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := newCore(t, nil)
-		n := start(t, c, nil, &readiness{})
-		first, client := c.tunnel(t)
-		n.accepted(t, client)
-		first.Close()
-		if line := n.line(t); line["msg"] != "disconnected" {
-			t.Fatalf("line %v, want msg disconnected", line)
+		c := newIdleCore()
+		tunnels := c.tunnels(t, nil)
+		n := start(t, c, alphaKey, nil, &readiness{})
+		for range 2 {
+			ch := <-tunnels
+			if _, err := nodev1.NewNodeServiceClient(ch).Accepted(t.Context(), &nodev1.AcceptedRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			n.accepted(t)
+			ch.Close()
+			if line := n.line(t); line["msg"] != "disconnected" {
+				t.Fatalf("line %v, want msg disconnected", line)
+			}
 		}
-		_, client = c.tunnel(t)
-		n.accepted(t, client)
 		if sent := n.ready.sent.Load(); sent != 1 {
 			t.Errorf("the node sent its readiness %d times, want once", sent)
 		}
@@ -202,44 +219,24 @@ func TestAnAcceptedNodeSendsItsReadinessOnce(t *testing.T) {
 func TestTheNodeConnectsWhenTheCoreAppears(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := newIdleCore(nil)
-		n := start(t, c, nil, &readiness{})
-		c.serve(t)
-		first, client := c.tunnel(t)
-		n.accepted(t, client)
-		first.Close()
-		n.line(t)
-		_, client = c.tunnel(t)
-		n.accepted(t, client)
+		c := newIdleCore()
+		n := start(t, c, alphaKey, nil, &readiness{})
+		c.link(t)
+		n.accepted(t)
 	})
-}
-
-func TestTheNodeAnswersAnInformationRequest(t *testing.T) {
-	t.Parallel()
-	c := newCore(t, nil)
-	n := start(t, c, nil, &readiness{})
-	_, client := c.tunnel(t)
-	n.accepted(t, client)
-	info, err := client.Info(t.Context(), &nodev1.InfoRequest{RequestId: "0123"})
-	if err != nil || info.GetName() != "alpha" || info.GetVersion() != "R" {
-		t.Errorf("the answer is %v, %v; want name alpha and version R", info, err)
-	}
-	if line := n.line(t); line["msg"] != "info request" || line["request_id"] != "0123" {
-		t.Errorf("line %v, want msg info request and request_id 0123", line)
-	}
 }
 
 func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
 	t.Parallel()
-	c := newCore(t, nil)
+	c := newIdleCore()
+	l := c.link(t)
 	switched := make(chan string, 1)
-	n := start(t, c, func(_ context.Context, engine string) error {
+	n := start(t, c, alphaKey, func(_ context.Context, engine string) error {
 		switched <- engine
 		return nil
 	}, &readiness{})
-	_, client := c.tunnel(t)
-	n.accepted(t, client)
-	if _, err := client.SwitchEngine(t.Context(), &nodev1.SwitchEngineRequest{RequestId: "0123", Engine: "two"}); err != nil {
+	n.accepted(t)
+	if err := l.SwitchEngine(t.Context(), "alpha", "0123", "two"); err != nil {
 		t.Errorf("the switch returns %v, want nil", err)
 	}
 	if line := n.line(t); line["msg"] != "engine switch request" || line["request_id"] != "0123" || line["engine"] != "two" {
@@ -250,21 +247,23 @@ func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
 	}
 }
 
-func TestASwitchThatFailsOnTheNodeAnswersWithItsText(t *testing.T) {
+func TestASwitchThatFailsOnTheNodeIsARemoteErrorWithItsText(t *testing.T) {
 	t.Parallel()
-	c := newCore(t, nil)
-	n := start(t, c, func(context.Context, string) error { return errors.New("boom") }, &readiness{})
-	_, client := c.tunnel(t)
-	n.accepted(t, client)
-	_, err := client.SwitchEngine(t.Context(), &nodev1.SwitchEngineRequest{RequestId: "0123", Engine: "two"})
-	if s := status.Convert(err); s.Code() != codes.Unknown || s.Message() != "boom" {
-		t.Errorf("the switch fails with %v, want the status Unknown with the text boom", err)
+	c := newIdleCore()
+	l := c.link(t)
+	n := start(t, c, alphaKey, func(context.Context, string) error { return errors.New("boom") }, &readiness{})
+	n.accepted(t)
+	var remote *nodes.RemoteError
+	if err := l.SwitchEngine(t.Context(), "alpha", "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
+		t.Errorf("the switch returns %v, want the remote error boom", err)
 	}
 }
 
 func TestTheNodeStopsWhenTheCoreRefusesItsKey(t *testing.T) {
 	t.Parallel()
-	n := start(t, newCore(t, status.Error(codes.Unauthenticated, "refused")), nil, &readiness{})
+	c := newIdleCore()
+	c.link(t)
+	n := start(t, c, strings.Repeat("0", nodes.KeyDigits), nil, &readiness{})
 	if err := <-n.ended; !errors.Is(err, node.ErrRefused) {
 		t.Errorf("the node stops with %v, want ErrRefused", err)
 	}
@@ -273,13 +272,10 @@ func TestTheNodeStopsWhenTheCoreRefusesItsKey(t *testing.T) {
 
 func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 	t.Parallel()
-	c := newCore(t, nil)
+	c := newIdleCore()
+	c.link(t)
 	failure := errors.New("no socket")
-	n := start(t, c, nil, &readiness{failure: failure})
-	_, client := c.tunnel(t)
-	if _, err := client.Accepted(t.Context(), &nodev1.AcceptedRequest{}); err == nil {
-		t.Error("the node accepted its tunnel without its readiness")
-	}
+	n := start(t, c, alphaKey, nil, &readiness{failure: failure})
 	if err := <-n.ended; !errors.Is(err, failure) {
 		t.Errorf("the node stops with %v, want the failure of its readiness", err)
 	}
@@ -290,13 +286,14 @@ func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 }
 
 // TestTheNodePausesBeforeItOpensItsTunnelAgain runs on the fake clock of the bubble against a core that ends every
-// stream at once with an error that is not a refused key: the pause grows from gRPC's first one and stops growing at
-// the ceiling of its backoff.
+// stream at once with an error that is not a refused key, which the link gives only on a failure of its store: the
+// pause grows from gRPC's first one and stops growing at the ceiling of its backoff.
 func TestTheNodePausesBeforeItOpensItsTunnelAgain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := newCore(t, status.Error(codes.Internal, "the store failed"))
-		start(t, c, nil, &readiness{})
+		c := newIdleCore()
+		c.tunnels(t, status.Error(codes.Internal, "the store failed"))
+		start(t, c, alphaKey, nil, &readiness{})
 		cfg := backoff.DefaultConfig
 		ceiling := time.Duration(float64(cfg.MaxDelay) * (1 + cfg.Jitter))
 		floor := time.Duration(float64(cfg.MaxDelay) * (1 - cfg.Jitter))
