@@ -3,6 +3,7 @@ package nodes
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"regexp"
@@ -23,6 +24,13 @@ const KeyDigits = 64
 func ValidKey(key string) bool {
 	_, err := hex.DecodeString(key)
 	return len(key) == KeyDigits && err == nil
+}
+
+// KeyHash is what the store of secrets keeps of a node's key: the SHA-256 of its text, as lowercase hexadecimal
+// digits.
+func KeyHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
 }
 
 // ErrNotConnected is the error of a name with no connected node.

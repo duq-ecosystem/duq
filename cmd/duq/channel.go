@@ -30,17 +30,12 @@ func (p program) channelAdapter() (string, channel.Adapter, error) {
 	return cfg.DefaultChannel, adapter, nil
 }
 
-// credentialName is the name in the store of secrets of the credential of the channel named name.
-func credentialName(name string) string {
-	return "channel/" + name
-}
-
 // defaultChannel builds the channel named name through its adapter, from the adapter's own variables of the
 // environment lookup returns and the credential kept in store, with its calls through transport.
 func defaultChannel(ctx context.Context, name string, adapter channel.Adapter, lookup func(string) (string, bool),
 	store secrets.Store, transport http.RoundTripper, log *slog.Logger,
 ) (channel.Channel, error) {
-	credential, err := store.Get(ctx, credentialName(name))
+	credential, err := store.Get(ctx, secrets.Channel(name))
 	if errors.Is(err, secrets.ErrNotFound) {
 		return nil, fmt.Errorf("the channel %s has no credential; run the install command on the server", name)
 	}

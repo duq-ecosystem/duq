@@ -17,7 +17,7 @@ type credentials struct {
 
 // New returns the credentials of the engine adapter named engine in store, under engine/<engine>.
 func New(store secrets.Store, engine string) engine.Credentials {
-	return &credentials{store: store, name: "engine/" + engine}
+	return &credentials{store: store, name: secrets.Engine(engine)}
 }
 
 // Load returns the kept secret and whether there is one.

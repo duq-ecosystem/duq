@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
-	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // nodeCommand declares the flag --name of the command node.
@@ -41,5 +41,5 @@ func (p program) keepNodeKey(ctx context.Context, name string) error {
 		return err
 	}
 	defer db.close()
-	return store.Put(ctx, link.SecretName(name), link.Hash(key))
+	return store.Put(ctx, secrets.Node(name), nodes.KeyHash(key))
 }

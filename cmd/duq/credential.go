@@ -31,7 +31,7 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer closeDatabase()
-	credential, err := store.Get(ctx, credentialName(name))
+	credential, err := store.Get(ctx, secrets.Channel(name))
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return false, nil
@@ -59,7 +59,7 @@ func (p program) keepCredential(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	return store.Put(ctx, credentialName(name), credential)
+	return store.Put(ctx, secrets.Channel(name), credential)
 }
 
 // channelStore returns the name of the default channel, its adapter and the store of secrets in the core's database,
