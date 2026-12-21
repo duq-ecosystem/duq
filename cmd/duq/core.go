@@ -50,6 +50,8 @@ type config struct {
 	NodeName         string `env:"DUQ_NODE_NAME,required,notEmpty"`
 	ContextLimit     int64  `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns int    `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	ToolsSearch      int    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
+	ToolsListing     int    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
 	Engine           string `env:"DUQ_ENGINE,required,notEmpty"`
 	StoreConfig
 	ConnectorsConfig
@@ -123,7 +125,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, tr
 		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
-// limits returns the limits of the context the configuration names.
+// limits returns the limits of the context and of the discovery of tools the configuration names.
 func (c config) limits() (agent.Limits, error) {
 	if c.ContextLimit <= 0 {
 		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_LIMIT: not above zero: %d", c.ContextLimit)
@@ -131,7 +133,13 @@ func (c config) limits() (agent.Limits, error) {
 	if c.ContextKeepTurns < 0 {
 		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
 	}
-	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns}, nil
+	if c.ToolsSearch <= 0 {
+		return agent.Limits{}, fmt.Errorf("DUQ_TOOLS_SEARCH_LIMIT: not above zero: %d", c.ToolsSearch)
+	}
+	if c.ToolsListing <= 0 {
+		return agent.Limits{}, fmt.Errorf("DUQ_TOOLS_LISTING_LIMIT: not above zero: %d", c.ToolsListing)
+	}
+	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns, ToolsSearch: c.ToolsSearch, ToolsListing: c.ToolsListing}, nil
 }
 
 // parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. An error

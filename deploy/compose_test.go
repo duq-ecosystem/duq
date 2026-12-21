@@ -147,7 +147,8 @@ func TestTheCoreIsGivenTheVariablesOfTheConnectors(t *testing.T) {
 	duq := parsedCompose(t).Services["duq"]
 	for _, name := range []string{
 		"DUQ_MCP_REGISTRY_URL", "DUQ_CONNECTORS_SEARCH_LIMIT", "DUQ_CONNECTORS_TIMEOUT", "DUQ_CONNECTORS_TOOLS_LIMIT",
-		"DUQ_CONNECTORS_TEXT_LIMIT", "DUQ_CONNECTORS_RESULT_LIMIT", "DUQ_CONNECTORS_BODY_LIMIT",
+		"DUQ_CONNECTORS_TEXT_LIMIT", "DUQ_CONNECTORS_RESULT_LIMIT", "DUQ_CONNECTORS_BODY_LIMIT", "DUQ_TOOLS_SEARCH_LIMIT",
+		"DUQ_TOOLS_LISTING_LIMIT",
 	} {
 		if got := duq.Environment[name]; got != "${"+name+":?}" {
 			t.Errorf("the service duq is given %s %q, want ${%s:?}", name, got, name)

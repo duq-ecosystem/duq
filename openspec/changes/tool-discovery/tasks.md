@@ -19,7 +19,7 @@
 - [x] 2.2 The text of a connection (D-4; scenario "The text of a connection names the tools on one line")
 - [x] 2.3 `agent.Limits.ToolsSearch`, `ToolsListing` and the wrapper around the gate's view (D-3; scenario "A call
       of a tool with consequences becomes its pending approval")
-- [ ] 2.4 `cmd/duq`: the two variables; `deploy/.env.example`, `deploy/compose.yaml`; the variables in
+- [x] 2.4 `cmd/duq`: the two variables; `deploy/.env.example`, `deploy/compose.yaml`; the variables in
       `test/integration` and `test/compose`
 
 ## 3. Documents
