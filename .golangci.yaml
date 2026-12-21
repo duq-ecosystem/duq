@@ -66,9 +66,9 @@ linters:
         - pattern: ^testing\.Short$
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
         - pattern: ^os\.(Environ|Getenv|LookupEnv)$
-          msg: the installer and an engine adapter take the environment from what they are given
+          msg: a program reads the environment in its main.go and gives it as a value
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
-          msg: the installer takes the HTTP transport from its options
+          msg: a program builds the real HTTP transport in its outside.go and gives it as a value
     depguard:
       rules:
         dialog:
@@ -82,7 +82,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/channel/*.go"
-            - "**/internal/command/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
             - "**/internal/memory/*.go"
@@ -187,7 +186,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/pairing$
-              desc: the pairing of the owner is imported only by cmd/duq, the composition root (D-3)
+              desc: the pairing of the owner is imported only by cmd/duq, the composition root (A-3)
         approval:
           list-mode: strict
           files:
@@ -314,7 +313,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/credentials/file
-              desc: the file of a runtime's sign-in is imported only by cmd/duq, the composition root (D-8)
+              desc: the file of a runtime's sign-in is imported only by cmd/duq, the composition root (A-3)
         models:
           list-mode: strict
           files:
@@ -390,7 +389,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$
-              desc: the application of the connectors is imported only by cmd/duq, the composition root (D-1)
+              desc: the application of the connectors is imported only by cmd/duq, the composition root (A-3)
         connectors-mcp:
           list-mode: strict
           files:
@@ -418,9 +417,9 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$
-              desc: the client of the servers is imported only by cmd/duq, the composition root (D-3)
+              desc: the client of the servers is imported only by cmd/duq, the composition root (A-3)
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/registry$
-              desc: the client of the registry is imported only by cmd/duq, the composition root (D-3)
+              desc: the client of the registry is imported only by cmd/duq, the composition root (A-3)
         connectors-postgres:
           list-mode: strict
           files:
@@ -438,7 +437,7 @@ linters:
             - "!**/test/integration/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres
-              desc: the store of connectors in Postgres is imported only by cmd/duq, the composition root (D-1)
+              desc: the store of connectors in Postgres is imported only by cmd/duq, the composition root (A-3)
         journal-postgres:
           list-mode: strict
           files:
@@ -494,7 +493,7 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment, internal/atomicfile and internal/nodes for its name pattern only (A-3, D-6)
+              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment, internal/atomicfile and internal/nodes for its name pattern only (A-3)
           allow:
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/gen/
@@ -529,13 +528,13 @@ linters:
             - "!**/test/integration/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres
-              desc: the store of secrets in Postgres is imported only by cmd/duq, the composition root (D-8)
+              desc: the store of secrets in Postgres is imported only by cmd/duq, the composition root (A-3)
         broker:
           files:
             - $all
           deny:
             - pkg: github.com/nats-io
-              desc: the stack has no message broker; the journal is the queue of inputs (input-types)
+              desc: the stack has no message broker; the journal is the queue of inputs (A-5, A-7)
         nodes-link:
           files:
             - $all
@@ -543,7 +542,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/link
-              desc: the link of the nodes is imported only by cmd/duq, the composition root (D-6)
+              desc: the link of the nodes is imported only by cmd/duq, the composition root (A-3)
         channel-adapters:
           files:
             - $all
@@ -598,7 +597,7 @@ linters:
             - "!**/internal/engine/antigravity/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge
-              desc: the loopback MCP bridge is imported only by subscription runtime adapters (D-3)
+              desc: the loopback MCP bridge is imported only by subscription runtime adapters (A-3)
         approval-gate:
           files:
             - $all
@@ -608,7 +607,7 @@ linters:
             - "!**/cmd/duq/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/approval
-              desc: the approval gate is wired only by cmd/duq and internal/agent (D-1)
+              desc: the approval gate is wired only by cmd/duq and internal/agent (A-3)
         discovery-importers:
           files:
             - $all
@@ -625,26 +624,26 @@ linters:
             - "!**/test/compose/**"
           deny:
             - pkg: github.com/testcontainers/testcontainers-go
-              desc: a container is started only in test/integration and test/compose (D-2)
+              desc: a container is started only in test/integration and test/compose (A-3, A-14)
             - pkg: os/exec
-              desc: another program is started only in test/integration and test/compose (D-2)
+              desc: another program is started only in test/integration and test/compose (A-3, A-14)
         port-doubles:
           files:
             - $all
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only (A-3)
             - pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only (A-3)
             - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only (A-3)
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only (A-3)
             - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only (A-3)
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest
-              desc: a <port>test package is imported by test files only (D-3)
+              desc: a <port>test package is imported by test files only (A-3)
     interfacebloat:
       max: 5
     cyclop:
@@ -673,18 +672,18 @@ linters:
           - gocognit
           - funlen
           - gochecknoglobals
-      - path-except: ^internal/install/
-        linters:
-          - forbidigo
-        text: the installer takes the HTTP transport from its options
-      - path-except: ^internal/(install|engine)/
-        linters:
-          - forbidigo
-        text: the installer and an engine adapter take the environment from what they are given
       - path: ^cmd/[^/]+/main\.go$
         linters:
           - forbidigo
-        text: os\.Exit
+        text: os\.(Exit|Environ|LookupEnv)
+      - path: ^cmd/duq/outside\.go$
+        linters:
+          - forbidigo
+        text: http\.DefaultTransport
+      - path: ^test/(integration|compose)/
+        linters:
+          - forbidigo
+        text: os\.(Environ|LookupEnv)
       - path: ^test/(integration|compose)/main_test\.go$
         linters:
           - forbidigo
