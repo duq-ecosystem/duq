@@ -1,36 +1,40 @@
-// Package process is what the engine adapters share to run a runtime: a step bounded by its timeout, and a started
-// runtime with its standard streams.
+// Package process is what the engine adapters share to run a runtime: a step bounded by its timeout, a started
+// runtime with its standard streams, and the runtime kept between steps.
 package process
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// Timed runs step within timeout. A step that fails once the time limit, not ctx, has ended returns
-// engine.ErrTimeout, joined with the error of stop, when it is set, which stops what the step left running.
+// Timed runs step within timeout. A step that fails once the time limit or ctx has ended returns engine.ErrTimeout,
+// or the error of ctx when ctx ended first, joined with the error of stop, when it is set, which stops what the step
+// left running.
 func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := step(limited)
-	if err != nil && limited.Err() != nil && ctx.Err() == nil {
-		var none T
-		if stop == nil {
-			return none, engine.ErrTimeout
-		}
-		return none, errors.Join(engine.ErrTimeout, stop())
+	if err == nil || limited.Err() == nil {
+		return out, err
 	}
-	return out, err
+	err = ctx.Err()
+	if err == nil {
+		err = engine.ErrTimeout
+	}
+	if stop != nil {
+		err = errors.Join(err, stop())
+	}
+	var none T
+	return none, err
 }
 
 // Process is a started runtime: its standard input and output, and how it is killed and waited for.
@@ -40,7 +44,7 @@ type Process struct {
 	// Stdout is the runtime's standard output; it reads to its end once the runtime has exited.
 	Stdout io.ReadCloser
 	kill   func() error
-	// asked is set once Kill, Stop or Close has asked the runtime to end: an exit after it is not logged.
+	// asked is set once Kill or Stop has asked the runtime to end: an exit after it is not logged.
 	asked atomic.Bool
 	// exited is closed once the wait has returned; err then holds its error.
 	exited chan struct{}
@@ -48,7 +52,7 @@ type Process struct {
 }
 
 // New returns the process of the streams, ended by kill and waited for by wait, which one goroutine calls. An exit
-// that neither Kill, Stop nor Close asked for is logged to log with the error of the wait.
+// that neither Kill nor Stop asked for is logged to log with the error of the wait.
 func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, log *slog.Logger) *Process {
 	p := &Process{Stdin: stdin, Stdout: stdout, kill: kill, exited: make(chan struct{})}
 	go func() {
@@ -62,46 +66,54 @@ func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, lo
 }
 
 // Start starts the runtime's cmd with pipes as its standard streams and writes every line it writes to its standard
-// error to log, and returns its process.
+// error to log, and returns its process. The wait of the process ends once every line has been written.
 func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
-	}
-	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
+	stderr := &lines{log: log}
+	cmd.Stdout, cmd.Stderr = stdoutW, stderr
 	stdin, err := cmd.StdinPipe()
 	if err == nil {
 		err = cmd.Start()
 	}
-	// The child holds its own copies of the write ends; the reads end when it exits.
-	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
+	// The child holds its own copy of the write end; the reads end when it exits.
+	err = errors.Join(err, stdoutW.Close())
 	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
+		return nil, errors.Join(err, stdoutR.Close())
 	}
-	go logLines(stderrR, log)
-	return New(stdin, stdoutR, cmd.Process.Kill, cmd.Wait, log), nil
+	return New(stdin, stdoutR, cmd.Process.Kill, func() error {
+		err := cmd.Wait()
+		stderr.flush()
+		return err
+	}, log), nil
 }
 
-// logLines writes every line of the standard error stderr, of any length, to log until its end, and closes it.
-func logLines(stderr io.ReadCloser, log *slog.Logger) {
-	lines := bufio.NewReader(stderr)
-	var err error
-	for err == nil {
-		var line string
-		line, err = lines.ReadString('\n')
-		if line != "" {
-			log.Info("engine stderr", "line", strings.TrimSuffix(line, "\n"))
+// lines is the standard error of a runtime: it writes every line written to it, of any length, to its log.
+type lines struct {
+	log     *slog.Logger
+	partial []byte
+}
+
+// Write writes every line p completes to the log and keeps the rest.
+func (l *lines) Write(p []byte) (int, error) {
+	l.partial = append(l.partial, p...)
+	for {
+		line, rest, found := bytes.Cut(l.partial, []byte("\n"))
+		if !found {
+			return len(p), nil
 		}
+		l.log.Info("engine stderr", "line", string(line))
+		l.partial = rest
 	}
-	if errors.Is(err, io.EOF) {
-		err = nil
-	}
-	if err := errors.Join(err, stderr.Close()); err != nil {
-		log.Error("engine stderr", "error", err)
+}
+
+// flush writes the last line, one without a newline, to the log.
+func (l *lines) flush() {
+	if len(l.partial) > 0 {
+		l.log.Info("engine stderr", "line", string(l.partial))
+		l.partial = nil
 	}
 }
 
@@ -130,19 +142,9 @@ func (p *Process) Kill() error {
 	return nil
 }
 
-// Stop kills the process, waits until it has exited, and closes its output.
+// Stop kills the process, waits until it has exited, also when the kill failed, and closes its output.
 func (p *Process) Stop() error {
-	if err := p.Kill(); err != nil {
-		return err
-	}
-	<-p.exited
-	return p.Stdout.Close()
-}
-
-// Close closes the input of the process, waits until it has exited, without a kill, and closes its output.
-func (p *Process) Close() error {
-	p.asked.Store(true)
-	err := p.Stdin.Close()
+	err := p.Kill()
 	<-p.exited
 	return errors.Join(err, p.Stdout.Close())
 }

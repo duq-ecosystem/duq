@@ -14,17 +14,17 @@ import (
 
 // vault is what Duq keeps of a connected server in the store of secrets, and how the server is reached with it.
 type vault struct {
-	secrets   secrets.Store
-	publicURL string
+	secrets secrets.Store
+	// client is the client Duq is known as in its sign-ins.
+	client connectors.ClientMetadata
 	// renewals holds the mutex each connector's token is renewed under; mu guards it.
 	mu       sync.Mutex
 	renewals map[string]*sync.Mutex
 }
 
-// newVault returns the vault of the store of secrets keys, whose sign-ins are made by Duq at the public address
-// publicURL.
-func newVault(keys secrets.Store, publicURL string) *vault {
-	return &vault{secrets: keys, publicURL: publicURL, renewals: map[string]*sync.Mutex{}}
+// newVault returns the vault of the store of secrets keys, whose sign-ins are made by Duq as the client.
+func newVault(keys secrets.Store, client connectors.ClientMetadata) *vault {
+	return &vault{secrets: keys, client: client, renewals: map[string]*sync.Mutex{}}
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
@@ -77,7 +77,7 @@ func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error)
 
 // oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none.
 func (v *vault) oauth(name string, g json.RawMessage) *connectors.OAuth {
-	return &connectors.OAuth{Client: connectors.ClientDocument(v.publicURL), Grant: g, Grants: v.grants(name)}
+	return &connectors.OAuth{Client: v.client, Grant: g, Grants: v.grants(name)}
 }
 
 // grants returns the grants of the connector name, whose renewals are made one at a time.

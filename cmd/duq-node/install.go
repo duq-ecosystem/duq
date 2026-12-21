@@ -31,9 +31,12 @@ Restart=always
 WantedBy=multi-user.target
 `
 
-// Install writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
+// unit is the name of the node's systemd unit.
+const unit = "duq-node"
+
+// install writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
 // reloads systemd, enables the unit, and restarts it; each systemctl call writes its standard error to stderr.
-func Install(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
+func install(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
 	if envFile == "" {
 		return errors.New("--env-file is required")
 	}
@@ -47,10 +50,10 @@ func Install(ctx context.Context, envFile, unitDir string, stderr io.Writer) err
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.Write(filepath.Join(unitDir, "duq-node.service"), fmt.Appendf(nil, unitTemplate, envFile, executable), 0o644); err != nil {
+	if err := atomicfile.Write(filepath.Join(unitDir, unit+".service"), fmt.Appendf(nil, unitTemplate, envFile, executable), 0o644); err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", "duq-node"}, {"restart", "duq-node"}} {
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", unit}, {"restart", unit}} {
 		cmd := exec.CommandContext(ctx, "systemctl", args...) //nolint:gosec // G204: systemctl with this program's fixed arguments.
 		cmd.Stderr = stderr
 		if err := cmd.Run(); err != nil {

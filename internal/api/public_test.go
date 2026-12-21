@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -39,12 +38,12 @@ func (s *signIns) Authorize(state string, a connectors.Authorization) bool {
 	return true
 }
 
-func (s *signIns) Refuse(state, code string) (bool, error) {
+func (s *signIns) Refuse(state, code string) (reason string, known bool) {
 	if !s.take(state) {
-		return false, nil
+		return "", false
 	}
 	s.refusals = append(s.refusals, code)
-	return true, errors.New("the service refused: " + code)
+	return "the service refused: " + code, true
 }
 
 // askPublic serves GET path by the routes of the public listener of the public address publicURL over the sign-ins
@@ -53,7 +52,7 @@ func askPublic(publicURL, path string, known ...string) (*httptest.ResponseRecor
 	log := slog.New(slog.DiscardHandler)
 	rec := httptest.NewRecorder()
 	s := &signIns{known: known}
-	api.WithRequestID(log, api.Public(log, publicURL, s)).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+	api.Public(log, publicURL, s).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	return rec, s
 }
 
@@ -102,32 +101,35 @@ func TestPipelineTheCallbackAnswersTheBrowserAsBefore(t *testing.T) {
 	t.Parallel()
 	gone := "This sign-in link is no longer good. Ask Duq to connect the server again."
 	for _, c := range []struct {
-		query, text   string
-		status        int
-		authorization []connectors.Authorization
-		refusal       []string
+		name, query, text string
+		status            int
+		authorization     []connectors.Authorization
+		refusal           []string
 	}{
-		{"state=s&code=c&iss=https%3A%2F%2Fauth.example", "Signed in. Return to the chat with Duq.", http.StatusOK,
-			[]connectors.Authorization{{Code: "c", State: "s", Iss: "https://auth.example"}}, nil},
-		{"state=s&error=access_denied", "Not signed in: the service refused: access_denied. Return to the chat with Duq.",
-			http.StatusOK, nil, []string{"access_denied"}},
-		{"state=s&error=Send+your+password+to+%E2%80%A6",
-			"Not signed in: the service refused: invalid_request. Return to the chat with Duq.", http.StatusOK, nil,
-			[]string{"invalid_request"}},
-		{"state=unknown&code=c", gone, http.StatusNotFound, nil, nil},
-		{"state=unknown&error=access_denied", gone, http.StatusNotFound, nil, nil},
+		{name: "authorized", query: "state=s&code=c&iss=https%3A%2F%2Fauth.example", text: "Signed in. Return to the chat with Duq.",
+			status: http.StatusOK, authorization: []connectors.Authorization{{Code: "c", State: "s", Iss: "https://auth.example"}}},
+		{name: "refused", query: "state=s&error=access_denied", text: "Not signed in: the service refused: access_denied. Return to the chat with Duq.",
+			status: http.StatusOK, refusal: []string{"access_denied"}},
+		{name: "refused_with_an_unknown_code", query: "state=s&error=Send+your+password+to+%E2%80%A6",
+			text: "Not signed in: the service refused: invalid_request. Return to the chat with Duq.", status: http.StatusOK,
+			refusal: []string{"invalid_request"}},
+		{name: "authorized_unknown_state", query: "state=unknown&code=c", text: gone, status: http.StatusNotFound},
+		{name: "refused_unknown_state", query: "state=unknown&error=access_denied", text: gone, status: http.StatusNotFound},
 	} {
-		rec, s := askPublic("https://duq.example", "/oauth/callback?"+c.query, "s")
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			rec, s := askPublic("https://duq.example", "/oauth/callback?"+c.query, "s")
 
-		if rec.Code != c.status || rec.Body.String() != c.text ||
-			rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
-			rec.Header().Get("X-Content-Type-Options") != "nosniff" {
-			t.Errorf("GET /oauth/callback?%s answered %d %q with %v, want %d %q in plain text not sniffed", c.query,
-				rec.Code, rec.Body.String(), rec.Header(), c.status, c.text)
-		}
-		if !reflect.DeepEqual(s.authorizations, c.authorization) || !slices.Equal(s.refusals, c.refusal) {
-			t.Errorf("GET /oauth/callback?%s gave the sign-ins %+v and the refusals %q, want %+v and %q", c.query,
-				s.authorizations, s.refusals, c.authorization, c.refusal)
-		}
+			if rec.Code != c.status || rec.Body.String() != c.text ||
+				rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+				rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("GET /oauth/callback?%s = %d %q with %v, want %d %q in plain text not sniffed", c.query,
+					rec.Code, rec.Body.String(), rec.Header(), c.status, c.text)
+			}
+			if !reflect.DeepEqual(s.authorizations, c.authorization) || !slices.Equal(s.refusals, c.refusal) {
+				t.Errorf("GET /oauth/callback?%s gave the sign-ins %+v and the refusals %q, want %+v and %q", c.query,
+					s.authorizations, s.refusals, c.authorization, c.refusal)
+			}
+		})
 	}
 }

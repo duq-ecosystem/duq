@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package duq.node.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1";
+
+// NodeService is what the core asks of a node. The node serves it over a reverse tunnel of grpctunnel that it opens
+// to the core with the metadata duq-node-name and authorization; the core calls it as a client of that tunnel. A
+// call's failure is its gRPC status.
+service NodeService {
+  // Accepted tells the node that the core accepted its tunnel.
+  rpc Accepted(AcceptedRequest) returns (AcceptedResponse);
+  // Info asks the node for its name and build revision.
+  rpc Info(InfoRequest) returns (InfoResponse);
+  // SwitchEngine asks the node to switch the engine of its installation.
+  rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+}
+
+// AcceptedRequest is the core's notice that it accepted the node's tunnel.
+message AcceptedRequest {}
+
+// AcceptedResponse is the node's answer to an AcceptedRequest.
+message AcceptedResponse {}
+
+// InfoRequest asks a node for its name and build revision; request_id is the identifier of the core's request, which
+// the node logs.
+message InfoRequest {
+  string request_id = 1;
+}
+
+// InfoResponse is a node's answer to an InfoRequest.
+message InfoResponse {
+  string name = 1;
+  string version = 2;
+}
+
+// SwitchEngineRequest asks a node to switch the engine of its installation to engine; request_id is the identifier of
+// the core's request, which the node logs.
+message SwitchEngineRequest {
+  string request_id = 1;
+  string engine = 2;
+}
+
+// SwitchEngineResponse is a node's answer to a SwitchEngineRequest whose switch succeeded.
+message SwitchEngineResponse {}

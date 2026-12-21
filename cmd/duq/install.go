@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"path/filepath"
 
+	channelregistry "github.com/duq-ecosystem/duq/internal/channel/registry"
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/compose"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -25,23 +28,37 @@ func (p program) install(ctx context.Context, dir string) error {
 	case !filepath.IsAbs(dir):
 		return fmt.Errorf("--dir must be an absolute path: %s", dir)
 	}
-	home, err := p.home()
+	o, err := p.installation(dir)
 	if err != nil {
 		return err
 	}
-	err = interrupted(ctx, install.Run(ctx, install.Options{
-		Dir:       dir,
-		In:        p.in,
-		Out:       p.out,
-		Err:       p.err,
-		Env:       p.env,
-		Environ:   p.environ,
-		Transport: p.open.transport,
-		Home:      home,
-		Screen:    screen.For(p.in, p.out, p.err, p.environ),
-	}))
+	err = interrupted(ctx, install.Run(ctx, o))
 	if errors.Is(err, install.ErrDialogueInterrupted) {
 		return errInterruptedShown
 	}
 	return err
+}
+
+// host returns the programs of the install directory dir, run with the streams of the process.
+func (p program) host(dir string) compose.Host {
+	return compose.Host{Dir: dir, Environ: p.environ, In: p.in, Out: p.out, Err: p.err}
+}
+
+// installation returns the options of the installer and of a switch in the install directory dir, on the terminal of
+// the process, with the stack and the machine of dir.
+func (p program) installation(dir string) (install.Options, error) {
+	home, err := p.home()
+	if err != nil {
+		return install.Options{}, err
+	}
+	terminal := screen.Terminal(p.in, p.out)
+	return install.Options{
+		Dir: dir, Out: p.out, Err: p.err, Env: p.env, Home: home,
+		Screen:   screen.For(terminal, p.in, p.out, p.err, p.environ),
+		Stack:    compose.Stack{Host: p.host(dir), Terminal: terminal},
+		Machine:  compose.Machine{Host: p.host(dir)},
+		Engines:  registry.Adapters(),
+		Channels: channelregistry.Adapters(),
+		Check:    p.check,
+	}, nil
 }

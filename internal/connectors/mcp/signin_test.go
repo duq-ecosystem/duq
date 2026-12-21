@@ -31,10 +31,17 @@ var client = connectors.ClientMetadata{
 	TokenEndpointAuthMethod: "none",
 }
 
+// authorization is what the authorization server auth.test of protected was asked.
+type authorization struct {
+	mu            sync.Mutex
+	registrations []oauthex.ClientRegistrationMetadata
+	tokens        int
+}
+
 // protected returns the handler of the hosts server.test, an MCP server of the tools that lets in the bearer of the
-// token t1, and auth.test, its authorization server, which knows clients by their Client ID Metadata Document and
-// gives the token for any code.
-func protected(t *testing.T, tools ...*sdk.Tool) http.Handler {
+// token t1, and auth.test, its authorization server, which knows clients by their Client ID Metadata Document, or
+// registers them when cimd is false, gives the token for any code or refresh token, and keeps in a what it was asked.
+func protected(t *testing.T, a *authorization, cimd bool, tools ...*sdk.Tool) http.Handler {
 	t.Helper()
 	const token = "t1"
 	mux := http.NewServeMux()
@@ -53,11 +60,25 @@ func protected(t *testing.T, tools ...*sdk.Tool) http.Handler {
 	mux.HandleFunc("auth.test/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, oauthex.AuthServerMeta{ //nolint:gosec // G101: the addresses of a test's authorization server, not a credential.
 			Issuer: "https://auth.test", AuthorizationEndpoint: "https://auth.test/authorize",
-			TokenEndpoint: "https://auth.test/token", ResponseTypesSupported: []string{"code"},
-			CodeChallengeMethodsSupported: []string{"S256"}, ClientIDMetadataDocumentSupported: true,
+			TokenEndpoint: "https://auth.test/token", RegistrationEndpoint: "https://auth.test/register",
+			ResponseTypesSupported: []string{"code"}, CodeChallengeMethodsSupported: []string{"S256"},
+			ClientIDMetadataDocumentSupported: cimd,
 		})
 	})
+	mux.HandleFunc("auth.test/register", func(w http.ResponseWriter, r *http.Request) {
+		var m oauthex.ClientRegistrationMetadata
+		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+			t.Error(err)
+		}
+		a.mu.Lock()
+		a.registrations = append(a.registrations, m)
+		a.mu.Unlock()
+		writeJSON(t, w, map[string]any{"client_id": "registered", "redirect_uris": m.RedirectURIs, "token_endpoint_auth_method": "none"})
+	})
 	mux.HandleFunc("auth.test/token", func(w http.ResponseWriter, _ *http.Request) {
+		a.mu.Lock()
+		a.tokens++
+		a.mu.Unlock()
 		writeJSON(t, w, map[string]any{"access_token": token, "token_type": "Bearer", "refresh_token": "r", "expires_in": 3600})
 	})
 	return mux
@@ -74,16 +95,12 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 
 func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout, resultLimit, bodyLimit, discard)
-	var link string
+	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout, resultLimit, bodyLimit, discard)
+	var link, given string
 	kept := &grants{}
-	fetch := func(_ context.Context, l string) (connectors.Authorization, error) {
-		link = l
-		u, err := url.Parse(l)
-		if err != nil {
-			return connectors.Authorization{}, err
-		}
-		return connectors.Authorization{Code: "code", State: u.Query().Get("state")}, nil
+	fetch := func(_ context.Context, l, state string) (connectors.Authorization, error) {
+		link, given = l, state
+		return connectors.Authorization{Code: "code", State: state}, nil
 	}
 
 	got, err := c.SignIn(t.Context(), connectors.Server{
@@ -95,8 +112,10 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 		t.Fatalf("SignIn returned %+v, %v; want the tool c", got, err)
 	}
 	u, err := url.Parse(link)
-	if err != nil || u.Host != "auth.test" || u.Query().Get("client_id") != client.ClientID {
-		t.Fatalf("the fetcher was given %q, want the authorization link of auth.test for the client", link)
+	q := u.Query()
+	if err != nil || u.Host != "auth.test" || q.Get("client_id") != client.ClientID || q.Get("redirect_uri") != client.RedirectURIs[0] ||
+		q.Get("code_challenge_method") != "S256" || q.Get("resource") != "https://server.test/mcp" || q.Get("state") == "" || q.Get("state") != given {
+		t.Fatalf("the fetcher was given %q with the state %q, want the authorization link of the specification and its state", link, given)
 	}
 	var g grant
 	if len(kept.kept) != 1 || json.Unmarshal(kept.kept[0], &g) != nil || g.ClientID != client.ClientID ||
@@ -105,17 +124,57 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	}
 }
 
+func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
+	t.Parallel()
+	a := &authorization{}
+	c := New(handlerTransport{t: t, handler: protected(t, a, false)}, timeout, resultLimit, bodyLimit, discard)
+	var link string
+	fetch := func(_ context.Context, l, state string) (connectors.Authorization, error) {
+		link = l
+		return connectors.Authorization{Code: "code", State: state}, nil
+	}
+
+	_, err := c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: unsigned()}, fetch)
+
+	if len(a.registrations) != 1 || a.registrations[0].ClientName != "Duq" ||
+		!reflect.DeepEqual(a.registrations[0].RedirectURIs, client.RedirectURIs) {
+		t.Fatalf("SignIn returned %v and registered %+v, want one registration of Duq", err, a.registrations)
+	}
+	if u, err := url.Parse(link); err != nil || u.Query().Get("client_id") != "registered" {
+		t.Fatalf("the fetcher was given %q, want the client_id the registration returned", link)
+	}
+}
+
+func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.T) {
+	t.Parallel()
+	a := &authorization{}
+	c := New(handlerTransport{t: t, handler: protected(t, a, true)}, timeout, resultLimit, bodyLimit, discard)
+	kept := &grants{}
+	oauth := expired("https://auth.test/token")
+	oauth.Grants, kept.kept = kept, []json.RawMessage{oauth.Grant}
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Go(func() {
+			_, errs[i] = c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
+		})
+	}
+	wg.Wait()
+
+	var g grant
+	if err := errors.Join(errs...); err != nil || a.tokens != 1 || json.Unmarshal(kept.kept[len(kept.kept)-1], &g) != nil || g.Token.AccessToken != "t1" {
+		t.Fatalf("the sessions returned %v after %d renewals, and the grant kept last is %+v; want one renewal kept as t1", err, a.tokens, g)
+	}
+}
+
 func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := New(handlerTransport{t: t, handler: protected(t)}, timeout, resultLimit, bodyLimit, discard)
+		c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
 		kept := &grants{}
-		fetch := func(_ context.Context, l string) (connectors.Authorization, error) {
-			u, err := url.Parse(l)
-			if err != nil {
-				return connectors.Authorization{}, err
-			}
-			return connectors.Authorization{Code: "code", State: u.Query().Get("state")}, nil
+		fetch := func(_ context.Context, _, state string) (connectors.Authorization, error) {
+			return connectors.Authorization{Code: "code", State: state}, nil
 		}
 
 		_, err := c.SignIn(t.Context(), connectors.Server{
@@ -136,16 +195,12 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := New(handlerTransport{t: t, handler: protected(t)}, timeout, resultLimit, bodyLimit, discard)
-		fetch := func(ctx context.Context, l string) (connectors.Authorization, error) {
+		c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
+		fetch := func(ctx context.Context, _, state string) (connectors.Authorization, error) {
 			wait, cancel := context.WithTimeout(ctx, 2*timeout)
 			defer cancel()
 			<-wait.Done()
-			u, err := url.Parse(l)
-			if err != nil {
-				return connectors.Authorization{}, err
-			}
-			return connectors.Authorization{Code: "code", State: u.Query().Get("state")}, nil
+			return connectors.Authorization{Code: "code", State: state}, nil
 		}
 
 		got, err := c.SignIn(t.Context(), connectors.Server{
@@ -159,20 +214,38 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	})
 }
 
-func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
+func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t)}, timeout, resultLimit, bodyLimit, discard)
+	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
 	refused := errors.New("refused")
+	fetches := 0
 
 	_, err := c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: unsigned(),
-	}, func(context.Context, string) (connectors.Authorization, error) {
+	}, func(context.Context, string, string) (connectors.Authorization, error) {
+		fetches++
 		return connectors.Authorization{}, refused
 	})
 
-	if !errors.Is(err, refused) {
-		t.Fatalf("SignIn returned %v, want the error of the fetch", err)
+	if !errors.Is(err, refused) || fetches != 1 {
+		t.Fatalf("SignIn returned %v after %d fetches, want the error of the fetch after one", err, fetches)
+	}
+}
+
+func TestASignInOverSSEIsRefusedBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
+	asked := &recorder{}
+	c := New(handlerTransport{t: t, handler: asked.wrap(protected(t, &authorization{}, true))}, timeout, resultLimit, bodyLimit, discard)
+
+	_, err := c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/sse", Transport: "sse", OAuth: unsigned()},
+		func(context.Context, string, string) (connectors.Authorization, error) {
+			t.Error("the fetch was asked, want no sign-in")
+			return connectors.Authorization{}, nil
+		})
+
+	if !errors.Is(err, connectors.ErrNoSignIn) || len(asked.all()) != 0 {
+		t.Fatalf("SignIn returned %v after %d requests, want connectors.ErrNoSignIn before any", err, len(asked.all()))
 	}
 }
 
@@ -227,7 +300,7 @@ func expired(tokenURL string) *connectors.OAuth {
 func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
-	mux.Handle("server.test/", protected(t))
+	mux.Handle("server.test/", protected(t, &authorization{}, true))
 	mux.HandleFunc("refusing.test/token", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -247,7 +320,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 
 func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
-	c := New(downTransport{handlerTransport{t: t, handler: protected(t)}}, timeout, resultLimit, bodyLimit, discard)
+	c := New(downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, timeout, resultLimit, bodyLimit, discard)
 
 	_, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})

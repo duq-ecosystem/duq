@@ -56,3 +56,13 @@ func names(list []string) string {
 	}
 	return strings.Join(list, ", ")
 }
+
+// states returns the states of a tool as "asks, free or off".
+func states() string {
+	names := make([]string, 0, len(connectors.States()))
+	for _, s := range connectors.States() {
+		names = append(names, string(s))
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " or " + names[last]
+}

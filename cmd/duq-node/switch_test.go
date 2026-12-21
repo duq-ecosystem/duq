@@ -15,7 +15,6 @@ func TestSwitchIsGivenOnlyTheHomeDirectoryAndThePath(t *testing.T) {
 		return value, ok
 	}
 	got := switchEnvironment(lookup)
-	slices.Sort(got)
 	want := []string{"HOME=/home/owner", "PATH=/usr/local/bin:/usr/bin"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("environment of the switch = %q, want %q", got, want)

@@ -72,6 +72,7 @@ services:
     networks:
       - default
       - runtime
+      - edge
     ports:
       - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
       - 127.0.0.1:${DUQ_NODES_PORT:?}:9090
@@ -119,15 +120,23 @@ services:
     image: ghcr.io/duq-ecosystem/mirror/caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     command: ["caddy", "reverse-proxy", "--from", "${DUQ_PUBLIC_HOST?}", "--to", "duq:8081"]
     profiles: ["edge"]
+    networks:
+      - edge
     ports:
       - 80:80
       - 443:443
     volumes:
       - edge-data:/data
+    healthcheck:
+      # Caddy answers on the port 80, with a redirect to the public address.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/"]
+      <<: *healthcheck
 
 networks:
   # The core and the runtime's service only: no route from the runtime to Postgres.
   runtime:
+  # The core and the edge only: no route from the edge to Postgres.
+  edge:
 
 volumes:
   postgres-data:

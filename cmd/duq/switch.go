@@ -20,16 +20,11 @@ func (p program) switchEngine(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	home, err := p.home()
+	o, err := p.installation(dir)
 	if err != nil {
 		return err
 	}
 	return interrupted(ctx, install.Switch(ctx, install.SwitchOptions{
-		Dir:     dir,
-		Engine:  args[0],
-		Home:    home,
-		Environ: p.environ,
-		Out:     p.out,
-		Err:     p.err,
-	}))
+		Dir: o.Dir, Out: o.Out, Err: o.Err, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+	}, args[0]))
 }

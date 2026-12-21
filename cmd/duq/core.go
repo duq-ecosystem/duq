@@ -7,63 +7,107 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
-	"path/filepath"
-	"strings"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/api"
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
+	"github.com/duq-ecosystem/duq/internal/credentials/file"
+	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
-	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/install"
-	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/models"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/publicaddress"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
+// RuntimeConfig names the engine adapter and the seconds a step may take: what every engine reads.
 type RuntimeConfig struct {
-	Engine string `env:"DUQ_ENGINE,required,notEmpty"`
-	RuntimePlace
+	EngineName
+	EngineTimeout environment.Seconds `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
 }
 
-// RuntimePlace is all of RuntimeConfig but the name of the engine: where the runtime is, the address of the model
-// provider and the seconds a step may take.
+// ProviderPlace is the address of the model provider: what only an adapter without a runtime, which calls one, reads.
+type ProviderPlace struct {
+	EngineURL environment.WebAddress `env:"DUQ_ENGINE_URL,required,notEmpty"`
+}
+
+// EngineName names the engine adapter.
+type EngineName struct {
+	Engine string `env:"DUQ_ENGINE,required,notEmpty"`
+}
+
+// RuntimePlace is where the runtime of an adapter with one is, and the PATH it is started with: what only such an
+// adapter reads.
 type RuntimePlace struct {
-	EngineCommand string               `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
-	EngineDir     string               `env:"DUQ_ENGINE_DIR,required,notEmpty"`
-	EngineURL     string               `env:"DUQ_ENGINE_URL"`
-	EngineTimeout environment.Positive `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
-	// Path is the program's PATH, which a runtime is started with.
-	Path string `env:"PATH"`
+	EngineCommand environment.AbsolutePath `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
+	EngineDir     environment.AbsolutePath `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	Path          string                   `env:"PATH"`
+}
+
+// credentials returns where the sign-in of the adapter named name is kept: nowhere, nil, for an adapter that keeps
+// nothing; the file of the engine's directory dir for an adapter with a runtime; otherwise the row of the store of
+// secrets that store opens, which is opened only then.
+func credentials(adapter engineadapter.Adapter, name, dir string, store func() (secrets.Store, error)) (engineadapter.Credentials, error) {
+	switch {
+	case !adapter.Credentials:
+		return nil, nil //nolint:nilnil // nil is the place of an adapter that keeps nothing of its sign-in.
+	case adapter.Runtime:
+		return dirCredentials{file.New(dir)}, nil
+	}
+	s, err := store()
+	if err != nil {
+		return nil, err
+	}
+	return credentialsstore.New(s, name), nil
+}
+
+// dirCredentials is the sign-in kept in the file of the engine's directory, whose errors name DUQ_ENGINE_DIR.
+type dirCredentials struct{ file *file.Credentials }
+
+func (c dirCredentials) Load(ctx context.Context) (string, bool, error) {
+	secret, ok, err := c.file.Load(ctx)
+	return secret, ok, dirError(err)
+}
+
+func (c dirCredentials) Save(ctx context.Context, secret string) error {
+	return dirError(c.file.Save(ctx, secret))
+}
+
+func (c dirCredentials) Remove(ctx context.Context) error { return dirError(c.file.Remove(ctx)) }
+
+// dirError names DUQ_ENGINE_DIR in err, an error of the engine's directory.
+func dirError(err error) error {
+	if err != nil {
+		return fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
+	}
+	return nil
 }
 
 type config struct {
-	HTTPAddr         string               `env:"DUQ_HTTP_ADDR,required,notEmpty"`
-	NodesAddr        string               `env:"DUQ_NODES_ADDR,required,notEmpty"`
-	NodeName         string               `env:"DUQ_NODE_NAME,required,notEmpty"`
-	ContextLimit     environment.Positive `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
-	ContextKeepTurns int                  `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
-	ToolsSearch      environment.Positive `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
-	ToolsListing     environment.Positive `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
-	Engine           string               `env:"DUQ_ENGINE,required,notEmpty"`
+	healthcheckConfig
+	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
+	NodeName         nodeName                `env:"DUQ_NODE_NAME,required,notEmpty"`
+	ContextLimit     environment.Positive    `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
+	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
+	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
+	EngineName
 	ConnectorsConfig
 	PublicConfig
 }
@@ -71,15 +115,31 @@ type config struct {
 // PublicConfig is the address the owner's browser reaches Duq at, https://<host> or empty, and the address the core
 // serves it on.
 type PublicConfig struct {
-	URL  string `env:"DUQ_PUBLIC_URL,required"`
-	Addr string `env:"DUQ_PUBLIC_ADDR,required,notEmpty"`
+	URL  publicURL `env:"DUQ_PUBLIC_URL,required"`
+	Addr string    `env:"DUQ_PUBLIC_ADDR,required,notEmpty"`
 }
 
-// check returns an error that names the variable of a wrong value.
-func (c PublicConfig) check() error {
-	if c.URL != "" && !install.PublicURL(c.URL) {
-		return fmt.Errorf("DUQ_PUBLIC_URL: not empty or https://<host> without a path: %q", c.URL)
+// publicURL is a public address, https://<host> without a path; the empty value is never read into it.
+type publicURL string
+
+// UnmarshalText reads the address, and refuses one that is not https://<host> without a path.
+func (u *publicURL) UnmarshalText(text []byte) error {
+	if !publicaddress.Valid(string(text)) {
+		return fmt.Errorf("not empty or https://<host> without a path: %q", text)
 	}
+	*u = publicURL(text)
+	return nil
+}
+
+// nodeName is the name of a node, of the nodes' pattern.
+type nodeName string
+
+// UnmarshalText reads the name, and refuses one outside the nodes' pattern.
+func (n *nodeName) UnmarshalText(text []byte) error {
+	if !nodes.ValidName(string(text)) {
+		return nodes.ErrInvalidName
+	}
+	*n = nodeName(text)
 	return nil
 }
 
@@ -87,41 +147,34 @@ func (c PublicConfig) check() error {
 // MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
 // of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
-	RegistryURL   string               `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   environment.Positive `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
-	Timeout       environment.Positive `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
-	SignInTimeout environment.Positive `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
-	ToolsLimit    environment.Positive `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
-	TextLimit     environment.Positive `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
-	ResultLimit   environment.Positive `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
-	BodyLimit     environment.Positive `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
-}
-
-// check returns an error that names the variable of a wrong value.
-func (c ConnectorsConfig) check() error {
-	if !webAddress(c.RegistryURL) {
-		return fmt.Errorf("DUQ_MCP_REGISTRY_URL: not an absolute http or https address: %q", c.RegistryURL)
-	}
-	return nil
+	RegistryURL   environment.WebAddress `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit   environment.Positive   `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout       environment.Seconds    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	SignInTimeout environment.Seconds    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit    environment.Positive   `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit     environment.Positive   `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit   environment.Positive   `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit     environment.Positive   `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns, that reaches the servers and the registry through transport and logs to log.
+// in keys, signed in to by signIns of Duq at the public address publicURL, that tells the shipped servers first,
+// reaches the servers and the registry through transport, tells the owner the end of a sign-in by tell and logs to log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
-	transport http.RoundTripper, signIns *manager.SignIns, log *slog.Logger,
+	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, tell func(ctx context.Context, text string),
+	log *slog.Logger,
 ) (*manager.Manager, error) {
-	timeout := time.Duration(c.Timeout) * time.Second
-	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
-		connectorsregistry.New(transport, c.RegistryURL, int(c.SearchLimit), timeout), keys, signIns,
-		int(c.ToolsLimit), int(c.TextLimit))
-}
-
-// limits returns the limits of the context the configuration names.
-func (c config) limits() (agent.Limits, error) {
-	if c.ContextKeepTurns < 0 {
-		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
+	shipped, err := featured()
+	if err != nil {
+		return nil, err
 	}
-	return agent.Limits{Tokens: int64(c.ContextLimit), KeepTurns: c.ContextKeepTurns}, nil
+	timeout := c.Timeout.Duration()
+	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
+		connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout), shipped, keys, signIns,
+		manager.Config{
+			PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
+			Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
+		}, tell)
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
@@ -131,136 +184,119 @@ func (c config) discover(turn tools.Provider) tools.Provider {
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
-func engineAdapter(name string) (engine.Adapter, error) {
+func engineAdapter(name string) (engineadapter.Adapter, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
-		return engine.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
+		return engineadapter.Adapter{}, fmt.Errorf("DUQ_ENGINE: %w", err)
 	}
 	return adapter, nil
 }
 
-// engineConfig returns the configuration the engine adapter of the configuration, adapter, gets, with the model of
-// the level default.
-func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, transport http.RoundTripper) (engine.Config, error) {
+// engineConfig returns the configuration the engine adapter of cfg, adapter, gets, with the model of the level
+// default; for an adapter with a runtime, it reads where the runtime is, and for one without, where its model
+// provider is. Where its sign-in is kept is not set here.
+func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
-		return engine.Config{}, err
+		return engineadapter.Config{}, err
 	}
-	model, err := table.Model(models.Default, c.Engine)
-	if err != nil {
-		return engine.Config{}, err
+	if err := table.Check(registry.Names()); err != nil {
+		return engineadapter.Config{}, err
 	}
-	if !filepath.IsAbs(c.EngineCommand) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
+	engineCfg := engineadapter.Config{
+		Model: table[models.Default][cfg.Engine], Log: log, Timeout: cfg.EngineTimeout.Duration(),
 	}
-	if !filepath.IsAbs(c.EngineDir) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
+	if !adapter.Runtime {
+		var provider ProviderPlace
+		if err := environment.Parse(p.env, &provider); err != nil {
+			return engineadapter.Config{}, err
+		}
+		engineCfg.Provider = engineadapter.Provider{URL: string(provider.EngineURL), Transport: p.open.transport}
+		return engineCfg, nil
 	}
-	if adapter.Setup.URL != "" && !webAddress(c.EngineURL) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
+	var place RuntimePlace
+	if err := environment.Parse(p.env, &place); err != nil {
+		return engineadapter.Config{}, err
 	}
-	return engine.Config{
-		Model:     model,
-		Command:   c.EngineCommand,
-		Dir:       c.EngineDir,
-		Path:      c.Path,
-		URL:       c.EngineURL,
-		Transport: transport,
-		Timeout:   time.Duration(c.EngineTimeout) * time.Second,
-		Log:       log,
-	}, nil
-}
-
-// webAddress reports whether s is an absolute http or https address.
-func webAddress(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	engineCfg.Place = engineadapter.Place{Command: string(place.EngineCommand), Dir: string(place.EngineDir), Path: place.Path}
+	return engineCfg, nil
 }
 
 // core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
 // standard output.
 func (p program) core(ctx context.Context) error {
-	var cfg config
-	if err := environment.Parse(p.env, &cfg); err != nil {
-		return err
-	}
-	limits, err := cfg.limits()
-	if err != nil {
-		return err
-	}
-	if err := cfg.ConnectorsConfig.check(); err != nil {
-		return err
-	}
-	if err := cfg.PublicConfig.check(); err != nil {
-		return err
-	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))
-	newEngine, err := p.coreEngine(cfg.Engine, log)
+	cfg, err := p.coreSetup(log)
 	if err != nil {
 		return err
 	}
-	channelName, channelAdapter, err := p.channelAdapter()
-	if err != nil {
-		return err
-	}
-	db, store, err := p.openStore(ctx)
+	db, err := p.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.close()
-	ch, eng, err := p.parts(ctx, store, channelName, channelAdapter, newEngine, log)
+	s, err := p.server(ctx, cfg, db, log)
 	if err != nil {
 		return err
 	}
-	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
-		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
-	if err := s.build(cfg, limits, eng, store, p.open.connectors); err != nil {
-		return errors.Join(err, eng.Close())
-	}
-	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
-		eng.Close())
+	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
 }
 
-// build builds the agent of the core on eng, with the connectors of the core, kept in store and reached through
-// transport, as its tools and commands, and the engine command.
-func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store secrets.Store, transport http.RoundTripper) error {
-	connected, err := cfg.manager(s.db.connectors, s.db.connectorTools, store, transport, s.signIns, s.log)
+// setup is the core's configuration, read from the environment and checked before anything outside the process is
+// opened: its variables, the engine, and the default channel's name and adapter.
+type setup struct {
+	config
+	engine         coreEngine
+	channel        string
+	channelAdapter channeladapter.Adapter
+}
+
+// coreSetup reads the core's configuration from the environment and checks it.
+func (p program) coreSetup(log *slog.Logger) (setup, error) {
+	var cfg config
+	if err := environment.Parse(p.env, &cfg); err != nil {
+		return setup{}, err
+	}
+	eng, err := p.readCoreEngine(cfg.Engine, log)
 	if err != nil {
-		return err
+		return setup{}, err
+	}
+	name, adapter, err := p.channelAdapter()
+	return setup{config: cfg, engine: eng, channel: name, channelAdapter: adapter}, err
+}
+
+// server builds the core of cfg on its database db and the store of secrets in it, store: the default channel, the
+// engine, the link of the nodes, the sign-ins and the agent, with the connectors as its tools and commands and the
+// engine command.
+func (p program) server(ctx context.Context, cfg setup, db database, log *slog.Logger) (*server, error) {
+	store := db.secrets
+	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, store, p.open.transport, log)
+	if err != nil {
+		return nil, err
+	}
+	eng, err := cfg.engine(store)
+	if err != nil {
+		return nil, err
+	}
+	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: string(cfg.URL)}
+	s.signIns = manager.NewSignIns(ctx)
+	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.tell, log)
+	if err != nil {
+		return nil, errors.Join(err, eng.Close())
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
-		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
+		return s.nodes.SwitchEngine(ctx, string(cfg.NodeName), requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
-		Journal:  s.db.journal,
-		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: s.ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{s.ch},
+		Log: log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
+		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: int(cfg.ContextKeepTurns)},
+		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
+		DefaultChannel: ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{ch},
 	})
-	return err
-}
-
-// parts builds the default channel named name through its adapter, and the engine by newEngine, both with what they
-// keep in store.
-func (p program) parts(ctx context.Context, store secrets.Store, name string, chAdapter channel.Adapter,
-	newEngine func(secrets.Store) (engine.Engine, error), log *slog.Logger,
-) (channel.Channel, engine.Engine, error) {
-	ch, err := defaultChannel(ctx, name, chAdapter, p.env, store, p.open.transport, log)
 	if err != nil {
-		return nil, nil, err
+		return nil, errors.Join(err, eng.Close())
 	}
-	eng, err := newEngine(store)
-	return ch, eng, err
-}
-
-// prepare checks that the database of pool answers and applies the migrations it does not have yet.
-func prepare(ctx context.Context, pool *pgxpool.Pool) error {
-	if err := pool.Ping(ctx); err != nil {
-		// The driver's error spans several lines; the core reports one.
-		return fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
-	}
-	return migrations.Up(ctx, pool)
+	return s, nil
 }
 
 // server is the running core.
@@ -268,7 +304,9 @@ type server struct {
 	log *slog.Logger
 	db  database
 	// ch is the default channel, the one channel the core runs.
-	ch channel.Channel
+	ch channeladapter.Checked
+	// engine is the engine the agent calls, which the core closes when it stops.
+	engine engine.Engine
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
 	// signIns are the sign-ins to the servers of the connectors.
@@ -298,13 +336,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err != nil {
 		return err
 	}
-	linkServer := grpc.NewServer()
-	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
-	mux := http.NewServeMux()
-	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
-	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))
-	httpServer := s.httpServer(ctx, mux)
-	publicServer := s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns))
+	httpServer, publicServer, linkServer := s.servers(ctx)
 	s.log.Info("listening", "addr", listener.Addr().String())
 
 	work, stopWork := context.WithCancel(ctx)
@@ -331,6 +363,14 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	return errors.Join(failure, httpServer.Shutdown(shutdown), publicServer.Shutdown(shutdown))
 }
 
+// servers returns the HTTP server of the health check and of the lookup of a node, the public one, whose requests
+// live in ctx, and the server of the link of the nodes.
+func (s *server) servers(ctx context.Context) (httpServer, publicServer *http.Server, linkServer *grpc.Server) {
+	linkServer = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
+	linkServer.RegisterService(s.nodes.Service())
+	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns)), linkServer
+}
+
 // tell sends the owner the text in the default channel, and logs a text it could not send: a sign-in that ends
 // has nobody else to tell.
 func (s *server) tell(ctx context.Context, text string) {
@@ -339,10 +379,10 @@ func (s *server) tell(ctx context.Context, text string) {
 	}
 }
 
-// httpServer returns the HTTP server of the routes of mux, whose requests live in ctx.
-func (s *server) httpServer(ctx context.Context, mux http.Handler) *http.Server {
+// httpServer returns the HTTP server of the routes, whose requests live in ctx.
+func (s *server) httpServer(ctx context.Context, routes http.Handler) *http.Server {
 	return &http.Server{ //nolint:gosec // G112: both ports are published on loopback only; the public requests are taken by the edge or the owner's web server in front of the public port.
-		Handler:     api.WithRequestID(s.log, mux),
+		Handler:     routes,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 }

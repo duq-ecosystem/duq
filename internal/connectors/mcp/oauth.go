@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -33,14 +34,17 @@ func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connecto
 }
 
 // refuse is the fetch of a session that does not sign in: it refuses at once.
-func refuse(context.Context, string) (connectors.Authorization, error) {
+func refuse(context.Context, string, string) (connectors.Authorization, error) {
 	return connectors.Authorization{}, connectors.ErrUnauthorized
 }
 
 // handler returns the SDK's handler of the sign-in o of a session in ctx: it starts from the kept grant, signs in
-// by fetch, and keeps a grant it is given or renews.
+// by fetch, and keeps a grant it is given or renews. The SDK asks for a code again within the session after a fetch
+// that failed, as it falls back from server/discover to initialize: fetch is asked once, and its error is the answer
+// to every later ask.
 func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connectors.Fetch) (*auth.AuthorizationCodeHandler, error) {
 	authClient := &http.Client{Transport: c.transport}
+	var failed error
 	config := &auth.AuthorizationCodeHandlerConfig{
 		ClientIDMetadataDocumentConfig: &auth.ClientIDMetadataDocumentConfig{URL: o.Client.ClientID},
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
@@ -54,8 +58,16 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 		RequestRefreshToken: true,
 		Client:              authClient,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
-			a, err := fetch(ctx, args.URL)
+			if failed != nil {
+				return nil, failed
+			}
+			link, err := url.Parse(args.URL)
 			if err != nil {
+				return nil, err
+			}
+			a, err := fetch(ctx, args.URL, link.Query().Get("state"))
+			if err != nil {
+				failed = err
 				return nil, err
 			}
 			return &auth.AuthorizationResult{Code: a.Code, State: a.State, Iss: a.Iss}, nil
@@ -72,7 +84,7 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 			if err := o.Grants.Keep(ctx, raw); err != nil {
 				return nil, err
 			}
-			return source(refresh, ctx, o, g), nil
+			return source(ctx, refresh, o, g), nil
 		},
 	}
 	if len(o.Grant) != 0 {
@@ -80,7 +92,7 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 		if err := json.Unmarshal(o.Grant, &g); err != nil {
 			return nil, err
 		}
-		config.InitialTokenSource = source(context.WithValue(ctx, oauth2.HTTPClient, authClient), ctx, o, g)
+		config.InitialTokenSource = source(ctx, context.WithValue(ctx, oauth2.HTTPClient, authClient), o, g)
 	}
 	return auth.NewAuthorizationCodeHandler(config)
 }
@@ -90,10 +102,10 @@ func (g grant) raw() (json.RawMessage, error) {
 	return json.Marshal(g) //nolint:gosec // G117: the grant is kept in the store of secrets.
 }
 
-// source returns the token source of the grant g of the sign-in o, renewed through the HTTP client of refresh, which
-// keeps a token it renewed by o's Grants in ctx. A grant without a refresh token gives its token as it is, as the
+// source returns the token source of the grant g of the sign-in o, which keeps a token it renewed by o's Grants in
+// ctx, renewed through the HTTP client of refresh. A grant without a refresh token gives its token as it is, as the
 // SDK's own source does, so that the server's 401 asks for a sign-in.
-func source(refresh, ctx context.Context, o *connectors.OAuth, g grant) oauth2.TokenSource {
+func source(ctx, refresh context.Context, o *connectors.OAuth, g grant) oauth2.TokenSource {
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
 	}

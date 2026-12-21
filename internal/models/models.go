@@ -6,6 +6,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 //go:embed models.json
@@ -22,24 +24,30 @@ const (
 )
 
 // Table names the model of every engine adapter by level.
-type Table struct {
-	levels map[Level]map[string]string
-}
+type Table map[Level]map[string]string
 
 // Load reads the table from models.json.
 func Load() (Table, error) {
 	var table Table
-	if err := json.Unmarshal(file, &table.levels); err != nil {
-		return Table{}, fmt.Errorf("models.json: %w", err)
+	if err := json.Unmarshal(file, &table); err != nil {
+		return nil, fmt.Errorf("models.json: %w", err)
 	}
 	return table, nil
 }
 
-// Model returns the model the table names for the level of the engine adapter.
-func (t Table) Model(level Level, engine string) (string, error) {
-	model := t.levels[level][engine]
-	if model == "" {
-		return "", fmt.Errorf("models.json names no model of the level %q for the engine %q", level, engine)
+// Check fails unless every level names a model for exactly the engine adapters adapters.
+func (t Table) Check(adapters []string) error {
+	for _, level := range []Level{Default, Cheap, Strong} {
+		for _, adapter := range adapters {
+			if t[level][adapter] == "" {
+				return fmt.Errorf("models.json: the level %q names no model for the engine adapter %q", level, adapter)
+			}
+		}
+		for _, named := range slices.Sorted(maps.Keys(t[level])) {
+			if !slices.Contains(adapters, named) {
+				return fmt.Errorf("models.json: the level %q names the engine adapter %q, which is not registered", level, named)
+			}
+		}
 	}
-	return model, nil
+	return nil
 }

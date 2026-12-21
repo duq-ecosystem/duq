@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -31,23 +32,36 @@ type Manager struct {
 	catalogue *catalogue
 	vault     *vault
 	signIns   *SignIns
-	// tools is the most tools kept of a server, and text the most bytes of a tool's description and of its schema.
-	tools, text int
+	config    Config
+	// tell sends the owner a text in the default channel.
+	tell func(ctx context.Context, text string)
+}
+
+// Config is how the manager connects the servers.
+type Config struct {
+	// PublicURL is the public address of Duq, empty for an installation without one.
+	PublicURL string
+	// SignInStart is the time a sign-in may take to give its link, and SignInTimeout the time it may take in all.
+	SignInStart, SignInTimeout time.Duration
+	// Tools is the most tools kept of a server, and Text the most bytes of a tool's description and of its schema.
+	Tools, Text int
 }
 
 // New returns the manager of the connectors in store, with their tools in toolStore, reached by client, found in the
-// shipped list and in the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns,
-// that keeps at most tools tools of a server, each with a description and a schema of at most text bytes.
+// shipped list featured and in the registry, with their keys and sign-ins in the store of secrets, signed in to by
+// signIns, configured by config, that tells the owner the end of a sign-in by tell; or the error of the first shipped
+// server Duq cannot connect.
 func New(store connectors.Store, toolStore connectors.ToolStore, client connectors.Servers, reg connectors.Registry,
-	keys secrets.Store, signIns *SignIns, tools, text int,
+	featured []Featured, keys secrets.Store, signIns *SignIns, config Config, tell func(ctx context.Context, text string),
 ) (*Manager, error) {
-	found, err := newCatalogue(reg)
-	if err != nil {
-		return nil, err
+	for i, f := range featured {
+		if why := unshippable(f, featured[:i]); why != "" {
+			return nil, fmt.Errorf("the shipped server %q %s", f.Name, why)
+		}
 	}
 	return &Manager{
-		store: store, toolStore: toolStore, client: client, catalogue: found, vault: newVault(keys, signIns.publicURL),
-		signIns: signIns, tools: tools, text: text,
+		store: store, toolStore: toolStore, client: client, catalogue: &catalogue{registry: reg, featured: featured},
+		vault: newVault(keys, connectors.ClientDocument(config.PublicURL)), signIns: signIns, config: config, tell: tell,
 	}, nil
 }
 
@@ -70,7 +84,9 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 			lines = append(lines, "The registry did not answer: "+err.Error())
 		}
 		for _, e := range entries {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(e.Headers)))
+			if r, ok := remote(e); ok {
+				lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(r.Headers)))
+			}
 		}
 	}
 	if len(lines) == 0 {
@@ -129,8 +145,8 @@ func (m *Manager) connector(ctx context.Context, server string) (connectors.Conn
 	case unknown != nil:
 		return c, false, server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
-	if refused := address(resolved.URL); refused != "" {
-		return c, false, server + " is not an address Duq connects to: " + refused, nil
+	if reason, ok := address(resolved.URL); !ok {
+		return c, false, server + " is not an address Duq connects to: " + reason, nil
 	}
 	for _, h := range resolved.Headers {
 		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
@@ -161,21 +177,21 @@ func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, 
 	return m.finish(ctx, kept)
 }
 
-// address returns why raw is not an address Duq connects to: one of https with a host, without user information, a
-// query or a fragment; or "".
-func address(raw string) string {
+// address reports whether raw is an address Duq connects to: one of https with a host, without user information, a
+// query or a fragment; and why not.
+func address(raw string) (reason string, ok bool) {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil:
-		return err.Error()
+		return err.Error(), false
 	case u.Scheme != "https" || u.Host == "":
-		return "it is not https with a host"
+		return "it is not https with a host", false
 	case u.User != nil:
-		return "it carries user information"
+		return "it carries user information", false
 	case u.RawQuery != "" || u.Fragment != "":
-		return "it carries a query or a fragment"
+		return "it carries a query or a fragment", false
 	}
-	return ""
+	return "", true
 }
 
 // finish says that the kept connector c is connected, or asks for the key of its first header that waits for one, or
@@ -197,30 +213,24 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case err != nil:
 		return "", err
 	case errors.Is(failed, connectors.ErrUnauthorized):
-		return m.unauthorized(ctx, c, false)
+		return m.unauthorized(ctx, c, m.connecting(c))
 	case failed != nil:
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, definitions)
 }
 
-// unauthorized answers a server of c that asks for a sign-in, at its connection or, again, at a call of a tool: it
-// starts a sign-in, or says why Duq cannot sign in. A connection that cannot be signed in is dropped.
-func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, again bool) (string, error) {
-	var text string
-	switch {
-	case m.signIns.publicURL == "":
-		text = c.Title + " asks for a sign-in. Duq needs a public address for it: " +
-			"run the install command again and give one."
-	case c.Transport != connectors.StreamableHTTP:
-		text = c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
-	default:
-		return m.begin(ctx, c, again)
+// unauthorized answers a server of c that asks for a sign-in for f: it starts the sign-in, or says that Duq needs a
+// public address for one and undoes what f undoes.
+func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, f signInFor) (string, error) {
+	if m.config.PublicURL != "" {
+		return m.begin(ctx, c, f)
 	}
-	if again {
+	text := c.Title + " asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
+	if f.failed == nil {
 		return text, nil
 	}
-	return text, m.drop(ctx, c.Name)
+	return text, f.failed(ctx)
 }
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
@@ -231,7 +241,7 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	for _, t := range kept {
 		names = append(names, t.Name)
 	}
-	if err := m.toolStore.SetTools(ctx, c.Name, kept); err != nil {
+	if err := m.toolStore.ReplaceTools(ctx, c.Name, keepStates(kept)); err != nil {
 		return "", err
 	}
 	text := []string{fmt.Sprintf("%s is connected as %s with %d tools: %s.", c.Title, c.Name, len(kept), strings.Join(names, ", "))}
@@ -264,7 +274,7 @@ func (m *Manager) choose(c connectors.Connector, definitions []connectors.Defini
 		model := toolName(c.Name, d.Name)
 		text := d.Name + d.Description + string(d.InputSchema)
 		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
-			len(d.Description) > m.text || len(d.InputSchema) > m.text || len(kept) == m.tools {
+			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || len(kept) == m.config.Tools {
 			left = append(left, d.Name)
 			continue
 		}
@@ -326,8 +336,8 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if told != "" || err != nil {
 		return told, err
 	}
-	if !slices.Contains([]connectors.State{connectors.Asks, connectors.Free, connectors.Off}, connectors.State(state)) {
-		return "There is no state " + state + ": a tool asks, is free or is off.", nil
+	if !slices.Contains(connectors.States(), connectors.State(state)) {
+		return "There is no state " + state + ": a state is " + states() + ".", nil
 	}
 	kept, tools, err := m.named(ctx, connector, tools)
 	if err != nil {
@@ -344,16 +354,11 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(tools), state), nil
 }
 
-// Refresh reads the tools of the connector again: the store keeps the state of an unchanged tool, a new or changed
-// one asks.
+// Refresh reads the tools of the connector again: an unchanged tool keeps its state, a new or changed one asks.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	c, told, err := m.known(ctx, connector, notConnected(connector))
 	if told != "" || err != nil {
 		return told, err
-	}
-	before, err := m.toolStore.Tools(ctx, connector)
-	if err != nil {
-		return "", err
 	}
 	definitions, failed, err := m.definitions(ctx, c)
 	switch {
@@ -363,8 +368,11 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 		return c.Title + " did not answer: " + failed.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
 	after, _ := m.choose(c, definitions)
-	added, changed, gone := compare(before, after)
-	if err := m.toolStore.SetTools(ctx, connector, after); err != nil {
+	var added, changed, gone []string
+	if err := m.toolStore.ReplaceTools(ctx, connector, func(present []connectors.Tool) []connectors.Tool {
+		added, changed, gone = compare(present, after)
+		return keepStates(after)(present)
+	}); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
@@ -432,4 +440,17 @@ func (m *Manager) drop(ctx context.Context, name string) error {
 		return err
 	}
 	return m.store.Remove(ctx, name)
+}
+
+// keepStates returns the replacement of the kept tools by tools, in which a tool unchanged keeps its kept state.
+func keepStates(tools []connectors.Tool) func(present []connectors.Tool) []connectors.Tool {
+	return func(present []connectors.Tool) []connectors.Tool {
+		out := slices.Clone(tools)
+		for i, t := range out {
+			if j := slices.IndexFunc(present, t.Unchanged); j >= 0 {
+				out[i].State = present[j].State
+			}
+		}
+		return out
+	}
 }

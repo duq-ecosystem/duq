@@ -21,9 +21,8 @@ type Tool struct {
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
 	// Card, nil for a tool without one, returns what the owner approves for a call with the arguments: the card's
-	// text and the frozen arguments the approved call runs with. A frozen of nil refuses the call with card as its
-	// error.
-	Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage, err error)
+	// text and the frozen arguments the approved call runs with; or, refused not empty, why the call is refused.
+	Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage, refused string, err error)
 	// Deferred reports whether the tool is found by a search instead of being listed to the model.
 	Deferred bool
 	// Group is the name of what the tool belongs to, such as its connector.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,11 +14,11 @@ import (
 var wrapLinks = []string{
 	pairingLink,
 	"https://auth.test/oauth/authorize?IQG7wbt3qd8GY81vBYVfH7RGKCyU6q1h9TV-XEWNRTN0",
-	"https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=000000000000-" +
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.apps.googleusercontent.com&code_challenge=" +
+	"https://signin.auth.example/o/oauth2/auth?access_type=offline&client_id=000000000000-" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.clients.auth.example&code_challenge=" +
 		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=" +
-		"https%3A%2F%2Fantigravity.google%2Fauth%2Fcallback&response_type=code&scope=" +
-		"https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+openid+email&state=0000000000000000",
+		"https%3A%2F%2Fapp.auth.example%2Fauth%2Fcallback&response_type=code&scope=" +
+		"https%3A%2F%2Fapi.auth.example%2Fauth%2Fcloud-platform+openid+email&state=00000000000000000000000000",
 }
 
 // wrapWidths are the widths of the terminals the links are drawn on.
@@ -40,60 +41,49 @@ const (
 // linkPrompt is the prompt of the links of the wrapping tests.
 const linkPrompt = "Open this link"
 
-// flows are the screens that show a link and then wait while the owner uses it: the pairing's wait. Each shows the
-// link and returns the title it then shows, and a function that ends the wait.
-var flows = map[string]func(t *testing.T, d *display, link string) (title string, end func()){
-	"pairing": func(t *testing.T, d *display, link string) (string, func()) {
-		t.Helper()
-		p := d.pairing()
-		if err := p.Link(t.Context(), linkPrompt, link); err != nil {
-			t.Fatal(err)
-		}
-		release := make(chan struct{})
-		waited := make(chan error, 1)
-		go func() {
-			waited <- p.Wait(t.Context(), "Waiting", func(context.Context) (string, error) {
-				<-release
-				return "Paired", nil
-			})
-		}()
-		return "Waiting", func() {
-			close(release)
-			if err := <-waited; err != nil {
-				t.Fatal(err)
-			}
-		}
-	},
-}
-
 func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 	t.Parallel()
-	for name, flow := range flows {
-		for _, width := range wrapWidths {
-			for _, link := range wrapLinks {
-				t.Run(fmt.Sprintf("%s/%d/%d", name, width, len(link)), func(t *testing.T) {
-					t.Parallel()
-					d := newDisplayOf(t, wrapRows, width)
-					title, end := flow(t, d, link)
-					d.waitFor(t, title)
-					drawn := rowsOfLink(t, d, link)
-					d.typeKeys(t, focusOut+focusIn)
-					end()
-					raw := d.settled(t)
+	for _, width := range wrapWidths {
+		for _, link := range wrapLinks {
+			t.Run(fmt.Sprintf("%d/%d", width, len(link)), func(t *testing.T) {
+				t.Parallel()
+				d := newDisplayOf(t, wrapRows, width)
+				p := d.pairing()
+				if err := p.Link(t.Context(), linkPrompt, link); err != nil {
+					t.Fatal(err)
+				}
+				release := make(chan struct{})
+				waited := make(chan error, 1)
+				go func() {
+					waited <- p.Wait(t.Context(), "Waiting", func(context.Context) (string, error) {
+						<-release
+						return "Paired", nil
+					})
+				}()
+				d.waitFor(t, "Waiting")
+				drawn := rowsOfLink(t, d, link)
+				d.typeKeys(t, focusOut+focusIn)
+				close(release)
+				if err := <-waited; err != nil {
+					t.Fatal(err)
+				}
+				raw := d.settled(t)
 
-					checkHyperlink(t, raw, link)
-					if n := strings.Count(hyperlinks.ReplaceAllString(raw, ""), link); n != 1 {
-						t.Errorf("the output without its hyperlink sequences holds the link as one run of characters %d "+
-							"times, want once:\n%q", n, raw)
-					}
-					if mode := pointerModes.FindString(raw); mode != "" {
-						t.Errorf("the output turns on the mode %q, in which a click does not select the link", mode)
-					}
-					if after := rowsOfLink(t, d, link); after != drawn {
-						t.Errorf("the rows of the link changed while the owner used it:\n%s\nthen:\n%s", drawn, after)
-					}
-				})
-			}
+				opened, closed := hyperlinked(raw)
+				if !slices.Equal(opened, []string{"id=duq-link", link, link}) || !slices.Equal(closed, []string{""}) {
+					t.Errorf("the hyperlinks are %q, closed by %q; want one to the link around it, closed:\n%q", opened, closed, raw)
+				}
+				if n := strings.Count(hyperlinks.ReplaceAllString(raw, ""), link); n != 1 {
+					t.Errorf("the output without its hyperlink sequences holds the link as one run of characters %d "+
+						"times, want once:\n%q", n, raw)
+				}
+				if mode := pointerModes.FindString(raw); mode != "" {
+					t.Errorf("the output turns on the mode %q, in which a click does not select the link", mode)
+				}
+				if after := rowsOfLink(t, d, link); after != drawn {
+					t.Errorf("the rows of the link changed while the owner used it:\n%s\nthen:\n%s", drawn, after)
+				}
+			})
 		}
 	}
 }

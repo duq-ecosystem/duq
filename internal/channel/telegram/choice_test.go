@@ -1,8 +1,6 @@
 package telegram
 
 import (
-	"context"
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,26 +48,15 @@ func TestPipelineALongTextWithChoicesIsCutAsAnAnswerIs(t *testing.T) {
 
 func TestAPressOnAChoiceIsHandedToTheCoreAndAnsweredAfter(t *testing.T) {
 	t.Parallel()
-	var events []string
-	c, _ := recording(t, func(method string) (int, string) {
-		events = append(events, method)
-		return http.StatusOK, `{"ok":true,"result":true}`
-	})
-	var got channel.Inbound
-	if err := c.take(t.Context(), press(58, "ch:engine:claude"), func(_ context.Context, m channel.Inbound) error {
-		events = append(events, "accept")
-		got = m
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	r := receive(t, nil, nil, press(58, "ch:engine:claude"))
+	want := []channel.Inbound{{ID: "58", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}
+	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
+		t.Errorf("Receive returned %v and accept got %+v, want %+v", r.err, r.accepted, want)
 	}
-	want := channel.Inbound{ID: "58", Sender: "4242", Address: "4242", Choice: &channel.ChoicePress{ID: "engine:claude"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("accept got %+v (Choice=%+v), want %+v (Choice=%+v)", got, got.Choice, want, want.Choice)
+	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
+		t.Errorf("the order is %v, want %v", r.events, want)
 	}
-	if !reflect.DeepEqual(events, []string{"accept", "answerCallbackQuery"}) {
-		t.Errorf("call order = %v, want accept, then answerCallbackQuery", events)
-	}
+	r.confirmed(t, 59)
 }
 
 // press is the update of the owner's press on a button whose callback data is data, in the private chat.

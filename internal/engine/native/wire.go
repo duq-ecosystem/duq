@@ -79,7 +79,7 @@ type chunk struct {
 // completionResponse is the model's message of a call, made up of the chunks of its stream.
 type completionResponse struct {
 	Choices []choice
-	// Usage is nil when the stream reports no usage.
+	// Usage is nil when the stream reports no usage, which complete refuses.
 	Usage *usage
 }
 
@@ -111,8 +111,8 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// reply returns the model's message with toolParts, with its usage added to total, or the error its finish reason, its
-// empty text or its missing usage names.
+// reply returns the model's message with toolParts, with its usage added to total, or the error its missing choice or
+// its finish reason names.
 func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
 	if len(r.Choices) == 0 {
 		return engine.Reply{}, engine.ErrNoText
@@ -127,12 +127,6 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 	default:
 		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	}
-	if choice.Message.Content == "" {
-		return engine.Reply{}, engine.ErrNoText
-	}
-	if r.Usage == nil {
-		return engine.Reply{}, engine.ErrNoUsage
-	}
 	return engine.Reply{Message: choice.Message.message(toolParts...), Usage: addUsage(total, r.Usage)}, nil
 }
 
@@ -142,7 +136,7 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 func messages(req engine.Request) []message {
 	out := []message{{Role: "system", Content: req.System}}
 	if req.Summary != "" {
-		out = append(out, message{Role: string(dialog.User), Content: engine.Summary(req.Summary)})
+		out = append(out, message{Role: string(dialog.User), Content: req.Summary})
 	}
 	for _, m := range req.Messages {
 		if m.Role == dialog.Assistant && m.HasToolParts() {

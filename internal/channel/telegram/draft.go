@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -29,11 +28,11 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	if !c.pace.allow(chatID, time.Now()) {
 		return channel.ErrDraftLater
 	}
-	if markdown := richDraft(d); markdown == "" {
+	if text := richDraft(d); text == "" {
 		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{ChatID: chatID, DraftID: int(id)})
 	} else {
 		err = c.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
-			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: markdown},
+			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: text},
 		})
 	}
 	if wait, ok := retryAfter(err); ok {
@@ -45,11 +44,11 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 }
 
 // richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
-// of the thinking, its &, < and > written as entities, then the first message of the final answer; nothing when there
+// of the thinking, its &, <, >, ' and " written as entities, then the first message of the final answer; nothing when there
 // is nothing to show. The paragraph is cut so that it and the answer's first message fit in one rich message.
 func richDraft(d channel.Draft) string {
-	answer := cut(d.Text, richLimit, true)[0]
-	thinking := shorten(thinkingLine(d.Thinking), richLimit-len(utf16.Encode([]rune(answer))))
+	answer := cutMarkdown(d.Text)[0]
+	thinking := shorten(thinkingParagraph(d.Thinking), richLimit-len(units(answer)))
 	if thinking == "" && strings.TrimSpace(answer) == "" {
 		return ""
 	}
@@ -63,29 +62,29 @@ func richDraft(d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-// thinkingLine returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
+// thinkingParagraph returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
 // line, without the white space around it.
-func thinkingLine(reasoning string) string {
+func thinkingParagraph(reasoning string) string {
 	paragraphs := strings.Split(reasoning, "\n\n")
 	for i := len(paragraphs) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(paragraphs[i]); line != "" {
-			return line
+		if paragraph := strings.TrimSpace(paragraphs[i]); paragraph != "" {
+			return paragraph
 		}
 	}
 	return ""
 }
 
-// shorten returns line cut to length UTF-16 code units, the last of them '…' when it was longer; nothing when length
+// shorten returns text cut to length UTF-16 code units, the last of them '…' when it was longer; nothing when length
 // is none.
-func shorten(line string, length int) string {
-	units := utf16.Encode([]rune(line))
-	if len(units) <= length {
-		return line
+func shorten(text string, length int) string {
+	u := units(text)
+	if len(u) <= length {
+		return text
 	}
 	if length < 1 {
 		return ""
 	}
-	return string(utf16.Decode(units[:whole(units, length-1)])) + "…"
+	return decode(u[:whole(u, length-1)]) + "…"
 }
 
 // retryAfter returns the wait a 429 of Telegram names.
@@ -100,7 +99,7 @@ func retryAfter(err error) (time.Duration, bool) {
 // pace keeps, per chat and while the core runs, the times of the latest draft calls and the time before which a 429
 // forbade calls. It counts the calls of each window exactly: a token bucket would allow a burst above Telegram's limit.
 type pace struct {
-	limits []Limit
+	limits []limit
 	// longest is the longest window of the limits: an older call counts for none.
 	longest time.Duration
 	mu      sync.Mutex
@@ -112,10 +111,16 @@ type chatPace struct {
 	until time.Time
 }
 
-func newPace(limits []Limit) *pace {
+// limit is at most calls draft calls to one chat within any within.
+type limit struct {
+	calls  int
+	within time.Duration
+}
+
+func newPace(limits []limit) *pace {
 	p := &pace{limits: limits, chats: map[int64]*chatPace{}}
 	for _, l := range limits {
-		p.longest = max(p.longest, l.Within)
+		p.longest = max(p.longest, l.within)
 	}
 	return p
 }
@@ -139,11 +144,11 @@ func (p *pace) allow(chatID int64, now time.Time) bool {
 	for _, l := range p.limits {
 		within := 0
 		for _, at := range c.calls {
-			if now.Sub(at) < l.Within {
+			if now.Sub(at) < l.within {
 				within++
 			}
 		}
-		if within >= l.Calls {
+		if within >= l.calls {
 			return false
 		}
 	}

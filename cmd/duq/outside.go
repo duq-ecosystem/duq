@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"syscall"
 
+	"code.dny.dev/ssrf"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
@@ -19,24 +19,26 @@ import (
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
+	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
 // outside opens what the core uses outside its process.
 type outside struct {
-	// database opens the core's database of cfg without a call to it.
-	database func(ctx context.Context, cfg *pgxpool.Config) (database, error)
+	// database opens the core's database at dsn, with the store of secrets in it sealed under storeKey, without a
+	// call to it.
+	database func(ctx context.Context, dsn, storeKey string) (database, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
 	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
 	connectors http.RoundTripper
 	// channels returns the channel adapter registered under a name.
-	channels func(name string) (channel.Adapter, error)
+	channels func(name string) (channeladapter.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
-	// engineListen listens on the network at the address duq engine serves the engine port at.
-	engineListen func(ctx context.Context, network, addr string) (net.Listener, error)
+	// engineListen listens on TCP at the address duq engine serves the engine port at.
+	engineListen func(ctx context.Context, addr string) (net.Listener, error)
 	// engineDial connects to the address of a served engine port.
 	engineDial func(ctx context.Context, addr string) (net.Conn, error)
 }
@@ -48,10 +50,9 @@ type database struct {
 	connectors connectors.Store
 	// connectorTools keeps the tools of the connectors.
 	connectorTools connectors.ToolStore
-	// secrets returns the store of secrets, sealed by sealer.
-	secrets func(sealer *secretspg.Sealer) secrets.Store
-	// prepare checks that the database answers and applies the migrations it does not have yet.
-	prepare func(ctx context.Context) error
+	secrets        secrets.Store
+	// migrate applies the migrations the database does not have yet.
+	migrate func(ctx context.Context) error
 	// ping checks that the database answers.
 	ping  func(ctx context.Context) error
 	close func()
@@ -61,30 +62,39 @@ type database struct {
 func realOutside() outside {
 	return outside{
 		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
-		connectors:   &http.Transport{DialContext: (&net.Dialer{Control: public}).DialContext, ForceAttemptHTTP2: true},
-		executable:   os.Executable,
-		engineListen: (&net.ListenConfig{}).Listen,
+		connectors: &http.Transport{DialContext: (&net.Dialer{Control: public()}).DialContext, ForceAttemptHTTP2: true},
+		executable: os.Executable,
+		engineListen: func(ctx context.Context, addr string) (net.Listener, error) {
+			return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+		},
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
 	}
 }
 
-// public refuses a connection to an address that is loopback, private, link-local, unspecified or multicast.
-func public(_, address string, _ syscall.RawConn) error {
-	addrPort, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
+// public returns the control of a dialer that refuses, on any port, an address of the IANA special-purpose
+// registries, in the words the owner reads.
+func public() func(network, address string, conn syscall.RawConn) error {
+	guardian := ssrf.New(ssrf.WithAnyPort())
+	return func(network, address string, conn syscall.RawConn) error {
+		if err := guardian.Safe(network, address, conn); err != nil {
+			return fmt.Errorf("%s is not a public address: %w", address, err)
+		}
+		return nil
 	}
-	a := addrPort.Addr().Unmap()
-	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast() {
-		return fmt.Errorf("%s is not a public address", a)
-	}
-	return nil
 }
 
-// openPostgres returns the core's database in Postgres of cfg.
-func openPostgres(ctx context.Context, cfg *pgxpool.Config) (database, error) {
+// openPostgres returns the core's database in Postgres at dsn, with the store of secrets sealed under storeKey.
+func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
+	}
+	sealer, err := secretspg.NewSealer("DUQ_STORE_KEY", storeKey)
+	if err != nil {
+		return database{}, err
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return database{}, err
@@ -95,8 +105,8 @@ func openPostgres(ctx context.Context, cfg *pgxpool.Config) (database, error) {
 		journal:        postgres.New(pool),
 		connectors:     connected,
 		connectorTools: connected,
-		secrets:        func(sealer *secretspg.Sealer) secrets.Store { return secretspg.New(pool, sealer) },
-		prepare:        func(ctx context.Context) error { return prepare(ctx, pool) },
+		secrets:        secretspg.New(pool, sealer),
+		migrate:        func(ctx context.Context) error { return migrations.Up(ctx, pool) },
 		ping:           pool.Ping,
 		close:          pool.Close,
 	}, nil

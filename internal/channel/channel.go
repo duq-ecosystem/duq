@@ -5,8 +5,6 @@ package channel
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"net/http"
 )
 
 // Inbound is one message to Duq.
@@ -22,11 +20,18 @@ type Inbound struct {
 	// Command is the name of the command of the messenger the message begins with, as its platform marks it, without
 	// the slash and without the bot's username; empty for a message that begins with none.
 	Command string
-	// Approval is the button press on an approval card; nil for a text message.
-	Approval *ApprovalPress
-	// Choice is the button press on a choice; nil for anything else.
-	Choice *ChoicePress
+	// Words are the words of the text after the command's name; none for a message that begins with no command.
+	Words []string
+	// Press is the button press the message is, an ApprovalPress or a ChoicePress; nil for a message of text.
+	Press Press
 }
+
+// Press is a button press: an ApprovalPress or a ChoicePress, the only types that implement it.
+type Press interface{ press() }
+
+func (ApprovalPress) press() {}
+
+func (ChoicePress) press() {}
 
 // Channel is one platform people talk to Duq on.
 type Channel interface {
@@ -38,8 +43,6 @@ type Channel interface {
 	// Send delivers text to the address. text is Markdown (CommonMark with GitHub's tables, strikethrough, task lists
 	// and bare links); the adapter shows its formatting as the platform can, never as the characters of its marks.
 	Send(ctx context.Context, address, text string) error
-	// Check makes sure the platform accepts the channel's credential; an error names the credential.
-	Check(ctx context.Context) error
 }
 
 // Draft is an answer while it is written: the model's thinking so far and its text so far.
@@ -59,16 +62,6 @@ type Drafts interface {
 
 // ErrDraftLater is the outcome of a draft the platform's limits do not allow now; a later one may be shown.
 var ErrDraftLater = errors.New("the platform allows no draft now")
-
-// ApprovalStatus is the terminal state of an approval card.
-type ApprovalStatus string
-
-// The terminal states of an approval card.
-const (
-	ApprovalApproved   ApprovalStatus = "approved"
-	ApprovalRejected   ApprovalStatus = "rejected"
-	ApprovalUnanswered ApprovalStatus = "unanswered"
-)
 
 // ApprovalCard is a confirmation prompt for a tool call awaiting the owner's decision.
 type ApprovalCard struct {
@@ -121,49 +114,4 @@ type Pairing interface {
 	// Paired waits for the first private message that carries the code and returns its sender. Every other message
 	// that arrives meanwhile is confirmed to the platform and ignored.
 	Paired(ctx context.Context, code string) (Peer, error)
-}
-
-// Adapter is one channel adapter.
-type Adapter struct {
-	// New returns the channel, configured from the adapter's own variables of the environment that lookup returns and
-	// from its kept credential, without a call to the platform; its calls to the platform go through transport. An
-	// error names the variable or the credential.
-	New func(lookup func(key string) (string, bool), credential string, transport http.RoundTripper, log *slog.Logger) (Channel, error)
-	// Install is what the installer needs to pair the owner in the channel and make it the default one; nil for an
-	// adapter whose channel does not implement the pairing. With it, New returns a channel that is also a Pairing.
-	Install *Install
-}
-
-// Install is how the installer offers a channel and sets it up.
-type Install struct {
-	// Description is the channel's line in the menu: what it is and what it needs.
-	Description string
-	Credential  Credential
-	Texts       Texts
-	// OldOwner is the variable in which a configuration older than the pairing named the owner's identifier in the
-	// channel; empty for none.
-	OldOwner string
-}
-
-// Credential is the secret the channel needs from the owner, kept in the store of secrets.
-type Credential struct {
-	// Variable is the variable under which the installer finds the credential in its own environment.
-	Variable string
-	// Title and Description are the question on a terminal; Prompt is the question as a line.
-	Title       string
-	Description string
-	Prompt      string
-	// Check returns the line to show when the platform refuses answer, and an error when it cannot tell. value returns
-	// another variable of the configuration.
-	Check func(ctx context.Context, answer string, value func(ctx context.Context, key string) (string, error), transport http.RoundTripper) (string, error)
-}
-
-// Texts are what the installer and the pairing say about the channel.
-type Texts struct {
-	// Link is the prompt of the pairing's link.
-	Link string
-	// Waiting is the line while the pairing waits for the owner.
-	Waiting string
-	// Written is the installer's closing line: where Duq has written to the owner.
-	Written string
 }

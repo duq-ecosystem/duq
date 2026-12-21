@@ -2,7 +2,6 @@ package claude
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -10,82 +9,138 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 )
 
-func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
+// result is a result line of a call that ended well.
+const result = `{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`
+
+// hello is a request of one user message.
+var hello = engine.Request{System: "system", Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hi")}}
+
+// started is a command the engine started: its arguments and environment.
+type started struct{ args, env []string }
+
+// scripted returns an engine with the credentials whose n-th start of the CLI runs a process that writes the lines of
+// the n-th script to its output, and the commands it started.
+func scripted(t *testing.T, credentials adapter.Credentials, scripts ...[]string) (*Engine, *[]started) {
+	t.Helper()
+	e := newEngine(adapter.Config{
+		Model: "model", Timeout: time.Minute, Log: slog.New(slog.DiscardHandler), Credentials: credentials,
+		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
+	})
+	var commands []started
+	e.spawn = processtest.Spawn(func(args, env []string) *process.Process {
+		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
+		go writeLines(out, scripts[len(commands)])
+		commands = append(commands, started{args, env})
+		return proc
+	})
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	return e, &commands
+}
+
+// writeLines writes each line to out until out is closed.
+func writeLines(out io.Writer, lines []string) {
+	for _, line := range lines {
+		if _, err := io.WriteString(out, line+"\n"); err != nil {
+			return
+		}
+	}
+}
+
+func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 	t.Parallel()
-	var line outputLine
-	if err := json.Unmarshal([]byte(`{"type":"result","result":"pong","stop_reason":"end_turn","session_id":"s"}`), &line); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := line.outcome("", nil); !errors.Is(err, engine.ErrNoUsage) {
-		t.Fatalf("outcome returned %v, want %v", err, engine.ErrNoUsage)
-	}
-}
-
-// discarding returns a configuration whose log is discarded.
-func discarding() engine.Config {
-	return engine.Config{Log: slog.New(slog.DiscardHandler)}
-}
-
-// awaiting returns a process of the CLI whose output is out and that runs until its input is closed or it is killed.
-func awaiting(cfg engine.Config, out io.ReadCloser) *cli {
-	inR, inW := io.Pipe()
-	killed := make(chan struct{})
-	var kill sync.Once
-	proc := process.New(inW, out,
-		func() error {
-			kill.Do(func() { close(killed) })
-			return nil
-		},
-		func() error {
-			read := make(chan error, 1)
-			go func() {
-				_, err := io.Copy(io.Discard, inR)
-				read <- err
-			}()
-			select {
-			case err := <-read:
-				return err
-			case <-killed:
-				return errors.Join(inR.Close(), <-read, errors.New("signal: killed"))
+	for _, c := range []struct {
+		name   string
+		script []string
+		want   engine.Reply
+		err    error
+	}{
+		{"an answer with the streamed reasoning", []string{
+			`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`, result,
+		}, engine.Reply{Message: engine.Message(true, "Count", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"}, nil},
+		{"the cache reads in the input", []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
+			`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`,
+		}, engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"}, nil},
+		{"no text, which the application decides on", []string{`{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
+			engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"}, nil},
+		{"no usage", []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1"}`}, engine.Reply{}, engine.ErrNoUsage},
+		{"cut off", []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, engine.Reply{}, engine.ErrCutOff},
+		{"the usage limit", []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, engine.Reply{}, errLimit},
+		{"a tool when none is offered", []string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__duq__read_note"}]}}`, result}, engine.Reply{}, engine.ErrToolRejected},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _ := scripted(t, enginetest.Kept("token"), c.script)
+			reply, err := e.Step(t.Context(), hello)
+			if !errors.Is(err, c.err) || !reflect.DeepEqual(reply, c.want) {
+				t.Fatalf("Step returned %+v, %v; want %+v, %v", reply, err, c.want, c.err)
 			}
-		}, cfg.Log)
-	return &cli{proc: proc, out: bufio.NewReader(out)}
+		})
+	}
 }
 
-// reports feeds the literal output lines to a progress and returns the messages it reported.
+func TestASessionTheCLIDoesNotHaveIsReplacedByANewOne(t *testing.T) {
+	t.Parallel()
+	e, commands := scripted(t, enginetest.Kept("token"),
+		[]string{`{"type":"result","startup_failure_reason":"resume_target_not_found"}`}, []string{result})
+	req := hello
+	req.Session = "lost"
+
+	reply, err := e.Step(t.Context(), req)
+
+	if err != nil || reply.Session != "s1" || len(*commands) != 2 ||
+		!slices.Contains((*commands)[0].args, "--resume") || !slices.Contains((*commands)[1].args, "--session-id") {
+		t.Fatalf("Step returned %+v, %v after the starts %q; want the answer of a resumed then a new session", reply, err, *commands)
+	}
+}
+
+func TestATokenTheCLIRefusesIsRemovedAndTheEngineSignedOut(t *testing.T) {
+	t.Parallel()
+	credentials := enginetest.Kept("token")
+	e, commands := scripted(t, credentials,
+		[]string{`{"type":"assistant","error":"authentication_failed","message":{"content":[]}}`, `{"type":"result","is_error":true}`})
+
+	_, err := e.Step(t.Context(), hello)
+
+	_, kept, loadErr := credentials.Load(t.Context())
+	if !errors.Is(err, engine.ErrSignedOut) || kept || loadErr != nil || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN=token") {
+		t.Fatalf("Step returned %v and the token is kept %v, %v; want %v and the token removed", err, kept, loadErr, engine.ErrSignedOut)
+	}
+}
+
+func TestAStepWithoutAKeptTokenIsSignedOutAndStartsNothing(t *testing.T) {
+	t.Parallel()
+	e, commands := scripted(t, &enginetest.Credentials{})
+	if _, err := e.Step(t.Context(), hello); !errors.Is(err, engine.ErrSignedOut) || len(*commands) != 0 {
+		t.Fatalf("Step returned %v and started %d processes, want %v and none", err, len(*commands), engine.ErrSignedOut)
+	}
+}
+
+// reports returns the messages a step whose CLI writes the lines and a result reports to its watch.
 func reports(t *testing.T, lines ...string) []dialog.Message {
 	t.Helper()
+	e, _ := scripted(t, enginetest.Kept("token"), append(lines, result))
 	var got []dialog.Message
-	p := progress{watch: func(m dialog.Message) { got = append(got, m) }}
-	for _, l := range lines {
-		var line outputLine
-		if err := json.Unmarshal([]byte(l), &line); err != nil {
-			t.Fatal(err)
-		}
-		p.read(line)
+	req := hello
+	req.Watch = func(m dialog.Message) { got = append(got, m) }
+	if _, err := e.Step(t.Context(), req); err != nil {
+		t.Fatal(err)
 	}
 	return got
-}
-
-// said is an assistant message with a reasoning part when thought, and a text part when text is not empty.
-func said(thought bool, reasoning, text string) dialog.Message {
-	m := dialog.Message{Role: dialog.Assistant}
-	if thought {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: reasoning})
-	}
-	if text != "" {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: text})
-	}
-	return m
 }
 
 func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
@@ -102,12 +157,14 @@ func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
 		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}}`,
 		`{"type":"system","subtype":"post_turn_summary"}`,
 	)
+	thinking := dialog.Part{Type: dialog.Reasoning}
+	count := dialog.Part{Type: dialog.Reasoning, Content: "Count"}
 	want := []dialog.Message{
-		said(true, "", ""),
-		said(true, "", ""),
-		said(true, "Count", ""),
-		said(true, "Count", "Hel"),
-		said(true, "Count", "Hello"),
+		{Role: dialog.Assistant, Parts: []dialog.Part{thinking}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{thinking}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{count}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{count, {Type: dialog.Text, Content: "Hel"}}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{count, {Type: dialog.Text, Content: "Hello"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the lines were reported as %v, want %v", got, want)
@@ -121,195 +178,66 @@ func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
 		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me think."}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}}`,
 	)
-	want := []dialog.Message{said(false, "", "Let me think."), said(true, "", "")}
+	want := []dialog.Message{
+		{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "Let me think."}}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Reasoning}}},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the lines were reported as %v, want %v", got, want)
 	}
 }
 
-func TestTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
+func TestTheMCPFlagsArePassedExactlyWhenAConfigurationIsGiven(t *testing.T) {
 	t.Parallel()
-	args := arguments("claude-opus-5-5", "system", "session", true, "")
-	for _, flag := range [][]string{{"--include-partial-messages"}, {"--thinking-display", "summarized"}} {
-		i := slices.Index(args, flag[0])
-		if i < 0 || !slices.Equal(args[i:i+len(flag)], flag) {
-			t.Errorf("the arguments %q do not hold %q", args, flag)
-		}
-	}
-	if slices.Contains(args, "--mcp-config") || slices.Contains(args, "--allowedTools") {
-		t.Errorf("the arguments %q unexpectedly include MCP flags without tools", args)
+	cfg := adapter.Config{Model: "model", Place: adapter.Place{Dir: "/d"}}
+	without := arguments(cfg, run{system: "system", session: "s"}, true)
+	with := arguments(cfg, run{system: "system", session: "s", tools: true}, true)
+	if slices.Contains(without, "--mcp-config") || !slices.Equal(with[len(without):], []string{"--mcp-config", "/d/claude/mcp.json", "--allowedTools", "mcp__duq__*"}) {
+		t.Fatalf("the arguments are %q without a configuration and %q with one", without, with)
 	}
 }
 
-func TestTheClaudeCLIAllowsOnlyDuqMCPWhenToolsArePresent(t *testing.T) {
+func TestTheMCPConfigurationNamesTheBridgeInAFileOfItsOwnerOnly(t *testing.T) {
 	t.Parallel()
-	args := arguments("claude-opus-5-5", "system", "session", true, "/tmp/mcp.json")
-	for _, flag := range [][]string{
-		{"--tools", ""},
-		{"--strict-mcp-config"},
-		{"--mcp-config", "/tmp/mcp.json"},
-		{"--allowedTools", "mcp__duq__*"},
-	} {
-		i := slices.Index(args, flag[0])
-		if i < 0 || !slices.Equal(args[i:i+len(flag)], flag) {
-			t.Errorf("the arguments %q do not hold %q", args, flag)
-		}
-	}
-}
-
-func TestWriteMCPConfigCreatesPrivateFile(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	path, err := writeMCPConfig(dir, "http://127.0.0.1:4321/mcp", "Bearer secret-token")
-	if err != nil {
+	cfg := adapter.Config{Place: adapter.Place{Dir: t.TempDir()}}
+	path := filepath.Join(cfg.Place.Dir, "claude", "mcp.json")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	wantPath := filepath.Join(dir, "claude", "mcp.json")
-	if path != wantPath {
-		t.Fatalf("path = %q, want %q", path, wantPath)
+	if err := writeMCPConfig(cfg, "http://127.0.0.1:4321/mcp", "Bearer secret-token"); err != nil {
+		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Fatalf("mode = %o, want 600", mode)
-	}
 	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		MCPServers map[string]struct {
-			Type    string            `json:"type"`
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	srv, ok := got.MCPServers["duq"]
-	if !ok || srv.Type != "http" || srv.URL != "http://127.0.0.1:4321/mcp" || srv.Headers["Authorization"] != "Bearer secret-token" {
-		t.Fatalf("config = %+v", got)
+	want := `{"mcpServers":{"duq":{"type":"http","url":"http://127.0.0.1:4321/mcp","headers":{"Authorization":"Bearer secret-token"}}}}`
+	if err != nil || string(data) != want || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the file %s of mode %o holds %s, %v; want %s of mode 600", path, info.Mode().Perm(), data, err, want)
 	}
 }
 
-func TestProcessServesChecksMCPConfig(t *testing.T) {
+// TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered calls a process that offers tools directly: a step offers them
+// only through the bridge's listener, which a unit test does not open.
+func TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered(t *testing.T) {
 	t.Parallel()
-	cfg := discarding()
-	out, _ := io.Pipe()
-	p := awaiting(cfg, out)
-	t.Cleanup(func() {
-		if err := p.proc.Close(); err != nil {
-			t.Errorf("close: %v", err)
-		}
-	})
-	p.system = "sys"
-	p.session = "s1"
-	p.mcpConfig = "/tmp/mcp.json"
-	if !p.serves("sys", "s1", "/tmp/mcp.json") {
-		t.Fatal("expected serves=true when mcpConfig matches")
-	}
-	if p.serves("sys", "s1", "") {
-		t.Fatal("expected serves=false when mcpConfig changed to empty")
-	}
-}
-
-func pipedProcess(t *testing.T, lines ...string) (*Engine, *cli) {
-	t.Helper()
-	cfg := discarding()
-	outR, outW := io.Pipe()
-	p := awaiting(cfg, outR)
-	e := &Engine{cfg: cfg, proc: p, bridge: mcpbridge.New(cfg.Log)}
-	go func() {
-		defer func() {
-			if err := outW.Close(); err != nil {
-				t.Errorf("close writer: %v", err)
-			}
-		}()
-		for _, line := range lines {
-			if _, err := io.WriteString(outW, line+"\n"); err != nil {
-				return
-			}
-		}
-	}()
-	return e, p
-}
-
-func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name     string
-		hasTools bool
-		toolName string
-		wantErr  error
+	for _, tc := range []struct {
+		tool string
+		want error
 	}{
-		{name: "duq tool allowed when tools offered", hasTools: true, toolName: "mcp__duq__read_note"},
-		{name: "duq tool rejected when no tools offered", hasTools: false, toolName: "mcp__duq__read_note", wantErr: engine.ErrToolRejected},
-		{name: "builtin tool rejected when tools offered", hasTools: true, toolName: "Bash", wantErr: engine.ErrToolRejected},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			e, p := pipedProcess(t,
-				`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"`+tc.toolName+`"}]}}`,
-				`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`,
-			)
-			t.Cleanup(func() {
-				if err := e.Close(); err != nil {
-					t.Errorf("close: %v", err)
-				}
-			})
-			reply, err := e.call(t.Context(), p, []string{"hi"}, nil, tc.hasTools)
-			if tc.wantErr != nil {
-				if !errors.Is(err, tc.wantErr) {
-					t.Fatalf("err = %v, want %v", err, tc.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected err: %v", err)
-			}
-			if got := reply.Message.Text(); got != "done" {
-				t.Fatalf("text = %q, want done", got)
-			}
-		})
-	}
-}
-
-func TestTheReasoningOfACallWithoutAWatcherIsTheStreamed(t *testing.T) {
-	t.Parallel()
-	e, p := pipedProcess(t,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`,
-		`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`,
-	)
-	t.Cleanup(func() {
-		if err := e.Close(); err != nil {
-			t.Errorf("close: %v", err)
+		{tool: "mcp__duq__read_note"},
+		{tool: "Bash", want: engine.ErrToolRejected},
+	} {
+		e, _ := scripted(t, enginetest.Kept("token"))
+		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
+		go writeLines(out, []string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + tc.tool + `"}]}}`, result})
+		p := &cli{run: run{tools: true}, proc: proc, out: bufio.NewReader(proc.Stdout)}
+		if _, err := e.call(t.Context(), p, []string{"hi"}, nil); !errors.Is(err, tc.want) {
+			t.Errorf("a use of %s with tools offered ended with %v, want %v", tc.tool, err, tc.want)
 		}
-	})
-
-	reply, err := e.call(t.Context(), p, []string{"hi"}, nil, false)
-
-	if want := said(true, "Count", "done"); err != nil || !reflect.DeepEqual(reply.Message, want) {
-		t.Fatalf("call returned %+v, %v; want %+v", reply.Message, err, want)
-	}
-}
-
-func TestTheClaudeCLIsCacheReadsBecomeTheCacheCount(t *testing.T) {
-	t.Parallel()
-	var line outputLine
-	data := `{"type":"result","result":"pong","stop_reason":"end_turn","session_id":"s","usage":` +
-		`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`
-	if err := json.Unmarshal([]byte(data), &line); err != nil {
-		t.Fatal(err)
-	}
-	reply, err := line.outcome("", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := (dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}); reply.Usage != want {
-		t.Fatalf("the usage is %+v, want %+v", reply.Usage, want)
+		if err := proc.Stop(); err != nil {
+			t.Error(err)
+		}
 	}
 }

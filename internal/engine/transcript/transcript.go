@@ -20,7 +20,7 @@ func Prompt(req engine.Request, fresh bool) []string {
 	}
 	var out []string
 	if fresh && req.Summary != "" {
-		out = append(out, engine.Summary(req.Summary))
+		out = append(out, req.Summary)
 	}
 	if fresh && tail > 0 {
 		var h strings.Builder
@@ -37,10 +37,9 @@ func Prompt(req engine.Request, fresh bool) []string {
 	return out
 }
 
+// formatHistoryMessage returns the text of a message of the history: its text parts, and its tool parts each on a
+// line of its own; its reasoning is left out.
 func formatHistoryMessage(m dialog.Message) string {
-	if !m.HasToolParts() {
-		return m.Text()
-	}
 	var b strings.Builder
 	prevWasTool := false
 	for _, p := range m.Parts {
@@ -54,21 +53,28 @@ func formatHistoryMessage(m dialog.Message) string {
 			}
 			b.WriteString(p.Content)
 			prevWasTool = false
-		case dialog.ToolCall, dialog.ToolResponse:
+		case dialog.ToolCall:
 			if b.Len() > 0 {
 				b.WriteByte('\n')
 			}
-			switch {
-			case p.Type == dialog.ToolCall:
-				fmt.Fprintf(&b, "<tool_call id=%q name=%q>%s</tool_call>", p.ID, p.Name, p.Arguments)
-			case p.IsError:
-				fmt.Fprintf(&b, "<tool_call_response id=%q name=%q is_error=\"true\">%s</tool_call_response>", p.ID, p.Name, p.Content)
-			default:
-				fmt.Fprintf(&b, "<tool_call_response id=%q name=%q>%s</tool_call_response>", p.ID, p.Name, p.Content)
+			fmt.Fprintf(&b, "<tool_call id=%q name=%q>%s</tool_call>", p.ID, p.Name, p.Arguments)
+			prevWasTool = true
+		case dialog.ToolResponse:
+			if b.Len() > 0 {
+				b.WriteByte('\n')
 			}
+			fmt.Fprintf(&b, "<tool_call_response id=%q name=%q%s>%s</tool_call_response>", p.ID, p.Name, errorMark(p), p.Content)
 			prevWasTool = true
 		case dialog.Reasoning:
 		}
 	}
 	return b.String()
+}
+
+// errorMark returns the attribute of a tool response that is an error.
+func errorMark(p dialog.Part) string {
+	if p.IsError {
+		return ` is_error="true"`
+	}
+	return ""
 }

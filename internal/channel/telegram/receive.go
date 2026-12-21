@@ -1,0 +1,135 @@
+package telegram
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cenkalti/backoff/v5"
+	"github.com/mymmrac/telego"
+
+	"github.com/duq-ecosystem/duq/internal/channel"
+)
+
+// poll asks Telegram by a long poll for the updates of the kinds allowed from offset on.
+func (c *Channel) poll(ctx context.Context, offset int, allowed ...string) ([]telego.Update, error) {
+	return c.updates(ctx, &telego.GetUpdatesParams{Offset: offset, Timeout: int(c.vars.PollTimeout.Positive), AllowedUpdates: allowed})
+}
+
+// updates asks Telegram for the updates params name, the call bounded by the long poll and its grace.
+func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) ([]telego.Update, error) {
+	callCtx, cancel := context.WithTimeout(ctx, c.vars.PollTimeout.Duration()+c.vars.PollGrace.Duration())
+	defer cancel()
+	return c.bot.GetUpdates(callCtx, params)
+}
+
+// private reports whether m is a message of a user in a private chat.
+func private(m *telego.Message) bool {
+	return m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate
+}
+
+// Receive receives updates by long polling until ctx ends, and hands every private message and private approval
+// or choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
+// returned nil (and, for a callback query, after answerCallbackQuery succeeded). A failed call is repeated with the
+// same offset after a growing pause; a call whose token Telegram rejects ends Receive with an error.
+func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
+	offset := 0
+	for {
+		updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
+			updates, err := c.poll(ctx, offset, "message", "callback_query")
+			if rejectsToken(err) {
+				return nil, backoff.Permanent(refused(err))
+			}
+			return updates, err
+		},
+			backoff.WithBackOff(backoff.NewExponentialBackOff()),
+			backoff.WithMaxElapsedTime(0),
+			backoff.WithNotify(func(err error, _ time.Duration) { c.log.Warn("telegram poll failed", "error", err) }),
+		)
+		if ctx.Err() != nil {
+			return nil //nolint:nilerr // the context ended: the core is stopping.
+		}
+		if err != nil {
+			return err
+		}
+		for _, u := range updates {
+			if err := c.take(ctx, u, accept); err != nil {
+				return err
+			}
+			offset = u.UpdateID + 1
+		}
+	}
+}
+
+// take acts on one update: a private approval or choice callback query or a message in a private chat, with its text or
+// with an empty one, goes to accept with its sender, and every other update is ignored.
+func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
+	if cq := u.CallbackQuery; cq != nil {
+		return c.takeCallback(ctx, u.UpdateID, cq, accept)
+	}
+	m := u.Message
+	if !private(m) {
+		c.log.Info("update ignored", "update_id", u.UpdateID)
+		return nil
+	}
+	name, words := command(m)
+	return accept(ctx, channel.Inbound{
+		ID:      strconv.Itoa(u.UpdateID),
+		Sender:  strconv.FormatInt(m.From.ID, 10),
+		Address: strconv.FormatInt(m.Chat.ID, 10),
+		Text:    m.Text,
+		Command: name,
+		Words:   words,
+	})
+}
+
+// takeCallback handles one callback query update: valid approval button presses and choice button presses in private
+// chats are handed to accept and acknowledged only after accept returns nil, a refusal of the acknowledgement as too
+// old counting as success; all other callback queries are ignored.
+func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
+	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
+	}
+	in := channel.Inbound{
+		ID:      strconv.Itoa(updateID),
+		Sender:  strconv.FormatInt(cq.From.ID, 10),
+		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
+	}
+	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
+		in.Press = channel.ChoicePress{ID: choice}
+	} else {
+		id, approved, ok := parseApprovalData(cq.Data)
+		if !ok {
+			c.log.Info("update ignored", "update_id", updateID)
+			return nil
+		}
+		in.Press = channel.ApprovalPress{ID: id, Approved: approved}
+	}
+	if err := accept(ctx, in); err != nil {
+		return err
+	}
+	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
+	if err == nil || badRequest(err, "query is too old") {
+		return nil
+	}
+	return err
+}
+
+// command returns the name of the command m begins with and the words of its text after the command: Telegram marks
+// a command by a bot_command entity, and m begins with one when that entity is at offset 0
+// (https://core.telegram.org/bots/api#messageentity). The name is the entity's text, measured in UTF-16 code units,
+// after the slash and without the bot's username after an "@". A message without that entity, or whose entity does not lie inside its text, begins with no command, and its name and
+// words are empty.
+func command(m *telego.Message) (string, []string) {
+	u := units(m.Text)
+	for _, e := range m.Entities {
+		if e.Type == telego.EntityTypeBotCommand && e.Offset == 0 && 1 <= e.Length && e.Length <= len(u) {
+			marked := decode(u[:e.Length])
+			name, _, _ := strings.Cut(marked[1:], "@")
+			return name, strings.Fields(decode(u[e.Length:]))
+		}
+	}
+	return "", nil
+}

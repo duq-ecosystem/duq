@@ -1,16 +1,20 @@
 package secrets_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-func TestTheNamesOfTheSecretsAreTheStoredOnes(t *testing.T) {
+// TestTheNamesOfTheSecretsAreKindSlashName holds the names the rows of an installation are already kept under.
+func TestTheNamesOfTheSecretsAreKindSlashName(t *testing.T) {
 	t.Parallel()
-	got := []string{secrets.Channel("telegram"), secrets.Engine("native"), secrets.Node("home"), secrets.Connector("notion"), secrets.OAuth("notion")}
-	if want := []string{"channel/telegram", "engine/native", "node/home", "connector/notion", "oauth/notion"}; !slices.Equal(got, want) {
-		t.Errorf("names %q, want %q", got, want)
+	for got, want := range map[string]string{
+		secrets.Channel("telegram"): "channel/telegram", secrets.Engine("native"): "engine/native",
+		secrets.Node("server"): "node/server", secrets.Connector("docs"): "connector/docs", secrets.OAuth("docs"): "oauth/docs",
+	} {
+		if got != want {
+			t.Errorf("the name is %q, want %q", got, want)
+		}
 	}
 }

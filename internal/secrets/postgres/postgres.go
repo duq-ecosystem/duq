@@ -38,12 +38,8 @@ func (s *Store) Get(ctx context.Context, name string) (string, error) {
 
 // Put keeps value sealed as the secret name, replacing an older one.
 func (s *Store) Put(ctx context.Context, name, value string) error {
-	sealed, err := s.sealer.Seal(name, value)
-	if err != nil {
-		return err
-	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO secrets (name, sealed) VALUES ($1, $2)
-		ON CONFLICT (name) DO UPDATE SET sealed = EXCLUDED.sealed`, name, sealed)
+	_, err := s.pool.Exec(ctx, `INSERT INTO secrets (name, sealed) VALUES ($1, $2)
+		ON CONFLICT (name) DO UPDATE SET sealed = EXCLUDED.sealed`, name, s.sealer.Seal(name, value))
 	return err
 }
 

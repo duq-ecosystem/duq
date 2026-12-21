@@ -8,6 +8,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
 
@@ -34,17 +35,16 @@ func run(t *testing.T, m *manager.Manager, name, words string) string {
 func TestTheCommandsMapToTheActions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.connectAllFeaturedBut(t)
-	f.serve("example.org", sdkTool("find", "Finds"))
+	f.servers.Serve("https://example.org/mcp", connectorstest.Server{Tools: definitions("find")})
 	f.keep(t, "a", connectors.Asks, "x")
-	f.serve("a.test", sdkTool("x", "Does x"))
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x")})
 	for _, c := range []struct {
 		command string
 		words   string
 		want    string
 	}{
-		{"connect", "", `Nothing found for "".`},
-		{"connect", "some words", `Nothing found for "some words".`},
+		{"connect", "", shippedLines},
+		{"connect", "some words", shippedLines},
 		{"connect", "https://example.org/mcp", "example.org is connected as example-org with 1 tools: find.\nEvery tool asks the owner before it runs."},
 		{"connectors", "refresh a", "Title of a: new none; changed none; gone none."},
 		{"connectors", "a x free", "Title of a: 1 tools set to free."},
