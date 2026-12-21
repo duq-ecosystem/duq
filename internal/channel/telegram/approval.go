@@ -28,21 +28,14 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	if err != nil {
 		return "", err
 	}
-	parts := split(approvalCard(card), richLimit)
-	var sent *telego.Message
-	for i, part := range parts {
-		params := &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: telego.InputRichMessage{Blocks: rich(part)}}
-		if i == len(parts)-1 {
-			params.ReplyMarkup = &telego.InlineKeyboardMarkup{
-				InlineKeyboard: [][]telego.InlineKeyboardButton{{
-					{Text: "Approve", CallbackData: approvalData(card.ID, approvalApprove)},
-					{Text: "Reject", CallbackData: approvalData(card.ID, approvalReject)},
-				}},
-			}
-		}
-		if sent, err = c.bot.SendRichMessage(ctx, params); err != nil {
-			return "", err
-		}
+	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
+		InlineKeyboard: [][]telego.InlineKeyboardButton{{
+			{Text: "Approve", CallbackData: approvalData(card.ID, approvalApprove)},
+			{Text: "Reject", CallbackData: approvalData(card.ID, approvalReject)},
+		}},
+	})
+	if err != nil {
+		return "", err
 	}
 	return strconv.Itoa(sent.MessageID), nil
 }

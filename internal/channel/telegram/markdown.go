@@ -239,8 +239,11 @@ func (w *writer) marked(m *mark, s string) {
 	w.end()
 }
 
-// pre writes s as a pre-formatted block of language, which nothing else may be part of.
+// pre writes s as a pre-formatted block of language, which nothing else may be part of; an empty s is no block.
 func (w *writer) pre(language, s string) {
+	if s == "" {
+		return
+	}
 	w.blocks = append(w.blocks, block{kind: telego.BlockTypePreformatted, language: language, runs: []run{{text: s}}})
 }
 
@@ -380,20 +383,20 @@ func textOf(blocks []block) string {
 	return b.String()
 }
 
-// split cuts blocks into parts whose texts have at most limit UTF-16 code units. A cut falls after the last line break
-// inside the limit; when there is none, at the limit, one unit earlier when it would fall inside a surrogate pair. A
+// split cuts blocks into parts whose texts have at most richLimit UTF-16 code units. A cut falls after the last line
+// break inside the limit; when there is none, at the limit, one unit earlier when it would fall inside a surrogate pair. A
 // block or a run a cut falls in continues in the next part as a block of the same kind and a run of the same marks.
-func split(blocks []block, limit int) [][]block {
+func split(blocks []block) [][]block {
 	units := utf16.Encode([]rune(textOf(blocks)))
 	var parts [][]block
 	start := 0
-	for len(units)-start > limit {
-		cut := start + limit
+	for len(units)-start > richLimit {
+		cut := start + richLimit
 		for cut > start && units[cut-1] != '\n' {
 			cut--
 		}
 		if cut == start {
-			cut = start + limit
+			cut = start + richLimit
 			if highSurrogate(units[cut-1]) {
 				cut--
 			}

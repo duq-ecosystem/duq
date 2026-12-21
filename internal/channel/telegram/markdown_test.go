@@ -72,6 +72,11 @@ func TestFormat(t *testing.T) {
 			want:     `[{"type":"pre","text":"fmt.Println(\"hi\")","language":"go"}]`,
 		},
 		{
+			name:     "An empty code block shows nothing",
+			markdown: "x\n\n```\n```\n\ny",
+			want:     `[{"type":"paragraph","text":"x\n\n\n\ny"}]`,
+		},
+		{
 			name:     "An indented code block is a code block",
 			markdown: "Code:\n\n    a := 1\n    b := 2\n",
 			want:     `[{"type":"paragraph","text":"Code:"},{"type":"pre","text":"a := 1\nb := 2"}]`,
@@ -241,7 +246,7 @@ func TestLongAnswerIsSplitAtALineBreak(t *testing.T) {
 	t.Parallel()
 	line := strings.Repeat("a", 1000)
 	answer := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
-	parts := texts(split(format(answer), richLimit))
+	parts := texts(split(format(answer)))
 	if len(parts) != 2 || strings.Join(parts, "") != answer {
 		t.Fatalf("split returned %d parts that do not concatenate to the answer", len(parts))
 	}
@@ -253,7 +258,7 @@ func TestLongAnswerIsSplitAtALineBreak(t *testing.T) {
 func TestLongLineIsSplitAtTheLimit(t *testing.T) {
 	t.Parallel()
 	letters := strings.Repeat("a", richLimit-1)
-	got := texts(split(format(letters+"😀b"), richLimit))
+	got := texts(split(format(letters + "😀b")))
 	if want := []string{letters, "😀b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("split returned %q, want %q", got, want)
 	}
@@ -263,7 +268,7 @@ func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
 	t.Parallel()
 	line := strings.Repeat("a", 1000)
 	code := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
-	parts := split(format("```\n"+code+"\n```"), richLimit)
+	parts := split(format("```\n" + code + "\n```"))
 	pre := func(text string) []block {
 		return []block{{kind: telego.BlockTypePreformatted, runs: []run{{text: text}}}}
 	}
@@ -274,7 +279,7 @@ func TestACodeBlockCutByASplitIsACodeBlockInBothMessages(t *testing.T) {
 
 func TestABoldLineCutByASplitIsBoldInBothMessages(t *testing.T) {
 	t.Parallel()
-	parts := split(format("**"+strings.Repeat("a", 40000)+"**"), richLimit)
+	parts := split(format("**" + strings.Repeat("a", 40000) + "**"))
 	bold := func(text string) []block {
 		return []block{{kind: telego.BlockTypeParagraph, runs: []run{{text: text, marks: []*mark{{kind: telego.TextTypeBold}}}}}}
 	}

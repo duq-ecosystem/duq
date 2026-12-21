@@ -45,7 +45,7 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 // the thinking, given as a block so that Telegram parses nothing of it, then the rich form of the first message of the
 // final answer. It reports false when there is nothing to show.
 func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftParams, bool) {
-	answer := split(format(d.Text), richLimit)[0]
+	answer := split(format(d.Text))[0]
 	blocks := rich(answer)
 	if line := cut(thinkingLine(d.Thinking), richLimit-utf8.RuneCountInString(textOf(answer))); line != "" {
 		text := telego.RichTextPlain(line)
