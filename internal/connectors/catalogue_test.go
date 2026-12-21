@@ -1,4 +1,4 @@
-package connectors
+package connectors_test
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
 
@@ -20,13 +21,14 @@ func (u *unasked) RoundTrip(*http.Request) (*http.Response, error) {
 func TestPipelineAShippedServerResolvesWithoutTheRegistry(t *testing.T) {
 	t.Parallel()
 	transport := &unasked{}
-	c, err := newCatalogue(registry.New(transport, "https://registry.test", 10, time.Minute))
+	featured, err := connectors.LoadFeatured()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := c.featured[0]
-	got, err := c.resolve(t.Context(), f.Name, func(string, string) bool { return false })
-	want := Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}
+	f := featured[0]
+	got, err := connectors.Resolve(t.Context(), registry.New(transport, "https://registry.test", 10, time.Minute), f.Name,
+		func(string, string) bool { return false })
+	want := connectors.Connector{Name: f.Name, Title: f.Title, URL: f.URL, Transport: f.Transport}
 	if err != nil || got.Name != want.Name || got.Title != want.Title || got.URL != want.URL ||
 		got.Transport != want.Transport || transport.asked != 0 {
 		t.Fatalf("resolve(%q) = %+v, %v, the registry asked %d times; want %+v and the registry not asked",

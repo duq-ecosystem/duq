@@ -2,27 +2,18 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
-	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// ClientMetadata is the client Duq is known as to an authorization server: the Client ID Metadata Document served at
-// ClientID, and the metadata of a dynamic registration.
-type ClientMetadata struct {
-	ClientID                string   `json:"client_id"`
-	ClientName              string   `json:"client_name"`
-	RedirectURIs            []string `json:"redirect_uris"`
-	GrantTypes              []string `json:"grant_types"`
-	ResponseTypes           []string `json:"response_types"`
-	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
-}
-
-// Grant is a kept sign-in: the client the authorization server knows Duq as, its token endpoint, and the token.
-type Grant struct {
+// grant is a kept sign-in: the client the authorization server knows Duq as, its token endpoint, and the token.
+type grant struct {
 	ClientID     string           `json:"client_id"`
 	ClientSecret string           `json:"client_secret"`
 	TokenURL     string           `json:"token_url"`
@@ -30,32 +21,10 @@ type Grant struct {
 	Token        *oauth2.Token    `json:"token"`
 }
 
-// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant or nil, Keep, which
-// keeps a grant the authorization server gave or renewed, Kept, which reads the kept grant again, and Renewals, held
-// while a token of the server is renewed.
-type OAuth struct {
-	Client   ClientMetadata
-	Grant    *Grant
-	Keep     func(context.Context, Grant) error
-	Kept     func(context.Context) (Grant, error)
-	Renewals *sync.Mutex
-}
-
-// Authorization is what the authorization server sent to the redirect address.
-type Authorization struct {
-	Code  string
-	State string
-	Iss   string
-}
-
-// Fetch gives the owner the authorization link and returns what the authorization server then sent to the redirect
-// address.
-type Fetch func(ctx context.Context, link string) (Authorization, error)
-
 // SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and returns
 // the tools the server lists. The session is bounded by ctx alone.
-func (c *Client) SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error) {
-	var out []Definition
+func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
+	var out []connectors.Definition
 	if _, err := c.open(ctx, s, fetch, list(&out)); err != nil {
 		return nil, err
 	}
@@ -63,13 +32,13 @@ func (c *Client) SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definitio
 }
 
 // refuse is the fetch of a session that does not sign in: it refuses at once.
-func refuse(context.Context, string) (Authorization, error) {
-	return Authorization{}, ErrUnauthorized
+func refuse(context.Context, string) (connectors.Authorization, error) {
+	return connectors.Authorization{}, connectors.ErrUnauthorized
 }
 
 // handler returns the SDK's handler of the sign-in o of a session in ctx: it starts from the kept grant, signs in
 // by fetch, and keeps a grant it is given or renews.
-func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.AuthorizationCodeHandler, error) {
+func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connectors.Fetch) (*auth.AuthorizationCodeHandler, error) {
 	authClient := &http.Client{Transport: c.transport}
 	config := &auth.AuthorizationCodeHandlerConfig{
 		ClientIDMetadataDocumentConfig: &auth.ClientIDMetadataDocumentConfig{URL: o.Client.ClientID},
@@ -91,26 +60,39 @@ func (c *Client) handler(ctx context.Context, o *OAuth, fetch Fetch) (*auth.Auth
 			return &auth.AuthorizationResult{Code: a.Code, State: a.State, Iss: a.Iss}, nil
 		},
 		NewTokenSource: func(refresh context.Context, cfg *oauth2.Config, token *oauth2.Token) (oauth2.TokenSource, error) {
-			g := Grant{
+			g := grant{
 				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
 				AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
 			}
-			if err := o.Keep(ctx, g); err != nil {
+			if err := keep(ctx, o, g); err != nil {
 				return nil, err
 			}
-			return o.source(refresh, ctx, g), nil
+			return source(refresh, ctx, o, g), nil
 		},
 	}
-	if o.Grant != nil {
-		config.InitialTokenSource = o.source(context.WithValue(ctx, oauth2.HTTPClient, authClient), ctx, *o.Grant)
+	if len(o.Grant) != 0 {
+		var g grant
+		if err := json.Unmarshal(o.Grant, &g); err != nil {
+			return nil, err
+		}
+		config.InitialTokenSource = source(context.WithValue(ctx, oauth2.HTTPClient, authClient), ctx, o, g)
 	}
 	return auth.NewAuthorizationCodeHandler(config)
 }
 
-// source returns the token source of the grant g, renewed through the HTTP client of refresh, which keeps a token it
-// renewed by o.Keep in ctx. A grant without a refresh token gives its token as it is, as the SDK's own source does,
-// so that the server's 401 asks for a sign-in.
-func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource {
+// keep keeps the grant g by the Keep of o in ctx, as its JSON.
+func keep(ctx context.Context, o *connectors.OAuth, g grant) error {
+	raw, err := json.Marshal(g) //nolint:gosec // G117: the grant is kept in the store of secrets.
+	if err != nil {
+		return err
+	}
+	return o.Keep(ctx, raw)
+}
+
+// source returns the token source of the grant g of the sign-in o, renewed through the HTTP client of refresh, which
+// keeps a token it renewed by o.Keep in ctx. A grant without a refresh token gives its token as it is, as the SDK's
+// own source does, so that the server's 401 asks for a sign-in.
+func source(refresh, ctx context.Context, o *connectors.OAuth, g grant) oauth2.TokenSource {
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
 	}
@@ -121,7 +103,7 @@ func (o *OAuth) source(refresh, ctx context.Context, g Grant) oauth2.TokenSource
 // token of the grant kept last, or renews that one and keeps it, so that of two sessions only the first renews.
 type keeping struct {
 	ctx, refresh context.Context //nolint:containedctx // oauth2.TokenSource.Token takes no context: the grant is kept on the session's.
-	oauth        *OAuth
+	oauth        *connectors.OAuth
 	token        *oauth2.Token
 }
 
@@ -131,8 +113,12 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 	if k.token.Valid() {
 		return k.token, nil
 	}
-	g, err := k.oauth.Kept(k.ctx)
+	raw, err := k.oauth.Kept(k.ctx)
 	if err != nil {
+		return nil, err
+	}
+	var g grant
+	if err := json.Unmarshal(raw, &g); err != nil {
 		return nil, err
 	}
 	if k.token = g.Token; k.token.Valid() {
@@ -146,5 +132,5 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 		return nil, err
 	}
 	k.token = g.Token
-	return k.token, k.oauth.Keep(k.ctx, g)
+	return k.token, keep(k.ctx, k.oauth, g)
 }

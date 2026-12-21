@@ -6,7 +6,6 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -50,46 +49,46 @@ func (v *vault) headers(ctx context.Context, c Connector) (map[string]string, er
 }
 
 // server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
-func (v *vault) server(ctx context.Context, c Connector) (mcp.Server, error) {
+func (v *vault) server(ctx context.Context, c Connector) (Server, error) {
 	headers, err := v.headers(ctx, c)
 	if err != nil {
-		return mcp.Server{}, err
+		return Server{}, err
 	}
-	s := mcp.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
+	s := Server{URL: c.URL, Transport: c.Transport, Headers: headers}
 	g, err := v.grant(ctx, c.Name)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return s, nil
 	case err != nil:
-		return mcp.Server{}, err
+		return Server{}, err
 	}
-	s.OAuth = v.oauth(c.Name, &g)
+	s.OAuth = v.oauth(c.Name, g)
 	return s, nil
 }
 
 // grant returns the kept sign-in of the connector name.
-func (v *vault) grant(ctx context.Context, name string) (mcp.Grant, error) {
-	return readSecret[mcp.Grant](ctx, v.secrets, grantName(name))
+func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error) {
+	return readSecret[json.RawMessage](ctx, v.secrets, grantName(name))
 }
 
-// oauth returns the sign-in of the sessions of the connector name, from the kept grant g or nil; the connector's
+// oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none; the connector's
 // renewals are made one at a time, each from the grant kept last.
-func (v *vault) oauth(name string, g *mcp.Grant) *mcp.OAuth {
+func (v *vault) oauth(name string, g json.RawMessage) *OAuth {
 	v.mu.Lock()
 	if _, ok := v.renewals[name]; !ok {
 		v.renewals[name] = &sync.Mutex{}
 	}
 	renewals := v.renewals[name]
 	v.mu.Unlock()
-	return &mcp.OAuth{
+	return &OAuth{
 		Client: ClientDocument(v.publicURL), Grant: g, Keep: v.keep(name), Renewals: renewals,
-		Kept: func(ctx context.Context) (mcp.Grant, error) { return v.grant(ctx, name) },
+		Kept: func(ctx context.Context) (json.RawMessage, error) { return v.grant(ctx, name) },
 	}
 }
 
 // keep returns the function that keeps a grant of the connector name as its secret.
-func (v *vault) keep(name string) func(context.Context, mcp.Grant) error {
-	return func(ctx context.Context, g mcp.Grant) error {
+func (v *vault) keep(name string) func(context.Context, json.RawMessage) error {
+	return func(ctx context.Context, g json.RawMessage) error {
 		return writeSecret(ctx, v.secrets, grantName(name), g)
 	}
 }

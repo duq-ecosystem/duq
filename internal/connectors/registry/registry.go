@@ -10,29 +10,9 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
-
-// Header is a header a server declares.
-type Header struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	// Value is the declared value: a constant sent as it is, a template with one {variable} placeholder for the
-	// owner's key, or empty when the owner's key is the whole value.
-	Value    string `json:"value"`
-	Required bool   `json:"required"`
-}
-
-// Entry is a server of the registry that Duq can connect: active, with a remote address.
-type Entry struct {
-	// Name is the server's name in the registry, such as io.github.user/weather.
-	Name        string
-	Title       string
-	Description string
-	// URL and Transport are of the server's first remote of the type streamable-http or sse.
-	URL       string
-	Transport string
-	Headers   []Header
-}
 
 // Client reads the registry.
 type Client struct {
@@ -49,7 +29,7 @@ func New(transport http.RoundTripper, base string, limit int, timeout time.Durat
 }
 
 // Search returns the servers of the registry whose name has the words.
-func (c *Client) Search(ctx context.Context, words string) ([]Entry, error) {
+func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, error) {
 	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
 	var list struct {
 		Servers []response `json:"servers"`
@@ -57,7 +37,7 @@ func (c *Client) Search(ctx context.Context, words string) ([]Entry, error) {
 	if err := c.get(ctx, "/v0.1/servers?"+query.Encode(), &list); err != nil {
 		return nil, err
 	}
-	var out []Entry
+	var out []connectors.Entry
 	for _, r := range list.Servers {
 		if e, ok := r.entry(); ok {
 			out = append(out, e)
@@ -111,37 +91,37 @@ type response struct {
 
 // entry returns the entry of r, and whether Duq can connect it: it is active and has a remote of the type
 // streamable-http or sse, the first of which is used.
-func (r response) entry() (Entry, bool) {
+func (r response) entry() (connectors.Entry, bool) {
 	if r.Meta.Official.Status != "active" {
-		return Entry{}, false
+		return connectors.Entry{}, false
 	}
 	for _, remote := range r.Server.Remotes {
 		if remote.Type != "streamable-http" && remote.Type != "sse" {
 			continue
 		}
-		var headers []Header
+		var headers []connectors.Header
 		for _, h := range remote.Headers {
-			headers = append(headers, Header{
+			headers = append(headers, connectors.Header{
 				Name: h.Name, Description: h.Description, Value: h.Value, Required: h.IsRequired,
 			})
 		}
-		return Entry{
+		return connectors.Entry{
 			Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description,
 			URL: remote.URL, Transport: remote.Type, Headers: headers,
 		}, true
 	}
-	return Entry{}, false
+	return connectors.Entry{}, false
 }
 
 // Get returns the latest version of the server name.
-func (c *Client) Get(ctx context.Context, name string) (Entry, error) {
+func (c *Client) Get(ctx context.Context, name string) (connectors.Entry, error) {
 	var r response
 	if err := c.get(ctx, "/v0.1/servers/"+url.PathEscape(name)+"/versions/latest", &r); err != nil {
-		return Entry{}, err
+		return connectors.Entry{}, err
 	}
 	e, ok := r.entry()
 	if !ok {
-		return Entry{}, fmt.Errorf("%s is not an active server with a remote address", name)
+		return connectors.Entry{}, fmt.Errorf("%s is not an active server with a remote address", name)
 	}
 	return e, nil
 }

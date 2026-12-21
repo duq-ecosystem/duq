@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
 // answer is an http.RoundTripper that answers every request with the status and the body, and keeps the requests.
@@ -52,10 +54,10 @@ func TestSearchKeepsTheActiveServersWithARemote(t *testing.T) {
 
 	got, err := client.Search(t.Context(), "docs and more")
 
-	want := []Entry{{
+	want := []connectors.Entry{{
 		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
 		URL: "https://docs.example/sse", Transport: "sse",
-		Headers: []Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
+		Headers: []connectors.Header{{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true}},
 	}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Search returned %+v, %v; want %+v", got, err, want)
@@ -107,7 +109,7 @@ func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
 
 	got, err := client.Get(t.Context(), "io.example/docs")
 
-	want := Entry{
+	want := connectors.Entry{
 		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
 		URL: "https://docs.example/mcp", Transport: "streamable-http",
 	}

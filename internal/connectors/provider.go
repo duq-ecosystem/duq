@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -312,11 +311,11 @@ func (p *Provider) serverCall(ctx context.Context, name string, arguments json.R
 		return tools.Result{}, err
 	}
 	res, err := p.manager.client.Call(ctx, server, tool.Name, arguments)
-	if errors.Is(err, mcp.ErrUnauthorized) {
+	if errors.Is(err, ErrUnauthorized) {
 		text, err := p.manager.unauthorized(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
 	}
-	if errors.Is(err, mcp.ErrTooLarge) {
+	if errors.Is(err, ErrTooLarge) {
 		return tools.Result{Content: connector.Title + " " + err.Error(), IsError: true}, nil
 	}
 	if err != nil {

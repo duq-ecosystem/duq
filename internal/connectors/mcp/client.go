@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -24,30 +25,6 @@ const streamableHTTP = "streamable-http"
 
 // sse is the transport of a server that speaks the SSE transport of the 2024-11-05 version of MCP.
 const sse = "sse"
-
-// ErrUnauthorized is the error of a server that answered with the status 401.
-var ErrUnauthorized = errors.New("the server asks for a sign-in")
-
-// ErrTooLarge is the error of a server that answered with a response longer than the client's bound; the error of the
-// call names the bound after it.
-var ErrTooLarge = errors.New("answered with more than")
-
-// Server is where an MCP server is and what it is sent.
-type Server struct {
-	URL string
-	// Transport is "streamable-http" or "sse".
-	Transport string
-	Headers   map[string]string
-	// OAuth is how the sessions sign in to the server, or nil for a server Duq has not signed in to.
-	OAuth *OAuth
-}
-
-// Definition is a tool as a server lists it.
-type Definition struct {
-	Name        string
-	Description string
-	InputSchema json.RawMessage
-}
 
 // Client calls MCP servers, one session per call.
 type Client struct {
@@ -64,8 +41,8 @@ func New(transport http.RoundTripper, timeout time.Duration, result int, body in
 }
 
 // Tools returns the tools the server lists, every page.
-func (c *Client) Tools(ctx context.Context, s Server) ([]Definition, error) {
-	var out []Definition
+func (c *Client) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, error) {
+	var out []connectors.Definition
 	if err := c.session(ctx, s, list(&out)); err != nil {
 		return nil, err
 	}
@@ -73,7 +50,7 @@ func (c *Client) Tools(ctx context.Context, s Server) ([]Definition, error) {
 }
 
 // list returns the work that appends to out the tools the server of a session lists, every page.
-func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
+func list(out *[]connectors.Definition) func(context.Context, *sdk.ClientSession) error {
 	return func(ctx context.Context, session *sdk.ClientSession) error {
 		for tool, err := range session.Tools(ctx, nil) {
 			if err != nil {
@@ -83,33 +60,33 @@ func list(out *[]Definition) func(context.Context, *sdk.ClientSession) error {
 			if err != nil {
 				return err
 			}
-			*out = append(*out, Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+			*out = append(*out, connectors.Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
 		}
 		return nil
 	}
 }
 
 // session opens a session with the server, within the client's timeout, runs work in it, and closes it. A server
-// that asks for a sign-in is refused at once; an error after a response with the status 401 is ErrUnauthorized, and
-// an error after a response longer than the client's bound is ErrTooLarge. The SDK's transport sends a request
+// that asks for a sign-in is refused at once; an error after a response with the status 401 is
+// connectors.ErrUnauthorized, and an error after a response longer than the client's bound is connectors.ErrTooLarge. The SDK's transport sends a request
 // without a token, which the server answers with 401, only for the authorization server's refusal invalid_grant to
 // renew the kept token, and fails the request at any other failure of the token endpoint.
-func (c *Client) session(ctx context.Context, s Server, work func(context.Context, *sdk.ClientSession) error) error {
+func (c *Client) session(ctx context.Context, s connectors.Server, work func(context.Context, *sdk.ClientSession) error) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	rt, err := c.open(ctx, s, refuse, work)
 	switch {
 	case err != nil && rt.exceeded.Load():
-		return fmt.Errorf("%w %d bytes", ErrTooLarge, c.body)
+		return fmt.Errorf("%w %d bytes", connectors.ErrTooLarge, c.body)
 	case err != nil && rt.unauthorized.Load():
-		return ErrUnauthorized
+		return connectors.ErrUnauthorized
 	}
 	return err
 }
 
 // open opens a session with the server, which signs in by fetch when the server has OAuth, runs work in it, and
 // closes it. It returns the transport of the session, which notes what the server answered.
-func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(context.Context, *sdk.ClientSession) error) (*headers, error) {
+func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors.Fetch, work func(context.Context, *sdk.ClientSession) error) (*headers, error) {
 	rt := &headers{base: c.transport, values: s.Headers, body: c.body}
 	var handler auth.OAuthHandler
 	if s.OAuth != nil {
@@ -133,7 +110,7 @@ func (c *Client) open(ctx context.Context, s Server, fetch Fetch, work func(cont
 
 // connection returns the SDK's transport of the server over httpClient, signed in by handler over the streamable
 // HTTP transport; the SDK signs in over no other.
-func connection(s Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
+func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
 	switch s.Transport {
 	case streamableHTTP:
 		return &sdk.StreamableClientTransport{
@@ -187,7 +164,7 @@ func (b bounded) Read(p []byte) (int, error) {
 }
 
 // Call calls the tool of the server with the arguments.
-func (c *Client) Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, error) {
+func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arguments json.RawMessage) (tools.Result, error) {
 	var out tools.Result
 	err := c.session(ctx, s, func(ctx context.Context, session *sdk.ClientSession) error {
 		res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: arguments})

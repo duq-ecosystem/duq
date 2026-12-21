@@ -1,10 +1,10 @@
 package connectors
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -30,7 +30,7 @@ func TestPipelineForgettingAServerRemovesItsKeyAndItsGrant(t *testing.T) {
 	if err := v.setKeys(t.Context(), "a", map[string]string{"X-Key": "k"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.keep("a")(t.Context(), mcp.Grant{}); err != nil {
+	if err := v.keep("a")(t.Context(), json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.forget(t.Context(), "a"); err != nil {
