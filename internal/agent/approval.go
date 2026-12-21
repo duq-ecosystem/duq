@@ -226,7 +226,7 @@ func (r *approvals) approvalsFor(name string) (channel.Approvals, error) {
 	return ap, nil
 }
 
-func (r *approvals) resolve(ctx context.Context, ap *openApproval, status channel.ApprovalStatus) error {
+func (r *approvals) resolve(ctx context.Context, ap *openApproval) error {
 	if ap.messageID == "" {
 		return nil
 	}
@@ -234,7 +234,7 @@ func (r *approvals) resolve(ctx context.Context, ap *openApproval, status channe
 	if err != nil {
 		return err
 	}
-	if err := apCh.ResolveApproval(ctx, ap.Address, ap.messageID, status); err != nil {
+	if err := apCh.ResolveApproval(ctx, ap.Address, ap.messageID); err != nil {
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // the context ended: the core is stopping.
 		}
@@ -295,10 +295,10 @@ func (r *approvals) closeUnanswered(ctx context.Context, t *turn) (bool, error) 
 	return true, nil
 }
 
-// decide clears the card of the approval ap as status and appends its approval.decided to the turn seq, and reports
+// decide clears the card of the approval ap and appends its approval.decided of status to the turn seq, and reports
 // whether the caller goes on: not after an error or once ctx has ended.
 func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status channel.ApprovalStatus) (bool, error) {
-	if err := r.resolve(ctx, ap, status); err != nil || ctx.Err() != nil {
+	if err := r.resolve(ctx, ap); err != nil || ctx.Err() != nil {
 		return false, err
 	}
 	if err := r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: string(status)}); err != nil {

@@ -44,7 +44,6 @@ type shownCard struct {
 type resolvedCard struct {
 	address   string
 	messageID string
-	status    channel.ApprovalStatus
 }
 
 // plainChannel implements channel.Channel without channel.Approvals.
@@ -94,10 +93,10 @@ func (c *approvalChannel) SendApproval(_ context.Context, address string, card c
 	return msgID, nil
 }
 
-func (c *approvalChannel) ResolveApproval(_ context.Context, address, messageID string, status channel.ApprovalStatus) error {
+func (c *approvalChannel) ResolveApproval(_ context.Context, address, messageID string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.resolved = append(c.resolved, resolvedCard{address: address, messageID: messageID, status: status})
+	c.resolved = append(c.resolved, resolvedCard{address: address, messageID: messageID})
 	return nil
 }
 
@@ -585,7 +584,7 @@ func TestPressingApproveExecutesFrozenArgumentsAndAnswers(t *testing.T) {
 	})
 
 	resolved := primary.Resolved()
-	if len(resolved) != 1 || resolved[0] != (resolvedCard{address: "42", messageID: "msg-1", status: channel.ApprovalApproved}) {
+	if len(resolved) != 1 || resolved[0] != (resolvedCard{address: "42", messageID: "msg-1"}) {
 		t.Fatalf("resolved cards = %+v, want approved msg-1 at 42", resolved)
 	}
 	calls := toolsMem.Calls()
@@ -821,7 +820,7 @@ func TestPressingRejectClearsCardAndNeverRunsTool(t *testing.T) {
 	})
 
 	resolved := primary.Resolved()
-	if len(resolved) != 1 || resolved[0] != (resolvedCard{address: "42", messageID: "msg-1", status: channel.ApprovalRejected}) {
+	if len(resolved) != 1 || resolved[0] != (resolvedCard{address: "42", messageID: "msg-1"}) {
 		t.Fatalf("resolved cards = %+v, want rejected msg-1 at 42", resolved)
 	}
 	if got := toolsMem.Calls(); len(got) != 0 {
@@ -938,7 +937,7 @@ func TestNewMessageClearsOldCardAndTellsModelOwnerDidNotAnswer(t *testing.T) {
 	take(ctx, t, a, primary, channel.Inbound{ID: "20", Sender: "42", Address: "42", Text: "actually wait, what is inside old.md?"})
 
 	resolved := primary.Resolved()
-	if len(resolved) != 1 || resolved[0] != (resolvedCard{address: "42", messageID: "msg-1", status: channel.ApprovalUnanswered}) {
+	if len(resolved) != 1 || resolved[0] != (resolvedCard{address: "42", messageID: "msg-1"}) {
 		t.Fatalf("resolved cards = %+v, want unanswered msg-1 at 42", resolved)
 	}
 	decided := eventsOfType(t, j, approvalDecided)

@@ -460,3 +460,153 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 		t.Fatalf("Check = %q, %v; want no line and an error", refusal, err)
 	}
 }
+
+// pressedUpdate is the update of the owner's press on Approve of the card 7-1, as getUpdates returns it.
+const pressedUpdate = `{"ok":true,"result":[{"update_id":55,"callback_query":{"id":"cq-55",` +
+	`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},"chat_instance":"ci","data":"ap:7-1:1",` +
+	`"message":{"message_id":99,"date":1,"chat":{"id":4242,"type":"private"}}}}]}`
+
+// receivePress runs Receive while Telegram delivers pressedUpdate once and answers its acknowledgement with ack, and
+// returns what reached accept, the methods in their order with accept among them, and the calls.
+func receivePress(t *testing.T, ack func() (int, string)) ([]channel.Inbound, []string, []call) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var mu sync.Mutex
+	var events []string
+	polls := 0
+	c, r := recording(t, func(method string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, method)
+		if method != "getUpdates" {
+			return ack()
+		}
+		polls++
+		if polls == 1 {
+			return http.StatusOK, pressedUpdate
+		}
+		cancel()
+		return http.StatusOK, `{"ok":true,"result":[]}`
+	})
+	var accepted []channel.Inbound
+	err := c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, "accept")
+		accepted = append(accepted, m)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Receive returned %v, want nil", err)
+	}
+	return accepted, events, r.Calls()
+}
+
+func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
+	t.Parallel()
+	accepted, events, calls := receivePress(t, func() (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+	want := []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Approval: &channel.ApprovalPress{ID: "7-1", Approved: true}}}
+	if !reflect.DeepEqual(accepted, want) {
+		t.Errorf("accept got %+v, want %+v", accepted, want)
+	}
+	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(events, want) {
+		t.Errorf("the order is %v, want %v", events, want)
+	}
+	if got, want := calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
+		t.Errorf("allowed_updates = %v, want %v", got, want)
+	}
+	if got := calls[1].body["callback_query_id"]; got != "cq-55" {
+		t.Errorf("callback_query_id = %v, want cq-55", got)
+	}
+	if got := calls[2].body["offset"]; got != float64(56) {
+		t.Errorf("the next offset is %v, want 56", got)
+	}
+}
+
+func TestReceiveTakesAPressAcknowledgedTooLate(t *testing.T) {
+	t.Parallel()
+	accepted, _, calls := receivePress(t, func() (int, string) {
+		return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}`
+	})
+	if len(accepted) != 1 {
+		t.Errorf("accept called %d times, want 1", len(accepted))
+	}
+	if got := calls[len(calls)-1].body["offset"]; got != float64(56) {
+		t.Errorf("the next offset is %v, want 56", got)
+	}
+}
+
+func TestARejectPressIsHandedAsNotApproved(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+	var got channel.Inbound
+	if err := c.take(t.Context(), press(56, "ap:7-2:0"), func(_ context.Context, m channel.Inbound) error {
+		got = m
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := (&channel.ApprovalPress{ID: "7-2", Approved: false}); !reflect.DeepEqual(got.Approval, want) {
+		t.Errorf("Approval = %+v, want %+v", got.Approval, want)
+	}
+	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "answerCallbackQuery" {
+		t.Errorf("the calls are %+v, want answerCallbackQuery", calls)
+	}
+}
+
+func TestAPressTheCoreDidNotAcceptIsNotAcknowledged(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+	boom := errors.New("journal down")
+	if err := c.take(t.Context(), press(56, "ap:7-2:0"), func(context.Context, channel.Inbound) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("take returned %v, want %v", err, boom)
+	}
+	if calls := r.Calls(); len(calls) != 0 {
+		t.Fatalf("the calls are %+v, want none", calls)
+	}
+}
+
+func TestTakeIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
+	t.Parallel()
+	privateMsg := &telego.Message{MessageID: 100, Date: 1, Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate}}
+	groupMsg := &telego.Message{MessageID: 101, Date: 1, Chat: telego.Chat{ID: -100, Type: telego.ChatTypeGroup}}
+	for _, tc := range []struct {
+		name string
+		cq   *telego.CallbackQuery
+	}{
+		{"group chat", &telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}},
+		{"missing message", &telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}},
+		{"missing sender", &telego.CallbackQuery{ID: "3", Message: privateMsg, Data: "ap:7-1:1"}},
+		{"unknown prefix", &telego.CallbackQuery{ID: "4", From: telego.User{ID: sender}, Message: privateMsg, Data: "other:7-1:1"}},
+		{"missing choice", &telego.CallbackQuery{ID: "5", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1"}},
+		{"invalid choice", &telego.CallbackQuery{ID: "6", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1:2"}},
+		{"empty id", &telego.CallbackQuery{ID: "7", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap::1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+			err := c.take(t.Context(), telego.Update{UpdateID: 70, CallbackQuery: tc.cq}, func(context.Context, channel.Inbound) error {
+				t.Error("ignored callback query reached accept")
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("take returned %v, want nil", err)
+			}
+			if calls := r.Calls(); len(calls) != 0 {
+				t.Fatalf("the calls are %+v, want none", calls)
+			}
+		})
+	}
+}
+
+func TestTakeCallbackFailsOnOtherAcknowledgementError(t *testing.T) {
+	t.Parallel()
+	c, _ := recording(t, func(string) (int, string) {
+		return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
+	})
+	err := c.take(t.Context(), press(57, "ap:7-1:1"), func(context.Context, channel.Inbound) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "answerCallbackQuery") {
+		t.Fatalf("take returned %v, want the error of answerCallbackQuery", err)
+	}
+}
