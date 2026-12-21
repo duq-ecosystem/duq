@@ -22,8 +22,9 @@ func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 		status int
 		body   string
 		logged string
+		silent bool
 	}{
-		{name: "reachable", ping: nil, status: http.StatusOK, body: `{"version":"R","postgres":true}`},
+		{name: "reachable", ping: nil, status: http.StatusOK, body: `{"version":"R","postgres":true}`, silent: true},
 		{name: "unreachable", ping: errors.New("connection refused"), status: http.StatusServiceUnavailable, body: `{"version":"R","postgres":false}`, logged: `"level":"ERROR","msg":"database ping","error":"connection refused"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -39,6 +40,9 @@ func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 			}
 			if !strings.Contains(log.String(), c.logged) {
 				t.Errorf("the log holds %q, want %q in it", log.String(), c.logged)
+			}
+			if logged := strings.Contains(log.String(), "http request"); logged == c.silent {
+				t.Errorf("the log holds %q, want the request logged: %t", log.String(), !c.silent)
 			}
 		})
 	}

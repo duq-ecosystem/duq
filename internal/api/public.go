@@ -32,7 +32,7 @@ func Public(log *slog.Logger, publicURL string, signIns SignIns) http.Handler {
 		})
 	}
 	mux.Handle("GET /oauth/callback", callback(signIns))
-	return withRequestID(log, mux)
+	return withRequestID(log, mux, "")
 }
 
 // callback returns the handler of the callback of the sign-ins: it gives the sign-in of the state, once, what the
