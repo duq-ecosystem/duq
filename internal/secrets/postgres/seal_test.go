@@ -14,7 +14,7 @@ func newSealer(t *testing.T, key string) *postgres.Sealer {
 	t.Helper()
 	sealer, err := postgres.NewSealer(key)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("NewSealer() returned %v", err)
 	}
 	return sealer
 }
@@ -24,11 +24,11 @@ func TestASealedValueOpensWithItsKeyAndName(t *testing.T) {
 	sealer := newSealer(t, testKey)
 	sealed, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Seal() returned %v", err)
 	}
 	value, err := sealer.Open("channel/example", sealed)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Open() returned %v", err)
 	}
 	if value != "abc-secret" {
 		t.Errorf("the opened value is %q, want %q", value, "abc-secret")
@@ -40,7 +40,7 @@ func TestASealedValueDoesNotOpenUnderAnotherName(t *testing.T) {
 	sealer := newSealer(t, testKey)
 	sealed, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Seal() returned %v", err)
 	}
 	if value, err := sealer.Open("engine/example", sealed); err == nil {
 		t.Errorf("the value opened under another name to %q", value)
@@ -51,7 +51,7 @@ func TestAnotherKeyDoesNotOpenAndTheErrorNamesTheStoreKey(t *testing.T) {
 	t.Parallel()
 	sealed, err := newSealer(t, testKey).Seal("channel/example", "abc-secret")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Seal() returned %v", err)
 	}
 	value, err := newSealer(t, strings.Repeat("f", 64)).Open("channel/example", sealed)
 	if err == nil {
@@ -67,11 +67,11 @@ func TestTwoSealingsOfOneValueDiffer(t *testing.T) {
 	sealer := newSealer(t, testKey)
 	first, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Seal() returned %v", err)
 	}
 	second, err := sealer.Seal("channel/example", "abc-secret")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Seal() returned %v", err)
 	}
 	if bytes.Equal(first, second) {
 		t.Error("two sealings of one value are equal")
