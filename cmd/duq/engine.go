@@ -42,7 +42,7 @@ func (p program) engine(ctx context.Context, args []string) error {
 
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
 // runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM; then it
-// stops at once.
+// stops at once, cancelling a running step, and closes the engine only after the step's handler has returned.
 func (p program) serveEngine(ctx context.Context) error {
 	var cfg serveConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
@@ -72,7 +72,7 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(fmt.Errorf("DUQ_ENGINE_GRPC_ADDR: %w", err), eng.Close())
 	}
-	server := grpc.NewServer()
+	server := grpc.NewServer(grpc.WaitForHandlers(true))
 	enginev1.RegisterEngineServiceServer(server, remote.NewServer(eng))
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
 	stop := context.AfterFunc(ctx, server.Stop)
