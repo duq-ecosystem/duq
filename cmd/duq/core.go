@@ -7,9 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
-	"path/filepath"
-	"time"
 
 	"google.golang.org/grpc"
 
@@ -40,17 +37,22 @@ import (
 // RuntimeConfig names the engine adapter, the address of its model provider and the seconds a step may take: what
 // every engine reads.
 type RuntimeConfig struct {
-	Engine        string               `env:"DUQ_ENGINE,required,notEmpty"`
-	EngineURL     string               `env:"DUQ_ENGINE_URL"`
-	EngineTimeout environment.Positive `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+	EngineName
+	EngineURL     string              `env:"DUQ_ENGINE_URL"`
+	EngineTimeout environment.Seconds `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+}
+
+// EngineName names the engine adapter.
+type EngineName struct {
+	Engine string `env:"DUQ_ENGINE,required,notEmpty"`
 }
 
 // RuntimePlace is where the runtime of an adapter with one is, and the PATH it is started with: what only such an
 // adapter reads.
 type RuntimePlace struct {
-	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
-	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
-	Path          string `env:"PATH"`
+	EngineCommand environment.AbsolutePath `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
+	EngineDir     environment.AbsolutePath `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	Path          string                   `env:"PATH"`
 }
 
 // credentialsPlace is where the sign-in of an engine is kept.
@@ -78,14 +80,14 @@ func credentials(adapter engineadapter.Adapter) credentialsPlace {
 }
 
 type config struct {
-	HTTPAddr         string               `env:"DUQ_HTTP_ADDR,required,notEmpty"`
-	NodesAddr        string               `env:"DUQ_NODES_ADDR,required,notEmpty"`
-	NodeName         string               `env:"DUQ_NODE_NAME,required,notEmpty"`
-	ContextLimit     environment.Positive `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
-	ContextKeepTurns int                  `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
-	ToolsSearch      environment.Positive `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
-	ToolsListing     environment.Positive `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
-	Engine           string               `env:"DUQ_ENGINE,required,notEmpty"`
+	healthcheckConfig
+	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
+	NodeName         string                  `env:"DUQ_NODE_NAME,required,notEmpty"`
+	ContextLimit     environment.Positive    `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
+	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
+	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
+	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
+	EngineName
 	ConnectorsConfig
 	PublicConfig
 }
@@ -109,22 +111,14 @@ func (c PublicConfig) check() error {
 // MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
 // of it, the bytes of a tool's description and schema, of a call's result, and of one response.
 type ConnectorsConfig struct {
-	RegistryURL   string               `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
-	SearchLimit   environment.Positive `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
-	Timeout       environment.Positive `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
-	SignInTimeout environment.Positive `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
-	ToolsLimit    environment.Positive `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
-	TextLimit     environment.Positive `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
-	ResultLimit   environment.Positive `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
-	BodyLimit     environment.Positive `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
-}
-
-// check returns an error that names the variable of a wrong value.
-func (c ConnectorsConfig) check() error {
-	if !webAddress(c.RegistryURL) {
-		return fmt.Errorf("DUQ_MCP_REGISTRY_URL: not an absolute http or https address: %q", c.RegistryURL)
-	}
-	return nil
+	RegistryURL   environment.WebAddress `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
+	SearchLimit   environment.Positive   `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
+	Timeout       environment.Seconds    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
+	SignInTimeout environment.Seconds    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
+	ToolsLimit    environment.Positive   `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
+	TextLimit     environment.Positive   `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
+	ResultLimit   environment.Positive   `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
+	BodyLimit     environment.Positive   `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
@@ -137,21 +131,10 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 	if err != nil {
 		return nil, err
 	}
-	timeout := time.Duration(c.Timeout) * time.Second
+	timeout := c.Timeout.Duration()
 	return manager.New(store, toolStore, mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
-		connectorsregistry.New(transport, c.RegistryURL, int(c.SearchLimit), timeout), shipped, keys, signIns,
+		connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout), shipped, keys, signIns,
 		int(c.ToolsLimit), int(c.TextLimit)), nil
-}
-
-// check returns an error that names the variable of the first wrong value.
-func (c config) check() error {
-	if c.ContextKeepTurns < 0 {
-		return fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
-	}
-	if err := c.ConnectorsConfig.check(); err != nil {
-		return err
-	}
-	return c.PublicConfig.check()
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
@@ -180,12 +163,15 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, 
 		return engineadapter.Config{}, err
 	}
 	model := table[models.Default][cfg.Engine]
-	if adapter.Setup.URL != "" && !webAddress(cfg.EngineURL) {
-		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", cfg.EngineURL)
+	if adapter.Setup.URL != "" {
+		// The address is checked only for an adapter that reaches a model provider.
+		if err := new(environment.WebAddress).UnmarshalText([]byte(cfg.EngineURL)); err != nil {
+			return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_URL: %w", err)
+		}
 	}
 	engineCfg := engineadapter.Config{
 		Model: model, URL: cfg.EngineURL, Transport: p.open.transport, Log: log,
-		Timeout: time.Duration(cfg.EngineTimeout) * time.Second,
+		Timeout: cfg.EngineTimeout.Duration(),
 	}
 	if !adapter.Runtime {
 		return engineCfg, nil
@@ -194,23 +180,11 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, 
 	if err := environment.Parse(p.env, &place); err != nil {
 		return engineadapter.Config{}, err
 	}
-	if !filepath.IsAbs(place.EngineCommand) {
-		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", place.EngineCommand)
-	}
-	if !filepath.IsAbs(place.EngineDir) {
-		return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", place.EngineDir)
-	}
-	engineCfg.Command, engineCfg.Dir, engineCfg.Path = place.EngineCommand, place.EngineDir, place.Path
+	engineCfg.Command, engineCfg.Dir, engineCfg.Path = string(place.EngineCommand), string(place.EngineDir), place.Path
 	if credentials(adapter) == keptInFile {
-		engineCfg.Credentials = file.New(place.EngineDir)
+		engineCfg.Credentials = file.New(engineCfg.Dir)
 	}
 	return engineCfg, nil
-}
-
-// webAddress reports whether s is an absolute http or https address.
-func webAddress(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
@@ -248,7 +222,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	if err := cfg.check(); err != nil {
+	if err := cfg.PublicConfig.check(); err != nil {
 		return setup{}, err
 	}
 	eng, err := p.readCoreEngine(cfg.Engine, log)
@@ -272,8 +246,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, store secre
 		return nil, err
 	}
 	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
-		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
+	s.signIns = manager.NewSignIns(cfg.URL, cfg.Timeout.Duration(), cfg.SignInTimeout.Duration(), s.tell)
 	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, log)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
@@ -283,7 +256,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, store secre
 	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
-		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: cfg.ContextKeepTurns},
+		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: int(cfg.ContextKeepTurns)},
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{ch},
 	})
