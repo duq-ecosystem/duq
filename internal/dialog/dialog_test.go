@@ -23,14 +23,17 @@ var answer = dialog.Message{
 func TestTextIsTheTextPartsConcatenated(t *testing.T) {
 	t.Parallel()
 	if text := answer.Text(); text != "Done. All clear." {
-		t.Fatalf("Text() = %q, want %q", text, "Done. All clear.")
+		t.Errorf("Text() = %q; want %q", text, "Done. All clear.")
 	}
 }
 
 func TestHasToolPartsIsWhetherAToolCallOrResponseIsThere(t *testing.T) {
 	t.Parallel()
-	if !answer.HasToolParts() || dialog.TextMessage(dialog.User, "hi").HasToolParts() {
-		t.Fatal("HasToolParts is not true of the answer and false of a text message")
+	if !answer.HasToolParts() {
+		t.Error("HasToolParts() of a message with tool parts = false; want true")
+	}
+	if dialog.TextMessage(dialog.User, "hi").HasToolParts() {
+		t.Error("HasToolParts() of a text message = true; want false")
 	}
 }
 
@@ -38,7 +41,7 @@ func TestTextMessageIsOneTextPart(t *testing.T) {
 	t.Parallel()
 	want := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}}}
 	if got := dialog.TextMessage(dialog.User, "hi"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("TextMessage = %+v, want %+v", got, want)
+		t.Errorf("TextMessage(User, hi) = %+v; want %+v", got, want)
 	}
 }
 
@@ -50,7 +53,7 @@ func TestAMessageIsStoredWithoutItsEmptyFields(t *testing.T) {
 		`{"type":"tool_call_response","content":"note missing","id":"call-1","name":"read_note","is_error":true},` +
 		`{"type":"text","content":"Done. "},{"type":"text","content":"All clear."}]}`
 	if err != nil || string(raw) != want {
-		t.Fatalf("the message is stored as %s, %v; want %s", raw, err, want)
+		t.Errorf("json.Marshal(answer) = %s, %v; want %s, nil", raw, err, want)
 	}
 }
 
@@ -58,6 +61,6 @@ func TestAToolCallIsFollowedByItsResponse(t *testing.T) {
 	t.Parallel()
 	got := dialog.ToolCalled("call-1", "read_note", json.RawMessage(`{"path":"daily.md"}`), "note missing", true)
 	if want := answer.Parts[1:3]; !reflect.DeepEqual(got, want) {
-		t.Fatalf("ToolCalled returned %+v, want %+v", got, want)
+		t.Errorf("ToolCalled(call-1, read_note, ...) = %+v; want %+v", got, want)
 	}
 }
