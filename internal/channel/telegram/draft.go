@@ -4,9 +4,11 @@ import (
 	"context"
 	"html"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/mymmrac/telego"
 
@@ -44,10 +46,15 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 }
 
 // richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
-// of the thinking, its &, <, >, ' and " written as entities, then the first message of the final answer; nothing when there
-// is nothing to show. The paragraph is cut so that it and the answer's first message fit in one rich message.
+// of the thinking, its &, <, >, ' and " written as entities, then the first message of the final answer, its open marks
+// closed while it is the whole answer so far; nothing when there is nothing to show. The paragraph is cut so that it
+// and the answer's first message fit in one rich message.
 func richDraft(d channel.Draft) string {
-	answer := markdownParts(d.Text)[0]
+	parts := markdownParts(d.Text)
+	answer := parts[0]
+	if len(parts) == 1 {
+		answer = closeMarks(answer)
+	}
 	thinking := shorten(thinkingParagraph(d.Thinking), richLimit-len(units(answer)))
 	if thinking == "" && strings.TrimSpace(answer) == "" {
 		return ""
@@ -60,6 +67,102 @@ func richDraft(d channel.Draft) string {
 		return element
 	}
 	return element + "\n\n" + answer
+}
+
+// closeMarks returns answer, the Markdown of a draft, with the marks its last paragraph opened and has not closed
+// closed at its end, the latest first, after the white space it ends with: Telegram shows an open mark as its
+// characters, or an open formula as an empty place. A mark that ends the answer is left out instead. An answer that
+// ends inside a fenced code block, or that opened no mark, is returned as it is.
+func closeMarks(answer string) string {
+	open := openMarks(answer)
+	if len(open) == 0 {
+		return answer
+	}
+	text := strings.TrimRightFunc(answer, unicode.IsSpace)
+	for _, mark := range slices.Backward(open) {
+		if opened, ok := strings.CutSuffix(text, mark); ok {
+			text = strings.TrimRightFunc(opened, unicode.IsSpace)
+		} else {
+			text += mark
+		}
+	}
+	return text
+}
+
+// openMarks returns the marks the last paragraph of answer opened and has not closed, in the order they were opened;
+// none when answer ends inside a fenced code block.
+func openMarks(answer string) []string {
+	var open []string
+	inside := false
+	lines := strings.Split(answer, "\n")
+	for n, line := range lines {
+		switch {
+		case strings.HasPrefix(line, fence):
+			inside, open = !inside, nil
+		case inside || strings.TrimSpace(line) == "":
+			open = nil
+		default:
+			open = lineMarks(line, open, n == len(lines)-1)
+		}
+	}
+	return open
+}
+
+// lineMarks returns open, the marks open before line, after line, the last of the answer when last. A mark opens
+// before a character that is not white space, or at the end of the answer, and closes after one; inside a code span
+// only a backtick counts, and closes it; outside one a mark after a backslash is a character. A single * or _ is no
+// mark: it is also a bullet and a character of a name.
+func lineMarks(line string, open []string, last bool) []string {
+	for i := 0; ; {
+		span := len(open) > 0 && open[len(open)-1] == "`"
+		at, mark := nextMark(line, i, span)
+		if mark == "" {
+			return open
+		}
+		after := at + len(mark)
+		closes := span || (at > 0 && line[at-1] != ' ')
+		if j := slices.Index(open, mark); j >= 0 && closes {
+			open = open[:j]
+		} else if !span && opens(line, after, last) {
+			open = append(open, mark)
+		}
+		i = after
+	}
+}
+
+// opens reports whether a mark of line that ends at after opens a run: before a character that is not white space,
+// or at the end of the answer, line being its last when last.
+func opens(line string, after int, last bool) bool {
+	if after == len(line) {
+		return last
+	}
+	return line[after] != ' '
+}
+
+// nextMark returns where the first mark of line from i is, and the mark; no mark when line has none from i.
+func nextMark(line string, i int, span bool) (int, string) {
+	for ; i < len(line); i++ {
+		if line[i] == '\\' && !span {
+			i++
+			continue
+		}
+		if mark := markAt(line[i:], span); mark != "" {
+			return i, mark
+		}
+	}
+	return len(line), ""
+}
+
+// markAt returns the mark of Telegram's Markdown that opens and closes a run inside a paragraph which s begins with
+// (https://core.telegram.org/bots/api#rich-markdown-style), only a backtick inside a code span; empty when it begins
+// with none.
+func markAt(s string, span bool) string {
+	for _, mark := range []string{"$$", "**", "__", "~~", "==", "||", "`", "$"} {
+		if (!span || mark == "`") && strings.HasPrefix(s, mark) {
+			return mark
+		}
+	}
+	return ""
 }
 
 // thinkingParagraph returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
