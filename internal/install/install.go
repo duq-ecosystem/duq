@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/deploy"
+	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
@@ -267,28 +268,7 @@ func command(ctx context.Context, o Options, args []string) *exec.Cmd {
 	return cmd
 }
 
-// replace replaces the file at path whole with content, with the mode 0600 whatever the umask, by renaming a written
-// temporary file over it. On failure it removes the temporary file.
+// replace replaces the file at path whole with content, with the mode 0600 whatever the umask.
 func replace(path, content string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	if err := fill(f, path, content); err != nil {
-		return errors.Join(err, os.Remove(f.Name()))
-	}
-	return nil
-}
-
-func fill(f *os.File, path, content string) error {
-	if _, err := f.WriteString(content); err != nil {
-		return errors.Join(err, f.Close())
-	}
-	if err := f.Chmod(0o600); err != nil {
-		return errors.Join(err, f.Close())
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return atomicfile.Write(path, []byte(content), 0o600)
 }

@@ -15,7 +15,7 @@
 ## 4. The shared types
 
 - [x] 4.1 `environment`: the tag `positive`, with the test of the scenario `Pipeline: A variable that must be above zero is refused where it is read` (D-6.8)
-- [ ] 4.2 `atomicfile.Write`, with the test of the scenario `Pipeline: A replaced file is whole or untouched`; its three callers (D-6.7)
+- [x] 4.2 `atomicfile.Write`, with the test of the scenario `Pipeline: A replaced file is whole or untouched`; its three callers (D-6.7)
 - [ ] 4.3 `engine.Kept`, `engine.ErrClosed`, `engine.Timed` with its stop, `Bridge.Taken` (D-6.1, D-6.2)
 - [ ] 4.4 `dialog.TextMessage`, `decode`, `Tool.Schema`, the known connector, the JSON secret, `nodes.ValidKey`, the programs (D-6.3 to D-6.6, D-6.9, D-6.10)
 
