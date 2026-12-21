@@ -237,6 +237,22 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	}
 }
 
+func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	f.keep(t, "srv", connectors.Asks, "find")
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
+	p := manager.NewProvider(f.manager)
+	_, frozen, _ := card(t, p, "connectors_connect", `{"server":"srv"}`)
+	must(t)(f.manager.Remove(t.Context(), "srv"))
+
+	got, err := p.Call(t.Context(), "connectors_connect", frozen)
+
+	if want := "Title of srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got.Content != want {
+		t.Fatalf("the approved call returned %+v, %v; want %q", got, err, want)
+	}
+}
+
 func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	t.Parallel()
 	f := newFixture()

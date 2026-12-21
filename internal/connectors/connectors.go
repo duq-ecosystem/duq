@@ -31,8 +31,8 @@ type Connector struct {
 	// Transport is StreamableHTTP or SSE.
 	Transport string   `json:"transport"`
 	Headers   []Header `json:"headers"`
-	// Connected reports whether the server's tools were read.
-	Connected bool `json:"connected"`
+	// Connected reports whether the server's tools were read: a fact of the store alone, never read from JSON.
+	Connected bool `json:"-"`
 }
 
 // State is how a tool of a server runs.
