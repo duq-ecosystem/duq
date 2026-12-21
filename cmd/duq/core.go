@@ -141,7 +141,7 @@ func (c config) limits() (agent.Limits, error) {
 	if c.ToolsListing <= 0 {
 		return agent.Limits{}, fmt.Errorf("DUQ_TOOLS_LISTING_LIMIT: not above zero: %d", c.ToolsListing)
 	}
-	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns, ToolsSearch: c.ToolsSearch, ToolsListing: c.ToolsListing}, nil
+	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns, Search: c.ToolsSearch, Listing: c.ToolsListing}, nil
 }
 
 // parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. An error

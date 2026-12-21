@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -293,7 +294,7 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 		}
 		return engine.Reply{Message: textOf(dialog.Assistant, "Waiting."), Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}, nil
 	}}
-	limits := Limits{Tokens: 100, ToolsSearch: 5, ToolsListing: 4096}
+	limits := Limits{Tokens: 100, Search: 5, Listing: 4096}
 	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: limits, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
@@ -1236,5 +1237,27 @@ func TestTheSystemTextNamesToolsAndUnansweredApprovals(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("system() missing %q:\n%s", want, text)
 		}
+	}
+}
+
+// Pipeline: A requested approval keeps its keys in the journal.
+func TestApprovalRequestedKeepsItsKeys(t *testing.T) {
+	t.Parallel()
+	e, err := event(1, approvalRequested, approvalRequestedData{
+		Pending: approval.Pending{ID: "1-1", Tool: "delete_note", Description: "Deletes a note.", Arguments: json.RawMessage(`{"path":"old.md"}`)},
+		Channel: "primary",
+		Address: "42",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(e.Data, &keys); err != nil {
+		t.Fatal(err)
+	}
+	got := slices.Sorted(maps.Keys(keys))
+	want := []string{"address", "arguments", "channel", "description", "id", "tool"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("approval.requested holds the keys %v, want %v", got, want)
 	}
 }
