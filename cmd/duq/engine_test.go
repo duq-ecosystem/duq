@@ -27,13 +27,10 @@ func runtimeEngine(t *testing.T) string {
 	return registeredEngine(t, "a runtime", func(adapter engineadapter.Adapter) bool { return adapter.Runtime })
 }
 
-// providerEngine returns the name of a registered engine adapter without a runtime that calls a model provider at
-// its address.
+// providerEngine returns the name of a registered engine adapter without a runtime, which calls a model provider.
 func providerEngine(t *testing.T) string {
 	t.Helper()
-	return registeredEngine(t, "no runtime and the address of a model provider", func(adapter engineadapter.Adapter) bool {
-		return !adapter.Runtime && adapter.Setup.URL != ""
-	})
+	return registeredEngine(t, "no runtime", func(adapter engineadapter.Adapter) bool { return !adapter.Runtime })
 }
 
 // registeredEngine returns the name of the first registered engine adapter that has what has reports, or fails

@@ -179,7 +179,7 @@ present, and empty or `https://<host>` without a path.
 ### Requirement: The core reads its channel, its engine and its node
 The core SHALL read `DUQ_DEFAULT_CHANNEL` and `DUQ_ENGINE`, each the name of a registered adapter;
 `DUQ_ENGINE_TIMEOUT`, seconds above zero; `DUQ_NODE_NAME`, a name of the nodes' pattern; for an engine with a
-runtime `DUQ_ENGINE_ADDR`, the `host:port` of the service `engine`; and for an adapter that declares an address
+runtime `DUQ_ENGINE_ADDR`, the `host:port` of the service `engine`; and for an engine without a runtime, which calls a model provider,
 `DUQ_ENGINE_URL`, an absolute `http` or `https` address. A core whose engine has a runtime SHALL read neither
 `DUQ_ENGINE_COMMAND` nor `DUQ_ENGINE_DIR`.
 

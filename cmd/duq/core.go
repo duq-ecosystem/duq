@@ -36,12 +36,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// RuntimeConfig names the engine adapter, the address of its model provider and the seconds a step may take: what
-// every engine reads.
+// RuntimeConfig names the engine adapter and the seconds a step may take: what every engine reads.
 type RuntimeConfig struct {
 	EngineName
-	EngineURL     string              `env:"DUQ_ENGINE_URL"`
 	EngineTimeout environment.Seconds `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+}
+
+// ProviderPlace is the address of the model provider: what only an adapter without a runtime, which calls one, reads.
+type ProviderPlace struct {
+	EngineURL environment.WebAddress `env:"DUQ_ENGINE_URL,required,notEmpty"`
 }
 
 // EngineName names the engine adapter.
@@ -190,7 +193,8 @@ func engineAdapter(name string) (engineadapter.Adapter, error) {
 }
 
 // engineConfig returns the configuration the engine adapter of cfg, adapter, gets, with the model of the level
-// default; for an adapter with a runtime, it reads where the runtime is. Where its sign-in is kept is not set here.
+// default; for an adapter with a runtime, it reads where the runtime is, and for one without, where its model
+// provider is. Where its sign-in is kept is not set here.
 func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
@@ -199,18 +203,15 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, 
 	if err := table.Check(registry.Names()); err != nil {
 		return engineadapter.Config{}, err
 	}
-	model := table[models.Default][cfg.Engine]
-	if adapter.Setup.URL != "" {
-		// The address is checked only for an adapter that reaches a model provider.
-		if err := new(environment.WebAddress).UnmarshalText([]byte(cfg.EngineURL)); err != nil {
-			return engineadapter.Config{}, fmt.Errorf("DUQ_ENGINE_URL: %w", err)
-		}
-	}
 	engineCfg := engineadapter.Config{
-		Model: model, Log: log, Timeout: cfg.EngineTimeout.Duration(),
+		Model: table[models.Default][cfg.Engine], Log: log, Timeout: cfg.EngineTimeout.Duration(),
 	}
 	if !adapter.Runtime {
-		engineCfg.Provider = engineadapter.Provider{URL: cfg.EngineURL, Transport: p.open.transport}
+		var provider ProviderPlace
+		if err := environment.Parse(p.env, &provider); err != nil {
+			return engineadapter.Config{}, err
+		}
+		engineCfg.Provider = engineadapter.Provider{URL: string(provider.EngineURL), Transport: p.open.transport}
 		return engineCfg, nil
 	}
 	var place RuntimePlace
