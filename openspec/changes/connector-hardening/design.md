@@ -45,15 +45,20 @@ The body is bounded by a `http.RoundTripper` of `internal/connectors/mcp` that w
 
 ### D-4. The cards (defects 5, 6, 10)
 
-`tools.Tool` gains `Card func(arguments json.RawMessage) string`, nil for the tools that have none; the approval
-gate shows its text in place of the description when it is set.
+`tools.Tool` gains `Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage,
+err error)`, nil for the tools that have none. For a tool that has one, the approval gate calls it before it records
+the pending approval: the pending approval's description is `card` and its arguments are `frozen`, the arguments the
+approved call runs with. A `frozen` of nil is a refusal: the gate records nothing and answers the model with `card`
+as the tool's error. An `err` is the core's error.
 
-- `connectors_connect`: `Provider` resolves the server before the card; the card is
-  `Connect <title> — <address> (<transport>)`, with `Asks for: <header names>` when it asks for a key, and the
-  approved call connects exactly the resolved connector, carried in the pending approval's arguments.
-- `connectors_set_tools` without tools: `Provider` writes the tools' names into the arguments before the card.
-- A server's tool: `<connector title> (<host>): <tool>`, then the first line of the server's description cut at
-  200 characters.
+- `connectors_connect`: the card resolves the server, as `Manager.Connect` does, and refuses what `Connect` refuses
+  before it calls the server. The card is `Connect <title> — <address> (<transport>)`, with the line
+  `Asks for: <header names>` when it asks for a key. `frozen` is the given arguments with the resolved connector
+  under `connector`; the approved call connects that connector and resolves nothing.
+- `connectors_set_tools` without tools: `frozen` is the given arguments with the names of the connector's tools
+  under `tools`; the card is the tool's description, and the arguments on it name the tools.
+- A server's tool: the card is `<connector title> (<host>): <tool>`, then the first line of the server's description
+  cut at 200 characters; `frozen` is the given arguments.
 
 `name.go`: a registry entry whose last segment is the name of a shipped server, or of a kept connector at another
 address, is kept as `<last segment>-<the segment before it>`, cut to the name's length.
@@ -68,7 +73,7 @@ that timeout.
 
 `Manager.Remove` ends the connector's sign-in under way before it deletes the secrets. `mcp.Client.session` treats
 only the OAuth error `invalid_grant` as `ErrUnauthorized`; any other failure of the token endpoint is the call's
-error. Renewals of one connector are made one at a time, by a mutex per connector in the kept grant. `ServeHTTP`
+error. Renewals of one connector are made one at a time: the kept grant's source of tokens holds a mutex per connector, and under it reads the kept grant from the store of secrets again before it asks the token endpoint, so the second of two calls finds the token the first renewed and asks nothing. `ServeHTTP`
 accepts as `error` only the codes of RFC 6749 §4.1.2.1 and tells any other as `invalid_request`.
 
 ### D-7. States by name (defect 9)
