@@ -10,8 +10,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )

@@ -122,8 +122,6 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 			wantOption: "allow",
 		},
 
-
-
 		{
 			name:         "call_mcp_tool other server rejected",
 			offered:      map[string]bool{"read_note": true},
