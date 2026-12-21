@@ -8,9 +8,9 @@ The target shape of the group, after the changes in flight (`port-purity`, `inst
 | `internal/channel` | The port: what the application asks of a channel (`Channel`, `Drafts`, `Approvals`, `Choices`, `Pairing`, `Inbound` and their values) | the standard library, without `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall` | anyone | 86 → 58 | 0 → 0 |
 | `internal/channel/adapter` | What a channel adapter declares to the composition root and the installer (`Adapter`, `Install`, `Credential`, `Texts`) | the standard library, `internal/channel` | the channel adapters, `internal/channel/registry`, `internal/install`, `internal/provision`, `cmd/duq`; never `internal/agent` | — → 35 | — → 0 |
 | `internal/channel/registry` | The channel adapters by name | the standard library, `internal/channel/adapter`, every channel adapter | `cmd/duq` | 23 → 18 | 0 → 0 |
-| `internal/channel/telegram` | The Telegram adapter, the only caller of the Bot API | the standard library, `internal/channel`, `internal/channel/adapter`, `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5` | `internal/channel/registry` | 670 → 804 | 930 → 1022 |
+| `internal/channel/telegram` | The Telegram adapter, the only caller of the Bot API | the standard library, `internal/channel`, `internal/channel/adapter`, `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5` | `internal/channel/registry` | 670 → 800 | 930 → 1029 |
 | `internal/channel/channeltest` | One recording channel in memory | the standard library, `internal/channel` | test files | — → 0 | — → 160 |
-| The group | | | | 779 → 915 | 930 → 1182 |
+| The group | | | | 779 → 911 | 930 → 1189 |
 | the link, inside `internal/install/screen` (not the group's package) | The hyperlink and the plain line of a link | as that package | `cmd/duq` | 22 → 25 | 72 → 60 |
 
 Ports: `channel.Channel`, `channel.Drafts`, `channel.Approvals`, `channel.Choices`, `channel.Pairing` (signatures
@@ -21,7 +21,7 @@ The Bot API's limit of a rich message, 32768 UTF-16 units, is a constant of the 
 configuration.
 
 The files of `internal/channel/telegram`, lines: `adapter.go` 52, `telegram.go` 102, `receive.go` 108,
-`pairing.go` 41, `send.go` 63, `cut.go` 90, `draft.go` 217, `approval.go` 111, `choice.go` 20.
+`pairing.go` 41, `send.go` 63, `cut.go` 90, `draft.go` 213, `approval.go` 111, `choice.go` 20.
 
 The numbers above are the counts after round 4 of the review and the defects seen on production, not the targets
 first written (`telegram` 640 and 640, the group 755 and 700): the adapter gained the hard line break of a paragraph
@@ -43,7 +43,7 @@ thinking, the pace of Telegram's two limits), `approval.go` 89 (`owner-approval`
 can go without its capability. Either the shares of those groups carry these 380 lines, or the share of this group
 is 755.
 
-Tests: the adapter's tests are 1022 lines (see the reason under the table). No check program and no pipeline
+Tests: the adapter's tests are 1029 lines (see the reason under the table). No check program and no pipeline
 step counts the lines: the two counts are the figures a pull request already states in its description.
 
 ## Changes in flight that touch the same requirements
@@ -71,8 +71,9 @@ draws an empty line between two paragraphs as a new line only, and the adapter a
 names the form.
 
 Seen on the production installation: a draft showed the `**` of a bold run not yet closed, and a `$` formula not yet
-closed as an empty place. For the scenario `A draft with an open mark is shown` of `telegram-markdown`, a draft whose
-answer is still one message closes the marks its last paragraph left open (`closeMarks` in `draft.go`): the marks of
+closed as an empty place. For the scenario `A draft with an open mark is shown` of `telegram-markdown`, a draft closes the
+marks the last paragraph of its answer left open (`closeMarks` in `draft.go`) before the answer is cut, so that a
+draft with the marks added never exceeds the limit of one message: the marks of
 the Bot API's Markdown that open and close a run (`$$`, `**`, `__`, `~~`, `==`, `||`, a backtick, `$`; a single `*`
 or `_` is also a bullet and a character of a name, and is not counted), a mark opening before a character that is
 not white space and closing after one, the latest closed first after the answer's trailing white space, and a mark
