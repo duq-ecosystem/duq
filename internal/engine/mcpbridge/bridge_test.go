@@ -1,9 +1,11 @@
 package mcpbridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -55,7 +57,7 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 
 func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	token, ok := strings.CutPrefix(b.authorization, "Bearer ")
 	if !ok || len(token) != 64 {
 		t.Fatalf("authorization = %q, want Bearer and 64 hex chars", b.authorization)
@@ -87,7 +89,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 
 func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
@@ -137,7 +139,7 @@ func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 
 func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "bad",
@@ -150,7 +152,7 @@ func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 
 func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	mem := toolstest.New()
 	mem.Add(tools.Tool{
 		Name:        "read_note",
@@ -197,8 +199,8 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 		t.Fatalf("res2 content = %#v", res2.Content)
 	}
 
-	parts := b.TakeParts()
-	if len(parts) != 4 {
+	parts, err := b.Taken()
+	if err != nil || len(parts) != 4 {
 		t.Fatalf("parts len = %d, want 4: %+v", len(parts), parts)
 	}
 	if parts[0].Type != dialog.ToolCall || parts[0].Name != "read_note" || string(parts[0].Arguments) != `{"path":"a.md"}` || parts[0].ID == "" {
@@ -214,13 +216,13 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 		t.Fatalf("parts[3] = %+v", parts[3])
 	}
 
-	if extra := b.TakeParts(); extra != nil {
-		t.Fatalf("second TakeParts = %+v, want nil", extra)
+	if extra, err := b.Taken(); extra != nil || err != nil {
+		t.Fatalf("second Taken = %+v, %v; want nil", extra, err)
 	}
 
-	// Stray call after TakeParts must be refused without calling provider.
+	// Stray call after Taken must be refused without calling provider.
 	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "fail_soft"}); err == nil {
-		t.Fatal("stray CallTool after TakeParts succeeded")
+		t.Fatal("stray CallTool after Taken succeeded")
 	}
 	if got := len(mem.Calls()); got != 2 {
 		t.Fatalf("provider calls = %d, want 2", got)
@@ -229,7 +231,7 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 
 func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	failed := errors.New("boom failed")
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
@@ -243,24 +245,24 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 	if err != nil || !res.IsError {
 		t.Fatalf("CallTool returned %+v, %v, want a tool error", res, err)
 	}
-	if !errors.Is(b.err(), failed) {
-		t.Fatalf("err returned %v, want %v", b.err(), failed)
+	parts, taken := b.Taken()
+	if !errors.Is(taken, failed) {
+		t.Fatalf("Taken returned %v, want %v", taken, failed)
 	}
-	parts := b.TakeParts()
 	if len(parts) != 2 || parts[0].Type != dialog.ToolCall || parts[1].Type != dialog.ToolResponse || !parts[1].IsError || parts[1].Content != "boom failed" {
 		t.Fatalf("parts = %+v", parts)
 	}
 	if _, err := b.setStep(t.Context(), mem); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.err(); err != nil {
-		t.Fatalf("err returned %v after the next step's offer, want nil", err)
+	if _, err := b.Taken(); err != nil {
+		t.Fatalf("Taken returned %v after the next step's offer, want nil", err)
 	}
 }
 
 func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	first := toolstest.New()
 	first.Add(tools.Tool{Name: "old_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "old"}, nil
@@ -287,8 +289,8 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	if len(listed.Tools) != 1 || listed.Tools[0].Name != "new_tool" {
 		t.Fatalf("tools = %+v, want [new_tool]", listed.Tools)
 	}
-	if got := b.TakeParts(); got != nil {
-		t.Fatalf("parts after SetStep = %+v, want nil", got)
+	if got, err := b.Taken(); got != nil || err != nil {
+		t.Fatalf("parts after SetStep = %+v, %v; want nil", got, err)
 	}
 
 	if _, err := b.setStep(t.Context(), nil); err != nil {
@@ -308,7 +310,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 
 func TestOfferOfNoToolsIsTheZeroOffer(t *testing.T) {
 	t.Parallel()
-	b := New()
+	b := New(slog.New(slog.DiscardHandler))
 	first := toolstest.New()
 	first.Add(tools.Tool{Name: "old_tool"}, nil)
 	if _, err := b.setStep(t.Context(), first); err != nil {
@@ -331,5 +333,45 @@ func TestOfferOfNoToolsIsTheZeroOffer(t *testing.T) {
 	}
 	if err := b.Close(); err != nil {
 		t.Fatalf("Close without an offer of tools: %v", err)
+	}
+}
+
+func TestPipelineALateErrorOfAToolDoesNotFailTheNextStep(t *testing.T) {
+	t.Parallel()
+	var logged bytes.Buffer
+	b := New(slog.New(slog.NewTextHandler(&logged, nil)))
+	failed := errors.New("late failure")
+	called, release := make(chan struct{}), make(chan struct{})
+	first := toolstest.New()
+	first.Add(tools.Tool{Name: "slow"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		close(called)
+		<-release
+		return tools.Result{}, failed
+	})
+	if _, err := b.setStep(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	session := connectClient(t, b)
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "slow"})
+		done <- err
+	}()
+	<-called
+	if _, err := b.setStep(t.Context(), toolstest.New()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	parts, err := b.Taken()
+
+	if err != nil || parts != nil {
+		t.Fatalf("the next step took %+v, %v; want no parts and no error", parts, err)
+	}
+	if !strings.Contains(logged.String(), "late failure") {
+		t.Fatalf("the log holds %q, want the late error", logged.String())
 	}
 }

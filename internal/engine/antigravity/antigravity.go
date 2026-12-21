@@ -96,7 +96,7 @@ type mcpConfig struct {
 
 // New returns the engine with its MCP bridge. The runtime starts with the first call.
 func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, bridge: mcpbridge.New()}, nil
+	return &Engine{cfg: cfg, bridge: mcpbridge.New(cfg.Log)}, nil
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
@@ -139,7 +139,6 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	defer e.bridge.TakeParts()
 	rt, err := e.runtime(ctx, req.System, mcp)
 	if err != nil {
 		return engine.Reply{}, err

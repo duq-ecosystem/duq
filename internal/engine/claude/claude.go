@@ -101,7 +101,7 @@ func New(cfg engine.Config) (engine.Engine, error) {
 
 // newEngine returns the engine of the configuration with its MCP bridge.
 func newEngine(cfg engine.Config) *Engine {
-	return &Engine{cfg: cfg, bridge: mcpbridge.New()}
+	return &Engine{cfg: cfg, bridge: mcpbridge.New(cfg.Log)}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
@@ -131,7 +131,6 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	defer e.bridge.TakeParts()
 	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig) //nolint:contextcheck // the process outlives the call: it stops with stop or close.
 	if err != nil {
 		return engine.Reply{}, err
