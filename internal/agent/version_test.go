@@ -45,11 +45,6 @@ func greetOn(t *testing.T, p Parts, version Version) (asked []string, inputs []i
 	return asked, inputs, err
 }
 
-// notesOf returns the version whose notes are the note alone.
-func notesOf(name, note string) Version {
-	return Version{Name: name, Notes: func(string) ([]Note, error) { return []Note{{Version: name, Text: note}}, nil }}
-}
-
 func TestPipelineTheGreetingIsAnInputLikeAnyOther(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -83,15 +78,21 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 		before func(t *testing.T, j journal.Journal)
 		asked  []string
 	}{
-		{"a second start on the same version appends nothing", func(t *testing.T, j journal.Journal) { greet(t, j, current.Name) }, []string{current.Name}},
+		{"a second start on the same version appends nothing", func(t *testing.T, j journal.Journal) {
+			t.Helper()
+			greet(t, j, current.Name)
+		}, []string{current.Name}},
 		{"the notes are asked since the last version greeted", func(t *testing.T, j journal.Journal) {
+			t.Helper()
 			greet(t, j, "1.1.0.0")
 			greet(t, j, "1.0.0.0")
 		}, []string{"1.0.0.0"}},
 		{"the greeted version is read by the kind", func(t *testing.T, j journal.Journal) {
+			t.Helper()
 			answered(t, j, kindMessage, "version:9.9.9.9", "notice", "ok", "")
 		}, []string{""}},
 		{"a journal with owner.greeted starts", func(t *testing.T, j journal.Journal) {
+			t.Helper()
 			add(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
 		}, []string{""}},
 	} {
