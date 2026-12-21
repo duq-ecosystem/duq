@@ -73,6 +73,27 @@ func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
 	}
 }
 
+// hidden holds a variable the reader cannot reach: its struct field is not exported.
+type hidden struct {
+	Name  string `env:"TEST_NAME"`
+	inner Inner
+}
+
+// Pipeline: A variable the reader cannot reach refuses its struct.
+func TestParseRefusesAStructWithAVariableItCannotReach(t *testing.T) {
+	t.Parallel()
+	var cfg hidden
+
+	err := environment.Parse(lookup(map[string]string{"TEST_NAME": "n", "TEST_PORT": "7"}), &cfg)
+
+	if want := "inner: not exported, so its variables are not read"; err == nil || err.Error() != want {
+		t.Errorf("Parse = %v, want %s", err, want)
+	}
+	if cfg.Name != "" || cfg.inner.Port != 0 {
+		t.Errorf("Parse read %+v, want nothing read", cfg)
+	}
+}
+
 // positives holds variables that must be above zero, one of them in an embedded struct.
 type positives struct {
 	X environment.Positive `env:"DUQ_X,required,notEmpty"`
