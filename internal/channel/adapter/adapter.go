@@ -4,7 +4,6 @@ package adapter
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 
@@ -27,13 +26,10 @@ type Adapter struct {
 type Checked interface {
 	channel.Channel
 	channel.Pairing
-	// Check asks the platform whether it accepts the channel's credential: an error that is ErrRefused when it refuses
-	// it, the error of the call for any other failure.
+	// Check asks the platform whether it accepts the channel's credential: an error that names the credential when
+	// it refuses it, the error of the call for any other failure.
 	Check(ctx context.Context) error
 }
-
-// ErrRefused is the error of a credential the platform refuses.
-var ErrRefused = errors.New("the platform refuses the credential")
 
 // Install is how the installer offers a channel and sets it up.
 type Install struct {
