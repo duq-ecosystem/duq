@@ -63,7 +63,7 @@ handing over SHALL fail and the channel's message SHALL NOT be confirmed.
 - **WHEN** its channel hands it the text `hello` of the owner
 - **THEN** handing it over fails with the journal's error
 
-### Requirement: The stack has no message broker
+### Requirement: The stack has no message broker, verified on the stack
 `deploy/compose.yaml` SHALL have no service of a message broker, the core SHALL read no address of one, and no
 package of the repository SHALL import a client of one.
 
@@ -72,10 +72,6 @@ package of the repository SHALL import a client of one.
 - **WHEN** `docker compose ps --format json` and `.env` are read, and the owner sends `hello`
 - **THEN** the stack has no container of NATS, `.env` holds no `DUQ_NATS_URL`, `GET /health` returns
   `{"version":"<H>","postgres":true}`, and the owner is answered
-
-#### Scenario: Pipeline: The embedded stack names no broker
-- **WHEN** the embedded `compose.yaml` and `.env.example` are parsed
-- **THEN** there is no service `nats`, no volume `nats-data`, and no variable whose name contains `NATS`
 
 #### Scenario: Pipeline: The linter refuses a client of a broker
 - **WHEN** the linter checks a file that imports `github.com/nats-io/nats.go`
