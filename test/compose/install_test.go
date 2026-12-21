@@ -97,7 +97,7 @@ func signInQuestion(t *testing.T, name string) string {
 	d := &firstQuestion{}
 	err := engineregistry.Adapters()[name].Login(t.Context(), engineadapter.Config{}, d, engineadapter.Terminal{})
 	if !errors.Is(err, errAsked) {
-		t.Fatalf("the sign-in of %s ended with %v before its first question", name, err)
+		t.Fatalf("Login of the engine %s = %v; want errAsked at its first question", name, err)
 	}
 	return d.question
 }
@@ -112,8 +112,8 @@ func withOwner(t *testing.T, dir, token string) {
 	for _, step := range []struct {
 		stdin string
 		args  []string
-	}{{token, []string{"credential"}}, {"", []string{"pair", "--external-id", "42"}}} {
-		cmd := exec.CommandContext(t.Context(), "docker", append([]string{"compose", "--project-directory", dir, "run", "--rm", "-T", //nolint:gosec // G204: the commands of the test.
+	}{{stdin: token, args: []string{"credential"}}, {stdin: "", args: []string{"pair", "--external-id", "42"}}} {
+		cmd := exec.CommandContext(t.Context(), "docker", append([]string{"compose", "--project-directory", dir, "run", "--rm", "-T", //nolint:gosec // G204: docker compose run with the test's own arguments.
 			"duq"}, step.args...)...)
 		cmd.Stdin = strings.NewReader(step.stdin)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -173,14 +173,14 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 	err = cmd.Wait()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
-		t.Errorf("the installer ended with %v, want the exit status 130", err)
+		t.Errorf("Wait() of the installer after Ctrl-C = %v; want the exit status 130", err)
 	}
 	termios, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
-		t.Errorf("the terminal is left without echo or line editing: lflag %#o", termios.Lflag)
+		t.Errorf("the terminal's lflag after the installer = %#o; want ECHO and ICANON set", termios.Lflag)
 	}
 	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
 	if err := tty.Close(); err != nil {
@@ -188,7 +188,7 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 	}
 	shownLast := screen.UntilClosed()
 	if got := strings.Count(shownLast, "duq: interrupted"); got != 1 || !slices.Contains(strings.Split(shownLast, "\n"), "duq: interrupted") {
-		t.Errorf("the terminal shows `duq: interrupted` %d times, want once on a line of its own:\n%s", got, shownLast)
+		t.Errorf("the installer after Ctrl-C shows `duq: interrupted` %d times; want once on a line of its own:\n%s", got, shownLast)
 	}
 }
 
@@ -271,7 +271,7 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 		fmt.Fprintf(&options, "%d) %s\n", i+1, name)
 	}
 	if shown.String() != options.String()+question {
-		t.Errorf("the installer printed %q before its first question, want %q", shown.String(), options.String()+question)
+		t.Errorf("the installer printed %q before its first question; want %q", shown.String(), options.String()+question)
 	}
 	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
@@ -282,10 +282,10 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 	err = cmd.Wait()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
-		t.Errorf("the installer ended with %v, want the exit status 130", err)
+		t.Errorf("Wait() of the installer after SIGINT = %v; want the exit status 130", err)
 	}
 	if stderr.String() != "duq: interrupted\n" {
-		t.Errorf("stderr %q, want %q", stderr.String(), "duq: interrupted\n")
+		t.Errorf("the installer's standard error after SIGINT = %q; want %q", stderr.String(), "duq: interrupted\n")
 	}
 }
 
@@ -300,11 +300,11 @@ func TestThePipedAnswerAfterTheStatusesReachesItsQuestion(t *testing.T) { //noli
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err == nil {
-		t.Fatalf("the installer ended without an error\nstdout:\n%s", stdout.String())
+		t.Errorf("Run() of the installer with one answer that is not a credential = nil; want an error\nstdout:\n%s", stdout.String())
 	}
 	prompt := defaultCredential(t).Prompt
 	if got := strings.Count(stdout.String(), prompt); got != 2 {
-		t.Errorf("the installer asked %q %d times, want twice: the answer was taken before it\nstdout:\n%s\nstderr:\n%s",
+		t.Errorf("the installer asked %q %d times; want twice, else the answer was taken before it\nstdout:\n%s\nstderr:\n%s",
 			prompt, got, stdout.String(), stderr.String())
 	}
 }
@@ -414,11 +414,13 @@ func builtImage(t *testing.T) string {
 	var repository string
 	for _, line := range exampleEnv() {
 		if value, ok := strings.CutPrefix(line, "DUQ_IMAGE="); ok {
-			repository = value[:strings.LastIndex(value, ":")]
+			if i := strings.LastIndex(value, ":"); i >= 0 {
+				repository = value[:i]
+			}
 		}
 	}
 	if repository == "" {
-		t.Fatal(".env.example has no DUQ_IMAGE")
+		t.Fatal(".env.example has no DUQ_IMAGE of the form <repository>:<tag>")
 	}
 	out, err := run(t, "git", "rev-parse", "HEAD")
 	if err != nil {
