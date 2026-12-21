@@ -2,7 +2,7 @@
 
 - [x] 1.1 The test of `Pipeline: The sign-in of an engine has one place`; `RuntimeConfig.credentials` (D-1)
 - [x] 1.2 `core` opens its store by `openStore` (D-2)
-- [ ] 1.3 The test of `Pipeline: A person who sends the pairing code becomes the owner`; `internal/pairing`; `cmd/duq/pair.go` (D-3)
+- [x] 1.3 The test of `Pipeline: A person who sends the pairing code becomes the owner`; `internal/pairing`; `cmd/duq/pair.go` (D-3)
 
 ## 2. The installer
 

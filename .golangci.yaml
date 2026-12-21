@@ -163,6 +163,24 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/api
               desc: the inbound HTTP adapter is imported only by cmd/duq, the composition root (A-3)
+        pairing:
+          list-mode: strict
+          files:
+            - "**/internal/pairing/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/identity$
+        pairing-importers:
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/pairing/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/pairing$
+              desc: the pairing of the owner is imported only by cmd/duq, the composition root (D-3)
         approval:
           list-mode: strict
           files:
