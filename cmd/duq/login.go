@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // loginCommand declares the flag --status of the command login.
@@ -61,10 +62,9 @@ type databaseConfig struct {
 	PostgresDSN string `env:"DUQ_POSTGRES_DSN,required,notEmpty"`
 }
 
-// runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime. An adapter with a
-// runtime that keeps what its sign-in obtains keeps it in the file of the engine's directory. Any other adapter that
-// keeps it does so in the store of secrets: the core's database is opened and its migrations applied, as the core does
-// at its start; the returned function closes the database.
+// runtimeAdapter returns the adapter of the configured engine and the configuration of its runtime, with the place of
+// its sign-in. When that place is the store of secrets, the core's database is opened and its migrations applied, as
+// the core does at its start; the returned function closes the database.
 func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Config, func(), error) {
 	var cfg RuntimeConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
@@ -74,19 +74,36 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	if !adapter.Credentials {
-		return adapter, engineCfg, func() {}, nil
-	}
-	if adapter.Runtime {
-		engineCfg.Credentials = file.New(cfg.EngineDir)
-		return adapter, engineCfg, func() {}, nil
-	}
-	db, store, err := p.openStore(ctx)
+	closeDatabase := func() {}
+	engineCfg.Credentials, err = cfg.credentials(adapter, func() (secrets.Store, error) {
+		db, store, err := p.openStore(ctx)
+		if err != nil {
+			return nil, err
+		}
+		closeDatabase = db.close
+		return store, nil
+	})
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	engineCfg.Credentials = credentialsstore.New(store, cfg.Engine)
-	return adapter, engineCfg, db.close, nil
+	return adapter, engineCfg, closeDatabase, nil
+}
+
+// credentials returns where the sign-in of the configured engine, of adapter, is kept: nowhere for an adapter that
+// keeps nothing, the file of the engine's directory for an adapter with a runtime, and the store of secrets that store
+// returns otherwise; store is called only in the last case.
+func (c RuntimeConfig) credentials(adapter engine.Adapter, store func() (secrets.Store, error)) (engine.Credentials, error) {
+	switch {
+	case !adapter.Credentials:
+		return nil, nil //nolint:nilnil // an adapter that keeps nothing has no place of its sign-in: its configuration holds no Credentials.
+	case adapter.Runtime:
+		return file.New(c.EngineDir), nil
+	}
+	kept, err := store()
+	if err != nil {
+		return nil, err
+	}
+	return credentialsstore.New(kept, c.Engine), nil
 }
 
 // runtimeError names the variable of the runtime's executable in the error of a runtime that could not be started.
