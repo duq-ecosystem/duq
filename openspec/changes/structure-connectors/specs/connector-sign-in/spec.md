@@ -79,7 +79,7 @@ implements it over the store of secrets; the client of the servers alone reads t
 `Servers.SignIn` SHALL sign in to a server whose `OAuth` has no grant: it gives `fetch` the authorization link and
 its `state`, waits for what `fetch` returns, keeps the grant by `OAuth.Grants.Keep`, and returns the tools the
 server lists. The session SHALL be bounded by its context alone, not by the time of a call. An error of `fetch`
-SHALL end the sign-in with that error.
+SHALL end the sign-in with that error. Over `sse` it SHALL return `ErrNoSignIn` before any request.
 
 #### Scenario: Pipeline: A sign-in is not bounded by the time of a call
 - **GIVEN** the signatures
@@ -95,6 +95,11 @@ SHALL end the sign-in with that error.
 #### Scenario: Pipeline: A fetch that fails ends the sign-in with its error
 - **WHEN** `fetch` returns an error
 - **THEN** `SignIn` returns an error for which `errors.Is` finds it, and no grant is kept
+
+#### Scenario: Pipeline: A sign-in over SSE is refused before any request
+- **WHEN** `SignIn` is called for a server of the transport `sse`
+- **THEN** it returns `ErrNoSignIn`, whose text is `the transport of the server is not one Duq signs in over`, and
+  the server is asked nothing
 
 ### Requirement: The sign-ins under way are one value of the manager
 

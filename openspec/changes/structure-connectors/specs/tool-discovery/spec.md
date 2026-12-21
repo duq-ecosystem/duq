@@ -87,7 +87,7 @@ connectors' manager.
 ### Requirement: The port tools.Provider as the discovery wraps it
 
 `internal/discovery` SHALL declare no port: `New` takes a `tools.Provider` and its `Limits` and returns a
-`tools.Provider`. `List` returns the error of the wrapped `List`. `Call` of a name that is not one of the three
+`*Provider`, which is a `tools.Provider`. `List` returns the error of the wrapped `List`. `Call` of a name that is not one of the three
 tools SHALL be passed to the wrapped provider unchanged, and `tool_call` SHALL call the wrapped provider under the
 found tool's own name; an error the wrapped provider returns is returned as it is.
 
@@ -98,7 +98,7 @@ found tool's own name; an error the wrapped provider returns is returned as it i
       Search  int
       Listing int
   }
-  func New(inner tools.Provider, limits Limits) tools.Provider
+  func New(inner tools.Provider, limits Limits) *Provider
   ```
 - **WHEN** the contract suite of `toolstest` runs against the discovery over the provider in memory
 - **THEN** every case passes
