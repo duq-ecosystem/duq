@@ -9,7 +9,7 @@ does; it is ticked here when `master` has the stated shape.
 - [x] 1.4 G-4: the intake decides the owner once and takes a command's words from `channel.Inbound.Words`
 - [x] 1.5 G-5: the approvals name an approval; the drafter is closed once
 - [x] 1.6 G-6: `connect.go` is `tell.go`
-- [ ] 1.7 G-7: the summary's block and the rule of a reply without text are the application's
+- [x] 1.7 G-7: the summary's block and the rule of a reply without text are the application's
 - [x] 1.8 G-8: the linter's rule of `internal/agent` allows exactly the packages the spec names
 - [x] 1.9 G-9: `internal/approval` freezes arguments by `tools.Arguments`, tells a card's error from its refusal, calls `panic` nowhere, and `Pending` carries no JSON names
 - [x] 1.10 G-10: `enginecommand.New` returns `*Command` and keeps a copy of the names
