@@ -37,21 +37,6 @@ be the answer alone.
 - **WHEN** the draft has the reasoning `Plan` and an answer of 32768 letters `a`
 - **THEN** the draft's Markdown is the answer alone
 
-### Requirement: The live answer looks like the final message
-The answer in a draft SHALL be the Markdown of the first message of the final answer as it would be cut if the answer
-ended at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
-
-#### Scenario: Formatting is shown while it is written
-- **GIVEN** a running core
-- **WHEN** the owner sends `Give me a short list of three fruits in bold.`
-- **THEN** the draft shows the finished items bold before the final message arrives, and the final message shows them
-  the same way
-
-#### Scenario: A draft with an open mark is shown
-- **GIVEN** a running core
-- **WHEN** the owner sends `Write three long paragraphs, each one bold as a whole.`
-- **THEN** the drafts grow while a paragraph's bold mark is still open, and the turn does not fail
-
 ### Requirement: The final message takes the draft's place
 Every message a turn ends with, the answer or the `Turn failed: ` message, SHALL be sent with `sendRichMessage`, the
 call the Bot API names to persist a rich draft, as the Markdown of the same text without the thinking element. The
@@ -83,3 +68,26 @@ a rich message, and none before the turn has finished.
 - **WHEN** the owner sends `Write a story of about 1200 words about a duck, in several paragraphs.`
 - **THEN** the draft grows up to about one message and stays while the model writes on, and the final messages hold the
   whole answer
+
+## ADDED Requirements
+
+### Requirement: A draft shows the answer as the final message will
+The answer in a draft SHALL be the Markdown of the first message of the final answer as it would be cut if the answer
+ended at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
+
+#### Scenario: Formatting is shown while it is written
+- **GIVEN** a running core
+- **WHEN** the owner sends `Give me a short list of three fruits in bold.`
+- **THEN** the draft shows the finished items bold before the final message arrives, and the final message shows them
+  the same way
+
+#### Scenario: A draft with an open mark is shown
+- **GIVEN** a running core
+- **WHEN** the owner sends `Write three long paragraphs, each one bold as a whole.`
+- **THEN** the drafts grow while a paragraph's bold mark is still open, and the turn does not fail
+
+## REMOVED Requirements
+
+### Requirement: The live answer looks like the final message
+**Reason**: Telegram renders the Markdown of a draft; Duq no longer builds the rich form of each mark.
+**Migration**: the requirement `A draft shows the answer as the final message will` takes its place.
