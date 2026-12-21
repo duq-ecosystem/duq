@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -23,6 +25,7 @@ import (
 
 // Client calls MCP servers, one session per call.
 type Client struct {
+	log       *slog.Logger
 	transport http.RoundTripper
 	timeout   time.Duration
 	result    int
@@ -30,9 +33,10 @@ type Client struct {
 }
 
 // New returns the client that reaches the servers through transport, bounds each call by timeout, cuts a call's
-// result at result bytes, and fails a call at a response of more than body bytes.
-func New(transport http.RoundTripper, timeout time.Duration, result int, body int64) *Client {
-	return &Client{transport: transport, timeout: timeout, result: result, body: body}
+// result at result bytes, fails a call at a response of more than body bytes, and logs to log a failed close of a
+// session.
+func New(transport http.RoundTripper, timeout time.Duration, result int, body int64, log *slog.Logger) *Client {
+	return &Client{transport: transport, timeout: timeout, result: result, body: body, log: log}
 }
 
 // Tools returns the tools the server lists, every page.
@@ -80,9 +84,14 @@ func (c *Client) session(ctx context.Context, s connectors.Server, work func(con
 }
 
 // open opens a session with the server, which signs in by fetch when the server has OAuth, runs work in it, and
-// closes it. It returns the transport of the session, which notes what the server answered.
+// closes it. It returns the transport of the session, which notes what the server answered, and the error of work; a
+// failed close is logged with the host of the server.
 func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors.Fetch, work func(context.Context, *sdk.ClientSession) error) (*headers, error) {
 	rt := &headers{base: c.transport, values: s.Headers, body: c.body}
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		return rt, err
+	}
 	var handler auth.OAuthHandler
 	if s.OAuth != nil {
 		h, err := c.handler(ctx, s.OAuth, fetch)
@@ -97,8 +106,12 @@ func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors
 	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, nil)
 	session, err := client.Connect(ctx, transport, nil)
-	if err == nil {
-		err = errors.Join(work(ctx, session), session.Close())
+	if err != nil {
+		return rt, err
+	}
+	err = work(ctx, session)
+	if closed := session.Close(); closed != nil {
+		c.log.Error("mcp session close", "host", u.Host, "error", closed)
 	}
 	return rt, err
 }

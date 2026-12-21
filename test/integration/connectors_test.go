@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,7 +48,7 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	}
 	transport := handled{sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
 		&sdk.StreamableHTTPOptions{JSONResponse: true})}
-	manager, err := manager.New(store, store, mcp.New(transport, time.Minute, 100000, 10485760),
+	manager, err := manager.New(store, store, mcp.New(transport, time.Minute, 100000, 10485760, slog.New(slog.DiscardHandler)),
 		registry.New(transport, "https://registry.test", 1, time.Minute), secretstest.New(), manager.NewSignIns("", time.Minute, time.Minute, nil), 200, 16384)
 	if err != nil {
 		t.Fatal(err)
