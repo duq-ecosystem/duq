@@ -1,7 +1,7 @@
 ## 1. The move
 
 - [x] 1.1 `internal/connectors/manager`: the application moved with its tests, no behaviour changed; `cmd/duq` (D-1)
-- [ ] 1.2 The import rules of `.golangci.yaml` for the two packages (D-1)
+- [x] 1.2 The import rules of `.golangci.yaml` for the two packages (D-1)
 
 ## 2. The ports
 
