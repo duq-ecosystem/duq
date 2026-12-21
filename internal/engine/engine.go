@@ -66,6 +66,18 @@ type Reply struct {
 	Session string
 }
 
+// Message returns the model's message: a reasoning part when it thought, then a text part when text is not empty.
+func Message(thought bool, reasoning, text string) dialog.Message {
+	m := dialog.Message{Role: dialog.Assistant}
+	if thought {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: reasoning})
+	}
+	if text != "" {
+		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: text})
+	}
+	return m
+}
+
 // Engine gives the model a context and returns its next message. The caller never runs two calls at once.
 type Engine interface {
 	// Step gives the model the context and returns its next message.

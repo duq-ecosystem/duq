@@ -60,14 +60,7 @@ type call struct {
 // message returns the model's message as it stands: a reasoning part when it thought, then a text part when it wrote
 // any.
 func (c *call) message() dialog.Message {
-	m := dialog.Message{Role: dialog.Assistant}
-	if c.thought.Len() > 0 {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Reasoning, Content: c.thought.String()})
-	}
-	if c.text.Len() > 0 {
-		m.Parts = append(m.Parts, dialog.Part{Type: dialog.Text, Content: c.text.String()})
-	}
-	return m
+	return engine.Message(c.thought.Len() > 0, c.thought.String(), c.text.String())
 }
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
