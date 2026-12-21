@@ -154,7 +154,7 @@ func (r *running) line(t *testing.T) map[string]any {
 	t.Helper()
 	var fields map[string]any
 	if err := json.Unmarshal([]byte(<-r.out), &fields); err != nil {
-		t.Fatal(err)
+		t.Fatalf("json.Unmarshal of the node's log line = %v; want nil", err)
 	}
 	return fields
 }
@@ -170,7 +170,7 @@ func (r *running) accepted(t *testing.T) {
 		r.out <- shown
 	}
 	if line := r.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
-		t.Fatalf("line %v, want msg ready and name alpha", line)
+		t.Fatalf("the node logged %v; want msg ready and name alpha", line)
 	}
 }
 
@@ -182,10 +182,10 @@ func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	n.accepted(t)
 	info, err := l.Info(t.Context(), "alpha", "0123")
 	if err != nil || info != (nodes.Info{Name: "alpha", Version: "R"}) {
-		t.Errorf("the answer is %+v, %v; want name alpha and version R", info, err)
+		t.Errorf("Info(%q, %q) = %+v, %v; want %+v, nil", "alpha", "0123", info, err, nodes.Info{Name: "alpha", Version: "R"})
 	}
 	if line := n.line(t); line["msg"] != "info request" || line["request_id"] != "0123" {
-		t.Errorf("line %v, want msg info request and request_id 0123", line)
+		t.Errorf("the node logged %v; want msg info request and request_id 0123", line)
 	}
 }
 
@@ -200,16 +200,16 @@ func TestAnAcceptedNodeSendsItsReadinessOnce(t *testing.T) {
 		for range 2 {
 			ch := <-tunnels
 			if _, err := nodev1.NewNodeServiceClient(ch).Accepted(t.Context(), &nodev1.AcceptedRequest{}); err != nil {
-				t.Fatal(err)
+				t.Fatalf("Accepted = %v; want nil", err)
 			}
 			n.accepted(t)
 			ch.Close()
 			if line := n.line(t); line["msg"] != "disconnected" {
-				t.Fatalf("line %v, want msg disconnected", line)
+				t.Fatalf("the node logged %v; want msg disconnected", line)
 			}
 		}
 		if sent := n.ready.sent.Load(); sent != 1 {
-			t.Errorf("the node sent its readiness %d times, want once", sent)
+			t.Errorf("the node sent its readiness %d times; want once", sent)
 		}
 	})
 }
@@ -237,13 +237,13 @@ func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
 	}, &readiness{})
 	n.accepted(t)
 	if err := l.SwitchEngine(t.Context(), "alpha", "0123", "two"); err != nil {
-		t.Errorf("the switch returns %v, want nil", err)
+		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want nil", "alpha", "0123", "two", err)
 	}
 	if line := n.line(t); line["msg"] != "engine switch request" || line["request_id"] != "0123" || line["engine"] != "two" {
-		t.Errorf("line %v, want msg engine switch request, request_id 0123 and engine two", line)
+		t.Errorf("the node logged %v; want msg engine switch request, request_id 0123 and engine two", line)
 	}
 	if engine := <-switched; engine != "two" {
-		t.Errorf("the node switched to %q, want two", engine)
+		t.Errorf("the node switched to %q; want %q", engine, "two")
 	}
 }
 
@@ -255,7 +255,7 @@ func TestASwitchThatFailsOnTheNodeIsARemoteErrorWithItsText(t *testing.T) {
 	n.accepted(t)
 	var remote *nodes.RemoteError
 	if err := l.SwitchEngine(t.Context(), "alpha", "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
-		t.Errorf("the switch returns %v, want the remote error boom", err)
+		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "boom")
 	}
 }
 
@@ -265,7 +265,7 @@ func TestTheNodeStopsWhenTheCoreRefusesItsKey(t *testing.T) {
 	c.link(t)
 	n := start(t, c, strings.Repeat("0", nodes.KeyDigits), nil, &readiness{})
 	if err := <-n.ended; !errors.Is(err, node.ErrRefused) {
-		t.Errorf("the node stops with %v, want ErrRefused", err)
+		t.Errorf("Run = %v; want %v", err, node.ErrRefused)
 	}
 	n.ended <- nil
 }
@@ -276,14 +276,14 @@ func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 	c.link(t)
 	n := start(t, c, alphaKey, nil, &readiness{failure: errors.New("no socket")})
 	if err := <-n.ended; err == nil || err.Error() != "readiness notification: no socket" {
-		t.Errorf("the node stops with %v, want readiness notification: no socket", err)
+		t.Errorf("Run = %v; want the error %q", err, "readiness notification: no socket")
 	}
 	n.ended <- nil
 	if opened := len(c.opened); opened != 1 {
-		t.Errorf("the node opened %d tunnels, want one", opened)
+		t.Errorf("the node opened %d tunnels; want one", opened)
 	}
 	if len(n.out) != 0 {
-		t.Errorf("the node logged %q, want no ready line", <-n.out)
+		t.Errorf("the node logged %q; want no ready line", <-n.out)
 	}
 }
 
@@ -308,11 +308,11 @@ func TestTheNodePausesBeforeItOpensItsTunnelAgain(t *testing.T) {
 		}
 		for i, pause := range pauses {
 			if pause <= 0 || pause > ceiling {
-				t.Errorf("pause %d is %v, want one above 0 and not above %v", i, pause, ceiling)
+				t.Errorf("pause %d is %v; want one above 0 and not above %v", i, pause, ceiling)
 			}
 		}
 		if pauses[1] < cfg.BaseDelay || pauses[len(pauses)-1] < floor {
-			t.Errorf("the pauses are %v, want the second not shorter than %v and the last at the ceiling, not shorter "+
+			t.Errorf("the pauses are %v; want the second not shorter than %v and the last at the ceiling, not shorter "+
 				"than %v", pauses, cfg.BaseDelay, floor)
 		}
 	})
