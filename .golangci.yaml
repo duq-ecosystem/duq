@@ -392,6 +392,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/channel$
@@ -419,8 +420,9 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal
-              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment and internal/nodes for its name pattern only (A-3, D-6)
+              desc: cmd/duq-node imports internal/gen, internal/version, internal/environment, internal/atomicfile and internal/nodes for its name pattern only (A-3, D-6)
           allow:
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/internal/nodes$

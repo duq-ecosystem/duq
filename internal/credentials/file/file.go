@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
@@ -38,21 +39,9 @@ func (c *Credentials) Load(context.Context) (string, bool, error) {
 	return string(secret), true, nil
 }
 
-// Save keeps the secret in place of the one kept: it writes a temporary file of the directory, readable by its owner
-// only, and renames it over the file. A Save that fails leaves no temporary file.
+// Save keeps the secret in place of the one kept, in a file readable by its owner only.
 func (c *Credentials) Save(_ context.Context, secret string) error {
-	tmp, err := os.CreateTemp(c.dir, "credential-")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.WriteString(secret)
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return errors.Join(err, os.Remove(tmp.Name()))
-	}
-	if err := os.Rename(tmp.Name(), c.path()); err != nil {
-		return errors.Join(err, os.Remove(tmp.Name()))
-	}
-	return nil
+	return atomicfile.Write(c.path(), []byte(secret), 0o600)
 }
 
 // Remove removes the kept secret; with none kept it does nothing.
