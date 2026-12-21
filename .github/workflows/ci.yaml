@@ -36,34 +36,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The CI environment image is tagged with the hash of its inputs and is built by the workflow `environment` at
-      # every push to a branch. A push to master whose image is missing fails here at once; a pull request builds its
-      # own, reusing the layers of the registry cache that workflow writes, and loads it.
+      # The CI environment image is built by the workflow `environment` at every push to a branch. A push to master
+      # whose image is missing fails here at once; a pull request builds its own and loads it.
       - name: Environment
-        env:
-          INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: ./.github/actions/environment
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          mode: ${{ env.PUBLISH == 'true' && 'pull' || 'load' }}
+
+      - name: Names
         run: |
           echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          image="ghcr.io/duq-ecosystem/duq-ci:$INPUTS"
-          if found=$(docker buildx imagetools inspect "$image" 2>&1); then
-            docker pull --quiet "$image"
-            image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
-          elif ! grep -q ': not found$' <<< "$found"; then
-            echo "$found"
-            exit 1
-          elif [ "$PUBLISH" = true ]; then
-            echo "the CI environment image of these inputs is not built: push the change to a branch first"
-            exit 1
-          else
-            docker buildx create --use --driver docker-container \
-              --driver-opt image=ghcr.io/duq-ecosystem/mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-            docker buildx build --output type=docker -f build/ci/Dockerfile -t "$image" \
-              --cache-from type=registry,ref=ghcr.io/duq-ecosystem/duq-ci-cache \
-              --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" --build-arg WORKSPACE="$GITHUB_WORKSPACE" .
-          fi
-          echo "CI_IMAGE=$image" >> "$GITHUB_ENV"
+          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
+          echo "PRODUCT=${image%:*}" >> "$GITHUB_ENV"
 
       - name: Message contract
         shell: in-environment {0}
@@ -77,11 +62,7 @@ jobs:
             echo "$changes"
             exit 1
           fi
-          if base_proto=$(git ls-tree --name-only "$BASE" proto) && [ -z "$base_proto" ]; then
-            echo "base commit has no proto: breaking check skipped"
-          else
-            buf breaking proto --against ".git#ref=$BASE,subdir=proto"
-          fi
+          buf breaking proto --against ".git#ref=$BASE,subdir=proto"
 
       - name: Linter
         shell: in-environment {0}
@@ -100,9 +81,7 @@ jobs:
         run: gitleaks git .
 
       - name: Build the image of the commit
-        run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
-          docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" -t "${image%:*}:$GITHUB_SHA" .
+        run: docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" -t "$PRODUCT:$GITHUB_SHA" .
 
       - name: Tests
         shell: in-environment {0}
@@ -112,9 +91,7 @@ jobs:
       # receives only that tag; latest is moved by the job release.
       - name: Publish
         if: env.PUBLISH == 'true'
-        run: |
-          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
-          docker push --quiet "${image%:*}:$GITHUB_SHA"
+        run: docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
       - name: Deploy
         if: env.PUBLISH == 'true' && github.repository == 'duq-ecosystem/duq'

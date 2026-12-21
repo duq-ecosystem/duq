@@ -22,6 +22,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
+	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -35,21 +36,44 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// RuntimeConfig names the engine adapter and where its runtime is: what both the core and a sign-in need.
+// RuntimeConfig names the engine adapter, the address of its model provider and the seconds a step may take: what
+// every engine reads.
 type RuntimeConfig struct {
-	Engine string `env:"DUQ_ENGINE,required,notEmpty"`
-	RuntimePlace
-}
-
-// RuntimePlace is all of RuntimeConfig but the name of the engine: where the runtime is, the address of the model
-// provider and the seconds a step may take.
-type RuntimePlace struct {
-	EngineCommand string               `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
-	EngineDir     string               `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	Engine        string               `env:"DUQ_ENGINE,required,notEmpty"`
 	EngineURL     string               `env:"DUQ_ENGINE_URL"`
 	EngineTimeout environment.Positive `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
-	// Path is the program's PATH, which a runtime is started with.
-	Path string `env:"PATH"`
+}
+
+// RuntimePlace is where the runtime of an adapter with one is, and the PATH it is started with: what only such an
+// adapter reads.
+type RuntimePlace struct {
+	EngineCommand string `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
+	EngineDir     string `env:"DUQ_ENGINE_DIR,required,notEmpty"`
+	Path          string `env:"PATH"`
+}
+
+// credentialsPlace is where the sign-in of an engine is kept.
+type credentialsPlace int
+
+const (
+	// keptNowhere is the place of an adapter that keeps nothing of its sign-in.
+	keptNowhere credentialsPlace = iota
+	// keptInFile is the file credential of the engine's directory.
+	keptInFile
+	// keptInStore is the row engine/<adapter> of the store of secrets.
+	keptInStore
+)
+
+// credentials returns where the sign-in of adapter is kept: nowhere for an adapter that keeps nothing, the file of
+// the engine's directory for an adapter with a runtime, and the store of secrets otherwise.
+func credentials(adapter engine.Adapter) credentialsPlace {
+	switch {
+	case !adapter.Credentials:
+		return keptNowhere
+	case adapter.Runtime:
+		return keptInFile
+	}
+	return keptInStore
 }
 
 type config struct {
@@ -113,12 +137,15 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 		int(c.ToolsLimit), int(c.TextLimit))
 }
 
-// limits returns the limits of the context the configuration names.
-func (c config) limits() (agent.Limits, error) {
+// check returns an error that names the variable of the first wrong value.
+func (c config) check() error {
 	if c.ContextKeepTurns < 0 {
-		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
+		return fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
 	}
-	return agent.Limits{Tokens: int64(c.ContextLimit), KeepTurns: c.ContextKeepTurns}, nil
+	if err := c.ConnectorsConfig.check(); err != nil {
+		return err
+	}
+	return c.PublicConfig.check()
 }
 
 // discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
@@ -136,9 +163,9 @@ func engineAdapter(name string) (engine.Adapter, error) {
 	return adapter, nil
 }
 
-// engineConfig returns the configuration the engine adapter of the configuration, adapter, gets, with the model of
-// the level default.
-func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, transport http.RoundTripper) (engine.Config, error) {
+// engineConfig returns the configuration the engine adapter of cfg, adapter, gets, with the model of the level
+// default; for an adapter with a runtime, it reads where the runtime is, which holds the file of its sign-in.
+func (p program) engineConfig(cfg RuntimeConfig, adapter engine.Adapter, log *slog.Logger) (engine.Config, error) {
 	table, err := models.Load()
 	if err != nil {
 		return engine.Config{}, err
@@ -146,25 +173,32 @@ func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, tr
 	if err := table.Check(registry.Names()); err != nil {
 		return engine.Config{}, err
 	}
-	if !filepath.IsAbs(c.EngineCommand) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", c.EngineCommand)
+	model := table[models.Default][cfg.Engine]
+	if adapter.Setup.URL != "" && !webAddress(cfg.EngineURL) {
+		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", cfg.EngineURL)
 	}
-	if !filepath.IsAbs(c.EngineDir) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", c.EngineDir)
+	engineCfg := engine.Config{
+		Model: model, URL: cfg.EngineURL, Transport: p.open.transport, Log: log,
+		Timeout: time.Duration(cfg.EngineTimeout) * time.Second,
 	}
-	if adapter.Setup.URL != "" && !webAddress(c.EngineURL) {
-		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
+	if !adapter.Runtime {
+		return engineCfg, nil
 	}
-	return engine.Config{
-		Model:     table[models.Default][c.Engine],
-		Command:   c.EngineCommand,
-		Dir:       c.EngineDir,
-		Path:      c.Path,
-		URL:       c.EngineURL,
-		Transport: transport,
-		Timeout:   time.Duration(c.EngineTimeout) * time.Second,
-		Log:       log,
-	}, nil
+	var place RuntimePlace
+	if err := environment.Parse(p.env, &place); err != nil {
+		return engine.Config{}, err
+	}
+	if !filepath.IsAbs(place.EngineCommand) {
+		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_COMMAND: not an absolute path: %s", place.EngineCommand)
+	}
+	if !filepath.IsAbs(place.EngineDir) {
+		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_DIR: not an absolute path: %s", place.EngineDir)
+	}
+	engineCfg.Command, engineCfg.Dir, engineCfg.Path = place.EngineCommand, place.EngineDir, place.Path
+	if credentials(adapter) == keptInFile {
+		engineCfg.Credentials = file.New(place.EngineDir)
+	}
+	return engineCfg, nil
 }
 
 // webAddress reports whether s is an absolute http or https address.
@@ -176,26 +210,8 @@ func webAddress(s string) bool {
 // core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
 // standard output.
 func (p program) core(ctx context.Context) error {
-	var cfg config
-	if err := environment.Parse(p.env, &cfg); err != nil {
-		return err
-	}
-	limits, err := cfg.limits()
-	if err != nil {
-		return err
-	}
-	if err := cfg.ConnectorsConfig.check(); err != nil {
-		return err
-	}
-	if err := cfg.PublicConfig.check(); err != nil {
-		return err
-	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))
-	newEngine, err := p.coreEngine(cfg.Engine, log)
-	if err != nil {
-		return err
-	}
-	channelName, channelAdapter, err := p.channelAdapter()
+	cfg, err := p.coreSetup(log)
 	if err != nil {
 		return err
 	}
@@ -204,50 +220,71 @@ func (p program) core(ctx context.Context) error {
 		return err
 	}
 	defer db.close()
-	ch, eng, err := p.parts(ctx, store, channelName, channelAdapter, newEngine, log)
+	s, err := p.server(ctx, cfg, db, store, log)
 	if err != nil {
 		return err
 	}
-	s := &server{log: log, db: db, ch: ch, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
-	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
-		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
-	if err := s.build(cfg, limits, eng, store, p.open.connectors); err != nil {
-		return errors.Join(err, eng.Close())
-	}
-	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}),
-		eng.Close())
+	return errors.Join(s.run(ctx, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
 }
 
-// build builds the agent of the core on eng, with the connectors of the core, kept in store and reached through
-// transport, as its tools and commands, and the engine command.
-func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store secrets.Store, transport http.RoundTripper) error {
-	connected, err := cfg.manager(s.db.connectors, s.db.connectorTools, store, transport, s.signIns, s.log)
+// setup is the core's configuration, read from the environment and checked before anything outside the process is
+// opened: its variables, the engine, and the default channel's name and adapter.
+type setup struct {
+	config
+	engine         coreEngine
+	channel        string
+	channelAdapter channel.Adapter
+}
+
+// coreSetup reads the core's configuration from the environment and checks it.
+func (p program) coreSetup(log *slog.Logger) (setup, error) {
+	var cfg config
+	if err := environment.Parse(p.env, &cfg); err != nil {
+		return setup{}, err
+	}
+	if err := cfg.check(); err != nil {
+		return setup{}, err
+	}
+	eng, err := p.readCoreEngine(cfg.Engine, log)
 	if err != nil {
-		return err
+		return setup{}, err
+	}
+	name, adapter, err := p.channelAdapter()
+	return setup{config: cfg, engine: eng, channel: name, channelAdapter: adapter}, err
+}
+
+// server builds the core of cfg on its database db and the store of secrets in it, store: the default channel, the
+// engine, the link of the nodes, the sign-ins and the agent, with the connectors as its tools and commands and the
+// engine command.
+func (p program) server(ctx context.Context, cfg setup, db database, store secrets.Store, log *slog.Logger) (*server, error) {
+	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, store, p.open.transport, log)
+	if err != nil {
+		return nil, err
+	}
+	eng, err := p.newEngine(cfg.engine, store)
+	if err != nil {
+		return nil, err
+	}
+	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: cfg.URL}
+	s.signIns = manager.NewSignIns(cfg.URL, time.Duration(cfg.Timeout)*time.Second,
+		time.Duration(cfg.SignInTimeout)*time.Second, s.tell)
+	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, log)
+	if err != nil {
+		return nil, errors.Join(err, eng.Close())
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
-		Journal:  s.db.journal,
-		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: s.ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{s.ch},
+		Log: log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
+		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: cfg.ContextKeepTurns},
+		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
+		DefaultChannel: ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{ch},
 	})
-	return err
-}
-
-// parts builds the default channel named name through its adapter, and the engine by newEngine, both with what they
-// keep in store.
-func (p program) parts(ctx context.Context, store secrets.Store, name string, chAdapter channel.Adapter,
-	newEngine func(secrets.Store) (engine.Engine, error), log *slog.Logger,
-) (channel.Channel, engine.Engine, error) {
-	ch, err := defaultChannel(ctx, name, chAdapter, p.env, store, p.open.transport, log)
 	if err != nil {
-		return nil, nil, err
+		return nil, errors.Join(err, eng.Close())
 	}
-	eng, err := newEngine(store)
-	return ch, eng, err
+	return s, nil
 }
 
 // server is the running core.
@@ -256,6 +293,8 @@ type server struct {
 	db  database
 	// ch is the default channel, the one channel the core runs.
 	ch channel.Channel
+	// engine is the engine the agent calls, which the core closes when it stops.
+	engine engine.Engine
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
 	// signIns are the sign-ins to the servers of the connectors.
@@ -285,13 +324,7 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	if err != nil {
 		return err
 	}
-	linkServer := grpc.NewServer()
-	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
-	mux := http.NewServeMux()
-	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
-	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))
-	httpServer := s.httpServer(ctx, mux)
-	publicServer := s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns))
+	httpServer, publicServer, linkServer := s.servers(ctx)
 	s.log.Info("listening", "addr", listener.Addr().String())
 
 	work, stopWork := context.WithCancel(ctx)
@@ -316,6 +349,17 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 	linkServer.Stop()
 	shutdown := context.WithoutCancel(ctx)
 	return errors.Join(failure, httpServer.Shutdown(shutdown), publicServer.Shutdown(shutdown))
+}
+
+// servers returns the HTTP server of the health check and of the lookup of a node, the public one, whose requests
+// live in ctx, and the server of the link of the nodes.
+func (s *server) servers(ctx context.Context) (httpServer, publicServer *http.Server, linkServer *grpc.Server) {
+	linkServer = grpc.NewServer()
+	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
+	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))
+	return s.httpServer(ctx, mux), s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns)), linkServer
 }
 
 // tell sends the owner the text in the default channel, and logs a text it could not send: a sign-in that ends

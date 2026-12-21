@@ -345,7 +345,7 @@ func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
 func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"))
-	if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel named \"nothing\" is run by the core\n"}); r != want {
+	if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel adapter named \"nothing\"\n"}); r != want {
 		t.Errorf("the core left %+v, want %+v", r, want)
 	}
 }

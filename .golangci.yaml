@@ -68,9 +68,9 @@ linters:
         - pattern: ^testing\.Short$
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
         - pattern: ^os\.(Environ|Getenv|LookupEnv)$
-          msg: the installer and an engine adapter take the environment from what they are given
+          msg: a program reads the environment in its main.go and gives it as a value
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
-          msg: the installer takes the HTTP transport from its options
+          msg: a program builds the real HTTP transport in its outside.go and gives it as a value
     depguard:
       rules:
         standard-library:
@@ -315,7 +315,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/secrets$
-            - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
             - golang.org/x/crypto/chacha20poly1305
         identity-postgres:
@@ -326,7 +325,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/identity$
-            - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
         journal-postgres:
           list-mode: strict
@@ -336,7 +334,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/journal$
-            - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
         connectors-postgres:
           list-mode: strict
@@ -346,7 +343,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
-            - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
         migrations:
           list-mode: strict
@@ -355,7 +351,6 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
             - github.com/pressly/goose/v3
         channel-telegram:
@@ -595,18 +590,18 @@ linters:
         linters:
           - thelper
         text: should start from t\.Helper\(\)
-      - path-except: ^internal/install/
-        linters:
-          - forbidigo
-        text: the installer takes the HTTP transport from its options
-      - path-except: ^internal/(install|engine)/
-        linters:
-          - forbidigo
-        text: the installer and an engine adapter take the environment from what they are given
       - path: ^cmd/[^/]+/main\.go$
         linters:
           - forbidigo
-        text: os\.Exit
+        text: os\.(Exit|Environ|LookupEnv)
+      - path: ^cmd/duq/outside\.go$
+        linters:
+          - forbidigo
+        text: http\.DefaultTransport
+      - path: ^test/(integration|compose)/
+        linters:
+          - forbidigo
+        text: os\.(Environ|LookupEnv)
       - path: (_test\.go$|^cmd/)
         linters:
           - forbidigo

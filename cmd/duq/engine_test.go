@@ -14,12 +14,10 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
-	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
-
-	"github.com/duq-ecosystem/duq/internal/engine/registry"
 )
 
 // runtimeEngine returns the name of a registered engine adapter with a runtime.
@@ -122,17 +120,19 @@ func TestEngineHealthcheckOfAServingEngine(t *testing.T) {
 	open := servedOn(t, lis)
 	env := engineEnvironment(t)
 	served := make(chan int, 1)
-	engine := coreProgram(t, open, "", "rev", env)
-	go func() { served <- run(engine, []string{"engine"}) }()
+	serving := coreProgram(t, open, "", "rev", env)
+	go func() { served <- run(serving, []string{"engine"}) }()
 
 	r := runCoreWith(t, open, "rev", map[string]string{"DUQ_ENGINE_GRPC_ADDR": env["DUQ_ENGINE_GRPC_ADDR"]}, "engine", "healthcheck")
 
 	if err := lis.Close(); err != nil {
 		t.Error(err)
 	}
-	<-served
+	if code, stderr := <-served, read(t, serving.err.Name()); code != 1 || stderr != "duq: closed\n" {
+		t.Errorf("the serving run exited with %d, stderr %q; want 1 and the end of its listener", code, stderr)
+	}
 	if r.code != 0 || r.stderr != "" {
-		t.Errorf("exit code %d, stderr %q; want 0 and nothing", r.code, r.stderr)
+		t.Errorf("the health check exited with %d, stderr %q; want 0 and nothing", r.code, r.stderr)
 	}
 }
 
@@ -193,11 +193,11 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 		value, ok := map[string]string{"DUQ_ENGINE_ADDR": "engine:9091"}[key]
 		return value, ok
 	}, open: servedOn(t, lis)}
-	newEngine, err := p.coreEngine(runtimeEngine(t), slog.New(slog.DiscardHandler))
+	e, err := p.readCoreEngine(runtimeEngine(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := newEngine(secretstest.New())
+	eng, err := p.newEngine(e, secretstest.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,60 +212,11 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	}
 }
 
-func TestTheRuntimeIsGivenThePathOfTheProgram(t *testing.T) {
+func TestACoreOnAnEngineWithoutARuntimeStartsWithoutTheRuntimesVariables(t *testing.T) {
 	t.Parallel()
-	env := with(runtimeEnvironment(t, runtimeEngine(t)), "PATH", "/runtime/bin")
-	var cfg RuntimeConfig
-	if err := environment.Parse(func(key string) (string, bool) {
-		value, ok := env[key]
-		return value, ok
-	}, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	adapter, err := engineAdapter(cfg.Engine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	engineCfg, err := cfg.engineConfig(adapter, slog.New(slog.DiscardHandler), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if engineCfg.Path != "/runtime/bin" {
-		t.Errorf("the engine's configuration has the PATH %q, want %q", engineCfg.Path, "/runtime/bin")
-	}
-}
-
-func TestTheCoresEngineWithoutARuntimeRunsInItsProcess(t *testing.T) {
-	t.Parallel()
-	for _, name := range registry.Names() {
-		adapter, err := registry.Get(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if adapter.Runtime {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			env := with(with(coreEnvironment(t), "DUQ_ENGINE", name), "DUQ_ENGINE_URL", "http://provider.invalid")
-			p := program{env: func(key string) (string, bool) {
-				value, ok := env[key]
-				return value, ok
-			}, open: closedOutside(t)}
-			newEngine, err := p.coreEngine(name, slog.New(slog.DiscardHandler))
-			if err != nil {
-				t.Fatal(err)
-			}
-			eng, err := newEngine(secretstest.New())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := eng.(remoteEngine); ok {
-				t.Error("the core calls the engine through the engine port; want it built in the core's process")
-			}
-			if err := eng.Close(); err != nil {
-				t.Error(err)
-			}
-		})
+	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")
+	r := runCoreWith(t, failingDatabase(t), "rev", without(without(env, "DUQ_ENGINE_COMMAND"), "DUQ_ENGINE_DIR"))
+	if want := (ran{code: 1, stderr: "duq: no database here\n"}); r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
 	}
 }

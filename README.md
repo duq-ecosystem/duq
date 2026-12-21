@@ -1,6 +1,6 @@
 # Duq
 
-[![ci](https://github.com/duq-ecosystem/duq/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/duq-ecosystem/duq/actions/workflows/ci.yaml)
+[![ci][ci-badge]][ci]
 [![License](https://img.shields.io/github/license/duq-ecosystem/duq)](LICENSE)
 [![Go version](https://img.shields.io/github/go-mod/go-version/duq-ecosystem/duq)](go.mod)
 
@@ -10,7 +10,11 @@ own server from one `compose.yaml` and one `.env` file. Licensed under Apache-2.
 Status: early development. Today Duq talks and uses the tools of the MCP servers you connect: memory and actions on
 your devices are planned (`docs/capabilities.md`).
 
-![Duq's first message: Hello! I'm Duq, and I've just come up on version 0.0.0.0. Here's what you can do now: Write to me in Telegram in plain text, and I'll answer. Talk as long as you like: I keep our whole conversation, remember it after a restart, and summarise the old parts myself when it gets long. Keep me private: only you can talk to me, and anyone else is told I'm private. Whenever I come up on a new version, I'll tell you what it brought.](docs/images/first-greeting-0.0.0.0.png)
+![Duq's first message: Hello! I'm Duq, and I've just come up on version 0.0.0.0. Here's what you can do now:
+Write to me in Telegram in plain text, and I'll answer. Talk as long as you like: I keep our whole conversation,
+remember it after a restart, and summarise the old parts myself when it gets long. Keep me private: only you can talk
+to me, and anyone else is told I'm private. Whenever I come up on a new version, I'll tell you what it
+brought.](docs/images/first-greeting-0.0.0.0.png)
 
 The first message Duq sent, on version 0.0.0.0.
 
@@ -54,8 +58,8 @@ Then it starts Duq and its node, and Duq writes to you in Telegram. Send a text 
 chat; Duq answers it, the answer growing as it is written. A command you send, `/start` included, reaches Duq as a
 command, and Duq decides whether to answer it.
 
-Run the same command again to upgrade; it asks nothing and keeps your configuration in `/opt/duq/.env`. To switch an
-installation to another engine, name it in the command:
+Run the same command again to upgrade; it keeps your configuration in `/opt/duq/.env` and asks nothing, except the
+public address of an installation that has none. To switch an installation to another engine, name it in the command:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo DUQ_ENGINE=native sh
@@ -88,11 +92,14 @@ call, the order of turns, the compaction of a long conversation, the keys. Every
 new version, is a fact of the journal, which is also the queue of inputs. The tools of the MCP servers you connect are
 not given to the model with every call: the model finds the one a request needs by a search over their names and
 descriptions, and calls it through the same confirmation as any other tool. A model runtime is replaceable behind one
-port and keeps nothing Duq depends on. `docs/architecture.md` states the processes, their connections and the rules the linter
-enforces; `docs/capabilities.md` lists what Duq does today and what is planned.
+port and keeps nothing Duq depends on. `docs/architecture.md` states the processes, their connections and the rules
+the linter enforces; `docs/capabilities.md` lists what Duq does today and what is planned.
 
 ## Development
 
 Development needs Go (the version in `go.mod`), gcc (the tests run under the race detector) and Docker. The commands
 are listed in `AGENTS.md`, section Commands. To propose a change, read `CONTRIBUTING.md`.
 Everybody who takes part follows `CODE_OF_CONDUCT.md`.
+
+[ci-badge]: https://github.com/duq-ecosystem/duq/actions/workflows/ci.yaml/badge.svg?branch=master
+[ci]: https://github.com/duq-ecosystem/duq/actions/workflows/ci.yaml

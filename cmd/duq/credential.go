@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -26,11 +25,15 @@ func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) er
 
 // credentialAccepted reports whether the credential of the default channel is kept and the platform accepts it.
 func (p program) credentialAccepted(ctx context.Context) (bool, error) {
-	name, adapter, store, closeDatabase, err := p.channelStore(ctx)
+	name, adapter, err := p.channelAdapter()
 	if err != nil {
 		return false, err
 	}
-	defer closeDatabase()
+	db, store, err := p.openStore(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer db.close()
 	credential, err := store.Get(ctx, secrets.Channel(name))
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
@@ -54,26 +57,16 @@ func (p program) keepCredential(ctx context.Context) error {
 	if credential == "" {
 		return errEmptyCredential
 	}
-	name, _, store, closeDatabase, err := p.channelStore(ctx)
+	name, _, err := p.channelAdapter()
 	if err != nil {
 		return err
 	}
-	defer closeDatabase()
-	return store.Put(ctx, secrets.Channel(name), credential)
-}
-
-// channelStore returns the name of the default channel, its adapter and the store of secrets in the core's database,
-// with the schema applied; the returned function closes the database.
-func (p program) channelStore(ctx context.Context) (string, channel.Adapter, secrets.Store, func(), error) {
-	name, adapter, err := p.channelAdapter()
-	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
-	}
 	db, store, err := p.openStore(ctx)
 	if err != nil {
-		return "", channel.Adapter{}, nil, nil, err
+		return err
 	}
-	return name, adapter, store, db.close, nil
+	defer db.close()
+	return store.Put(ctx, secrets.Channel(name), credential)
 }
 
 // variable returns the variable key of the program's environment; an absent or empty one is an error that names it.
