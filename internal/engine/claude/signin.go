@@ -61,11 +61,11 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 	if err != nil {
 		return err
 	}
-	token, err := onTerminal(cmd, t.In, t.Out)
+	token, shown, err := onTerminal(cmd, t.In, t.Out)
 	if err != nil {
 		return err
 	}
-	if token == "" {
+	if !shown {
 		return errNoToken
 	}
 	return d.Check(ctx, func(ctx context.Context) error {
@@ -78,26 +78,26 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 
 // onTerminal runs cmd on a pseudo-terminal of the size of the terminal in, passes what the owner types there to it
 // and what it prints to out until its screen shows the beginning of a token, and returns the last whole token its
-// screen showed, or "" when it showed none. A terminal program draws by moving the cursor, so its text is read off a
+// screen showed and whether it showed one. A terminal program draws by moving the cursor, so its text is read off a
 // screen, not out of its output. Every return after cmd started kills cmd and waits for it.
-func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err error) {
+func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, shown bool, err error) {
 	size, err := pty.GetsizeFull(in)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	state, err := term.MakeRaw(int(in.Fd()))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { err = errors.Join(err, term.Restore(int(in.Fd()), state)) }()
 	input, err := cancelreader.NewReader(in)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { err = errors.Join(err, input.Close()) }()
 	terminal, err := pty.StartWithSize(cmd, size)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { err = errors.Join(err, terminal.Close()) }()
 	defer func() {
@@ -112,8 +112,8 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err er
 		typed <- err
 	}()
 	screen := midterm.NewTerminal(int(size.Rows), int(size.Cols))
-	shown := &untilToken{out: out, screen: screen}
-	_, copied := io.Copy(shown, terminal)
+	drawn := &untilToken{out: out, screen: screen}
+	_, copied := io.Copy(drawn, terminal)
 	// A read of a pseudo-terminal whose program has exited fails with EIO on Linux: that is the end of its output.
 	if errors.Is(copied, syscall.EIO) {
 		copied = nil
@@ -121,9 +121,9 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err er
 	// What the owner's terminal sends from now on is its next reader's, such as a terminal's late reply to a query of
 	// the CLI: the copy stops reading it.
 	if err := errors.Join(copied, stopTyping(input, typed)); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return shown.token, nil
+	return drawn.token, drawn.token != "", nil
 }
 
 // untilToken passes the CLI's output to the owner's terminal out and draws it on screen. Once the screen holds the
