@@ -19,18 +19,18 @@ func TestWriteReplacesTheFileWholeWithItsModeAndLeavesNoOther(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := atomicfile.Write(path, []byte("new"), mode); err != nil {
-			t.Fatalf("Write: %v", err)
+			t.Fatalf("Write(%s, new, %v) = %v; want nil", path, mode, err)
 		}
 		data, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test's own directory.
 		if err != nil || string(data) != "new" {
-			t.Errorf("the file holds %q, %v; want %q", data, err, "new")
+			t.Errorf("ReadFile after Write = %q, %v; want %q, nil", data, err, "new")
 		}
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
-			t.Errorf("Stat = %v, %v; want the mode %v", info, err, mode)
+			t.Errorf("Stat after Write = %v, %v; want the mode %v", info, err, mode)
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil || len(entries) != 1 {
-			t.Errorf("the directory holds %v, %v; want the file alone", entries, err)
+			t.Errorf("ReadDir after Write = %v, %v; want the file alone", entries, err)
 		}
 	}
 }
@@ -44,10 +44,10 @@ func TestAWriteThatFailsLeavesTheFileAndNoOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := atomicfile.Write(path, []byte("new"), 0o600); err == nil {
-		t.Fatal("Write over a directory = nil, want an error")
+		t.Error("Write(a directory, new, 0600) = nil; want an error")
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 || !entries[0].IsDir() {
-		t.Errorf("the directory holds %v, %v; want the untouched directory alone", entries, err)
+		t.Errorf("ReadDir after the failed Write = %v, %v; want the untouched directory alone", entries, err)
 	}
 }
