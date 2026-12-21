@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -72,17 +73,30 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	return affected(tag.RowsAffected(), err)
 }
 
-// SetTools replaces the tools of the connector name and marks it connected, in one transaction.
+// SetTools replaces the tools of the connector name, keeping the present state of every tool unchanged, and marks it
+// connected, in one transaction.
 func (s *Store) SetTools(ctx context.Context, name string, tools []connectors.Tool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now() WHERE name = $1`, name)
 		if err := affected(tag.RowsAffected(), err); err != nil {
 			return err
 		}
+		rows, err := tx.Query(ctx, `SELECT position, name, description, input_schema, state FROM connector_tools
+			WHERE connector = $1`, name)
+		if err != nil {
+			return err
+		}
+		present, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connectors.Tool])
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1`, name); err != nil {
 			return err
 		}
 		for _, t := range tools {
+			if j := slices.IndexFunc(present, t.Unchanged); j >= 0 {
+				t.State = present[j].State
+			}
 			if _, err := tx.Exec(ctx, `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
 				VALUES ($1, $2, $3, $4, $5, $6)`, name, t.Position, t.Name, t.Description, t.InputSchema, t.State); err != nil {
 				return err
@@ -109,11 +123,11 @@ func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, erro
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[connectors.Tool])
 }
 
-// SetState sets the state of the tool at position of the connector name.
-func (s *Store) SetState(ctx context.Context, name string, position int, st connectors.State) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND position = $2`,
-		name, position, st)
-	return affected(tag.RowsAffected(), err)
+// SetState sets the state of the tools of the connector name that tools names, in one statement.
+func (s *Store) SetState(ctx context.Context, name string, tools []string, st connectors.State) error {
+	_, err := s.pool.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
+		name, tools, st)
+	return err
 }
 
 // affected returns err, or connectors.ErrNotFound when the statement changed no row.

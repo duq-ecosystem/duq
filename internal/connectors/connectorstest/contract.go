@@ -21,6 +21,7 @@ func Contract(t *testing.T, open func(t *testing.T) connectors.Store) {
 	t.Run("the connectors are listed by name", func(t *testing.T) { t.Parallel(); listedByName(t, open(t)) })
 	t.Run("set tools are read back by position and mark the connector connected", func(t *testing.T) { t.Parallel(); toolsReadBack(t, open(t)) })
 	t.Run("a state set is read back for that tool only", func(t *testing.T) { t.Parallel(); stateSet(t, open(t)) })
+	t.Run("a state set during a refresh lands on its tool", func(t *testing.T) { t.Parallel(); stateDuringRefresh(t, open(t)) })
 	t.Run("a removed connector is gone with its tools, and a new one of its name has none", func(t *testing.T) { t.Parallel(); removed(t, open(t)) })
 }
 
@@ -151,30 +152,53 @@ func toolsReadBack(t *testing.T, s connectors.Store) {
 	}
 }
 
-// stateSet checks that SetState changes the state of the one tool it names.
+// setState sets the state of the tools of the connector name in s.
+func setState(t *testing.T, s connectors.Store, name string, st connectors.State, tools ...string) {
+	t.Helper()
+	if err := s.SetState(t.Context(), name, tools, st); err != nil {
+		t.Fatalf("SetState(%q) returned %v", name, err)
+	}
+}
+
+// stateSet checks that SetState changes the state of the tools it names only.
 func stateSet(t *testing.T, s connectors.Store) {
 	t.Helper()
 	add(t, s, sample("a"))
 	add(t, s, sample("b"))
-	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks))
+	setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
 	setTools(t, s, "b", tool(0, "x", connectors.Asks))
 
-	if err := s.SetState(t.Context(), "a", 1, connectors.Off); err != nil {
-		t.Fatalf("SetState returned %v", err)
-	}
+	setState(t, s, "a", connectors.Off, "x", "z")
 
-	want := []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Off)}
+	want := []connectors.Tool{tool(0, "x", connectors.Off), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Off)}
 	if got := readTools(t, s, "a"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Tools returned %+v, want %+v", got, want)
 	}
 	if got := readTools(t, s, "b"); !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
 		t.Fatalf("Tools of another connector returned %+v, want it unchanged", got)
 	}
-	if err := s.SetState(t.Context(), "a", 2, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
-		t.Fatalf("SetState of an absent tool returned %v, want ErrNotFound", err)
+}
+
+// stateDuringRefresh checks that a state set before or after a refresh that reorders the tools lands on its tool,
+// and that the refresh keeps the state of a tool it does not change.
+func stateDuringRefresh(t *testing.T, s connectors.Store) {
+	t.Helper()
+	add(t, s, sample("before"))
+	add(t, s, sample("after"))
+	for _, name := range []string{"before", "after"} {
+		setTools(t, s, name, tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
 	}
-	if err := s.SetState(t.Context(), "c", 0, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
-		t.Fatalf("SetState of an absent connector returned %v, want ErrNotFound", err)
+
+	setState(t, s, "before", connectors.Free, "a")
+	setTools(t, s, "before", tool(0, "b", connectors.Asks), tool(1, "a", connectors.Asks))
+	setTools(t, s, "after", tool(0, "b", connectors.Asks), tool(1, "a", connectors.Asks))
+	setState(t, s, "after", connectors.Free, "a")
+
+	want := []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}
+	for _, name := range []string{"before", "after"} {
+		if got := readTools(t, s, name); !reflect.DeepEqual(got, want) {
+			t.Fatalf("Tools of %s returned %+v, want %+v", name, got, want)
+		}
 	}
 }
 

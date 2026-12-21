@@ -1,7 +1,6 @@
 package connectors
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -438,23 +437,20 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if err != nil {
 		return "", err
 	}
-	chosen := kept
-	if len(tools) > 0 {
-		chosen = nil
-		for _, name := range tools {
-			i := slices.IndexFunc(kept, func(t Tool) bool { return t.Name == name })
-			if i < 0 {
-				return c.Title + " has no tool " + name + ".", nil
-			}
-			chosen = append(chosen, kept[i])
+	if len(tools) == 0 {
+		for _, t := range kept {
+			tools = append(tools, t.Name)
 		}
 	}
-	for _, t := range chosen {
-		if err := m.store.SetState(ctx, connector, t.Position, State(state)); err != nil {
-			return "", err
+	for _, name := range tools {
+		if !slices.ContainsFunc(kept, func(t Tool) bool { return t.Name == name }) {
+			return c.Title + " has no tool " + name + ".", nil
 		}
 	}
-	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(chosen), state), nil
+	if err := m.store.SetState(ctx, connector, tools, State(state)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(tools), state), nil
 }
 
 // notConnected returns the answer about the connector name that is not kept.
@@ -462,7 +458,8 @@ func notConnected(name string) string {
 	return "No MCP server is connected as " + name + "."
 }
 
-// Refresh reads the tools of the connector again: an unchanged tool keeps its state, a new or changed one asks.
+// Refresh reads the tools of the connector again: the store keeps the state of an unchanged tool, a new or changed
+// one asks.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	c, err := m.store.Get(ctx, connector)
 	if errors.Is(err, ErrNotFound) {
@@ -486,19 +483,16 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
 }
 
-// compare gives every tool of after whose name, description and schema a tool of before has the state of that tool,
-// and returns the names of the tools of after that before has not, of those that changed, and of the tools of before
-// that after has not.
+// compare returns the names of the tools of after that before has not, of those that changed, and of the tools of
+// before that after has not.
 func compare(before, after []Tool) (added, changed, gone []string) {
-	for i, t := range after {
+	for _, t := range after {
 		j := slices.IndexFunc(before, func(b Tool) bool { return b.Name == t.Name })
 		switch {
 		case j < 0:
 			added = append(added, t.Name)
-		case before[j].Description != t.Description || !bytes.Equal(before[j].InputSchema, t.InputSchema):
+		case !before[j].Unchanged(t):
 			changed = append(changed, t.Name)
-		default:
-			after[i].State = before[j].State
 		}
 	}
 	for _, b := range before {

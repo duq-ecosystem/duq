@@ -734,7 +734,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	f := newFixture(t)
 	empty := must(t)(f.manager.List(t.Context()))
 	f.keep(t, "a", connectors.Free, "x", "y")
-	if err := f.store.SetState(t.Context(), "a", 1, connectors.Off); err != nil {
+	if err := f.store.SetState(t.Context(), "a", []string{"y"}, connectors.Off); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.Add(t.Context(), connectors.Connector{
