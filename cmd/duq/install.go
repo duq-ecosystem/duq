@@ -61,7 +61,6 @@ func (p program) installation(dir string) (install.Options, error) {
 		Stack:    compose.Stack{Host: p.host(dir), Terminal: display.Terminal},
 		Machine:  compose.Machine{Host: p.host(dir)},
 		Engines:  registry.Adapters(),
-		Channels: channelregistry.Adapters(),
-		Check:    p.check,
+		Channels: channelregistry.Adapters(p.open.transport),
 	}, nil
 }

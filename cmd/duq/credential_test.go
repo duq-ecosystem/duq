@@ -48,9 +48,9 @@ func TestTheCredentialStatusWithoutACredentialIsOne(t *testing.T) {
 // check accepts the credential abc and refuses any other.
 func checkedChannel(store secrets.Store) outside {
 	open := inMemory(identitytest.New(), store)
-	open.channels = func(string) (channeladapter.Adapter, error) {
+	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
 		return channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
-			Check: func(_ context.Context, answer string, _ func(string) (string, bool), _ http.RoundTripper) (string, error) {
+			Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
 				if answer != "abc" {
 					return "refused", nil
 				}

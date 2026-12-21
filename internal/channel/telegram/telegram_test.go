@@ -297,7 +297,7 @@ func newFrom(vars map[string]string) error {
 // newThrough builds the channel through the adapter from the variables vars and the credential, its calls going
 // through transport.
 func newThrough(vars map[string]string, transport http.RoundTripper) (adapter.Checked, error) {
-	return Adapter().New(lookupOf(vars), credential, transport, slog.New(slog.DiscardHandler))
+	return Adapter(transport).New(lookupOf(vars), credential, slog.New(slog.DiscardHandler))
 }
 
 // lookupOf returns the lookup of the variables vars.
@@ -372,7 +372,7 @@ func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
 
 func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredentialWithoutARefusal(t *testing.T) {
 	t.Parallel()
-	_, err := Adapter().New(lookupOf(validVariables()), "abc", unreachableTransport{}, slog.New(slog.DiscardHandler))
+	_, err := Adapter(unreachableTransport{}).New(lookupOf(validVariables()), "abc", slog.New(slog.DiscardHandler))
 	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") || errors.Is(err, errRefused) {
 		t.Fatalf("New returned %v, want an error that names the credential of the channel telegram, not refused by a platform it did not ask", err)
 	}
@@ -402,8 +402,8 @@ func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	known := &recorder{answer: func(string) (int, string) { return http.StatusOK, bot }}
 	token := "123456:" + strings.Repeat("a", 35)
 
-	reason, err := Adapter().Install.Credential.Check(t.Context(), token, value, &recorder{answer: rejected(http.StatusUnauthorized)})
-	accepted, acceptedErr := Adapter().Install.Credential.Check(t.Context(), token, value, known)
+	reason, err := Adapter(&recorder{answer: rejected(http.StatusUnauthorized)}).Install.Credential.Check(t.Context(), token, value)
+	accepted, acceptedErr := Adapter(known).Install.Credential.Check(t.Context(), token, value)
 
 	if err != nil || reason != tokenRefused {
 		t.Errorf("the check of a token Telegram rejects = %q, %v; want %q, nil", reason, err, tokenRefused)
@@ -417,7 +417,7 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	t.Parallel()
 	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid"})
 
-	reason, err := Adapter().Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value, unreachableTransport{})
+	reason, err := Adapter(unreachableTransport{}).Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value)
 
 	if err == nil || reason != "" {
 		t.Fatalf("Check = %q, %v; want an error", reason, err)
@@ -426,7 +426,7 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 
 func TestTheCredentialCheckNamesAnAbsentAddressOnce(t *testing.T) {
 	t.Parallel()
-	reason, err := Adapter().Install.Credential.Check(t.Context(), credential, lookupOf(nil), unreachableTransport{})
+	reason, err := Adapter(unreachableTransport{}).Install.Credential.Check(t.Context(), credential, lookupOf(nil))
 	if err == nil || reason != "" || strings.Count(err.Error(), "DUQ_TELEGRAM_API_URL") != 1 {
 		t.Fatalf("Check = %q, %v; want an error that names DUQ_TELEGRAM_API_URL once", reason, err)
 	}

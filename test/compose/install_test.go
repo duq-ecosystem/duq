@@ -197,7 +197,7 @@ func defaultCredential(t *testing.T) channeladapter.Credential {
 	t.Helper()
 	for _, line := range exampleEnv() {
 		if name, ok := strings.CutPrefix(line, "DUQ_DEFAULT_CHANNEL="); ok {
-			adapter, err := registry.Get(name)
+			adapter, err := registry.Get(name, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -306,7 +306,7 @@ func withoutRuntime(t *testing.T) string {
 func offeredChannels(t *testing.T) []string {
 	t.Helper()
 	var names []string
-	adapters := registry.Adapters()
+	adapters := registry.Adapters(nil)
 	for _, name := range slices.Sorted(maps.Keys(adapters)) {
 		if adapters[name].Install != nil {
 			names = append(names, name)

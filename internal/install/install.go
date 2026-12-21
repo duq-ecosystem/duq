@@ -38,9 +38,6 @@ type Options struct {
 	// Engines and Channels are the engine and channel adapters by name.
 	Engines  map[string]engineadapter.Adapter
 	Channels map[string]channeladapter.Adapter
-	// Check checks a channel's credential with its platform, as the channel's check does; lookup returns the variables
-	// of the configuration.
-	Check func(ctx context.Context, credential channeladapter.Credential, answer string, lookup func(string) (string, bool)) (string, error)
 }
 
 // closing is the last line of an installation; after a pairing the styled screen shows the default channel's closing
@@ -240,7 +237,7 @@ func askCredential(ctx context.Context, o Options, credential channeladapter.Cre
 	}
 	question := Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt}
 	return o.Screen.Ask(ctx, question, func(ctx context.Context, answer string) (string, error) {
-		return o.Check(ctx, credential, answer, func(key string) (string, bool) {
+		return credential.Check(ctx, answer, func(key string) (string, bool) {
 			value, ok := values[key]
 			return value, ok
 		})
