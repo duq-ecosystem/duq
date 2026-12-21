@@ -26,5 +26,10 @@ None.
 ## Impact
 
 Code: `internal/secrets`, `internal/nodes`, `internal/nodes/link`, `internal/credentials/store`,
-`internal/connectors/manager/vault.go`, `cmd/duq/channel.go`, `cmd/duq/node.go`, `.golangci.yaml` (a forbidden
-pattern), `AGENTS.md`. Stored: nothing new. Dependencies: none.
+`internal/connectors/manager/vault.go`, `cmd/duq/channel.go`, `cmd/duq/node.go`, `AGENTS.md`. Stored: nothing new.
+Dependencies: none.
+
+Deliberately absent: a linter rule that refuses a kind written outside `internal/secrets`. No linter of
+golangci-lint refuses a string literal by its text: `forbidigo` matches identifiers and selectors, `revive`'s
+`string-format` checks only the arguments of named functions, and `gocritic`'s `ruleguard` needs a rules file of its
+own. The names are built in one place, the functions of `internal/secrets`.
