@@ -230,14 +230,14 @@ func (a *Agent) resolveApproval(ctx context.Context, ap *openApproval, status ch
 
 func (a *Agent) prepareApprovalTurn(ctx context.Context, t *turn) (bool, error) {
 	if t.decided == nil {
-		ap := a.state.approval(t.input.ApprovalID)
+		ap := a.ledger.state.approval(t.input.ApprovalID)
 		if ap == nil {
 			if !t.started {
-				if err := a.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
+				if err := a.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
 					return false, err
 				}
 			}
-			return false, a.append(ctx, t.seq, turnFinished, finishedData{})
+			return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{})
 		}
 		status := channel.ApprovalRejected
 		if t.input.Approved {
@@ -246,7 +246,7 @@ func (a *Agent) prepareApprovalTurn(ctx context.Context, t *turn) (bool, error) 
 		if err := a.resolveApproval(ctx, ap, status); err != nil || ctx.Err() != nil {
 			return false, err
 		}
-		if err := a.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
+		if err := a.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
 			return false, err
 		}
 	}
@@ -262,9 +262,9 @@ func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
 		if ctx.Err() != nil {
 			return false, nil //nolint:nilerr // the context ended: the core is stopping.
 		}
-		return false, a.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
+		return false, a.ledger.append(ctx, t.seq, turnFinished, finishedData{Error: err.Error()})
 	}
-	err = a.append(ctx, t.seq, toolExecuted, toolExecutedData{
+	err = a.ledger.append(ctx, t.seq, toolExecuted, toolExecutedData{
 		ID:      t.decided.ID,
 		Tool:    t.decided.Tool,
 		Content: res.Content,
@@ -274,11 +274,11 @@ func (a *Agent) executeApproved(ctx context.Context, t *turn) (bool, error) {
 }
 
 func (a *Agent) closeUnanswered(ctx context.Context, t *turn) error {
-	for _, ap := range slices.Clone(a.state.approvals) {
+	for _, ap := range slices.Clone(a.ledger.state.approvals) {
 		if err := a.resolveApproval(ctx, ap, channel.ApprovalUnanswered); err != nil || ctx.Err() != nil {
 			return err
 		}
-		if err := a.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
+		if err := a.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
 			return err
 		}
 	}
@@ -315,10 +315,10 @@ func (a *Agent) showApprovals(ctx context.Context, t *turn) error {
 			}
 			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
 		}
-		if err := a.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
+		if err := a.ledger.append(ctx, t.seq, approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}); err != nil {
 			return err
 		}
-		a.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		a.ledger.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 	}
 	return nil
 }

@@ -345,7 +345,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-a.wake:
+	case <-a.ledger.wake:
 	default:
 		t.Fatal("accept did not wake the runner")
 	}
@@ -378,7 +378,7 @@ func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 	if err := a.accept(context.Background(), ch, m); err != nil {
 		t.Fatal(err)
 	}
-	<-a.wake
+	<-a.ledger.wake
 	if err := a.accept(context.Background(), ch, m); err != nil {
 		t.Fatalf("accept of the message again returned %v, want it confirmed", err)
 	}
@@ -387,7 +387,7 @@ func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 		t.Fatalf("the journal holds %v, want one input.received", got)
 	}
 	select {
-	case <-a.wake:
+	case <-a.ledger.wake:
 		t.Fatal("the repeat woke the runner")
 	default:
 	}
@@ -431,8 +431,8 @@ func TestAnInputAppendedBeforeAStopIsTheNextTurnAfterTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(a.state.open) != 1 || a.state.open[0].seq != seq || a.state.open[0].started {
-		t.Fatalf("the open turns are %+v, want the turn of the input %d, not started, alone", a.state.open, seq)
+	if len(a.ledger.state.open) != 1 || a.ledger.state.open[0].seq != seq || a.ledger.state.open[0].started {
+		t.Fatalf("the open turns are %+v, want the turn of the input %d, not started, alone", a.ledger.state.open, seq)
 	}
 }
 
@@ -472,8 +472,8 @@ func TestATurnTheCoreStoppedInStaysOpenAfterTheStart(t *testing.T) {
 	if after := types(t, j); !slices.Equal(after, before) {
 		t.Fatalf("the journal holds %v after the start, want %v: the start appends nothing for the turn", after, before)
 	}
-	if len(a.state.open) != 1 || a.state.open[0].seq != seq || !a.state.open[0].started || a.state.open[0].finished {
-		t.Fatalf("the open turns are %+v, want the turn %d, started and not finished, alone", a.state.open, seq)
+	if len(a.ledger.state.open) != 1 || a.ledger.state.open[0].seq != seq || !a.ledger.state.open[0].started || a.ledger.state.open[0].finished {
+		t.Fatalf("the open turns are %+v, want the turn %d, started and not finished, alone", a.ledger.state.open, seq)
 	}
 }
 
@@ -488,8 +488,8 @@ func TestATurnTheCoreStoppedInIsRunAgainInANewEngineSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if a.state.session != "" {
-		t.Fatalf("the engine session after the start is %q, want none", a.state.session)
+	if a.ledger.state.session != "" {
+		t.Fatalf("the engine session after the start is %q, want none", a.ledger.state.session)
 	}
 }
 
