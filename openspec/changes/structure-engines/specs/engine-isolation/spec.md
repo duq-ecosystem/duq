@@ -87,6 +87,18 @@ agent file `duq`, with no built-in tool and no MCP server but Duq's, and the set
 - **WHEN** the adapter asks whether the runtime started for the first serves the second
 - **THEN** it does not
 
+### Requirement: The Antigravity engine names Duq's MCP server in every session request
+Every session request of the adapter, new or loaded, SHALL name Duq's MCP server `duq` at the bridge's address with
+its `Authorization` header when the step offers tools, and no MCP server otherwise: the runtime does not read the
+server from the agent file alone.
+
+#### Scenario: Pipeline: A session request names Duq's MCP server only when tools are offered
+- **GIVEN** a step that offers `read_note` in a named session, a step that offers it in a new session, and a step
+  that offers no tool
+- **WHEN** the adapter opens the session of each
+- **THEN** the first two requests name the server `duq` at the bridge's address with the `Authorization` header of
+  the agent file, and the third names none
+
 ### Requirement: The Antigravity engine allows only the tools Duq offers
 To a permission request of the runtime the adapter SHALL answer `allow once` only for a tool the step offers
 through Duq's MCP server, and `reject once` for every other. A step that ends without text after a rejection SHALL
