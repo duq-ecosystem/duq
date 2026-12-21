@@ -208,8 +208,17 @@ to its result on the stream of `Run`, which gRPC does not give for calls that ru
 
 #### Scenario: Pipeline: Tool calls of one step that run at once get their own results
 - **GIVEN** an engine served over gRPC whose step calls two tools at the same time
-- **WHEN** the caller's provider answers the second call first
-- **THEN** each call returns the result of its own tool
+- **WHEN** the step runs through the client, whose provider answers each call with its tool's name
+- **THEN** each call of the served step returns the result of its own tool
+
+### Requirement: The remote client runs a step's tool calls one after the other
+The client SHALL run a step's tool calls on the caller's provider one after the other, in the order they arrive:
+the agent's gate records its approvals in that order and takes no calls at once.
+
+#### Scenario: Pipeline: The caller's provider is given one tool call at a time
+- **GIVEN** an engine served over gRPC whose step calls two tools at the same time
+- **WHEN** the step runs through the client
+- **THEN** the caller's provider runs the second call only after the first has returned
 
 ### Requirement: The budget of engine-isolation
 Working code, without blank and comment lines, SHALL be at most: `internal/engine/remote` 453,

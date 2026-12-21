@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -547,9 +548,21 @@ func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 }
 
 // Pipeline: Tool calls of one step that run at once get their own results.
+// Pipeline: The caller's provider is given one tool call at a time.
 func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
 	t.Parallel()
-	lis := serve(t, NewServer(enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	provider := toolstest.New()
+	var running atomic.Int32
+	for _, name := range []string{"first", "second"} {
+		provider.Add(tools.Tool{Name: name}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			defer running.Add(-1)
+			if running.Add(1) > 1 {
+				t.Error("the provider was given two calls at once")
+			}
+			return tools.Result{Content: "of " + name}, nil
+		})
+	}
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		results := make([]tools.Result, 2)
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
@@ -558,40 +571,11 @@ func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
 		}
 		wg.Wait()
 		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, results[0].Content+","+results[1].Content)}, errors.Join(errs...)
-	})))
-	stream, err := enginev1.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := stream.Send(&enginev1.RunRequest{Event: &enginev1.RunRequest_Start{Start: &enginev1.RunStart{OffersTools: true}}}); err != nil {
-		t.Fatal(err)
-	}
-	ids := map[string]string{}
-	for len(ids) < 2 {
-		resp, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if call := resp.GetToolCall(); call != nil {
-			ids[call.GetName()] = call.GetId()
-		}
-	}
-	for _, name := range []string{"second", "first"} {
-		result := &enginev1.ToolResult{Id: ids[name], Content: "of " + name}
-		if err := stream.Send(&enginev1.RunRequest{Event: &enginev1.RunRequest_ToolResult{ToolResult: result}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for {
-		resp, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reply := resp.GetReply(); reply != nil {
-			if parts := reply.GetMessage().GetParts(); len(parts) != 1 || parts[0].GetContent() != "of first,of second" {
-				t.Errorf("the calls returned %v, want %q", parts, "of first,of second")
-			}
-			return
+	}))
+	for range 20 {
+		reply, err := c.Step(t.Context(), engine.Request{Tools: provider})
+		if got := reply.Message.Text(); err != nil || got != "of first,of second" {
+			t.Fatalf("Step returned %q, %v; want %q", got, err, "of first,of second")
 		}
 	}
 }
