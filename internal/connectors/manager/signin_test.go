@@ -354,6 +354,21 @@ func (f *fixture) grant(t *testing.T, token, expiry string) {
 	}
 }
 
+// keptToken returns the access token of the kept sign-in of the connector srv.
+func (f *fixture) keptToken(t *testing.T) string {
+	t.Helper()
+	var kept struct {
+		Token struct {
+			AccessToken string `json:"access_token"`
+		} `json:"token"`
+	}
+	value, err := f.secrets.Get(t.Context(), "oauth/srv")
+	if err != nil || json.Unmarshal([]byte(value), &kept) != nil {
+		t.Fatalf("the secret oauth/srv is %q, %v; want a grant", value, err)
+	}
+	return kept.Token.AccessToken
+}
+
 // never is the expiry of a token that does not expire.
 const never = "0001-01-01T00:00:00Z"
 
@@ -407,18 +422,12 @@ func TestARenewedTokenIsKept(t *testing.T) {
 	if bearers := f.bearers("srv.test"); len(bearers) == 0 || slices.ContainsFunc(bearers, func(b string) bool { return b != "Bearer t2" }) {
 		t.Fatalf("the requests to the server had the Authorization %q, want Bearer t2", bearers)
 	}
-	var kept struct {
-		Token struct {
-			AccessToken string `json:"access_token"`
-		} `json:"token"`
-	}
-	value, err := f.secrets.Get(t.Context(), "oauth/srv")
-	if err != nil || json.Unmarshal([]byte(value), &kept) != nil || kept.Token.AccessToken != "t2" {
-		t.Fatalf("the secret oauth/srv is %q, %v; want the token t2", value, err)
+	if token := f.keptToken(t); token != "t2" {
+		t.Fatalf("the kept token is %q, want t2", token)
 	}
 }
 
-func TestTwoCallsRenewOnce(t *testing.T) {
+func TestPipelineOfTwoSessionsOnlyTheFirstRenewsAToken(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
@@ -446,6 +455,9 @@ func TestTwoCallsRenewOnce(t *testing.T) {
 		}
 		if a.renewals != 1 {
 			t.Fatalf("the token endpoint was asked to renew %d times, want once", a.renewals)
+		}
+		if token := f.keptToken(t); token != "t2" {
+			t.Fatalf("the kept token is %q, want the renewed t2", token)
 		}
 	})
 }
@@ -582,14 +594,8 @@ func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 				if states := f.states(t, "srv"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Free}) {
 					t.Fatalf("the connector has the tools %v, want find free", states)
 				}
-				var kept struct {
-					Token struct {
-						AccessToken string `json:"access_token"`
-					} `json:"token"`
-				}
-				value, err := f.secrets.Get(t.Context(), "oauth/srv")
-				if err != nil || json.Unmarshal([]byte(value), &kept) != nil || kept.Token.AccessToken != "t1" {
-					t.Fatalf("the secret oauth/srv is %q, %v; want the new token t1", value, err)
+				if token := f.keptToken(t); token != "t1" {
+					t.Fatalf("the kept token is %q, want the new token t1", token)
 				}
 			})
 		})

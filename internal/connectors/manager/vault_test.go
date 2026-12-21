@@ -3,6 +3,7 @@ package manager
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -31,7 +32,7 @@ func TestPipelineForgettingAServerRemovesItsKeyAndItsGrant(t *testing.T) {
 	if err := v.setKeys(t.Context(), "a", map[string]string{"X-Key": "k"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.keep("a")(t.Context(), json.RawMessage(`{}`)); err != nil {
+	if err := v.grants("a").Keep(t.Context(), json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.forget(t.Context(), "a"); err != nil {
@@ -41,5 +42,28 @@ func TestPipelineForgettingAServerRemovesItsKeyAndItsGrant(t *testing.T) {
 		if _, err := store.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%s) = %v; want ErrNotFound", name, err)
 		}
+	}
+}
+
+func TestARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing.T) {
+	t.Parallel()
+	v := newVault(secretstest.New(), "https://duq.example")
+	if err := v.grants("a").Keep(t.Context(), json.RawMessage(`{"token":"t1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	var given []string
+	for range 2 {
+		if err := v.grants("a").Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
+			given = append(given, string(kept))
+			return json.RawMessage(`{"token":"t2"}`), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kept, err := v.grant(t.Context(), "a")
+
+	if want := []string{`{"token":"t1"}`, `{"token":"t2"}`}; err != nil || string(kept) != `{"token":"t2"}` || !slices.Equal(given, want) {
+		t.Fatalf("the renewals were given %q and the grant kept is %s, %v; want %q and the grant of t2", given, kept, err, want)
 	}
 }

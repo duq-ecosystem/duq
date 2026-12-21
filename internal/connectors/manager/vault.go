@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,26 +73,44 @@ func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error)
 	return readSecret[json.RawMessage](ctx, v.secrets, grantName(name))
 }
 
-// oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none; the connector's
-// renewals are made one at a time, each from the grant kept last.
+// oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none.
 func (v *vault) oauth(name string, g json.RawMessage) *connectors.OAuth {
+	return &connectors.OAuth{Client: connectors.ClientDocument(v.publicURL), Grant: g, Grants: v.grants(name)}
+}
+
+// grants returns the grants of the connector name, whose renewals are made one at a time.
+func (v *vault) grants(name string) grants {
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	if _, ok := v.renewals[name]; !ok {
 		v.renewals[name] = &sync.Mutex{}
 	}
-	renewals := v.renewals[name]
-	v.mu.Unlock()
-	return &connectors.OAuth{
-		Client: connectors.ClientDocument(v.publicURL), Grant: g, Keep: v.keep(name), Renewals: renewals,
-		Kept: func(ctx context.Context) (json.RawMessage, error) { return v.grant(ctx, name) },
-	}
+	return grants{vault: v, name: name, renewals: v.renewals[name]}
 }
 
-// keep returns the function that keeps a grant of the connector name as its secret.
-func (v *vault) keep(name string) func(context.Context, json.RawMessage) error {
-	return func(ctx context.Context, g json.RawMessage) error {
-		return writeSecret(ctx, v.secrets, grantName(name), g)
+// grants is the grant of the connector name kept as its secret, renewed under renewals.
+type grants struct {
+	vault    *vault
+	name     string
+	renewals *sync.Mutex
+}
+
+func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
+	return writeSecret(ctx, g.vault.secrets, grantName(g.name), grant)
+}
+
+func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
+	g.renewals.Lock()
+	defer g.renewals.Unlock()
+	kept, err := g.vault.grant(ctx, g.name)
+	if err != nil {
+		return err
 	}
+	renewed, err := renew(kept)
+	if err != nil || bytes.Equal(renewed, kept) {
+		return err
+	}
+	return g.Keep(ctx, renewed)
 }
 
 // setKeys keeps the values of the headers the owner gave for the connector name, by the header's name.

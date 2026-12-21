@@ -64,7 +64,11 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
 				AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
 			}
-			if err := keep(ctx, o, g); err != nil {
+			raw, err := g.raw()
+			if err != nil {
+				return nil, err
+			}
+			if err := o.Grants.Keep(ctx, raw); err != nil {
 				return nil, err
 			}
 			return source(refresh, ctx, o, g), nil
@@ -80,18 +84,14 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 	return auth.NewAuthorizationCodeHandler(config)
 }
 
-// keep keeps the grant g by the Keep of o in ctx, as its JSON.
-func keep(ctx context.Context, o *connectors.OAuth, g grant) error {
-	raw, err := json.Marshal(g) //nolint:gosec // G117: the grant is kept in the store of secrets.
-	if err != nil {
-		return err
-	}
-	return o.Keep(ctx, raw)
+// raw returns the grant g as its JSON.
+func (g grant) raw() (json.RawMessage, error) {
+	return json.Marshal(g) //nolint:gosec // G117: the grant is kept in the store of secrets.
 }
 
 // source returns the token source of the grant g of the sign-in o, renewed through the HTTP client of refresh, which
-// keeps a token it renewed by o.Keep in ctx. A grant without a refresh token gives its token as it is, as the SDK's
-// own source does, so that the server's 401 asks for a sign-in.
+// keeps a token it renewed by o's Grants in ctx. A grant without a refresh token gives its token as it is, as the
+// SDK's own source does, so that the server's 401 asks for a sign-in.
 func source(refresh, ctx context.Context, o *connectors.OAuth, g grant) oauth2.TokenSource {
 	if g.Token.RefreshToken == "" {
 		return oauth2.StaticTokenSource(g.Token)
@@ -99,8 +99,9 @@ func source(refresh, ctx context.Context, o *connectors.OAuth, g grant) oauth2.T
 	return &keeping{ctx: ctx, refresh: refresh, oauth: o, token: g.Token}
 }
 
-// keeping is a token source that gives its token while it is valid; then, under the server's Renewals, it takes the
-// token of the grant kept last, or renews that one and keeps it, so that of two sessions only the first renews.
+// keeping is a token source that gives its token while it is valid; then, by a renewal of the server's Grants, it
+// takes the token of the grant kept last, or renews that one and keeps it, so that of two sessions only the first
+// renews.
 type keeping struct {
 	ctx, refresh context.Context //nolint:containedctx // oauth2.TokenSource.Token takes no context: the grant is kept on the session's.
 	oauth        *connectors.OAuth
@@ -108,29 +109,30 @@ type keeping struct {
 }
 
 func (k *keeping) Token() (*oauth2.Token, error) {
-	k.oauth.Renewals.Lock()
-	defer k.oauth.Renewals.Unlock()
 	if k.token.Valid() {
 		return k.token, nil
 	}
-	raw, err := k.oauth.Kept(k.ctx)
+	err := k.oauth.Grants.Renew(k.ctx, func(kept json.RawMessage) (json.RawMessage, error) {
+		var g grant
+		if err := json.Unmarshal(kept, &g); err != nil {
+			return nil, err
+		}
+		if k.token = g.Token; k.token.Valid() {
+			return kept, nil
+		}
+		cfg := &oauth2.Config{
+			ClientID: g.ClientID, ClientSecret: g.ClientSecret,
+			Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle},
+		}
+		token, err := cfg.TokenSource(k.refresh, g.Token).Token()
+		if err != nil {
+			return nil, err
+		}
+		g.Token, k.token = token, token
+		return g.raw()
+	})
 	if err != nil {
 		return nil, err
 	}
-	var g grant
-	if err := json.Unmarshal(raw, &g); err != nil {
-		return nil, err
-	}
-	if k.token = g.Token; k.token.Valid() {
-		return k.token, nil
-	}
-	cfg := &oauth2.Config{
-		ClientID: g.ClientID, ClientSecret: g.ClientSecret,
-		Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle},
-	}
-	if g.Token, err = cfg.TokenSource(k.refresh, g.Token).Token(); err != nil {
-		return nil, err
-	}
-	k.token = g.Token
-	return k.token, keep(k.ctx, k.oauth, g)
+	return k.token, nil
 }
