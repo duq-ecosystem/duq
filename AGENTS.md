@@ -66,13 +66,13 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/pairing` | The pairing of the owner; imported only by `cmd/duq` | Changing how the owner is paired |
 | `internal/identity/identitytest` | The contract of the identity port as one suite of tests, and the identity in memory that passes it; imported by tests only | Testing code that uses the identity, or changing the port |
 | `internal/identity/postgres` | The identity in the tables `users` and `channel_accounts` | Changing those tables |
-| `internal/secrets` | The secrets port: the store of the keys Duq presents to the outside, each named `<kind>/<name>` | Changing what the store of secrets offers |
+| `internal/secrets` | The secrets port: the store of the keys Duq presents to the outside, each named `<kind>/<name>`, a name built only by `Channel`, `Engine`, `Node`, `Connector` and `OAuth` | Changing what the store of secrets offers |
 | `internal/secrets/postgres` | The store of secrets in the table `secrets`, each value sealed under `DUQ_STORE_KEY`; imported only by `cmd/duq` | Changing the table `secrets` or the sealing |
 | `internal/secrets/secretstest` | The contract of the secrets port as one suite of tests, and the store in memory that passes it; imported by tests only | Testing code that uses the store of secrets, or changing the port |
 | `internal/journal` | The journal port (`A-6`) | Changing how facts of the conversation are kept |
 | `internal/journal/journaltest` | The contract of the journal port as one suite of tests, and the journal in memory that passes it; imported by tests only | Testing code that uses the journal, or changing the port |
 | `internal/journal/postgres` | The journal in the table `events` | Changing the table `events` |
-| `internal/nodes` | The nodes port: what the core asks of a node; the one check of a node's name and of a key's form | Changing what the core asks of a node |
+| `internal/nodes` | The nodes port: what the core asks of a node; the one check of a node's name and of a key's form; what the store keeps of a node's key (`KeyHash`) | Changing what the core asks of a node |
 | `internal/nodes/nodestest` | The contract of the nodes port as one suite of tests, and the nodes in memory that pass it; imported by tests only | Testing code that uses the nodes, or changing the port |
 | `internal/nodes/link` | The nodes port over the stream a node opens; imported only by `cmd/duq` | Changing how the core reaches a node |
 | `internal/node` | The node's application: the service `NodeService` it serves to the core and the tunnel it opens to the core, opened again after each end; reaches nothing of the machine (`cmd/duq-node` does); imported only by `cmd/duq-node` | Working on what the node does |

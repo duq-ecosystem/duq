@@ -11,11 +11,6 @@ of a node's key SHALL be computed only by `internal/nodes`.
   are asked
 - **THEN** they are `channel/telegram`, `engine/native`, `node/home`, `connector/notion` and `oauth/notion`
 
-#### Scenario: Pipeline: The linter refuses a kind written elsewhere
-
-- **WHEN** the linter runs
-- **THEN** it refuses a string literal that begins a secret's name outside `internal/secrets`
-
 #### Scenario: A node connects after the names moved
 
 - **WHEN** the new version is deployed
