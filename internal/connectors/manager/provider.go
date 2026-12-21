@@ -15,12 +15,12 @@ import (
 
 // The tools that manage the connectors.
 const (
-	toolSearch   = "connectors_search"
-	toolList     = "connectors_list"
-	toolConnect  = "connectors_connect"
-	toolSetTools = "connectors_set_tools"
-	toolRefresh  = "connectors_refresh"
-	toolRemove   = "connectors_remove"
+	toolSearch   = managingPrefix + "_search"
+	toolList     = managingPrefix + "_list"
+	toolConnect  = managingPrefix + "_connect"
+	toolSetTools = managingPrefix + "_set_tools"
+	toolRefresh  = managingPrefix + "_refresh"
+	toolRemove   = managingPrefix + "_remove"
 )
 
 // asksFirst tells the model how a tool of a server runs and how its key is given.

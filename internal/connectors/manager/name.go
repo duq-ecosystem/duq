@@ -26,13 +26,20 @@ func entryNames(name string) (first, second string) {
 	return connectorName(last), connectorName(last + "-" + path.Base(before))
 }
 
+// The reserved names of a connector: managingPrefix, which names the command /connectors and begins the names of the
+// managing tools, and the words of /connectors.
+const (
+	managingPrefix = "connectors"
+	wordRefresh    = "refresh"
+	wordRemove     = "remove"
+)
+
 // connectorName returns s in lower case with every run of other characters than a-z and 0-9 turned into one dash,
-// without dashes at its ends, of at most nameLength characters. A reserved name, connectors, which begins the names
-// of the managing tools, or refresh or remove, the words of /connectors, gets -mcp after it.
+// without dashes at its ends, of at most nameLength characters. A reserved name gets -mcp after it.
 func connectorName(s string) string {
 	name := strings.Trim(outsideName.ReplaceAllString(strings.ToLower(s), "-"), "-")
 	name = strings.TrimRight(name[:min(len(name), nameLength)], "-")
-	if slices.Contains([]string{"connectors", "refresh", "remove"}, name) {
+	if slices.Contains([]string{managingPrefix, wordRefresh, wordRemove}, name) {
 		return name + "-mcp"
 	}
 	return name

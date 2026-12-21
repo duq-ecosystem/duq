@@ -12,7 +12,7 @@ import (
 func (m *Manager) Commands() []command.Command {
 	return []command.Command{
 		textCommand{name: "connect", run: m.connectCommand},
-		textCommand{name: "connectors", run: m.connectorsCommand},
+		textCommand{name: managingPrefix, run: m.connectorsCommand},
 		textCommand{name: "key", run: m.keyCommand},
 	}
 }
@@ -38,11 +38,12 @@ const keyUsage = "/key <name> <key> — give a server the key it waits for"
 
 // connectorsUsage returns the usage of the command connectors, one line per form.
 func connectorsUsage() string {
-	return "/connectors — list the connected servers with their tools\n" +
-		"/connectors refresh <name> — read the tools of a server again\n" +
-		"/connectors remove <name> — remove a server\n" +
-		"/connectors <name> <state> — set every tool of a server to " + states() + "\n" +
-		"/connectors <name> <tool> <state> — set one tool of a server to " + states()
+	command := "/" + managingPrefix
+	return command + " — list the connected servers with their tools\n" +
+		command + " " + wordRefresh + " <name> — read the tools of a server again\n" +
+		command + " " + wordRemove + " <name> — remove a server\n" +
+		command + " <name> <state> — set every tool of a server to " + states() + "\n" +
+		command + " <name> <tool> <state> — set one tool of a server to " + states()
 }
 
 // keyCommand gives the server of the first word the key of the second.
@@ -70,9 +71,9 @@ func (m *Manager) connectorsCommand(ctx context.Context, words []string) (string
 	switch {
 	case len(words) == 0:
 		return m.List(ctx)
-	case len(words) == 2 && words[0] == "refresh":
+	case len(words) == 2 && words[0] == wordRefresh:
 		return m.Refresh(ctx, words[1])
-	case len(words) == 2 && words[0] == "remove":
+	case len(words) == 2 && words[0] == wordRemove:
 		return m.Remove(ctx, words[1])
 	case len(words) == 2:
 		return m.SetTools(ctx, words[0], nil, words[1])
