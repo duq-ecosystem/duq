@@ -12,7 +12,7 @@ import (
 
 // Channel is a channel in memory: its Receive hands the callback what the test hands it, and every call to the
 // platform is recorded as one line, in order. It offers approvals, choices and drafts through the views a test asks
-// for.
+// for, and the pairing and the check of its credential through Pairing.
 type Channel struct {
 	name   string
 	handed chan handed
@@ -21,6 +21,7 @@ type Channel struct {
 	cards  int
 	err    error
 	hold   chan struct{}
+	peers  map[string]channel.Peer
 }
 
 // handed is a message handed to Receive and the place of what the callback returned for it.
@@ -54,6 +55,60 @@ func (c *Channel) Choices() channel.Channel {
 		channel.Approvals
 		channel.Choices
 	}{c, c, c}
+}
+
+// Paired is the channel as a composition root builds it: it pairs the owner and its credential can be checked.
+type Paired interface {
+	channel.Channel
+	channel.Pairing
+	Check(ctx context.Context) error
+}
+
+// Pairing returns the channel with the pairing and the check of its credential.
+func (c *Channel) Pairing() Paired {
+	return struct {
+		channel.Channel
+		channel.Pairing
+		checks
+	}{c, c, c}
+}
+
+// checks is the check of a channel's credential.
+type checks interface {
+	Check(ctx context.Context) error
+}
+
+// Check records "check" and returns the failure of every call.
+func (c *Channel) Check(context.Context) error { return c.call("check") }
+
+// Pair makes Paired of the code return peer, the person who sent it.
+func (c *Channel) Pair(code string, peer channel.Peer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.peers == nil {
+		c.peers = map[string]channel.Peer{}
+	}
+	c.peers[code] = peer
+}
+
+// Link records "link <code>" and returns "link <code>".
+func (c *Channel) Link(_ context.Context, code string) (string, error) {
+	return "link " + code, c.call("link %s", code)
+}
+
+// Paired records "paired <code>" and returns the peer the test paired with the code; a code nobody was paired with is
+// an error that names it.
+func (c *Channel) Paired(_ context.Context, code string) (channel.Peer, error) {
+	if err := c.call("paired %s", code); err != nil {
+		return channel.Peer{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	peer, ok := c.peers[code]
+	if !ok {
+		return channel.Peer{}, fmt.Errorf("nobody sent the code %s", code)
+	}
+	return peer, nil
 }
 
 // Drafts returns the channel with approval cards and drafts.
