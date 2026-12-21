@@ -39,11 +39,11 @@ func (s *served) connect(t *testing.T, offer mcpbridge.Offer) *mcp.ClientSession
 		Endpoint: offer.URL, HTTPClient: s.listener.Client(offer.Authorization), DisableStandaloneSSE: true, MaxRetries: -1,
 	}, nil)
 	if err != nil {
-		t.Fatalf("connect: %v", err)
+		t.Fatalf("connecting the runtime to %s: %v", offer.URL, err)
 	}
 	t.Cleanup(func() {
 		if err := session.Close(); err != nil {
-			t.Errorf("close session: %v", err)
+			t.Errorf("closing the runtime's session: %v", err)
 		}
 	})
 	return session
@@ -55,7 +55,7 @@ func offered(t *testing.T, log *slog.Logger, provider tools.Provider) (*served, 
 	s := serve(log)
 	offer, err := s.Offer(t.Context(), provider)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Offer(provider) = %v; want nil", err)
 	}
 	return s, s.connect(t, offer)
 }
@@ -74,7 +74,7 @@ func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 	s := serve(slog.New(slog.DiscardHandler))
 	offer, err := s.Offer(t.Context(), provider)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Offer(provider) = %v; want nil", err)
 	}
 	token, _ := strings.CutPrefix(offer.Authorization, "Bearer ")
 	for _, authorization := range []string{"", "Basic " + token, "Bearer deadbeef"} {
@@ -82,10 +82,10 @@ func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 		req.Header.Set("Authorization", authorization)
 		resp, err := s.listener.RoundTrip(req)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("RoundTrip with Authorization %q: %v", authorization, err)
 		}
 		if err := resp.Body.Close(); err != nil || resp.StatusCode != http.StatusUnauthorized {
-			t.Errorf("the status with %q is %d, %v; want %d", authorization, resp.StatusCode, err, http.StatusUnauthorized)
+			t.Errorf("RoundTrip with Authorization %q = status %d, closing the body %v; want %d, nil", authorization, resp.StatusCode, err, http.StatusUnauthorized)
 		}
 	}
 }
@@ -103,8 +103,11 @@ func TestTheRuntimeIsOfferedTheToolsWithTheirSchemas(t *testing.T) {
 		{Name: "list_notes", InputSchema: map[string]any{"type": "object"}},
 		{Name: "read_note", Description: "Read a note", InputSchema: map[string]any{"type": "object", "required": []any{"path"}}},
 	}
-	if err != nil || !reflect.DeepEqual(res.Tools, want) {
-		t.Fatalf("the runtime is offered %+v, %v; want %+v", res.Tools, err, want)
+	if err != nil {
+		t.Fatalf("ListTools() = %v; want nil", err)
+	}
+	if !reflect.DeepEqual(res.Tools, want) {
+		t.Errorf("ListTools() = %+v; want %+v", res.Tools, want)
 	}
 }
 
@@ -113,7 +116,7 @@ func TestAToolWhoseSchemaIsNotAnObjectIsNotOffered(t *testing.T) {
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "bad", InputSchema: json.RawMessage(`{"type":"string"}`)}, nil)
 	if _, err := serve(slog.New(slog.DiscardHandler)).Offer(t.Context(), provider); err == nil {
-		t.Fatal("a tool whose schema is a string was offered")
+		t.Error("Offer(provider of a tool whose schema is a string) = nil; want an error")
 	}
 }
 
@@ -127,7 +130,7 @@ func TestTheRuntimeIsAnsweredWhatTheToolReturned(t *testing.T) {
 
 	want := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "not found {}"}}, IsError: true}
 	if err != nil || !reflect.DeepEqual(res, want) {
-		t.Fatalf("the runtime is answered %+v, %v; want %+v", res, err, want)
+		t.Errorf("CallTool(fail_soft) = %+v, %v; want %+v, nil", res, err, want)
 	}
 }
 
@@ -137,7 +140,7 @@ func TestTakenGivesEveryCallFollowedByItsResponse(t *testing.T) {
 	provider.Add(tools.Tool{Name: "read_note"}, answering("body:", false))
 	s, session := offered(t, slog.New(slog.DiscardHandler), provider)
 	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "a.md"}}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("CallTool(read_note) = %v; want nil", err)
 	}
 
 	parts, err := s.Taken()
@@ -152,7 +155,7 @@ func TestTakenGivesEveryCallFollowedByItsResponse(t *testing.T) {
 		{Type: dialog.ToolResponse, ID: id, Name: "read_note", Content: `body:{"path":"a.md"}`},
 	}
 	if err != nil || !reflect.DeepEqual(parts, want) {
-		t.Fatalf("Taken returned %+v, %v; want %+v", parts, err, want)
+		t.Errorf("Taken() = %+v, %v; want %+v, nil", parts, err, want)
 	}
 }
 
@@ -162,13 +165,13 @@ func TestACallAfterTheStepIsTakenIsRefused(t *testing.T) {
 	provider.Add(tools.Tool{Name: "read_note"}, answering("", false))
 	s, session := offered(t, slog.New(slog.DiscardHandler), provider)
 	if _, err := s.Taken(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Taken() = %v; want nil", err)
 	}
 
 	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note"})
 
 	if err == nil || len(provider.Calls()) != 0 {
-		t.Fatalf("a call after Taken returned %v and reached the provider %d times", err, len(provider.Calls()))
+		t.Errorf("CallTool(read_note) after Taken() = %v and reached the provider %d times; want an error and no call", err, len(provider.Calls()))
 	}
 }
 
@@ -183,10 +186,10 @@ func TestTheProvidersErrorFailsTheStepAndTheRuntimeGetsAToolError(t *testing.T) 
 
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "boom"})
 	if err != nil || !res.IsError {
-		t.Fatalf("CallTool returned %+v, %v; want a tool error", res, err)
+		t.Errorf("CallTool(boom) = %+v, %v; want a tool error, nil", res, err)
 	}
-	if parts, err := s.Taken(); !errors.Is(err, failed) || parts[1].Content != "boom failed" {
-		t.Fatalf("Taken returned %+v, %v; want the response %q and %v", parts, err, "boom failed", failed)
+	if parts, err := s.Taken(); !errors.Is(err, failed) || len(parts) != 2 || parts[1].Content != "boom failed" {
+		t.Errorf("Taken() = %+v, %v; want the call, the response %q and %v", parts, err, "boom failed", failed)
 	}
 }
 
@@ -198,13 +201,16 @@ func TestANewOfferReplacesTheTools(t *testing.T) {
 	second := toolstest.New()
 	second.Add(tools.Tool{Name: "new_tool"}, nil)
 	if _, err := s.Offer(t.Context(), second); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Offer(second) = %v; want nil", err)
 	}
 
 	listed, err := session.ListTools(t.Context(), nil)
 
-	if err != nil || len(listed.Tools) != 1 || listed.Tools[0].Name != "new_tool" {
-		t.Fatalf("the tools after a new offer are %+v, %v; want new_tool", listed.Tools, err)
+	if err != nil {
+		t.Fatalf("ListTools() after a new offer = %v; want nil", err)
+	}
+	if want := []*mcp.Tool{{Name: "new_tool", InputSchema: map[string]any{"type": "object"}}}; !reflect.DeepEqual(listed.Tools, want) {
+		t.Errorf("ListTools() after a new offer = %+v; want %+v", listed.Tools, want)
 	}
 }
 
@@ -217,12 +223,15 @@ func TestAnOfferOfNoToolsIsTheZeroOfferAndRemovesTheTools(t *testing.T) {
 	for _, provider := range []tools.Provider{nil, toolstest.New()} {
 		offer, err := s.Offer(t.Context(), provider)
 		if err != nil || !reflect.DeepEqual(offer, mcpbridge.Offer{}) {
-			t.Fatalf("Offer of %v returned %+v, %v; want the zero Offer", provider, offer, err)
+			t.Errorf("Offer(%v) = %+v, %v; want the zero Offer, nil", provider, offer, err)
 		}
 	}
 	listed, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(listed.Tools) != 0 {
-		t.Fatalf("the tools after an offer of none are %+v, %v; want none", listed.Tools, err)
+	if err != nil {
+		t.Fatalf("ListTools() after an offer of none = %v; want nil", err)
+	}
+	if len(listed.Tools) != 0 {
+		t.Errorf("ListTools() after an offer of none = %+v; want none", listed.Tools)
 	}
 }
 
@@ -245,16 +254,16 @@ func TestPipelineALateErrorOfAToolDoesNotFailTheNextStep(t *testing.T) {
 	}()
 	<-called
 	if _, err := s.Offer(t.Context(), toolstest.New()); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Offer(no tools) = %v; want nil", err)
 	}
 	close(release)
 	if err := <-done; err != nil {
-		t.Fatal(err)
+		t.Fatalf("CallTool(slow) = %v; want nil", err)
 	}
 
 	parts, err := s.Taken()
 
 	if err != nil || parts != nil || !strings.Contains(logged.String(), "late failure") {
-		t.Fatalf("the next step took %+v, %v and the log holds %q; want nothing and the late error logged", parts, err, logged.String())
+		t.Errorf("Taken() after a new offer = %+v, %v and the log holds %q; want nil, nil and the late error logged", parts, err, logged.String())
 	}
 }
