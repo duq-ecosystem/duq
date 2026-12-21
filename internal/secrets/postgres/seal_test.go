@@ -12,7 +12,7 @@ var testKey = strings.Repeat("0123456789abcdef", 4)
 
 func newSealer(t *testing.T, key string) *postgres.Sealer {
 	t.Helper()
-	sealer, err := postgres.NewSealer(key)
+	sealer, err := postgres.NewSealer("EXAMPLE_KEY", key)
 	if err != nil {
 		t.Fatalf("NewSealer() returned %v", err)
 	}
@@ -57,8 +57,8 @@ func TestAnotherKeyDoesNotOpenAndTheErrorNamesTheStoreKey(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the value opened with another key to %q", value)
 	}
-	if !strings.Contains(err.Error(), "DUQ_STORE_KEY") {
-		t.Errorf("the error %q does not name DUQ_STORE_KEY", err)
+	if !strings.Contains(err.Error(), "EXAMPLE_KEY") {
+		t.Errorf("the error %q does not name EXAMPLE_KEY", err)
 	}
 }
 
@@ -86,12 +86,12 @@ func TestTwoSealingsOfOneValueDiffer(t *testing.T) {
 func TestAKeyThatIsNot64HexadecimalDigitsIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"", "abc", testKey[:63], testKey + "00", strings.Repeat("g", 64), " " + testKey[1:]} {
-		_, err := postgres.NewSealer(key)
+		_, err := postgres.NewSealer("EXAMPLE_KEY", key)
 		if err == nil {
 			t.Errorf("the key %q is accepted", key)
 			continue
 		}
-		if err.Error() != "the key is not 64 hexadecimal digits" {
+		if err.Error() != "EXAMPLE_KEY: the key is not 64 hexadecimal digits" {
 			t.Errorf("the error of the key %q is %q, want the key's form", key, err)
 		}
 	}
@@ -103,7 +103,7 @@ func TestASealedValueShorterThanItsNonceDoesNotOpenAndTheErrorNamesTheStoreKey(t
 	if err == nil {
 		t.Fatalf("a value shorter than its nonce opened to %q", value)
 	}
-	if !strings.Contains(err.Error(), "DUQ_STORE_KEY") {
-		t.Errorf("the error %q does not name DUQ_STORE_KEY", err)
+	if !strings.Contains(err.Error(), "EXAMPLE_KEY") {
+		t.Errorf("the error %q does not name EXAMPLE_KEY", err)
 	}
 }

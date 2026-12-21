@@ -85,9 +85,9 @@ func public() func(network, address string, conn syscall.RawConn) error {
 
 // openPostgres returns the core's database in Postgres of cfg, with the store of secrets sealed under storeKey.
 func openPostgres(ctx context.Context, cfg *pgxpool.Config, storeKey string) (database, error) {
-	sealer, err := secretspg.NewSealer(storeKey)
+	sealer, err := secretspg.NewSealer("DUQ_STORE_KEY", storeKey)
 	if err != nil {
-		return database{}, fmt.Errorf("DUQ_STORE_KEY: %w", err)
+		return database{}, err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

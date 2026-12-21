@@ -18,7 +18,7 @@ var storeKey = strings.Repeat("0123456789abcdef", 4)
 // newSecrets returns the store of secrets on the database of pool.
 func newSecrets(t *testing.T, pool *pgxpool.Pool) *secretspg.Store {
 	t.Helper()
-	sealer, err := secretspg.NewSealer(storeKey)
+	sealer, err := secretspg.NewSealer("DUQ_STORE_KEY", storeKey)
 	if err != nil {
 		t.Fatal(err)
 	}
