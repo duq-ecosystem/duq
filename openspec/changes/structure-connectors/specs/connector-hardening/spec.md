@@ -129,9 +129,10 @@ a response. None has a default in code.
 
 ### Requirement: The libraries of connector-hardening
 
-The capability SHALL add no library. A response is bounded by `http.MaxBytesReader`, a call and a request by
-`context.WithTimeout`, an address is refused by `net.Dialer.Control` over `net/netip`, and a result is cut at a
-character by `unicode/utf8`, all of the standard library.
+An address that is not public SHALL be refused by `code.dny.dev/ssrf` v0.3.0, its `Safe` as the
+`net.Dialer.Control` of the transport `cmd/duq` gives both clients, the only place that imports it. A response is
+bounded by `http.MaxBytesReader`, a call and a request by `context.WithTimeout`, and a result is cut at a character
+by `unicode/utf8`, all of the standard library.
 
 #### Scenario: Pipeline: A response of exactly the bound is read
 - **GIVEN** a client of the servers with the bound of 1000 bytes
@@ -142,7 +143,8 @@ character by `unicode/utf8`, all of the standard library.
 
 The capability SHALL have no lines of its own: its rules are lines of `internal/connectors/manager`,
 `internal/connectors/mcp` and `internal/connectors/registry`, counted in the budgets of `external-connectors` and
-`connector-sign-in`, and of `cmd/duq`, whose dialer's check is at most 12 lines of working code. Its tests are
+`connector-sign-in`, and of `cmd/duq`, whose `public()`, the dialer's check over `code.dny.dev/ssrf`, is at most
+12 lines of working code. Its tests are
 counted with the tests of those packages.
 
 #### Scenario: A change of a bound stays within the budget of its package
