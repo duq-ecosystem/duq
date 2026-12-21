@@ -158,12 +158,10 @@ func TestStepWithoutWatchIgnoresWhatTheEngineReports(t *testing.T) {
 	}
 }
 
+// Pipeline: Every error of the port crosses the engine service.
 func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 	t.Parallel()
-	for _, named := range []error{
-		engine.ErrSignedOut, engine.ErrNoText, engine.ErrCutOff, engine.ErrRefused, engine.ErrTimeout, engine.ErrNoUsage,
-		engine.ErrToolRejected, engine.ErrClosed,
-	} {
+	for _, named := range engine.Errors() {
 		t.Run(named.Error(), func(t *testing.T) {
 			t.Parallel()
 			failed := fmt.Errorf("example: %w", named)
