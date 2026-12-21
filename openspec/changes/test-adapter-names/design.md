@@ -1,7 +1,7 @@
 ## Context
 
-`grep -rlwE "native|claude|antigravity" --include=*_test.go` outside the engine adapters, the Telegram adapter,
-`test/integration` and `test/compose` finds eleven files in eight packages.
+`grep -rlwiE "native|claude|antigravity|telegram" --include=*_test.go` outside the engine adapters, the Telegram
+adapter, `test/integration` and `test/compose` finds the files this change edits.
 
 ## Goals / Non-Goals
 
