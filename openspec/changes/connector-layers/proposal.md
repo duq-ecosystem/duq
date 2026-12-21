@@ -9,7 +9,7 @@ closures of the application; and that several rules are written two or three tim
 ## What Changes
 
 - `internal/connectors` becomes the port package: the interfaces of the stores, of the servers and of the registry,
-  the values they carry, their errors. It imports the standard library only.
+  the values they carry, their errors. It imports the standard library and the tools port only.
 - The application of the connectors (the manager, the tools' provider, the sign-ins, the commands, the catalogue, the
   vault, the texts, the shipped list) moves to `internal/connectors/manager`, which the adapters do not import.
 - The callback of a sign-in is parsed and answered by `internal/api`, the inbound HTTP adapter; the sign-ins are given

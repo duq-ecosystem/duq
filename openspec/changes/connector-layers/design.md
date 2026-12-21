@@ -16,12 +16,13 @@ written once. Non-goals: any change the owner, the model or the browser observes
 errors) and `ClientDocument`, the constructor of a value. Everything else moves, unchanged in behaviour, to
 `internal/connectors/manager`: `Manager` (`manager.New`), `Provider` (`manager.NewProvider`), `SignIns`
 (`manager.NewSignIns`), `Commands`, the catalogue, the vault, the texts, the names, `featured.json` and its loader.
-Import rules: `internal/connectors` allows the standard library; `internal/connectors/manager` allows the standard
+Import rules: `internal/connectors` allows the standard library and `internal/tools`, as the engine port does: a call
+of a server returns `tools.Result`; `internal/connectors/manager` allows the standard
 library, `internal/connectors`, `internal/command`, `internal/secrets`, `internal/tools`, and is imported only by
 `cmd/duq`. The tests move with their code.
 
 **D-2. The callback.** `internal/api` declares `SignIns interface { Authorize(state string, a connectors.Authorization)
-bool; Refuse(state, code string) (error, bool) }`; `Public` takes it. `public.go` reads the query, replaces an error
+bool; Refuse(state, code string) (bool, error) }`; `Public` takes it. `public.go` reads the query, replaces an error
 code outside RFC 6749 §4.1.2.1 by `invalid_request`, calls one of the two methods and writes the three plain-text
 pages with the headers they have today. Each method takes the sign-in of the state, once, and reports whether the
 state was known; `Refuse` returns the error the sign-in ends with, whose text the page shows. `manager.SignIns` has
@@ -35,11 +36,12 @@ of both; `manager.New` takes both. The `nolint:interfacebloat` is removed.
 `Grants interface { Keep(ctx, grant json.RawMessage) error; Renew(ctx, renew func(kept json.RawMessage) (json.RawMessage, error)) error }`.
 `Renew` gives `renew` the grant kept last and keeps what it returns when it differs, one renewal of a server at a
 time. `OAuth` is `{Client ClientMetadata; Grant json.RawMessage; Grants Grants}`. The vault implements it and holds
-the lock; `mcp` calls `Renew` and inside it returns the kept grant when its token is valid, or the renewed one. The
+the lock; `mcp` calls `Renew` and inside it returns the kept grant when its token is valid, or the renewed one. A session's
+token source guards its own token with a mutex of its own, so a valid token is given without a read of the store. The
 port imports no `sync`. The scenario `Pipeline: A kept sign-in keeps its form` stays green.
 
 **D-5. Written once.** `connectors.StreamableHTTP` and `connectors.SSE` name the transports; `mcp`, `registry` and
-the manager use them. `Manager.named(ctx, connector, tools)` returns the tools named or every kept tool; `SetTools`
+the manager use them. `Manager.named(ctx, connector, tools)` returns the kept tools of the connector and the names chosen, those named or all of them, from one read of the store; `SetTools`
 and the card of `connectors_set_tools` call it. `asked(headers []Header) []Header` returns the required headers the
 owner must fill; `needsKey`, the card of `connectors_connect` and the vault call it.
 
