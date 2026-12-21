@@ -1,3 +1,25 @@
+## MODIFIED Requirements
+
+### Requirement: Text without marks is shown as written
+Text the model writes without marks SHALL appear as written, its line breaks included; a character escaped by a
+backslash and an entity reference such as `&amp;` SHALL appear as the character they stand for. Telegram's Markdown
+joins the lines of a paragraph by a space, so the adapter SHALL end every line of words outside a fenced code block
+that another line of words follows with two spaces, the hard line break of GitHub Flavored Markdown, in a message
+and in a draft alike.
+
+#### Scenario: Lines of plain text keep their line breaks
+- **WHEN** Duq's answer is the lines `first` and `second`
+- **THEN** the owner reads the lines `first` and `second`, not formatted
+
+#### Scenario: Pipeline: A line break inside a paragraph is sent as a hard line break
+- **WHEN** the channel sends the lines `first` and `second`, then after an empty line a fenced code block of two lines
+- **THEN** the Markdown of the message and of its draft is `first`, two spaces, a line break and `second`, and the
+  code block's lines are sent as they are
+
+#### Scenario: An escaped mark is shown as its character
+- **WHEN** Duq's answer is `2 \* 3 &amp; 4`
+- **THEN** the owner reads `2 * 3 & 4`, not formatted
+
 ## REMOVED Requirements
 
 ### Requirement: Code is shown in a monospace font
