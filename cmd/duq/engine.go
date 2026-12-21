@@ -12,8 +12,6 @@ import (
 	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 
-	"github.com/duq-ecosystem/duq/internal/credentials/file"
-	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
@@ -65,7 +63,9 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	engineCfg.Credentials = file.New(cfg.EngineDir)
+	if engineCfg.Credentials, err = cfg.credentials(adapter, nil); err != nil {
+		return err
+	}
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
@@ -142,7 +142,11 @@ func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) 
 		return nil, fmt.Errorf("DUQ_ENGINE_DIR: %w", err)
 	}
 	return func(store secrets.Store) (engine.Engine, error) {
-		engineCfg.Credentials = credentialsstore.New(store, name)
+		credentials, err := cfg.credentials(adapter, func() (secrets.Store, error) { return store, nil })
+		if err != nil {
+			return nil, err
+		}
+		engineCfg.Credentials = credentials
 		return adapter.New(engineCfg)
 	}, nil
 }
