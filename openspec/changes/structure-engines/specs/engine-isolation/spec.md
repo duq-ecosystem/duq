@@ -135,7 +135,7 @@ import the standard library, `google.golang.org/grpc`, `internal/gen/duq/engine/
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The package internal/credentials/file keeps a runtime's sign-in
-`internal/credentials/file` SHALL hold `New(dir string) adapter.Credentials`: the file `credential` of `dir` as the
+`internal/credentials/file` SHALL hold `New(dir string) *Credentials`: the file `credential` of `dir` as the
 port `adapter.Credentials`, written whole by `atomicfile.Write` with the mode 0600. It SHALL import the standard
 library, `internal/atomicfile` and `internal/engine/adapter`; only `cmd/duq` SHALL import it.
 
