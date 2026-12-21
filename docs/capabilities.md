@@ -58,7 +58,7 @@ feature, the MCP connectors; each part is a change of its own.
 | 36 | `engine-command` | The owner switches the engine from the chat: `/engine` shows the engine and a button for every other one, and a press switches | done |
 | 37 | `external-connectors` | The owner tells Duq to connect an MCP server from a catalogue or by its address, confirms it with one button, and Duq uses its tools; servers without a sign-in and with a key | done |
 | 38 | `connector-sign-in` | A connected MCP server that asks for OAuth is signed in to from the chat, as the MCP authorization specification says | done |
-| 39 | `tool-discovery` | With more tools than a model chooses well among, Duq gives the model a search over them instead of every definition | planned |
+| 39 | `tool-discovery` | With more tools than a model chooses well among, Duq gives the model a search over them instead of every definition | done |
 | 40 | `local-connectors` | An MCP server published as a package runs on the server in a container of its own and is connected like any other | planned |
 | 41 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
 | 42 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |

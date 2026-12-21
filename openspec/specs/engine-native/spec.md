@@ -11,7 +11,7 @@ as its sign-in.
 The `native` adapter SHALL call `POST <URL>/chat/completions` with the bearer key, model, system text, summary, context
 messages, and function definitions from `Request.Tools`. On `tool_calls`, it SHALL invoke `Request.Tools.Call` in order,
 append the tool exchange, and repeat until `stop`, summing usage and recording tool parts in `Reply.Message` (or failing
-with `the model tried to use a tool; tools are not available yet.` when no tools were offered).
+with `the model tried to use a tool Duq did not offer.` when no tools were offered).
 
 #### Scenario: Core answers through the native engine
 - **GIVEN** a running core with the engine `native`, signed in with a key the provider accepts
