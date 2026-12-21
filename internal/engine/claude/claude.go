@@ -7,6 +7,7 @@ package claude
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,6 +96,8 @@ func check(ctx context.Context, cfg adapter.Config, token string) error {
 type Engine struct {
 	*process.Kept[*cli]
 	cfg adapter.Config
+	// spawn starts a command of the CLI: process.Start, or in a test the test's process.
+	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
 // New returns the engine. The CLI starts with the first call.
@@ -104,7 +107,7 @@ func New(cfg adapter.Config) (engine.Engine, error) {
 
 // newEngine returns the engine of the configuration.
 func newEngine(cfg adapter.Config) *Engine {
-	return &Engine{Kept: process.NewKept[*cli](cfg), cfg: cfg}
+	return &Engine{Kept: process.NewKept[*cli](cfg), cfg: cfg, spawn: process.Start}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
@@ -150,7 +153,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string, off
 // running returns the running process of want, or starts another with the token and the tools of the offer: in the
 // session of want when it names one, in a new session when it does not.
 func (e *Engine) running(want run, token string, offer mcpbridge.Offer) (*cli, error) {
-	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return start(e.cfg, token, want, offer) })
+	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return e.start(token, want, offer) })
 }
 
 // token returns the kept token; without one the engine is signed out.

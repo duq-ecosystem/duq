@@ -32,7 +32,7 @@ func logTo() (*slog.Logger, *bytes.Buffer) {
 func TestAnExitTheAdapterAskedForIsNotLogged(t *testing.T) {
 	t.Parallel()
 	log, written := logTo()
-	stopped, _ := processtest.Awaiting(log)
+	stopped, _ := processtest.Awaiting(log, io.Discard)
 	if err := stopped.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}

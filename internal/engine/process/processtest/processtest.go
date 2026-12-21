@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os/exec"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/engine/process"
@@ -14,9 +15,9 @@ import (
 // ErrKilled is the error of the wait of a process the test killed.
 var ErrKilled = errors.New("signal: killed")
 
-// Awaiting returns a process that runs until its input is closed or it is killed, and the writer of its output, which
-// is closed when it exits; log gets what the process logs.
-func Awaiting(log *slog.Logger) (*process.Process, *io.PipeWriter) {
+// Awaiting returns a process that copies its input to input until its input is closed or it is killed, and the writer
+// of its output, which is closed when it exits; log gets what the process logs.
+func Awaiting(log *slog.Logger, input io.Writer) (*process.Process, *io.PipeWriter) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	killed := make(chan struct{})
@@ -29,7 +30,7 @@ func Awaiting(log *slog.Logger) (*process.Process, *io.PipeWriter) {
 		func() error {
 			read := make(chan error, 1)
 			go func() {
-				_, err := io.Copy(io.Discard, inR)
+				_, err := io.Copy(input, inR)
 				read <- err
 			}()
 			select {
@@ -39,4 +40,10 @@ func Awaiting(log *slog.Logger) (*process.Process, *io.PipeWriter) {
 				return errors.Join(inR.Close(), <-read, outW.Close(), ErrKilled)
 			}
 		}, log), outW
+}
+
+// Spawn returns the start of a runtime's command in the tests of an adapter: it starts no program, gives run the
+// command's arguments and environment, and returns the process run returns.
+func Spawn(run func(args, env []string) *process.Process) func(*exec.Cmd, *slog.Logger) (*process.Process, error) {
+	return func(cmd *exec.Cmd, _ *slog.Logger) (*process.Process, error) { return run(cmd.Args, cmd.Env), nil }
 }

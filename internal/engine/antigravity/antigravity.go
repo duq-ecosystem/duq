@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +90,8 @@ func Adapter() adapter.Adapter {
 type Engine struct {
 	*process.Kept[*runtime]
 	cfg adapter.Config
+	// spawn starts the runtime's command: process.Start, or in a test the test's process.
+	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
 // mcpConfig is where the runtime reaches Duq's tools.
@@ -102,7 +105,7 @@ type mcpConfig struct {
 
 // New returns the engine. The runtime starts with the first call.
 func New(cfg adapter.Config) (engine.Engine, error) {
-	return &Engine{Kept: process.NewKept[*runtime](cfg), cfg: cfg}, nil
+	return &Engine{Kept: process.NewKept[*runtime](cfg), cfg: cfg, spawn: process.Start}, nil
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
@@ -182,7 +185,7 @@ func (e *Engine) running(ctx context.Context, system string, mcp mcpConfig) (*ru
 		if err := writeFiles(e.cfg.Place.Dir, system, mcp.url, mcp.authorization); err != nil {
 			return nil, err
 		}
-		return start(ctx, e.cfg, system, mcp)
+		return e.start(ctx, system, mcp)
 	})
 }
 
