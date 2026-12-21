@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // EmptySchema is the input schema of a tool that names none: an object of any properties.
@@ -35,6 +36,14 @@ func (t Tool) Schema() json.RawMessage {
 		return json.RawMessage(EmptySchema)
 	}
 	return t.InputSchema
+}
+
+// Arguments returns the arguments of a call whose text is raw: an empty object when raw is blank, raw otherwise.
+func Arguments(raw string) json.RawMessage {
+	if strings.TrimSpace(raw) == "" {
+		return json.RawMessage("{}")
+	}
+	return json.RawMessage(raw)
 }
 
 // Result is the outcome of one call of a tool.

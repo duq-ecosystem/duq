@@ -9,6 +9,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
+func TestSummaryIsTheBlockOfAConversationsSummary(t *testing.T) {
+	t.Parallel()
+	if got, want := engine.Summary("Earlier."), "<conversation_summary>\nEarlier.\n</conversation_summary>"; got != want {
+		t.Fatalf("Summary = %q, want %q", got, want)
+	}
+}
+
 // Pipeline: The model's message is built by one function.
 // Pipeline: A reply has its parts in the port's order.
 func TestMessageHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {

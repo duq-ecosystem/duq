@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -148,7 +147,7 @@ func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]me
 	})
 	parts := make([]dialog.Part, 0, 2*len(w.ToolCalls))
 	for _, tc := range w.ToolCalls {
-		args := toolCallArgs(tc.Function.Arguments)
+		args := tools.Arguments(tc.Function.Arguments)
 		var res tools.Result
 		var err error
 		if json.Valid(args) {
@@ -168,13 +167,6 @@ func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]me
 		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})
 	}
 	return out, parts, nil
-}
-
-func toolCallArgs(raw string) json.RawMessage {
-	if strings.TrimSpace(raw) == "" {
-		return json.RawMessage("{}")
-	}
-	return json.RawMessage(raw)
 }
 
 func addUsage(total dialog.Usage, u *usage) dialog.Usage {

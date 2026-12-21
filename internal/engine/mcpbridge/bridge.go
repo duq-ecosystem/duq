@@ -27,10 +27,7 @@ const ServerName = "duq"
 // ToolPrefix is the prefix a runtime gives the name of each of Duq's tools: mcp__<server>__<tool>.
 const ToolPrefix = "mcp__" + ServerName + "__"
 
-const (
-	tokenBytes      = 32
-	emptyObjectArgs = `{}`
-)
+const tokenBytes = 32
 
 var errNoActiveStep = errors.New("no active step")
 
@@ -49,8 +46,8 @@ type Bridge struct {
 	mu         sync.Mutex
 	registered []string
 	step       *stepState
-	// err is the first error the provider returned since the last setStep.
-	err        error
+	// failure is the first error the provider returned since the last setStep.
+	failure    error
 	httpServer *http.Server
 	url        string
 	// served receives the error the HTTP server's Serve returned.
@@ -139,7 +136,7 @@ func (b *Bridge) setStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	}
 	b.registered = next
 	b.step = &stepState{provider: p}
-	b.err = nil
+	b.failure = nil
 	b.mu.Unlock()
 
 	if len(prev) > 0 {
@@ -155,12 +152,12 @@ func (b *Bridge) setStep(ctx context.Context, p tools.Provider) ([]tools.Tool, e
 	return listed, nil
 }
 
-// Err returns the first error the step's provider returned from Call since the last setStep: a failure of the core,
+// err returns the first error the step's provider returned from Call since the last setStep: a failure of the core,
 // which fails the step.
-func (b *Bridge) Err() error {
+func (b *Bridge) err() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.err
+	return b.failure
 }
 
 // TakeParts returns the recorded tool parts of the finished step and clears the active step provider so stray calls
@@ -177,9 +174,9 @@ func (b *Bridge) TakeParts() []dialog.Part {
 }
 
 // Taken returns the recorded tool parts of the finished step, as TakeParts does, and the first error its provider
-// returned, as Err does.
+// returned, as err does.
 func (b *Bridge) Taken() ([]dialog.Part, error) {
-	return b.TakeParts(), b.Err()
+	return b.TakeParts(), b.err()
 }
 
 // listen starts the loopback HTTP server once and returns its MCP endpoint URL. Subsequent calls return the same URL so
@@ -234,10 +231,7 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 		if st == nil || st.provider == nil {
 			return nil, errNoActiveStep
 		}
-		rawArgs := bytes.Clone(req.Params.Arguments)
-		if len(bytes.TrimSpace(rawArgs)) == 0 {
-			rawArgs = json.RawMessage(emptyObjectArgs)
-		}
+		rawArgs := tools.Arguments(string(req.Params.Arguments))
 		var id string
 		if req.ID.IsValid() {
 			id = fmt.Sprint(req.ID.Raw())
@@ -254,8 +248,8 @@ func (b *Bridge) toolHandler(name string) mcp.ToolHandler {
 		if err != nil {
 			resp.Content = err.Error()
 			resp.IsError = true
-			if b.err == nil {
-				b.err = err
+			if b.failure == nil {
+				b.failure = err
 			}
 		}
 		st.parts = append(st.parts, dialog.Part{

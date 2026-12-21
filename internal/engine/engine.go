@@ -81,6 +81,11 @@ func Message(thought bool, reasoning, text string, toolParts ...dialog.Part) dia
 	return m
 }
 
+// Summary returns the block of a conversation's summary that an engine gives its model before the messages.
+func Summary(text string) string {
+	return "<conversation_summary>\n" + text + "\n</conversation_summary>"
+}
+
 // Engine gives the model a context and returns its next message. The caller never runs two calls at once.
 type Engine interface {
 	// Step gives the model the context and returns its next message.
