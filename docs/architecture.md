@@ -30,8 +30,10 @@ connects to Duq by MCP or by A2A.
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
-  `secrets`, `nodes`, `memory`, `tools`, `tasks`), holding interfaces and their value types. Application: `internal/agent`, the use cases.
-  Adapters: one package per implementation, below its port (`internal/engine/antigravity`); an adapter of a store
+  `secrets`, `nodes`, `memory`, `tools`, `tasks`), holding interfaces, their value types and the constructors of
+  those values, and no logic of its adapters. Application: `internal/agent`, the use cases.
+  Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
+  one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an adapter of a store
   that a port declares lies below the name of what it stores (`internal/secrets/postgres` implements
   `secrets.Store`); `internal/api` is the inbound HTTP adapter of the core, and a command of the core is a value of
   the port `command` the application is given (`internal/command/enginecommand`). The programs `cmd/duq` and
@@ -47,7 +49,10 @@ connects to Duq by MCP or by A2A.
   `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
   `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
   `internal/engine/antigravity`. `internal/engine/transcript` imports the standard library, `internal/dialog` and `internal/engine`, and is
-  imported only by `internal/engine/claude` and `internal/engine/antigravity`. `internal/command` imports the standard
+  imported only by `internal/engine/claude` and `internal/engine/antigravity`. `internal/engine/process` imports the
+  standard library and `internal/engine`, and is imported only by `internal/engine/native`, `internal/engine/claude`
+  and `internal/engine/antigravity`; `internal/engine/claude` and `internal/engine/antigravity` also import
+  `internal/atomicfile`. An engine adapter reads nothing of the machine's environment past its configuration. `internal/command` imports the standard
   library only; `internal/command/enginecommand` imports the standard library and `internal/command`.
   `internal/credentials/store` imports the standard library, `internal/engine` and `internal/secrets`;
   `internal/api` imports the standard library, `internal/nodes` and `internal/connectors`; both are imported only by
