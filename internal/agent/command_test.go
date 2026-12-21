@@ -20,6 +20,7 @@ type probe struct {
 	err   error
 	mu    sync.Mutex
 	calls [][]string
+	ids   []string
 }
 
 func (*probe) Name() string { return "probe" }
@@ -27,6 +28,7 @@ func (*probe) Name() string { return "probe" }
 func (p *probe) Run(ctx context.Context, call command.Call) error {
 	p.mu.Lock()
 	p.calls = append(p.calls, call.Words)
+	p.ids = append(p.ids, call.ID)
 	p.mu.Unlock()
 	if p.err != nil {
 		return p.err
@@ -39,6 +41,13 @@ func (p *probe) Calls() [][]string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.calls)
+}
+
+// IDs returns the identifier of every call, in order.
+func (p *probe) IDs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.ids)
 }
 
 // newProbeCore returns the agent of the owner of paired whose one channel is ch and whose one command is p, and its
@@ -70,8 +79,9 @@ func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := p.Calls(); len(got) != 1 || !slices.Equal(got[0], []string{"one", "two"}) {
-		t.Errorf("probe ran with %q, want once with one and two", got)
+	if got, ids := p.Calls(), p.IDs(); len(got) != 1 || !slices.Equal(got[0], []string{"one", "two"}) ||
+		!slices.Equal(ids, []string{"telegram:7"}) {
+		t.Errorf("probe ran with %q as %q, want once with one and two as telegram:7", got, ids)
 	}
 	if got, want := ch.Sent(), []sentText{{owner, "probed"}}; !slices.Equal(got, want) {
 		t.Errorf("the owner is sent %q, want %q", sentTexts(got), sentTexts(want))

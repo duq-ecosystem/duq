@@ -79,7 +79,6 @@ type Agent struct {
 	channels map[string]channel.Channel
 	// defaultChannel is the name of the channel the owner is greeted in.
 	defaultChannel string
-	engines        Engines
 	connectors     Connectors
 	// commands are the commands of the core by name.
 	commands map[string]command.Command
@@ -121,8 +120,6 @@ type Parts struct {
 	Version  Version
 	// DefaultChannel is the name of the channel of Channels the owner is greeted in.
 	DefaultChannel string
-	// Engines are the engines the agent switches among.
-	Engines Engines
 	// Connectors answers the commands of the connectors.
 	Connectors Connectors
 	// Commands are the commands of the core the agent runs; no two have one name.
@@ -160,7 +157,7 @@ func New(p Parts) (*Agent, error) {
 	}
 	return &Agent{
 		log: p.Log, engine: p.Engine, gate: p.Gate, journal: p.Journal, identity: p.Identity, limits: p.Limits,
-		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel, engines: p.Engines,
+		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel,
 		connectors: p.Connectors, commands: commands, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}, nil
 }
@@ -251,8 +248,8 @@ func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
 }
 
 // accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
-// as its user and the name of its command, but the engine command and the connectors' commands, which the core answers
-// itself; anybody else is sent
+// as its user and the name of its command, but a command of the core, which runs past the journal, and the
+// connectors' commands, which the core answers itself; anybody else is sent
 // the stranger's reply, and nothing of the message is kept. A press on a choice is answered by choose. A reply that
 // cannot be sent is an error, so that the message is not confirmed.
 func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
@@ -284,9 +281,6 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 	}
 	if c, ok := a.commands[m.Command]; ok {
 		return a.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
-	}
-	if m.Command == engineCommand {
-		return a.answerEngine(ctx, ch, m)
 	}
 	if isConnectorCommand(m.Command) {
 		return a.answerConnectors(ctx, ch, m)

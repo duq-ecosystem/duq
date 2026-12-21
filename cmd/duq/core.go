@@ -18,6 +18,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/command"
+	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -253,17 +255,14 @@ func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store
 	if err != nil {
 		return err
 	}
-	engines := agent.Engines{
-		Current: cfg.Engine,
-		Names:   registry.Names(),
-		Switch: func(ctx context.Context, requestID, engine string) error {
-			return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
-		},
-	}
+	engines := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
+		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
+	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Journal: s.db.journal,
 		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: s.ch.Name(), Engines: engines, Connectors: manager.Command, Channels: []channel.Channel{s.ch},
+		DefaultChannel: s.ch.Name(), Connectors: manager.Command, Commands: []command.Command{engines},
+		Channels: []channel.Channel{s.ch},
 	})
 	return err
 }

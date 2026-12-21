@@ -13,12 +13,9 @@ import (
 // argument, when the owner, byOwner, pressed it; any other press is ignored.
 func (a *Agent) choose(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) error {
 	name, argument, found := strings.Cut(m.Choice.ID, ":")
-	if !byOwner || !found {
-		return nil
-	}
 	c, ok := a.commands[name]
-	if !ok {
-		return a.chooseEngine(ctx, ch, m)
+	if !byOwner || !found || !ok {
+		return nil
 	}
 	return a.runCommand(ctx, ch, m, c, []string{argument})
 }
