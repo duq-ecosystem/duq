@@ -162,6 +162,7 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 	t.Parallel()
 	for _, named := range []error{
 		engine.ErrSignedOut, engine.ErrNoText, engine.ErrCutOff, engine.ErrRefused, engine.ErrTimeout, engine.ErrNoUsage,
+		engine.ErrToolRejected, engine.ErrClosed,
 	} {
 		t.Run(named.Error(), func(t *testing.T) {
 			t.Parallel()

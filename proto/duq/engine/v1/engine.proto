@@ -52,6 +52,8 @@ enum FailureKind {
   FAILURE_KIND_REFUSED = 5;
   FAILURE_KIND_TIMEOUT = 6;
   FAILURE_KIND_NO_USAGE = 7;
+  FAILURE_KIND_TOOL_REJECTED = 8;
+  FAILURE_KIND_CLOSED = 9;
 }
 
 // Failure is the error a failed model call ended with.
