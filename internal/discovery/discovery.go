@@ -133,13 +133,7 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 		return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
 	}
 	if name == toolCall {
-		if len(args.Arguments) == 0 {
-			args.Arguments = json.RawMessage(`{}`)
-		}
-		if wrong := check(all[i], args.Arguments); wrong != "" {
-			return tools.Result{Content: args.Name + ": " + wrong, IsError: true}, nil
-		}
-		return p.inner.Call(ctx, args.Name, args.Arguments)
+		return p.call(ctx, all[i], args.Arguments)
 	}
 	text, err := json.Marshal(struct {
 		Name        string          `json:"name"`
@@ -147,6 +141,22 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 		InputSchema json.RawMessage `json:"input_schema"`
 	}{all[i].Name, all[i].Description, all[i].Schema()})
 	return tools.Result{Content: string(text)}, err
+}
+
+// call calls t of inner with the arguments, an empty object when there are none, after it checked them against the
+// input schema of t: a schema that cannot be read, or arguments that do not fit it, are an error result.
+func (p *provider) call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+	if len(arguments) == 0 {
+		arguments = json.RawMessage(`{}`)
+	}
+	wrong, unreadable := check(t, arguments)
+	switch {
+	case unreadable != nil:
+		return tools.Result{Content: "the schema of " + t.Name + " cannot be read: " + unreadable.Error(), IsError: true}, nil //nolint:nilerr // a schema Duq cannot read is an error result for the model, not a failure of the core.
+	case wrong != "":
+		return tools.Result{Content: t.Name + ": " + wrong, IsError: true}, nil
+	}
+	return p.inner.Call(ctx, t.Name, arguments)
 }
 
 // cut is the most characters of a tool's description a search returns.
@@ -184,15 +194,9 @@ func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		if !t.Deferred {
 			continue
 		}
-		var schema struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-			Required   []string                   `json:"required"`
-		}
-		if err := json.Unmarshal(t.Schema(), &schema); err != nil {
-			return tools.Result{}, err
-		}
+		properties, required := fields(t)
 		name := strings.ToLower(t.Name)
-		text := strings.ToLower(t.Description + " " + strings.Join(slices.Collect(maps.Keys(schema.Properties)), " "))
+		text := strings.ToLower(t.Description + " " + strings.Join(properties, " "))
 		score := 0
 		for _, word := range words {
 			switch {
@@ -204,7 +208,7 @@ func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		}
 		if score > 0 {
 			description := []rune(t.Description)
-			matches = append(matches, scored{found{t.Name, string(description[:min(len(description), cut)]), schema.Required}, score})
+			matches = append(matches, scored{found{t.Name, string(description[:min(len(description), cut)]), required}, score})
 		}
 	}
 	slices.SortStableFunc(matches, func(a, b scored) int { return b.score - a.score })
@@ -220,18 +224,34 @@ func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 	return tools.Result{Content: string(text)}, err
 }
 
-// check returns why the arguments do not fit the input schema of t, or ""; a schema that does not resolve is not
-// checked against.
-func check(t tools.Tool, arguments json.RawMessage) string {
+// fields returns the names of the top-level properties of the input schema of t and of the required ones, none of
+// either when the schema cannot be read.
+func fields(t tools.Tool) (properties, required []string) {
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if json.Unmarshal(t.Schema(), &schema) != nil {
+		return nil, nil
+	}
+	return slices.Collect(maps.Keys(schema.Properties)), schema.Required
+}
+
+// check returns why the arguments, which are JSON, do not fit the input schema of t, or "", and err when the schema
+// does not unmarshal or resolve.
+func check(t tools.Tool, arguments json.RawMessage) (reason string, err error) {
 	var schema jsonschema.Schema
+	if err := json.Unmarshal(t.Schema(), &schema); err != nil {
+		return "", err
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return "", err
+	}
 	var instance any
-	if json.Unmarshal(t.Schema(), &schema) != nil || json.Unmarshal(arguments, &instance) != nil {
-		return ""
+	json.Unmarshal(arguments, &instance) //nolint:errcheck,gosec // the arguments are a JSON value of the call's own arguments.
+	if err := resolved.Validate(instance); err != nil {
+		return err.Error(), nil //nolint:nilerr // arguments that do not fit are the reason, not a failure of the schema.
 	}
-	if resolved, err := schema.Resolve(nil); err == nil {
-		if err := resolved.Validate(instance); err != nil {
-			return err.Error()
-		}
-	}
-	return ""
+	return "", nil
 }
