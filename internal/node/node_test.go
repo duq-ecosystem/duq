@@ -302,7 +302,7 @@ func TestTheNodePausesBeforeItOpensItsTunnelAgain(t *testing.T) {
 		ceiling := time.Duration(float64(cfg.MaxDelay) * (1 + cfg.Jitter))
 		floor := time.Duration(float64(cfg.MaxDelay) * (1 - cfg.Jitter))
 		last := <-c.opened
-		var pauses []time.Duration
+		pauses := make([]time.Duration, 0, 20)
 		for range 20 {
 			opened := <-c.opened
 			pauses = append(pauses, opened.Sub(last))
