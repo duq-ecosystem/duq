@@ -16,14 +16,7 @@ import (
 func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 	t.Parallel()
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	first, err := pairing.Code()
-	if err != nil {
-		t.Fatalf("Code() returned %v", err)
-	}
-	second, err := pairing.Code()
-	if err != nil {
-		t.Fatalf("Code() returned %v", err)
-	}
+	first, second := pairing.Code(), pairing.Code()
 	for _, code := range []string{first, second} {
 		if len(code) != 8 || strings.Trim(code, alphabet) != "" {
 			t.Errorf("the code %q is not 8 characters of %s", code, alphabet)

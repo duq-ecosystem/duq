@@ -38,12 +38,10 @@ func NewSealer(variable, key string) (*Sealer, error) {
 }
 
 // Seal returns a fresh random nonce followed by the value sealed under name.
-func (s *Sealer) Seal(name, value string) ([]byte, error) {
+func (s *Sealer) Seal(name, value string) []byte {
 	nonce := make([]byte, s.aead.NonceSize(), s.aead.NonceSize()+len(value)+s.aead.Overhead())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return s.aead.Seal(nonce, nonce, []byte(value), []byte(name)), nil
+	_, _ = rand.Read(nonce) // crypto/rand.Read never returns an error.
+	return s.aead.Seal(nonce, nonce, []byte(value), []byte(name))
 }
 
 // Open returns the value that sealed holds under name.

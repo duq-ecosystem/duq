@@ -19,12 +19,10 @@ const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const codeBytes = 5
 
 // Code returns a new pairing code of random characters of codeAlphabet.
-func Code() (string, error) {
+func Code() string {
 	b := make([]byte, codeBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base32.NewEncoding(codeAlphabet).WithPadding(base32.NoPadding).EncodeToString(b), nil
+	_, _ = rand.Read(b) // crypto/rand.Read never returns an error.
+	return base32.NewEncoding(codeAlphabet).WithPadding(base32.NoPadding).EncodeToString(b)
 }
 
 // Owners is what the pairing asks of the identity.

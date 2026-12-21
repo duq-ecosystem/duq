@@ -33,10 +33,7 @@ func (p program) pairCommand(flags *flag.FlagSet) func(context.Context) error {
 // pair prints the link of a new pairing code in the default channel, waits for the person who sends the code there,
 // makes that person the owner and prints the person's name.
 func (p program) pair(ctx context.Context) error {
-	code, err := pairing.Code()
-	if err != nil {
-		return err
-	}
+	code := pairing.Code()
 	ch, err := p.pairing(ctx)
 	if err != nil {
 		return err
