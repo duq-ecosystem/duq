@@ -9,7 +9,7 @@
 ## 2. The rules
 
 - [x] 2.1 The rows of `AGENTS.md` of `internal/connectors`, `internal/connectors/mcp`, `internal/connectors/registry` and `cmd/duq`
-- [ ] 2.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`
+- [x] 2.2 Build, linter, unit tests, integration tests, `openspec validate --all --strict`
 
 ## 3. Production
 
