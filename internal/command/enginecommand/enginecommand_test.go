@@ -37,14 +37,32 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 		want  []command.Reply
 		asked []string
 	}{
-		{"the menu offers every other engine", nil, nil, []command.Reply{{Text: "Engine: three",
-			Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
-			Plain:   "Switch: /engine one, /engine two"}}, nil},
-		{"the engine the core runs on is answered without the node", []string{"three"}, nil, texts("Engine: three"), nil},
-		{"the node's error is told", []string{"two"}, errors.New("boom"),
-			texts("Switching the engine to two.", "Engine not switched: boom"), []string{"example:7 two"}},
-		{"a switch that did not restart the core is told", []string{"two"}, nil,
-			texts("Switching the engine to two.", "Engine not switched: the stack was not started again."), []string{"example:7 two"}},
+		{
+			name: "the_menu_offers_every_other_engine",
+			want: []command.Reply{{
+				Text:    "Engine: three",
+				Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
+				Plain:   "Switch: /engine one, /engine two",
+			}},
+		},
+		{
+			name:  "the_engine_the_core_runs_on_is_answered_without_the_node",
+			words: []string{"three"},
+			want:  texts("Engine: three"),
+		},
+		{
+			name:  "the_nodes_error_is_told",
+			words: []string{"two"},
+			err:   errors.New("boom"),
+			want:  texts("Switching the engine to two.", "Engine not switched: boom"),
+			asked: []string{"example:7 two"},
+		},
+		{
+			name:  "a_switch_that_did_not_restart_the_core_is_told",
+			words: []string{"two"},
+			want:  texts("Switching the engine to two.", "Engine not switched: the stack was not started again."),
+			asked: []string{"example:7 two"},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -56,7 +74,7 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 			}, c.words...)
 
 			if err != nil || !reflect.DeepEqual(got, c.want) || !reflect.DeepEqual(asked, c.asked) {
-				t.Fatalf("Run returned %v, replied %+v and asked %q; want %+v and %q", err, got, asked, c.want, c.asked)
+				t.Errorf("Run(%q) = %v, replied %+v and asked %q; want nil, %+v and %q", c.words, err, got, asked, c.want, c.asked)
 			}
 		})
 	}
@@ -71,8 +89,10 @@ func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
 		return ctx.Err()
 	}, "two")
 
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(got, []command.Reply{{Text: "Switching the engine to two."}}) {
-		t.Fatalf("Run returned %v and replied %+v, want %v, which leaves the message unconfirmed, after the first reply", err, got, context.Canceled)
+	want := []command.Reply{{Text: "Switching the engine to two."}}
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(got, want) {
+		t.Errorf("Run(two) = %v and replied %+v; want %v, which leaves the message unconfirmed, and %+v",
+			err, got, context.Canceled, want)
 	}
 }
 
@@ -86,6 +106,6 @@ func TestPipelineTheEngineCommandDoesNotSeeALaterChangeOfTheNamesItWasGiven(t *t
 	err := c.Run(t.Context(), command.Call{Reply: func(_ context.Context, r command.Reply) error { got = r; return nil }})
 
 	if err != nil || got.Plain != "Switch: /engine one" {
-		t.Fatalf("Run returned %v and replied %+v, want the choice of one", err, got)
+		t.Errorf("Run() = %v and replied %+v; want nil and the plain line %q", err, got, "Switch: /engine one")
 	}
 }
