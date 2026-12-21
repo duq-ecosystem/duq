@@ -408,7 +408,8 @@ func (s toolCallServer) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest,
 	})
 }
 
-func TestToolCallWithoutProviderReturnsErrorResult(t *testing.T) {
+// Pipeline: A tool call with no tool offered ends the call.
+func TestAToolCallWithNoToolOfferedEndsTheCall(t *testing.T) {
 	t.Parallel()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
@@ -427,16 +428,14 @@ func TestToolCallWithoutProviderReturnsErrorResult(t *testing.T) {
 	})
 	c := dial(t, lis)
 
-	reply, err := c.Step(t.Context(), engine.Request{})
-	if err != nil {
-		t.Fatalf("Step: %v", err)
+	_, err := c.Step(t.Context(), engine.Request{})
+	if err == nil || !strings.Contains(err.Error(), `"ping"`) {
+		t.Fatalf("Step: %v, want an error that names the tool %q", err, "ping")
 	}
-	if reply.Message.Text() != "ok" {
-		t.Errorf("reply text = %q, want %q", reply.Message.Text(), "ok")
-	}
-	got := <-result
-	if got.GetId() != "tc-1" || !got.GetIsError() || got.GetContent() == "" {
-		t.Errorf("tool result = %+v, want id=tc-1, is_error=true, non-empty content", got)
+	select {
+	case got := <-result:
+		t.Errorf("the client answered the tool call with %+v", got)
+	default:
 	}
 }
 

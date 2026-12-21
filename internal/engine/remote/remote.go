@@ -129,13 +129,14 @@ func handleToolCall(
 	})
 }
 
+// runToolCall runs the served engine's tool call on the provider; a call when no tool was offered is an error.
 func runToolCall(ctx context.Context, provider tools.Provider, tc *enginev1.ToolCall) (*enginev1.ToolResult, error) {
-	res := tools.UnknownTool(tc.GetName())
-	if provider != nil {
-		var err error
-		if res, err = provider.Call(ctx, tc.GetName(), json.RawMessage(tc.GetArguments())); err != nil {
-			return nil, err
-		}
+	if provider == nil {
+		return nil, fmt.Errorf("remote: the engine called the tool %q in a call that offered no tool", tc.GetName())
+	}
+	res, err := provider.Call(ctx, tc.GetName(), json.RawMessage(tc.GetArguments()))
+	if err != nil {
+		return nil, err
 	}
 	return &enginev1.ToolResult{
 		Id:      tc.GetId(),
