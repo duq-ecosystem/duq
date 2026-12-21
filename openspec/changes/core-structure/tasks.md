@@ -1,6 +1,6 @@
 ## 1. The gate and the parts of the agent
 
-- [ ] 1.1 `approval.NewGate` takes a provider always: remove the three `inner == nil` branches; the tests give an empty `toolstest.Memory`
+- [x] 1.1 `approval.NewGate` takes a provider always: remove the three `inner == nil` branches; the tests give an empty `toolstest.Memory`
 - [ ] 1.2 `agent.Parts` and `agent.New(Parts) (*Agent, error)` with the checks of D-3; tests of the two `Pipeline:` scenarios of the second requirement and of the default channel
 
 ## 2. The commands

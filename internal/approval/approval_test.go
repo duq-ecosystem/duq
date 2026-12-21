@@ -183,7 +183,7 @@ func TestArgumentsAreNormalizedAndMalformedJSONIsRefused(t *testing.T) {
 	}
 }
 
-func TestExecuteApprovedAndNilProvider(t *testing.T) {
+func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{
@@ -212,20 +212,6 @@ func TestExecuteApprovedAndNilProvider(t *testing.T) {
 		t.Fatalf("underlying Calls = %+v, want one delete_note call with frozen arguments", calls)
 	}
 
-	nilGate := approval.NewGate(nil)
-	nilView := nilGate.ForTurn(&spyRecorder{}, func() string { return "1-1" })
-	list, err := nilView.List(t.Context())
-	if err != nil || len(list) != 0 {
-		t.Fatalf("nil gate List returned %+v, %v; want empty list", list, err)
-	}
-	res, err = nilView.Call(t.Context(), "anything", json.RawMessage(`{}`))
-	if err != nil || !res.IsError || !strings.Contains(res.Content, "anything") {
-		t.Fatalf("nil gate Call returned %+v, %v; want IsError=true naming anything", res, err)
-	}
-	res, err = nilGate.ExecuteApproved(t.Context(), pending)
-	if err != nil || !res.IsError || !strings.Contains(res.Content, "delete_note") {
-		t.Fatalf("nil gate ExecuteApproved returned %+v, %v; want IsError=true naming delete_note", res, err)
-	}
 }
 
 func TestRecorderFailureNeverCallsProvider(t *testing.T) {

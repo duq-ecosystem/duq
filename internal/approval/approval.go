@@ -31,7 +31,7 @@ type Gate struct {
 	inner tools.Provider
 }
 
-// NewGate constructs an approval gate wrapping inner. A nil inner offers zero tools.
+// NewGate constructs an approval gate wrapping inner.
 func NewGate(inner tools.Provider) *Gate {
 	return &Gate{inner: inner}
 }
@@ -47,9 +47,6 @@ func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
 // ExecuteApproved runs a previously gated call with its exact frozen arguments. It is the only entry point through
 // which a Consequences tool invokes the underlying provider.
 func (g *Gate) ExecuteApproved(ctx context.Context, p Pending) (tools.Result, error) {
-	if g.inner == nil {
-		return tools.UnknownTool(p.Tool), nil
-	}
 	return g.inner.Call(ctx, p.Tool, p.Arguments)
 }
 
@@ -60,9 +57,6 @@ type turnView struct {
 }
 
 func (v *turnView) List(ctx context.Context) ([]tools.Tool, error) {
-	if v.gate.inner == nil {
-		return nil, nil
-	}
 	return v.gate.inner.List(ctx)
 }
 
