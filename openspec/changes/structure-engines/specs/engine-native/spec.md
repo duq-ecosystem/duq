@@ -51,13 +51,15 @@ only importer of `internal/engine/native`, `internal/engine/claude` and `interna
 - **THEN** it exits with a non-zero code and `duq: DUQ_ENGINE: no engine adapter named "nothing"`
 
 ### Requirement: The package internal/engine/native is the adapter of a model provider
-`internal/engine/native` SHALL hold the adapter `native`: one streamed chat completion per round of a step, the
-conversion of a conversation into the library's parameters, and the key as its sign-in. It SHALL import the standard
-library, `internal/engine`, `internal/engine/adapter`, `internal/engine/process`, `internal/dialog`, `internal/tools`
-and `github.com/openai/openai-go/v4`. It SHALL start no program and read no file and no variable.
+`internal/engine/native` SHALL hold the adapter `native`: one streamed chat completion per round of a step, its
+own client of the provider's chat completion protocol, the conversion of a conversation into the protocol's messages,
+and the key as its sign-in. It SHALL import the standard library, `internal/engine`, `internal/engine/adapter`,
+`internal/engine/process`, `internal/dialog` and `internal/tools`, and nothing else. It SHALL start no program and
+read no file and no variable.
 
-#### Scenario: Pipeline: The provider's library is used by the native adapter only
-- **WHEN** a file outside `internal/engine/native` imports `github.com/openai/openai-go/v4`
+#### Scenario: Pipeline: The native adapter imports no library of a provider
+- **WHEN** a file of `internal/engine/native` imports a module outside the standard library and the packages its rule
+  names
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The package internal/credentials/store keeps the key in the store of secrets
@@ -152,10 +154,16 @@ None has a default in code.
 - **THEN** it exits with a non-zero code and its error names `DUQ_ENGINE`
 
 ### Requirement: The libraries of engine-native
-The adapter SHALL call the provider by `github.com/openai/openai-go/v4`: its client with no retry, its streaming
-call and its `ChatCompletionAccumulator`. Written by hand SHALL be only the conversion between `dialog.Message` and
-the library's parameters and the reading of `reasoning_content` from a delta's extra fields, a field of the provider
-outside the protocol. No server-sent event and no request or response type SHALL be written by hand.
+The adapter SHALL call the provider by `net/http` with no retry and SHALL write by hand the protocol's types, the
+reading of the stream up to `data: [DONE]` with the merge of tool-call deltas, `do`, and the conversion of messages.
+No library of the protocol SHALL be used: `github.com/sashabaranov/go-openai` v1.44.0 ends a stream cut off before
+`data: [DONE]` with the same `io.EOF` as a finished one (`stream_reader.go`), and drops an empty `content` the
+adapter sends with tool calls (`chat.go`).
+
+#### Scenario: Pipeline: A stream that ends before it is done fails the step
+- **GIVEN** a transport whose stream carries a content chunk and ends without `data: [DONE]`
+- **WHEN** a step runs
+- **THEN** it returns the error `the model provider's stream ended early.`
 
 #### Scenario: Pipeline: The model's thinking reaches the watcher
 - **GIVEN** a transport whose stream carries `reasoning_content` chunks and then content chunks
@@ -164,7 +172,7 @@ outside the protocol. No server-sent event and no request or response type SHALL
 
 ### Requirement: The budget of engine-native
 Working code, without blank and comment lines, SHALL be at most: `internal/engine` 50, `internal/engine/adapter`
-45, `internal/engine/registry` 27, `internal/engine/native` 370, `internal/credentials/store` 28; 520 in all. Tests
+45, `internal/engine/registry` 27, `internal/engine/native` 491, `internal/credentials/store` 28; 641 in all. Tests
 SHALL be at most: `internal/engine` 20, `internal/engine/native` 370, `internal/credentials/store` 28, the doubles
 of `internal/engine/enginetest` 60, none in `adapter` and `registry`; 478 in all.
 

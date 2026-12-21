@@ -19,7 +19,7 @@ Lines are working code without blank and comment lines, counted on `master` (now
 | `internal/engine` | The port of a model call | `dialog`, `tools`; no `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall` | anyone | 100 → 50 | 53 → 20 | `engine-native` |
 | `internal/engine/adapter` | What an engine adapter declares, with its sign-in's ports | `engine` | the adapters, `registry`, `process`, `enginetest`, `credentials/*`, `install`, `provision`, `cmd/duq` | 0 → 45 | 0 → 0 | `engine-native` |
 | `internal/engine/registry` | The adapters by name | `adapter`, the three adapters | `cmd/duq`, `install`, `provision` | 27 → 27 | 0 → 0 | `engine-native` |
-| `internal/engine/native` | The adapter of a model provider | `engine`, `adapter`, `process`, `dialog`, `tools`, `github.com/openai/openai-go/v4` | `registry` | 495 → 370 | 693 → 370 | `engine-native` |
+| `internal/engine/native` | The adapter of a model provider | `engine`, `adapter`, `process`, `dialog`, `tools` | `registry` | 495 → 491 | 693 → 370 | `engine-native` |
 | `internal/credentials/store` | The key as a row of the store of secrets | `adapter`, `secrets` | `cmd/duq` | 30 → 28 | 60 → 28 | `engine-native` |
 | `internal/engine/enginetest` | The doubles of the engine's ports | `engine`, `adapter` | tests | 0 → 0 | 0 → 60 | `engine-native` |
 | `internal/engine/claude` | The adapter of the Claude Code CLI | `engine`, `adapter`, `process`, `mcpbridge`, `transcript`, `dialog`, `atomicfile`, `uuid`, `pty`, `midterm`, `x/ansi`, `cancelreader`, `x/term` | `registry` | 663 → 560 | 464 → 290 | `engine-claude` |
@@ -29,7 +29,7 @@ Lines are working code without blank and comment lines, counted on `master` (now
 | `internal/engine/remote` | The engine port over gRPC | `engine`, `dialog`, `tools`, `internal/gen/duq/engine/v1`, `google.golang.org/grpc` | `cmd/duq` | 425 → 430 | 527 → 430 | `engine-isolation` |
 | `internal/engine/antigravity` | The adapter of the Antigravity CLI | `engine`, `adapter`, `process`, `mcpbridge`, `transcript`, `dialog`, `tools`, `atomicfile`, `github.com/coder/acp-go-sdk` | `registry` | 530 → 470 | 323 → 240 | `engine-isolation` |
 | `internal/credentials/file` | A runtime's sign-in in a file | `adapter`, `atomicfile` | `cmd/duq` | 37 → 37 | 76 → 37 | `engine-isolation` |
-| **The group** | | | | **2 719 → 2 467** | **2 714 → 1 890** | |
+| **The group** | | | | **2 719 → 2 588** | **2 714 → 1 890** | |
 
 Outside the group's packages, stated in `engine-command` because that spec is in the group: `internal/command`
 (20 → 20, no tests) and `internal/command/enginecommand` (53 → 50, tests 157 → 50, and 20 of `commandtest`). The
@@ -43,8 +43,9 @@ knows `engine` alone.
 ### The share
 
 The group's share of the repository's 5 000 lines is 1 300. The smallest numbers that hold every capability sum to
-2 467: 1 167 above the share. Nothing in the group is hand-written where a library exists once the changes in flight
-land; what remains is what three engines and one container boundary cost. By package (the parts are read off the
+2 588: 1 288 above the share. Nothing in the group is hand-written where a library exists once the changes in flight
+land, but the native adapter's client of the provider, kept by the owner's decision of 21.12.2026 for the reason
+`engine-native` states under its libraries; what remains is what three engines and one container boundary cost. By package (the parts are read off the
 files and rounded; the package's number is the budget):
 
 - `claude` 560: the reading of the CLI's stream-json lines (their types 60, the step loop and its outcomes 150, the
@@ -57,8 +58,10 @@ files and rounded; the package's number is the budget):
 - `remote` 430: the conversion of the port's values to the proto messages and back 110, the client 110, the
   server with the watcher's sender 90, the matching of tool calls to their results on the stream 120. `node-tunnel`
   kept the matching: the tunnel serves a node's link, not a step's stream.
-- `native` 370: after the provider's library, the conversion of a conversation with its tool rounds 150, the step
-  loop with its tool calls and usage 130, the errors 30, the sign-in 45, the adapter 15.
+- `native` 491: its own client of the chat completion protocol (the request, response, chunk and usage types 80,
+  the reading of the stream with the merge of tool-call deltas 85, `do` with its statuses 30), the conversion of a
+  conversation with its tool rounds and of the reply 80, the step loop with its tools, tool calls and usage 140, the
+  sign-in 53, the adapter 23. No library of the protocol tells a stream cut off on the way from a finished one.
 - `mcpbridge` 200 and `process` 190: shared once by the two runtime adapters; without them each adapter holds its
   own copy.
 - `engine` 50, `adapter` 45, `registry` 27, `transcript` 60, `credentials` 65: at their floor.
@@ -105,7 +108,7 @@ No change in flight covers these.
   `adapter.Credentials` and `adapter.Dialogue`. They use `internal/engine/enginetest` once `agent-runner` brings it.
 - **G-5** The working code the changes in flight leave is above the number in `claude` (566 → 560), `antigravity`
   (486 → 470: `allowsTool` keeps the one form of a tool's name the runtime is observed to send on the production
-  installation), `native` (374 → 370) and `mcpbridge` (201 → 200).
+  installation) and `mcpbridge` (201 → 200).
 - **G-6** The pipeline scenarios added by this change that no unit test shows yet get their tests: the list is made
   by reading each added `Pipeline:` scenario against the tests on `master` after the changes in flight.
 
