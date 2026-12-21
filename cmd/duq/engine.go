@@ -22,7 +22,7 @@ import (
 // serveConfig is what duq engine reads besides where the runtime is: the engine adapter and the address it serves the
 // engine port at.
 type serveConfig struct {
-	RuntimeConfig
+	NamedRuntimeConfig
 	EngineAddrConfig
 }
 
@@ -55,15 +55,11 @@ func (p program) serveEngine(ctx context.Context) error {
 	if !adapter.Runtime {
 		return fmt.Errorf("DUQ_ENGINE: the engine %s has no runtime", cfg.Engine)
 	}
-	engineCfg, err := p.engineConfig(cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.out, nil)))
+	engineCfg, err := p.engineConfig(cfg.Engine, cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.out, nil)))
 	if err != nil {
 		return err
 	}
-	store, closeDatabase := p.lazyStore(ctx)
-	defer closeDatabase()
-	if engineCfg.Credentials, err = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, store); err != nil {
-		return err
-	}
+	engineCfg.Credentials = runtimeCredentials(adapter, engineCfg.Place.Dir)
 	eng, err := adapter.New(engineCfg)
 	if err != nil {
 		return err
@@ -129,16 +125,14 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, erro
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return nil, err
 	}
-	engineCfg, err := p.engineConfig(cfg, adapter, log)
+	engineCfg, err := p.engineConfig(name, cfg, adapter, log)
 	if err != nil {
 		return nil, err
 	}
 	return func(store secrets.Store) (engine.Engine, error) {
-		engineCfg.Credentials, err = credentials(adapter, name, engineCfg.Place.Dir, func() (secrets.Store, error) { return store, nil })
-		if err != nil {
-			return nil, err
-		}
-		return adapter.New(engineCfg)
+		withSignIn := engineCfg
+		withSignIn.Credentials = storeCredentials(adapter, name, store)
+		return adapter.New(withSignIn)
 	}, nil
 }
 

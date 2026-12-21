@@ -36,10 +36,16 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// RuntimeConfig names the engine adapter and the seconds a step may take: what every engine reads.
+// RuntimeConfig is the seconds a step may take: what every engine reads besides its name.
 type RuntimeConfig struct {
-	EngineName
 	EngineTimeout environment.Seconds `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+}
+
+// NamedRuntimeConfig is RuntimeConfig with the name of the engine adapter: what a command that runs the engine
+// reads.
+type NamedRuntimeConfig struct {
+	EngineName
+	RuntimeConfig
 }
 
 // ProviderPlace is the address of the model provider: what only an adapter without a runtime, which calls one, reads.
@@ -60,21 +66,22 @@ type RuntimePlace struct {
 	Path          string                   `env:"PATH"`
 }
 
-// credentials returns where the sign-in of the adapter named name is kept: nowhere, nil, for an adapter that keeps
-// nothing; the file of the engine's directory dir for an adapter with a runtime; otherwise the row of the store of
-// secrets that store opens, which is opened only then.
-func credentials(adapter engineadapter.Adapter, name, dir string, store func() (secrets.Store, error)) (engineadapter.Credentials, error) {
-	switch {
-	case !adapter.Credentials:
-		return nil, nil //nolint:nilnil // nil is the place of an adapter that keeps nothing of its sign-in.
-	case adapter.Runtime:
-		return dirCredentials{file.New(dir)}, nil
+// runtimeCredentials returns where the sign-in of an adapter with a runtime is kept: the file of the engine's
+// directory dir, or nowhere, nil, for an adapter that keeps nothing.
+func runtimeCredentials(adapter engineadapter.Adapter, dir string) engineadapter.Credentials {
+	if !adapter.Credentials {
+		return nil
 	}
-	s, err := store()
-	if err != nil {
-		return nil, err
+	return dirCredentials{file.New(dir)}
+}
+
+// storeCredentials returns where the sign-in of the adapter without a runtime named name is kept: its row of the store
+// of secrets store, or nowhere, nil, for an adapter that keeps nothing.
+func storeCredentials(adapter engineadapter.Adapter, name string, store secrets.Store) engineadapter.Credentials {
+	if !adapter.Credentials {
+		return nil
 	}
-	return credentialsstore.New(s, name), nil
+	return credentialsstore.New(store, name)
 }
 
 // dirCredentials is the sign-in kept in the file of the engine's directory, whose errors name DUQ_ENGINE_DIR.
@@ -192,10 +199,10 @@ func engineAdapter(name string) (engineadapter.Adapter, error) {
 	return adapter, nil
 }
 
-// engineConfig returns the configuration the engine adapter of cfg, adapter, gets, with the model of the level
-// default; for an adapter with a runtime, it reads where the runtime is, and for one without, where its model
+// engineConfig returns the configuration the engine adapter named name, adapter, gets with cfg, with the model of the
+// level default; for an adapter with a runtime, it reads where the runtime is, and for one without, where its model
 // provider is. Where its sign-in is kept is not set here.
-func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
+func (p program) engineConfig(name string, cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
 		return engineadapter.Config{}, err
@@ -204,7 +211,7 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, 
 		return engineadapter.Config{}, err
 	}
 	engineCfg := engineadapter.Config{
-		Model: table[models.Default][cfg.Engine], Log: log, Timeout: cfg.EngineTimeout.Duration(),
+		Model: table[models.Default][name], Log: log, Timeout: cfg.EngineTimeout.Duration(),
 	}
 	if !adapter.Runtime {
 		var provider ProviderPlace
