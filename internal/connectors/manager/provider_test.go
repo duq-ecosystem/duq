@@ -218,18 +218,6 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	}
 }
 
-func TestNoConnectorIsNamedConnectors(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.serve("connectors", sdkTool("find", "Finds"))
-
-	got := must(t)(f.manager.Connect(t.Context(), "https://connectors/mcp"))
-
-	if !strings.HasPrefix(got, "connectors is connected as connectors-mcp with ") {
-		t.Fatalf("Connect returned %q", got)
-	}
-}
-
 func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

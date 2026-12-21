@@ -3,6 +3,7 @@ package manager
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,13 +27,13 @@ func entryNames(name string) (first, second string) {
 }
 
 // connectorName returns s in lower case with every run of other characters than a-z and 0-9 turned into one dash,
-// without dashes at its ends, of at most nameLength characters. The name connectors, which begins the names of the
-// managing tools, becomes connectors-mcp.
+// without dashes at its ends, of at most nameLength characters. A reserved name, connectors, which begins the names
+// of the managing tools, or refresh or remove, the words of /connectors, gets -mcp after it.
 func connectorName(s string) string {
 	name := strings.Trim(outsideName.ReplaceAllString(strings.ToLower(s), "-"), "-")
 	name = strings.TrimRight(name[:min(len(name), nameLength)], "-")
-	if name == "connectors" {
-		return "connectors-mcp"
+	if slices.Contains([]string{"connectors", "refresh", "remove"}, name) {
+		return name + "-mcp"
 	}
 	return name
 }
