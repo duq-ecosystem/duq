@@ -10,8 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
-	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -28,7 +26,7 @@ const streamableHTTP = "streamable-http"
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
 	store     Store
-	client    *mcp.Client
+	client    Servers
 	catalogue *catalogue
 	vault     *vault
 	signIns   *SignIns
@@ -39,7 +37,7 @@ type Manager struct {
 // NewManager returns the manager of the connectors in store, reached by client, found in the shipped list and in
 // the registry, with their keys and sign-ins in the store of secrets, signed in to by signIns, that keeps at most
 // tools tools of a server, each with a description and a schema of at most text bytes.
-func NewManager(store Store, client *mcp.Client, reg *registry.Client, keys secrets.Store, signIns *SignIns,
+func NewManager(store Store, client Servers, reg Registry, keys secrets.Store, signIns *SignIns,
 	tools, text int,
 ) (*Manager, error) {
 	found, err := newCatalogue(reg)
@@ -81,8 +79,8 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 }
 
 // needsKey reports whether one of the headers is required and asked of the owner.
-func needsKey(headers []registry.Header) bool {
-	return slices.ContainsFunc(headers, func(h registry.Header) bool { return h.Required && asked(h.Value) })
+func needsKey(headers []Header) bool {
+	return slices.ContainsFunc(headers, func(h Header) bool { return h.Required && asked(h.Value) })
 }
 
 // asked reports whether a header declared with the value is asked of the owner: the value is empty or has a
@@ -179,7 +177,7 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 	switch {
 	case err != nil:
 		return "", err
-	case errors.Is(failed, mcp.ErrUnauthorized):
+	case errors.Is(failed, ErrUnauthorized):
 		return m.unauthorized(ctx, c, false)
 	case failed != nil:
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
@@ -208,7 +206,7 @@ func (m *Manager) unauthorized(ctx context.Context, c Connector, again bool) (st
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
 // the connection, which names the tools without their descriptions.
-func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.Definition) (string, error) {
+func (m *Manager) connected(ctx context.Context, c Connector, definitions []Definition) (string, error) {
 	kept, left := m.choose(c, definitions)
 	names := make([]string, 0, len(kept))
 	for _, t := range kept {
@@ -226,7 +224,7 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 }
 
 // definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
-func (m *Manager) definitions(ctx context.Context, c Connector) (definitions []mcp.Definition, failed, err error) {
+func (m *Manager) definitions(ctx context.Context, c Connector) (definitions []Definition, failed, err error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return nil, nil, err
@@ -239,7 +237,7 @@ func (m *Manager) definitions(ctx context.Context, c Connector) (definitions []m
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
 // one's, a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8, a tool
 // whose description or schema is longer than the manager's text, and the tools past the manager's tools.
-func (m *Manager) choose(c Connector, definitions []mcp.Definition) ([]Tool, []string) {
+func (m *Manager) choose(c Connector, definitions []Definition) ([]Tool, []string) {
 	var kept []Tool
 	var left []string
 	seen := map[string]bool{}

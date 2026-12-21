@@ -7,8 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-
-	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
 
 // ErrExists is the error of a connector whose name is taken.
@@ -16,9 +14,6 @@ var ErrExists = errors.New("the connector exists")
 
 // ErrNotFound is the error of a connector, or a tool of it, the store does not hold.
 var ErrNotFound = errors.New("no such connector")
-
-// Header is a header a server declares.
-type Header = registry.Header
 
 // Connector is a connected MCP server.
 type Connector struct {

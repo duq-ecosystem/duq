@@ -5,18 +5,16 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-
-	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
 
 // catalogue is where a server is found: the list shipped with Duq and the registry.
 type catalogue struct {
-	registry *registry.Client
+	registry Registry
 	featured []Featured
 }
 
 // newCatalogue returns the catalogue of the shipped list and of the registry reg.
-func newCatalogue(reg *registry.Client) (*catalogue, error) {
+func newCatalogue(reg Registry) (*catalogue, error) {
 	featured, err := loadFeatured()
 	if err != nil {
 		return nil, err
@@ -30,7 +28,7 @@ func (c *catalogue) shipped(name string) bool {
 }
 
 // search returns the servers of the registry whose name has the query.
-func (c *catalogue) search(ctx context.Context, query string) ([]registry.Entry, error) {
+func (c *catalogue) search(ctx context.Context, query string) ([]Entry, error) {
 	return c.registry.Search(ctx, query)
 }
 

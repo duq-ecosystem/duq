@@ -3,8 +3,6 @@ package connectors
 import (
 	"slices"
 	"strings"
-
-	"github.com/duq-ecosystem/duq/internal/connectors/registry"
 )
 
 // serverLine returns the line of a server in a search.
@@ -17,7 +15,7 @@ func serverLine(name, title, description string, key bool) string {
 }
 
 // title returns the title of the registry entry e, or its name when it has none.
-func title(e registry.Entry) string {
+func title(e Entry) string {
 	if e.Title == "" {
 		return e.Name
 	}

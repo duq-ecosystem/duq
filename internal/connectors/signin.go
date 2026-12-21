@@ -9,8 +9,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 )
 
 // SignIns are the sign-ins to MCP servers under way, kept in memory only, and what a sign-in needs: the public
@@ -31,7 +29,7 @@ type SignIns struct {
 
 // callback is what the authorization server sent to the redirect address: an authorization, or the error it gave.
 type callback struct {
-	authorization mcp.Authorization
+	authorization Authorization
 	err           error
 }
 
@@ -80,11 +78,11 @@ func (p *signIn) ended() bool {
 // fetch returns the fetch of the sign-in p: it keeps the state of the link, gives p the link, and waits for the
 // callback of the state or the end of ctx. The SDK asks again within the same session after a fetch that failed, as
 // it falls back from server/discover to initialize: a fetch after one that failed fails with its error at once.
-func (s *SignIns) fetch(p *signIn) mcp.Fetch {
-	return func(ctx context.Context, link string) (mcp.Authorization, error) {
+func (s *SignIns) fetch(p *signIn) Fetch {
+	return func(ctx context.Context, link string) (Authorization, error) {
 		u, err := url.Parse(link)
 		if err != nil {
-			return mcp.Authorization{}, err
+			return Authorization{}, err
 		}
 		state := u.Query().Get("state")
 		got := make(chan callback, 1)
@@ -96,7 +94,7 @@ func (s *SignIns) fetch(p *signIn) mcp.Fetch {
 		}
 		s.mu.Unlock()
 		if failed != nil {
-			return mcp.Authorization{}, failed
+			return Authorization{}, failed
 		}
 		p.give(link, "")
 		var c callback
@@ -260,7 +258,7 @@ func (s *SignIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		page(w, http.StatusOK, "Not signed in: "+err.Error()+". Return to the chat with Duq.")
 		return
 	}
-	got <- callback{authorization: mcp.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
+	got <- callback{authorization: Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
 	page(w, http.StatusOK, "Signed in. Return to the chat with Duq.")
 }
 

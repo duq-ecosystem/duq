@@ -13,6 +13,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -74,11 +75,11 @@ func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 		&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	))
 
-	got, err := client.Tools(t.Context(), Server{
+	got, err := client.Tools(t.Context(), connectors.Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	})
 
-	want := []Definition{
+	want := []connectors.Definition{
 		{Name: "a.b", Description: "Does a", InputSchema: json.RawMessage(`{"properties":{"q":{"type":"string"}},"type":"object"}`)},
 		{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
@@ -98,9 +99,9 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit)
 
-	got, err := client.Tools(t.Context(), Server{URL: "http://server.test/sse", Transport: "sse"})
+	got, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: "sse"})
 
-	want := []Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Tools returned %s, %v; want %s", got, err, want)
 	}
@@ -110,7 +111,7 @@ func TestAnUnknownTransportIsAnError(t *testing.T) {
 	t.Parallel()
 	client, rec := streamable(t, newServer())
 
-	_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: "websocket"})
+	_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "websocket"})
 
 	if err == nil || err.Error() != `unknown transport "websocket"` {
 		t.Fatalf("Tools returned %v, want the unknown transport named", err)
@@ -130,9 +131,9 @@ func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 			})
 			client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit)
 
-			_, err := client.Tools(t.Context(), Server{URL: "http://server.test/mcp", Transport: transport})
+			_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: transport})
 
-			if !errors.Is(err, ErrUnauthorized) {
+			if !errors.Is(err, connectors.ErrUnauthorized) {
 				t.Fatalf("Tools returned %v, want ErrUnauthorized", err)
 			}
 		})
@@ -157,7 +158,7 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 		})
 	client, rec := streamable(t, server)
 
-	got, err := client.Call(t.Context(), Server{
+	got, err := client.Call(t.Context(), connectors.Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	}, "z.1", json.RawMessage(`{"q":1}`))
 
@@ -183,7 +184,7 @@ func TestALongResultIsCut(t *testing.T) {
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	client := New(handlerTransport{t: t, handler: handler}, timeout, 10, bodyLimit)
 
-	got, err := client.Call(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
 		"long", json.RawMessage(`{}`))
 
 	if want := "0123456789… (cut: the result was 25 bytes)"; err != nil || got.Content != want {
@@ -199,7 +200,7 @@ func TestACallIsBoundedByTheTimeout(t *testing.T) {
 		client := New(handlerTransport{t: t, handler: silent}, timeout, resultLimit, bodyLimit)
 		start := time.Now()
 
-		_, err := client.Call(t.Context(), Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		_, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
 			"slow", json.RawMessage(`{}`))
 
 		close(release)
