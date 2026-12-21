@@ -35,20 +35,23 @@ const searchText = "Find tools of the connected servers by words of what they do
 	"the description and the required arguments of each tool found. Read a tool's whole definition with " +
 	"tool_describe, and call it with tool_call."
 
-type provider struct {
+// Provider is the discovery of the deferred tools of inner within its limits.
+type Provider struct {
 	inner  tools.Provider
 	limits Limits
 }
 
 // New returns the provider of the tools of inner that are not deferred and of the three tools that find, describe and
 // call the deferred ones.
-func New(inner tools.Provider, limits Limits) tools.Provider {
-	return &provider{inner: inner, limits: limits}
+func New(inner tools.Provider, limits Limits) *Provider {
+	return &Provider{inner: inner, limits: limits}
 }
+
+var _ tools.Provider = (*Provider)(nil)
 
 // List returns the tools of inner that are not deferred, in their order, then the three tools of the discovery when
 // inner has a deferred tool.
-func (p *provider) List(ctx context.Context) ([]tools.Tool, error) {
+func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	all, err := p.inner.List(ctx)
 	if err != nil {
 		return nil, err
@@ -82,7 +85,7 @@ func (p *provider) List(ctx context.Context) ([]tools.Tool, error) {
 
 // listing returns one line for each group of the deferred tools of all, in the order of its first tool:
 // "<group>: <name>, <name>", or "<group>: <n> tools" when those lines are longer than the listing limit.
-func (p *provider) listing(all []tools.Tool) string {
+func (p *Provider) listing(all []tools.Tool) string {
 	var groups []string
 	names := map[string][]string{}
 	for _, t := range all {
@@ -110,7 +113,7 @@ func (p *provider) listing(all []tools.Tool) string {
 // Call runs a tool of the discovery, or the tool name of inner. tool_describe and tool_call answer a name that is not
 // a deferred tool of inner with an error result; tool_call checks the arguments against the tool's input schema
 // before it calls the tool of inner.
-func (p *provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	if name != toolSearch && name != toolDescribe && name != toolCall {
 		return p.inner.Call(ctx, name, arguments)
 	}
@@ -145,7 +148,7 @@ func (p *provider) Call(ctx context.Context, name string, arguments json.RawMess
 
 // call calls t of inner with the arguments, an empty object when there are none, after it checked them against the
 // input schema of t: a schema that cannot be read, or arguments that do not fit it, are an error result.
-func (p *provider) call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+func (p *Provider) call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
 	if len(arguments) == 0 {
 		arguments = json.RawMessage(`{}`)
 	}
@@ -172,7 +175,7 @@ type found struct {
 // search returns the Search best of the deferred tools of all that the words of the query of the arguments find, by
 // their score and then by their order, and the number of the others found: a word counts 3 when the name holds it, otherwise 1 when the description or the name of a
 // top-level property of the input schema does.
-func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
 	var args struct {
 		Query string `json:"query"`
 	}

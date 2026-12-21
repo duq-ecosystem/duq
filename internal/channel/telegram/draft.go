@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -107,7 +108,7 @@ type chatPace struct {
 }
 
 func newPace(limits []Limit) *pace {
-	p := &pace{limits: limits, chats: map[int64]*chatPace{}}
+	p := &pace{limits: slices.Clone(limits), chats: map[int64]*chatPace{}}
 	for _, l := range limits {
 		p.longest = max(p.longest, l.Within)
 	}
