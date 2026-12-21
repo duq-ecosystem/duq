@@ -24,10 +24,11 @@ func (p program) deploy(ctx context.Context, args []string) error {
 		return err
 	}
 	return interrupted(ctx, install.Deploy(ctx, install.DeployOptions{
-		Dir:     dir,
-		Hash:    args[0],
-		Environ: p.environ,
-		Out:     p.out,
-		Err:     p.err,
+		Dir:       dir,
+		Hash:      args[0],
+		Environ:   p.environ,
+		Transport: p.open.transport,
+		Out:       p.out,
+		Err:       p.err,
 	}))
 }

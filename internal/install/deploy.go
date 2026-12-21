@@ -21,8 +21,10 @@ type DeployOptions struct {
 	Hash string
 	// Environ is the environment the installation of the commit runs with, besides DUQ_IMAGE.
 	Environ []string
-	Out     io.Writer
-	Err     io.Writer
+	// Transport carries the requests that verify the version of the core and of the node.
+	Transport http.RoundTripper
+	Out       io.Writer
+	Err       io.Writer
 }
 
 // Deploy deploys the commit to the install directory: it pulls the commit's image, of the repository that DUQ_IMAGE of
@@ -53,7 +55,7 @@ func Deploy(ctx context.Context, o DeployOptions) error {
 		return err
 	}
 	for _, path := range []string{"/health", "/nodes/" + env[keyNodeName]} {
-		if err := verifyVersion(ctx, "http://127.0.0.1:"+env[keyHTTPPort], path, o.Hash); err != nil {
+		if err := verifyVersion(ctx, o.Transport, "http://127.0.0.1:"+env[keyHTTPPort], path, o.Hash); err != nil {
 			return err
 		}
 	}
@@ -116,13 +118,14 @@ func deployCommand(ctx context.Context, o DeployOptions, environ []string, name 
 	return cmd
 }
 
-// verifyVersion checks that GET path of the server at base answers 200 with a JSON object whose version is hash.
-func verifyVersion(ctx context.Context, base, path, hash string) (err error) {
+// verifyVersion checks that GET path of the server at base, reached through transport, answers 200 with a JSON object
+// whose version is hash.
+func verifyVersion(ctx context.Context, transport http.RoundTripper, base, path, hash string) (err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, http.NoBody)
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: transport}).Do(req)
 	if err != nil {
 		return fmt.Errorf("GET %s: %w", path, err)
 	}

@@ -30,13 +30,15 @@ func (p program) install(ctx context.Context, dir string) error {
 		return err
 	}
 	err = interrupted(ctx, install.Run(ctx, install.Options{
-		Dir:    dir,
-		In:     p.in,
-		Out:    p.out,
-		Err:    p.err,
-		Env:    p.env,
-		Home:   home,
-		Screen: screen.For(p.in, p.out, p.err),
+		Dir:       dir,
+		In:        p.in,
+		Out:       p.out,
+		Err:       p.err,
+		Env:       p.env,
+		Environ:   p.environ,
+		Transport: p.open.transport,
+		Home:      home,
+		Screen:    screen.For(p.in, p.out, p.err, p.environ),
 	}))
 	switch {
 	case errors.Is(err, screen.ErrInterrupted):

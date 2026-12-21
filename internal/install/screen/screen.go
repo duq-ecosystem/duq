@@ -87,27 +87,29 @@ func notEmpty(_ context.Context, answer string) (string, error) {
 	return "", nil
 }
 
-// For returns the styled screen when in and out are both terminals, and the plain one otherwise; errOut receives the
-// standard error of the plain screen's steps.
-func For(in, out, errOut *os.File) Screen {
+// For returns the styled screen, which runs with the environment environ, when in and out are both terminals, and the
+// plain one otherwise; errOut receives the standard error of the plain screen's steps.
+func For(in, out, errOut *os.File, environ []string) Screen {
 	if styledFor(in, out) {
-		return newStyled(in, out, os.Environ())
+		return newStyled(in, out, environ)
 	}
 	return Plain(in, out, errOut)
 }
 
-// ForPairing returns the styled pairing when in and out are both terminals, and the plain one otherwise.
-func ForPairing(in, out *os.File) Pairing {
+// ForPairing returns the styled pairing, which runs with the environment environ, when in and out are both
+// terminals, and the plain one otherwise.
+func ForPairing(in, out *os.File, environ []string) Pairing {
 	if styledFor(in, out) {
-		return newStyled(in, out, os.Environ())
+		return newStyled(in, out, environ)
 	}
 	return &plain{out: out}
 }
 
-// ForSignIn returns the styled sign-in when in and out are both terminals, and the plain one otherwise.
-func ForSignIn(in, out *os.File) SignIn {
+// ForSignIn returns the styled sign-in, which runs with the environment environ, when in and out are both terminals,
+// and the plain one otherwise.
+func ForSignIn(in, out *os.File, environ []string) SignIn {
 	if styledFor(in, out) {
-		return styledSignIn{newStyled(in, out, os.Environ())}
+		return styledSignIn{newStyled(in, out, environ)}
 	}
 	return plainSignIn{newPlain(in, out, nil)}
 }
