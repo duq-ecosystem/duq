@@ -1,16 +1,17 @@
-// Package native is Duq's own engine adapter: it calls a model by the chat completion protocol of its provider, one
-// POST <URL>/chat/completions per step with the whole context, and keeps no session. Its sign-in is the provider's API
-// key, kept in Config.Credentials.
+// Package native is Duq's own engine adapter: it calls a model by the chat completion protocol of its provider
+// through the protocol's maintained client, one streamed completion per step with the whole context, and keeps no
+// session. Its sign-in is the provider's API key, kept in Config.Credentials.
 package native
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -36,11 +37,20 @@ func Adapter() engine.Adapter {
 type Engine struct {
 	cfg    engine.Config
 	client *http.Client
+	chat   openai.ChatCompletionService
 }
 
 // New returns the engine.
 func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Transport}}, nil
+	client := &http.Client{Transport: cfg.Transport}
+	return &Engine{cfg: cfg, client: client, chat: openai.NewChatCompletionService(options(cfg, client)...)}, nil
+}
+
+// options are the options of every request to the provider: its address, the client of the configuration's
+// transport, and no retry. The services are built from them alone, so that the library reads nothing of the
+// machine's environment.
+func options(cfg engine.Config, client *http.Client) []option.RequestOption {
+	return []option.RequestOption{option.WithBaseURL(cfg.URL), option.WithHTTPClient(client), option.WithMaxRetries(0)}
 }
 
 // Close closes the idle connections to the provider.
@@ -54,7 +64,8 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return process.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, nil)
 }
 
-// step runs a call without its time limit.
+// step runs a call without its time limit: a completion, and, while the model asks for tools, the round of its calls
+// and the next completion.
 func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	key, ok, err := e.cfg.Credentials.Load(ctx)
 	switch {
@@ -63,54 +74,79 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	case !ok:
 		return engine.Reply{}, engine.ErrSignedOut
 	}
-	offered, err := listTools(ctx, req.Tools)
+	offered, err := offer(ctx, req.Tools)
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	msgs := messages(req)
+	params := openai.ChatCompletionNewParams{
+		Model:         e.cfg.Model,
+		Messages:      messages(req),
+		Tools:         offered,
+		StreamOptions: openai.ChatCompletionStreamOptionsParam{IncludeUsage: openai.Bool(true)},
+	}
 	var total dialog.Usage
 	var toolParts []dialog.Part
 	for {
-		call := completionRequest{Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true}
-		call.StreamOptions.IncludeUsage = true
-		resp, err := e.complete(ctx, key, call, req.Watch)
+		c, err := e.complete(ctx, key, params, req.Watch)
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		if len(resp.Choices) == 0 || resp.Choices[0].FinishReason != "tool_calls" {
-			return resp.reply(total, toolParts)
+		if c.Choices[0].FinishReason != "tool_calls" {
+			return c.reply(total, toolParts)
 		}
 		if len(offered) == 0 {
 			return engine.Reply{}, engine.ErrToolRejected
 		}
-		if resp.Usage == nil {
+		if !c.reported {
 			return engine.Reply{}, engine.ErrNoUsage
 		}
-		total = addUsage(total, resp.Usage)
-		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, resp.Choices[0].Message)
+		total = c.add(total)
+		r, err := call(ctx, req.Tools, c)
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		msgs = append(msgs, nextMsgs...)
-		toolParts = append(toolParts, parts...)
+		params.Messages = append(params.Messages, r.messages()...)
+		toolParts = append(toolParts, r.parts...)
 	}
 }
 
-func (e *Engine) complete(ctx context.Context, key string, req completionRequest, watch func(dialog.Message)) (completionResponse, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
-		return completionResponse{}, err
+// complete streams one completion with the key, gives watch, when set, the model's message as it stands after every
+// chunk of a choice, and returns the completion once the provider has given its finish reason.
+func (e *Engine) complete(ctx context.Context, key string, params openai.ChatCompletionNewParams, watch func(dialog.Message)) (_ completion, err error) {
+	stream := e.chat.NewStreaming(ctx, params, option.WithAPIKey(key))
+	defer func() { err = errors.Join(err, stream.Close()) }()
+	var acc openai.ChatCompletionAccumulator
+	var c completion
+	for stream.Next() {
+		chunk := stream.Current()
+		if !acc.AddChunk(chunk) {
+			return completion{}, fmt.Errorf("the model provider sent a chunk that does not continue its stream: %s", chunk.RawJSON())
+		}
+		c.reported = c.reported || chunk.JSON.Usage.Valid()
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		thought, err := reasoning(chunk.Choices[0].Delta)
+		if err != nil {
+			return completion{}, err
+		}
+		c.reasoning += thought
+		if watch != nil {
+			watch(engine.Message(c.reasoning != "", c.reasoning, acc.Choices[0].Message.Content))
+		}
 	}
-	var resp completionResponse
-	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
-		var read error
-		resp, read = readStream(body, watch)
-		return read
-	})
-	return resp, err
+	if err := stream.Err(); err != nil {
+		return completion{}, named(err)
+	}
+	if len(acc.Choices) == 0 || acc.Choices[0].FinishReason == "" {
+		return completion{}, errStreamEnded
+	}
+	c.ChatCompletion = acc.ChatCompletion
+	return c, nil
 }
 
-func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, error) {
+// offer returns the definitions of the provider's tools, none when there is no provider.
+func offer(ctx context.Context, provider tools.Provider) ([]openai.ChatCompletionToolUnionParam, error) {
 	if provider == nil {
 		return nil, nil
 	}
@@ -118,62 +154,45 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	defs := make([]toolDefinition, len(list))
-	for i, t := range list {
-		defs[i] = toolDefinition{
-			Type: "function",
-			Function: functionDefinition{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.Schema(),
-			},
+	var defs []openai.ChatCompletionToolUnionParam
+	for _, t := range list {
+		var schema openai.FunctionParameters
+		if err := json.Unmarshal(t.Schema(), &schema); err != nil {
+			return nil, fmt.Errorf("the schema of the tool %q: %w", t.Name, err)
 		}
+		defs = append(defs, openai.ChatCompletionFunctionTool(openai.FunctionDefinitionParam{
+			Name:        t.Name,
+			Description: openai.String(t.Description),
+			Parameters:  schema,
+		}))
 	}
 	return defs, nil
 }
 
-func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]message, []dialog.Part, error) {
-	if len(w.ToolCalls) == 0 {
-		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+// call runs the tool calls of the completion's message in order and returns the round they make. A call whose
+// arguments are not JSON is answered with an error and not run; its part keeps the text the model sent as a JSON
+// string, so that the message stays JSON.
+func call(ctx context.Context, provider tools.Provider, c completion) (round, error) {
+	m := c.Choices[0].Message
+	if len(m.ToolCalls) == 0 {
+		return round{}, errors.New("the model call ended with tool_calls but named no tools.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 	}
-	out := make([]message, 0, 1+len(w.ToolCalls))
-	out = append(out, message{
-		Role:             string(dialog.Assistant),
-		Content:          w.Content,
-		ReasoningContent: w.ReasoningContent,
-		ToolCalls:        w.ToolCalls,
-	})
-	parts := make([]dialog.Part, 0, 2*len(w.ToolCalls))
-	for _, tc := range w.ToolCalls {
-		args := tools.Arguments(tc.Function.Arguments)
-		var res tools.Result
-		var err error
-		if json.Valid(args) {
-			res, err = provider.Call(ctx, tc.Function.Name, args)
-		} else {
-			res = tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: not JSON", tc.Function.Name), IsError: true}
-			// The part keeps the text the model sent as a JSON string, so that the message stays JSON.
-			args, err = json.Marshal(tc.Function.Arguments)
+	r := round{reasoning: c.reasoning, text: m.Content}
+	for _, tc := range m.ToolCalls {
+		name, args := tc.Function.Name, tools.Arguments(tc.Function.Arguments)
+		if !json.Valid(args) {
+			sent, err := json.Marshal(tc.Function.Arguments)
+			if err != nil {
+				return round{}, err
+			}
+			r.answer(tc.ID, name, sent, tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: not JSON", name), IsError: true})
+			continue
 		}
+		res, err := provider.Call(ctx, name, args)
 		if err != nil {
-			return nil, nil, err
+			return round{}, err
 		}
-		parts = append(parts,
-			dialog.Part{Type: dialog.ToolCall, ID: tc.ID, Name: tc.Function.Name, Arguments: args},
-			dialog.Part{Type: dialog.ToolResponse, ID: tc.ID, Name: tc.Function.Name, Content: res.Content, IsError: res.IsError},
-		)
-		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})
+		r.answer(tc.ID, name, args, res)
 	}
-	return out, parts, nil
-}
-
-func addUsage(total dialog.Usage, u *usage) dialog.Usage {
-	return dialog.Usage{
-		InputTokens:          total.InputTokens + u.PromptTokens,
-		OutputTokens:         total.OutputTokens + u.CompletionTokens,
-		CacheReadInputTokens: total.CacheReadInputTokens + u.PromptTokensDetails.CachedTokens,
-	}
+	return r, nil
 }

@@ -1,123 +1,61 @@
 package native
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+
+	"github.com/openai/openai-go/v4"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// The text of this error is shown to the owner as sentences, so it ends with a period.
-var errBalance = errors.New("the model provider's balance is used up.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+// The texts of these errors are shown to the owner as sentences, so they end with a period.
+var (
+	errBalance     = errors.New("the model provider's balance is used up.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	errStreamEnded = errors.New("the model provider's stream ended early.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+)
 
-// message is one message of the chat completion protocol.
-type message struct {
-	Role             string     `json:"role"`
-	Content          string     `json:"content"`
-	ReasoningContent string     `json:"reasoning_content,omitempty"`
-	ToolCalls        []toolCall `json:"tool_calls,omitempty"`
-	ToolCallID       string     `json:"tool_call_id,omitempty"`
+// reasoningField is the field the provider adds to a message of the protocol for the model's reasoning.
+const reasoningField = "reasoning_content"
+
+// completion is the provider's completion of a call, with the reasoning the provider streams beside the protocol and
+// whether it reported the call's usage.
+type completion struct {
+	openai.ChatCompletion
+	reasoning string
+	reported  bool
 }
 
-type toolDefinition struct {
-	Type     string             `json:"type"`
-	Function functionDefinition `json:"function"`
-}
-
-type functionDefinition struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	Parameters  json.RawMessage `json:"parameters"`
-}
-
-type toolCall struct {
-	ID       string       `json:"id"`
-	Type     string       `json:"type"`
-	Function functionCall `json:"function"`
-}
-
-type functionCall struct {
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-}
-
-type toolCallDelta struct {
-	toolCall
-	Index int `json:"index"`
-}
-
-type completionRequest struct {
-	Model    string           `json:"model"`
-	Messages []message        `json:"messages"`
-	Tools    []toolDefinition `json:"tools,omitempty"`
-	Stream   bool             `json:"stream"`
-	// StreamOptions asks for the usage of the call in the last chunk of the stream.
-	StreamOptions struct {
-		IncludeUsage bool `json:"include_usage"`
-	} `json:"stream_options"`
-}
-
-// chunk is one event of the provider's stream: a piece of the model's message, or the usage of the call.
-type chunk struct {
-	Choices []struct {
-		Delta struct {
-			Content          string          `json:"content"`
-			ReasoningContent string          `json:"reasoning_content"`
-			ToolCalls        []toolCallDelta `json:"tool_calls"`
-		} `json:"delta"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage *usage `json:"usage"`
-}
-
-// completionResponse is the model's message of a call, made up of the chunks of its stream.
-type completionResponse struct {
-	Choices []choice
-	// Usage is nil when the stream reports no usage.
-	Usage *usage
-}
-
-type choice struct {
-	Message      written
-	FinishReason string
-}
-
-// written is the model's message: its reasoning, empty when it did not think, its text, and any tool calls it requested.
-type written struct {
-	Content          string
-	ReasoningContent string
-	ToolCalls        []toolCall
-}
-
-// message returns the model's message: a reasoning part when it thought, then toolParts, then a text part when it
-// wrote any.
-func (w written) message(toolParts ...dialog.Part) dialog.Message {
-	return engine.Message(w.ReasoningContent != "", w.ReasoningContent, w.Content, toolParts...)
-}
-
-// usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its
-// prompt cache, zero when it sends none.
-type usage struct {
-	PromptTokens        int64 `json:"prompt_tokens"`
-	CompletionTokens    int64 `json:"completion_tokens"`
-	PromptTokensDetails struct {
-		CachedTokens int64 `json:"cached_tokens"`
-	} `json:"prompt_tokens_details"`
-}
-
-// reply returns the model's message with toolParts, with its usage added to total, or the error its finish reason, its
-// empty text or its missing usage names.
-func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
-	if len(r.Choices) == 0 {
-		return engine.Reply{}, engine.ErrNoText
+// reasoning returns the piece of the model's reasoning a delta carries, empty when it carries none.
+func reasoning(delta openai.ChatCompletionChunkChoiceDelta) (string, error) {
+	field, ok := delta.JSON.ExtraFields[reasoningField]
+	if !ok {
+		return "", nil
 	}
-	choice := r.Choices[0]
+	var piece string
+	if err := json.Unmarshal([]byte(field.Raw()), &piece); err != nil {
+		return "", fmt.Errorf("the model provider sent the reasoning %s: %w", field.Raw(), err)
+	}
+	return piece, nil
+}
+
+// add returns total with the usage of the completion added.
+func (c completion) add(total dialog.Usage) dialog.Usage {
+	return dialog.Usage{
+		InputTokens:          total.InputTokens + c.Usage.PromptTokens,
+		OutputTokens:         total.OutputTokens + c.Usage.CompletionTokens,
+		CacheReadInputTokens: total.CacheReadInputTokens + c.Usage.PromptTokensDetails.CachedTokens,
+	}
+}
+
+// reply returns the model's message, a reasoning part when it thought, then toolParts, then its text, with its usage
+// added to total, or the error its finish reason, its empty text or its missing usage names.
+func (c completion) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
+	choice := c.Choices[0]
 	switch choice.FinishReason {
 	case "stop":
 	case "length":
@@ -130,115 +68,130 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 	if choice.Message.Content == "" {
 		return engine.Reply{}, engine.ErrNoText
 	}
-	if r.Usage == nil {
+	if !c.reported {
 		return engine.Reply{}, engine.ErrNoUsage
 	}
-	return engine.Reply{Message: choice.Message.message(toolParts...), Usage: addUsage(total, r.Usage)}, nil
+	message := engine.Message(c.reasoning != "", c.reasoning, choice.Message.Content, toolParts...)
+	return engine.Reply{Message: message, Usage: c.add(total)}, nil
 }
 
-// messages returns the messages of a call: the system text, the summary as a user message when there is one, and the
-// text of every message of the request. Neighbouring messages of one role are joined into one, their texts separated
-// by an empty line: a provider may refuse two in a row.
-func messages(req engine.Request) []message {
-	out := []message{{Role: "system", Content: req.System}}
-	if req.Summary != "" {
-		out = append(out, message{Role: string(dialog.User), Content: engine.Summary(req.Summary)})
-	}
-	for _, m := range req.Messages {
-		if m.Role == dialog.Assistant && m.HasToolParts() {
-			out = append(out, replayToolMessage(m)...)
-			continue
-		}
-		last := &out[len(out)-1]
-		if last.Role == string(m.Role) && len(last.ToolCalls) == 0 {
-			last.Content += "\n\n" + m.Text()
-			continue
-		}
-		out = append(out, message{Role: string(m.Role), Content: m.Text()})
-	}
-	return out
-}
-
-func replayToolMessage(m dialog.Message) []message {
-	var out []message
-	var content, reasoning string
-	var calls []toolCall
-	flush := func() {
-		out = append(out, message{
-			Role:             string(dialog.Assistant),
-			Content:          content,
-			ReasoningContent: reasoning,
-			ToolCalls:        calls,
-		})
-		content, reasoning, calls = "", "", nil
-	}
-	for _, p := range m.Parts {
-		switch p.Type {
-		case dialog.Reasoning:
-			reasoning += p.Content
-		case dialog.Text:
-			content += p.Content
-		case dialog.ToolCall:
-			calls = append(calls, toolCall{
-				ID:       p.ID,
-				Type:     "function",
-				Function: functionCall{Name: p.Name, Arguments: string(tools.Arguments(string(p.Arguments)))},
-			})
-		case dialog.ToolResponse:
-			if len(calls) > 0 {
-				flush()
-			}
-			out = append(out, message{Role: "tool", ToolCallID: p.ID, Content: p.Content})
-		}
-	}
-	if len(calls) > 0 {
-		flush()
-	} else if content != "" {
-		out = append(out, message{Role: string(dialog.Assistant), Content: content})
-	}
-	return out
-}
-
-// providerError is the body of a response other than 200.
-type providerError struct {
-	Error struct {
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-// request is one request to the provider, made with the key as the bearer token.
-type request struct {
-	method, url, key string
-	body             io.Reader
-}
-
-// do sends r and gives the body of a 200 response to read. The status 401 is engine.ErrSignedOut, 402 errBalance, and
-// any other but 200 an error with the provider's message, joined, when its body cannot be read, with the error of
-// reading it.
-func do(ctx context.Context, client *http.Client, r request, read func(io.Reader) error) (err error) {
-	req, err := http.NewRequestWithContext(ctx, r.method, r.url, r.body)
-	if err != nil {
+// named returns the error of a failed request as the step names it: the status 401 is engine.ErrSignedOut, 402
+// errBalance, any other the provider's status and message.
+func named(err error) error {
+	var failure *openai.Error
+	if !errors.As(err, &failure) {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+r.key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, resp.Body.Close()) }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-		return read(resp.Body)
+	switch failure.StatusCode {
 	case http.StatusUnauthorized:
 		return engine.ErrSignedOut
 	case http.StatusPaymentRequired:
 		return errBalance
 	}
-	var failure providerError
-	unread := json.NewDecoder(resp.Body).Decode(&failure)
-	if unread != nil || failure.Error.Message == "" {
-		failure.Error.Message = http.StatusText(resp.StatusCode)
+	return fmt.Errorf("the model provider answered %d: %s", failure.StatusCode, failure.Message)
+}
+
+// round is one tool round of a step: the model's reasoning and text before its calls, then the calls and their
+// answers.
+type round struct {
+	reasoning, text string
+	parts           []dialog.Part
+}
+
+// answer adds a call of the round and its result.
+func (r *round) answer(id, name string, args json.RawMessage, res tools.Result) {
+	r.parts = append(r.parts,
+		dialog.Part{Type: dialog.ToolCall, ID: id, Name: name, Arguments: args},
+		dialog.Part{Type: dialog.ToolResponse, ID: id, Name: name, Content: res.Content, IsError: res.IsError},
+	)
+}
+
+// answered reports whether the round has an answer to its last call, so that what comes next begins another round.
+func (r round) answered() bool {
+	return len(r.parts) > 0 && r.parts[len(r.parts)-1].Type == dialog.ToolResponse
+}
+
+// messages returns the messages of the round: the model's message with the round's reasoning, text and calls, then
+// a tool message for every answer.
+func (r round) messages() []openai.ChatCompletionMessageParamUnion {
+	asked := openai.ChatCompletionAssistantMessageParam{}
+	asked.Content.OfString = openai.String(r.text)
+	if r.reasoning != "" {
+		asked.SetExtraFields(map[string]any{reasoningField: r.reasoning})
 	}
-	return errors.Join(fmt.Errorf("the model provider answered %d: %s", resp.StatusCode, failure.Error.Message), unread)
+	out := []openai.ChatCompletionMessageParamUnion{{OfAssistant: &asked}}
+	for _, p := range r.parts {
+		if p.Type == dialog.ToolResponse {
+			out = append(out, openai.ToolMessage(p.Content, p.ID))
+			continue
+		}
+		asked.ToolCalls = append(asked.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
+			OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+				ID:       p.ID,
+				Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{Name: p.Name, Arguments: string(tools.Arguments(string(p.Arguments)))},
+			},
+		})
+	}
+	return out
+}
+
+// replay returns the messages of a model's message with tool parts in one pass over its parts: a round of
+// calls ends with the answer to its last call, and reasoning or text after it begins the next; the text after the
+// last round is a message of its own.
+func replay(m dialog.Message) []openai.ChatCompletionMessageParamUnion {
+	var out []openai.ChatCompletionMessageParamUnion
+	var r round
+	for _, p := range m.Parts {
+		if p.Type != dialog.ToolResponse && r.answered() {
+			out = append(out, r.messages()...)
+			r = round{}
+		}
+		switch p.Type {
+		case dialog.Reasoning:
+			r.reasoning += p.Content
+		case dialog.Text:
+			r.text += p.Content
+		case dialog.ToolCall, dialog.ToolResponse:
+			r.parts = append(r.parts, p)
+		}
+	}
+	if len(r.parts) > 0 || r.text != "" {
+		out = append(out, r.messages()...)
+	}
+	return out
+}
+
+// messages returns the messages of a call: the system text, the summary as a user message when there is one, and
+// every message of the request. Neighbouring text messages of one role are joined into one, their texts separated by
+// an empty line: a provider may refuse two in a row.
+func messages(req engine.Request) []openai.ChatCompletionMessageParamUnion {
+	said := req.Messages
+	if req.Summary != "" {
+		said = append([]dialog.Message{dialog.TextMessage(dialog.User, engine.Summary(req.Summary))}, said...)
+	}
+	out := []openai.ChatCompletionMessageParamUnion{openai.SystemMessage(req.System)}
+	for _, m := range joined(said) {
+		switch {
+		case m.HasToolParts():
+			out = append(out, replay(m)...)
+		case m.Role == dialog.User:
+			out = append(out, openai.UserMessage(m.Text()))
+		default:
+			out = append(out, openai.AssistantMessage(m.Text()))
+		}
+	}
+	return out
+}
+
+// joined returns the messages with every run of neighbouring text messages of one role joined into one.
+func joined(said []dialog.Message) []dialog.Message {
+	var out []dialog.Message
+	for _, m := range said {
+		if n := len(out); n > 0 && out[n-1].Role == m.Role && !out[n-1].HasToolParts() && !m.HasToolParts() {
+			out[n-1] = dialog.TextMessage(m.Role, out[n-1].Text()+"\n\n"+m.Text())
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
 }

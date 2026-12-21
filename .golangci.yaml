@@ -273,6 +273,14 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/openai/openai-go/v4
+        openai:
+          files:
+            - $all
+            - "!**/internal/engine/native/**"
+          deny:
+            - pkg: github.com/openai/openai-go
+              desc: the client of the chat completion protocol is imported only by internal/engine/native (A-3)
         engine-process:
           list-mode: strict
           files:

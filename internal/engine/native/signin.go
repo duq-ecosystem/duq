@@ -2,10 +2,11 @@ package native
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
+
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
@@ -13,11 +14,10 @@ import (
 
 // checkKey asks the provider for its models with the key, within the time limit; it is how a key is checked.
 func checkKey(ctx context.Context, cfg engine.Config, key string) error {
+	models := openai.NewModelService(options(cfg, &http.Client{Transport: cfg.Transport})...)
 	_, err := process.Timed(ctx, cfg.Timeout, func(ctx context.Context) (struct{}, error) {
-		var list struct{}
-		return list, do(ctx, &http.Client{Transport: cfg.Transport}, request{method: http.MethodGet, url: cfg.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
-			return json.NewDecoder(body).Decode(&list)
-		})
+		_, err := models.List(ctx, option.WithAPIKey(key))
+		return struct{}{}, named(err)
 	}, nil)
 	return err
 }
