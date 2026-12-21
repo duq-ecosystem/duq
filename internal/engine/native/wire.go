@@ -142,7 +142,7 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 func messages(req engine.Request) []message {
 	out := []message{{Role: "system", Content: req.System}}
 	if req.Summary != "" {
-		out = append(out, message{Role: string(dialog.User), Content: engine.Summary(req.Summary)})
+		out = append(out, message{Role: string(dialog.User), Content: req.Summary})
 	}
 	for _, m := range req.Messages {
 		if m.Role == dialog.Assistant && m.HasToolParts() {

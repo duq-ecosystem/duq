@@ -1125,6 +1125,32 @@ func TestCompactionPassesNilTools(t *testing.T) {
 	}
 }
 
+// Pipeline: The summary block is in the request
+func TestTheRequestAfterACompactionCarriesTheSummaryBlockAndTheOneBeforeNone(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
+	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
+	in := mustEvent(t, 0, inputReceived, inputData{Kind: kindMessage, Channel: "primary", Address: "42", Message: textOf(dialog.User, "first")})
+	in.Origin = "primary:1"
+	seq := appendEvent(t, j, in)
+	appendEvent(t, j, mustEvent(t, seq, turnStarted, struct{}{}))
+	appendEvent(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: textOf(dialog.Assistant, "one"), Usage: dialog.Usage{InputTokens: 200, OutputTokens: 50}}))
+	appendEvent(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
+	appendEvent(t, j, mustEvent(t, seq, answerDelivered, struct{}{}))
+	eng := &stepEngine{}
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(deleteNoteProvider("ok", false, nil)), Channels: []channel.Channel{primary}})
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	take(ctx, t, a, primary, channel.Inbound{ID: "2", Sender: "42", Address: "42", Text: "second"})
+	reqs := eng.Requests()
+	if len(reqs) != 2 || reqs[0].Summary != "" || reqs[1].Summary != "<conversation_summary>\nok\n</conversation_summary>" {
+		t.Fatalf("requests = %+v, want the compaction without a summary, then the step with the summary block of \"ok\"", reqs)
+	}
+}
+
 // Pipeline: A requested approval keeps its keys in the journal.
 func TestApprovalRequestedKeepsItsKeys(t *testing.T) {
 	t.Parallel()

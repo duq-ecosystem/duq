@@ -25,6 +25,14 @@ func system() string {
 	return fmt.Sprintf(systemText, silence)
 }
 
+// summary returns the block of the conversation's summary given to the model before the messages; empty for none.
+func summary(text string) string {
+	if text == "" {
+		return ""
+	}
+	return "<conversation_summary>\n" + text + "\n</conversation_summary>"
+}
+
 // compaction is the instruction that has the model summarise the conversation before it.
 //
 //go:embed compaction.md
@@ -99,7 +107,7 @@ func (tr *turns) runEngineStep(ctx context.Context, t *turn) error {
 	}
 	reply, err := tr.engine.Step(call, engine.Request{
 		System:   system(),
-		Summary:  tr.ledger.state.summary,
+		Summary:  summary(tr.ledger.state.summary),
 		Messages: tr.ledger.state.messages(t.seq),
 		Session:  tr.ledger.state.session,
 		Watch:    live.watcher(),
@@ -140,7 +148,7 @@ func (tr *turns) compact(ctx, call context.Context, t *turn) (bool, error) {
 	instruction := dialog.TextMessage(dialog.User, compaction)
 	reply, err := tr.engine.Step(call, engine.Request{
 		System:   system(),
-		Summary:  tr.ledger.state.summary,
+		Summary:  summary(tr.ledger.state.summary),
 		Messages: append(tr.ledger.state.messages(through), instruction),
 	})
 	if ctx.Err() != nil {
