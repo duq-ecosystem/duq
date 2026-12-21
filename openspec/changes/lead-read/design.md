@@ -38,8 +38,9 @@ that started it.
 engineadapter.Adapter; channel *channeladapter.Install }`; `func configure(ctx, o) (configured, error)`. `type
 statuses struct { kept, owned, signedIn bool }`; `func readStatuses(ctx, o, p placement) (statuses, error)` is the
 step `Database` of today. The acts that follow are `handCredential` (asks the credential unless it is kept and hands
-it to the core), `giveNodeKey` (hands the node's key to the core) and `pairOwner` (pairs the owner unless one is
-paired), each called by `Run` in the order of today.
+it to the core), `giveNodeKey` (hands the node's key to the core), `pairOwner` (pairs the owner unless one is paired)
+and `signInEngine` (signs the engine in, in the service that runs it, unless it is signed in), each called by `Run` in
+the order of today; `signInEngine` keeps `Run` within the linter's bound of complexity.
 
 ## Risks / Trade-offs
 

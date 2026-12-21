@@ -10,7 +10,7 @@
 
 ## 3. The installer
 
-- [ ] 3.1 `configured`, `readStatuses`, `handCredential`, `giveNodeKey`, `pairOwner` (D-5)
+- [ ] 3.1 `configured`, `readStatuses`, `handCredential`, `giveNodeKey`, `pairOwner`, `signInEngine` (D-5)
 
 ## 4. The checks
 
