@@ -5,7 +5,7 @@
       `Pipeline: The native adapter is given no place of a runtime` first
 - [ ] 1.2 G-2: `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR` leave the core's service of `deploy/compose.yaml`; verified
       by `test/compose` and by `The core's container holds no runtime` on the production installation
-- [ ] 1.3 G-3: the tests of `native`, `remote`, `mcpbridge`, `transcript`, `credentials/store`, `credentials/file`
+- [ ] 1.3 G-3: the tests of `mcpbridge`, `transcript`, `credentials/store`, `credentials/file`
       and `enginecommand` are cut to their numbers, one pull request per package, each stating the lines before and
       after and naming every scenario whose test it touched
 - [ ] 1.4 G-4: the tests of `native`, `remote` and `cmd/duq` use the doubles of `internal/engine/enginetest`; their

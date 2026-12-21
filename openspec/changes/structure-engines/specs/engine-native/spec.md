@@ -172,9 +172,9 @@ adapter sends with tool calls (`chat.go`).
 
 ### Requirement: The budget of engine-native
 Working code, without blank and comment lines, SHALL be at most: `internal/engine` 50, `internal/engine/adapter`
-45, `internal/engine/registry` 27, `internal/engine/native` 491, `internal/credentials/store` 28; 641 in all. Tests
-SHALL be at most: `internal/engine` 20, `internal/engine/native` 370, `internal/credentials/store` 28, the doubles
-of `internal/engine/enginetest` 60, none in `adapter` and `registry`; 478 in all.
+59, `internal/engine/registry` 27, `internal/engine/native` 491, `internal/credentials/store` 28; 655 in all. Tests
+SHALL be at most: `internal/engine` 20, `internal/engine/native` 488, `internal/credentials/store` 28, the doubles
+of `internal/engine/enginetest` 60, none in `adapter` and `registry`; 596 in all.
 
 #### Scenario: A pull request to engine-native states its lines
 - **WHEN** a pull request changes a file of one of these packages

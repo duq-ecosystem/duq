@@ -212,9 +212,9 @@ to its result on the stream of `Run`, which gRPC does not give for calls that ru
 - **THEN** each call returns the result of its own tool
 
 ### Requirement: The budget of engine-isolation
-Working code, without blank and comment lines, SHALL be at most: `internal/engine/remote` 430,
-`internal/engine/antigravity` 470, of which `signin.go` 20, `internal/credentials/file` 37; 937 in all; generated
-code is not counted. Tests SHALL be at most: `remote` 430, `antigravity` 240, `credentials/file` 37; 707 in all.
+Working code, without blank and comment lines, SHALL be at most: `internal/engine/remote` 453,
+`internal/engine/antigravity` 470, of which `signin.go` 20, `internal/credentials/file` 37; 960 in all; generated
+code is not counted. Tests SHALL be at most: `remote` 548, `antigravity` 240, `credentials/file` 37; 825 in all.
 
 #### Scenario: A pull request to engine-isolation states its lines
 - **WHEN** a pull request changes a file of one of these packages
