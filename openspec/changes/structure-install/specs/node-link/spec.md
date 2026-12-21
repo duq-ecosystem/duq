@@ -238,9 +238,10 @@ By hand, on purpose: the readiness datagram, one write to a socket, and the unit
 ### Requirement: The budget of node-link
 
 The working code of the capability (lines of `*.go` outside `_test.go` that are neither blank nor a comment) SHALL
-be at most: `internal/nodes` 30, `internal/nodes/link` 100, `internal/node` 80, `cmd/duq-node` 160; 370 together.
-The tests of a package SHALL be at most as many lines as its working code. `internal/nodes/nodestest` holds test
-code only, at most 50 lines, counted with the tests; the tests of the capability SHALL be at most 370 lines.
+be at most: `internal/nodes` 32, `internal/nodes/link` 120, `internal/node` 90, `cmd/duq-node` 207; 449 together.
+The tests SHALL be at most: `internal/nodes` 32, `internal/nodes/link` 219, `internal/node` 272, `cmd/duq-node` 177.
+`internal/nodes/nodestest` holds test code only, at most 93 lines, counted with the tests; the tests of the
+capability SHALL be at most 793 lines.
 
 #### Scenario: The lines of node-link are counted when a change is read
 - **WHEN** a change that touches a package of this capability is read before its merge

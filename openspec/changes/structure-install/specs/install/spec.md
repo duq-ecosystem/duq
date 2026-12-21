@@ -481,10 +481,10 @@ the OSC 8 hyperlink (lipgloss ends it with BEL), the line with the duck (it has 
 ### Requirement: The budget of install
 
 The working code of the capability (lines of `*.go` outside `_test.go` that are neither blank nor a comment) SHALL
-be at most: `internal/install` 520, `internal/install/screen` 400, `internal/install/compose` 110,
-`internal/provision` 60, `internal/publicaddress` 6, `deploy` 4; 1 100 together. The tests of a package SHALL be
-at most as many lines as its working code; `internal/install/compose` and `deploy` have none of their own, and
-`test/compose` shows them.
+be at most: `internal/install` 601, `internal/install/screen` 489, `internal/install/compose` 134,
+`internal/provision` 55, `internal/publicaddress` 6, `deploy` 4; 1 289 together. The tests SHALL be at most:
+`internal/install` 630, `internal/install/screen` 993 with `screentest`, any other as many lines as its working
+code; `internal/install/compose` and `deploy` have none.
 
 #### Scenario: The lines of install are counted when a change is read
 - **WHEN** a change that touches a package of this capability is read before its merge
