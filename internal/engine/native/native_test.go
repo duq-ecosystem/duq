@@ -24,7 +24,7 @@ import (
 func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
 	t.Parallel()
 	tr := &streamTransport{streams: []string{"data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"}}
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{said(dialog.User, "ping")}})
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{dialog.TextMessage(dialog.User, "ping")}})
 	if !errors.Is(err, engine.ErrNoUsage) {
 		t.Fatalf("Step returned %v, want %v", err, engine.ErrNoUsage)
 	}
@@ -130,18 +130,13 @@ func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
 	}
 }
 
-// said is a message of the role with one text part.
-func said(role dialog.Role, text string) dialog.Message {
-	return dialog.Message{Role: role, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}}
-}
-
 func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T) {
 	t.Parallel()
 	first := engine.Request{System: "system", Summary: "summary", Messages: []dialog.Message{
-		said(dialog.User, "first"), said(dialog.Assistant, "one"), said(dialog.User, "second"),
+		dialog.TextMessage(dialog.User, "first"), dialog.TextMessage(dialog.Assistant, "one"), dialog.TextMessage(dialog.User, "second"),
 	}}
 	second := first
-	second.Messages = append(slices.Clone(first.Messages), said(dialog.Assistant, "two"), said(dialog.User, "third"))
+	second.Messages = append(slices.Clone(first.Messages), dialog.TextMessage(dialog.Assistant, "two"), dialog.TextMessage(dialog.User, "third"))
 	before, after := messages(first), messages(second)
 	if len(after) < len(before) {
 		t.Fatalf("the second request has %d messages, fewer than the %d of the first", len(after), len(before))
@@ -180,7 +175,8 @@ func (s *streamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-func newTestEngine(tr http.RoundTripper) engine.Engine {
+func newTestEngine(t *testing.T, tr http.RoundTripper) engine.Engine {
+	t.Helper()
 	eng, err := New(adapter.Config{
 		Model:       "test-model",
 		Timeout:     time.Minute,
@@ -188,7 +184,7 @@ func newTestEngine(tr http.RoundTripper) engine.Engine {
 		Credentials: enginetest.Kept("sk-test"),
 	})
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	return eng
 }
@@ -215,10 +211,10 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "hello note"}, nil
 	})
-	eng := newTestEngine(tr)
+	eng := newTestEngine(t, tr)
 	reply, err := eng.Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "open a.md")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "open a.md")},
 		Tools:    mem,
 	})
 	if err != nil {
@@ -298,8 +294,8 @@ func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 
 func TestAFailedResponseWhoseBodyCannotBeReadSaysSo(t *testing.T) {
 	t.Parallel()
-	_, err := newTestEngine(failingTransport{status: http.StatusBadGateway, body: "<html>Bad Gateway</html>"}).Step(t.Context(), engine.Request{
-		Messages: []dialog.Message{said(dialog.User, "hi")},
+	_, err := newTestEngine(t, failingTransport{status: http.StatusBadGateway, body: "<html>Bad Gateway</html>"}).Step(t.Context(), engine.Request{
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hi")},
 	})
 	want := "the model provider answered 502: Bad Gateway\ninvalid character '<' looking for beginning of value"
 	if err == nil || err.Error() != want {
@@ -323,9 +319,9 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	mem.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "hello note"}, nil
 	})
-	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	reply, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "open a.md")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "open a.md")},
 		Tools:    mem,
 	})
 	if err != nil {
@@ -350,8 +346,8 @@ func TestNativeEngineReplaysToolHistory(t *testing.T) {
 	req := engine.Request{
 		System: "sys",
 		Messages: []dialog.Message{
-			said(dialog.User, "hi"),
-			said(dialog.User, "check notes"),
+			dialog.TextMessage(dialog.User, "hi"),
+			dialog.TextMessage(dialog.User, "check notes"),
 			{
 				Role: dialog.Assistant,
 				Parts: []dialog.Part{
@@ -372,8 +368,8 @@ func TestNativeEngineReplaysToolHistory(t *testing.T) {
 					{Type: dialog.ToolCall, ID: "call_4", Name: "ping"},
 				},
 			},
-			said(dialog.Assistant, "after"),
-			said(dialog.User, "thanks"),
+			dialog.TextMessage(dialog.Assistant, "after"),
+			dialog.TextMessage(dialog.User, "thanks"),
 		},
 	}
 	got := messages(req)
@@ -440,10 +436,10 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	mem.Add(tools.Tool{Name: "second", Description: "Second tool"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "two", IsError: true}, nil
 	})
-	eng := newTestEngine(tr)
+	eng := newTestEngine(t, tr)
 	reply, err := eng.Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "go")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "go")},
 		Tools:    mem,
 	})
 	if err != nil {
@@ -494,9 +490,9 @@ func TestNativeEngineReturnsToolCallError(t *testing.T) {
 	mem.Add(tools.Tool{Name: "fail"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, boom
 	})
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "go")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "go")},
 		Tools:    mem,
 	})
 	if !errors.Is(err, boom) {
@@ -526,9 +522,9 @@ func TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON(t *testing.T) {
 						"data: [DONE]\n\n",
 				},
 			}
-			if _, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+			if _, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 				System:   "sys",
-				Messages: []dialog.Message{said(dialog.User, "hello")},
+				Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hello")},
 				Tools:    tc.provider,
 			}); err != nil {
 				t.Fatalf("Step returned error %v", err)
@@ -558,9 +554,9 @@ func TestNativeEngineRejectsToolCallsWithoutOfferedTools(t *testing.T) {
 						"data: [DONE]\n\n",
 				},
 			}
-			_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+			_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 				System:   "sys",
-				Messages: []dialog.Message{said(dialog.User, "hello")},
+				Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hello")},
 				Tools:    tc.provider,
 			})
 			if !errors.Is(err, engine.ErrToolRejected) || err.Error() != "the model tried to use a tool Duq did not offer." {
@@ -580,9 +576,9 @@ func TestNativeEngineReportsMissingUsageOnToolCallRound(t *testing.T) {
 	}
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read"}, nil)
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "go")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "go")},
 		Tools:    mem,
 	})
 	if !errors.Is(err, engine.ErrNoUsage) {
@@ -604,9 +600,9 @@ func TestNativeEngineRejectsEmptyToolCallsResponse(t *testing.T) {
 	}
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read"}, nil)
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "go")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "go")},
 		Tools:    mem,
 	})
 	if err == nil || !strings.Contains(err.Error(), "tool_calls") {
@@ -640,9 +636,9 @@ func TestPipelineAStepsToolsAreCalledWithTheArgumentsJournaled(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "list_notes"}, nil)
 
-	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	reply, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
-		Messages: []dialog.Message{said(dialog.User, "list the notes")},
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "list the notes")},
 		Tools:    mem,
 	})
 
