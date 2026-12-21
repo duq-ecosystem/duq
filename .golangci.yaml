@@ -265,6 +265,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/version$
             - github.com/modelcontextprotocol/go-sdk
         engine-native:
           list-mode: strict
