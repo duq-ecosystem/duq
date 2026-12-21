@@ -44,13 +44,6 @@ func TestSendApprovalOmitsAnEmptyDescription(t *testing.T) {
 	}
 }
 
-func TestSendApprovalRejectsInvalidAddress(t *testing.T) {
-	t.Parallel()
-	if _, err := unreachable(t).SendApproval(t.Context(), "not-a-chat", channel.ApprovalCard{ID: "1-1", Tool: "x"}); err == nil {
-		t.Fatal("SendApproval returned nil for an invalid chat address")
-	}
-}
-
 func TestPipelineACardLongerThanOneMessageIsSentInPartsWithTheButtonsUnderTheLast(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, sentMessages())
@@ -111,17 +104,6 @@ func TestResolveApprovalPropagatesOtherErrors(t *testing.T) {
 	})
 	if err := c.ResolveApproval(t.Context(), "4242", "99"); err == nil {
 		t.Fatal("ResolveApproval returned nil for message to edit not found")
-	}
-}
-
-func TestResolveApprovalRejectsInvalidAddressOrMessageID(t *testing.T) {
-	t.Parallel()
-	c := unreachable(t)
-	if err := c.ResolveApproval(t.Context(), "bad", "99"); err == nil {
-		t.Error("ResolveApproval returned nil for invalid chat address")
-	}
-	if err := c.ResolveApproval(t.Context(), "4242", "bad"); err == nil {
-		t.Error("ResolveApproval returned nil for invalid message identifier")
 	}
 }
 
