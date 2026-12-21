@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
@@ -69,20 +68,5 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 				t.Errorf("exit code %d, stderr %q; want 1 and nothing", r.code, r.stderr)
 			}
 		})
-	}
-}
-
-// TestTheSignInOfAnEngineHasOnePlace asks the place of an engine's sign-in for an adapter without credentials, with a
-// runtime, and without one: nowhere, the file of the engine's directory, and the store of secrets.
-func TestTheSignInOfAnEngineHasOnePlace(t *testing.T) {
-	t.Parallel()
-	if got := credentials(engineadapter.Adapter{}); got != keptNowhere {
-		t.Errorf("without credentials the place is %d, want nowhere", got)
-	}
-	if got := credentials(engineadapter.Adapter{Credentials: true, Runtime: true}); got != keptInFile {
-		t.Errorf("with a runtime the place is %d, want the file of the engine's directory", got)
-	}
-	if got := credentials(engineadapter.Adapter{Credentials: true}); got != keptInStore {
-		t.Errorf("without a runtime the place is %d, want the store of secrets", got)
 	}
 }

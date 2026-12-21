@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // databaseConfig names the core's database and the key of the store of secrets in it.
@@ -23,18 +21,13 @@ func (p program) openDatabase(ctx context.Context) (database, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return database{}, err
 	}
-	pgConfig, err := pgxpool.ParseConfig(cfg.PostgresDSN)
-	if err != nil {
-		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
-	}
-	db, err := p.open.database(ctx, pgConfig, cfg.StoreKey)
+	db, err := p.open.database(ctx, cfg.PostgresDSN, cfg.StoreKey)
 	if err != nil {
 		return database{}, err
 	}
 	if err := db.ping(ctx); err != nil {
 		db.close()
-		// The driver's error spans several lines; the core reports one.
-		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %s", strings.Join(strings.Fields(err.Error()), " "))
+		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: database unreachable: %w", err)
 	}
 	return db, nil
 }
@@ -50,4 +43,18 @@ func (p program) openStore(ctx context.Context) (database, error) {
 		return database{}, err
 	}
 	return db, nil
+}
+
+// lazyStore returns the function that opens the core's database, as openStore does, when it is first asked for its
+// store of secrets, and the function that closes what it opened.
+func (p program) lazyStore(ctx context.Context) (func() (secrets.Store, error), func()) {
+	closeDatabase := func() {}
+	return func() (secrets.Store, error) {
+		db, err := p.openStore(ctx)
+		if err != nil {
+			return nil, err
+		}
+		closeDatabase = db.close
+		return db.secrets, nil
+	}, func() { closeDatabase() }
 }

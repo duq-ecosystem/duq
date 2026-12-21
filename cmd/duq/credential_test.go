@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
@@ -91,7 +90,7 @@ func TestTheCredentialStatusOfACredentialThePlatformAcceptsIsZero(t *testing.T) 
 func TestTheCredentialStatusOfAStoreThatFailsIsTwo(t *testing.T) {
 	t.Parallel()
 	open := inMemory(identitytest.New(), secretstest.New())
-	open.database = func(context.Context, *pgxpool.Config, string) (database, error) {
+	open.database = func(context.Context, string, string) (database, error) {
 		return database{}, errors.New("database unreachable")
 	}
 	r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status")

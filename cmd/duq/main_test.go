@@ -14,7 +14,6 @@ import (
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
@@ -137,14 +136,14 @@ func closedOutside(t *testing.T) outside {
 		return errors.New("no " + what)
 	}
 	return outside{
-		database: func(context.Context, *pgxpool.Config, string) (database, error) {
+		database: func(context.Context, string, string) (database, error) {
 			return database{}, opened("the database")
 		},
 		transport:  unreachableTransport{},
 		connectors: unreachableTransport{},
 		channels:   channels,
 		executable: func() (string, error) { return "", opened("the program's path") },
-		engineListen: func(context.Context, string, string) (net.Listener, error) {
+		engineListen: func(context.Context, string) (net.Listener, error) {
 			return nil, opened("the engine's listener")
 		},
 		engineDial: func(context.Context, string) (net.Conn, error) { return nil, opened("the engine's address") },
@@ -162,7 +161,7 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 // secrets store, in memory.
 func inMemory(ids identity.Identity, store secrets.Store) outside {
 	return outside{
-		database: func(context.Context, *pgxpool.Config, string) (database, error) {
+		database: func(context.Context, string, string) (database, error) {
 			connected := connectorstest.New()
 			return database{
 				identity:       ids,
@@ -285,7 +284,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		open  func(t *testing.T) outside
 	}{
 		{name: "Core refuses to start without the database", named: "DUQ_POSTGRES_DSN", env: without(core, "DUQ_POSTGRES_DSN"), open: closedOutside},
-		{name: "Core refuses an address of the database it cannot parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: closedOutside},
+		{name: "Core refuses an address of the database it cannot parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: withPostgres},
 		{name: "Core refuses to start without the nodes' address", named: "DUQ_NODES_ADDR", env: without(core, "DUQ_NODES_ADDR"), open: closedOutside},
 		{name: "Pipeline: The core does not start without the node's name", named: "DUQ_NODE_NAME", env: without(core, "DUQ_NODE_NAME"), open: closedOutside},
 		{name: "Core refuses a node name outside the pattern", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "Alpha.1"), open: closedOutside},
@@ -357,7 +356,7 @@ func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
 func TestAnErrorOfSeveralLinesIsPrintedOnOne(t *testing.T) {
 	t.Parallel()
 	open := closedOutside(t)
-	open.database = func(context.Context, *pgxpool.Config, string) (database, error) {
+	open.database = func(context.Context, string, string) (database, error) {
 		return database{}, errors.New("no database\n\there:\n  refused")
 	}
 	if r, want := runCoreWith(t, open, "rev", coreEnvironment(t)), (ran{code: 1, stderr: "duq: no database here: refused\n"}); r != want {

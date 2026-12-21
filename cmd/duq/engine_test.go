@@ -10,7 +10,6 @@ import (
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 
@@ -111,7 +110,7 @@ func TestEngineRefusesARelativeEngineDirectory(t *testing.T) {
 func servedOn(t *testing.T, lis *bufconn.Listener) outside {
 	t.Helper()
 	open := closedOutside(t)
-	open.engineListen = func(context.Context, string, string) (net.Listener, error) { return lis, nil }
+	open.engineListen = func(context.Context, string) (net.Listener, error) { return lis, nil }
 	open.engineDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
 	return open
 }
@@ -155,7 +154,7 @@ func TestEngineHealthcheckOfAnEngineThatDoesNotServe(t *testing.T) {
 func failingDatabase(t *testing.T) outside {
 	t.Helper()
 	open := closedOutside(t)
-	open.database = func(context.Context, *pgxpool.Config, string) (database, error) {
+	open.database = func(context.Context, string, string) (database, error) {
 		return database{}, errors.New("no database here")
 	}
 	return open
@@ -190,7 +189,7 @@ func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := p.newEngine(e, secretstest.New())
+	eng, err := e(secretstest.New())
 	if err != nil {
 		t.Fatal(err)
 	}

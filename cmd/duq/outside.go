@@ -26,9 +26,9 @@ import (
 
 // outside opens what the core uses outside its process.
 type outside struct {
-	// database opens the core's database of cfg, with the store of secrets in it sealed under storeKey, without a
+	// database opens the core's database at dsn, with the store of secrets in it sealed under storeKey, without a
 	// call to it.
-	database func(ctx context.Context, cfg *pgxpool.Config, storeKey string) (database, error)
+	database func(ctx context.Context, dsn, storeKey string) (database, error)
 	// transport carries the calls of the channel and of the engine.
 	transport http.RoundTripper
 	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
@@ -37,8 +37,8 @@ type outside struct {
 	channels func(name string) (channeladapter.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
-	// engineListen listens on the network at the address duq engine serves the engine port at.
-	engineListen func(ctx context.Context, network, addr string) (net.Listener, error)
+	// engineListen listens on TCP at the address duq engine serves the engine port at.
+	engineListen func(ctx context.Context, addr string) (net.Listener, error)
 	// engineDial connects to the address of a served engine port.
 	engineDial func(ctx context.Context, addr string) (net.Conn, error)
 }
@@ -64,7 +64,9 @@ func realOutside() outside {
 		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
 		connectors:   &http.Transport{DialContext: (&net.Dialer{Control: public()}).DialContext, ForceAttemptHTTP2: true},
 		executable:   os.Executable,
-		engineListen: (&net.ListenConfig{}).Listen,
+		engineListen: func(ctx context.Context, addr string) (net.Listener, error) {
+			return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+		},
 		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
@@ -83,8 +85,12 @@ func public() func(network, address string, conn syscall.RawConn) error {
 	}
 }
 
-// openPostgres returns the core's database in Postgres of cfg, with the store of secrets sealed under storeKey.
-func openPostgres(ctx context.Context, cfg *pgxpool.Config, storeKey string) (database, error) {
+// openPostgres returns the core's database in Postgres at dsn, with the store of secrets sealed under storeKey.
+func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return database{}, fmt.Errorf("DUQ_POSTGRES_DSN: %w", err)
+	}
 	sealer, err := secretspg.NewSealer("DUQ_STORE_KEY", storeKey)
 	if err != nil {
 		return database{}, err

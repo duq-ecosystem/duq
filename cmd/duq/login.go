@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os/exec"
 
-	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
@@ -70,15 +69,12 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	if credentials(adapter) != keptInStore {
-		return adapter, engineCfg, func() {}, nil
-	}
-	db, err := p.openStore(ctx)
-	if err != nil {
+	store, closeDatabase := p.lazyStore(ctx)
+	if engineCfg.Credentials, err = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, store); err != nil {
+		closeDatabase()
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	engineCfg.Credentials = credentialsstore.New(db.secrets, cfg.Engine)
-	return adapter, engineCfg, db.close, nil
+	return adapter, engineCfg, closeDatabase, nil
 }
 
 // runtimeError names the variable of the runtime's executable in the error of a runtime that could not be started.

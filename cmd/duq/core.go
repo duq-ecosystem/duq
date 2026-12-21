@@ -21,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
+	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -57,28 +58,21 @@ type RuntimePlace struct {
 	Path          string                   `env:"PATH"`
 }
 
-// credentialsPlace is where the sign-in of an engine is kept.
-type credentialsPlace int
-
-const (
-	// keptNowhere is the place of an adapter that keeps nothing of its sign-in.
-	keptNowhere credentialsPlace = iota
-	// keptInFile is the file credential of the engine's directory.
-	keptInFile
-	// keptInStore is the row engine/<adapter> of the store of secrets.
-	keptInStore
-)
-
-// credentials returns where the sign-in of adapter is kept: nowhere for an adapter that keeps nothing, the file of
-// the engine's directory for an adapter with a runtime, and the store of secrets otherwise.
-func credentials(adapter engineadapter.Adapter) credentialsPlace {
+// credentials returns where the sign-in of the adapter named name is kept: nowhere, nil, for an adapter that keeps
+// nothing; the file of the engine's directory dir for an adapter with a runtime; otherwise the row of the store of
+// secrets that store opens, which is opened only then.
+func credentials(adapter engineadapter.Adapter, name, dir string, store func() (secrets.Store, error)) (engineadapter.Credentials, error) {
 	switch {
 	case !adapter.Credentials:
-		return keptNowhere
+		return nil, nil
 	case adapter.Runtime:
-		return keptInFile
+		return file.New(dir), nil
 	}
-	return keptInStore
+	s, err := store()
+	if err != nil {
+		return nil, err
+	}
+	return credentialsstore.New(s, name), nil
 }
 
 type config struct {
@@ -159,7 +153,7 @@ func engineAdapter(name string) (engineadapter.Adapter, error) {
 }
 
 // engineConfig returns the configuration the engine adapter of cfg, adapter, gets, with the model of the level
-// default; for an adapter with a runtime, it reads where the runtime is, which holds the file of its sign-in.
+// default; for an adapter with a runtime, it reads where the runtime is. Where its sign-in is kept is not set here.
 func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
@@ -187,9 +181,6 @@ func (p program) engineConfig(cfg RuntimeConfig, adapter engineadapter.Adapter, 
 		return engineadapter.Config{}, err
 	}
 	engineCfg.Place = engineadapter.Place{Command: string(place.EngineCommand), Dir: string(place.EngineDir), Path: place.Path}
-	if credentials(adapter) == keptInFile {
-		engineCfg.Credentials = file.New(engineCfg.Place.Dir)
-	}
 	return engineCfg, nil
 }
 
@@ -251,7 +242,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	eng, err := p.newEngine(cfg.engine, store)
+	eng, err := cfg.engine(store)
 	if err != nil {
 		return nil, err
 	}
