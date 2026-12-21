@@ -19,7 +19,7 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 		name string
 		run  func(t *testing.T, j journal.Journal)
 	}{
-		{"appended events are read in order", func(t *testing.T, j journal.Journal) {
+		{name: "appended events are read in order", run: func(t *testing.T, j journal.Journal) {
 			first := journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{"n":1}`)}
 			if err := j.Append(t.Context(), first); err != nil {
 				t.Fatal(err)
@@ -56,13 +56,13 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 				t.Fatalf("Read after the first event returned %v, want the two after it", got)
 			}
 		}},
-		{"an origin appended again is a duplicate and appends nothing", func(t *testing.T, j journal.Journal) {
+		{name: "an origin appended again is a duplicate and appends nothing", run: func(t *testing.T, j journal.Journal) {
 			if err := j.Append(t.Context(), received("a")); err != nil {
 				t.Fatal(err)
 			}
 			refused(t, j, 1, received("b"), received("a"))
 		}},
-		{"an origin twice in one append is a duplicate and appends nothing", func(t *testing.T, j journal.Journal) {
+		{name: "an origin twice in one append is a duplicate and appends nothing", run: func(t *testing.T, j journal.Journal) {
 			refused(t, j, 0, received("a"), received("a"))
 		}},
 	}
