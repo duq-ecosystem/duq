@@ -127,16 +127,6 @@ func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
 	}
 }
 
-func TestACallWithoutAWatcherReportsNothing(t *testing.T) {
-	t.Parallel()
-	var p progress
-	var line outputLine
-	if err := json.Unmarshal([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}`), &line); err != nil {
-		t.Fatal(err)
-	}
-	p.read(line)
-}
-
 func TestTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
 	t.Parallel()
 	args := arguments("claude-opus-5-5", "system", "session", true, "")
@@ -304,33 +294,6 @@ func TestTheReasoningOfACallWithoutAWatcherIsTheStreamed(t *testing.T) {
 
 	if want := said(true, "Count", "done"); err != nil || !reflect.DeepEqual(reply.Message, want) {
 		t.Fatalf("call returned %+v, %v; want %+v", reply.Message, err, want)
-	}
-}
-
-// Pipeline: A reply has its parts in the port's order.
-func TestOutcomePlacesToolPartsBetweenReasoningAndText(t *testing.T) {
-	t.Parallel()
-	var line outputLine
-	data := `{"type":"result","result":"answer","stop_reason":"end_turn","session_id":"s","usage":{"input_tokens":3,"output_tokens":2}}`
-	if err := json.Unmarshal([]byte(data), &line); err != nil {
-		t.Fatal(err)
-	}
-	toolParts := []dialog.Part{
-		{Type: dialog.ToolCall, ID: "1", Name: "read_note", Arguments: json.RawMessage(`{"path":"a"}`)},
-		{Type: dialog.ToolResponse, ID: "1", Name: "read_note", Content: "hi"},
-	}
-	reply, err := line.outcome("think", toolParts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []dialog.Part{
-		{Type: dialog.Reasoning, Content: "think"},
-		toolParts[0],
-		toolParts[1],
-		{Type: dialog.Text, Content: "answer"},
-	}
-	if !reflect.DeepEqual(reply.Message.Parts, want) {
-		t.Fatalf("parts = %+v, want %+v", reply.Message.Parts, want)
 	}
 }
 

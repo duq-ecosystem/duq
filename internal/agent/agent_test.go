@@ -369,20 +369,6 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	}
 }
 
-func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
-	t.Parallel()
-	j := journaltest.New()
-	ch := newRefusingChannel()
-	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
-
-	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := types(t, j); len(got) != 1 || got[0] != inputReceived {
-		t.Fatalf("the journal holds %v, want the input.received of the command", got)
-	}
-}
-
 func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()

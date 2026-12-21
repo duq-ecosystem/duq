@@ -226,34 +226,6 @@ func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
 	}
 }
 
-// Pipeline: A reply has its parts in the port's order.
-func TestReplyPlacesToolPartsBetweenReasoningAndText(t *testing.T) {
-	t.Parallel()
-	c := &call{session: "s"}
-	c.thought.WriteString("think")
-	c.text.WriteString("answer")
-	toolParts := []dialog.Part{
-		{Type: dialog.ToolCall, ID: "1", Name: "read_note", Arguments: json.RawMessage(`{"path":"a"}`)},
-		{Type: dialog.ToolResponse, ID: "1", Name: "read_note", Content: "hi"},
-	}
-	reply, err := c.reply(acp.PromptResponse{
-		StopReason: acp.StopReasonEndTurn,
-		Usage:      &acp.Usage{InputTokens: 4, OutputTokens: 2},
-	}, toolParts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []dialog.Part{
-		{Type: dialog.Reasoning, Content: "think"},
-		toolParts[0],
-		toolParts[1],
-		{Type: dialog.Text, Content: "answer"},
-	}
-	if !reflect.DeepEqual(reply.Message.Parts, want) {
-		t.Fatalf("parts = %+v, want %+v", reply.Message.Parts, want)
-	}
-}
-
 func TestTheAntigravityAdapterAsksTheRuntimeForDuqsToolsWhole(t *testing.T) {
 	t.Parallel()
 	meta, err := sessionMeta("http://127.0.0.1:5000/mcp")

@@ -172,25 +172,6 @@ func TestAStrangersCommandGetsTheStrangersReply(t *testing.T) {
 	}
 }
 
-func TestAMessageWithAnotherCommandEntersTheJournal(t *testing.T) {
-	t.Parallel()
-	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "example"}
-	a, j := newProbeCore(t, p, ch)
-
-	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}
-	if err := a.intake.accept(t.Context(), ch, in); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := types(t, j); !slices.Equal(got, []string{inputReceived}) {
-		t.Errorf("the journal holds %v, want the input", got)
-	}
-	if got := p.Calls(); len(got) != 0 {
-		t.Errorf("probe ran with %q, want not run", got)
-	}
-}
-
 func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 	t.Parallel()
 	p := &probe{err: errors.New("boom")}

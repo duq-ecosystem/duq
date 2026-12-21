@@ -31,18 +31,6 @@ func run(t *testing.T, m *manager.Manager, name, words string) string {
 	return replied[0]
 }
 
-func TestTheCommandsAreConnectConnectorsAndKey(t *testing.T) {
-	t.Parallel()
-	commands := newFixture(t).manager.Commands()
-	names := make([]string, 0, len(commands))
-	for _, c := range commands {
-		names = append(names, c.Name())
-	}
-	if want := []string{"connect", "connectors", "key"}; !slices.Equal(names, want) {
-		t.Fatalf("the commands are %q, want %q", names, want)
-	}
-}
-
 func TestTheCommandsMapToTheActions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

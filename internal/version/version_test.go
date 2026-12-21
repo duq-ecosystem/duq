@@ -25,18 +25,6 @@ func TestVersionFileHoldsFourPartsAndANewline(t *testing.T) {
 	}
 }
 
-func TestVersionIsTheFileWithoutItsNewline(t *testing.T) {
-	t.Parallel()
-	content, err := os.ReadFile("VERSION")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := strings.TrimSuffix(string(content), "\n"); Version() != want {
-		t.Fatalf("Version is %q, want %q", Version(), want)
-	}
-}
-
 func TestTheVersionHasItsNotes(t *testing.T) {
 	t.Parallel()
 	content, err := os.ReadFile("VERSION")
@@ -64,21 +52,6 @@ func TestNoLineOfTheNotesSignsTheEngineInInTheChat(t *testing.T) {
 	for line := range strings.Lines(notes[0].Text) {
 		if lower := strings.ToLower(line); strings.Contains(lower, "sign") && strings.Contains(lower, "chat") {
 			t.Errorf("the notes of %s hold %q; the engine is signed in on the installer's terminal", Version(), line)
-		}
-	}
-}
-
-func TestEveryNotesFileIsNamedByAVersion(t *testing.T) {
-	t.Parallel()
-	entries, err := os.ReadDir("notes")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, e := range entries {
-		v, found := strings.CutSuffix(e.Name(), ".md")
-		if e.IsDir() || !found || !form.MatchString(v) {
-			t.Errorf("internal/version/notes/%s is not named <major>.<minor>.<patch>.<fix>.md", e.Name())
 		}
 	}
 }

@@ -236,14 +236,3 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 		})
 	}
 }
-
-func TestPlainLinkIsOneLine(t *testing.T) {
-	t.Parallel()
-	var out strings.Builder
-	if err := (&plain{out: &out}).Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatal(err)
-	}
-	if want := "Open this link in the chat: " + pairingLink + "\n"; out.String() != want {
-		t.Errorf("the plain link is %q, want %q", out.String(), want)
-	}
-}

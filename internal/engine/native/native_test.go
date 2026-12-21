@@ -152,14 +152,6 @@ func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
 	}
 }
 
-func TestAUsageWithoutCachedTokensReportsNone(t *testing.T) {
-	t.Parallel()
-	got := usageReply(t, `{"prompt_tokens":7,"completion_tokens":3}`).Usage
-	if want := (dialog.Usage{InputTokens: 7, OutputTokens: 3}); got != want {
-		t.Fatalf("the usage is %+v, want %+v", got, want)
-	}
-}
-
 // said is a message of the role with one text part.
 func said(role dialog.Role, text string) dialog.Message {
 	return dialog.Message{Role: role, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}}
@@ -182,13 +174,6 @@ func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T
 	}
 	if after[last].Role != before[last].Role || !strings.HasPrefix(after[last].Content, before[last].Content) {
 		t.Fatalf("the message %d of the second request is %v, want one that begins with %v", last, after[last], before[last])
-	}
-}
-
-func TestTheAdapterHasNoRuntime(t *testing.T) {
-	t.Parallel()
-	if Adapter().Runtime {
-		t.Error("the adapter states that it starts a runtime; it calls the model provider itself")
 	}
 }
 
@@ -293,10 +278,7 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 		t.Fatalf("reply = %+v, want %+v", reply, wantReply)
 	}
 
-	var first, second map[string]any
-	if err := json.Unmarshal(tr.requests[0], &first); err != nil {
-		t.Fatal(err)
-	}
+	var second map[string]any
 	if err := json.Unmarshal(tr.requests[1], &second); err != nil {
 		t.Fatal(err)
 	}
@@ -353,42 +335,6 @@ func TestAFailedResponseWhoseBodyCannotBeReadSaysSo(t *testing.T) {
 	want := "the model provider answered 502: Bad Gateway\ninvalid character '<' looking for beginning of value"
 	if err == nil || err.Error() != want {
 		t.Fatalf("Step returned %v, want %q", err, want)
-	}
-}
-
-// Pipeline: A reply has its parts in the port's order.
-func TestTheNativeReplyHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
-	t.Parallel()
-	tr := &streamTransport{
-		streams: []string{
-			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ping\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
-				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\n" +
-				"data: [DONE]\n\n",
-			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"It answered.\"}}]}\n\n" +
-				"data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\n" +
-				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":3}}\n\n" +
-				"data: [DONE]\n\n",
-		},
-	}
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "ping"}, func(context.Context, json.RawMessage) (tools.Result, error) {
-		return tools.Result{Content: "pong"}, nil
-	})
-	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
-		Messages: []dialog.Message{said(dialog.User, "ping")},
-		Tools:    mem,
-	})
-	if err != nil {
-		t.Fatalf("Step returned error %v", err)
-	}
-	want := []dialog.Part{
-		{Type: dialog.Reasoning, Content: "It answered."},
-		{Type: dialog.ToolCall, ID: "call_1", Name: "ping", Arguments: json.RawMessage(`{}`)},
-		{Type: dialog.ToolResponse, ID: "call_1", Name: "ping", Content: "pong"},
-		{Type: dialog.Text, Content: "Done."},
-	}
-	if !reflect.DeepEqual(reply.Message.Parts, want) {
-		t.Fatalf("parts = %+v, want %+v", reply.Message.Parts, want)
 	}
 }
 

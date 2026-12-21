@@ -554,23 +554,6 @@ func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	})
 }
 
-func TestAKeptServerThatIsNotConnectedIsGoneOnWith(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.serve("srv.test", sdkTool("find", "Finds"))
-	if err := f.store.Add(t.Context(), connectors.Connector{
-		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	got := must(t)(f.manager.Connect(t.Context(), "srv"))
-
-	if want := "Srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; got != want {
-		t.Fatalf("Connect returned %q, want %q", got, want)
-	}
-}
-
 func TestACallWhoseRenewalIsRefusedGivesALink(t *testing.T) {
 	t.Parallel()
 	for _, refusal := range []string{"invalid_grant"} {

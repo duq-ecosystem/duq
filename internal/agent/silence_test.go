@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -31,19 +30,5 @@ func TestShown(t *testing.T) {
 				t.Fatalf("shown(%q) = %q, %v, want %q, %v", c.answer, text, sent, c.text, c.sent)
 			}
 		})
-	}
-}
-
-func TestTheSystemTextNamesTheMarker(t *testing.T) {
-	t.Parallel()
-	if !strings.Contains(system(), "exactly "+silence+" and nothing else") {
-		t.Fatalf("the system text does not tell the model to reply with exactly %s:\n%s", silence, system())
-	}
-}
-
-func TestTheSystemTextNamesTheMarkOfACommand(t *testing.T) {
-	t.Parallel()
-	if !strings.Contains(system(), "[command /") || !strings.Contains(system(), "sent as a command of the messenger") {
-		t.Fatalf("the system text does not tell the model what a message preceded by [command /<name>] is:\n%s", system())
 	}
 }

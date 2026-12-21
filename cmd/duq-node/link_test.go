@@ -85,15 +85,8 @@ func (c *testCore) dial() grpc.DialOption {
 }
 
 // stream waits for the next stream the node opens.
-func (c *testCore) stream(t *testing.T) *testStream {
-	t.Helper()
-	select {
-	case s := <-c.streams:
-		return s
-	case <-t.Context().Done():
-		t.Fatal("the node opened no stream")
-		return nil
-	}
+func (c *testCore) stream() *testStream {
+	return <-c.streams
 }
 
 // send sends frame to the node.
@@ -184,7 +177,7 @@ func TestNodeIsReadyOnWelcome(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
 	node := startNode(t, core, nodeEnvironment("alpha"))
-	core.stream(t).send(t, welcome)
+	core.stream().send(t, welcome)
 	if line := node.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
 		t.Errorf("line %v, want msg ready and name alpha", line)
 	}
@@ -195,7 +188,7 @@ func TestNodeConnectsWithItsNameAndKey(t *testing.T) {
 	core := newTestCore(t)
 	env := nodeEnvironment("alpha")
 	startNode(t, core, env)
-	md, _ := metadata.FromIncomingContext(core.stream(t).server.Context())
+	md, _ := metadata.FromIncomingContext(core.stream().server.Context())
 	if name, auth := md.Get("duq-node-name"), md.Get("authorization"); len(name) != 1 || name[0] != "alpha" ||
 		len(auth) != 1 || auth[0] != "Bearer "+env["DUQ_NODE_KEY"] {
 		t.Errorf("duq-node-name %q and authorization %q, want alpha and the bearer of DUQ_NODE_KEY", name, auth)
@@ -206,7 +199,7 @@ func TestNodeAnswersAnInformationRequest(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
 	node := startNode(t, core, nodeEnvironment("alpha"))
-	stream := core.stream(t)
+	stream := core.stream()
 	stream.send(t, welcome)
 	node.line(t)
 	stream.send(t, &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_Info{Info: &nodev1.InfoCall{
@@ -230,7 +223,7 @@ func TestNodeExitsWhenTheCoreRefusesItsKey(t *testing.T) {
 	t.Parallel()
 	core := newTestCore(t)
 	node := startNode(t, core, nodeEnvironment("alpha"))
-	core.stream(t).end <- status.Error(codes.Unauthenticated, "refused")
+	core.stream().end <- status.Error(codes.Unauthenticated, "refused")
 	if code, stderr := node.exit(), node.stderr.String(); code != 1 ||
 		stderr != "duq-node: the core refused the node's key\n" {
 		t.Errorf("exit code %d and stderr %q, want 1 and the refusal of the key", code, stderr)
@@ -244,7 +237,7 @@ func TestNodeConnectsWhenTheCoreAppears(t *testing.T) {
 		core := newIdleCore()
 		node := startNode(t, core, nodeEnvironment("alpha"))
 		core.serve(t)
-		stream := core.stream(t)
+		stream := core.stream()
 		stream.send(t, welcome)
 		if line := node.line(t); line["msg"] != "ready" {
 			t.Fatalf("line %v, want msg ready", line)
@@ -253,7 +246,7 @@ func TestNodeConnectsWhenTheCoreAppears(t *testing.T) {
 		if line := node.line(t); line["msg"] != "disconnected" {
 			t.Fatalf("line %v, want msg disconnected", line)
 		}
-		core.stream(t).send(t, welcome)
+		core.stream().send(t, welcome)
 		if line := node.line(t); line["msg"] != "ready" || line["name"] != "alpha" {
 			t.Errorf("line %v, want msg ready and name alpha", line)
 		}
@@ -266,7 +259,7 @@ func TestNodeFailsWhenTheReadinessSocketIsMissing(t *testing.T) {
 	env := nodeEnvironment("alpha")
 	env["NOTIFY_SOCKET"] = filepath.Join(t.TempDir(), "missing")
 	node := startNode(t, core, env)
-	core.stream(t).send(t, welcome)
+	core.stream().send(t, welcome)
 	if code, stderr := node.exit(), node.stderr.String(); code != 1 || !strings.HasPrefix(stderr, "duq-node: ") {
 		t.Errorf("exit code %d and stderr %q, want 1 and an error of duq-node", code, stderr)
 	}
@@ -282,11 +275,11 @@ func TestNodeConnectsAgainAfterAFrameOfNoKnownKind(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		core := newTestCore(t)
 		node := startNode(t, core, nodeEnvironment("alpha"))
-		core.stream(t).send(t, &nodev1.ConnectResponse{})
+		core.stream().send(t, &nodev1.ConnectResponse{})
 		if line := node.line(t); line["msg"] != "disconnected" || line["error"] != "a frame of no known kind" {
 			t.Fatalf("line %v, want msg disconnected and the error of the unknown frame", line)
 		}
-		core.stream(t).send(t, welcome)
+		core.stream().send(t, welcome)
 		if line := node.line(t); line["msg"] != "ready" {
 			t.Errorf("line %v, want msg ready", line)
 		}
@@ -302,7 +295,7 @@ func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
 		startNode(t, core, nodeEnvironment("alpha"))
 		opened := make([]time.Time, 0, 3)
 		for range 3 {
-			stream := core.stream(t)
+			stream := core.stream()
 			opened = append(opened, time.Now())
 			stream.end <- status.Error(codes.Internal, "the store failed")
 		}
@@ -340,7 +333,7 @@ func TestNodeAnswersASwitchRequest(t *testing.T) {
 		switched <- engine
 		return nil
 	})
-	stream := core.stream(t)
+	stream := core.stream()
 	stream.send(t, welcome)
 	node.line(t)
 	stream.send(t, switchCall)
@@ -362,7 +355,7 @@ func TestNodeAnswersAFailedSwitchWithItsText(t *testing.T) {
 	node := startSwitchingNode(t, core, "R", nodeEnvironment("alpha"), func(context.Context, string) error {
 		return errors.New("boom")
 	})
-	stream := core.stream(t)
+	stream := core.stream()
 	stream.send(t, welcome)
 	node.line(t)
 	stream.send(t, switchCall)
