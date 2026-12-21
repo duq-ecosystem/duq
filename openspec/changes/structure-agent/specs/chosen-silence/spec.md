@@ -34,8 +34,7 @@ SHALL name the marker.
 
 ### Requirement: The marker and its rule are in one file
 `silence.go` SHALL declare the constant `silence = "NO_REPLY"`, the one place of the marker, and two functions:
-`shown(answer string) (text string, sent bool)`, what the owner is sent for an answer and whether anything is, and
-`held(answer string) bool`, whether an answer being written may still be the marker alone. The rule is OpenClaw's
+`shown`, what the owner is sent for an answer and whether anything is, and `held`, whether an answer being written may still be the marker alone. The rule is OpenClaw's
 `NO_REPLY`; no other code compares a text with the marker.
 
 #### Scenario: Pipeline: The rule of the marker by rows
@@ -62,13 +61,3 @@ is written by hand, twenty lines, since no library holds it.
 - **GIVEN** the production installation, whose `.env` holds no variable that names the marker
 - **WHEN** the owner sends `Reply with exactly NO_REPLY and nothing else.`
 - **THEN** the owner receives no message, and the journal ends that turn with `answer.withheld`
-
-### Requirement: The budget of chosen-silence
-Of the 1 000 lines of working code of `internal/agent`, this capability SHALL take at most 20, all of `silence.go`;
-`system.md` is text and is not counted. Its tests in `internal/agent` SHALL take at most 30 lines: one table of
-`shown` and one of `held`.
-
-#### Scenario: The lines of the marker's rule are stated when its code changes
-- **WHEN** a pull request changes `internal/agent/silence.go`
-- **THEN** its description states the working lines of the package before and after, the number after not above
-  1 000

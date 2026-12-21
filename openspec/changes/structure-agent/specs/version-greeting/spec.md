@@ -13,9 +13,9 @@ the application the version and its notes. `internal/agent` SHALL NOT import `in
   is sent to the owner's address in the default channel
 
 ### Requirement: The version reaches the application as agent.Version
-`cmd/duq` SHALL give the application `agent.Version{Name string; Notes func(last string) ([]Note, error)}`, where
-`Note` is `{Version, Text string}`. `Notes` SHALL return the notes of every version after `last` up to `Name`,
-oldest first; with `last` empty, or with no version after `last` up to `Name`, the note of `Name` alone. An error
+`cmd/duq` SHALL give the application `agent.Version`: the version's `Name`, and `Notes`, which, given the last
+version greeted, SHALL return the note (a version and its text) of every version after it up to `Name`, oldest
+first; with no last version, or with no version after it up to `Name`, the note of `Name` alone. An error
 of `Notes` SHALL stop the core.
 
 #### Scenario: Pipeline: Notes that cannot be read stop the core
@@ -44,12 +44,3 @@ use the standard library only, `embed` and `fmt`; nothing of it is written by ha
 - **GIVEN** the production installation, whose `.env` holds no variable that names a version
 - **WHEN** the pipeline deploys a commit with a new `internal/version/VERSION`
 - **THEN** the owner receives one greeting that names that version
-
-### Requirement: The budget of version-greeting
-Of the 1 000 lines of working code of `internal/agent`, this capability SHALL take at most 35: `greet.go` 30 and 5
-of `events.go`; `version.md` is text and is not counted. Its tests in `internal/agent` SHALL take at most 80 lines.
-
-#### Scenario: The lines of the greeting are stated when its code changes
-- **WHEN** a pull request changes `internal/agent/greet.go`
-- **THEN** its description states the working lines of the package before and after, the number after not above
-  1 000
