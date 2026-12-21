@@ -18,7 +18,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -249,7 +248,7 @@ func (p program) core(ctx context.Context) error {
 }
 
 // build builds the agent of the core on eng, with the connectors of the core, kept in store and reached through
-// transport, as its tools.
+// transport, as its tools and commands, and the engine command.
 func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store secrets.Store, transport http.RoundTripper) error {
 	manager, err := cfg.manager(s.db.connectors, store, transport, s.signIns)
 	if err != nil {
@@ -261,8 +260,7 @@ func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Journal: s.db.journal,
 		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: s.ch.Name(), Connectors: manager.Command, Commands: []command.Command{engines},
-		Channels: []channel.Channel{s.ch},
+		DefaultChannel: s.ch.Name(), Commands: append(manager.Commands(), engines), Channels: []channel.Channel{s.ch},
 	})
 	return err
 }
