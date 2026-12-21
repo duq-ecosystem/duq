@@ -16,7 +16,7 @@
 
 - [x] 2.1 `connectors.Provider.List`: the two marks on a server's tool (scenario "The list holds what is kept,
       without the tools that are off" of `external-connectors`)
-- [ ] 2.2 The text of a connection (D-4; scenario "The text of a connection names the tools on one line")
+- [x] 2.2 The text of a connection (D-4; scenario "The text of a connection names the tools on one line")
 - [ ] 2.3 `agent.Limits.ToolsSearch`, `ToolsListing` and the wrapper around the gate's view (D-3; scenario "A call
       of a tool with consequences becomes its pending approval")
 - [ ] 2.4 `cmd/duq`: the two variables; `deploy/.env.example`, `deploy/compose.yaml`; the variables in

@@ -253,8 +253,7 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
-	want := "srv.test is connected as srv-test.\n" +
-		"a.b: Does a.b\n" +
+	want := "srv.test is connected as srv-test with 1 tools: a.b.\n" +
 		"Left out: a_b, " + long + "\n" +
 		"Every tool asks the owner before it runs."
 	if got != want {
@@ -271,6 +270,23 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 	}
 }
 
+func TestTheTextOfAConnectionNamesTheToolsOnOneLine(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"))
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := must(t)(f.manager.Connect(t.Context(), "srv"))
+
+	if want := "Srv is connected as srv with 2 tools: a, b.\nEvery tool asks the owner before it runs."; got != want {
+		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -278,8 +294,7 @@ func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "https://srv.test/mcp"))
 
-	want := "srv.test is connected as srv-test.\n" +
-		"good: Does good\n" +
+	want := "srv.test is connected as srv-test with 1 tools: good.\n" +
 		"Left out: bad\n" +
 		"Every tool asks the owner before it runs."
 	if got != want {
@@ -297,7 +312,7 @@ func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 
 	got := must(t)(f.bounded(t, 2, 100, 10485760).Connect(t.Context(), "https://srv.test/mcp"))
 
-	want := "srv.test is connected as srv-test.\na: A\nc: C\nLeft out: b, d\nEvery tool asks the owner before it runs."
+	want := "srv.test is connected as srv-test with 2 tools: a, c.\nLeft out: b, d\nEvery tool asks the owner before it runs."
 	if got != want {
 		t.Fatalf("Connect returned\n%s\nwant\n%s", got, want)
 	}
@@ -310,7 +325,7 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 
 	got := must(t)(f.manager.Connect(t.Context(), "io.example.someone/context7"))
 
-	if !strings.HasPrefix(got, "Title of io.example.someone/context7 is connected as context7-io-example-some.") {
+	if !strings.HasPrefix(got, "Title of io.example.someone/context7 is connected as context7-io-example-some with 1 tools: a.") {
 		t.Fatalf("Connect returned %q", got)
 	}
 	if _, err := f.store.Get(t.Context(), "context7"); !errors.Is(err, connectors.ErrNotFound) {
@@ -489,7 +504,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 
 	got := must(t)(f.manager.Key(t.Context(), "srv", "abc"))
 
-	if want := "Srv is connected as srv.\nfind: Finds\nEvery tool asks the owner before it runs."; got != want {
+	if want := "Srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; got != want {
 		t.Fatalf("Key returned %q, want %q", got, want)
 	}
 	if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer abc"}` {
@@ -539,7 +554,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	if first != "Srv needs a key: The token. The owner sends: /key srv <key>" {
 		t.Fatalf("the first key returned %q, want the question of the token", first)
 	}
-	if !strings.HasPrefix(second, "Srv is connected as srv.") {
+	if !strings.HasPrefix(second, "Srv is connected as srv with 1 tools: find.") {
 		t.Fatalf("the second key returned %q, want the connection", second)
 	}
 	if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
