@@ -1,4 +1,4 @@
-package engine_test
+package transcript_test
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -33,7 +34,7 @@ func TestPromptFormatsToolPartsInHistory(t *testing.T) {
 		},
 	}
 
-	got := engine.Prompt(req, true)
+	got := transcript.Prompt(req, true)
 	want := []string{
 		"<conversation_history>\n" +
 			"<message role=\"user\">check note</message>\n" +
@@ -67,10 +68,10 @@ func TestPromptKeepsTextOnlyHistoryUnchanged(t *testing.T) {
 		"<conversation_history>\n<message role=\"user\">hi!</message>\n<message role=\"assistant\">hello</message>\n</conversation_history>",
 		"next",
 	}
-	if got := engine.Prompt(req, true); !slices.Equal(got, wantFresh) {
+	if got := transcript.Prompt(req, true); !slices.Equal(got, wantFresh) {
 		t.Fatalf("Prompt(req, true) = %q, want %q", got, wantFresh)
 	}
-	if got := engine.Prompt(req, false); !slices.Equal(got, []string{"next"}) {
+	if got := transcript.Prompt(req, false); !slices.Equal(got, []string{"next"}) {
 		t.Fatalf("Prompt(req, false) = %q, want [\"next\"]", got)
 	}
 }
