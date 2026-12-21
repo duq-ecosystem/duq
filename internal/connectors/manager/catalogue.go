@@ -12,21 +12,21 @@ import (
 // catalogue is where a server is found: the list shipped with Duq and the registry.
 type catalogue struct {
 	registry connectors.Registry
-	featured []Featured
+	featured []featured
 }
 
 // newCatalogue returns the catalogue of the shipped list and of the registry reg.
 func newCatalogue(reg connectors.Registry) (*catalogue, error) {
-	featured, err := loadFeatured()
+	list, err := loadFeatured()
 	if err != nil {
 		return nil, err
 	}
-	return &catalogue{registry: reg, featured: featured}, nil
+	return &catalogue{registry: reg, featured: list}, nil
 }
 
 // shipped reports whether the shipped list has a server of the name.
 func (c *catalogue) shipped(name string) bool {
-	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
+	return slices.ContainsFunc(c.featured, func(f featured) bool { return f.Name == name })
 }
 
 // search returns the servers of the registry whose name has the query.
@@ -37,7 +37,7 @@ func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Entr
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
 // a name of the registry. taken reports whether a kept connector has a name at another address than url.
 func (c *catalogue) resolve(ctx context.Context, server string, taken func(name, url string) bool) (connectors.Connector, error) {
-	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+	if i := slices.IndexFunc(c.featured, func(f featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		return c.featured[i].Connector, nil
 	}
 	if strings.HasPrefix(server, "https://") {

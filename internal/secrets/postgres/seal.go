@@ -17,8 +17,8 @@ type Sealer struct {
 	aead cipher.AEAD
 }
 
-// ErrKeyForm is the error of a key that is not 64 hexadecimal digits.
-var ErrKeyForm = errors.New("DUQ_STORE_KEY is not 64 hexadecimal digits")
+// errKeyForm is the error of a key that is not 64 hexadecimal digits.
+var errKeyForm = errors.New("DUQ_STORE_KEY is not 64 hexadecimal digits")
 
 var errTooShort = errors.New("the sealed value is shorter than its nonce")
 
@@ -26,7 +26,7 @@ var errTooShort = errors.New("the sealed value is shorter than its nonce")
 func NewSealer(key string) (*Sealer, error) {
 	raw, err := hex.DecodeString(key)
 	if err != nil || len(raw) != chacha20poly1305.KeySize {
-		return nil, ErrKeyForm
+		return nil, errKeyForm
 	}
 	aead, err := chacha20poly1305.NewX(raw)
 	if err != nil {
