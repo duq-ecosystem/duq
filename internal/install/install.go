@@ -28,8 +28,6 @@ import (
 type Options struct {
 	// Dir is the absolute path of the install directory.
 	Dir string
-	// Out and Err receive what the commands of the installer print outside a step.
-	Out, Err io.Writer
 	// Env looks a variable up in the environment.
 	Env func(string) (string, bool)
 	// Home is the home directory of the installing user.
@@ -68,13 +66,17 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	paired, err := credentialAndOwner(ctx, o, setup, values)
+	place := placed(adapter)
+	paired, signedIn, err := credentialAndOwner(ctx, o, setup, values, place)
 	if err != nil {
 		return err
 	}
-	place := placed(adapter)
-	if err := signIn(ctx, o, place); err != nil {
-		return err
+	if !signedIn {
+		// The sign-in of the engine, in the service that runs it, on the installer's terminal: the runtime's own
+		// sign-in on its own screen, or Duq's question.
+		if err := o.Stack.Dialogue(ctx, place.service, "login"); err != nil {
+			return err
+		}
 	}
 	err = o.Screen.Step(ctx, "Starting Duq", func(ctx context.Context, stdout, stderr io.Writer) error {
 		return start(ctx, o.Stack, place, stdout, stderr)
@@ -134,49 +136,45 @@ func configure(ctx context.Context, o Options) (map[string]string, engineadapter
 
 // credentialAndOwner brings the database up, hands the credential of the default channel, whose installation is
 // setup, to the store of secrets unless it keeps one the platform accepts, gives the core the node's key, and pairs the
-// owner unless one is paired; values are the variables of the written .env. It returns whether it paired the owner.
-func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.Install, values map[string]string) (bool, error) {
-	var kept, paired bool
-	err := o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
+// owner unless one is paired; values are the variables of the written .env. It returns whether it paired the owner,
+// and whether the engine, asked in the service of p that runs it, is signed in.
+func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.Install, values map[string]string,
+	p placement,
+) (paired, signedIn bool, err error) {
+	var kept, owned bool
+	err = o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
 		var err error
 		// Docker Compose starts the database for the container of the core, which is asked whether the store of
-		// secrets keeps a credential of the default channel the platform accepts, and whether an owner is paired.
+		// secrets keeps a credential of the default channel the platform accepts and whether an owner is paired, and
+		// for the container that runs the engine, which is asked whether it is signed in.
 		if kept, err = o.Stack.Status(ctx, CoreService, "credential", stdout, stderr); err != nil {
 			return err
 		}
-		paired, err = o.Stack.Status(ctx, CoreService, "pair", stdout, stderr)
+		if owned, err = o.Stack.Status(ctx, CoreService, "pair", stdout, stderr); err != nil {
+			return err
+		}
+		signedIn, err = o.Stack.Status(ctx, p.service, "login", stdout, stderr)
 		return err
 	})
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !kept {
 		credential, err := askCredential(ctx, o, setup.Credential, values)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		if err := o.Stack.InCore(ctx, credential, "credential"); err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
 	if err := o.Stack.InCore(ctx, values[keyNodeKey], "node", "--name", values[keyNodeName]); err != nil {
-		return false, err
+		return false, false, err
 	}
-	if paired {
-		return false, nil
+	if owned {
+		return false, signedIn, nil
 	}
-	return true, o.Stack.Dialogue(ctx, CoreService, "pair")
-}
-
-// signIn asks the engine, in the service of p that runs it, whether it is signed in and, when it answers that it is
-// not, runs its sign-in there on the installer's terminal: the runtime's own sign-in on its own screen, or Duq's
-// question. The database is up: the step Database started it.
-func signIn(ctx context.Context, o Options, p placement) error {
-	signedIn, err := o.Stack.Status(ctx, p.service, "login", o.Out, o.Err)
-	if err != nil || signedIn {
-		return err
-	}
-	return o.Stack.Dialogue(ctx, p.service, "login")
+	return true, signedIn, o.Stack.Dialogue(ctx, CoreService, "pair")
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among

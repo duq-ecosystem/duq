@@ -123,7 +123,7 @@ func channels() map[string]channeladapter.Adapter {
 func installer(t *testing.T, existing, env map[string]string, answers string, out io.Writer) (install.Options, *stack) {
 	t.Helper()
 	o := install.Options{
-		Dir: t.TempDir(), Home: t.TempDir(), Out: out, Err: out,
+		Dir: t.TempDir(), Home: t.TempDir(),
 		Env: func(key string) (string, bool) {
 			value, ok := env[key]
 			return value, ok
