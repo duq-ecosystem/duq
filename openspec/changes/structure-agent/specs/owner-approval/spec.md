@@ -77,7 +77,7 @@ tool and arguments of `approval.requested` through the gate, append `tool.execut
 
 ### Requirement: Reject, a repeated press and a stranger's press run no tool
 When the owner presses `Reject` on an open card, the core SHALL append `input.received` (`"kind": "approval"`,
-`"approved": false`), remove the buttons, append `approval.decided` with the status `rejected`, and call the model
+without `approved`, which reads as false), remove the buttons, append `approval.decided` with the status `rejected`, and call the model
 with `[rejected tool <tool> (<arguments>): the owner declined this action]`. A press on an approval that is not open
 SHALL call no tool and no model: its turn is `turn.started`, `turn.finished`, `answer.withheld`. A press of
 anyone but the owner SHALL be ignored, unstored.
@@ -199,7 +199,9 @@ declared in `internal/agent/events.go`.
 ### Requirement: What owner-approval stores
 The capability SHALL store four events as rows of the table `events`, which `telegram-text-turn` states, and no
 table of its own: an approval must outlive a restart, and the journal is the one place of the conversation. An
-`input.received` of the kind `approval` holds `approval_id` and `approved`. It keeps no secret.
+`input.received` of the kind `approval` holds `approval_id`, `approved` only for `Approve` (absent reads as false),
+and the empty `message` `{"role":"","parts":null}` that every row of `input.received` carries; a row stored so
+SHALL be read as it is. It keeps no secret.
 
 #### Scenario: An approved call is stored as these events
 - **GIVEN** a running core
@@ -209,6 +211,7 @@ table of its own: an approval must outlive a restart, and the journal is the one
 ```
 approval.requested {"id":"<turn>-1","tool":"<tool>","description":"<card>","arguments":{...},"channel":"telegram","address":"<chat>"}
 approval.shown     {"id":"<turn>-1","message_id":"<message>"}
+input.received     {"kind":"approval","channel":"telegram","address":"<chat>","user":"<owner>","approval_id":"<turn>-1","approved":true,"message":{"role":"","parts":null}}
 approval.decided   {"id":"<turn>-1","status":"approved"}
 tool.executed      {"id":"<turn>-1","tool":"<tool>","content":"<result>","is_error":false}
 ```
