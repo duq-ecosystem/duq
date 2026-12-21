@@ -18,7 +18,6 @@ import (
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
@@ -166,9 +165,9 @@ func signIn(ctx context.Context, o Options, name string) error {
 // engineService returns the service of the stack that runs the engine named name: engine for an adapter with a
 // runtime, duq otherwise.
 func engineService(name string) (string, error) {
-	adapter, err := registry.Get(name)
+	adapter, err := engineAdapter(name)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", keyEngine, err)
+		return "", err
 	}
 	if adapter.Runtime {
 		return "engine", nil
@@ -179,12 +178,12 @@ func engineService(name string) (string, error) {
 // starting returns the commands that start the stack for the engine named name. For an adapter without a runtime
 // they first remove the runtime's service, which Docker Compose leaves running once its profile is not active.
 func starting(dir, name string) ([][]string, error) {
-	service, err := engineService(name)
+	adapter, err := engineAdapter(name)
 	if err != nil {
 		return nil, err
 	}
 	up := compose(dir, "up", "-d", "--wait")
-	if service == "engine" {
+	if adapter.Runtime {
 		return [][]string{up}, nil
 	}
 	return [][]string{compose(dir, "--profile", "runtime", "rm", "--stop", "--force", "engine"), up}, nil
@@ -247,8 +246,8 @@ func commands(o Options, args ...[]string) func(ctx context.Context, stdout, std
 		for _, a := range args {
 			cmd := command(ctx, o, a)
 			cmd.Stdout, cmd.Stderr = stdout, stderr
-			if err := cmd.Run(); err != nil {
-				return fmt.Errorf("%s: %w", strings.Join(a, " "), err)
+			if err := runCommand(cmd); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -263,6 +262,13 @@ func compose(dir string, args ...string) []string {
 // quiet returns the docker compose command line with args for the install directory dir, without progress lines.
 func quiet(dir string, args ...string) []string {
 	return compose(dir, append([]string{"--progress", "quiet"}, args...)...)
+}
+
+// inCore returns the command that runs duq with args in the core's container, with stdin on its standard input.
+func inCore(ctx context.Context, o Options, stdin string, args ...string) *exec.Cmd {
+	cmd := command(ctx, o, quiet(o.Dir, append([]string{"run", "--rm", "-T", "duq"}, args...)...))
+	cmd.Stdin = strings.NewReader(stdin)
+	return cmd
 }
 
 // command returns the command of args, run in the install directory on the installer's streams.

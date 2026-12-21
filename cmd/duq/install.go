@@ -40,10 +40,7 @@ func (p program) install(ctx context.Context, dir string) error {
 		Home:      home,
 		Screen:    screen.For(p.in, p.out, p.err, p.environ),
 	}))
-	switch {
-	case errors.Is(err, screen.ErrInterrupted):
-		return errInterrupted
-	case errors.Is(err, install.ErrDialogueInterrupted):
+	if errors.Is(err, install.ErrDialogueInterrupted) {
 		return errInterruptedShown
 	}
 	return err

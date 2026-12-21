@@ -43,6 +43,11 @@ func (c *config) adapter(ctx context.Context) (engine.Adapter, error) {
 	if err != nil {
 		return engine.Adapter{}, err
 	}
+	return engineAdapter(name)
+}
+
+// engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
+func engineAdapter(name string) (engine.Adapter, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
 		return engine.Adapter{}, fmt.Errorf("%s: %w", keyEngine, err)
@@ -104,11 +109,18 @@ func (c *config) runtime(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(c.o.Home, adapter.Setup.Executable)
-	if !executable(path) {
+	path, ok := runtimePath(c.o.Home, adapter)
+	if !ok {
 		return "", fmt.Errorf("the runtime installer left no executable at %s", path)
 	}
 	return path, nil
+}
+
+// runtimePath returns the path the vendor's installer of adapter puts the runtime's executable at in the home
+// directory home, and whether an executable file is there.
+func runtimePath(home string, adapter engine.Adapter) (string, bool) {
+	path := filepath.Join(home, adapter.Setup.Executable)
+	return path, executable(path)
 }
 
 // executable reports whether path names a regular file that may be executed.

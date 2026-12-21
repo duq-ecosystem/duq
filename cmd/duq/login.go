@@ -38,12 +38,8 @@ func (p program) login(ctx context.Context) error {
 	}
 	defer closeDatabase()
 	owner := engine.Terminal{In: p.in, Out: p.out, Err: p.err}
-	err = interrupted(ctx, runtimeError(signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out, p.environ),
+	return interrupted(ctx, runtimeError(signInUntilAccepted(ctx, screen.ForSignIn(p.in, p.out, p.environ),
 		func(ctx context.Context, d engine.Dialogue) error { return adapter.Login(ctx, engineCfg, d, owner) })))
-	if errors.Is(err, screen.ErrInterrupted) {
-		return errInterrupted
-	}
-	return err
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
