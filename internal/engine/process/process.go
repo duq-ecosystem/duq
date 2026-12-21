@@ -66,28 +66,53 @@ func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, lo
 }
 
 // Start starts the runtime's cmd with pipes as its standard streams and writes every line it writes to its standard
-// error to log, and returns its process. The wait of the process ends once every line has been written.
+// error to log, and returns its process. The wait of the process ends when the runtime exits, though a child of it
+// still holds its standard error; closing Stdout closes standard error too and returns once its last line is written.
 func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	stderr := &lines{log: log}
-	cmd.Stdout, cmd.Stderr = stdoutW, stderr
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		return nil, errors.Join(err, stdoutR.Close(), stdoutW.Close())
+	}
+	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
 	stdin, err := cmd.StdinPipe()
 	if err == nil {
 		err = cmd.Start()
 	}
-	// The child holds its own copy of the write end; the reads end when it exits.
-	err = errors.Join(err, stdoutW.Close())
+	// The child holds its own copies of the write ends.
+	err = errors.Join(err, stdoutW.Close(), stderrW.Close())
 	if err != nil {
-		return nil, errors.Join(err, stdoutR.Close())
+		return nil, errors.Join(err, stdoutR.Close(), stderrR.Close())
 	}
-	return New(stdin, stdoutR, cmd.Process.Kill, func() error {
-		err := cmd.Wait()
+	out := &output{File: stdoutR, stderr: stderrR, read: make(chan struct{})}
+	go func() {
+		defer close(out.read)
+		stderr := &lines{log: log}
+		// The read ends when every holder of the write end has closed it, or when Close has closed the read end.
+		if _, err := io.Copy(stderr, stderrR); err != nil && !errors.Is(err, os.ErrClosed) {
+			log.Error("engine stderr", "error", err)
+		}
 		stderr.flush()
-		return err
-	}, log), nil
+	}()
+	return New(stdin, out, cmd.Process.Kill, cmd.Wait, log), nil
+}
+
+// output is the standard output of a started runtime; closing it closes its standard error too.
+type output struct {
+	*os.File
+	stderr *os.File
+	// read is closed once every line of standard error is written to the log.
+	read chan struct{}
+}
+
+// Close closes standard output and standard error, and returns once the last line of standard error is written.
+func (o *output) Close() error {
+	err := errors.Join(o.File.Close(), o.stderr.Close())
+	<-o.read
+	return err
 }
 
 // lines is the standard error of a runtime: it writes every line written to it, of any length, to its log.

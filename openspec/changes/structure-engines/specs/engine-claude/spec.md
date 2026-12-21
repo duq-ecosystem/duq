@@ -84,6 +84,17 @@ once as `engine exited` with `status`.
 - **WHEN** the wait of the first returns by itself, and the second is stopped by `Stop`
 - **THEN** the log holds one record `engine exited` with the first's `status`, and none for the second
 
+### Requirement: A stopped runtime logs nothing later
+`Stop` of a runtime started by `process.Start` SHALL return once the runtime has exited and the last line of its
+standard error is logged, also while a child of the runtime still holds its standard error, and nothing of that
+standard error SHALL be logged after it.
+
+#### Scenario: Pipeline: Stop returns though a child holds standard error
+- **GIVEN** a runtime started by `process.Start` that leaves a running child holding its standard error and wrote
+  `first` and then `last words` without a newline to it
+- **WHEN** it is stopped by `Stop`
+- **THEN** `Stop` returns while the child still runs, and the log holds `first` and `last words` and nothing after
+
 ### Requirement: The bridge of a step
 `mcpbridge.New(log *slog.Logger) *Bridge` SHALL make a bridge with a fresh random 32-byte bearer value.
 `Offer(ctx context.Context, provider tools.Provider) (Offer, error)` SHALL make the provider's tools the step's and
