@@ -3,7 +3,7 @@
 - [x] 1.1 The test of the scenario `Pipeline: A kept sign-in keeps its form`, green on the code as it is (D-2)
 - [x] 1.2 `ports.go`: the two ports and the moved values; `NewManager` takes them (D-1)
 - [x] 1.3 The kept sign-in as an opaque JSON object (D-2)
-- [ ] 1.4 The two clients import the connectors; the import rules of `.golangci.yaml`; `cmd/duq/core.go` (D-3)
+- [x] 1.4 The two clients import the connectors; the import rules of `.golangci.yaml`; `cmd/duq/core.go` (D-3)
 - [x] 1.5 The tests name the moved types (D-4)
 
 ## 2. The rules
