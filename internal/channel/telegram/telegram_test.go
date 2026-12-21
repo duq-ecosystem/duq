@@ -373,7 +373,7 @@ func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
 func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredentialWithoutARefusal(t *testing.T) {
 	t.Parallel()
 	_, err := Adapter().New(lookupOf(validVariables()), "abc", unreachableTransport{}, slog.New(slog.DiscardHandler))
-	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") || errors.Is(err, adapter.ErrRefused) {
+	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") || errors.Is(err, errRefused) {
 		t.Fatalf("New returned %v, want an error that names the credential of the channel telegram, not refused by a platform it did not ask", err)
 	}
 }
@@ -391,7 +391,7 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ch.Check(t.Context()); !errors.Is(err, adapter.ErrRefused) || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
+	if err := ch.Check(t.Context()); !errors.Is(err, errRefused) || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
 		t.Fatalf("Check returned %v, want an error that names the credential of the channel telegram", err)
 	}
 }

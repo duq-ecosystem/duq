@@ -56,7 +56,7 @@ func checkToken(ctx context.Context, token string, lookup func(string) (string, 
 		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
 	}
 	_, err = getMe(ctx, bot)
-	if errors.Is(err, adapter.ErrRefused) {
+	if errors.Is(err, errRefused) {
 		return tokenRefused, nil
 	}
 	return "", err
