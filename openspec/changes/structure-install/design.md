@@ -50,8 +50,8 @@ Working code is lines of `*.go` outside `_test.go` that are neither blank nor a 
 | `internal/nodes` | 23 | 19 | 32 | 32 |
 | `internal/nodes/nodestest` | 0 | 103 | 0 | 93 |
 | `internal/nodes/link` | 210 (117) | 322 (218) | 120 | 219 |
-| `internal/node` | — (102) | — (257) | 90 | 272 |
-| `cmd/duq-node` | 308 (202) | 518 (177) | 207 | 177 |
+| `internal/node` | — (102) | — (257) | 94 | 272 |
+| `cmd/duq-node` | 308 (202) | 518 (177) | 203 | 177 |
 | **Group** | **1 874** | **2 740** | **1 738** | **2 477** |
 
 The budgets are the lines the code holds after review round 4, where the first targets (520, 400, 110, 60, 30, 50,
@@ -68,8 +68,10 @@ The budgets are the lines the code holds after review round 4, where the first t
   status and the command line its failure names.
 - `internal/provision` 55, `internal/nodes` 32 and `internal/nodes/nodestest` 93: what the code holds; the contract
   suite of `Nodes` and its nodes in memory are not smaller than the port's three calls with their errors.
-- `internal/nodes/link` 120, `internal/node` 90 and `cmd/duq-node` 207: what `grpctunnel` and the node's composition
-  root leave; the tests of `link` (219) and `node` (272) each start the other side of the tunnel.
+- `internal/nodes/link` 120, `internal/node` 94 and `cmd/duq-node` 203: what `grpctunnel` and the node's composition
+  root leave; the node's metadata and stop moved from `cmd/duq-node` into `node.Run` (four lines). The tests of
+  `node` (272) join the real link; those of `link` (172) keep a node of their own only for what the real node cannot
+  give.
 
 The group's share of the repository's 5 000 lines is 600; the group holds 1 738.
 
