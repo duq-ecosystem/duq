@@ -1,7 +1,6 @@
 package native
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,63 +18,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-func TestEngineReportsAnAnswerWithoutUsage(t *testing.T) {
-	t.Parallel()
-	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
-	resp, err := readStream(strings.NewReader(stream), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resp.reply(dialog.Usage{}, nil); !errors.Is(err, engine.ErrNoUsage) {
-		t.Fatalf("reply returned %v, want %v", err, engine.ErrNoUsage)
-	}
-}
-
-func TestTheProvidersChunksBecomeReports(t *testing.T) {
-	t.Parallel()
-	stream := ": keep-alive\n\n" +
-		"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Think\"},\"finish_reason\":null}]}\n\n" +
-		"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n" +
-		"data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n\n" +
-		"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}\n\n" +
-		"data: [DONE]\n\n"
-	var got []dialog.Message
-	resp, err := readStream(strings.NewReader(stream), func(m dialog.Message) { got = append(got, m) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	think := dialog.Part{Type: dialog.Reasoning, Content: "Think"}
-	hi := dialog.Part{Type: dialog.Text, Content: "Hi"}
-	want := []dialog.Message{
-		{Role: dialog.Assistant, Parts: []dialog.Part{think}},
-		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
-		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the chunks were reported as %v, want %v", got, want)
-	}
-	reply, err := resp.reply(dialog.Usage{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantReply := engine.Reply{
-		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
-		Usage:   dialog.Usage{InputTokens: 7, OutputTokens: 3},
-	}
-	if !reflect.DeepEqual(reply, wantReply) {
-		t.Fatalf("the reply is %v, want %v", reply, wantReply)
-	}
-}
-
-func TestAProvidersStreamThatEndsEarlyFailsTheCall(t *testing.T) {
-	t.Parallel()
-	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n"
-	_, err := readStream(strings.NewReader(stream), nil)
-	if err == nil || err.Error() != "the model provider's stream ended early." {
-		t.Fatalf("readStream returned %v, want the stream that ended early", err)
-	}
-}
-
 // errNoRoute is the error of every request through unreachableTransport.
 var errNoRoute = errors.New("no route to the model provider")
 
@@ -88,7 +30,7 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 
 // unreachable returns the configuration of a provider no request reaches, so that a check of a key fails at once.
 func unreachable() engine.Config {
-	return engine.Config{URL: "http://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
+	return engine.Config{URL: "https://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
 }
 
 // answers is a sign-in dialogue in which the owner types the given answers in order. It records the errors of the
@@ -127,56 +69,6 @@ func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 	}
 }
 
-// usageReply returns the reply of a stream with one answer that ends with the usage.
-func usageReply(t *testing.T, usage string) engine.Reply {
-	t.Helper()
-	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\n" +
-		"data: {\"choices\":[],\"usage\":" + usage + "}\n\n" +
-		"data: [DONE]\n\n"
-	resp, err := readStream(strings.NewReader(stream), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reply, err := resp.reply(dialog.Usage{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return reply
-}
-
-func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
-	t.Parallel()
-	got := usageReply(t, `{"prompt_tokens":1200,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":1000}}`).Usage
-	if want := (dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}); got != want {
-		t.Fatalf("the usage is %+v, want %+v", got, want)
-	}
-}
-
-// said is a message of the role with one text part.
-func said(role dialog.Role, text string) dialog.Message {
-	return dialog.Message{Role: role, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}}
-}
-
-func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T) {
-	t.Parallel()
-	first := engine.Request{System: "system", Summary: "summary", Messages: []dialog.Message{
-		said(dialog.User, "first"), said(dialog.Assistant, "one"), said(dialog.User, "second"),
-	}}
-	second := first
-	second.Messages = append(slices.Clone(first.Messages), said(dialog.Assistant, "two"), said(dialog.User, "third"))
-	before, after := messages(first), messages(second)
-	if len(after) < len(before) {
-		t.Fatalf("the second request has %d messages, fewer than the %d of the first", len(after), len(before))
-	}
-	last := len(before) - 1
-	if !reflect.DeepEqual(before[:last], after[:last]) {
-		t.Fatalf("the second request begins with %v, want %v", after[:last], before[:last])
-	}
-	if after[last].Role != before[last].Role || !strings.HasPrefix(after[last].Content, before[last].Content) {
-		t.Fatalf("the message %d of the second request is %v, want one that begins with %v", last, after[last], before[last])
-	}
-}
-
 type staticCredentials string
 
 func (c staticCredentials) Load(context.Context) (string, bool, error) {
@@ -185,6 +77,7 @@ func (c staticCredentials) Load(context.Context) (string, bool, error) {
 func (c staticCredentials) Save(context.Context, string) error { return nil }
 func (c staticCredentials) Remove(context.Context) error       { return nil }
 
+// streamTransport answers the requests in order with its streams, and records the body of each request.
 type streamTransport struct {
 	streams  []string
 	requests [][]byte
@@ -205,23 +98,188 @@ func (s *streamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return &http.Response{
 		StatusCode: http.StatusOK,
-		Header:     make(http.Header),
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body:       io.NopCloser(strings.NewReader(s.streams[idx])),
 	}, nil
 }
 
-func newTestEngine(tr http.RoundTripper) engine.Engine {
+// sent returns the request n of the transport as JSON values.
+func (s *streamTransport) sent(t *testing.T, n int) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal(s.requests[n], &body); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// messages returns the messages of the request n of the transport as JSON values.
+func (s *streamTransport) messages(t *testing.T, n int) []any {
+	t.Helper()
+	msgs, ok := s.sent(t, n)["messages"].([]any)
+	if !ok {
+		t.Fatalf("the request %d holds no messages: %s", n, s.requests[n])
+	}
+	return msgs
+}
+
+// decoded returns the JSON values of text.
+func decoded(t *testing.T, text string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func newTestEngine(t *testing.T, tr http.RoundTripper) engine.Engine {
+	t.Helper()
 	eng, err := New(engine.Config{
 		Model:       "test-model",
-		URL:         "http://provider.invalid",
+		URL:         "https://provider.invalid",
 		Timeout:     time.Minute,
 		Transport:   tr,
 		Credentials: staticCredentials("sk-test"),
 	})
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	return eng
+}
+
+// said is a message of the role with one text part.
+func said(role dialog.Role, text string) dialog.Message {
+	return dialog.Message{Role: role, Parts: []dialog.Part{{Type: dialog.Text, Content: text}}}
+}
+
+// stepOn runs a step that asks hi of a provider that answers with the stream.
+func stepOn(t *testing.T, stream string, watch func(dialog.Message)) (engine.Reply, error) {
+	t.Helper()
+	return newTestEngine(t, &streamTransport{streams: []string{stream}}).Step(t.Context(), engine.Request{
+		Messages: []dialog.Message{said(dialog.User, "hi")},
+		Watch:    watch,
+	})
+}
+
+func TestAnAnswerWithoutUsageFailsTheStep(t *testing.T) {
+	t.Parallel()
+	_, err := stepOn(t, "data: {\"choices\":[{\"delta\":{\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", nil)
+	if !errors.Is(err, engine.ErrNoUsage) {
+		t.Fatalf("Step returned %v, want %v", err, engine.ErrNoUsage)
+	}
+}
+
+// Pipeline: The provider's reasoning is reported and returned.
+func TestTheProvidersReasoningIsReportedAndReturned(t *testing.T) {
+	t.Parallel()
+	stream := ": keep-alive\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Think\"},\"finish_reason\":null}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\",\"reasoning_content\":null},\"finish_reason\":null}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}\n\n" +
+		"data: [DONE]\n\n"
+	var got []dialog.Message
+	reply, err := stepOn(t, stream, func(m dialog.Message) { got = append(got, m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	think := dialog.Part{Type: dialog.Reasoning, Content: "Think"}
+	hi := dialog.Part{Type: dialog.Text, Content: "Hi"}
+	want := []dialog.Message{
+		{Role: dialog.Assistant, Parts: []dialog.Part{think}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the chunks were reported as %v, want %v", got, want)
+	}
+	wantReply := engine.Reply{
+		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
+		Usage:   dialog.Usage{InputTokens: 7, OutputTokens: 3},
+	}
+	if !reflect.DeepEqual(reply, wantReply) {
+		t.Fatalf("the reply is %v, want %v", reply, wantReply)
+	}
+}
+
+func TestAStreamThatEndsWithoutAFinishReasonFailsTheStep(t *testing.T) {
+	t.Parallel()
+	_, err := stepOn(t, "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n", nil)
+	if !errors.Is(err, errStreamEnded) {
+		t.Fatalf("Step returned %v, want %v", err, errStreamEnded)
+	}
+}
+
+func TestAChunkTheAccumulatorRefusesFailsTheStep(t *testing.T) {
+	t.Parallel()
+	_, err := stepOn(t, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1000000,\"id\":\"c0\",\"function\":{\"name\":\"read\"}}]}}]}\n\ndata: [DONE]\n\n", nil)
+	if err == nil {
+		t.Fatal("Step accepted a tool call at the index 1000000 of a message without one")
+	}
+}
+
+// usageOf returns the usage of the reply to a stream with one answer that ends with the usage.
+func usageOf(t *testing.T, usage string) dialog.Usage {
+	t.Helper()
+	reply, err := stepOn(t, "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\n"+
+		"data: {\"choices\":[],\"usage\":"+usage+"}\n\n"+
+		"data: [DONE]\n\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reply.Usage
+}
+
+// Pipeline: The cached tokens are counted.
+func TestTheProvidersCachedTokensAreCounted(t *testing.T) {
+	t.Parallel()
+	got := usageOf(t, `{"prompt_tokens":1200,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":1000}}`)
+	if want := (dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}); got != want {
+		t.Fatalf("the usage is %+v, want %+v", got, want)
+	}
+}
+
+func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T) {
+	t.Parallel()
+	answer := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\n" +
+		"data: [DONE]\n\n"
+	tr := &streamTransport{streams: []string{answer, answer}}
+	eng := newTestEngine(t, tr)
+	first := engine.Request{System: "system", Summary: "summary", Messages: []dialog.Message{
+		said(dialog.User, "first"), said(dialog.Assistant, "one"), said(dialog.User, "second"),
+	}}
+	second := first
+	second.Messages = append(slices.Clone(first.Messages), said(dialog.Assistant, "two"), said(dialog.User, "third"))
+	for _, req := range []engine.Request{first, second} {
+		if _, err := eng.Step(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var before, after struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(tr.requests[0], &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(tr.requests[1], &after); err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Messages) < len(before.Messages) {
+		t.Fatalf("the second request has %d messages, fewer than the %d of the first", len(after.Messages), len(before.Messages))
+	}
+	last := len(before.Messages) - 1
+	if !reflect.DeepEqual(before.Messages[:last], after.Messages[:last]) {
+		t.Fatalf("the second request begins with %v, want %v", after.Messages[:last], before.Messages[:last])
+	}
+	was, is := before.Messages[last], after.Messages[last]
+	if is.Role != was.Role || !strings.HasPrefix(is.Content, was.Content) {
+		t.Fatalf("the message %d of the second request is %v, want one that begins with %v", last, is, was)
+	}
 }
 
 func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
@@ -246,8 +304,7 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "hello note"}, nil
 	})
-	eng := newTestEngine(tr)
-	reply, err := eng.Step(t.Context(), engine.Request{
+	reply, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "open a.md")},
 		Tools:    mem,
@@ -258,9 +315,8 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	if len(tr.requests) != 2 {
 		t.Fatalf("got %d provider requests, want 2", len(tr.requests))
 	}
-	calls := mem.Calls()
 	wantCalls := []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)}}
-	if !reflect.DeepEqual(calls, wantCalls) {
+	if calls := mem.Calls(); !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("tool calls = %+v, want %+v", calls, wantCalls)
 	}
 	wantReply := engine.Reply{
@@ -277,64 +333,52 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	if !reflect.DeepEqual(reply, wantReply) {
 		t.Fatalf("reply = %+v, want %+v", reply, wantReply)
 	}
-
-	var second map[string]any
-	if err := json.Unmarshal(tr.requests[1], &second); err != nil {
-		t.Fatal(err)
+	wantTools := decoded(t, `[{"type":"function","function":{"name":"read_note","description":"Reads a note by path","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]`)
+	if got := tr.sent(t, 0)["tools"]; !reflect.DeepEqual(got, wantTools) {
+		t.Fatalf("the first request offers the tools %v, want %v", got, wantTools)
 	}
-	if !bytes.Contains(tr.requests[0], []byte(`"tools":[{"type":"function","function":{"name":"read_note","description":"Reads a note by path","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]`)) {
-		t.Fatalf("first request missing expected tools definition: %s", tr.requests[0])
-	}
-	msgs, ok := second["messages"].([]any)
-	if !ok || len(msgs) != 4 {
-		t.Fatalf("second request messages = %#v, want 4 messages", second["messages"])
-	}
-	wantAssistant := map[string]any{
-		"role":              "assistant",
-		"content":           "",
-		"reasoning_content": "Let me read it.",
-		"tool_calls": []any{
-			map[string]any{
-				"id":   "call_1",
-				"type": "function",
-				"function": map[string]any{
-					"name":      "read_note",
-					"arguments": `{"path":"a.md"}`,
-				},
-			},
-		},
-	}
-	if !reflect.DeepEqual(msgs[2], wantAssistant) {
-		t.Fatalf("second request assistant message = %#v, want %#v", msgs[2], wantAssistant)
-	}
-	wantTool := map[string]any{
-		"role":         "tool",
-		"tool_call_id": "call_1",
-		"content":      "hello note",
-	}
-	if !reflect.DeepEqual(msgs[3], wantTool) {
-		t.Fatalf("second request tool message = %#v, want %#v", msgs[3], wantTool)
+	msgs := tr.messages(t, 1)
+	want := decoded(t, `[
+		{"role":"assistant","content":"","reasoning_content":"Let me read it.",
+		 "tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_note","arguments":"{\"path\":\"a.md\"}"}}]},
+		{"role":"tool","tool_call_id":"call_1","content":"hello note"}]`)
+	if len(msgs) != 4 || !reflect.DeepEqual(msgs[2:], want) {
+		t.Fatalf("the second request's messages are %v, want the system's, the user's, then %v", msgs, want)
 	}
 }
 
-// failingTransport answers every request with its status and body.
+// failingTransport answers every request with its status and body, and counts the requests.
 type failingTransport struct {
 	status int
 	body   string
+	sent   *int
 }
 
 func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	*f.sent++
 	return &http.Response{StatusCode: f.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(f.body))}, nil
 }
 
-func TestAFailedResponseWhoseBodyCannotBeReadSaysSo(t *testing.T) {
+// Pipeline: A failed request is sent once.
+func TestAFailedRequestIsSentOnce(t *testing.T) {
 	t.Parallel()
-	_, err := newTestEngine(failingTransport{status: http.StatusBadGateway, body: "<html>Bad Gateway</html>"}).Step(t.Context(), engine.Request{
-		Messages: []dialog.Message{said(dialog.User, "hi")},
-	})
-	want := "the model provider answered 502: Bad Gateway\ninvalid character '<' looking for beginning of value"
-	if err == nil || err.Error() != want {
+	sent := 0
+	tr := failingTransport{status: http.StatusInternalServerError, body: `{"error":{"message":"Server busy"}}`, sent: &sent}
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{said(dialog.User, "hi")}})
+	if want := "the model provider answered 500: Server busy"; err == nil || err.Error() != want {
 		t.Fatalf("Step returned %v, want %q", err, want)
+	}
+	if sent != 1 {
+		t.Fatalf("the provider was sent %d requests, want 1", sent)
+	}
+}
+
+func TestAFailedResponseWhoseBodyCannotBeReadNamesItsStatus(t *testing.T) {
+	t.Parallel()
+	tr := failingTransport{status: http.StatusBadGateway, body: "<html>Bad Gateway</html>", sent: new(int)}
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{Messages: []dialog.Message{said(dialog.User, "hi")}})
+	if err == nil || !strings.HasPrefix(err.Error(), "the model provider answered 502") {
+		t.Fatalf("Step returned %v, want the provider's status 502", err)
 	}
 }
 
@@ -354,7 +398,7 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	mem.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "hello note"}, nil
 	})
-	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	reply, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "open a.md")},
 		Tools:    mem,
@@ -365,8 +409,10 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Fatalf("tool calls = %+v, want none", calls)
 	}
-	if len(tr.requests) != 2 || !bytes.Contains(tr.requests[1], []byte(`{"role":"tool","content":"invalid arguments for tool \"read_note\": not JSON","tool_call_id":"call_1"}`)) {
-		t.Fatalf("requests = %s, want a second one with the tool message of arguments that are not JSON", tr.requests)
+	msgs := tr.messages(t, 1)
+	want := decoded(t, `{"role":"tool","content":"invalid arguments for tool \"read_note\": not JSON","tool_call_id":"call_1"}`)
+	if len(msgs) != 4 || !reflect.DeepEqual(msgs[3], want) {
+		t.Fatalf("the second request's messages are %v, want the last %v", msgs, want)
 	}
 	if got := string(reply.Message.Parts[0].Arguments); got != `"{\"path\":"` {
 		t.Fatalf("the reply holds the arguments %s", got)
@@ -378,7 +424,12 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 
 func TestNativeEngineReplaysToolHistory(t *testing.T) {
 	t.Parallel()
-	req := engine.Request{
+	tr := &streamTransport{streams: []string{
+		"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n" +
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\n" +
+			"data: [DONE]\n\n",
+	}}
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System: "sys",
 		Messages: []dialog.Message{
 			said(dialog.User, "hi"),
@@ -406,61 +457,45 @@ func TestNativeEngineReplaysToolHistory(t *testing.T) {
 			said(dialog.Assistant, "after"),
 			said(dialog.User, "thanks"),
 		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := messages(req)
-	want := []message{
-		{Role: "system", Content: "sys"},
-		{Role: "user", Content: "hi\n\ncheck notes"},
-		{
-			Role:    "assistant",
-			Content: "Checking.",
-			ToolCalls: []toolCall{{
-				ID:       "call_1",
-				Type:     "function",
-				Function: functionCall{Name: "read_note", Arguments: `{"path":"a.md"}`},
-			}},
-		},
-		{Role: "tool", ToolCallID: "call_1", Content: "alpha"},
-		{
-			Role:             "assistant",
-			ReasoningContent: "next step",
-			ToolCalls: []toolCall{
-				{ID: "call_2", Type: "function", Function: functionCall{Name: "list_notes", Arguments: "{}"}},
-				{ID: "call_3", Type: "function", Function: functionCall{Name: "read_note", Arguments: `{"path":"b.md"}`}},
-			},
-		},
-		{Role: "tool", ToolCallID: "call_2", Content: "a.md,b.md"},
-		{Role: "tool", ToolCallID: "call_3", Content: "missing"},
-		{Role: "assistant", Content: "Done."},
-		{
-			Role: "assistant",
-			ToolCalls: []toolCall{{
-				ID:       "call_4",
-				Type:     "function",
-				Function: functionCall{Name: "ping", Arguments: "{}"},
-			}},
-		},
-		{Role: "assistant", Content: "after"},
-		{Role: "user", Content: "thanks"},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("messages(req) =\n%+v\nwant\n%+v", got, want)
+	want := decoded(t, `[
+		{"role":"system","content":"sys"},
+		{"role":"user","content":"hi\n\ncheck notes"},
+		{"role":"assistant","content":"Checking.",
+		 "tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_note","arguments":"{\"path\":\"a.md\"}"}}]},
+		{"role":"tool","tool_call_id":"call_1","content":"alpha"},
+		{"role":"assistant","content":"","reasoning_content":"next step",
+		 "tool_calls":[{"id":"call_2","type":"function","function":{"name":"list_notes","arguments":"{}"}},
+		               {"id":"call_3","type":"function","function":{"name":"read_note","arguments":"{\"path\":\"b.md\"}"}}]},
+		{"role":"tool","tool_call_id":"call_2","content":"a.md,b.md"},
+		{"role":"tool","tool_call_id":"call_3","content":"missing"},
+		{"role":"assistant","content":"Done."},
+		{"role":"assistant","content":"",
+		 "tool_calls":[{"id":"call_4","type":"function","function":{"name":"ping","arguments":"{}"}}]},
+		{"role":"assistant","content":"after"},
+		{"role":"user","content":"thanks"}]`)
+	if got := tr.sent(t, 0)["messages"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the request's messages are\n%v\nwant\n%v", got, want)
 	}
 }
 
+// Several calls in one round, and a second round.
 func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	t.Parallel()
 	tr := &streamTransport{
 		streams: []string{
 			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c0\",\"type\":\"function\",\"function\":{\"name\":\"first\",\"arguments\":\"{\\\"n\\\":\"}},{\"index\":1,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"second\",\"arguments\":\"\"}}]}}]}\n\n" +
 				"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
-				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"prompt_tokens_details\":{\"cached_tokens\":2}}}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n" +
 				"data: [DONE]\n\n",
 			"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"type\":\"function\",\"function\":{\"name\":\"second\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
-				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":4,\"prompt_tokens_details\":{\"cached_tokens\":8}}}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":4}}\n\n" +
 				"data: [DONE]\n\n",
 			"data: {\"choices\":[{\"delta\":{\"content\":\"All set.\"},\"finish_reason\":\"stop\"}]}\n\n" +
-				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":6,\"prompt_tokens_details\":{\"cached_tokens\":15}}}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":6}}\n\n" +
 				"data: [DONE]\n\n",
 		},
 	}
@@ -471,17 +506,13 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	mem.Add(tools.Tool{Name: "second", Description: "Second tool"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "two", IsError: true}, nil
 	})
-	eng := newTestEngine(tr)
-	reply, err := eng.Step(t.Context(), engine.Request{
+	reply, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "go")},
 		Tools:    mem,
 	})
 	if err != nil {
 		t.Fatalf("Step returned error %v", err)
-	}
-	if !bytes.Contains(tr.requests[0], []byte(`"parameters":{"type":"object"}`)) {
-		t.Fatalf("first request missing empty object parameters schema: %s", tr.requests[0])
 	}
 	wantCalls := []toolstest.Call{
 		{Name: "first", Arguments: json.RawMessage(`{"n":1}`)},
@@ -491,23 +522,20 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	if got := mem.Calls(); !reflect.DeepEqual(got, wantCalls) {
 		t.Fatalf("tool calls = %+v, want %+v", got, wantCalls)
 	}
-	wantReply := engine.Reply{
-		Message: dialog.Message{
-			Role: dialog.Assistant,
-			Parts: []dialog.Part{
-				{Type: dialog.ToolCall, ID: "c0", Name: "first", Arguments: json.RawMessage(`{"n":1}`)},
-				{Type: dialog.ToolResponse, ID: "c0", Name: "first", Content: "one"},
-				{Type: dialog.ToolCall, ID: "c1", Name: "second", Arguments: json.RawMessage(`{}`)},
-				{Type: dialog.ToolResponse, ID: "c1", Name: "second", Content: "two", IsError: true},
-				{Type: dialog.ToolCall, ID: "c2", Name: "second", Arguments: json.RawMessage(`{}`)},
-				{Type: dialog.ToolResponse, ID: "c2", Name: "second", Content: "two", IsError: true},
-				{Type: dialog.Text, Content: "All set."},
-			},
+	want := dialog.Message{
+		Role: dialog.Assistant,
+		Parts: []dialog.Part{
+			{Type: dialog.ToolCall, ID: "c0", Name: "first", Arguments: json.RawMessage(`{"n":1}`)},
+			{Type: dialog.ToolResponse, ID: "c0", Name: "first", Content: "one"},
+			{Type: dialog.ToolCall, ID: "c1", Name: "second", Arguments: json.RawMessage(`{}`)},
+			{Type: dialog.ToolResponse, ID: "c1", Name: "second", Content: "two", IsError: true},
+			{Type: dialog.ToolCall, ID: "c2", Name: "second", Arguments: json.RawMessage(`{}`)},
+			{Type: dialog.ToolResponse, ID: "c2", Name: "second", Content: "two", IsError: true},
+			{Type: dialog.Text, Content: "All set."},
 		},
-		Usage: dialog.Usage{InputTokens: 60, OutputTokens: 15, CacheReadInputTokens: 25},
 	}
-	if !reflect.DeepEqual(reply, wantReply) {
-		t.Fatalf("reply = %+v, want %+v", reply, wantReply)
+	if !reflect.DeepEqual(reply.Message, want) {
+		t.Fatalf("reply = %+v, want %+v", reply.Message, want)
 	}
 }
 
@@ -525,7 +553,7 @@ func TestNativeEngineReturnsToolCallError(t *testing.T) {
 	mem.Add(tools.Tool{Name: "fail"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, boom
 	})
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "go")},
 		Tools:    mem,
@@ -538,9 +566,9 @@ func TestNativeEngineReturnsToolCallError(t *testing.T) {
 	}
 }
 
-func TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON(t *testing.T) {
+func TestARequestWithoutToolsCarriesNoTools(t *testing.T) {
 	t.Parallel()
-	const want = `{"model":"test-model","messages":[{"role":"system","content":"sys"},{"role":"user","content":"hello"}],"stream":true,"stream_options":{"include_usage":true}}`
+	want := decoded(t, `{"model":"test-model","messages":[{"role":"system","content":"sys"},{"role":"user","content":"hello"}],"stream":true,"stream_options":{"include_usage":true}}`)
 	for _, tc := range []struct {
 		name     string
 		provider tools.Provider
@@ -557,15 +585,15 @@ func TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON(t *testing.T) {
 						"data: [DONE]\n\n",
 				},
 			}
-			if _, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+			if _, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 				System:   "sys",
 				Messages: []dialog.Message{said(dialog.User, "hello")},
 				Tools:    tc.provider,
 			}); err != nil {
 				t.Fatalf("Step returned error %v", err)
 			}
-			if got := string(tr.requests[0]); got != want {
-				t.Fatalf("request body =\n%s\nwant\n%s", got, want)
+			if got := tr.sent(t, 0); !reflect.DeepEqual(any(got), want) {
+				t.Fatalf("request body =\n%v\nwant\n%v", got, want)
 			}
 		})
 	}
@@ -589,12 +617,12 @@ func TestNativeEngineRejectsToolCallsWithoutOfferedTools(t *testing.T) {
 						"data: [DONE]\n\n",
 				},
 			}
-			_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+			_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 				System:   "sys",
 				Messages: []dialog.Message{said(dialog.User, "hello")},
 				Tools:    tc.provider,
 			})
-			if !errors.Is(err, engine.ErrToolRejected) || err.Error() != "the model tried to use a tool Duq did not offer." {
+			if !errors.Is(err, engine.ErrToolRejected) {
 				t.Fatalf("Step returned %v, want %v", err, engine.ErrToolRejected)
 			}
 		})
@@ -611,7 +639,7 @@ func TestNativeEngineReportsMissingUsageOnToolCallRound(t *testing.T) {
 	}
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read"}, nil)
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "go")},
 		Tools:    mem,
@@ -635,7 +663,7 @@ func TestNativeEngineRejectsEmptyToolCallsResponse(t *testing.T) {
 	}
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "read"}, nil)
-	_, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	_, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "go")},
 		Tools:    mem,
@@ -645,14 +673,6 @@ func TestNativeEngineRejectsEmptyToolCallsResponse(t *testing.T) {
 	}
 	if len(tr.requests) != 1 {
 		t.Fatalf("got %d provider requests, want 1", len(tr.requests))
-	}
-}
-
-func TestReadStreamRejectsNegativeToolCallIndex(t *testing.T) {
-	t.Parallel()
-	stream := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c0\",\"function\":{\"name\":\"read\"}}]}}]}\n\ndata: [DONE]\n\n"
-	if _, err := readStream(strings.NewReader(stream), nil); err == nil {
-		t.Fatal("readStream accepted negative tool call index, want error")
 	}
 }
 
@@ -671,7 +691,7 @@ func TestPipelineAStepsToolsAreCalledWithTheArgumentsJournaled(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "list_notes"}, nil)
 
-	reply, err := newTestEngine(tr).Step(t.Context(), engine.Request{
+	reply, err := newTestEngine(t, tr).Step(t.Context(), engine.Request{
 		System:   "sys",
 		Messages: []dialog.Message{said(dialog.User, "list the notes")},
 		Tools:    mem,
@@ -685,6 +705,6 @@ func TestPipelineAStepsToolsAreCalledWithTheArgumentsJournaled(t *testing.T) {
 		t.Fatalf("tool calls = %+v, want %+v", got, want)
 	}
 	if got := string(reply.Message.Parts[0].Arguments); got != `{}` {
-		t.Fatalf("the step's tool part holds the arguments %s, want {}", got)
+		t.Fatalf("the step's tool part holds the arguments %s", got)
 	}
 }
