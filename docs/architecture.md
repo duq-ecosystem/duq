@@ -32,7 +32,7 @@ connects to Duq by MCP or by A2A.
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
-  `secrets`, `nodes`, `memory`, `tools`, `tasks`, `connectors`), holding interfaces, their value types and the
+  `secrets`, `nodes`, `tools`, `connectors`), holding interfaces, their value types and the
   constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
   an adapter declares to the composition root and the installer, how it is built, configured, set up and signed in,
   lies in a package below the port that the application does not import (`internal/engine/adapter`,
@@ -53,13 +53,97 @@ connects to Duq by MCP or by A2A.
     and `internal/connectors` `internal/tools`. The application imports the ports, `internal/dialog` and
     `internal/approval`, never an adapter, and an adapter imports no application. A library is allowed only to the
     packages that speak it. An adapter is imported only by a composition root, by its port's registry or, when it is
-    what several adapters of one port share, by those adapters. Nothing imports a `cmd` package.
+    what several adapters of one port share, by those adapters. What an adapter declares (`internal/engine/adapter`,
+    `internal/channel/adapter`) is imported only by the adapters and what they share, their registries,
+    `internal/credentials/*`, `internal/install`, `internal/provision` and `cmd/duq`. Nothing imports a `cmd` package.
   - `internal/gen` and gRPC are imported only by the adapters of a gRPC service (`internal/engine/remote`,
     `internal/nodes/link`) and the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Test files may import anything, but `os/exec` and `testcontainers-go` only in `test/integration` and
     `test/compose`.
+  - Each package and what its rule allows (the `<port>test` packages, `internal/engine/process/processtest` and
+    `internal/gen` have no rule and import what they need):
+    - `deploy`, `internal/atomicfile`, `internal/channel`, `internal/command`, `internal/dialog`, `internal/identity`,
+      `internal/journal`, `internal/models`, `internal/nodes`, `internal/secrets`, `internal/tools`, `internal/version`:
+      the standard library.
+    - `internal/engine`: the standard library; `internal/dialog`, `internal/tools`.
+    - `internal/approval`, `internal/connectors`: the standard library; `internal/tools`.
+    - `internal/environment`: the standard library; `github.com/caarlos0/env/v11`.
+    - `internal/command/enginecommand`: the standard library; `internal/command`.
+    - `internal/engine/transcript`: the standard library; `internal/dialog`, `internal/engine`.
+    - `internal/engine/process`: the standard library; `internal/engine`, `internal/engine/adapter`, `internal/dialog`,
+      `internal/engine/mcpbridge`, `internal/tools`.
+    - `internal/credentials/store`: the standard library; `internal/engine/adapter`, `internal/secrets`.
+    - `internal/credentials/file`: the standard library; `internal/atomicfile`, `internal/engine`,
+      `internal/engine/adapter`.
+    - `internal/api`: the standard library; `internal/connectors`, `internal/nodes`.
+    - `internal/pairing`: the standard library; `internal/channel`, `internal/identity`.
+    - `internal/discovery`: the standard library but `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`;
+      `internal/tools`, `internal/toolschema`.
+    - `internal/engine/adapter`: the standard library; `internal/engine`.
+    - `internal/channel/adapter`: the standard library; `internal/channel`.
+    - `internal/toolschema`: the standard library; `github.com/google/jsonschema-go/jsonschema`.
+    - `internal/agent`: the standard library but `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`;
+      `internal/approval`, `internal/channel`, `internal/command`, `internal/dialog`, `internal/engine`,
+      `internal/identity`, `internal/journal`, `internal/tools`.
+    - `internal/engine/antigravity`: the standard library; `internal/atomicfile`, `internal/dialog`, `internal/engine`,
+      `internal/engine/adapter`, `internal/engine/mcpbridge`, `internal/engine/process`, `internal/engine/transcript`,
+      `internal/tools`, `github.com/coder/acp-go-sdk`.
+    - `internal/engine/claude`: the standard library; `internal/atomicfile`, `internal/dialog`, `internal/engine`,
+      `internal/engine/adapter`, `internal/engine/mcpbridge`, `internal/engine/process`, `internal/engine/transcript`,
+      `internal/tools`, `github.com/charmbracelet/x/ansi`, `github.com/creack/pty`, `github.com/google/uuid`,
+      `github.com/muesli/cancelreader`, `github.com/vito/midterm`, `golang.org/x/term`.
+    - `internal/engine/mcpbridge`: the standard library; `internal/dialog`, `internal/tools`, `internal/version`,
+      `github.com/modelcontextprotocol/go-sdk`.
+    - `internal/engine/native`: the standard library; `internal/dialog`, `internal/engine`, `internal/engine/adapter`,
+      `internal/engine/process`, `internal/tools`.
+    - `internal/engine/registry`: the standard library; `internal/dialog`, `internal/engine`, `internal/engine/adapter`,
+      `internal/engine/antigravity`, `internal/engine/claude`, `internal/engine/native`.
+    - `internal/engine/remote`: the standard library; `internal/dialog`, `internal/engine`,
+      `internal/gen/duq/engine/v1`, `internal/tools`, `google.golang.org/grpc`.
+    - `internal/nodes/link`: the standard library; `internal/gen/duq/node/v1`, `internal/nodes`, `internal/secrets`,
+      `google.golang.org/grpc`, `github.com/jhump/grpctunnel`.
+    - `internal/secrets/postgres`: the standard library; `internal/secrets`, `github.com/jackc/pgx/v5`,
+      `golang.org/x/crypto/chacha20poly1305`.
+    - `internal/identity/postgres`: the standard library; `internal/identity`, `github.com/jackc/pgx/v5`.
+    - `internal/journal/postgres`: the standard library; `internal/journal`, `github.com/jackc/pgx/v5`.
+    - `internal/connectors/postgres`: the standard library; `internal/connectors`, `github.com/jackc/pgx/v5`.
+    - `internal/migrations`: the standard library; `github.com/jackc/pgx/v5`, `github.com/pressly/goose/v3`.
+    - `internal/channel/telegram`: the standard library; `internal/channel`, `internal/channel/adapter`,
+      `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5`.
+    - `internal/channel/registry`: the standard library; `internal/channel/adapter`, `internal/channel/telegram`.
+    - `internal/connectors/manager`: the standard library; `internal/command`, `internal/connectors`,
+      `internal/secrets`, `internal/tools`, `internal/toolschema`.
+    - `internal/connectors/mcp`: the standard library; `internal/connectors`, `internal/tools`, `internal/version`,
+      `github.com/modelcontextprotocol/go-sdk`, `golang.org/x/oauth2`.
+    - `internal/connectors/registry`: the standard library; `internal/connectors`.
+    - `internal/install`: the standard library but `os/exec`, `net`, `net/http`; `deploy`, `internal/atomicfile`,
+      `internal/channel`, `internal/channel/adapter`, `internal/engine`, `internal/engine/adapter`,
+      `internal/publicaddress`.
+    - `internal/install/compose`: the standard library; `internal/atomicfile`, `internal/install`.
+    - `internal/provision`: the standard library; `internal/engine`, `internal/engine/adapter`, `internal/install`,
+      `internal/nodes`, `internal/secrets`.
+    - `internal/publicaddress`: the standard library.
+    - `internal/install/screen`: the standard library; `internal/install`, `charm.land/huh/v2`,
+      `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`,
+      `github.com/charmbracelet/colorprofile`, `github.com/boombuler/barcode`, `golang.org/x/term`.
+    - `cmd/duq-node`: the standard library; `internal/atomicfile`, `internal/environment`, `internal/node`,
+      `internal/nodes`, `internal/version`, `google.golang.org/grpc`.
+    - `internal/node`: of the standard library only `context`, `errors`, `fmt`, `log/slog`, `math/rand/v2`, `sync`,
+      `sync/atomic`, `time`; `internal/gen/...`, `internal/nodes`, `google.golang.org/grpc`,
+      `github.com/jhump/grpctunnel`.
+    - `cmd/duq`: the standard library; `internal/agent`, `internal/api`, `internal/approval`, `internal/channel`,
+      `internal/channel/adapter`, `internal/channel/registry`, `internal/command/enginecommand`, `internal/connectors`,
+      `internal/connectors/manager`, `internal/connectors/mcp`, `internal/connectors/postgres`,
+      `internal/connectors/registry`, `internal/credentials/file`, `internal/credentials/store`, `internal/discovery`,
+      `internal/engine`, `internal/engine/adapter`, `internal/engine/registry`, `internal/engine/remote`,
+      `internal/environment`, `internal/gen/duq/engine/v1`, `internal/gen/duq/node/v1`, `internal/identity`,
+      `internal/identity/postgres`, `internal/install`, `internal/install/compose`, `internal/install/screen`,
+      `internal/provision`, `internal/publicaddress`, `internal/journal`, `internal/journal/postgres`,
+      `internal/migrations`, `internal/models`, `internal/nodes`, `internal/nodes/link`, `internal/pairing`,
+      `internal/secrets`, `internal/secrets/postgres`, `internal/tools`, `internal/version`, `code.dny.dev/ssrf`,
+      `github.com/jackc/pgx/v5`, `google.golang.org/grpc`.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, and the stream a

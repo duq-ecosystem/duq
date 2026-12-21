@@ -36,8 +36,11 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `cmd/duq-node` | The node and its composition root, with `duq-node install`; `main` calls one function, given all the program takes of the machine | Working on the node |
 | `internal/version` | The build revision, set by the linker; `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user | Releasing a version: only `VERSION` and its notes are edited |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the usage of a call | Changing the form of a message |
-| `internal/engine` | The engine port (`A-11`): what a model call takes and returns, how an adapter is configured and signed in, the errors every adapter names; interfaces, values and their constructors only | Changing what every engine adapter offers |
-| `internal/engine/process` | What the engine adapters share: a step bounded by its timeout, a started runtime; imported only by `internal/engine/native`, `internal/engine/claude` and `internal/engine/antigravity` | Changing how an adapter starts, bounds or stops its runtime |
+| `internal/engine` | The engine port (`A-11`): what a model call takes and returns, the errors every adapter names; interfaces, values and their constructors only; how an adapter is built and signed in is `internal/engine/adapter` | Changing what every engine adapter offers |
+| `internal/engine/adapter` | What an engine adapter declares to the composition root and the installer: how it is configured, set up and signed in; imported only by the engine adapters, `internal/engine/process`, `internal/engine/registry`, `internal/credentials/*`, `internal/install`, `internal/provision` and `cmd/duq`, never by the application | Changing how an engine adapter is built, set up or signed in |
+| `internal/engine/enginetest` | An engine, a sign-in dialogue and a keeper of a sign-in in memory; imported by tests only | Testing code that uses an engine |
+| `internal/engine/process` | What the engine adapters share: a step bounded by its timeout, a started runtime, the frame of a kept runtime and its bridge (`Kept`); imported only by `internal/engine/native`, `internal/engine/claude` and `internal/engine/antigravity` | Changing how an adapter starts, bounds or stops its runtime |
+| `internal/engine/process/processtest` | The process of the tests of the adapters of a vendor's runtime; imported by tests only | Testing an adapter that starts a runtime |
 | `internal/engine/antigravity` | The Antigravity CLI adapter, spoken to in ACP | Changing how the core talks to the Antigravity CLI |
 | `internal/engine/claude` | The Claude Code CLI adapter, spoken to in stream-json; `signin.go` is the one place that reads the CLI's screen, for the token only, a workaround | Changing how the core talks to the Claude Code CLI |
 | `internal/engine/mcpbridge` | The loopback MCP bridge that offers a step's gated tools to a vendor's runtime; imported only by `internal/engine/claude` and `internal/engine/antigravity` | Changing how runtime adapters expose Duq's tools over MCP |
@@ -50,10 +53,13 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/credentials/store` | The sign-in of an engine without a runtime, in the row `engine/<adapter>` of the store of secrets; imported only by `cmd/duq` | Changing where an engine's key is kept |
 | `internal/environment` | The reader of a configuration struct from the variables a lookup returns; the one place that reads `env` tags; the types whose value is checked when it is read: `Positive`, `Seconds`, `NonNegative`, `AbsolutePath`, `WebAddress` | Changing how a program reads its variables |
 | `internal/models` | The table of models (`A-22`), `models.json`, the only place that names a model | Changing a model or adding an engine adapter |
-| `internal/channel` | The channel port: a place people talk to Duq in, and what an adapter declares to the installer | Changing what every channel adapter offers |
+| `internal/channel` | The channel port: a place people talk to Duq in; what an adapter declares to the installer is `internal/channel/adapter` | Changing what every channel adapter offers |
+| `internal/channel/adapter` | What a channel adapter declares to the composition root and the installer: how it is built, its menu line, its credential question, its texts; imported only by the channel adapters, `internal/channel/registry`, `internal/install` and `cmd/duq`, never by the application | Changing how a channel adapter is built or installed |
+| `internal/channel/channeltest` | A channel in memory that records every call to its platform; imported by tests only | Testing code that uses a channel |
 | `internal/channel/registry` | The channel adapters by name; the only importer of a channel adapter | Adding a channel adapter |
 | `internal/channel/telegram` | The Telegram adapter | Changing how the core talks to Telegram |
 | `internal/command` | The command port: a command of the core, its call and its reply | Changing what every command of the core offers |
+| `internal/command/commandtest` | A command in memory that records its calls; imported by tests only | Testing code that runs a command |
 | `internal/command/enginecommand` | The command of the core `/engine` | Changing how the owner switches the engine |
 | `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner | Changing who Duq knows |
 | `internal/pairing` | The pairing of the owner; imported only by `cmd/duq` | Changing how the owner is paired |
@@ -68,8 +74,10 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/nodes` | The nodes port: what the core asks of a node; the one check of a node's name and of a key's form | Changing what the core asks of a node |
 | `internal/nodes/nodestest` | The contract of the nodes port as one suite of tests, and the nodes in memory that pass it; imported by tests only | Testing code that uses the nodes, or changing the port |
 | `internal/nodes/link` | The nodes port over the stream a node opens; imported only by `cmd/duq` | Changing how the core reaches a node |
+| `internal/node` | The node's application: the service `NodeService` it serves to the core and the tunnel it opens to the core, opened again after each end; reaches nothing of the machine (`cmd/duq-node` does); imported only by `cmd/duq-node` | Working on what the node does |
 | `internal/tools` | The tools port (`A-17`) | Changing what a tool provider offers |
 | `internal/tools/toolstest` | The contract of the tools port and the recording provider in memory; imported by tests only | Testing code that uses tools, or changing the port |
+| `internal/toolschema` | The check of a call's arguments against a tool's input schema by `jsonschema-go` (`Check`); imported only by `internal/discovery` and `internal/connectors/manager` | Changing how a tool's arguments are checked |
 | `internal/discovery` | The discovery of tools: `tool_search`, `tool_describe` and `tool_call` over the deferred tools; imported only by `cmd/duq` | Changing how the model finds and calls a server's tools |
 | `internal/approval` | The single safety gate (`A-12`); imported only by `cmd/duq`, and by `internal/agent` for its values | Changing how tool calls are gated |
 | `internal/connectors` | The ports of the connected MCP servers; they import the standard library and `internal/tools` only | Changing what Duq keeps of a server or asks of it |
@@ -78,11 +86,13 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/connectors/postgres` | The store of connectors in the tables `connectors` and `connector_tools`; imported only by `cmd/duq` | Changing those tables |
 | `internal/connectors/mcp` | The client of the connected MCP servers; the only importer of `golang.org/x/oauth2`; imported only by `cmd/duq` | Changing how the core talks to an MCP server |
 | `internal/connectors/registry` | The client of the official MCP Registry; imported only by `cmd/duq` | Changing how the catalogue is read |
-| `internal/memory`, `internal/tasks` | Ports declared without an adapter | Starting their capabilities |
 | `internal/agent` | The application: how an input becomes an answer; the ledger is the one appender of the journal | Changing how an input becomes an answer |
 | `internal/api` | The inbound HTTP adapter: `GET /health`, `GET /nodes/{name}`, and the routes of the public listener, `GET /oauth/client.json` and `GET /oauth/callback` and nothing else; imported only by `cmd/duq` | Changing what the core serves over HTTP |
 | `internal/install` | `duq install`, `duq switch` and `duq deploy`; it reaches the environment and the network only through its options | Changing what the installer, the switch or the deployment does |
+| `internal/install/compose` | The port `Stack` of the installer on Docker Compose: the one place where the installer starts a program, with the environment it is given; imported only by `cmd/duq` | Changing how the installer runs a command |
 | `internal/install/screen` | The installer's terminal | Changing what the installer shows |
+| `internal/provision` | What the core's commands keep for an installation: the channel's credential and its check, the hash of a node's key, the engine's sign-in until the provider accepts it; `cmd/duq` parses the flags and opens the store; imported only by `cmd/duq` | Changing `duq credential`, `duq node` or the sign-in loop |
+| `internal/publicaddress` | The rule of `DUQ_PUBLIC_URL` (`Valid`), for the core's configuration and the installer's answer | Changing what a public address is |
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | The schema of the core's database as embedded goose SQL migrations, applied at start | Adding or changing a table |
 | `proto/` | Protobuf message declarations: the gRPC services of a vendor's runtime and of a node's link | Adding or changing a gRPC message |
