@@ -1,11 +1,13 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -77,5 +79,34 @@ func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 					rec.Header().Get("Content-Type"), got, c.status, c.error)
 			}
 		})
+	}
+}
+
+func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	h := api.Core(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return nil }, "R", nodestest.New())
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nodes/ghost", nil)
+	req.Header.Set("X-Request-Id", "client-value")
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, req)
+
+	id := rec.Header().Get("X-Request-Id")
+	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) {
+		t.Errorf("X-Request-Id = %q, want 32 lowercase hexadecimal characters", id)
+	}
+	var line struct {
+		Msg       string `json:"msg"`
+		RequestID string `json:"request_id"`
+		Method    string `json:"method"`
+		Path      string `json:"path"`
+		Status    int    `json:"status"`
+	}
+	if err := json.Unmarshal(log.Bytes(), &line); err != nil {
+		t.Fatalf("the log %q is not one JSON line: %v", log.String(), err)
+	}
+	if line.Msg != "http request" || line.RequestID != id || line.Method != http.MethodGet || line.Path != "/nodes/ghost" || line.Status != rec.Code {
+		t.Errorf("the log line = %+v, want http request %s GET /nodes/ghost %d", line, id, rec.Code)
 	}
 }

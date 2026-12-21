@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -32,7 +33,9 @@ func Core(log *slog.Logger, ping func(ctx context.Context) error, revision strin
 // line before the response goes out, except for an answer 200 of the route quiet, when it is not empty.
 func withRequestID(log *slog.Logger, next http.Handler, quiet string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := rand.Text()
+		var raw [16]byte
+		rand.Read(raw[:])
+		id := hex.EncodeToString(raw[:])
 		w.Header().Set(requestIDHeader, id)
 		rec := &recorder{ResponseWriter: w, log: log, request: r, id: id, quiet: quiet}
 		next.ServeHTTP(rec, r)
