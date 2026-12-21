@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 
@@ -39,10 +40,7 @@ func (p program) engine(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "healthcheck" {
 		return p.engineHealthcheck(ctx)
 	}
-	if len(args) > 0 {
-		return fmt.Errorf("unexpected argument: %s", args[0])
-	}
-	return p.serveEngine(ctx)
+	return flagged(func(*flag.FlagSet) func(context.Context) error { return p.serveEngine })(ctx, args)
 }
 
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
