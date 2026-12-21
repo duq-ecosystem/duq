@@ -333,7 +333,7 @@ in the manager alone.
 #### Scenario: Pipeline: A refresh keeps the state of an unchanged tool by the manager's rule
 - **GIVEN** the stores in memory, and a connector whose tool `a` is `free` and unchanged and whose tool `b` changed
 - **WHEN** the manager refreshes it
-- **THEN** the manager's `merge` returns `a` as `free` and `b` as `asks`, and the store keeps what it returned
+- **THEN** the manager's `keepStates` returns `a` as `free` and `b` as `asks`, and the store keeps what it returned
 
 ### Requirement: The packages of external-connectors import only what they are allowed
 
@@ -384,9 +384,8 @@ set by the store alone, never from JSON.
 
 ### Requirement: The port connectors.ToolStore
 
-`connectors.ToolStore` SHALL keep the tools of a connector by three methods. `SetTools` gives `merge` the kept
-tools, replaces them with what it returns and marks the connector connected, as one change no `SetState` falls
-into. `Tools` returns the tools by position. `SetState` sets the state of the named tools, all or none. Each
+`connectors.ToolStore` SHALL keep the tools of a connector by three methods. `ReplaceTools` gives `replace` the
+present tools, keeps what it returns and marks the connector connected, as one change no `SetState` falls into. `Tools` returns the tools by position. `SetState` sets the state of the named tools, all or none. Each
 returns `ErrNotFound` for a connector, and `SetState` for a tool, that is not kept. A `Tool` holds `Position`,
 `Name`, `Description`, `InputSchema` and `State`.
 
@@ -394,13 +393,13 @@ returns `ErrNotFound` for a connector, and `SetState` for a tool, that is not ke
 - **GIVEN** the port
   ```go
   type ToolStore interface {
-      SetTools(ctx context.Context, name string, merge func(kept []Tool) []Tool) error
+      ReplaceTools(ctx context.Context, name string, replace func(present []Tool) []Tool) error
       Tools(ctx context.Context, name string) ([]Tool, error)
       SetState(ctx context.Context, name string, tools []string, s State) error
   }
   ```
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
-- **THEN** every case passes: the tools set are read back by position, `merge` is given the kept tools, a state is
+- **THEN** every case passes: the tools set are read back by position, `replace` is given the present tools, a state is
   set for all the named tools or none, and `SetState` of an absent connector or tool is `ErrNotFound`
 
 ### Requirement: The port connectors.Servers
