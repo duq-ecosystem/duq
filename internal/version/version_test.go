@@ -27,19 +27,19 @@ func TestTheNotesAfterTheLastGreetedVersionUpToTheCurrentAreGivenInOrder(t *test
 		name, current, last string
 		want                []version.Note
 	}{
-		{"no version greeted", "1.2.0.0", "", []version.Note{note("1.2.0.0")}},
-		{"the previous version greeted", "1.2.0.0", "1.1.0.0", []version.Note{note("1.2.0.0")}},
-		{"two versions jumped over", "1.2.0.0", "1.0.0.0", []version.Note{note("1.1.0.0"), note("1.2.0.0")}},
-		{"the current version greeted", "1.2.0.0", "1.2.0.0", []version.Note{note("1.2.0.0")}},
-		{"an older version", "1.1.0.0", "1.2.0.0", []version.Note{note("1.1.0.0")}},
-		{"parts compared as numbers", "1.10.0.0", "1.2.0.0", []version.Note{note("1.3.0.0"), note("1.10.0.0")}},
-		{"a version without notes is absent", "1.3.0.0", "0.9.0.0", []version.Note{note("1.0.0.0"), note("1.1.0.0"), note("1.2.0.0"), note("1.3.0.0")}},
+		{name: "no_version_greeted", current: "1.2.0.0", last: "", want: []version.Note{note("1.2.0.0")}},
+		{name: "the_previous_version_greeted", current: "1.2.0.0", last: "1.1.0.0", want: []version.Note{note("1.2.0.0")}},
+		{name: "two_versions_jumped_over", current: "1.2.0.0", last: "1.0.0.0", want: []version.Note{note("1.1.0.0"), note("1.2.0.0")}},
+		{name: "the_current_version_greeted", current: "1.2.0.0", last: "1.2.0.0", want: []version.Note{note("1.2.0.0")}},
+		{name: "an_older_version", current: "1.1.0.0", last: "1.2.0.0", want: []version.Note{note("1.1.0.0")}},
+		{name: "parts_compared_as_numbers", current: "1.10.0.0", last: "1.2.0.0", want: []version.Note{note("1.3.0.0"), note("1.10.0.0")}},
+		{name: "a_version_without_notes_is_absent", current: "1.3.0.0", last: "0.9.0.0", want: []version.Note{note("1.0.0.0"), note("1.1.0.0"), note("1.2.0.0"), note("1.3.0.0")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := version.Since(all, c.current, c.last)
 			if err != nil || !reflect.DeepEqual(got, c.want) {
-				t.Fatalf("Since(%s, %s) = %+v, %v; want %+v", c.current, c.last, got, err, c.want)
+				t.Errorf("Since(%s, %s) = %+v, %v; want %+v, nil", c.current, c.last, got, err, c.want)
 			}
 		})
 	}
@@ -51,12 +51,12 @@ func TestAVersionOfAWrongFormOrWithoutNotesIsAnError(t *testing.T) {
 		notes         fstest.MapFS
 		current, last string
 	}{
-		"a current version without notes": {notes("1.0.0.0"), "1.1.0.0", ""},
-		"a note of three parts":           {notes("1.0.0.0", "1.1.0"), "1.0.0.0", ""},
-		"a last version of three parts":   {notes("1.0.0.0"), "1.0.0.0", "0.9.0"},
+		"a current version without notes": {notes: notes("1.0.0.0"), current: "1.1.0.0", last: ""},
+		"a note of three parts":           {notes: notes("1.0.0.0", "1.1.0"), current: "1.0.0.0", last: ""},
+		"a last version of three parts":   {notes: notes("1.0.0.0"), current: "1.0.0.0", last: "0.9.0"},
 	} {
 		if got, err := version.Since(c.notes, c.current, c.last); err == nil {
-			t.Errorf("%s: Since = %+v, want an error", name, got)
+			t.Errorf("%s: Since(%s, %s) = %+v, nil; want an error", name, c.current, c.last, got)
 		}
 	}
 }
@@ -65,6 +65,6 @@ func TestTheShippedVersionHasItsNote(t *testing.T) {
 	t.Parallel()
 	got, err := version.NotesSince("")
 	if err != nil || len(got) != 1 || got[0].Version != version.Version() {
-		t.Errorf("NotesSince() = %+v, %v; want the note of %s", got, err, version.Version())
+		t.Errorf("NotesSince(\"\") = %+v, %v; want the note of %s alone, nil", got, err, version.Version())
 	}
 }
