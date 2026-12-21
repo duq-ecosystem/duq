@@ -61,12 +61,11 @@ type Channel interface {
 	Name() string
 	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
 	Send(ctx context.Context, address, text string) error
-	Check(ctx context.Context) error
 }
 ```
 
 `Receive` confirms a message to the platform only after `accept` returned nil, ends with `accept`'s error, and
-returns nil when `ctx` ends. `Check` returns an error that names the credential the platform refuses.
+returns nil when `ctx` ends.
 
 #### Scenario: Pipeline: A press the application did not accept is not confirmed to the platform
 - **GIVEN** a channel whose `accept` returns an error for a press
@@ -201,7 +200,8 @@ type Checked interface {
 
 `New` builds the channel from the adapter's variables and its kept credential, without a call to the platform; its
 error names the variable or the credential. Every channel an adapter builds pairs the owner, so the type says it and
-no caller asserts it. `Install` is nil for an adapter the installer does not offer.
+no caller asserts it. `Check` returns an error that names the credential the platform refuses; the application never
+calls it. `Install` is nil for an adapter the installer does not offer.
 
 #### Scenario: Pipeline: An adapter builds its channel without a call to the platform
 - **GIVEN** a transport that fails every request
@@ -227,7 +227,7 @@ http.RoundTripper) (string, error)`: the line to show for a refused answer, or a
 ### Requirement: The registry of channel adapters
 `internal/channel/registry` SHALL offer `Adapters() map[string]adapter.Adapter`, the one place an adapter is added,
 by one line; `Get(name string) (adapter.Adapter, error)`, whose error for another name is
-`no channel adapter named "<name>"`; and `Names() []string`, sorted. It holds nothing else.
+`no channel adapter named "<name>"`. It holds nothing else.
 
 #### Scenario: Pipeline: The installer is given the adapters as values
 - **GIVEN** the installer's options with two channel adapters given by the test, one without `Install`
@@ -256,7 +256,7 @@ names is read from the installer's environment only and is never written to `.en
 
 ### Requirement: The libraries of channel-choice
 `internal/channel`, `internal/channel/adapter` and `internal/channel/registry` SHALL use the standard library alone;
-`internal/channel/channeltest`, a `<port>test` package, has no import rule of its own (`A-3`). The registry is a map written by hand, sorted by `maps` and `slices`: an
+`internal/channel/channeltest`, a `<port>test` package, has no import rule of its own (`A-3`). The registry is a map written by hand: an
 adapter is a package of this repository, and there is no plugin format (`A-17`).
 
 #### Scenario: Pipeline: A third-party import in a channel package without a platform fails the linter
