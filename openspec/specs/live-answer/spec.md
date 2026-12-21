@@ -94,9 +94,8 @@ thinking.
 - **THEN** the adapter reports a message with the text, then a message with only a reasoning part
 
 ### Requirement: The live answer looks like the final message
-The answer in a draft SHALL be made from the text and entities of the final message as it would be formatted and split
-if the answer ended at that point, each entity becoming its rich form and every other character plain rich text. A
-formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
+The answer in a draft SHALL be the blocks of the final message as it would be formatted and split if the answer ended
+at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
 
 #### Scenario: Formatting is shown while it is written
 - **GIVEN** a running core
@@ -113,9 +112,9 @@ formatting mark the model has opened but not yet closed SHALL NOT make a draft f
 - **WHEN** the answer written so far has a heading, bold, italic, strikethrough, code, a web link, a link that is not a
   web address, a bullet list, a task list, a quotation, a fenced code block with a language, a table and a thematic
   break
-- **THEN** each part of the draft's answer is the rich form of the final message's text and entity over it: bold,
-  italic, strikethrough, code and a link the rich text of the same kind, a pre-formatted entity a pre-formatted block
-  with its language, a quotation a quotation block, and the rest plain text in paragraphs between those blocks
+- **THEN** each part of the draft's answer is the rich form of its mark: bold, italic, strikethrough, code and a link
+  the rich text of the same kind, a code block a pre-formatted block with its language, a table a pre-formatted
+  block, a quotation a quotation block, and the rest plain text in paragraphs between those blocks
 
 ### Requirement: The final message takes the draft's place
 Every message a turn ends with, the answer or the `Turn failed: ` message, SHALL be sent with `sendRichMessage`, the
@@ -141,7 +140,7 @@ a rich message, and none before the turn has finished.
 
 #### Scenario: Pipeline: The draft of a long answer is its first message
 - **WHEN** the answer written so far would be split into two messages
-- **THEN** the draft's answer is made from the text and entities of the first of them
+- **THEN** the draft's answer is the blocks of the first of them
 
 #### Scenario: A long answer streams and arrives whole
 - **GIVEN** a running core

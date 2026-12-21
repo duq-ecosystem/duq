@@ -107,7 +107,7 @@ data as `ch:<identifier>` and SHALL treat the press as it treats a press on an a
 #### Scenario: Pipeline: Telegram sends the choices as one row of inline buttons
 - **WHEN** the text `Engine: native` is sent with the choices `engine:claude` labelled `claude` and
   `engine:antigravity` labelled `antigravity`
-- **THEN** one `sendMessage` carries the text and one row of two inline buttons with those labels and the callback
+- **THEN** one `sendRichMessage` carries the text and one row of two inline buttons with those labels and the callback
   data `ch:engine:claude` and `ch:engine:antigravity`
 
 #### Scenario: Pipeline: Telegram hands a press on a choice to the core
