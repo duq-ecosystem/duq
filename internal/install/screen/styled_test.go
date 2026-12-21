@@ -165,15 +165,15 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 		name, err := s.Choose(t.Context(), "Engine", engines)
 		chosen <- answer{name, err}
 	}()
-	screen := d.waitFor(t, "Engine", "antigravity — Google Antigravity CLI, your Google account",
-		"claude — Claude Code CLI, your Claude subscription", "native — any OpenAI-compatible provider, an API key")
+	screen := d.waitFor(t, "Engine", "one — the first engine",
+		"two — the second engine", "three — the third engine")
 	t.Logf("the engine menu:\n%s", screen)
 	d.typeKeys(t, arrowDown)
-	t.Logf("the engine menu after arrow-down:\n%s", d.waitFor(t, "> claude"))
+	t.Logf("the engine menu after arrow-down:\n%s", d.waitFor(t, "> two"))
 	d.typeKeys(t, enter)
 	got := <-chosen
-	if got.err != nil || got.text != "claude" {
-		t.Errorf("Choose returned %q and %v, want %q", got.text, got.err, "claude")
+	if got.err != nil || got.text != "two" {
+		t.Errorf("Choose returned %q and %v, want %q", got.text, got.err, "two")
 	}
 }
 
@@ -190,9 +190,9 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 		asked <- answer{token, err}
 	}()
 	t.Logf("the token field:\n%s", d.waitFor(t, "Duq", "Personal AI assistant. Setting up this server.",
-		"Telegram bot token", "Create a bot with @BotFather and paste its token."))
+		"The chat bot token", "Create a bot with @BotFather and paste its token."))
 	d.typeKeys(t, "bad"+enter)
-	t.Logf("the refused token:\n%s", d.waitFor(t, "Telegram refused this token."))
+	t.Logf("the refused token:\n%s", d.waitFor(t, "The chat refused this token."))
 	d.typeKeys(t, strings.Repeat(backspace, 3)+"good"+enter)
 	got := <-asked
 	if got.err != nil || got.text != "good" {
@@ -237,10 +237,10 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	if err := <-stepped; err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Done("Duq is installed.", "It has written to you in Telegram."); err != nil {
+	if err := s.Done("Duq is installed.", "It has written to you in the chat."); err != nil {
 		t.Fatal(err)
 	}
-	screen := d.waitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in Telegram.")
+	screen := d.waitFor(t, "✓ Database", "✓ Duq is installed.", "It has written to you in the chat.")
 	t.Logf("the finished step and the closing:\n%s", screen)
 	if strings.Contains(screen, "noise") || strings.Contains(screen, "🦆") {
 		t.Errorf("the screen shows the output or the duck of a finished step:\n%s", screen)
@@ -290,7 +290,7 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 		name, err := s.Choose(t.Context(), "Engine", engines)
 		chosen <- answer{name, err}
 	}()
-	d.waitFor(t, "native")
+	d.waitFor(t, "three")
 	d.typeKeys(t, ctrlC)
 	if got := <-chosen; !errors.Is(got.err, ErrInterrupted) {
 		t.Errorf("Choose returned %q and %v, want %v", got.text, got.err, ErrInterrupted)
@@ -337,7 +337,7 @@ func TestALineWithTheDuckSendsTheTerminalNoQuery(t *testing.T) {
 		},
 		"wait": func(t *testing.T, d *display) error {
 			t.Helper()
-			return d.pairing().Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+			return d.pairing().Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
 				return "Owner: Ann", nil
 			})
 		},
@@ -366,19 +366,19 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
 	release := make(chan struct{})
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+		waited <- s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
 			<-release
 			return "Owner: Ann", nil
 		})
 	}()
-	waiting := d.waitFor(t, "Open this link in Telegram:", "https://t.me/duq_bot?start=ABCDEFGH", hint, "🦆",
-		"Waiting for you in Telegram")
+	waiting := d.waitFor(t, "Open this link in the chat:", "https://t.me/duq_bot?start=ABCDEFGH", hint, "🦆",
+		"Waiting for you in the chat")
 	t.Logf("the pairing while it waits:\n%s", waiting)
 	close(release)
 	if err := <-waited; err != nil {
@@ -386,7 +386,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	}
 	screen := d.waitFor(t, "✓ Owner: Ann")
 	t.Logf("the pairing once paired:\n%s", screen)
-	if strings.Contains(screen, "Waiting for you in Telegram") {
+	if strings.Contains(screen, "Waiting for you in the chat") {
 		t.Errorf("the screen still shows what was waited for:\n%s", screen)
 	}
 }
@@ -399,12 +399,12 @@ func TestInterruptOfAWaitStopsItAndReturnsTheInterrupt(t *testing.T) {
 	ctx, interrupt := context.WithCancel(t.Context())
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+		waited <- s.Wait(ctx, "Waiting for you in the chat", func(ctx context.Context) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		})
 	}()
-	d.waitFor(t, "Waiting for you in Telegram")
+	d.waitFor(t, "Waiting for you in the chat")
 	interrupt()
 	if err := <-waited; !errors.Is(err, context.Canceled) {
 		t.Errorf("Wait returned %v, want %v", err, context.Canceled)
@@ -415,19 +415,19 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
 	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
 	ctx, interrupt := context.WithCancel(t.Context())
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(ctx, "Waiting for you in Telegram", func(ctx context.Context) (string, error) {
+		waited <- s.Wait(ctx, "Waiting for you in the chat", func(ctx context.Context) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		})
 	}()
-	d.waitFor(t, "Waiting for you in Telegram")
+	d.waitFor(t, "Waiting for you in the chat")
 	interrupt()
 	if err := <-waited; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Wait returned %v, want %v", err, context.Canceled)

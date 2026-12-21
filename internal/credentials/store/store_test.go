@@ -9,7 +9,7 @@ import (
 
 func TestTheEngineCredentialsLoadWhatWasSaved(t *testing.T) {
 	t.Parallel()
-	credentials := store.New(secretstest.New(), "native")
+	credentials := store.New(secretstest.New(), "example")
 	if err := credentials.Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestTheEngineCredentialsLoadWhatWasSaved(t *testing.T) {
 
 func TestTheEngineCredentialsOfAnEmptyStoreReportThatNothingIsKept(t *testing.T) {
 	t.Parallel()
-	secret, kept, err := store.New(secretstest.New(), "native").Load(t.Context())
+	secret, kept, err := store.New(secretstest.New(), "example").Load(t.Context())
 	if err != nil || kept {
 		t.Errorf("Load returns %q, %v, %v; want nothing kept and no error", secret, kept, err)
 	}
@@ -29,7 +29,7 @@ func TestTheEngineCredentialsOfAnEmptyStoreReportThatNothingIsKept(t *testing.T)
 
 func TestRemovedEngineCredentialsAreNoLongerKept(t *testing.T) {
 	t.Parallel()
-	credentials := store.New(secretstest.New(), "native")
+	credentials := store.New(secretstest.New(), "example")
 	if err := credentials.Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestTheEngineCredentialsAreOneRowOfTheStore(t *testing.T) {
 	if err := secretStore.Put(t.Context(), "channel/example", "abc-secret"); err != nil {
 		t.Fatal(err)
 	}
-	credentials := store.New(secretStore, "native")
+	credentials := store.New(secretStore, "example")
 	if err := credentials.Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}

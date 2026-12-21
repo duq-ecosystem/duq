@@ -314,9 +314,9 @@ func TestNodePausesBeforeItConnectsAgain(t *testing.T) {
 	})
 }
 
-// switchCall is the frame of the core's request 0123 to switch the engine to claude.
+// switchCall is the frame of the core's request 0123 to switch the engine to two.
 var switchCall = &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_EngineSwitch{EngineSwitch: &nodev1.EngineSwitchCall{
-	RequestId: "0123", Engine: "claude",
+	RequestId: "0123", Engine: "two",
 }}}
 
 // switchResult receives the next frame the node sends on stream, which must be a result of a switch.
@@ -345,14 +345,14 @@ func TestNodeAnswersASwitchRequest(t *testing.T) {
 	node.line(t)
 	stream.send(t, switchCall)
 	if line := node.line(t); line["msg"] != "engine switch request" || line["request_id"] != "0123" ||
-		line["engine"] != "claude" {
-		t.Errorf("line %v, want msg engine switch request, request_id 0123 and engine claude", line)
+		line["engine"] != "two" {
+		t.Errorf("line %v, want msg engine switch request, request_id 0123 and engine two", line)
 	}
 	if result := switchResult(t, stream); result.GetRequestId() != "0123" || result.GetError() != "" {
 		t.Errorf("result %v, want request_id 0123 and no error", result)
 	}
-	if engine := <-switched; engine != "claude" {
-		t.Errorf("the node switched to %q, want claude", engine)
+	if engine := <-switched; engine != "two" {
+		t.Errorf("the node switched to %q, want two", engine)
 	}
 }
 

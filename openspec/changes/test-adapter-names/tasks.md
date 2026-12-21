@@ -1,6 +1,6 @@
 ## 1. The tests
 
-- [ ] 1.1 The tests that take a name as a value use a name that is no adapter's (D-1)
+- [x] 1.1 The tests that take a name as a value use a name that is no adapter's (D-1)
 - [ ] 1.2 The tests of `cmd/duq` take the engine from the registry (D-1)
 
 ## 2. The checks

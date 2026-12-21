@@ -22,9 +22,9 @@ type switchingNode struct {
 	requests []string
 }
 
-// command returns the engine command of a core on native that switches through the node serverNode of n.
+// command returns the engine command of a core on three that switches through the node serverNode of n.
 func (n *switchingNode) command() command.Command {
-	return enginecommand.New("native", []string{"antigravity", "claude", "native"},
+	return enginecommand.New("three", []string{"one", "two", "three"},
 		func(ctx context.Context, requestID, engine string) error {
 			n.mu.Lock()
 			n.requests = append(n.requests, requestID)
@@ -92,9 +92,9 @@ func TestTheMenuOffersEveryOtherEngine(t *testing.T) {
 	}
 
 	want := []command.Reply{{
-		Text:    "Engine: native",
-		Choices: []command.Choice{{Argument: "antigravity", Label: "antigravity"}, {Argument: "claude", Label: "claude"}},
-		Plain:   "Switch: /engine antigravity, /engine claude",
+		Text:    "Engine: three",
+		Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
+		Plain:   "Switch: /engine one, /engine two",
 	}}
 	if !reflect.DeepEqual(r.sent, want) {
 		t.Errorf("the owner is replied %+v, want %+v", r.sent, want)
@@ -107,11 +107,11 @@ func TestTheEngineTheCoreRunsOnIsAnsweredWithoutTheNode(t *testing.T) {
 	n := &switchingNode{Memory: nodestest.New()}
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("native")); err != nil {
+	if err := n.command().Run(t.Context(), r.call("three")); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, want := r.Texts(), []string{"Engine: native"}; !slices.Equal(got, want) {
+	if got, want := r.Texts(), []string{"Engine: three"}; !slices.Equal(got, want) {
 		t.Errorf("the owner is replied %q, want %q", got, want)
 	}
 	assertNodeNotAsked(t, n)
@@ -123,17 +123,17 @@ func TestTheNodesErrorIsTold(t *testing.T) {
 	n.Fail(serverNode, "boom")
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("claude")); err != nil {
+	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
 		t.Fatal(err)
 	}
 
-	want := []string{"Switching the engine to claude.", "Engine not switched: boom"}
+	want := []string{"Switching the engine to two.", "Engine not switched: boom"}
 	if got := r.Texts(); !slices.Equal(got, want) {
 		t.Errorf("the owner is replied %q, want %q", got, want)
 	}
 	if requests, switched := n.Requests(), n.Switched(serverNode); !slices.Equal(requests, []string{"example:7"}) ||
-		!slices.Equal(switched, []string{"claude"}) {
-		t.Errorf("the node is asked %q to switch to %q, want example:7 and claude", requests, switched)
+		!slices.Equal(switched, []string{"two"}) {
+		t.Errorf("the node is asked %q to switch to %q, want example:7 and two", requests, switched)
 	}
 }
 
@@ -142,11 +142,11 @@ func TestANodeThatIsNotConnectedIsTold(t *testing.T) {
 	n := &switchingNode{Memory: nodestest.New()}
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("claude")); err != nil {
+	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
 		t.Fatal(err)
 	}
 
-	want := []string{"Switching the engine to claude.", "Engine not switched: node not connected"}
+	want := []string{"Switching the engine to two.", "Engine not switched: node not connected"}
 	if got := r.Texts(); !slices.Equal(got, want) {
 		t.Errorf("the owner is replied %q, want %q", got, want)
 	}
@@ -158,11 +158,11 @@ func TestASwitchThatDidNotRestartTheCoreIsTold(t *testing.T) {
 	n.Hold(serverNode, "R")
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("claude")); err != nil {
+	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
 		t.Fatal(err)
 	}
 
-	want := []string{"Switching the engine to claude.", "Engine not switched: the stack was not started again."}
+	want := []string{"Switching the engine to two.", "Engine not switched: the stack was not started again."}
 	if got := r.Texts(); !slices.Equal(got, want) {
 		t.Errorf("the owner is replied %q, want %q", got, want)
 	}
@@ -171,7 +171,7 @@ func TestASwitchThatDidNotRestartTheCoreIsTold(t *testing.T) {
 func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
 	t.Parallel()
 	asked := make(chan struct{})
-	c := enginecommand.New("native", []string{"antigravity", "claude", "native"},
+	c := enginecommand.New("three", []string{"one", "two", "three"},
 		func(ctx context.Context, _, _ string) error {
 			close(asked)
 			<-ctx.Done()
@@ -181,14 +181,14 @@ func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ran := make(chan error, 1)
 
-	go func() { ran <- c.Run(ctx, r.call("claude")) }()
+	go func() { ran <- c.Run(ctx, r.call("two")) }()
 	<-asked
 	cancel()
 
 	if err := <-ran; err == nil {
 		t.Error("Run returned nil, want an error that leaves the message unconfirmed")
 	}
-	if got, want := r.Texts(), []string{"Switching the engine to claude."}; !slices.Equal(got, want) {
+	if got, want := r.Texts(), []string{"Switching the engine to two."}; !slices.Equal(got, want) {
 		t.Errorf("the owner is replied %q, want %q", got, want)
 	}
 }

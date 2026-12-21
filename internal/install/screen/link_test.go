@@ -109,13 +109,13 @@ func rowOf(t *testing.T, d *display, text string) int {
 func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	if err := d.pairing().Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
+	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
 	checkHyperlink(t, raw, pairingLink)
 	checkNoButton(t, d)
-	prompt := rowOf(t, d, "Open this link in Telegram:")
+	prompt := rowOf(t, d, "Open this link in the chat:")
 	if rowOf(t, d, pairingLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
 		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
 	}
@@ -125,13 +125,13 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 	t.Parallel()
 	d := newDisplay(t)
 	s := newStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
-	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := d.settled(t)
 	checkHyperlink(t, raw, pairingLink)
 	checkNoButton(t, d)
-	prompt := rowOf(t, d, "Open this link in Telegram:")
+	prompt := rowOf(t, d, "Open this link in the chat:")
 	if rowOf(t, d, pairingLink) != prompt+1 || rowOf(t, d, hint) != prompt+2 {
 		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
 	}
@@ -144,10 +144,10 @@ func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := newStyled(d.tty, d.tty, []string{"TERM=dumb"})
-	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
-	if raw, want := d.settled(t), "Open this link in Telegram:\r\n"+pairingLink+"\r\n"; raw != want {
+	if raw, want := d.settled(t), "Open this link in the chat:\r\n"+pairingLink+"\r\n"; raw != want {
 		t.Errorf("the output on a dumb terminal is %q, want %q", raw, want)
 	}
 }
@@ -156,18 +156,18 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	release := make(chan struct{})
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+		waited <- s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
 			<-release
 			return "Owner: Ann", nil
 		})
 	}()
-	d.waitFor(t, "Waiting for you in Telegram")
+	d.waitFor(t, "Waiting for you in the chat")
 	raw := d.settled(t)
 	want := qrModules(t, pairingLink)
 	under := rowOf(t, d, hint) + 1
@@ -193,7 +193,7 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 			}
 		}
 	}
-	if after != "" || !strings.Contains(wait, "Waiting for you in Telegram") {
+	if after != "" || !strings.Contains(wait, "Waiting for you in the chat") {
 		t.Errorf("the QR code is not followed by an empty line and the wait: %q, %q", after, wait)
 	}
 	if !strings.Contains(raw, "38;5;16") || !strings.Contains(raw, "48;5;231") {
@@ -225,7 +225,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 		t.Run(size.name, func(t *testing.T) {
 			t.Parallel()
 			d := newDisplayOf(t, size.rows, size.cols)
-			if err := d.pairing().Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
+			if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 				t.Fatal(err)
 			}
 			raw := d.settled(t)
@@ -240,10 +240,10 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 func TestPlainLinkIsOneLine(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	if err := (&plain{out: &out}).Link(t.Context(), "Open this link in Telegram", pairingLink); err != nil {
+	if err := (&plain{out: &out}).Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Open this link in Telegram: " + pairingLink + "\n"; out.String() != want {
+	if want := "Open this link in the chat: " + pairingLink + "\n"; out.String() != want {
 		t.Errorf("the plain link is %q, want %q", out.String(), want)
 	}
 }

@@ -11,22 +11,22 @@ import (
 
 // tokenQuestion is the installer's token question.
 var tokenQuestion = Question{
-	Title:       "Telegram bot token",
+	Title:       "The chat bot token",
 	Description: "Create a bot with @BotFather and paste its token.",
-	Prompt:      "Telegram bot token (create a bot with @BotFather): ",
+	Prompt:      "The chat bot token (create a bot with @BotFather): ",
 }
 
 // engines are the installer's engine options.
 var engines = []Option{
-	{Name: "antigravity", Description: "Google Antigravity CLI, your Google account"},
-	{Name: "claude", Description: "Claude Code CLI, your Claude subscription"},
-	{Name: "native", Description: "any OpenAI-compatible provider, an API key"},
+	{Name: "one", Description: "the first engine"},
+	{Name: "two", Description: "the second engine"},
+	{Name: "three", Description: "the third engine"},
 }
 
 // refusing refuses the answer bad and accepts any other.
 func refusing(_ context.Context, answer string) (string, error) {
 	if answer == "bad" {
-		return "Telegram refused this token.", nil
+		return "The chat refused this token.", nil
 	}
 	return "", nil
 }
@@ -42,7 +42,7 @@ func TestPlainQuestionIsAskedAgainAfterARefusedAnswer(t *testing.T) {
 	if answer != "good" {
 		t.Errorf("the answer is %q, want %q", answer, "good")
 	}
-	want := tokenQuestion.Prompt + "Telegram refused this token.\n" + tokenQuestion.Prompt
+	want := tokenQuestion.Prompt + "The chat refused this token.\n" + tokenQuestion.Prompt
 	if out.String() != want {
 		t.Errorf("printed %q, want %q", out.String(), want)
 	}
@@ -52,7 +52,7 @@ func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
 	t.Parallel()
 	s := Plain(strings.NewReader(""), io.Discard, io.Discard)
 	_, err := s.Ask(t.Context(), tokenQuestion, refusing)
-	want := `no answer to the question "Telegram bot token (create a bot with @BotFather):"`
+	want := `no answer to the question "The chat bot token (create a bot with @BotFather):"`
 	if err == nil || err.Error() != want {
 		t.Errorf("Ask returned %v, want %s", err, want)
 	}
@@ -110,10 +110,10 @@ func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name != "claude" {
-		t.Errorf("chose %q, want %q", name, "claude")
+	if name != "two" {
+		t.Errorf("chose %q, want %q", name, "two")
 	}
-	want := "1) antigravity\n2) claude\n3) native\nEngine [1-3]: Engine [1-3]: "
+	want := "1) one\n2) two\n3) three\nEngine [1-3]: Engine [1-3]: "
 	if out.String() != want {
 		t.Errorf("printed %q, want %q", out.String(), want)
 	}
@@ -136,7 +136,7 @@ func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Done("Duq is installed.", "It has written to you in Telegram."); err != nil {
+	if err := s.Done("Duq is installed.", "It has written to you in the chat."); err != nil {
 		t.Fatal(err)
 	}
 	if want := "noise\nDuq is installed.\n"; out.String() != want {
@@ -161,16 +161,16 @@ func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
 	s := &plain{out: &out}
-	if err := s.Link(t.Context(), "Open this link in Telegram", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
+	if err := s.Link(t.Context(), "Open this link in the chat", "https://t.me/duq_bot?start=ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
-	err := s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) {
+	err := s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
 		return "Owner: Ann", nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Open this link in Telegram: https://t.me/duq_bot?start=ABCDEFGH\nOwner: Ann\n"; out.String() != want {
+	if want := "Open this link in the chat: https://t.me/duq_bot?start=ABCDEFGH\nOwner: Ann\n"; out.String() != want {
 		t.Errorf("printed %q, want %q", out.String(), want)
 	}
 }
@@ -180,7 +180,7 @@ func TestPlainWaitReturnsTheErrorAndPrintsNothing(t *testing.T) {
 	failed := errors.New("no connection")
 	var out strings.Builder
 	s := &plain{out: &out}
-	err := s.Wait(t.Context(), "Waiting for you in Telegram", func(context.Context) (string, error) { return "", failed })
+	err := s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) { return "", failed })
 	if !errors.Is(err, failed) || out.String() != "" {
 		t.Errorf("Wait returned %v and printed %q, want %v and nothing", err, out.String(), failed)
 	}
