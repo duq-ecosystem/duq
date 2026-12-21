@@ -299,6 +299,21 @@ func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 	}
 }
 
+func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example.someone/context7", `[{"type":"streamable-http","url":"https://c7.example/mcp"}]`))
+	f.serve("c7.example", sdkTool("a", "A"))
+
+	got := must(t)(f.manager.Connect(t.Context(), "io.example.someone/context7"))
+
+	if !strings.HasPrefix(got, "Title of io.example.someone/context7 is connected as context7-io-example-some.") {
+		t.Fatalf("Connect returned %q", got)
+	}
+	if _, err := f.store.Get(t.Context(), "context7"); !errors.Is(err, connectors.ErrNotFound) {
+		t.Fatalf("the store holds context7 (%v), want none", err)
+	}
+}
+
 func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
