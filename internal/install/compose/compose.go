@@ -46,9 +46,6 @@ type Core struct {
 	Transport http.RoundTripper
 }
 
-// interrupted is the exit status of a command the owner stopped with Ctrl-C.
-const interrupted = 130
-
 // exitError is the error of a command that ended with the status it holds, other than 0.
 type exitError int
 
@@ -102,10 +99,10 @@ func answer(err error) (bool, error) {
 	return err == nil, err
 }
 
-// ended reads the end of a dialogue: the exit status 130 is install.ErrDialogueInterrupted.
+// ended reads the end of a dialogue: install.InterruptedStatus is install.ErrDialogueInterrupted.
 func ended(err error) error {
 	var exit exitError
-	if errors.As(err, &exit) && exit == interrupted {
+	if errors.As(err, &exit) && exit == install.InterruptedStatus {
 		return install.ErrDialogueInterrupted
 	}
 	return err
