@@ -1,5 +1,6 @@
 // Package connectorstest holds the contract of the store of connectors as one suite of tests, and the store in memory
-// that passes it. It is imported by tests only.
+// that passes it; and the servers (Servers, Server, Request) and the registry (Registry) in memory that a test
+// prepares to answer for the outside. It is imported by tests only.
 package connectorstest
 
 import (
