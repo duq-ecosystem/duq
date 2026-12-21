@@ -32,3 +32,15 @@ func TestShown(t *testing.T) {
 		})
 	}
 }
+
+func TestHeld(t *testing.T) {
+	t.Parallel()
+	for answer, want := range map[string]bool{
+		"": true, " \n": true, "NO_": true, " no_reply ": true, "NO_REPLY\n": true,
+		"NO_REPLY\nHi": false, "No, thanks": false, "Hello": false,
+	} {
+		if got := held(answer); got != want {
+			t.Errorf("held(%q) = %v, want %v", answer, got, want)
+		}
+	}
+}
