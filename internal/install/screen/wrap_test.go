@@ -1,12 +1,16 @@
-package screen
+package screen_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/colorprofile"
 )
 
 // The links of the wrapping tests, with made-up codes: the pairing's start link, a short link whose query is encoded,
@@ -22,7 +26,7 @@ var wrapLinks = []string{
 }
 
 // wrapWidths are the widths of the terminals the links are drawn on.
-var wrapWidths = []uint16{40, 80, 120}
+var wrapWidths = []int{40, 80, 120}
 
 // wrapRows is the height of the terminals of the wrapping tests: enough for the longest link's QR code, so that
 // nothing scrolls off the screen.
@@ -47,7 +51,7 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 		for _, link := range wrapLinks {
 			t.Run(fmt.Sprintf("%d/%d", width, len(link)), func(t *testing.T) {
 				t.Parallel()
-				d := newDisplayOf(t, wrapRows, width)
+				d := newDisplayOf(t, wrapRows, width, colorprofile.ANSI256)
 				p := d.pairing()
 				if err := p.Link(t.Context(), linkPrompt, link); err != nil {
 					t.Fatal(err)
@@ -60,14 +64,19 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 						return "Paired", nil
 					})
 				}()
-				d.waitFor(t, "Waiting")
+				d.WaitFor(t, "Waiting")
 				drawn := rowsOfLink(t, d, link)
-				d.typeKeys(t, focusOut+focusIn)
+				// The wait reads no input: the focus events stay typed, unread, until the keyboard is closed.
+				go func() {
+					if _, err := io.WriteString(d.keyboard, focusOut+focusIn); !errors.Is(err, io.ErrClosedPipe) {
+						t.Error(err)
+					}
+				}()
 				close(release)
 				if err := <-waited; err != nil {
 					t.Fatal(err)
 				}
-				raw := d.settled(t)
+				raw := d.Raw()
 
 				opened, closed := hyperlinked(raw)
 				if !slices.Equal(opened, []string{"id=duq-link", link, link}) || !slices.Equal(closed, []string{""}) {
@@ -92,26 +101,22 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 // after it as the terminal wrapped the link onto, which, joined, are the link. It fails when they are not.
 func rowsOfLink(t *testing.T, d *display, link string) string {
 	t.Helper()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	width := len(d.vt.Content[0])
-	for i, row := range d.vt.Content {
-		if strings.TrimRight(string(row), " ") != linkPrompt+":" {
+	screen := d.Rows()
+	width := len([]rune(screen[0]))
+	for i, row := range screen {
+		if strings.TrimRight(row, " ") != linkPrompt+":" {
 			continue
 		}
 		n := (len(link) + width - 1) / width
-		if i+1+n > len(d.vt.Content) {
+		if i+1+n > len(screen) {
 			break
 		}
-		var rows []string
-		for _, r := range d.vt.Content[i+1 : i+1+n] {
-			rows = append(rows, string(r))
-		}
+		rows := screen[i+1 : i+1+n]
 		if got := strings.TrimRight(strings.Join(rows, ""), " "); got != link {
-			t.Fatalf("the rows under the prompt are %q, want the link %q wrapped by the terminal:\n%s", got, link, d.screen())
+			t.Fatalf("the rows under the prompt are %q, want the link %q wrapped by the terminal:\n%s", got, link, d.Text())
 		}
 		return strings.Join(rows, "\n")
 	}
-	t.Fatalf("no row of the screen is the prompt:\n%s", d.screen())
+	t.Fatalf("no row of the screen is the prompt:\n%s", d.Text())
 	return ""
 }

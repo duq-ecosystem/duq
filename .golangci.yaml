@@ -478,7 +478,6 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
-            - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
         publicaddress:

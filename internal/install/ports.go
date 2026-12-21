@@ -38,26 +38,6 @@ type Steps interface {
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
 }
 
-// Pairing is the terminal of the command that pairs the owner.
-type Pairing interface {
-	// Link shows the link the owner opens, after what the owner does with it.
-	Link(ctx context.Context, prompt, link string) error
-	// Wait runs run while it shows what is waited for, then shows the line run returned.
-	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
-}
-
-// SignIn is Duq's screen of an engine's sign-in: each value Duq asks for and the check of its outcome. A runtime's own
-// sign-in draws its own screen.
-type SignIn interface {
-	// Ask asks the question until the answer is not empty, and returns it without the spaces around it.
-	Ask(ctx context.Context, question string) (string, error)
-	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.
-	Refused(ctx context.Context, text string) error
-	// Check runs run, which works on the owner's last answer, while it shows that the answer is being checked, then
-	// shows the outcome; it returns run's error.
-	Check(ctx context.Context, run func(ctx context.Context) error) error
-}
-
 // Option is one answer of a choice.
 type Option struct {
 	Name        string

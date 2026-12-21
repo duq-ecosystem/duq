@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/boombuler/barcode"
 	"github.com/boombuler/barcode/qr"
 	"github.com/charmbracelet/colorprofile"
-	"golang.org/x/term"
 
 	"github.com/duq-ecosystem/duq/internal/install"
 )
@@ -55,18 +53,24 @@ const paddleInterval = 120 * time.Millisecond
 
 // Styled draws the installer on a terminal with the Charm stack.
 type Styled struct {
-	in, out *os.File
+	in      io.Reader
+	out     io.Writer
 	environ []string
-	// profile is the colour profile of the terminal.
-	profile colorprofile.Profile
+	// display is the size and the colour profile of the terminal.
+	display Display
 	// lines writes what is printed outside a program, in the colours the terminal shows.
 	lines io.Writer
 }
 
-// NewStyled returns the styled screen on the terminals in and out, whose colours are found out from environ.
-func NewStyled(in, out *os.File, environ []string) *Styled {
-	return &Styled{in: in, out: out, environ: environ, profile: colorprofile.Detect(out, environ),
-		lines: colorprofile.NewWriter(out, environ)}
+// newStyled returns the styled screen on the terminal d of in and out, whose programs run with environ.
+func newStyled(d Display, in io.Reader, out io.Writer, environ []string) *Styled {
+	return &Styled{in: in, out: out, environ: environ, display: d, lines: &colorprofile.Writer{Forward: out, Profile: d.Profile}}
+}
+
+// program returns the options of a program of the Charm stack on the terminal: its environment, size and colours.
+func (s *Styled) program() []tea.ProgramOption {
+	return []tea.ProgramOption{tea.WithEnvironment(s.environ), tea.WithWindowSize(s.display.Cols, s.display.Rows),
+		tea.WithColorProfile(s.display.Profile)}
 }
 
 // styledSignIn is the styled screen of a sign-in: its own Ask, Refused and Check.
@@ -148,7 +152,7 @@ func (s *Styled) Ask(ctx context.Context, question install.Question, check insta
 // comes before WithInput and WithOutput, which add to them.
 func (s *Styled) form(ctx context.Context, field huh.Field) error {
 	err := huh.NewForm(huh.NewGroup(field)).
-		WithProgramOptions(tea.WithEnvironment(s.environ)).
+		WithProgramOptions(s.program()...).
 		WithTheme(huh.ThemeFunc(theme)).
 		WithInput(s.in).
 		WithOutput(s.out).
@@ -200,7 +204,7 @@ func (s *Styled) Step(ctx context.Context, title string, run func(ctx context.Co
 // code of the link where the terminal shows colours and has room for it. Where the terminal keeps no escape sequence,
 // it shows the prompt and the link alone.
 func (s *Styled) Link(_ context.Context, prompt, link string) error {
-	if s.profile <= colorprofile.NoTTY {
+	if s.display.Profile <= colorprofile.NoTTY {
 		_, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link)
 		return err
 	}
@@ -223,19 +227,15 @@ func hyperlinkTo(link, text string) string {
 // qrCode returns the rows of the QR code of link, each ended by a line end, or nothing where the terminal shows no
 // colours or has no room for the code and the rest of the link.
 func (s *Styled) qrCode(link string) (string, error) {
-	if s.profile <= colorprofile.ASCII {
+	if s.display.Profile <= colorprofile.ASCII {
 		return "", nil
 	}
 	code, err := qr.Encode(link, qr.L, qr.Auto)
 	if err != nil {
 		return "", err
 	}
-	cols, rows, err := term.GetSize(int(s.out.Fd()))
-	if err != nil {
-		return "", err
-	}
 	size := code.Bounds().Dx() + 2*qrQuietZone
-	if cols < size || rows < (size+1)/2+linkRows {
+	if s.display.Cols < size || s.display.Rows < (size+1)/2+linkRows {
 		return "", nil
 	}
 	dark := func(x, y int) bool {
@@ -295,12 +295,7 @@ func (s *Styled) spin(ctx context.Context, title string, run func(ctx context.Co
 	}
 	// The program has no input: it sends the terminal no query, so no reply of the terminal can come after it
 	// returned, and the terminal stays in its line discipline, where Ctrl-C is the SIGINT that cancels ctx.
-	_, err = tea.NewProgram(model,
-		tea.WithInput(nil),
-		tea.WithoutSignalHandler(),
-		tea.WithOutput(s.out),
-		tea.WithEnvironment(s.environ),
-	).Run()
+	_, err = tea.NewProgram(model, append(s.program(), tea.WithInput(nil), tea.WithoutSignalHandler(), tea.WithOutput(s.out))...).Run()
 	if !model.ended {
 		stop()
 		<-returned
@@ -316,7 +311,7 @@ func (s *Styled) spin(ctx context.Context, title string, run func(ctx context.Co
 
 // spinner returns the paddling duck, or the braille dot where the terminal shows no colours and so, likely, no emoji.
 func (s *Styled) spinner() spinner.Spinner {
-	if s.profile <= colorprofile.ASCII {
+	if s.display.Profile <= colorprofile.ASCII {
 		return spinner.Dot
 	}
 	return spinner.Spinner{

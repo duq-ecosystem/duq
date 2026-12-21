@@ -1,4 +1,4 @@
-package screen
+package screen_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // tokenQuestion is the installer's token question.
@@ -36,7 +37,7 @@ func refusing(_ context.Context, answer string) (string, error) {
 func TestPlainQuestionIsAskedAgainAfterARefusedAnswer(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	s := NewPlain(strings.NewReader("bad\n good \n"), &out, io.Discard)
+	s := screen.NewPlain(strings.NewReader("bad\n good \n"), &out, io.Discard)
 	answer, err := s.Ask(t.Context(), tokenQuestion, refusing)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +53,7 @@ func TestPlainQuestionIsAskedAgainAfterARefusedAnswer(t *testing.T) {
 
 func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
 	t.Parallel()
-	s := NewPlain(strings.NewReader(""), io.Discard, io.Discard)
+	s := screen.NewPlain(strings.NewReader(""), io.Discard, io.Discard)
 	_, err := s.Ask(t.Context(), tokenQuestion, refusing)
 	want := `no answer to the question "The chat bot token (create a bot first):"`
 	if err == nil || err.Error() != want {
@@ -63,7 +64,7 @@ func TestPlainQuestionWithoutAnAnswerFails(t *testing.T) {
 func TestPlainQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
 	t.Parallel()
 	failed := errors.New("channel unreachable")
-	s := NewPlain(strings.NewReader("token\n"), io.Discard, io.Discard)
+	s := screen.NewPlain(strings.NewReader("token\n"), io.Discard, io.Discard)
 	_, err := s.Ask(t.Context(), tokenQuestion, func(context.Context, string) (string, error) { return "", failed })
 	if !errors.Is(err, failed) {
 		t.Errorf("Ask returned %v, want %v", err, failed)
@@ -80,7 +81,7 @@ func TestInterruptEndsAQuestionNobodyAnswers(t *testing.T) {
 	})
 	ctx, interrupt := context.WithCancel(t.Context())
 	interrupt()
-	s := NewPlain(answers, io.Discard, io.Discard)
+	s := screen.NewPlain(answers, io.Discard, io.Discard)
 	if _, err := s.Ask(ctx, tokenQuestion, refusing); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Ask returned %v, want %v", err, context.Canceled)
 	}
@@ -91,7 +92,7 @@ func TestTheQuestionAfterAnInterruptedOneGetsTheNextLine(t *testing.T) {
 	answers, typed := io.Pipe()
 	ctx, interrupt := context.WithCancel(t.Context())
 	interrupt()
-	s := NewPlain(answers, io.Discard, io.Discard)
+	s := screen.NewPlain(answers, io.Discard, io.Discard)
 	if _, err := s.Ask(ctx, tokenQuestion, refusing); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Ask returned %v, want %v", err, context.Canceled)
 	}
@@ -107,7 +108,7 @@ func TestTheQuestionAfterAnInterruptedOneGetsTheNextLine(t *testing.T) {
 func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	s := NewPlain(strings.NewReader("7\n2\n"), &out, io.Discard)
+	s := screen.NewPlain(strings.NewReader("7\n2\n"), &out, io.Discard)
 	name, err := s.Choose(t.Context(), "Engine", engines)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testin
 func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
 	t.Parallel()
 	var out, errOut strings.Builder
-	s := NewPlain(strings.NewReader(""), &out, &errOut)
+	s := screen.NewPlain(strings.NewReader(""), &out, &errOut)
 	if err := s.Header(); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
 func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
 	t.Parallel()
 	failed := errors.New("exit status 1")
-	s := NewPlain(strings.NewReader(""), io.Discard, io.Discard)
+	s := screen.NewPlain(strings.NewReader(""), io.Discard, io.Discard)
 	err := s.Step(t.Context(), "Starting Duq", func(context.Context, io.Writer, io.Writer) error { return failed })
 	if !errors.Is(err, failed) {
 		t.Errorf("Step returned %v, want %v", err, failed)
@@ -162,7 +163,7 @@ func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
 func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	s := NewPlain(strings.NewReader(""), &out, nil)
+	s := screen.NewPlain(strings.NewReader(""), &out, nil)
 	if err := s.Link(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH"); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ func TestPlainWaitReturnsTheErrorAndPrintsNothing(t *testing.T) {
 	t.Parallel()
 	failed := errors.New("no connection")
 	var out strings.Builder
-	s := NewPlain(strings.NewReader(""), &out, nil)
+	s := screen.NewPlain(strings.NewReader(""), &out, nil)
 	err := s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) { return "", failed })
 	if !errors.Is(err, failed) || out.String() != "" {
 		t.Errorf("Wait returned %v and printed %q, want %v and nothing", err, out.String(), failed)

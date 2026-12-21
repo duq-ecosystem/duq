@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 
@@ -24,74 +23,23 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/creack/pty"
-	"github.com/vito/midterm"
 	"golang.org/x/sys/unix"
 
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	engineregistry "github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/install/screen/screentest"
 )
 
-// terminalScreen is what programs draw on a pseudo-terminal, read with a terminal emulator.
-type terminalScreen struct {
-	mu      sync.Mutex
-	changed *sync.Cond
-	vt      *midterm.Terminal
-	closed  bool
-}
-
-// text returns the rows of the screen without the spaces at their ends.
-func (s *terminalScreen) text() string {
-	rows := make([]string, 0, len(s.vt.Content))
-	for _, row := range s.vt.Content {
-		rows = append(rows, strings.TrimRight(string(row), " "))
-	}
-	return strings.TrimRight(strings.Join(rows, "\n"), "\n")
-}
-
-// waitFor waits until the screen holds text and returns it.
-func (s *terminalScreen) waitFor(t *testing.T, text string) string {
+// watch starts reading what is drawn on the terminal whose controlling side is keyboard, until its read ends, as it
+// does with EIO once the terminal's side is closed.
+func watch(t *testing.T, keyboard *os.File) *screentest.Screen {
 	t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for !strings.Contains(s.text(), text) {
-		if s.closed {
-			t.Fatalf("the screen holds no %q:\n%s", text, s.text())
-		}
-		s.changed.Wait()
-	}
-	return s.text()
-}
-
-// untilClosed waits until the reading of the screen has ended and returns the screen.
-func (s *terminalScreen) untilClosed() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for !s.closed {
-		s.changed.Wait()
-	}
-	return s.text()
-}
-
-// watch starts reading what is drawn on the terminal whose controlling side is keyboard.
-func watch(t *testing.T, keyboard *os.File) *terminalScreen {
-	t.Helper()
-	s := &terminalScreen{vt: midterm.NewTerminal(40, 120)}
-	s.changed = sync.NewCond(&s.mu)
+	s := screentest.New(40, 120)
 	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := keyboard.Read(buf)
-			s.mu.Lock()
-			if _, werr := s.vt.Write(buf[:n]); werr != nil {
-				t.Error(werr)
-			}
-			s.closed = err != nil
-			s.changed.Broadcast()
-			s.mu.Unlock()
-			if err != nil {
-				return
-			}
+		defer s.Close()
+		if _, err := io.Copy(s, keyboard); !errors.Is(err, syscall.EIO) {
+			t.Error(err)
 		}
 	}()
 	return s
@@ -204,7 +152,7 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 		if err := keyboard.Close(); err != nil {
 			t.Error(err)
 		}
-		screen.untilClosed()
+		screen.UntilClosed()
 	})
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
 		t.Fatal(err)
@@ -217,7 +165,7 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 		t.Fatal(err)
 	}
 	for _, text := range shown {
-		screen.waitFor(t, text)
+		screen.WaitFor(t, text)
 	}
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
@@ -238,7 +186,7 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 	if err := tty.Close(); err != nil {
 		t.Fatal(err)
 	}
-	shownLast := screen.untilClosed()
+	shownLast := screen.UntilClosed()
 	if got := strings.Count(shownLast, "duq: interrupted"); got != 1 || !slices.Contains(strings.Split(shownLast, "\n"), "duq: interrupted") {
 		t.Errorf("the terminal shows `duq: interrupted` %d times, want once on a line of its own:\n%s", got, shownLast)
 	}

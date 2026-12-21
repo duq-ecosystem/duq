@@ -1,4 +1,4 @@
-package screen
+package screen_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/boombuler/barcode/qr"
+	"github.com/charmbracelet/colorprofile"
 )
 
 // hint is the line under a link that says how to open and how to copy it.
@@ -80,29 +81,22 @@ func qrRows(modules [][]bool) int {
 	return (len(modules) + 1) / 2
 }
 
-// rowOf returns the index of the row of the screen that is text, or -1.
-func rowOf(d *display, text string) int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.IndexFunc(d.vt.Content, func(row []rune) bool { return strings.TrimRight(string(row), " ") == text })
-}
-
 // hyperlinkUnderThePrompt waits for the output on d to settle and checks that it shows the pairing link as one
 // hyperlink around it, closed, with no button, the prompt, the link and the hint on rows of their own in order; it
 // returns the raw output.
 func hyperlinkUnderThePrompt(t *testing.T, d *display) string {
 	t.Helper()
-	raw := d.settled(t)
+	raw := d.Raw()
 	opened, closed := hyperlinked(raw)
 	if !slices.Equal(opened, []string{"id=duq-link", pairingLink, pairingLink}) || !slices.Equal(closed, []string{""}) {
 		t.Errorf("the hyperlinks are %q, closed by %q; want one to the link around it, closed:\n%q", opened, closed, raw)
 	}
-	if screen := d.screen(); button.MatchString(screen) {
+	if screen := d.Text(); button.MatchString(screen) {
 		t.Errorf("the screen holds the button %q:\n%s", button.FindString(screen), screen)
 	}
-	prompt := rowOf(d, "Open this link in the chat:")
-	if prompt < 0 || rowOf(d, pairingLink) != prompt+1 || rowOf(d, hint) != prompt+2 {
-		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.screen())
+	prompt := d.rowOf("Open this link in the chat:")
+	if prompt < 0 || d.rowOf(pairingLink) != prompt+1 || d.rowOf(hint) != prompt+2 {
+		t.Errorf("the prompt, the link and the hint are not rows of their own in order:\n%s", d.Text())
 	}
 	return raw
 }
@@ -118,9 +112,8 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
 	t.Parallel()
-	d := newDisplay(t)
-	s := NewStyled(d.tty, d.tty, []string{"TERM=xterm-256color", "NO_COLOR=1"})
-	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
+	d := newDisplayOf(t, 30, 100, colorprofile.Ascii)
+	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
 	raw := hyperlinkUnderThePrompt(t, d)
@@ -131,12 +124,11 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
-	d := newDisplay(t)
-	s := NewStyled(d.tty, d.tty, []string{"TERM=dumb"})
-	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
+	d := newDisplayOf(t, 30, 100, colorprofile.NoTTY)
+	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 		t.Fatal(err)
 	}
-	if raw, want := d.settled(t), "Open this link in the chat:\r\n"+pairingLink+"\r\n"; raw != want {
+	if raw, want := d.Raw(), "Open this link in the chat:\n"+pairingLink+"\n"; raw != want {
 		t.Errorf("the output on a dumb terminal is %q, want %q", raw, want)
 	}
 }
@@ -156,26 +148,23 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 			return "Owner: Ann", nil
 		})
 	}()
-	d.waitFor(t, "Waiting for you in the chat")
-	raw := d.settled(t)
+	d.WaitFor(t, "Waiting for you in the chat")
+	raw, rows := d.Raw(), d.Rows()
 	want := qrModules(t, pairingLink)
-	under := rowOf(d, hint) + 1
+	under := d.rowOf(hint) + 1
 	if under == 0 {
-		t.Fatalf("no row of the screen is the hint:\n%s", d.screen())
+		t.Fatalf("no row of the screen is the hint:\n%s", d.Text())
 	}
-	d.mu.Lock()
 	got := make([][]bool, 2*qrRows(want))
 	for r := range qrRows(want) {
-		row := d.vt.Content[under+r]
+		row := []rune(rows[under+r])
 		got[2*r], got[2*r+1] = make([]bool, len(want)), make([]bool, len(want))
 		for x := range want {
 			got[2*r][x] = row[x] == '█' || row[x] == '▀'
 			got[2*r+1][x] = row[x] == '█' || row[x] == '▄'
 		}
 	}
-	after := strings.TrimRight(string(d.vt.Content[under+qrRows(want)]), " ")
-	wait := string(d.vt.Content[under+qrRows(want)+1])
-	d.mu.Unlock()
+	after, wait := strings.TrimRight(rows[under+qrRows(want)], " "), rows[under+qrRows(want)+1]
 	for y := range got {
 		for x := range got[y] {
 			dark := y < len(want) && want[y][x]
@@ -206,7 +195,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 	}
 	for _, size := range []struct {
 		name       string
-		rows, cols uint16
+		rows, cols int
 		drawn      bool
 	}{
 		{"exactly as large as needed", height, width, true},
@@ -215,14 +204,14 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 	} {
 		t.Run(size.name, func(t *testing.T) {
 			t.Parallel()
-			d := newDisplayOf(t, size.rows, size.cols)
+			d := newDisplayOf(t, size.rows, size.cols, colorprofile.ANSI256)
 			if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
 				t.Fatal(err)
 			}
-			raw := d.settled(t)
+			raw := d.Raw()
 			if drawn := strings.ContainsAny(raw, halfBlocks); drawn != size.drawn {
 				t.Errorf("on %d rows and %d columns the QR code is drawn %t, want %t:\n%s", size.rows, size.cols, drawn,
-					size.drawn, d.screen())
+					size.drawn, d.Text())
 			}
 		})
 	}
