@@ -159,11 +159,8 @@ var testCredential = channel.Credential{
 	Variable: "DUQ_TEST_CREDENTIAL",
 	Title:    "Test credential",
 	Prompt:   "Test credential: ",
-	Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, error) {
-		if answer != "abc" {
-			return "refused", nil
-		}
-		return "", nil
+	Check: func(_ context.Context, answer string, _ func(context.Context, string) (string, error), _ http.RoundTripper) (string, bool, error) {
+		return "refused", answer != "abc", nil
 	},
 }
 

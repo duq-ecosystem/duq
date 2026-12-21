@@ -116,20 +116,20 @@ func Adapter() channel.Adapter {
 
 // checkToken asks Telegram, at the Bot API address of the configuration and through transport, whether it knows the
 // bot of token. A token that Telegram rejects, or that does not have the form of a token, is refused.
-func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, error) {
+func checkToken(ctx context.Context, token string, value func(context.Context, string) (string, error), transport http.RoundTripper) (string, bool, error) {
 	apiURL, err := value(ctx, keyAPIURL)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	bot, err := newBot(token, apiURL, transport)
 	if err != nil {
-		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
+		return tokenRefused, true, nil //nolint:nilerr // a token without the form of a token is refused.
 	}
 	_, err = bot.GetMe(ctx)
 	if rejectsToken(err) {
-		return tokenRefused, nil
+		return tokenRefused, true, nil
 	}
-	return "", err
+	return "", false, err
 }
 
 // Channel talks to the Telegram Bot API as one bot.
