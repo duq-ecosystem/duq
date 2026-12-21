@@ -89,9 +89,9 @@ the servers that show the SDK and not the client.
   `headers`, the shipped list and the frozen arguments of a card for the first, and is the document itself for the
   second; a second declaration would be a second place for one fact. `Connector.Connected` loses its JSON name
   (gap 5).
-- **D-4** `ToolStore.SetTools` takes the merge as a function, as `Grants.Renew` does: the adapter gives the
-  atomicity, the manager the rule. This is what `connector-rules` D-1 stopped on for want of a lock of a
-  connector; no lock is added.
+- **D-4** `ToolStore.ReplaceTools` takes the replacement as a function, `replace`, as `Grants.Renew` does: the
+  adapter gives the atomicity, the manager the rule (`keepStates`). This is what `connector-rules` D-1 stopped on
+  for want of a lock of a connector; no lock is added.
 - **D-5** Order of archiving: after `connector-rules` and `argument-check`, whose deltas modify
   `Duq connects a server the owner asks for in words` and `What a server sends is bounded`; the replacements here
   already hold their texts.
@@ -101,10 +101,10 @@ the servers that show the SDK and not the client.
 Each is a difference between the structure stated and the code, with the change in flight that closes it, or
 "none".
 
-1. **`ToolStore.SetTools` takes `merge func(kept []Tool) []Tool`.** The rule "an unchanged tool keeps its state"
-   is written three times: in `postgres.go`, in `connectorstest/store.go` and, for the text, in `text.go`. It
-   moves to the manager once; both stores run `merge` inside the change that replaces the tools. In flight:
-   `connector-rules` D-1, stopped. Closed by: none.
+1. **`ToolStore.ReplaceTools` takes `replace func(present []Tool) []Tool`.** The rule "an unchanged tool keeps its
+   state" is written three times: in `postgres.go`, in `connectorstest/store.go` and, for the text, in `text.go`.
+   It moves to the manager once, as `keepStates`; both stores run `replace` inside the change that replaces the
+   tools. In flight: `connector-rules` D-1, stopped. Closed by: none.
 2. **The arguments of a managing tool are checked by `internal/toolschema`.** `decode`, `arguments`, `missing`,
    `empty` and `decoded` of `provider.go` are deleted; `check` of `discovery.go` becomes the call of
    `toolschema.Check`; the strict lists of both packages allow `internal/toolschema`, and that of
