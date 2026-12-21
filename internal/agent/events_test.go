@@ -23,7 +23,7 @@ func TestContextHoldsWhatTheOwnerWasToldAboutAFailedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &state{session: "kept"}
+	s := &state{kinds: messageKinds, session: "kept"}
 	if err := s.fold([]journal.Event{
 		{Seq: 1, Type: inputReceived, Origin: "a", Data: input},
 		{Seq: 2, Turn: 1, Type: turnStarted, Data: json.RawMessage(`{}`)},
@@ -59,7 +59,7 @@ func TestTheNextTurnSeesTheSilentTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &state{}
+	s := &state{kinds: messageKinds}
 	if err := s.fold([]journal.Event{
 		{Seq: 1, Type: inputReceived, Origin: "a", Data: input},
 		{Seq: 2, Turn: 1, Type: turnStarted, Data: json.RawMessage(`{}`)},
@@ -105,7 +105,7 @@ func TestTheJournalKeepsTheCacheCountOfACall(t *testing.T) {
 	if want := `{"input_tokens":1200,"output_tokens":50,"cache_read_input_tokens":1000}`; string(data.Usage) != want {
 		t.Fatalf("the usage of the model.replied is %s, want %s", data.Usage, want)
 	}
-	s := &state{}
+	s := &state{kinds: messageKinds}
 	if err := s.fold([]journal.Event{
 		{Seq: 1, Type: inputReceived, Origin: "a", Data: input},
 		{Seq: 2, Turn: 1, Type: turnStarted, Data: json.RawMessage(`{}`)},
@@ -123,6 +123,15 @@ type conversation struct {
 	t     *testing.T
 	state state
 	seq   int64
+}
+
+// messageKinds is the table of kinds of a state that folds the inputs of messages alone.
+var messageKinds = map[kind]inputKind{kindMessage: {}}
+
+// newConversation returns the conversation of the test without an event.
+func newConversation(t *testing.T) *conversation {
+	t.Helper()
+	return &conversation{t: t, state: state{kinds: messageKinds}}
 }
 
 // add folds an event of the turn with the data and returns its seq.
@@ -160,7 +169,7 @@ func textOf(role dialog.Role, text string) dialog.Message {
 
 func TestTheNextTurnsContextContinuesThePreviousOne(t *testing.T) {
 	t.Parallel()
-	c := &conversation{t: t}
+	c := newConversation(t)
 	c.answer(c.start("first"), "one")
 	second := c.start("second")
 	before := c.state.messages(second)
@@ -174,7 +183,7 @@ func TestTheNextTurnsContextContinuesThePreviousOne(t *testing.T) {
 
 func TestAFailedTurnKeepsTheBeginningOfTheContext(t *testing.T) {
 	t.Parallel()
-	c := &conversation{t: t}
+	c := newConversation(t)
 	c.answer(c.start("first"), "one")
 	second := c.start("second")
 	before := c.state.messages(second)
@@ -190,7 +199,7 @@ func TestAFailedTurnKeepsTheBeginningOfTheContext(t *testing.T) {
 
 func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
 	t.Parallel()
-	c := &conversation{t: t}
+	c := newConversation(t)
 	c.answer(c.start("first"), "one")
 	c.answer(c.start("second"), "two")
 	third := c.start("third")
@@ -209,7 +218,7 @@ func TestTheSummarisingCallContinuesTheContext(t *testing.T) {
 
 func TestACutOfNoEarlierTurnFails(t *testing.T) {
 	t.Parallel()
-	c := &conversation{t: t}
+	c := newConversation(t)
 	first := c.start("first")
 	if through, err := c.state.cut(first, 1); err == nil {
 		t.Fatalf("cut returned %d, nil; want an error for a context without an earlier turn", through)
@@ -218,7 +227,7 @@ func TestACutOfNoEarlierTurnFails(t *testing.T) {
 
 func TestTheModelSeesTheMarkOfACommand(t *testing.T) {
 	t.Parallel()
-	c := &conversation{t: t}
+	c := newConversation(t)
 	help := c.add(0, inputReceived, inputData{Kind: kindMessage, Channel: "example", Address: "1", Command: "help", Message: textOf(dialog.User, "/help")})
 	c.add(help, turnStarted, struct{}{})
 	c.answer(help, "Ask me anything.")
