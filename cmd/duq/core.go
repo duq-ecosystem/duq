@@ -146,8 +146,7 @@ func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, tr
 	if err != nil {
 		return engine.Config{}, err
 	}
-	model, err := table.Model(models.Default, c.Engine)
-	if err != nil {
+	if err := table.Check(registry.Names()); err != nil {
 		return engine.Config{}, err
 	}
 	if !filepath.IsAbs(c.EngineCommand) {
@@ -160,7 +159,7 @@ func (c RuntimeConfig) engineConfig(adapter engine.Adapter, log *slog.Logger, tr
 		return engine.Config{}, fmt.Errorf("DUQ_ENGINE_URL: not an absolute http or https address: %q", c.EngineURL)
 	}
 	return engine.Config{
-		Model:     model,
+		Model:     table[models.Default][c.Engine],
 		Command:   c.EngineCommand,
 		Dir:       c.EngineDir,
 		Path:      c.Path,
