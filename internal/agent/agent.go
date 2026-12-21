@@ -73,10 +73,11 @@ type Agent struct {
 	channels map[string]channel.Channel
 	place    *place
 	// greeting tells the runner, once, to greet the owner on the version: Start signals it.
-	greeting chan struct{}
-	ledger   *ledger
-	intake   *intake
-	greeter  *greeter
+	greeting  chan struct{}
+	ledger    *ledger
+	intake    *intake
+	greeter   *greeter
+	approvals *approvals
 }
 
 // place is where the owner is told: the name of the default channel, the channel the owner is greeted in, the
@@ -135,8 +136,12 @@ func New(p Parts) (*Agent, error) {
 		}
 	}
 	byName := map[string]channel.Channel{}
+	cards := map[string]channel.Approvals{}
 	for _, ch := range p.Channels {
 		byName[ch.Name()] = ch
+		if ap, ok := ch.(channel.Approvals); ok {
+			cards[ch.Name()] = ap
+		}
 	}
 	if _, ok := byName[p.DefaultChannel]; !ok {
 		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
@@ -153,8 +158,9 @@ func New(p Parts) (*Agent, error) {
 	return &Agent{
 		engine: p.Engine, gate: p.Gate, tools: p.Tools, identity: p.Identity, limits: p.Limits,
 		channels: byName, place: owner, greeting: make(chan struct{}, 1), ledger: l,
-		intake:  &intake{identity: p.Identity, commands: commands, place: owner, ledger: l},
-		greeter: &greeter{version: p.Version, place: owner, ledger: l},
+		intake:    &intake{identity: p.Identity, commands: commands, place: owner, ledger: l},
+		greeter:   &greeter{version: p.Version, place: owner, ledger: l},
+		approvals: &approvals{channels: cards, execute: p.Gate.ExecuteApproved, place: owner, ledger: l},
 	}, nil
 }
 
@@ -187,7 +193,7 @@ func (a *Agent) Run(ctx context.Context) error {
 // owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
 // open: Run delivers it before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
-	if _, err := a.approvalsFor(a.place.channel); err != nil {
+	if _, err := a.approvals.approvalsFor(a.place.channel); err != nil {
 		return err
 	}
 	user, accounts, ok, err := a.identity.Owner(ctx)
@@ -263,13 +269,13 @@ func (a *Agent) advance(ctx context.Context) error {
 // call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the turn again.
 func (a *Agent) step(ctx context.Context, t *turn) error {
 	if t.input.Kind == kindApproval {
-		proceed, err := a.prepareApprovalTurn(ctx, t)
+		proceed, err := a.approvals.prepare(ctx, t)
 		if err != nil || !proceed || ctx.Err() != nil {
 			return err
 		}
 	}
 	if t.input.Kind == kindMessage {
-		if err := a.closeUnanswered(ctx, t); err != nil || ctx.Err() != nil {
+		if err := a.approvals.closeUnanswered(ctx, t); err != nil || ctx.Err() != nil {
 			return err
 		}
 	}
@@ -321,7 +327,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 	if err != nil {
 		return err
 	}
-	reqs, err := a.approvalRequestEvents(t.seq, rec.pending)
+	reqs, err := a.approvals.requestEvents(t.seq, rec.pending)
 	if err != nil {
 		return err
 	}
@@ -374,7 +380,7 @@ func (a *Agent) deliver(ctx context.Context, t *turn) error {
 			return err
 		}
 	}
-	return a.showApprovals(ctx, t)
+	return a.approvals.show(ctx, t)
 }
 
 func (a *Agent) deliverAnswer(ctx context.Context, t *turn) error {
