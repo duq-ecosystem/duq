@@ -26,6 +26,7 @@ import (
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
+	engines "github.com/duq-ecosystem/duq/internal/engine/registry"
 )
 
 // terminalScreen is what programs draw on a pseudo-terminal, read with a terminal emulator.
@@ -154,7 +155,7 @@ func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, s
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
-	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE=native"), env...)
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image, "DUQ_ENGINE="+providerEngine(t)), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
@@ -166,7 +167,48 @@ func interruptInstaller(t *testing.T, attr *syscall.SysProcAttr, env []string, s
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}
-	assertInterruptedOnce(t, cmd, tty, screen)
+	// The installer ends with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`
+	// once, on a line of its own.
+	err = cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
+		t.Errorf("the installer ended with %v, want the exit status 130", err)
+	}
+	termios, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
+		t.Errorf("the terminal is left without echo or line editing: lflag %#o", termios.Lflag)
+	}
+	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
+	if err := tty.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after := screen.untilClosed()
+	t.Logf("the terminal after Ctrl-C:\n%s", after)
+	if got := strings.Count(after, "duq: interrupted"); got != 1 {
+		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
+	}
+	if !slices.Contains(strings.Split(after, "\n"), "duq: interrupted") {
+		t.Errorf("`duq: interrupted` is not on a line of its own")
+	}
+}
+
+// providerEngine returns the name of a registered engine adapter without a runtime.
+func providerEngine(t *testing.T) string {
+	t.Helper()
+	for _, name := range engines.Names() {
+		adapter, err := engines.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !adapter.Runtime {
+			return name
+		}
+	}
+	t.Fatal("every engine adapter has a runtime")
+	return ""
 }
 
 // defaultCredential returns the credential of the default channel of .env.example.
@@ -188,37 +230,7 @@ func defaultCredential(t *testing.T) channel.Credential {
 	return channel.Credential{}
 }
 
-// assertInterruptedOnce waits for the installer cmd on the terminal tty and requires that it ended with 130, the terminal has its echo and line editing back, and it shows `duq: interrupted`
-// once, on a line of its own.
-func assertInterruptedOnce(t *testing.T, cmd *exec.Cmd, tty *os.File, screen *terminalScreen) {
-	t.Helper()
-	err := cmd.Wait()
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
-		t.Errorf("the installer ended with %v, want the exit status 130", err)
-	}
-	termios, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
-		t.Errorf("the terminal is left without echo or line editing: lflag %#o", termios.Lflag)
-	}
-	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
-	if err := tty.Close(); err != nil {
-		t.Fatal(err)
-	}
-	shown := screen.untilClosed()
-	t.Logf("the terminal after Ctrl-C:\n%s", shown)
-	if got := strings.Count(shown, "duq: interrupted"); got != 1 {
-		t.Errorf("the terminal shows `duq: interrupted` %d times, want once", got)
-	}
-	if !slices.Contains(strings.Split(shown, "\n"), "duq: interrupted") {
-		t.Errorf("`duq: interrupted` is not on a line of its own")
-	}
-}
-
-// installation returns an install directory whose .env names an owner identifier, the engine native, a key of the
+// installation returns an install directory whose .env names an owner identifier, an engine without a runtime, a key of the
 // store, a key of the node and a public address served by the owner's web server, of image: the installer pairs the
 // owner without Telegram, asks for the key in the core's container, and asks nothing of the public address.
 func installation(t *testing.T, image string) string {
@@ -226,7 +238,7 @@ func installation(t *testing.T, image string) string {
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
 	lines := append(exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
-		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE": "native",
+		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE": providerEngine(t),
 		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_ENGINE_RUNTIME": "/dev/null", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key,
 		"DUQ_PUBLIC_URL": "https://duq.example"}), "DUQ_TELEGRAM_OWNER_ID=42")
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
