@@ -9,7 +9,7 @@
 
 ## 3. One role per file
 
-- [ ] 3.1 `internal/connectors`: `access.go` and `text.go` split from `manager.go`, no line of code changed
+- [x] 3.1 `internal/connectors`: `access.go` and `text.go` split from `manager.go`, no line of code changed
 - [ ] 3.2 `internal/engine/native`: `wire.go`, `stream.go`, `signin.go` split from `native.go`, no line of code changed
 - [ ] 3.3 The rows of `AGENTS.md`
 
