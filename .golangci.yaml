@@ -189,7 +189,6 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/approval$
             - github.com/duq-ecosystem/duq/internal/dialog$
-            - github.com/duq-ecosystem/duq/internal/discovery$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/command$
@@ -542,6 +541,15 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/approval
               desc: the approval gate is wired only by cmd/duq and internal/agent (D-1)
+        discovery-importers:
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/discovery/**"
+            - "!**/cmd/duq/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/discovery
+              desc: the discovery of tools is wired only by cmd/duq, the composition root (A-3)
         unit-tests:
           files:
             - $test

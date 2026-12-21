@@ -16,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
@@ -294,8 +295,10 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 		}
 		return engine.Reply{Message: textOf(dialog.Assistant, "Waiting."), Usage: dialog.Usage{InputTokens: 1, OutputTokens: 1}}, nil
 	}}
-	limits := Limits{Tokens: 100, Search: 5, Listing: 4096}
-	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: limits, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Channels: []channel.Channel{primary}})
+	discover := func(p tools.Provider) tools.Provider {
+		return discovery.New(p, discovery.Limits{Search: 5, Listing: 4096})
+	}
+	a := newAgent(t, Parts{Engine: eng, Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: primary.Name(), Gate: approval.NewGate(toolsMem), Tools: discover, Channels: []channel.Channel{primary}})
 	ctx := context.Background()
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)

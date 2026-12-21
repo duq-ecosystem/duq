@@ -16,10 +16,10 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/dialog"
-	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // systemText is the system text of Duq with the place of the silence marker.
@@ -55,20 +55,27 @@ const noAccountText = "the owner has no account in the default channel %s"
 // noApprovalsText is the error of a start whose default channel does not implement channel.Approvals.
 const noApprovalsText = "the default channel %s does not support approvals"
 
-// Limits bound the context of a model call and what the discovery of tools tells the model.
+// Limits bound the context of a model call.
 type Limits struct {
 	// Tokens is the size of the context at which it is compacted.
 	Tokens int64
 	// KeepTurns is the number of latest turns a compaction leaves word for word.
 	KeepTurns int
-	discovery.Limits
+}
+
+// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
+// approvals, and the run of an approved call.
+type Gate interface {
+	ForTurn(rec approval.Recorder, nextID func() string) tools.Provider
+	ExecuteApproved(ctx context.Context, p approval.Pending) (tools.Result, error)
 }
 
 // Agent is Duq.
 type Agent struct {
 	log      *slog.Logger
 	engine   engine.Engine
-	gate     *approval.Gate
+	gate     Gate
+	tools    func(tools.Provider) tools.Provider
 	journal  journal.Journal
 	identity identity.Identity
 	limits   Limits
@@ -107,9 +114,11 @@ type Note struct {
 
 // Parts are what the agent is built from.
 type Parts struct {
-	Log      *slog.Logger
-	Engine   engine.Engine
-	Gate     *approval.Gate
+	Log    *slog.Logger
+	Engine engine.Engine
+	Gate   Gate
+	// Tools wraps the tools of a turn the gate gives before the model is given them.
+	Tools    func(tools.Provider) tools.Provider
 	Journal  journal.Journal
 	Identity identity.Identity
 	Limits   Limits
@@ -128,8 +137,8 @@ func New(p Parts) (*Agent, error) {
 		name   string
 		absent bool
 	}{
-		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Journal", p.Journal == nil},
-		{"Identity", p.Identity == nil},
+		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Tools", p.Tools == nil},
+		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil},
 	} {
 		if part.absent {
 			return nil, fmt.Errorf("agent: no %s", part.name)
@@ -150,7 +159,7 @@ func New(p Parts) (*Agent, error) {
 		commands[c.Name()] = c
 	}
 	return &Agent{
-		log: p.Log, engine: p.Engine, gate: p.Gate, journal: p.Journal, identity: p.Identity, limits: p.Limits,
+		log: p.Log, engine: p.Engine, gate: p.Gate, tools: p.Tools, journal: p.Journal, identity: p.Identity, limits: p.Limits,
 		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel,
 		commands: commands, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}, nil
@@ -402,7 +411,7 @@ func (a *Agent) runEngineStep(ctx context.Context, t *turn) error {
 		Messages: a.state.messages(t.seq),
 		Session:  a.state.session,
 		Watch:    live.watcher(),
-		Tools:    discovery.New(a.gate.ForTurn(&rec, nextID), a.limits.Limits),
+		Tools:    a.tools(a.gate.ForTurn(&rec, nextID)),
 	})
 	live.close()
 	err = failure(call, err)

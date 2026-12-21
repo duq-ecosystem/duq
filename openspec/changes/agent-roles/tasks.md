@@ -1,6 +1,6 @@
 ## 1. The parts
 
-- [ ] 1.1 `Parts.Tools` and `agent.Gate`, with the test of the scenario `Pipeline: The application is not built without the wrapping of a turn's tools`; `cmd/duq/core.go` and the import rule (D-2)
+- [x] 1.1 `Parts.Tools` and `agent.Gate`, with the test of the scenario `Pipeline: The application is not built without the wrapping of a turn's tools`; `cmd/duq/core.go` and the import rule (D-2)
 - [ ] 1.2 The ledger (D-1.1)
 - [ ] 1.3 The intake and the greeter (D-1.2, D-1.5)
 - [ ] 1.4 The approvals (D-1.3)
