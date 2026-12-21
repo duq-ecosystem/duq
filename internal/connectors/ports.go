@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -64,14 +63,20 @@ type ClientMetadata struct {
 }
 
 // OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant, a JSON object the
-// client of the servers gives and takes back, or empty, Keep, which keeps a grant the authorization server gave or
-// renewed, Kept, which reads the kept grant again, and Renewals, held while a token of the server is renewed.
+// client of the servers gives and takes back, or empty, and the grants of the server.
 type OAuth struct {
-	Client   ClientMetadata
-	Grant    json.RawMessage
-	Keep     func(context.Context, json.RawMessage) error
-	Kept     func(context.Context) (json.RawMessage, error)
-	Renewals *sync.Mutex
+	Client ClientMetadata
+	Grant  json.RawMessage
+	Grants Grants
+}
+
+// Grants keeps the grant of a server.
+type Grants interface {
+	// Keep keeps the grant the authorization server gave.
+	Keep(ctx context.Context, grant json.RawMessage) error
+	// Renew gives renew the grant kept last and keeps what it returns when it differs, one renewal of the server at a
+	// time.
+	Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error
 }
 
 // Authorization is what the authorization server sent to the redirect address.

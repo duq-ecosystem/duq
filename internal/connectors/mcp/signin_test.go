@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,7 +76,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
 	c := New(handlerTransport{t: t, handler: protected(t, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout, resultLimit, bodyLimit)
 	var link string
-	var kept []json.RawMessage
+	kept := &grants{}
 	fetch := func(_ context.Context, l string) (connectors.Authorization, error) {
 		link = l
 		u, err := url.Parse(l)
@@ -87,10 +88,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 
 	got, err := c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: &connectors.OAuth{Client: client, Renewals: &sync.Mutex{}, Keep: func(_ context.Context, g json.RawMessage) error {
-			kept = append(kept, g)
-			return nil
-		}, Kept: func(context.Context) (json.RawMessage, error) { return kept[len(kept)-1], nil }},
+		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, fetch)
 
 	if err != nil || len(got) != 1 || got[0].Name != "c" {
@@ -101,9 +99,9 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 		t.Fatalf("the fetcher was given %q, want the authorization link of auth.test for the client", link)
 	}
 	var g grant
-	if len(kept) != 1 || json.Unmarshal(kept[0], &g) != nil || g.ClientID != client.ClientID ||
+	if len(kept.kept) != 1 || json.Unmarshal(kept.kept[0], &g) != nil || g.ClientID != client.ClientID ||
 		g.TokenURL != "https://auth.test/token" || g.Token.AccessToken != "t1" || g.Token.RefreshToken != "r" {
-		t.Fatalf("SignIn kept %+v, want the grant of t1", kept)
+		t.Fatalf("SignIn kept %s, want the grant of t1", kept.kept)
 	}
 }
 
@@ -111,7 +109,7 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c := New(handlerTransport{t: t, handler: protected(t)}, timeout, resultLimit, bodyLimit)
-		var kept []string
+		kept := &grants{}
 		fetch := func(_ context.Context, l string) (connectors.Authorization, error) {
 			u, err := url.Parse(l)
 			if err != nil {
@@ -122,18 +120,15 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 
 		_, err := c.SignIn(t.Context(), connectors.Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
-			OAuth: &connectors.OAuth{Client: client, Renewals: &sync.Mutex{}, Keep: func(_ context.Context, g json.RawMessage) error {
-				kept = append(kept, string(g))
-				return nil
-			}, Kept: func(context.Context) (json.RawMessage, error) { return nil, errors.New("not asked") }},
+			OAuth: &connectors.OAuth{Client: client, Grants: kept},
 		}, fetch)
 
 		expiry, marshaled := time.Now().Add(time.Hour).MarshalJSON()
 		want := `{"client_id":"https://duq.example/oauth/client.json","client_secret":"",` +
 			`"token_url":"https://auth.test/token","auth_style":0,"token":{"access_token":"t1",` +
 			`"token_type":"Bearer","refresh_token":"r","expiry":` + string(expiry) + `,"expires_in":3600}}`
-		if err := errors.Join(err, marshaled); err != nil || len(kept) != 1 || kept[0] != want {
-			t.Fatalf("SignIn kept %q, %v; want %s", kept, err, want)
+		if err := errors.Join(err, marshaled); err != nil || len(kept.kept) != 1 || string(kept.kept[0]) != want {
+			t.Fatalf("SignIn kept %s, %v; want %s", kept.kept, err, want)
 		}
 	})
 }
@@ -193,26 +188,40 @@ func (d downTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return d.handlerTransport.RoundTrip(req)
 }
 
+// grants are the grants of a server kept in memory, the last the grant kept last.
+type grants struct {
+	mu   sync.Mutex
+	kept []json.RawMessage
+}
+
+func (g *grants) Keep(_ context.Context, grant json.RawMessage) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.kept = append(g.kept, grant)
+	return nil
+}
+
+func (g *grants) Renew(_ context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	last := g.kept[len(g.kept)-1]
+	renewed, err := renew(last)
+	if err == nil && !bytes.Equal(renewed, last) {
+		g.kept = append(g.kept, renewed)
+	}
+	return err
+}
+
 // unsigned returns the OAuth of a server Duq has not signed in to, which keeps its grant in memory.
 func unsigned() *connectors.OAuth {
-	var kept json.RawMessage
-	return &connectors.OAuth{
-		Client: client, Renewals: &sync.Mutex{}, Kept: func(context.Context) (json.RawMessage, error) { return kept, nil },
-		Keep: func(_ context.Context, g json.RawMessage) error {
-			kept = g
-			return nil
-		},
-	}
+	return &connectors.OAuth{Client: client, Grants: &grants{}}
 }
 
 // expired returns the OAuth of a server with a kept expired token that has a refresh token, renewed at tokenURL.
 func expired(tokenURL string) *connectors.OAuth {
 	g := json.RawMessage(`{"client_id":"` + client.ClientID + `","token_url":"` + tokenURL +
 		`","token":{"access_token":"t0","refresh_token":"r","expiry":"1999-01-01T00:00:00Z"}}`)
-	return &connectors.OAuth{
-		Client: client, Grant: g, Keep: func(context.Context, json.RawMessage) error { return nil },
-		Kept: func(context.Context) (json.RawMessage, error) { return g, nil }, Renewals: &sync.Mutex{},
-	}
+	return &connectors.OAuth{Client: client, Grant: g, Grants: &grants{kept: []json.RawMessage{g}}}
 }
 
 func TestARefusedRenewalIsUnauthorized(t *testing.T) {
