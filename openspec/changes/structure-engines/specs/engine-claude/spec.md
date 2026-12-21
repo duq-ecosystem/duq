@@ -96,6 +96,12 @@ standard error SHALL be logged after it.
 - **WHEN** it is stopped by `Stop`
 - **THEN** `Stop` returns while the child still runs, and the log holds `first` and `last words` and nothing after
 
+#### Scenario: Pipeline: A runtime's last line of standard error is logged though it exited before Stop
+- **GIVEN** a runtime started by `process.Start` that writes `last words` without a newline to its standard error
+  and exits
+- **WHEN** its exit is awaited by `Err` and it is stopped by `Stop` at once, 500 times in a row
+- **THEN** the log holds `last words` every time
+
 ### Requirement: The bridge of a step
 `mcpbridge.New(log *slog.Logger) *Bridge` SHALL make a bridge with a fresh random 32-byte bearer value.
 `Offer(ctx context.Context, provider tools.Provider) (Offer, error)` SHALL make the provider's tools the step's and
