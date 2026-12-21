@@ -1,5 +1,5 @@
-// Command duq-node is the Duq node and its composition root: its configuration, information responder, switch of the
-// engine, readiness notification, and installer.
+// Command duq-node is the Duq node's composition root: its configuration, its connection to the core, what the node
+// does outside its process (the switch of the engine, the readiness notification), and its installer.
 package main
 
 import (
@@ -12,30 +12,21 @@ import (
 	"os/signal"
 	"syscall"
 
-	"google.golang.org/grpc"
-
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	code := run(ctx, program{
-		revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr,
-		switchEngine: func(ctx context.Context, engine string) error { return runSwitch(ctx, os.LookupEnv, engine) },
-	}, os.Args[1:])
+	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr}, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
 
-// program is one run of the node: its build revision, its environment, its standard streams, and the options of its
-// connection to the core beside the node's own.
+// program is one run of the node: its build revision, its environment, and its standard streams.
 type program struct {
 	revision string
 	env      func(key string) (string, bool)
 	out, err io.Writer
-	dial     []grpc.DialOption
-	// switchEngine switches the engine of the node's installation to engine.
-	switchEngine func(ctx context.Context, engine string) error
 }
 
 // run runs the command of args until ctx ends and returns the exit status; an error is printed to the standard error.
@@ -67,5 +58,5 @@ func (p program) run(ctx context.Context, args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return Install(ctx, *envFile, *unitDir, p.err)
+	return install(ctx, *envFile, *unitDir, p.err)
 }

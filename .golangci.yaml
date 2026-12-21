@@ -353,6 +353,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
         secrets-postgres:
           list-mode: strict
           files:
@@ -492,10 +493,30 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/environment$
-            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/node$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/version$
             - google.golang.org/grpc
+        node:
+          list-mode: strict
+          files:
+            - "**/internal/node/*.go"
+            - "!$test"
+          allow:
+            # The standard library without os, os/exec, net and syscall: the node's application reaches nothing of
+            # the machine; cmd/duq-node does (A-2).
+            - context$
+            - errors$
+            - fmt$
+            - log/slog$
+            - math/rand/v2$
+            - sync$
+            - sync/atomic$
+            - time$
+            - github.com/duq-ecosystem/duq/internal/gen/
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
         duq:
           list-mode: strict
           files:
@@ -593,6 +614,7 @@ linters:
             - "!**/internal/secrets/postgres/*.go"
             - "!**/internal/tools/*.go"
             - "!**/internal/toolschema/*.go"
+            - "!**/internal/node/*.go"
             - "!**/internal/engine/adapter/*.go"
             - "!**/internal/channel/adapter/*.go"
             - "!**/internal/version/*.go"

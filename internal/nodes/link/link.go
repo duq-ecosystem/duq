@@ -1,5 +1,5 @@
-// Package link is the core's side of the link a node opens: the gRPC service duq.node.v1.LinkService, and the port
-// nodes on the streams of the connected nodes.
+// Package link is the core's side of the tunnels the nodes open: the tunnel service of grpctunnel, the check of a
+// node's key, and the port nodes as a client of NodeService over the tunnel of a node's name.
 package link
 
 import (
@@ -7,10 +7,12 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 
+	"github.com/jhump/grpctunnel"
+	"github.com/jhump/grpctunnel/tunnelpb"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -20,227 +22,129 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// errDisconnected is the error of a request whose stream ended before the node answered.
+// errDisconnected is the error of a request whose tunnel ended before the node answered.
 var errDisconnected = &nodes.RemoteError{Cause: "node disconnected"}
 
-// errRefused ends the stream of a node whose name or key the core does not accept.
+// errRefused ends the tunnel of a node whose name or key the core does not accept.
 var errRefused = status.Error(codes.Unauthenticated, "the node's name or key is refused")
 
-// Link serves the streams of the nodes and asks the nodes through them.
+// Link accepts the tunnels of the nodes and asks the nodes through them.
 type Link struct {
-	nodev1.UnimplementedLinkServiceServer
+	store   secrets.Store
+	tunnels *grpctunnel.TunnelServiceHandler
 
-	store secrets.Store
-
-	mu      sync.Mutex
-	streams map[string]*stream
+	mu sync.Mutex
+	// kept holds the latest tunnel of every name.
+	kept map[string]grpctunnel.TunnelChannel
 }
 
 var _ nodes.Nodes = (*Link)(nil)
 
 // New returns the link that checks a node's key against store.
 func New(store secrets.Store) *Link {
-	return &Link{store: store, streams: map[string]*stream{}}
+	l := &Link{store: store, kept: map[string]grpctunnel.TunnelChannel{}}
+	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
+		AffinityKey:         func(ch grpctunnel.TunnelChannel) any { return name(ch.Context()) },
+		OnReverseTunnelOpen: l.accept,
+	})
+	return l
 }
 
-// stream is the stream of one connected node.
-type stream struct {
-	// send guards the sending side of server, which takes one sender at a time.
-	send   sync.Mutex
-	server nodev1.LinkService_ConnectServer
-
-	mu sync.Mutex
-	// pending holds the channel of every waiting request by its identifier, to which its result frame goes.
-	pending map[string]chan *nodev1.ConnectRequest
-
-	// replaced is closed when a newer stream of the same name is accepted.
-	replaced chan struct{}
-	// ended is closed when the stream has ended.
-	ended chan struct{}
+// Service is the description and the implementation of the tunnel service the nodes open their tunnels on, for the
+// RegisterService of a server.
+func (l *Link) Service() (*grpc.ServiceDesc, any) {
+	return &tunnelpb.TunnelService_ServiceDesc, l.tunnels.Service()
 }
 
-// Connect serves the stream of a node until the node ends it or a newer stream of its name replaces it.
-func (l *Link) Connect(server nodev1.LinkService_ConnectServer) error {
-	name, err := l.authenticate(server.Context())
-	if err != nil {
-		return err
-	}
-	s := &stream{server: server, pending: map[string]chan *nodev1.ConnectRequest{}, replaced: make(chan struct{}),
-		ended: make(chan struct{})}
-	s.send.Lock()
+// accept closes the tunnel kept for the name of ch, keeps ch, and tells the node it is accepted; a tunnel whose node
+// fails that call is closed.
+func (l *Link) accept(ch grpctunnel.TunnelChannel) {
+	n := name(ch.Context())
 	l.mu.Lock()
-	if older, ok := l.streams[name]; ok {
-		close(older.replaced)
+	if older, ok := l.kept[n]; ok {
+		older.Close()
 	}
-	l.streams[name] = s
+	l.kept[n] = ch
 	l.mu.Unlock()
-	defer l.remove(name, s)
-	defer close(s.ended)
-	err = server.Send(&nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_Welcome{Welcome: &nodev1.Welcome{}}})
-	s.send.Unlock()
-	if err != nil {
-		return err
-	}
-	received := make(chan error, 1)
-	go func() { received <- s.receive() }()
-	select {
-	case err := <-received:
-		return err
-	case <-s.replaced:
-		return nil
+	if _, err := nodev1.NewNodeServiceClient(ch).Accepted(ch.Context(), &nodev1.AcceptedRequest{}); err != nil {
+		ch.Close()
 	}
 }
 
-// receive delivers the results the node sends until it ends the stream.
-func (s *stream) receive() error {
-	for {
-		frame, err := s.server.Recv()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.deliver(frame); err != nil {
-			return err
-		}
-	}
-}
-
-// remove forgets s when it is still the stream of name.
-func (l *Link) remove(name string, s *stream) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.streams[name] == s {
-		delete(l.streams, name)
-	}
-}
-
-// Info asks the node name on its stream and waits for its result, or for the end of the stream.
+// Info asks the node name for its information over its tunnel.
 func (l *Link) Info(ctx context.Context, name, requestID string) (nodes.Info, error) {
-	result, err := l.ask(ctx, name, requestID, &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_Info{
-		Info: &nodev1.InfoCall{RequestId: requestID, Request: &nodev1.InfoRequest{}},
-	}})
+	client, err := l.client(name)
 	if err != nil {
 		return nodes.Info{}, err
 	}
-	return info(result.GetInfoResult())
+	info, err := client.Info(ctx, &nodev1.InfoRequest{RequestId: requestID})
+	if err != nil {
+		return nodes.Info{}, answered(ctx, err)
+	}
+	return nodes.Info{Name: info.GetName(), Version: info.GetVersion()}, nil
 }
 
-// SwitchEngine asks the node name on its stream to switch the engine of its installation and waits for its result,
-// or for the end of the stream.
+// SwitchEngine asks the node name over its tunnel to switch the engine of its installation.
 func (l *Link) SwitchEngine(ctx context.Context, name, requestID, engine string) error {
-	result, err := l.ask(ctx, name, requestID, &nodev1.ConnectResponse{Frame: &nodev1.ConnectResponse_EngineSwitch{
-		EngineSwitch: &nodev1.EngineSwitchCall{RequestId: requestID, Engine: engine},
-	}})
+	client, err := l.client(name)
 	if err != nil {
 		return err
 	}
-	if cause := result.GetEngineSwitchResult().GetError(); cause != "" {
-		return &nodes.RemoteError{Cause: cause}
+	if _, err := client.SwitchEngine(ctx, &nodev1.SwitchEngineRequest{RequestId: requestID, Engine: engine}); err != nil {
+		return answered(ctx, err)
 	}
 	return nil
 }
 
-// ask sends call, the request requestID, on the stream of the node name and waits for the frame of its result, the
-// end of the stream, or the end of ctx.
-func (l *Link) ask(ctx context.Context, name, requestID string, call *nodev1.ConnectResponse) (*nodev1.ConnectRequest, error) {
-	l.mu.Lock()
-	s, ok := l.streams[name]
-	l.mu.Unlock()
-	if !ok {
+// client is the client of the service of the node name over its tunnel, or nodes.ErrNotConnected.
+func (l *Link) client(name string) (nodev1.NodeServiceClient, error) {
+	tunnel := l.tunnels.KeyAsChannel(name)
+	if !tunnel.Ready() {
 		return nil, nodes.ErrNotConnected
 	}
-	result := make(chan *nodev1.ConnectRequest, 1)
-	s.mu.Lock()
-	_, waiting := s.pending[requestID]
-	if !waiting {
-		s.pending[requestID] = result
-	}
-	s.mu.Unlock()
-	if waiting {
-		return nil, fmt.Errorf("the request %s waits already", requestID)
-	}
-	defer s.forget(requestID)
-	s.send.Lock()
-	err := s.server.Send(call)
-	s.send.Unlock()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errDisconnected, err)
-	}
-	select {
-	case r := <-result:
-		return r, nil
-	case <-s.ended:
-		return nil, errDisconnected
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return nodev1.NewNodeServiceClient(tunnel), nil
 }
 
-// info returns the information of a node's result, or its error.
-func info(result *nodev1.InfoResult) (nodes.Info, error) {
-	switch r := result.GetResult().(type) {
-	case *nodev1.InfoResult_Response:
-		return nodes.Info{Name: r.Response.GetName(), Version: r.Response.GetVersion()}, nil
-	case *nodev1.InfoResult_Error:
-		return nodes.Info{}, &nodes.RemoteError{Cause: r.Error}
-	default:
-		return nodes.Info{}, &nodes.RemoteError{Cause: "empty reply"}
+// answered is the error of a call that failed: the error of ctx when it ended, a nodes.RemoteError with the text the
+// node's service failed with, and the end of the tunnel otherwise.
+func answered(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
+	if s := status.Convert(err); s.Code() == codes.Unknown {
+		return &nodes.RemoteError{Cause: s.Message()}
+	}
+	return fmt.Errorf("%w: %w", errDisconnected, err)
 }
 
-// forget removes the waiting request requestID.
-func (s *stream) forget(requestID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.pending, requestID)
-}
-
-// deliver hands frame to the request that waits for it, by the request identifier of the result it carries. A frame
-// of no known kind, or a result no request waits for, is an error.
-func (s *stream) deliver(frame *nodev1.ConnectRequest) error {
-	var requestID string
-	switch f := frame.GetFrame().(type) {
-	case *nodev1.ConnectRequest_InfoResult:
-		requestID = f.InfoResult.GetRequestId()
-	case *nodev1.ConnectRequest_EngineSwitchResult:
-		requestID = f.EngineSwitchResult.GetRequestId()
-	default:
-		return errors.New("a frame of no known kind")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	waiter, ok := s.pending[requestID]
-	if !ok {
-		return fmt.Errorf("a result of the request %s, which no request waits for", requestID)
-	}
-	delete(s.pending, requestID)
-	waiter <- frame
-	return nil
-}
-
-// authenticate returns the name of the node that opened the stream of ctx. The name must match the node name
-// pattern, and the SHA-256 of the key must equal the one kept under node/<name>; otherwise the error has the status
-// Unauthenticated.
-func (l *Link) authenticate(ctx context.Context) (string, error) {
+// Authenticate is the stream interceptor of the server the nodes open their tunnels on. The name must match the node
+// name pattern, and the SHA-256 of the key must equal the one kept under node/<name>; otherwise the stream ends with
+// the status Unauthenticated before it reaches handler.
+func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	ctx := ss.Context()
+	n := name(ctx)
 	md, _ := metadata.FromIncomingContext(ctx)
-	name := first(md.Get("duq-node-name"))
 	key, bearer := strings.CutPrefix(first(md.Get("authorization")), "Bearer ")
-	if !bearer || !nodes.ValidName(name) {
-		return "", errRefused
+	if !bearer || !nodes.ValidName(n) {
+		return errRefused
 	}
-	kept, err := l.store.Get(ctx, secrets.Node(name))
+	kept, err := l.store.Get(ctx, secrets.Node(n))
 	if errors.Is(err, secrets.ErrNotFound) {
-		return "", errRefused
+		return errRefused
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 	if subtle.ConstantTimeCompare([]byte(nodes.KeyHash(key)), []byte(kept)) != 1 {
-		return "", errRefused
+		return errRefused
 	}
-	return name, nil
+	return handler(srv, ss)
+}
+
+// name is the name a node gave in the metadata of the stream of ctx.
+func name(ctx context.Context) string {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return first(md.Get("duq-node-name"))
 }
 
 // first returns the first of values, or the empty string.

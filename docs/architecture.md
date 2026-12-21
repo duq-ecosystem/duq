@@ -103,8 +103,9 @@ connects to Duq by MCP or by A2A.
   program, network or sleep), except the integration tests of `test/integration` and `test/compose`, which start
   the Postgres and Docker Compose they need, once.
 - **A-15** All code in this repository is Go.
-- **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package. A
-  change that breaks a published message fails the pipeline.
+- **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package, but
+  the frames of the tunnel of the nodes, which are the library's (`grpctunnel.v1`). A change that breaks a published
+  message fails the pipeline.
 - **A-17** Outward there are two protocols and no other: MCP for a tool that acts at once, A2A for a task handed to a
   system with its own agents, whose outcome returns as an input of the journal. A third-party MCP server is connected by its
   address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.

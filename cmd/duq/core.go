@@ -29,7 +29,6 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
-	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
@@ -361,8 +360,8 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 // servers returns the HTTP server of the health check and of the lookup of a node, the public one, whose requests
 // live in ctx, and the server of the link of the nodes.
 func (s *server) servers(ctx context.Context) (httpServer, publicServer *http.Server, linkServer *grpc.Server) {
-	linkServer = grpc.NewServer()
-	nodev1.RegisterLinkServiceServer(linkServer, s.nodes)
+	linkServer = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
+	linkServer.RegisterService(s.nodes.Service())
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", api.Health(s.log, s.db.ping, s.revision))
 	mux.Handle("GET /nodes/{name}", api.NodeLookup(s.log, s.nodes))

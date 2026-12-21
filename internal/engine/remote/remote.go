@@ -52,11 +52,12 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 	if err := sendRequest(ctx, stream, &enginev1.RunRequest{
 		Event: &enginev1.RunRequest_Start{Start: &enginev1.RunStart{
-			System:   req.System,
-			Summary:  req.Summary,
-			Messages: toMessages(req.Messages),
-			Session:  req.Session,
-			Tools:    protoTools,
+			System:      req.System,
+			Summary:     req.Summary,
+			Messages:    toMessages(req.Messages),
+			Session:     req.Session,
+			Tools:       protoTools,
+			OffersTools: req.Tools != nil,
 		}},
 	}); err != nil {
 		return engine.Reply{}, err
@@ -210,8 +211,8 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, engine
 			watched <- m
 		},
 	}
-	if offered := fromTools(start.Start.GetTools()); len(offered) > 0 {
-		req.Tools = &remoteTools{list: offered, stream: rs}
+	if start.Start.GetOffersTools() {
+		req.Tools = &remoteTools{list: fromTools(start.Start.GetTools()), stream: rs}
 		go rs.receive()
 	}
 	reply, err := s.engine.Step(stream.Context(), req)
@@ -266,13 +267,17 @@ func (r *runStream) forget(id string) {
 	delete(r.pending, id)
 }
 
-func (r *runStream) deliver(res *enginev1.ToolResult) {
+// deliver hands res to the tool call that waits for it; a result no call waits for is an error.
+func (r *runStream) deliver(res *enginev1.ToolResult) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if ch, ok := r.pending[res.GetId()]; ok {
-		delete(r.pending, res.GetId())
-		ch <- res
+	ch, ok := r.pending[res.GetId()]
+	if !ok {
+		return status.Errorf(codes.InvalidArgument, "remote: a tool result %q no call waits for", res.GetId())
 	}
+	delete(r.pending, res.GetId())
+	ch <- res
+	return nil
 }
 
 func (r *runStream) endErr() error {
@@ -306,7 +311,9 @@ func (r *runStream) receive() {
 			err = status.Errorf(codes.InvalidArgument, "remote: expected tool result, got %T", req.GetEvent())
 			return
 		}
-		r.deliver(res.ToolResult)
+		if err = r.deliver(res.ToolResult); err != nil {
+			return
+		}
 	}
 }
 

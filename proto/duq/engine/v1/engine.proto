@@ -83,13 +83,15 @@ message ToolResult {
   bool is_error = 3;
 }
 
-// RunStart carries the request that begins a Run stream.
+// RunStart carries the request that begins a Run stream; offers_tools tells whether the client offers tools, even
+// when it lists none.
 message RunStart {
   string system = 1;
   string summary = 2;
   repeated Message messages = 3;
   string session = 4;
   repeated Tool tools = 5;
+  bool offers_tools = 6;
 }
 
 // RunRequest is one event sent by the client on a Run stream.
