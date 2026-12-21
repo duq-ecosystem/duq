@@ -105,6 +105,38 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	}
 }
 
+func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c := New(handlerTransport{t: t, handler: protected(t)}, timeout, resultLimit, bodyLimit)
+		var kept []string
+		fetch := func(_ context.Context, l string) (Authorization, error) {
+			u, err := url.Parse(l)
+			if err != nil {
+				return Authorization{}, err
+			}
+			return Authorization{Code: "code", State: u.Query().Get("state")}, nil
+		}
+
+		_, err := c.SignIn(t.Context(), Server{
+			URL: "https://server.test/mcp", Transport: "streamable-http",
+			OAuth: &OAuth{Client: client, Renewals: &sync.Mutex{}, Keep: func(_ context.Context, g Grant) error {
+				raw, err := json.Marshal(g) //nolint:gosec // G117: the test reads the form a grant is kept in.
+				kept = append(kept, string(raw))
+				return err
+			}, Kept: func(context.Context) (Grant, error) { return Grant{}, errors.New("not asked") }},
+		}, fetch)
+
+		expiry, marshaled := time.Now().Add(time.Hour).MarshalJSON()
+		want := `{"client_id":"https://duq.example/oauth/client.json","client_secret":"",` +
+			`"token_url":"https://auth.test/token","auth_style":0,"token":{"access_token":"t1",` +
+			`"token_type":"Bearer","refresh_token":"r","expiry":` + string(expiry) + `,"expires_in":3600}}`
+		if err := errors.Join(err, marshaled); err != nil || len(kept) != 1 || kept[0] != want {
+			t.Fatalf("SignIn kept %q, %v; want %s", kept, err, want)
+		}
+	})
+}
+
 func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
