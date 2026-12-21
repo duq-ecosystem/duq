@@ -19,50 +19,50 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 		name string
 		run  func(t *testing.T, j journal.Journal)
 	}{
-		{name: "appended events are read in order", run: func(t *testing.T, j journal.Journal) {
+		{name: "appended_events_are_read_in_order", run: func(t *testing.T, j journal.Journal) {
 			first := journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{"n":1}`)}
 			if err := j.Append(t.Context(), first); err != nil {
-				t.Fatal(err)
+				t.Fatalf("Append(%+v) = %v; want nil", first, err)
 			}
 			events, err := j.Read(t.Context(), 0)
 			if err != nil || len(events) != 1 {
-				t.Fatalf("Read returned %v and %v, want the one event", events, err)
+				t.Fatalf("Read(0) = %+v, %v; want the one event %+v, nil", events, err, first)
 			}
 			turn := events[0].Seq
 			second := journal.Event{Turn: turn, Type: "turn.started", Data: json.RawMessage(`{"n":2}`)}
 			third := journal.Event{Turn: turn, Type: "turn.finished", Data: json.RawMessage(`{"n":3}`)}
 			if err := j.Append(t.Context(), second, third); err != nil {
-				t.Fatal(err)
+				t.Fatalf("Append(%+v, %+v) = %v; want nil", second, third, err)
 			}
 
 			events, err = j.Read(t.Context(), 0)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("Read(0) = %v; want nil", err)
 			}
 			if got := types(events); !slices.Equal(got, []string{"input.received", "turn.started", "turn.finished"}) {
-				t.Fatalf("Read returned the types %v, want them in the order appended", got)
+				t.Fatalf("Read(0) returned the types %v; want %v", got, []string{"input.received", "turn.started", "turn.finished"})
 			}
 			if events[0].Seq >= events[1].Seq || events[1].Seq >= events[2].Seq {
-				t.Fatalf("Read returned the seqs %d, %d, %d, want them rising", events[0].Seq, events[1].Seq, events[2].Seq)
+				t.Errorf("Read(0) returned the seqs %d, %d, %d; want them rising", events[0].Seq, events[1].Seq, events[2].Seq)
 			}
 			if events[0].Origin != "a" || events[1].Turn != turn || !sameJSON(t, events[2].Data, third.Data) {
-				t.Fatalf("Read returned %+v, want the events as appended", events)
+				t.Errorf("Read(0) = %+v; want %+v, %+v and %+v with the seqs it gave", events, first, second, third)
 			}
 			after, err := j.Read(t.Context(), events[0].Seq)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("Read(%d) = %v; want nil", events[0].Seq, err)
 			}
 			if got := types(after); !slices.Equal(got, []string{"turn.started", "turn.finished"}) {
-				t.Fatalf("Read after the first event returned %v, want the two after it", got)
+				t.Errorf("Read(%d) returned the types %v; want %v", events[0].Seq, got, []string{"turn.started", "turn.finished"})
 			}
 		}},
-		{name: "an origin appended again is a duplicate and appends nothing", run: func(t *testing.T, j journal.Journal) {
+		{name: "an_origin_appended_again_is_a_duplicate_and_appends_nothing", run: func(t *testing.T, j journal.Journal) {
 			if err := j.Append(t.Context(), received("a")); err != nil {
-				t.Fatal(err)
+				t.Fatalf("Append(%+v) = %v; want nil", received("a"), err)
 			}
 			refused(t, j, 1, received("b"), received("a"))
 		}},
-		{name: "an origin twice in one append is a duplicate and appends nothing", run: func(t *testing.T, j journal.Journal) {
+		{name: "an_origin_twice_in_one_append_is_a_duplicate_and_appends_nothing", run: func(t *testing.T, j journal.Journal) {
 			refused(t, j, 0, received("a"), received("a"))
 		}},
 	}
@@ -80,14 +80,14 @@ func received(origin string) journal.Event {
 func refused(t *testing.T, j journal.Journal, held int, events ...journal.Event) {
 	t.Helper()
 	if err := j.Append(t.Context(), events...); !errors.Is(err, journal.ErrDuplicate) {
-		t.Fatalf("Append returned %v, want %v", err, journal.ErrDuplicate)
+		t.Errorf("Append(%+v) = %v; want %v", events, err, journal.ErrDuplicate)
 	}
 	kept, err := j.Read(t.Context(), 0)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Read(0) = %v; want nil", err)
 	}
 	if len(kept) != held {
-		t.Fatalf("the journal holds %+v, want %d", kept, held)
+		t.Errorf("Read(0) = %+v; want %d events", kept, held)
 	}
 }
 
@@ -97,10 +97,10 @@ func sameJSON(t *testing.T, a, b json.RawMessage) bool {
 	t.Helper()
 	var va, vb any
 	if err := json.Unmarshal(a, &va); err != nil {
-		t.Fatal(err)
+		t.Fatalf("json.Unmarshal(%s) = %v; want nil", a, err)
 	}
 	if err := json.Unmarshal(b, &vb); err != nil {
-		t.Fatal(err)
+		t.Fatalf("json.Unmarshal(%s) = %v; want nil", b, err)
 	}
 	return reflect.DeepEqual(va, vb)
 }
