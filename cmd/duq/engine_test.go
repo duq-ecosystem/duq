@@ -220,7 +220,11 @@ func TestTheRuntimeIsGivenThePathOfTheProgram(t *testing.T) {
 	}, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	_, engineCfg, err := cfg.adapter(slog.New(slog.DiscardHandler), nil)
+	adapter, err := engineAdapter(cfg.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engineCfg, err := cfg.engineConfig(adapter, slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,11 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	adapter, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)
+	adapter, err := engineAdapter(cfg.Engine)
+	if err != nil {
+		return engine.Adapter{}, engine.Config{}, nil, err
+	}
+	engineCfg, err := cfg.engineConfig(adapter, slog.New(slog.NewJSONHandler(p.err, nil)), p.open.transport)
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}

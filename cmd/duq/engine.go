@@ -13,7 +13,6 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
@@ -52,14 +51,14 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
-	adapter, err := registry.Get(cfg.Engine)
+	adapter, err := engineAdapter(cfg.Engine)
 	if err != nil {
-		return fmt.Errorf("DUQ_ENGINE: %w", err)
+		return err
 	}
 	if !adapter.Runtime {
 		return fmt.Errorf("DUQ_ENGINE: the engine %s has no runtime", cfg.Engine)
 	}
-	_, engineCfg, err := cfg.adapter(slog.New(slog.NewJSONHandler(p.out, nil)), p.open.transport)
+	engineCfg, err := cfg.engineConfig(adapter, slog.New(slog.NewJSONHandler(p.out, nil)), p.open.transport)
 	if err != nil {
 		return err
 	}
@@ -119,9 +118,9 @@ type remoteConfig struct {
 // adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, which reads neither
 // DUQ_ENGINE_COMMAND nor DUQ_ENGINE_DIR; otherwise the adapter in this process, with its sign-in in the store.
 func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) (engine.Engine, error), error) {
-	adapter, err := registry.Get(name)
+	adapter, err := engineAdapter(name)
 	if err != nil {
-		return nil, fmt.Errorf("DUQ_ENGINE: %w", err)
+		return nil, err
 	}
 	if adapter.Runtime {
 		var cfg remoteConfig
@@ -130,11 +129,12 @@ func (p program) coreEngine(name string, log *slog.Logger) (func(secrets.Store) 
 		}
 		return func(secrets.Store) (engine.Engine, error) { return p.remoteEngine(cfg.EngineAddr) }, nil
 	}
-	var cfg RuntimeConfig
-	if err := environment.Parse(p.env, &cfg); err != nil {
+	var place RuntimePlace
+	if err := environment.Parse(p.env, &place); err != nil {
 		return nil, err
 	}
-	adapter, engineCfg, err := cfg.adapter(log, p.open.transport)
+	cfg := RuntimeConfig{Engine: name, RuntimePlace: place}
+	engineCfg, err := cfg.engineConfig(adapter, log, p.open.transport)
 	if err != nil {
 		return nil, err
 	}
