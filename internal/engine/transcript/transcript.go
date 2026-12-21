@@ -3,7 +3,6 @@ package transcript
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -39,16 +38,14 @@ func Prompt(req engine.Request, fresh bool) []string {
 }
 
 func formatHistoryMessage(m dialog.Message) string {
-	hasTools := slices.ContainsFunc(m.Parts, func(p dialog.Part) bool {
-		return p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse
-	})
-	if !hasTools {
+	if !m.HasToolParts() {
 		return m.Text()
 	}
 	var b strings.Builder
 	prevWasTool := false
 	for _, p := range m.Parts {
-		if p.Type == dialog.Text {
+		switch p.Type {
+		case dialog.Text:
 			if p.Content == "" {
 				continue
 			}
@@ -57,30 +54,21 @@ func formatHistoryMessage(m dialog.Message) string {
 			}
 			b.WriteString(p.Content)
 			prevWasTool = false
-			continue
-		}
-		if writeToolPart(&b, p) {
+		case dialog.ToolCall, dialog.ToolResponse:
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			switch {
+			case p.Type == dialog.ToolCall:
+				fmt.Fprintf(&b, "<tool_call id=%q name=%q>%s</tool_call>", p.ID, p.Name, p.Arguments)
+			case p.IsError:
+				fmt.Fprintf(&b, "<tool_call_response id=%q name=%q is_error=\"true\">%s</tool_call_response>", p.ID, p.Name, p.Content)
+			default:
+				fmt.Fprintf(&b, "<tool_call_response id=%q name=%q>%s</tool_call_response>", p.ID, p.Name, p.Content)
+			}
 			prevWasTool = true
+		case dialog.Reasoning:
 		}
 	}
 	return b.String()
-}
-
-func writeToolPart(b *strings.Builder, p dialog.Part) bool {
-	if p.Type != dialog.ToolCall && p.Type != dialog.ToolResponse {
-		return false
-	}
-	if b.Len() > 0 {
-		b.WriteByte('\n')
-	}
-	if p.Type == dialog.ToolCall {
-		fmt.Fprintf(b, "<tool_call id=%q name=%q>%s</tool_call>", p.ID, p.Name, p.Arguments)
-		return true
-	}
-	if p.IsError {
-		fmt.Fprintf(b, "<tool_call_response id=%q name=%q is_error=\"true\">%s</tool_call_response>", p.ID, p.Name, p.Content)
-		return true
-	}
-	fmt.Fprintf(b, "<tool_call_response id=%q name=%q>%s</tool_call_response>", p.ID, p.Name, p.Content)
-	return true
 }

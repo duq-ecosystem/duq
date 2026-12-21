@@ -1,7 +1,7 @@
 ## 1. The engines
 
 - [x] 1.1 `engine.Message` with the test of the scenario `Pipeline: The model's message is built by one function`; the three adapters use it (D-1.1)
-- [ ] 1.2 The transcript, the remote engine, the native adapter and the method of `dialog.Message` (D-1.2 to D-1.5)
+- [x] 1.2 The transcript, the remote engine, the native adapter and the method of `dialog.Message` (D-1.2 to D-1.5)
 
 ## 2. The agent and the connectors
 

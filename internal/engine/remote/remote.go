@@ -3,7 +3,6 @@
 package remote
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -315,17 +314,11 @@ type remoteTools struct {
 	stream *runStream
 }
 
-func (t *remoteTools) List(ctx context.Context) ([]tools.Tool, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return cloneTools(t.list), nil
+func (t *remoteTools) List(context.Context) ([]tools.Tool, error) {
+	return t.list, nil
 }
 
 func (t *remoteTools) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return tools.Result{}, err
-	}
 	id, ch := t.stream.register()
 	defer t.stream.forget(id)
 	if err := t.stream.send(&enginev1.RunResponse{
@@ -429,16 +422,12 @@ func fromMessages(ms []*enginev1.Message) []dialog.Message {
 func fromMessage(m *enginev1.Message) dialog.Message {
 	parts := make([]dialog.Part, 0, len(m.GetParts()))
 	for _, p := range m.GetParts() {
-		var args json.RawMessage
-		if len(p.GetArguments()) > 0 {
-			args = json.RawMessage(p.GetArguments())
-		}
 		parts = append(parts, dialog.Part{
 			Type:      dialog.PartType(p.GetType()),
 			Content:   p.GetContent(),
 			ID:        p.GetId(),
 			Name:      p.GetName(),
-			Arguments: args,
+			Arguments: json.RawMessage(p.GetArguments()),
 			IsError:   p.GetIsError(),
 		})
 	}
@@ -480,24 +469,11 @@ func toTools(ts []tools.Tool) []*enginev1.Tool {
 func fromTools(ts []*enginev1.Tool) []tools.Tool {
 	out := make([]tools.Tool, 0, len(ts))
 	for _, t := range ts {
-		var schema json.RawMessage
-		if len(t.GetInputSchema()) > 0 {
-			schema = json.RawMessage(t.GetInputSchema())
-		}
 		out = append(out, tools.Tool{
 			Name:        t.GetName(),
 			Description: t.GetDescription(),
-			InputSchema: schema,
+			InputSchema: json.RawMessage(t.GetInputSchema()),
 		})
-	}
-	return out
-}
-
-func cloneTools(ts []tools.Tool) []tools.Tool {
-	out := make([]tools.Tool, len(ts))
-	for i, t := range ts {
-		out[i] = t
-		out[i].InputSchema = bytes.Clone(t.InputSchema)
 	}
 	return out
 }
