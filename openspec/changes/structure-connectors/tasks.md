@@ -4,8 +4,8 @@ Each task closes the gap of the same number in `design.md`, after the change in 
 with a test first where behaviour is new, and states in its pull request the lines of working code and of tests of
 every package it changes, before and after.
 
-- [ ] 1.1 Gap 1: `ToolStore.SetTools` takes `merge`; the rule of an unchanged tool is written in the manager once;
-  the contract suite and both stores follow
+- [ ] 1.1 Gap 1: `ToolStore.ReplaceTools` takes `replace`; the rule of an unchanged tool is written in the manager
+  once; the contract suite and both stores follow
 - [ ] 1.2 Gap 2: the managing tools and `tool_call` check arguments by `toolschema.Check`; `decode` and its types
   are deleted (after `argument-check`)
 - [ ] 1.3 Gap 3: the names of the secrets come from `internal/secrets` (after `secret-names`)
