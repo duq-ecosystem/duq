@@ -33,3 +33,14 @@ type and import only it used, and stops and reports on a test that is the only c
 - **D-6** Kept, with the reason: `test/integration/engines_test.go` and the test that the migrations apply once
   (each is a scenario of `openspec/specs/test-pyramid`); the levels `cheap` and `strong` of the table of models
   (`A-22` names them).
+- **D-7** A scenario that demands a test which shows nothing is itself the defect. Six tests were the only proof of
+  such a scenario: `TestTheSchemaHasNoTableOfCredentials`, `TestTheClosingLineIsTheChosenChannels`,
+  `TestNoLineOfTheNotesSignsTheEngineInInTheChat`, `TestTheVersionHasItsNotes`,
+  `TestVersionFileHoldsFourPartsAndANewline`, `TestTheEdgeServesThePublicAddress`. They are deleted, and each
+  requirement that held such a scenario is removed and added again under a new name without it (`secrets`,
+  `channel-choice`, `version-greeting`, `foundation`, `install`). Where the fact is real it stays: a version without
+  its notes, a file of notes not named by a version and a version of another form fail the step `Tests` through
+  `NotesSince`, which `TestNotesSinceGivesTheNotesOfTheCurrentVersion` calls; the edge's profile stays a pipeline
+  scenario of the installer, and the service `edge` is seen on the production installation. The form of `VERSION`
+  no longer names its line end, which nothing checks. The copy of the lines of `0.0.0.0.md` leaves the spec. The
+  helpers of the installer's tests move into `test/compose/install_test.go`, and `compose_test.go` is deleted.

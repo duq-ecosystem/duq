@@ -125,20 +125,6 @@ func TestTheCredentialOfTheChosenChannelIsAskedWithItsOwnQuestion(t *testing.T) 
 	}
 }
 
-func TestTheClosingLineIsTheChosenChannels(t *testing.T) {
-	t.Parallel()
-	names, setups := offered(t)
-	for _, name := range names {
-		got, err := pairingOf(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if note := closingNote(got, true); note != setups[name].Texts.Written {
-			t.Errorf("the closing line of %s after a pairing is %q, want %q", name, note, setups[name].Texts.Written)
-		}
-	}
-}
-
 func TestARunThatPairsNoOneClosesWithoutTheChannelsLine(t *testing.T) {
 	t.Parallel()
 	names, _ := offered(t)

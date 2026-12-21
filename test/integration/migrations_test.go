@@ -71,19 +71,3 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 			columns, versions, againColumns, againVersions)
 	}
 }
-
-func TestTheSchemaHasNoTableOfCredentials(t *testing.T) {
-	t.Parallel()
-	pool := migratedPool(t)
-	var secrets, credentials *string
-	if err := pool.QueryRow(t.Context(), "SELECT to_regclass('secrets')::text, to_regclass('credentials')::text").
-		Scan(&secrets, &credentials); err != nil {
-		t.Fatal(err)
-	}
-	if secrets == nil {
-		t.Error("the database has no table secrets")
-	}
-	if credentials != nil {
-		t.Errorf("the database has the table %s, want none", *credentials)
-	}
-}
