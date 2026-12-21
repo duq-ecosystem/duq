@@ -207,25 +207,24 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case err != nil:
 		return "", err
 	case errors.Is(failed, connectors.ErrUnauthorized):
-		return m.unauthorized(ctx, c, false)
+		return m.unauthorized(ctx, c, m.connecting(c))
 	case failed != nil:
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, definitions)
 }
 
-// unauthorized answers a server of c that asks for a sign-in, at its connection or, again, at a call of a tool: it
-// starts a sign-in, or says that Duq needs a public address for one. A connection that cannot be signed in is
-// dropped.
-func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, again bool) (string, error) {
+// unauthorized answers a server of c that asks for a sign-in for f: it starts the sign-in, or says that Duq needs a
+// public address for one and undoes what f undoes.
+func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, f signInFor) (string, error) {
 	if m.config.PublicURL != "" {
-		return m.begin(ctx, c, again)
+		return m.begin(ctx, c, f)
 	}
 	text := c.Title + " asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
-	if again {
+	if f.failed == nil {
 		return text, nil
 	}
-	return text, m.drop(ctx, c.Name)
+	return text, f.failed(ctx)
 }
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of

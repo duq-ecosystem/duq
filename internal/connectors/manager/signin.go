@@ -10,9 +10,9 @@ import (
 
 // SignIns are the sign-ins to MCP servers under way, kept in memory only, each ended when the core stops.
 type SignIns struct {
-	mu sync.Mutex
-	// stopped reports that the core stopped: a sign-in begun after it ends at once.
-	stopped bool
+	// run is the context the core runs in: every sign-in runs in a context made of it.
+	run context.Context //nolint:containedctx // the core's run, given once, outlives every request that begins a sign-in.
+	mu  sync.Mutex
 	// states holds, by the state of its link, where the callback of a sign-in under way gives what it was sent.
 	states map[string]chan callback
 	// under holds the sign-in under way of a connector, by the connector's name.
@@ -27,19 +27,7 @@ type callback struct {
 
 // NewSignIns returns the sign-ins of the core that runs in run, each ended, telling nothing, when run ends.
 func NewSignIns(run context.Context) *SignIns {
-	s := &SignIns{states: map[string]chan callback{}, under: map[string]*signIn{}}
-	context.AfterFunc(run, s.stop)
-	return s
-}
-
-// stop ends every sign-in under way and every one begun after it.
-func (s *SignIns) stop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.stopped = true
-	for _, p := range s.under {
-		p.stop()
-	}
+	return &SignIns{run: run, states: map[string]chan callback{}, under: map[string]*signIn{}}
 }
 
 // signIn is one sign-in under way.
@@ -92,18 +80,15 @@ func (s *SignIns) fetch(p *signIn) connectors.Fetch {
 	}
 }
 
-// join returns the sign-in under way of the connector name, or a new one with the context it runs in, made of ctx
-// without its end, ended already when the core stopped, and reports whether it is new.
-func (s *SignIns) join(ctx context.Context, name string) (*signIn, context.Context, bool) {
+// join returns the sign-in under way of the connector name, or a new one with the context it runs in, made of the
+// core's, and reports whether it is new.
+func (s *SignIns) join(name string) (*signIn, context.Context, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p, ok := s.under[name]; ok {
 		return p, nil, false
 	}
-	signing, stop := context.WithCancel(context.WithoutCancel(ctx))
-	if s.stopped {
-		stop()
-	}
+	signing, stop := context.WithCancel(s.run)
 	p := &signIn{stop: stop, ready: make(chan struct{})}
 	s.under[name] = p
 	return p, signing, true
@@ -169,13 +154,41 @@ func (r refusal) Error() string {
 	return "the service refused: " + string(r)
 }
 
-// begin starts a sign-in to the server of c, at its connection or, again, at a call of a tool, or joins the one under
-// way, and returns the answer of the request that asked for it: the link, or the end of a sign-in that ended before
-// one.
-func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool) (string, error) {
-	p, signing, started := m.signIns.join(ctx, c.Name)
+// signInFor is what a sign-in is for: the words that ask the owner to open its link, the end of a sign-in that
+// succeeded with the definitions of the server's tools, and what a sign-in that failed undoes, nothing when nil.
+type signInFor struct {
+	asks   string
+	end    func(ctx context.Context, definitions []connectors.Definition) (string, error)
+	failed func(ctx context.Context) error
+}
+
+// connecting is the sign-in of the connection of c: it keeps the server's tools, and a failed one drops c.
+func (m *Manager) connecting(c connectors.Connector) signInFor {
+	return signInFor{
+		asks: " asks for a sign-in. The owner opens: ",
+		end: func(ctx context.Context, definitions []connectors.Definition) (string, error) {
+			return m.connected(ctx, c, definitions)
+		},
+		failed: func(ctx context.Context) error { return m.drop(ctx, c.Name) },
+	}
+}
+
+// calling is the sign-in, again, of the connected c at a call of its tool: it only says c is signed in.
+func calling(c connectors.Connector) signInFor {
+	return signInFor{
+		asks: " asks for a sign-in again. The owner opens: ",
+		end: func(context.Context, []connectors.Definition) (string, error) {
+			return c.Title + " is signed in.", nil
+		},
+	}
+}
+
+// begin starts the sign-in for f to the server of c, or joins the one under way, and returns the answer of the
+// request that asked for it: the link, or the end of a sign-in that ended before one.
+func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor) (string, error) {
+	p, signing, started := m.signIns.join(c.Name)
 	if started {
-		go m.signIn(signing, c, again, p)
+		go m.signIn(signing, c, f, p) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	}
 	select {
 	case <-p.ready:
@@ -185,11 +198,7 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, again bool)
 	if p.link == "" {
 		return p.answer, nil
 	}
-	asks := " asks for a sign-in. The owner opens: "
-	if again {
-		asks = " asks for a sign-in again. The owner opens: "
-	}
-	return c.Title + asks + p.link, nil
+	return c.Title + f.asks + p.link, nil
 }
 
 // errLate is the end of a sign-in that gave no link within the sign-ins' start.
@@ -197,8 +206,8 @@ var errLate = errors.New("its sign-in did not start in time")
 
 // signIn runs the sign-in p to the server of c within the sign-in's time, ending it with errLate when it gave no link
 // within the start. A sign-in ended by forget or by the core's stop, which cancel ctx, tells nothing. Otherwise it tells the owner its end
-// when it gave a link, and gives its end to the request that started it, dropping a connection that did not sign in.
-func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool, p *signIn) {
+// when it gave a link, and gives its end to the request that started it, undoing what f undoes when it failed.
+func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
 	starting, stop := context.WithTimeout(started, m.config.SignInStart)
@@ -210,7 +219,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool
 	})
 	signing, cancel := context.WithTimeout(started, m.config.SignInTimeout)
 	defer cancel()
-	text, err := m.signedIn(signing, c, again, p)
+	text, err := m.signedIn(signing, c, f, p)
 	if ctx.Err() != nil {
 		m.signIns.end(c.Name, p)
 		p.give("", "")
@@ -223,8 +232,8 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, again bool
 		m.tell(ctx, text)
 		return
 	}
-	if err != nil && !again {
-		if err := m.drop(ctx, c.Name); err != nil {
+	if err != nil && f.failed != nil {
+		if err := f.failed(ctx); err != nil {
 			text = c.Title + " did not sign in: " + err.Error()
 		}
 	}
@@ -250,20 +259,16 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, tex
 	return text
 }
 
-// signedIn signs in to the server of c by p and returns the text of its end.
-func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, again bool, p *signIn) (string, error) {
+// signedIn signs in to the server of c by p and returns the end of f.
+func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (string, error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return "", err
 	}
 	s.OAuth = m.vault.oauth(c.Name, nil)
 	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
-	switch {
-	case err != nil:
+	if err != nil {
 		return "", err
-	case again:
-		return c.Title + " is signed in.", nil
-	default:
-		return m.connected(ctx, c, definitions)
 	}
+	return f.end(ctx, definitions)
 }

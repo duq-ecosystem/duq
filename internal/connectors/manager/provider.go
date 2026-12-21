@@ -331,7 +331,7 @@ func (m *Manager) Call(ctx context.Context, name string, arguments json.RawMessa
 	}
 	res, err := m.client.Call(ctx, server, tool.Name, arguments)
 	if errors.Is(err, connectors.ErrUnauthorized) {
-		text, err := m.unauthorized(ctx, connector, true)
+		text, err := m.unauthorized(ctx, connector, calling(connector))
 		return tools.Result{Content: text, IsError: true}, err
 	}
 	if errors.Is(err, connectors.ErrTooLarge) {
