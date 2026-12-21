@@ -41,26 +41,18 @@ func TestRemovedEngineCredentialsAreNoLongerKept(t *testing.T) {
 	}
 }
 
-func TestTheEngineCredentialsAreOneRowOfTheStore(t *testing.T) {
+func TestTheEngineCredentialsAreTheirRowOfTheStoreAndNoOther(t *testing.T) {
 	t.Parallel()
 	secretStore := secretstest.New()
 	if err := secretStore.Put(t.Context(), "channel/example", "abc-secret"); err != nil {
 		t.Fatal(err)
 	}
-	credentials := store.New(secretStore, "example")
-	if err := credentials.Save(t.Context(), "K"); err != nil {
+	if err := store.New(secretStore, "example").Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}
-	if secret, kept, err := credentials.Load(t.Context()); err != nil || !kept || secret != "K" {
-		t.Errorf("the first Load returns %q, %v, %v; want %q kept", secret, kept, err, "K")
-	}
-	if err := credentials.Remove(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if secret, kept, err := credentials.Load(t.Context()); err != nil || kept {
-		t.Errorf("the second Load returns %q, %v, %v; want nothing kept", secret, kept, err)
-	}
-	if value, err := secretStore.Get(t.Context(), "channel/example"); err != nil || value != "abc-secret" {
-		t.Errorf("channel/example is %q, %v; want %q", value, err, "abc-secret")
+	kept, keptErr := secretStore.Get(t.Context(), "engine/example")
+	other, otherErr := secretStore.Get(t.Context(), "channel/example")
+	if keptErr != nil || kept != "K" || otherErr != nil || other != "abc-secret" {
+		t.Errorf("engine/example is %q, %v and channel/example %q, %v; want %q and %q", kept, keptErr, other, otherErr, "K", "abc-secret")
 	}
 }

@@ -100,7 +100,7 @@ func TestTheAgentFileNamesDuqsServerOnlyWhenItHasAnAddress(t *testing.T) {
 	}
 }
 
-func TestRequestPermissionAllowsOnlyOfferedDuqMCPTools(t *testing.T) {
+func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 	t.Parallel()
 	options := []acp.PermissionOption{
 		{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce},

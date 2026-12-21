@@ -8,15 +8,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
-	"github.com/duq-ecosystem/duq/internal/tools"
-	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-func TestPromptFormatsToolPartsInHistory(t *testing.T) {
+func TestTheHistoryHoldsTheToolPartsEachOnALine(t *testing.T) {
 	t.Parallel()
-	var provider tools.Provider = toolstest.New()
 	req := engine.Request{
-		Tools: provider,
 		Messages: []dialog.Message{
 			{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "check note"}}},
 			{
@@ -53,25 +49,31 @@ func TestPromptFormatsToolPartsInHistory(t *testing.T) {
 	}
 }
 
-func TestPromptKeepsTextOnlyHistoryUnchanged(t *testing.T) {
+// textOnly is a request whose history has only text.
+var textOnly = engine.Request{
+	Summary: "earlier",
+	Messages: []dialog.Message{
+		{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}, {Type: dialog.Text, Content: "!"}}},
+		{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
+		{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "next"}}},
+	},
+}
+
+func TestAFreshSessionIsGivenTheSummaryAndTheHistory(t *testing.T) {
 	t.Parallel()
-	req := engine.Request{
-		Summary: "earlier",
-		Messages: []dialog.Message{
-			{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}, {Type: dialog.Text, Content: "!"}}},
-			{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
-			{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "next"}}},
-		},
-	}
-	wantFresh := []string{
+	want := []string{
 		"<conversation_summary>\nearlier\n</conversation_summary>",
 		"<conversation_history>\n<message role=\"user\">hi!</message>\n<message role=\"assistant\">hello</message>\n</conversation_history>",
 		"next",
 	}
-	if got := transcript.Prompt(req, true); !slices.Equal(got, wantFresh) {
-		t.Fatalf("Prompt(req, true) = %q, want %q", got, wantFresh)
+	if got := transcript.Prompt(textOnly, true); !slices.Equal(got, want) {
+		t.Fatalf("Prompt(req, true) = %q, want %q", got, want)
 	}
-	if got := transcript.Prompt(req, false); !slices.Equal(got, []string{"next"}) {
+}
+
+func TestAKeptSessionIsGivenOnlyTheMessagesAfterTheLastAnswer(t *testing.T) {
+	t.Parallel()
+	if got := transcript.Prompt(textOnly, false); !slices.Equal(got, []string{"next"}) {
 		t.Fatalf("Prompt(req, false) = %q, want [\"next\"]", got)
 	}
 }

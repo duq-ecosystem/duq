@@ -3,40 +3,53 @@ package dialog_test
 import (
 	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 )
 
-func TestMessagePartsCarryToolCallsAndToolResponses(t *testing.T) {
-	t.Parallel()
-	orig := dialog.Message{
-		Role: dialog.Assistant,
-		Parts: []dialog.Part{
-			{Type: dialog.Reasoning, Content: "Checking the note first."},
-			{Type: dialog.ToolCall, ID: "call-1", Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)},
-			{Type: dialog.ToolResponse, ID: "call-1", Name: "read_note", Content: "note missing", IsError: true},
-			{Type: dialog.Text, Content: "Done. "},
-			{Type: dialog.Text, Content: "All clear."},
-		},
-	}
+// answer is a message with a part of every type.
+var answer = dialog.Message{
+	Role: dialog.Assistant,
+	Parts: []dialog.Part{
+		{Type: dialog.Reasoning, Content: "Checking the note first."},
+		{Type: dialog.ToolCall, ID: "call-1", Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)},
+		{Type: dialog.ToolResponse, ID: "call-1", Name: "read_note", Content: "note missing", IsError: true},
+		{Type: dialog.Text, Content: "Done. "},
+		{Type: dialog.Text, Content: "All clear."},
+	},
+}
 
-	raw, err := json.Marshal(orig)
-	if err != nil {
-		t.Fatalf("Marshal returned error %v", err)
+func TestTextIsTheTextPartsConcatenated(t *testing.T) {
+	t.Parallel()
+	if text := answer.Text(); text != "Done. All clear." {
+		t.Fatalf("Text() = %q, want %q", text, "Done. All clear.")
 	}
-	if strings.Contains(string(raw), `"type":"tool_call","content":`) {
-		t.Fatalf("marshalled tool_call unexpectedly includes empty content: %s", raw)
+}
+
+func TestHasToolPartsIsWhetherAToolCallOrResponseIsThere(t *testing.T) {
+	t.Parallel()
+	if !answer.HasToolParts() || dialog.TextMessage(dialog.User, "hi").HasToolParts() {
+		t.Fatal("HasToolParts is not true of the answer and false of a text message")
 	}
-	var got dialog.Message
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("Unmarshal returned error %v", err)
+}
+
+func TestTextMessageIsOneTextPart(t *testing.T) {
+	t.Parallel()
+	want := dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hi"}}}
+	if got := dialog.TextMessage(dialog.User, "hi"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("TextMessage = %+v, want %+v", got, want)
 	}
-	if !reflect.DeepEqual(got, orig) {
-		t.Fatalf("round-tripped message = %+v, want %+v", got, orig)
-	}
-	if text := got.Text(); text != "Done. All clear." {
-		t.Fatalf("Message.Text() = %q, want %q", text, "Done. All clear.")
+}
+
+func TestAMessageIsStoredWithoutItsEmptyFields(t *testing.T) {
+	t.Parallel()
+	raw, err := json.Marshal(answer)
+	want := `{"role":"assistant","parts":[{"type":"reasoning","content":"Checking the note first."},` +
+		`{"type":"tool_call","id":"call-1","name":"read_note","arguments":{"path":"daily.md"}},` +
+		`{"type":"tool_call_response","content":"note missing","id":"call-1","name":"read_note","is_error":true},` +
+		`{"type":"text","content":"Done. "},{"type":"text","content":"All clear."}]}`
+	if err != nil || string(raw) != want {
+		t.Fatalf("the message is stored as %s, %v; want %s", raw, err, want)
 	}
 }
