@@ -175,16 +175,14 @@ func (m *Manager) finish(ctx context.Context, c Connector) (string, error) {
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
 			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
 	}
-	s, err := m.vault.server(ctx, c)
-	if err != nil {
+	definitions, failed, err := m.definitions(ctx, c)
+	switch {
+	case err != nil:
 		return "", err
-	}
-	definitions, err := m.client.Tools(ctx, s)
-	if errors.Is(err, mcp.ErrUnauthorized) {
+	case errors.Is(failed, mcp.ErrUnauthorized):
 		return m.unauthorized(ctx, c, false)
-	}
-	if err != nil {
-		return c.Title + " did not connect: " + err.Error(), m.drop(ctx, c.Name)
+	case failed != nil:
+		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
 	}
 	return m.connected(ctx, c, definitions)
 }
@@ -227,18 +225,14 @@ func (m *Manager) connected(ctx context.Context, c Connector, definitions []mcp.
 	return strings.Join(text, "\n"), nil
 }
 
-// read reads the tools of the server of c, chosen.
-func (m *Manager) read(ctx context.Context, c Connector) ([]Tool, []string, error) {
+// definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
+func (m *Manager) definitions(ctx context.Context, c Connector) (definitions []mcp.Definition, failed, err error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return nil, nil, err
 	}
-	definitions, err := m.client.Tools(ctx, s)
-	if err != nil {
-		return nil, nil, err
-	}
-	kept, left := m.choose(c, definitions)
-	return kept, left, nil
+	definitions, failed = m.client.Tools(ctx, s)
+	return definitions, failed, nil
 }
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
@@ -267,12 +261,9 @@ func (m *Manager) choose(c Connector, definitions []mcp.Definition) ([]Tool, []s
 
 // Key keeps key as the value of the first header of the connector name that waits for one, and goes on connecting.
 func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
-	c, err := m.store.Get(ctx, name)
-	if errors.Is(err, ErrNotFound) {
-		return nothingAsks, nil
-	}
-	if err != nil {
-		return "", err
+	c, told, err := m.known(ctx, name, nothingAsks)
+	if told != "" || err != nil {
+		return told, err
 	}
 	keys, err := m.vault.keys(ctx, name)
 	if err != nil {
@@ -301,12 +292,9 @@ func fill(declared, key string) string {
 
 // SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
-	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return notConnected(connector), nil
-	}
-	if err != nil {
-		return "", err
+	c, told, err := m.known(ctx, connector, notConnected(connector))
+	if told != "" || err != nil {
+		return told, err
 	}
 	if !slices.Contains([]State{Asks, Free, Off}, State(state)) {
 		return "There is no state " + state + ": a tool asks, is free or is off.", nil
@@ -334,21 +322,19 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 // Refresh reads the tools of the connector again: the store keeps the state of an unchanged tool, a new or changed
 // one asks.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
-	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return notConnected(connector), nil
-	}
-	if err != nil {
-		return "", err
+	c, told, err := m.known(ctx, connector, notConnected(connector))
+	if told != "" || err != nil {
+		return told, err
 	}
 	before, err := m.store.Tools(ctx, connector)
 	if err != nil {
 		return "", err
 	}
-	after, _, err := m.read(ctx, c)
-	if err != nil {
+	definitions, failed, err := m.definitions(ctx, c)
+	if err := errors.Join(err, failed); err != nil {
 		return c.Title + " did not answer: " + err.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
+	after, _ := m.choose(c, definitions)
 	added, changed, gone := compare(before, after)
 	if err := m.store.SetTools(ctx, connector, after); err != nil {
 		return "", err
@@ -359,12 +345,9 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 // Remove ends the sign-in under way of the connector, and deletes the connector, its tools, its secret and its
 // sign-in.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
-	c, err := m.store.Get(ctx, connector)
-	if errors.Is(err, ErrNotFound) {
-		return notConnected(connector), nil
-	}
-	if err != nil {
-		return "", err
+	c, told, err := m.known(ctx, connector, notConnected(connector))
+	if told != "" || err != nil {
+		return told, err
 	}
 	m.signIns.forget(connector)
 	return c.Title + " is removed.", m.drop(ctx, connector)
@@ -404,6 +387,15 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		}
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// known returns the kept connector name, or the text unknown when there is none.
+func (m *Manager) known(ctx context.Context, name, unknown string) (Connector, string, error) {
+	c, err := m.store.Get(ctx, name)
+	if errors.Is(err, ErrNotFound) {
+		return c, unknown, nil
+	}
+	return c, "", err
 }
 
 // drop deletes the connector name, its tools, its secret and its sign-in.
