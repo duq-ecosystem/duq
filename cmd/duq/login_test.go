@@ -52,7 +52,7 @@ func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
 func TestAFailureThatIsNotARefusalEndsTheSignIn(t *testing.T) {
 	t.Parallel()
 	s := &shownRefusals{}
-	failure := errors.New("the Claude CLI showed no sign-in link within 30 seconds")
+	failure := errors.New("the runtime showed no sign-in link within 30 seconds")
 	attempts := 0
 	err := signInUntilAccepted(t.Context(), s, func(context.Context, engine.Dialogue) error {
 		attempts++

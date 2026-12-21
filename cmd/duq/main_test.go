@@ -41,8 +41,8 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
 		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
 		"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS":  "30",
-		"DUQ_ENGINE":                        "antigravity",
-		"DUQ_ENGINE_COMMAND":                "/nonexistent/agy",
+		"DUQ_ENGINE":                        runtimeEngine(t),
+		"DUQ_ENGINE_COMMAND":                "/nonexistent/runtime",
 		"DUQ_ENGINE_DIR":                    t.TempDir(),
 		"DUQ_ENGINE_TIMEOUT":                "600",
 		"DUQ_ENGINE_ADDR":                   "engine.invalid:9091",
@@ -284,13 +284,13 @@ func TestCoreRefusesToStartWithoutTheLimitsOfTheDiscovery(t *testing.T) {
 
 func TestCoreRefusesAnEngineTimeLimitOfZero(t *testing.T) {
 	t.Parallel()
-	env := with(with(coreEnvironment(t), "DUQ_ENGINE", "native"), "DUQ_ENGINE_URL", "http://provider.invalid")
+	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")
 	assertOneLineError(t, runCore(t, "rev", with(env, "DUQ_ENGINE_TIMEOUT", "0")), "DUQ_ENGINE_TIMEOUT")
 }
 
-func TestCoreRefusesTheNativeEngineWithoutAnAddress(t *testing.T) {
+func TestCoreRefusesAProviderEngineWithoutAnAddress(t *testing.T) {
 	t.Parallel()
-	env := with(with(coreEnvironment(t), "DUQ_ENGINE", "native"), "DUQ_ENGINE_URL", "")
+	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "")
 	assertOneLineError(t, runCore(t, "rev", env), "DUQ_ENGINE_URL")
 }
 
@@ -484,7 +484,7 @@ func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
 		"no argument":   nil,
-		"two arguments": {"claude", "native"},
+		"two arguments": {"one", "two"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
