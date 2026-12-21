@@ -36,13 +36,13 @@ func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil))
 
 			if rec.Code != c.status || strings.TrimSpace(rec.Body.String()) != c.body {
-				t.Errorf("GET /health = %d %q, want %d %q", rec.Code, rec.Body.String(), c.status, c.body)
+				t.Errorf("GET /health = %d %q; want %d %q", rec.Code, rec.Body.String(), c.status, c.body)
 			}
 			if !strings.Contains(log.String(), c.logged) {
-				t.Errorf("the log holds %q, want %q in it", log.String(), c.logged)
+				t.Errorf("GET /health logged %q; want %q in it", log.String(), c.logged)
 			}
 			if logged := strings.Contains(log.String(), "http request"); logged == c.silent {
-				t.Errorf("the log holds %q, want the request logged: %t", log.String(), !c.silent)
+				t.Errorf("GET /health logged %q; want the request logged: %t", log.String(), !c.silent)
 			}
 		})
 	}
@@ -57,6 +57,6 @@ func TestTheCoreServesNoOtherPath(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/other", nil))
 
 	if rec.Code != http.StatusNotFound || rec.Header().Get("X-Request-Id") == "" {
-		t.Errorf("GET /other = %d with X-Request-Id %q, want 404 with an identifier", rec.Code, rec.Header().Get("X-Request-Id"))
+		t.Errorf("GET /other = %d with X-Request-Id %q; want 404 with an identifier", rec.Code, rec.Header().Get("X-Request-Id"))
 	}
 }
