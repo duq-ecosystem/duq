@@ -14,7 +14,7 @@
 
 ## 2. The connectors and the agent
 
-- [ ] 2.1 `connectors.Provider.List`: the two marks on a server's tool (scenario "The list holds what is kept,
+- [x] 2.1 `connectors.Provider.List`: the two marks on a server's tool (scenario "The list holds what is kept,
       without the tools that are off" of `external-connectors`)
 - [ ] 2.2 The text of a connection (D-4; scenario "The text of a connection names the tools on one line")
 - [ ] 2.3 `agent.Limits.ToolsSearch`, `ToolsListing` and the wrapper around the gate's view (D-3; scenario "A call

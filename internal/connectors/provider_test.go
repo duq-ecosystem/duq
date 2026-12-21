@@ -76,8 +76,9 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 		t.Fatalf("List returned %d tools, %v; want the six managing tools and two", len(list), err)
 	}
 	want := []tools.Tool{
-		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true},
-		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true,
+			Deferred: true, Group: "a"},
+		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`), Deferred: true, Group: "b"},
 	}
 	for i := range list {
 		list[i].Card = nil
