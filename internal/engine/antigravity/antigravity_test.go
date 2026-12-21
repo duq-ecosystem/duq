@@ -49,8 +49,9 @@ type acpAgent struct {
 
 	mu      sync.Mutex
 	prompts [][]acp.ContentBlock
-	// metas are the _meta of the sessions opened.
-	metas []acp.Meta
+	// metas are the _meta of the sessions opened, and servers the MCP servers of every session request, loaded or new.
+	metas   []acp.Meta
+	servers [][]acp.McpServer
 }
 
 func (a *acpAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -60,11 +61,15 @@ func (a *acpAgent) Initialize(context.Context, acp.InitializeRequest) (acp.Initi
 func (a *acpAgent) NewSession(_ context.Context, req acp.NewSessionRequest) (acp.NewSessionResponse, error) {
 	a.mu.Lock()
 	a.metas = append(a.metas, req.Meta)
+	a.servers = append(a.servers, req.McpServers)
 	a.mu.Unlock()
 	return acp.NewSessionResponse{SessionId: "s1"}, a.opened
 }
 
-func (a *acpAgent) LoadSession(context.Context, acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
+func (a *acpAgent) LoadSession(_ context.Context, req acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
+	a.mu.Lock()
+	a.servers = append(a.servers, req.McpServers)
+	a.mu.Unlock()
 	return acp.LoadSessionResponse{}, a.loaded
 }
 
@@ -115,14 +120,13 @@ func (a *acpAgent) agentFile() (string, error) {
 	return string(data), err
 }
 
-// call calls read_note with the path a.md through Duq's server as the agent file names it: its address and the
-// value of its Authorization header, each a JSON string.
-func (a *acpAgent) call(ctx context.Context) error {
+// server returns Duq's server as the agent file names it: its address and the value of its Authorization header, each
+// a JSON string.
+func (a *acpAgent) server() (url, authorization string, err error) {
 	file, err := a.agentFile()
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	var url, authorization string
 	for line := range strings.Lines(file) {
 		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "url: "); ok {
 			err = errors.Join(err, json.Unmarshal([]byte(value), &url))
@@ -131,6 +135,12 @@ func (a *acpAgent) call(ctx context.Context) error {
 			err = errors.Join(err, json.Unmarshal([]byte(value), &authorization))
 		}
 	}
+	return url, authorization, err
+}
+
+// call calls read_note with the path a.md through Duq's server as the agent file names it.
+func (a *acpAgent) call(ctx context.Context) error {
+	url, authorization, err := a.server()
 	if err != nil {
 		return err
 	}
@@ -353,5 +363,36 @@ func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *t
 	want := acp.Meta{"antigravity": json.RawMessage(`{"eagerMcpServers":["duq"]}`)}
 	if len(a.metas) != 2 || !reflect.DeepEqual(a.metas[0], want) || len(a.metas[1]) != 0 {
 		t.Fatalf("the sessions were opened with the _meta %v, want %v with tools and none without", a.metas, want)
+	}
+}
+
+func TestASessionRequestNamesDuqsServerOnlyWhenToolsAreOffered(t *testing.T) {
+	t.Parallel()
+	a := &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
+	e, _ := served(t, a)
+	want := make([][]acp.McpServer, 0, 3)
+	for _, step := range []struct {
+		session string
+		tools   tools.Provider
+	}{{"kept", notes("Reads a note")}, {"", notes("Reads a note")}, {"", nil}} {
+		req := conversation
+		req.Session, req.Tools = step.session, step.tools
+		if _, err := e.Step(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		servers := []acp.McpServer{}
+		if step.tools != nil {
+			_, authorization, err := a.server()
+			if err != nil || !strings.HasPrefix(authorization, "Bearer ") {
+				t.Fatalf("the agent file names the authorization %q, %v", authorization, err)
+			}
+			servers = []acp.McpServer{{Http: &acp.McpServerHttpInline{
+				Name: "duq", Type: "http", Url: "http://bridge.test/mcp", Headers: []acp.HttpHeader{{Name: "Authorization", Value: authorization}},
+			}}}
+		}
+		want = append(want, servers)
+	}
+	if !reflect.DeepEqual(a.servers, want) {
+		t.Fatalf("the session requests named the MCP servers %+v, want %+v", a.servers, want)
 	}
 }
