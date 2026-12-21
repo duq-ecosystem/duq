@@ -20,7 +20,8 @@ closures of the application; and that several rules are written two or three tim
 - Written once: the names of the two transports; "no tool named means every tool"; the headers the owner must fill.
   The provider asks the manager for the kept tools and for a call of one, and answers an unknown tool as every
   provider of tools does. Two names used inside their package only stop being exported.
-- Nothing the owner observes changes.
+- One thing the owner observes changes: asked to set tools of a server that is not connected, Duq refuses on the
+  card, before an approval, with the text it gave after the approval. Nothing else changes.
 
 ## Capabilities
 
