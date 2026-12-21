@@ -27,8 +27,11 @@ func TestWriteReplacesTheFileWholeWithItsModeAndLeavesNoOther(t *testing.T) {
 			t.Errorf("the file holds %q, %v; want %q", data, err, "new")
 		}
 		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != mode {
-			t.Errorf("the file's mode is %v, %v; want %v", info.Mode().Perm(), err, mode)
+		if err != nil {
+			t.Fatalf("Stat = %v", err)
+		}
+		if info.Mode().Perm() != mode {
+			t.Errorf("the file's mode is %v, want %v", info.Mode().Perm(), mode)
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil || len(entries) != 1 {
