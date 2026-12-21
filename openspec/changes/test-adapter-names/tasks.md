@@ -5,7 +5,7 @@
 
 ## 2. The checks
 
-- [ ] 2.1 Build, linter, unit tests, `openspec validate --all --strict`; the search of the design finds nothing; no working code changed
+- [x] 2.1 Build, linter, unit tests, `openspec validate --all --strict`; the search of the design finds nothing; no working code changed
 
 ## 3. Production
 
