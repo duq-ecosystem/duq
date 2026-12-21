@@ -49,12 +49,12 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 	t.Parallel()
 	for _, width := range wrapWidths {
 		for _, link := range wrapLinks {
-			t.Run(fmt.Sprintf("%d/%d", width, len(link)), func(t *testing.T) {
+			t.Run(fmt.Sprintf("width%d_link%d", width, len(link)), func(t *testing.T) {
 				t.Parallel()
 				d := newDisplayOf(t, wrapRows, width, colorprofile.ANSI256)
 				p := d.pairing()
 				if err := p.Link(t.Context(), linkPrompt, link); err != nil {
-					t.Fatal(err)
+					t.Fatalf("Link(ctx, linkPrompt, %q) = %v; want nil", link, err)
 				}
 				release := make(chan struct{})
 				waited := make(chan error, 1)
@@ -65,42 +65,44 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 					})
 				}()
 				d.WaitFor(t, "Waiting")
-				drawn := rowsOfLink(t, d, link)
+				drawn := rowsOfLink(d, link)
+				if got := strings.TrimRight(strings.Join(drawn, ""), " "); got != link {
+					t.Fatalf("Link drew under the prompt the rows %q; want the link %q wrapped by the terminal:\n%s", drawn, link, d.Text())
+				}
 				// The wait reads no input: the focus events stay typed, unread, until the keyboard is closed.
 				go func() {
 					if _, err := io.WriteString(d.keyboard, focusOut+focusIn); !errors.Is(err, io.ErrClosedPipe) {
-						t.Error(err)
+						t.Errorf("typing the focus events = %v; want %v", err, io.ErrClosedPipe)
 					}
 				}()
 				close(release)
 				if err := <-waited; err != nil {
-					t.Fatal(err)
+					t.Fatalf("Wait = %v; want nil", err)
 				}
 				raw := d.Raw()
 
 				opened, closed := hyperlinked(raw)
 				if !slices.Equal(opened, []string{"id=duq-link", link, link}) || !slices.Equal(closed, []string{""}) {
-					t.Errorf("the hyperlinks are %q, closed by %q; want one to the link around it, closed:\n%q", opened, closed, raw)
+					t.Errorf("Link drew the hyperlinks %q, closed by %q; want one to the link around it, closed:\n%q", opened, closed, raw)
 				}
 				if n := strings.Count(hyperlinks.ReplaceAllString(raw, ""), link); n != 1 {
-					t.Errorf("the output without its hyperlink sequences holds the link as one run of characters %d "+
-						"times, want once:\n%q", n, raw)
+					t.Errorf("Link drew, without its hyperlink sequences, the link as one run of characters %d "+
+						"times; want once:\n%q", n, raw)
 				}
 				if mode := pointerModes.FindString(raw); mode != "" {
-					t.Errorf("the output turns on the mode %q, in which a click does not select the link", mode)
+					t.Errorf("Link and Wait turned on the mode %q, in which a click does not select the link; want none", mode)
 				}
-				if after := rowsOfLink(t, d, link); after != drawn {
-					t.Errorf("the rows of the link changed while the owner used it:\n%s\nthen:\n%s", drawn, after)
+				if after := rowsOfLink(d, link); !slices.Equal(after, drawn) {
+					t.Errorf("the rows of the link changed while the owner used it: %q, then %q; want them unchanged", drawn, after)
 				}
 			})
 		}
 	}
 }
 
-// rowsOfLink returns the rows of the screen that show the link: the row under the prompt and as many
-// after it as the terminal wrapped the link onto, which, joined, are the link. It fails when they are not.
-func rowsOfLink(t *testing.T, d *display, link string) string {
-	t.Helper()
+// rowsOfLink returns the rows of the screen that would show the link: the row under the prompt and as many after it
+// as the terminal wraps the link onto; nil when no row is the prompt or the screen ends before them.
+func rowsOfLink(d *display, link string) []string {
 	screen := d.Rows()
 	width := len([]rune(screen[0]))
 	for i, row := range screen {
@@ -109,14 +111,9 @@ func rowsOfLink(t *testing.T, d *display, link string) string {
 		}
 		n := (len(link) + width - 1) / width
 		if i+1+n > len(screen) {
-			break
+			return nil
 		}
-		rows := screen[i+1 : i+1+n]
-		if got := strings.TrimRight(strings.Join(rows, ""), " "); got != link {
-			t.Fatalf("the rows under the prompt are %q, want the link %q wrapped by the terminal:\n%s", got, link, d.Text())
-		}
-		return strings.Join(rows, "\n")
+		return screen[i+1 : i+1+n]
 	}
-	t.Fatalf("no row of the screen is the prompt:\n%s", d.Text())
-	return ""
+	return nil
 }
