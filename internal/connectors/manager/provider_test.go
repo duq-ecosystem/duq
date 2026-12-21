@@ -232,6 +232,10 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization"; text != want {
 		t.Fatalf("the card is %q, want %q", text, want)
 	}
+	if want := `{"connector":{"name":"notes","title":"Notes","url":"https://notes.example/mcp","transport":"streamable-http",` +
+		`"headers":[{"name":"Authorization","description":"The token","value":"","required":true}]}}`; string(frozen) != want {
+		t.Fatalf("the frozen arguments are %s, want %s", frozen, want)
+	}
 	if err != nil || !strings.HasPrefix(got.Content, "Notes needs a key: The token.") {
 		t.Fatalf("the approved call returned %+v, %v; want the key asked for", got, err)
 	}

@@ -261,11 +261,14 @@ func (p *Provider) managed(name string) tools.Tool {
 	return p.managing[p.index(name)].tool
 }
 
+// frozenConnect are the arguments of connectors_connect as its card froze them: the connector it resolved.
+type frozenConnect struct {
+	Connector connectors.Connector `json:"connector"`
+}
+
 // connect connects the connector the card of an approved connection resolved and froze in the arguments.
 func (p *Provider) connect(ctx context.Context, arguments json.RawMessage) (string, error) {
-	var frozen struct {
-		Connector connectors.Connector `json:"connector"`
-	}
+	var frozen frozenConnect
 	if err := json.Unmarshal(arguments, &frozen); err != nil {
 		return "", err
 	}
@@ -291,7 +294,7 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 	if len(asks) > 0 {
 		card += "\nAsks for: " + strings.Join(asks, ", ")
 	}
-	frozen, err := json.Marshal(map[string]any{"server": args.Server, "connector": c})
+	frozen, err := json.Marshal(frozenConnect{Connector: c})
 	return card, frozen, "", err
 }
 
