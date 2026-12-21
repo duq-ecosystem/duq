@@ -22,8 +22,8 @@ func TestTheCredentialOfTheStandardInputIsKept(t *testing.T) {
 	if r.code != 0 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("duq credential exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
 	}
-	if value, err := store.Get(t.Context(), "channel/telegram"); err != nil || value != "abc" {
-		t.Errorf("the store holds %q, %v under channel/telegram; want %q", value, err, "abc")
+	if value, err := store.Get(t.Context(), "channel/"+channelName); err != nil || value != "abc" {
+		t.Errorf("the store holds %q, %v under channel/%s; want %q", value, err, channelName, "abc")
 	}
 }
 
@@ -32,8 +32,8 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	store := secretstest.New()
 	r := runCoreOn(t, inMemory(identitytest.New(), store), "", "rev", coreEnvironment(t), "credential")
 	assertExit(t, r, 1, "duq: the credential is empty")
-	if value, err := store.Get(t.Context(), "channel/telegram"); !errors.Is(err, secrets.ErrNotFound) {
-		t.Errorf("the store holds %q, %v under channel/telegram; want ErrNotFound", value, err)
+	if value, err := store.Get(t.Context(), "channel/"+channelName); !errors.Is(err, secrets.ErrNotFound) {
+		t.Errorf("the store holds %q, %v under channel/%s; want ErrNotFound", value, err, channelName)
 	}
 }
 
@@ -45,8 +45,8 @@ func TestTheCredentialStatusWithoutACredential(t *testing.T) {
 	}
 }
 
-// checkedChannel returns what the core opens outside its process with the store and a channel telegram of the test
-// whose check accepts the credential abc and refuses any other.
+// checkedChannel returns what the core opens outside its process with the store and a channel of the test whose
+// check accepts the credential abc and refuses any other.
 func checkedChannel(store secrets.Store) outside {
 	open := inMemory(identitytest.New(), store)
 	open.channels = func(string) (channel.Adapter, error) {
@@ -65,7 +65,7 @@ func checkedChannel(store secrets.Store) outside {
 func TestAKeptCredentialThePlatformRefusesIsAskedAgain(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/telegram", "xyz"); err != nil {
+	if err := store.Put(t.Context(), "channel/"+channelName, "xyz"); err != nil {
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
@@ -87,8 +87,8 @@ func TestTheCredentialStatusAndKeeping(t *testing.T) {
 	if r := runCoreWith(t, checkedChannel(store), "rev", env, "credential", "--status"); r.code != 0 || r.stdout != "" || r.stderr != "" {
 		t.Fatalf("the second status exited with %d, stdout %q, stderr %q; want 0 and nothing printed", r.code, r.stdout, r.stderr)
 	}
-	if value, err := store.Get(t.Context(), "channel/telegram"); err != nil || value != "abc" {
-		t.Errorf("the store holds %q, %v under channel/telegram; want %q", value, err, "abc")
+	if value, err := store.Get(t.Context(), "channel/"+channelName); err != nil || value != "abc" {
+		t.Errorf("the store holds %q, %v under channel/%s; want %q", value, err, channelName, "abc")
 	}
 }
 
