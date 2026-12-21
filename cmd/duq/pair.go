@@ -57,15 +57,19 @@ func (p program) pair(ctx context.Context) error {
 	})
 }
 
-// pairByIdentifier makes the person known in the channel by the identifier id the owner, with id as the address, and
-// prints it. It asks nobody.
+// pairByIdentifier makes the person known in the default channel by the identifier id the owner, with id as the
+// address, and prints it. It asks nobody, the channel included, so it builds no channel.
 func (p program) pairByIdentifier(ctx context.Context, id string) error {
-	ch, err := p.pairing(ctx)
+	name, _, err := p.channelAdapter()
 	if err != nil {
 		return err
 	}
-	defer ch.close()
-	if err := pairing.OwnerByIdentifier(ctx, ch.ids, ch.name, id); err != nil {
+	db, err := p.openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.close()
+	if err := pairing.OwnerByIdentifier(ctx, db.identity, name, id); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(p.out, "Owner: %s\n", id)

@@ -460,12 +460,13 @@ func TestThePairingStatusWithoutAnOwnerIsOneAndSilent(t *testing.T) {
 	}
 }
 
-func TestAPairingByAnIdentifierMakesThatPersonTheOwner(t *testing.T) {
+// A pairing by an identifier asks the channel nothing, so it builds no channel and needs no credential of it.
+func TestAPairingByAnIdentifierMakesThatPersonTheOwnerWithoutTheChannel(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()
 	env := coreEnvironment(t)
 
-	r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--external-id", "42")
+	r := runCoreWith(t, inMemory(ids, secretstest.New()), "rev", env, "pair", "--external-id", "42")
 
 	if r != (ran{stdout: "Owner: 42\n"}) {
 		t.Fatalf("pair --external-id 42 left %+v; want 0 and Owner: 42", r)
@@ -478,7 +479,7 @@ func TestAPairingByAnIdentifierMakesThatPersonTheOwner(t *testing.T) {
 func TestWithoutTheChannelsCredentialTheCoreAndThePairingAreRefused(t *testing.T) {
 	t.Parallel()
 	want := ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}
-	for name, args := range map[string][]string{"core": nil, "pairing": {"pair", "--external-id", "42"}} {
+	for name, args := range map[string][]string{"core": nil, "pairing": {"pair"}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), args...); r != want {
