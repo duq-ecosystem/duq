@@ -21,7 +21,7 @@
 
 ## 4. Checks
 
-- [ ] 4.1 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code before and after
+- [x] 4.1 Build, linter, unit tests, integration tests, `openspec validate --all --strict`; the count of working code before and after
 
 ## 5. Production
 
