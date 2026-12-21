@@ -270,10 +270,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) (bool, error) {
 		if t.input.Approved {
 			status = channel.ApprovalApproved
 		}
-		if err := r.resolve(ctx, ap, status); err != nil || ctx.Err() != nil {
-			return false, err
-		}
-		if err := r.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
+		if decided, err := r.decide(ctx, t.seq, ap, status); !decided {
 			return false, err
 		}
 	}
@@ -304,12 +301,21 @@ func (r *approvals) executeApproved(ctx context.Context, t *turn) (bool, error) 
 // goes on.
 func (r *approvals) closeUnanswered(ctx context.Context, t *turn) (bool, error) {
 	for _, ap := range slices.Clone(r.ledger.state.approvals) {
-		if err := r.resolve(ctx, ap, channel.ApprovalUnanswered); err != nil || ctx.Err() != nil {
+		if decided, err := r.decide(ctx, t.seq, ap, channel.ApprovalUnanswered); !decided {
 			return false, err
 		}
-		if err := r.ledger.append(ctx, t.seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: channel.ApprovalUnanswered}); err != nil {
-			return false, err
-		}
+	}
+	return true, nil
+}
+
+// decide clears the card of the approval ap as status and appends its approval.decided to the turn seq, and reports
+// whether the caller goes on: not after an error or once ctx has ended.
+func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status channel.ApprovalStatus) (bool, error) {
+	if err := r.resolve(ctx, ap, status); err != nil || ctx.Err() != nil {
+		return false, err
+	}
+	if err := r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}); err != nil {
+		return false, err
 	}
 	return true, nil
 }
