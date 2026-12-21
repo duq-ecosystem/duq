@@ -229,6 +229,46 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 	}
 }
 
+func TestPipelineTwoRenewalsOfOneServerRunOneAtATime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, `{"token":"t1"}`)
+		if _, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
+		given, ended, release := make(chan string, 2), make(chan error, 2), make(chan struct{})
+
+		go func() {
+			ended <- grants.Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
+				given <- string(kept)
+				<-release
+				return json.RawMessage(`{"token":"t2"}`), nil
+			})
+		}()
+		synctest.Wait()
+		go func() {
+			ended <- grants.Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
+				given <- string(kept)
+				return kept, nil
+			})
+		}()
+		synctest.Wait()
+		close(release)
+
+		first, second := <-given, <-given
+		if err := errors.Join(<-ended, <-ended); err != nil {
+			t.Fatal(err)
+		}
+		if first != `{"token":"t1"}` || second != `{"token":"t2"}` {
+			t.Fatalf("the renewals were given %s and %s, want t1, then what the first kept, t2", first, second)
+		}
+	})
+}
+
 func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
