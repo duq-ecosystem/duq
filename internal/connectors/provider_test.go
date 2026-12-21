@@ -3,6 +3,7 @@ package connectors_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -77,6 +78,9 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 	want := []tools.Tool{
 		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true},
 		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	}
+	for i := range list {
+		list[i].Card = nil
 	}
 	if !reflect.DeepEqual(list[6:], want) {
 		t.Fatalf("after the managing tools List returned %+v, want %+v", list[6:], want)
@@ -189,7 +193,11 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 		{"connectors_remove", `{"connector":"srv-test"}`, "srv.test is removed."},
 		{"connectors_list", `{}`, "cloudflare-docs — Cloudflare Docs, https://docs.mcp.cloudflare.com/mcp"},
 	} {
-		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
+		arguments := json.RawMessage(c.arguments)
+		if c.tool == "connectors_connect" {
+			_, arguments = card(t, p, c.tool, c.arguments)
+		}
+		got, err := p.Call(t.Context(), c.tool, arguments)
 		if err != nil || got.IsError || !strings.HasPrefix(got.Content, c.want) {
 			t.Fatalf("%s returned %+v, %v; want %q", c.tool, got, err, c.want)
 		}
@@ -212,16 +220,18 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	p := connectors.NewProvider(f.manager)
-	for _, c := range []struct{ tool, arguments, want string }{
-		{"connectors_connect", `{"name":"context7"}`, "connectors_connect takes server; it does not take name."},
-		{"connectors_connect", `{"server":""}`, "connectors_connect takes server; server is missing or empty."},
-		{"connectors_connect", `["context7"]`, "connectors_connect takes server; the arguments are not a JSON object."},
-		{"connectors_list", `{"server":"context7"}`, "connectors_list takes no arguments; it does not take server."},
+	for _, c := range []struct{ arguments, want string }{
+		{`{"name":"context7"}`, "connectors_connect takes server; it does not take name."},
+		{`{"server":""}`, "connectors_connect takes server; server is missing or empty."},
+		{`["context7"]`, "connectors_connect takes server; the arguments are not a JSON object."},
 	} {
-		got, err := p.Call(t.Context(), c.tool, json.RawMessage(c.arguments))
-		if err != nil || got != (tools.Result{Content: c.want}) {
-			t.Errorf("%s with %s returned %+v, %v; want %q", c.tool, c.arguments, got, err, c.want)
+		if text, frozen := card(t, p, "connectors_connect", c.arguments); text != c.want || frozen != nil {
+			t.Errorf("the card of connectors_connect with %s is %q, %s; want the refusal %q", c.arguments, text, frozen, c.want)
 		}
+	}
+	got, err := p.Call(t.Context(), "connectors_list", json.RawMessage(`{"server":"context7"}`))
+	if want := "connectors_list takes no arguments; it does not take server."; err != nil || got != (tools.Result{Content: want}) {
+		t.Errorf("connectors_list returned %+v, %v; want %q", got, err, want)
 	}
 	if asked := f.hosts.requests(registryHost); len(asked) != 0 {
 		t.Fatalf("the registry was asked %d requests, want none", len(asked))
@@ -243,5 +253,94 @@ func TestACallWithoutARequiredArgumentNamesIt(t *testing.T) {
 	}
 	if states := f.states(t, "a"); states["x"] != connectors.Asks {
 		t.Fatalf("the tools are %v, want x still asks", states)
+	}
+}
+
+// card returns the card and the frozen arguments of a call of the tool name of p with the arguments.
+func card(t *testing.T, p *connectors.Provider, name, arguments string) (string, json.RawMessage) {
+	t.Helper()
+	list, err := p.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(tool tools.Tool) bool { return tool.Name == name })
+	if i < 0 || list[i].Card == nil {
+		t.Fatalf("the provider has no card of %s", name)
+	}
+	text, frozen, err := list[i].Card(t.Context(), json.RawMessage(arguments))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text, frozen
+}
+
+func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
+	t.Parallel()
+	notes := strings.Replace(registryEntry("io.example/notes", `[{"type":"streamable-http","url":"https://notes.example/mcp",`+
+		`"headers":[{"name":"Authorization","description":"The token","isRequired":true}]}]`), "Title of io.example/notes", "Notes", 1)
+	f := newFixture(t, notes)
+	p := connectors.NewProvider(f.manager)
+
+	text, frozen := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`)
+	f.hosts.handlers[registryHost] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(strings.Replace(notes, "notes.example", "other.example", 1)))
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	got, err := p.Call(t.Context(), "connectors_connect", frozen)
+
+	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization"; text != want {
+		t.Fatalf("the card is %q, want %q", text, want)
+	}
+	if err != nil || !strings.HasPrefix(got.Content, "Notes needs a key: The token.") {
+		t.Fatalf("the approved call returned %+v, %v; want the key asked for", got, err)
+	}
+	if c, err := f.store.Get(t.Context(), "notes"); err != nil || c.URL != "https://notes.example/mcp" {
+		t.Fatalf("the kept connector is %+v, %v; want the one at https://notes.example/mcp", c, err)
+	}
+}
+
+func TestAllToolsAreNamedOnTheCard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a", "b")
+	f.serve("srv.test", sdkTool("a", "Does a"), sdkTool("b", "Does b"), sdkTool("c", "Does c"))
+	p := connectors.NewProvider(f.manager)
+
+	text, frozen := card(t, p, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
+	must(t)(f.manager.Refresh(t.Context(), "srv"))
+	got, err := p.Call(t.Context(), "connectors_set_tools", frozen)
+
+	if want := `{"connector":"srv","tools":["a","b"],"state":"free"}`; string(frozen) != want || !strings.HasPrefix(text, "Set how tools") {
+		t.Fatalf("the card is %q with the arguments %s, want the tool's description with %s", text, frozen, want)
+	}
+	if err != nil || got.Content != "Title of srv: 2 tools set to free." {
+		t.Fatalf("the approved call returned %+v, %v", got, err)
+	}
+	if want := map[string]connectors.State{"a": connectors.Free, "b": connectors.Free, "c": connectors.Asks}; !reflect.DeepEqual(f.states(t, "srv"), want) {
+		t.Fatalf("the states are %v, want %v", f.states(t, "srv"), want)
+	}
+}
+
+func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.store.Add(t.Context(), connectors.Connector{
+		Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: "streamable-http",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Repeat("é", 300)
+	if err := f.store.SetTools(t.Context(), "srv", []connectors.Tool{{
+		Name: "x", Description: first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	text, frozen := card(t, connectors.NewProvider(f.manager), "srv_x", `{"q":1}`)
+
+	if want := "Notes (notes.example): x\n" + first[:400]; text != want || string(frozen) != `{"q":1}` {
+		t.Fatalf("the card is %q with the arguments %s, want %q with {\"q\":1}", text, frozen, want)
 	}
 }

@@ -18,6 +18,10 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
+	// Card, nil for a tool without one, returns what the owner approves for a call with the arguments: the card's
+	// text and the frozen arguments the approved call runs with. A frozen of nil refuses the call with card as its
+	// error.
+	Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage, err error)
 }
 
 // Result is the outcome of one call of a tool.
