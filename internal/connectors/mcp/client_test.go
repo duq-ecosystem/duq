@@ -157,6 +157,9 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 				Content: []sdk.Content{
 					&sdk.TextContent{Text: "first"},
 					&sdk.ImageContent{Data: []byte("png"), MIMEType: "image/png"},
+					&sdk.AudioContent{Data: []byte("wav"), MIMEType: "audio/wav"},
+					&sdk.ResourceLink{URI: "file:///a", Name: "a"},
+					&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///b", Text: "b"}},
 					&sdk.TextContent{Text: "second"},
 				},
 				IsError: true,
@@ -168,7 +171,7 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	}, "z.1", json.RawMessage(`{"q":1}`))
 
-	want := tools.Result{Content: "first\n[image]\nsecond", IsError: true}
+	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link]\n[resource]\nsecond", IsError: true}
 	if err != nil || got != want {
 		t.Fatalf("Call returned %+v, %v; want %+v", got, err, want)
 	}
@@ -177,6 +180,45 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 	}
 	if h := rec.all(); len(h) == 0 || h[len(h)-1].Get("X-Key") != "k" {
 		t.Fatalf("the requests had the headers %v, want X-Key: k", h)
+	}
+}
+
+// rewriting is an http.ResponseWriter that writes what it is given with old replaced by replacement.
+type rewriting struct {
+	http.ResponseWriter
+	old, replacement string
+}
+
+func (r rewriting) Write(p []byte) (int, error) {
+	if _, err := r.ResponseWriter.Write(bytes.ReplaceAll(p, []byte(r.old), []byte(r.replacement))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func TestAResultWithAContentOfSamplingIsAnError(t *testing.T) {
+	t.Parallel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(&sdk.Tool{Name: "use", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "swapped"}}}, nil
+		})
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{JSONResponse: true})
+	swap := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		handler.ServeHTTP(rewriting{
+			ResponseWriter: w,
+			old:            `{"type":"text","text":"swapped"}`,
+			replacement:    `{"type":"tool_use","id":"u","name":"t","input":{}}`,
+		}, req)
+	})
+	client := New(handlerTransport{t: t, handler: swap}, timeout, resultLimit, bodyLimit, discard)
+
+	got, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"use", json.RawMessage(`{}`))
+
+	if want := "a tool's result holds a content of the type *mcp.ToolUseContent"; err == nil || err.Error() != want {
+		t.Fatalf("Call returned %+v, %v; want the error %q", got, err, want)
 	}
 }
 

@@ -204,20 +204,21 @@ func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arg
 	return out, err
 }
 
-// text returns the text of a text content, and the line [<type>] of a content of another type.
+// text returns the text of a text content, and the line [<type>] of a content of another type a tool's result holds.
+// A content of sampling, which the SDK reads in a tool's result too, is an error.
 func text(content sdk.Content) (string, error) {
-	if t, ok := content.(*sdk.TextContent); ok {
-		return t.Text, nil
+	switch c := content.(type) {
+	case *sdk.TextContent:
+		return c.Text, nil
+	case *sdk.ImageContent:
+		return "[image]", nil
+	case *sdk.AudioContent:
+		return "[audio]", nil
+	case *sdk.ResourceLink:
+		return "[resource_link]", nil
+	case *sdk.EmbeddedResource:
+		return "[resource]", nil
+	default:
+		return "", fmt.Errorf("a tool's result holds a content of the type %T", content)
 	}
-	raw, err := content.MarshalJSON()
-	if err != nil {
-		return "", err
-	}
-	var typed struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(raw, &typed); err != nil {
-		return "", err
-	}
-	return "[" + typed.Type + "]", nil
 }
