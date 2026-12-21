@@ -101,7 +101,7 @@ anyone but the owner SHALL be ignored, unstored.
 
 ### Requirement: The owner's next message closes the open approvals as unanswered
 Before the model call of a turn of the owner's message, the core SHALL close every open approval without running a
-tool: remove the buttons of its card when it was shown, and append `approval.decided` with the status `unanswered`.
+tool: remove the buttons of its card, and append `approval.decided` with the status `unanswered`.
 The message the model sees SHALL begin with one line `[unanswered approval for <tool> (<arguments>): the owner sent
 a new message without answering the confirmation prompt; the action did not run]` per closed approval.
 

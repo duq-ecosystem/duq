@@ -13,13 +13,12 @@ import (
 
 const confirmationRequested = "Confirmation requested from the owner in the chat; the action has not run yet."
 
-// Pending holds a frozen tool call waiting for the owner's explicit confirmation. Its JSON names are those the
-// journal keeps of it.
+// Pending holds a frozen tool call waiting for the owner's explicit confirmation.
 type Pending struct {
-	ID          string          `json:"id"`
-	Tool        string          `json:"tool"`
-	Description string          `json:"description"`
-	Arguments   json.RawMessage `json:"arguments"`
+	ID          string
+	Tool        string
+	Description string
+	Arguments   json.RawMessage
 }
 
 // Recorder records a pending approval request for the current turn.

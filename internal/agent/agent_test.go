@@ -131,11 +131,11 @@ func input(t *testing.T, origin string, data inputData) journal.Event {
 // mustEvent returns the event of the turn with the data.
 func mustEvent(t *testing.T, turn int64, eventType string, data any) journal.Event {
 	t.Helper()
-	e, err := event(turn, eventType, data)
+	raw, err := json.Marshal(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return e
+	return journal.Event{Turn: turn, Type: eventType, Data: raw}
 }
 
 // stored returns the event of the turn whose data is the JSON as it is stored.

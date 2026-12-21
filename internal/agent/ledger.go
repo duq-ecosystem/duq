@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -35,12 +36,11 @@ func (l *ledger) load(ctx context.Context) error {
 // put appends the input.received of the origin with the data to the journal and wakes the runner. An origin the
 // journal holds is a repeat: it changes nothing and wakes nobody.
 func (l *ledger) put(ctx context.Context, origin string, data inputData) error {
-	e, err := event(0, inputReceived, data)
+	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
-	e.Origin = origin
-	err = l.journal.Append(ctx, e)
+	err = l.journal.Append(ctx, journal.Event{Origin: origin, Type: inputReceived, Data: raw})
 	if errors.Is(err, journal.ErrDuplicate) {
 		return nil
 	}
@@ -57,11 +57,7 @@ func (l *ledger) put(ctx context.Context, origin string, data inputData) error {
 
 // append appends one event of the turn and reads the journal.
 func (l *ledger) append(ctx context.Context, seq int64, eventType string, data any) error {
-	e, err := event(seq, eventType, data)
-	if err != nil {
-		return err
-	}
-	return l.appendAll(ctx, e)
+	return l.appendAll(ctx, seq, record{eventType, data})
 }
 
 // fail appends the turn.finished of the turn seq that failed with err. A failure once ctx has ended is the core's
@@ -75,22 +71,26 @@ func (l *ledger) fail(ctx context.Context, seq int64, err error) error {
 
 // start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one
 // append; with neither there is nothing to append.
-func (l *ledger) start(ctx context.Context, t *turn, events ...journal.Event) error {
+func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	if !t.started {
-		started, err := event(t.seq, turnStarted, struct{}{})
+		records = append([]record{{turnStarted, struct{}{}}}, records...)
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	return l.appendAll(ctx, t.seq, records...)
+}
+
+// appendAll appends the records as events of the turn seq in one append and reads the journal.
+func (l *ledger) appendAll(ctx context.Context, seq int64, records ...record) error {
+	events := make([]journal.Event, 0, len(records))
+	for _, r := range records {
+		raw, err := json.Marshal(r.data)
 		if err != nil {
 			return err
 		}
-		events = append([]journal.Event{started}, events...)
+		events = append(events, journal.Event{Turn: seq, Type: r.eventType, Data: raw})
 	}
-	if len(events) == 0 {
-		return nil
-	}
-	return l.appendAll(ctx, events...)
-}
-
-// appendAll appends the events and reads the journal.
-func (l *ledger) appendAll(ctx context.Context, events ...journal.Event) error {
 	if err := l.journal.Append(ctx, events...); err != nil {
 		return err
 	}

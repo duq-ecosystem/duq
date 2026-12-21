@@ -115,9 +115,12 @@ type finishedData struct {
 
 // approvalRequestedData is the data of an approval.requested event: the pending call and where its card is shown.
 type approvalRequestedData struct {
-	approval.Pending
-	Channel string `json:"channel"`
-	Address string `json:"address"`
+	ID          string          `json:"id"`
+	Tool        string          `json:"tool"`
+	Description string          `json:"description"`
+	Arguments   json.RawMessage `json:"arguments"`
+	Channel     string          `json:"channel"`
+	Address     string          `json:"address"`
 }
 
 // approvalShownData is the data of an approval.shown event.
@@ -150,13 +153,10 @@ type toolExecutedData struct {
 	IsError bool   `json:"is_error"`
 }
 
-// event returns an event of the turn with the data.
-func event(turn int64, eventType string, data any) (journal.Event, error) {
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return journal.Event{}, err
-	}
-	return journal.Event{Turn: turn, Type: eventType, Data: raw}, nil
+// record is an event of a turn before it is marshalled: its type and its data.
+type record struct {
+	eventType string
+	data      any
 }
 
 // decode returns the data of the event e.
@@ -166,7 +166,8 @@ func decode[T any](e journal.Event) (T, error) {
 	return d, err
 }
 
-// turn is what the journal says about one turn whose answer is not delivered or withheld yet.
+// turn is what the journal says about one open turn: one whose answer is not delivered or withheld yet, or one of
+// whose requested approvals is not shown yet.
 type turn struct {
 	seq    int64
 	origin string
@@ -189,10 +190,8 @@ type turn struct {
 // openApproval holds a pending approval folded from approval.requested until it is decided.
 type openApproval struct {
 	approvalRequestedData
-	turn      int64
 	messageID string
 	shown     bool
-	decided   bool
 }
 
 // decidedApproval records the approval decided on a kindApproval turn.
@@ -221,11 +220,11 @@ func (t *turn) approvalAnswer() (string, bool) {
 	return t.modelAnswer()
 }
 
-// unshown returns the requested approvals of t that have neither been shown nor decided.
+// unshown returns the requested approvals of t that have not been shown.
 func (t *turn) unshown() []*openApproval {
 	var out []*openApproval
 	for _, ap := range t.requested {
-		if !ap.shown && !ap.decided {
+		if !ap.shown {
 			out = append(out, ap)
 		}
 	}
@@ -236,7 +235,8 @@ func (t *turn) unshown() []*openApproval {
 type state struct {
 	// last is the seq of the last event read.
 	last int64
-	// open holds the turns without answer.delivered or answer.withheld, in seq order.
+	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
+	// seq order.
 	open []*turn
 	// context holds the user message of every started turn as the model sees it, the model message of every
 	// model.replied and, for a failed turn, what the owner was told as a message of the assistant, of the turns the
@@ -449,7 +449,7 @@ func (s *state) requested(t *turn, e journal.Event) error {
 	if err != nil {
 		return err
 	}
-	ap := &openApproval{approvalRequestedData: d, turn: t.seq}
+	ap := &openApproval{approvalRequestedData: d}
 	s.approvals = append(s.approvals, ap)
 	t.requested = append(t.requested, ap)
 	return nil
@@ -484,16 +484,15 @@ func (s *state) decided(t *turn, e journal.Event) error {
 	if ap == nil {
 		return fmt.Errorf("approval %q is not open", d.ID)
 	}
-	ap.decided = true
 	s.approvals = slices.DeleteFunc(s.approvals, func(cur *openApproval) bool { return cur == ap })
-	if asking := s.turn(ap.turn); asking != nil {
-		s.closeIfComplete(asking)
-	}
 	if d.Status == unanswered {
 		t.unanswered = append(t.unanswered, *ap)
 		return nil
 	}
-	t.decided = &decidedApproval{Pending: ap.Pending, status: d.Status}
+	t.decided = &decidedApproval{
+		Pending: approval.Pending{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: ap.Arguments},
+		status:  d.Status,
+	}
 	return nil
 }
 

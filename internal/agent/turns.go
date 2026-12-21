@@ -10,7 +10,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -67,17 +66,17 @@ func (tr *turns) runEngineStep(ctx context.Context, t *turn) error {
 	if drafts, ok := tr.channels[t.input.Channel].(channel.Drafts); ok {
 		live = startDrafter(call, cancel, drafts, t.input.Address, t.seq)
 	}
-	events, err := tr.answer(call, t, live.watcher())
+	records, err := tr.answer(call, t, live.watcher())
 	live.close()
 	if err = failure(call, err); err != nil {
 		return tr.ledger.fail(ctx, t.seq, err)
 	}
-	return tr.ledger.appendAll(ctx, events...)
+	return tr.ledger.appendAll(ctx, t.seq, records...)
 }
 
 // answer compacts the context when it has reached the limit, has the model answer the turn t in the call, and
 // returns the events of the answer.
-func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]journal.Event, error) {
+func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]record, error) {
 	if tr.ledger.full(tr.limits.Tokens) {
 		if err := tr.compact(call, t); err != nil {
 			return nil, err
@@ -93,7 +92,7 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	if err != nil {
 		return nil, err
 	}
-	return tr.answerEvents(t.seq, reply, rec.pending)
+	return tr.answerEvents(reply, rec.pending), nil
 }
 
 // noText is engine.ErrNoText for a reply without tool parts whose text is nothing but white space, for every engine.
@@ -104,22 +103,13 @@ func noText(m dialog.Message) error {
 	return nil
 }
 
-// answerEvents returns the events of the answer of the turn seq: the model's reply, the approvals it requested, and
-// the turn's end.
-func (tr *turns) answerEvents(seq int64, reply engine.Reply, pending []approval.Pending) ([]journal.Event, error) {
-	replied, err := event(seq, modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})
-	if err != nil {
-		return nil, err
-	}
-	requests, err := tr.approvals.requestEvents(seq, pending)
-	if err != nil {
-		return nil, err
-	}
-	finished, err := event(seq, turnFinished, finishedData{})
-	if err != nil {
-		return nil, err
-	}
-	return slices.Concat([]journal.Event{replied}, requests, []journal.Event{finished}), nil
+// answerEvents returns the events of an answer: the model's reply, the approvals it requested, and the turn's end.
+func (tr *turns) answerEvents(reply engine.Reply, pending []approval.Pending) []record {
+	return slices.Concat(
+		[]record{{modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session}}},
+		tr.approvals.requestEvents(pending),
+		[]record{{turnFinished, finishedData{}}},
+	)
 }
 
 // compact has the model summarise the context before the turn t in the call, keeping its latest Limits.KeepTurns

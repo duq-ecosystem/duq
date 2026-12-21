@@ -6,7 +6,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -85,11 +84,7 @@ func (r *approvals) decidePress(ctx context.Context, t *turn) (bool, error) {
 
 // endWithoutStep appends the turn.started and the turn.finished of the turn t in one append.
 func (r *approvals) endWithoutStep(ctx context.Context, t *turn) error {
-	finished, err := event(t.seq, turnFinished, finishedData{})
-	if err != nil {
-		return err
-	}
-	return r.ledger.start(ctx, t, finished)
+	return r.ledger.start(ctx, t, record{turnFinished, finishedData{}})
 }
 
 // runApproved runs the approved call of the turn t once and appends its outcome; a call that fails fails the turn.
@@ -114,11 +109,8 @@ func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, sta
 	return r.ledger.append(ctx, seq, approvalDecided, approvalDecidedData{ID: ap.ID, Status: status})
 }
 
-// resolve clears the buttons of the card of the approval ap, when it was shown.
+// resolve clears the buttons of the card of the approval ap.
 func (r *approvals) resolve(ctx context.Context, ap *openApproval) error {
-	if ap.messageID == "" {
-		return nil
-	}
 	cards, err := r.cards(ap.Channel)
 	if err != nil {
 		return err
@@ -138,18 +130,17 @@ func (r *approvals) cards(name string) (channel.Approvals, error) {
 	return cards, nil
 }
 
-// requestEvents returns the approval.requested of the pending calls of the turn seq, addressed to the owner in the
+// requestEvents returns the approval.requested of the pending calls, addressed to the owner in the
 // default channel.
-func (r *approvals) requestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
-	events := make([]journal.Event, 0, len(pending))
+func (r *approvals) requestEvents(pending []approval.Pending) []record {
+	records := make([]record, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: r.place.channel, Address: r.place.address})
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, e)
+		records = append(records, record{approvalRequested, approvalRequestedData{
+			ID: p.ID, Tool: p.Tool, Description: p.Description, Arguments: p.Arguments,
+			Channel: r.place.channel, Address: r.place.address,
+		}})
 	}
-	return events, nil
+	return records
 }
 
 // show sends the card of every approval of the turn t neither shown nor decided, and appends its approval.shown.
