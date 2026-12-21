@@ -27,3 +27,24 @@
 
 The unit tests join the pair by `bufconn` as the present tests of the link do. A scenario of `node-link` that the
 tunnel cannot hold as written is reported, not decided.
+
+## From the full reading (every line, 21.12)
+
+Findings of `full-scan-2026-12-21/result1.md`, `result8.md` and `result9.md` in the process directory that lie in
+this change's files; the executor reads each and the place whole.
+
+- **R-1** (result8 F-1, F-2, F-2a) If the tunnel's library serves the engine's reverse calls too, the hand-written
+  correlation of `internal/engine/remote` goes with the link's; if it does not, `deliver` ends the stream on a
+  result nobody waits for, and the presence of tools crosses the stream explicitly. The executor says which.
+- **R-2** (result9 n.16, n.24, n.26) The correlation identifier is the transport's own; the port `nodes` takes no
+  `requestID` for it. `SecretName` and `Hash` of a node's key lie beside `ValidKey` in the port. The comments of
+  the proto name the service as it is named.
+- **R-3** (result1, `cmd/duq-node`) The node's application (what it answers and does at the core's request) lies
+  in `internal/node`; `cmd/duq-node` only builds and runs it; the backoff is gRPC's own, with no loop written by
+  hand. The tests of `cmd/duq-node` the reading marks CUT (`TestInstallWithAnUnknownFlag`,
+  `TestInstallIntoAMissingUnitDirectory`, `TestInstallWhenTheUnitCannotReplaceItsTarget`) are deleted unless one
+  is the only test of a scenario of a current spec.
+- **R-4** (result8 F-3 … F-6) Tests of `internal/engine/remote`: `TestWatchIsCalledInOrder` and
+  `TestWatchAndToolCallsInterleavedWithoutRace` are named for and assert what they show; `TestToolPartsRoundTrip`
+  is merged into the reply test; the copy of the port's error text beside `errors.Is` and the `select … default`
+  check that proves nothing are deleted.
