@@ -54,9 +54,13 @@ func cutAt(units []uint16, start, room int) int {
 	if end > start {
 		return end
 	}
-	end = start + room
-	if r := rune(units[end-1]); utf16.IsSurrogate(r) && r < 0xdc00 {
-		end--
+	return whole(units, start+room)
+}
+
+// whole returns end, or one unit earlier when end falls inside a surrogate pair of units.
+func whole(units []uint16, end int) int {
+	if end > 0 && utf16.IsSurrogate(rune(units[end-1])) && units[end-1] < 0xdc00 {
+		return end - 1
 	}
 	return end
 }

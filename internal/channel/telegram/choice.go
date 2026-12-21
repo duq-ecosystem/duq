@@ -25,6 +25,6 @@ func (c *Channel) SendChoices(ctx context.Context, address, text string, choices
 	for _, choice := range choices {
 		row = append(row, telego.InlineKeyboardButton{Text: choice.Label, CallbackData: choicePrefix + choice.ID})
 	}
-	_, err = c.send(ctx, chatID, format(text), &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{row}})
+	_, err = c.send(ctx, chatID, markdown(text), &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{row}})
 	return err
 }

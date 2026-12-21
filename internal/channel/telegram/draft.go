@@ -2,11 +2,12 @@ package telegram
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -16,22 +17,24 @@ import (
 var _ channel.Drafts = (*Channel)(nil)
 
 // Draft shows d in the private chat whose decimal identifier is address as the draft id: one rich draft of the latest
-// paragraph of the thinking in Telegram's thinking block, followed by the answer as the first message of the final
-// answer would show it; Telegram's "Thinking…" placeholder while there is nothing to show. A draft Telegram's limits do
-// not allow now, by the published limits of the chat or by the retry_after of a 429, is ErrDraftLater without a call.
+// paragraph of the thinking in Telegram's thinking element, followed by the answer as the first message of the final
+// answer would show it; Telegram's "Thinking…" placeholder while there is nothing to show. A draft the published
+// limits of the chat or the retry_after of an earlier 429 do not allow now is ErrDraftLater without a call; a draft
+// Telegram refuses with a 429 is ErrDraftLater.
 func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) error {
 	chatID, err := chat(address)
 	if err != nil {
 		return err
 	}
-	params, ok := richDraft(chatID, id, d)
 	if !c.pace.allow(chatID, time.Now()) {
 		return channel.ErrDraftLater
 	}
-	if !ok {
+	if markdown := richDraft(d); markdown == "" {
 		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{ChatID: chatID, DraftID: int(id)})
 	} else {
-		err = c.bot.SendRichMessageDraft(ctx, params)
+		err = c.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
+			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: markdown},
+		})
 	}
 	if wait, ok := retryAfter(err); ok {
 		c.pace.hold(chatID, time.Now().Add(wait))
@@ -41,22 +44,23 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	return err
 }
 
-// richDraft returns the rich draft id of the chat that shows d: Telegram's thinking block with the latest paragraph of
-// the thinking, given as a block so that Telegram parses nothing of it, then the rich form of the first message of the
-// final answer. It reports false when there is nothing to show.
-func richDraft(chatID, id int64, d channel.Draft) (*telego.SendRichMessageDraftParams, bool) {
-	answer := split(format(d.Text))[0]
-	blocks := rich(answer)
-	if line := shorten(thinkingLine(d.Thinking), richLimit-utf8.RuneCountInString(textOf(answer))); line != "" {
-		thinking := &telego.InputRichBlockThinking{Type: telego.BlockTypeThinking, Text: plain(line)}
-		blocks = append([]telego.InputRichBlock{thinking}, blocks...)
+// richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
+// of the thinking, its &, < and > written as entities, then the first message of the final answer; nothing when there
+// is nothing to show. The paragraph is cut so that it and the answer's first message fit in one rich message.
+func richDraft(d channel.Draft) string {
+	answer := cut(d.Text, richLimit, true)[0]
+	thinking := shorten(thinkingLine(d.Thinking), richLimit-len(utf16.Encode([]rune(answer))))
+	if thinking == "" && strings.TrimSpace(answer) == "" {
+		return ""
 	}
-	if len(blocks) == 0 {
-		return nil, false
+	if thinking == "" {
+		return answer
 	}
-	return &telego.SendRichMessageDraftParams{
-		ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Blocks: blocks},
-	}, true
+	element := "<tg-thinking>" + html.EscapeString(thinking) + "</tg-thinking>"
+	if answer == "" {
+		return element
+	}
+	return element + "\n\n" + answer
 }
 
 // thinkingLine returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
@@ -71,15 +75,17 @@ func thinkingLine(reasoning string) string {
 	return ""
 }
 
-// shorten returns line cut to length characters, the last of them '…' when it was longer; nothing when length is none.
+// shorten returns line cut to length UTF-16 code units, the last of them '…' when it was longer; nothing when length
+// is none.
 func shorten(line string, length int) string {
-	if utf8.RuneCountInString(line) <= length {
+	units := utf16.Encode([]rune(line))
+	if len(units) <= length {
 		return line
 	}
 	if length < 1 {
 		return ""
 	}
-	return string([]rune(line)[:length-1]) + "…"
+	return string(utf16.Decode(units[:whole(units, length-1)])) + "…"
 }
 
 // retryAfter returns the wait a 429 of Telegram names.

@@ -130,16 +130,6 @@ func TestSendApprovalOmitsAnEmptyDescription(t *testing.T) {
 	}
 }
 
-// decoded returns the value of the JSON s.
-func decoded(t *testing.T, s string) any {
-	t.Helper()
-	var v any
-	if err := json.Unmarshal([]byte(s), &v); err != nil {
-		t.Fatal(err)
-	}
-	return v
-}
-
 func TestSendApprovalRejectsInvalidAddress(t *testing.T) {
 	t.Parallel()
 	if _, err := unreachable(t).SendApproval(context.Background(), "not-a-chat", channel.ApprovalCard{ID: "1-1", Tool: "x"}); err == nil {

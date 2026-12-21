@@ -2,12 +2,17 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,18 +34,112 @@ func (unreachableTransport) RoundTrip(*http.Request) (*http.Response, error) {
 // unreachable returns a channel whose every call fails before it reaches Telegram.
 func unreachable(t *testing.T) *Channel {
 	t.Helper()
+	return through(t, unreachableTransport{})
+}
+
+// through returns a channel whose calls go through transport.
+func through(t *testing.T, transport http.RoundTripper) *Channel {
+	t.Helper()
 	c, err := New(Config{
 		Token:       "1:" + strings.Repeat("a", 35), // the form of a bot token, of no bot
 		APIURL:      "http://bot-api.invalid",
 		PollTimeout: 50 * time.Second,
 		PollGrace:   10 * time.Second,
 		DraftLimits: limits,
-		Transport:   unreachableTransport{},
+		Transport:   transport,
 	}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// call is one call of the Bot API that reached a recorder: its method and its body.
+type call struct {
+	method string
+	body   map[string]any
+}
+
+// recorder is a transport that records every call and answers it with the status and the body answer returns for
+// its method.
+type recorder struct {
+	answer func(method string) (status int, body string)
+	mu     sync.Mutex
+	calls  []call
+}
+
+func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	c := call{method: path.Base(req.URL.Path)}
+	raw, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &c.body); err != nil {
+			return nil, err
+		}
+	}
+	r.mu.Lock()
+	r.calls = append(r.calls, c)
+	r.mu.Unlock()
+	status, body := r.answer(c.method)
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    req,
+	}, nil
+}
+
+// Calls returns the calls that reached r, in order.
+func (r *recorder) Calls() []call {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls)
+}
+
+// recording returns a channel whose calls reach a recorder that answers them by answer, and the recorder.
+func recording(t *testing.T, answer func(method string) (int, string)) (*Channel, *recorder) {
+	t.Helper()
+	r := &recorder{answer: answer}
+	return through(t, r), r
+}
+
+// sentMessages answers every call as a sent message, numbered 101 onwards.
+func sentMessages() func(string) (int, string) {
+	var mu sync.Mutex
+	next := 100
+	return func(string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		next++
+		return http.StatusOK, `{"ok":true,"result":{"message_id":` + strconv.Itoa(next) + `,"date":1,"chat":{"id":4242,"type":"private"}}}`
+	}
+}
+
+// decoded returns the value of the JSON s.
+func decoded(t *testing.T, s string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestPipelineATextIsSentAsItsMarkdown(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, sentMessages())
+	if err := c.Send(t.Context(), "4242", "Here is **bold** text"); err != nil {
+		t.Fatal(err)
+	}
+	calls := r.Calls()
+	if len(calls) != 1 || calls[0].method != "sendRichMessage" {
+		t.Fatalf("the calls are %+v, want one sendRichMessage", calls)
+	}
+	if got, want := calls[0].body["rich_message"], decoded(t, `{"markdown":"Here is **bold** text"}`); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the rich message is %v, want %v", got, want)
+	}
 }
 
 func TestCoreStopsWhenTelegramCannotBeAskedAtStart(t *testing.T) {
