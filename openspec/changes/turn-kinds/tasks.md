@@ -1,7 +1,7 @@
 ## 1. The agent
 
 - [x] 1.1 The test of `Pipeline: An input of an unknown kind is refused`, green on the code as it is; the table of kinds (D-1)
-- [ ] 1.2 `approvals.decide` (D-2)
+- [x] 1.2 `approvals.decide` (D-2)
 - [ ] 1.3 The test of `Pipeline: A turn that ends without a step is written in one append`; the one start of a turn (D-3)
 - [ ] 1.4 `origin` (D-4)
 
