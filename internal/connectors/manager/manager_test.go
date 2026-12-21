@@ -439,10 +439,12 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 
 func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 	t.Parallel()
-	f := newFixture(connectors.Entry{Name: "io.example/packages", Remotes: []connectors.Remote{{Transport: "stdio"}}})
+	f := newFixture(connectors.Entry{Name: "io.example/packages", Remotes: []connectors.Remote{{Transport: "stdio"}}},
+		entry("_/-", "https://srv.test/mcp"))
 	for server, want := range map[string]string{
 		"io.example/missing":  "io.example/missing did not connect: the registry has no io.example/missing",
 		"io.example/packages": "io.example/packages did not connect: io.example/packages has no remote address Duq connects to",
+		"_/-":                 "_/- did not connect: _/- has no name Duq can give it",
 	} {
 		if got := must(t)(f.manager.Connect(t.Context(), server)); got != want {
 			t.Fatalf("Connect returned %q, want %q", got, want)
@@ -710,6 +712,7 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 		{"io.github.upstash/context8", "Title of io.github.upstash/context8", "context8"},
 		{"com.example/My_Docs.Server", "Title of com.example/My_Docs.Server", "my-docs-server"},
 		{"io.example/--Weather--", "Title of io.example/--Weather--", "weather"},
+		{"io.example/_", "Title of io.example/_", "io-example"},
 		{"io.example/a-very-long-server-name-of-docs", "Title of io.example/a-very-long-server-name-of-docs", "a-very-long-server-name"},
 		{"io.example/abcdefghijklmnopqrstuvw-xyz", "Title of io.example/abcdefghijklmnopqrstuvw-xyz", "abcdefghijklmnopqrstuvw"},
 		{"https://mcp.docs.test/mcp", "mcp.docs.test", "mcp-docs-test"},

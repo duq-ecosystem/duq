@@ -159,9 +159,9 @@ SHALL be left out and named after `Left out:`.
 
 A connector's name SHALL be the host of an address, or the part of a registry name after its last slash: in lower
 case, every run of characters outside `a-z0-9` turned into one dash, no dash at its ends, at most 24 characters;
-`connectors`, `refresh` and `remove` get `-mcp` after them. When a shipped server, or a connector kept at another
-address, has that name, the name SHALL be made of it, a dash and the path of the address or the part of the
-registry name before the slash.
+`connectors`, `refresh` and `remove` get `-mcp` after them. When that name is empty, or a shipped server or a
+connector kept at another address has it, the name SHALL be made of it, a dash and the path of the address or the
+part of the registry name before the slash.
 
 #### Scenario: Pipeline: A name is made of a registry name or of a host
 - **WHEN** the names of `com.example/My_Docs.Server`, `io.example/a-very-long-server-name-of-docs`, the host
@@ -174,12 +174,17 @@ registry name before the slash.
   is kept at another address when `https://srv.test/mcp` is connected
 - **THEN** the names are `github-io-github-someone` and `srv-test-mcp`
 
+#### Scenario: Pipeline: A server without a name of its own takes the second or is refused
+- **WHEN** the registry entries `io.example/_` and `_/-` are connected
+- **THEN** the first is kept as `io-example`, and the text of the second is
+  `_/- did not connect: _/- has no name Duq can give it`, and it is not kept
+
 ### Requirement: A connection that fails is told with its cause
 
 A connection that fails SHALL keep no new connector and answer `<server> did not connect: <cause>` for a name the
-registry does not hold or a server without a remote Duq connects, `<title> did not connect: <cause>` for a server
-whose tools cannot be read, and `<title> asks for a sign-in over a transport Duq cannot sign in over.` for a 401
-over `sse`. A name kept at another address after the card SHALL be refused with
+registry does not hold, a server without a remote Duq connects or one with no name, `<title> did not connect:
+<cause>` for a server whose tools cannot be read, and `<title> asks for a sign-in over a transport Duq cannot sign in
+over.` for a 401 over `sse`. A name kept at another address after the card SHALL be refused with
 `<name> is connected at another address: <address>.`.
 
 #### Scenario: Pipeline: A server that fails is told with its cause

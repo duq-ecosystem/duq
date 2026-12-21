@@ -41,40 +41,45 @@ func remote(e connectors.Entry) (connectors.Remote, bool) {
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, or
 // a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
-// address, which elsewhere reports. failed is the failure of the server's address or of the registry, err the core's.
+// address, which elsewhere reports. failed is the failure of the server's address, of the registry, or of a server
+// that has no name Duq can give it; err the core's.
 func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(name, url string) (bool, error)) (
 	resolved connectors.Connector, failed, err error,
 ) {
 	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		return c.featured[i].Connector, nil, nil
 	}
+	var first, second string
 	if strings.HasPrefix(server, "https://") {
 		u, parsed := url.Parse(server)
 		if parsed != nil {
 			return connectors.Connector{}, parsed, nil
 		}
 		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}
-		resolved.Name, err = c.free(connectorName(u.Host), connectorName(u.Host+"-"+u.Path), server, elsewhere)
-		return resolved, nil, err
+		first, second = connectorName(u.Host), connectorName(u.Host+"-"+u.Path)
+	} else {
+		e, unknown := c.registry.Get(ctx, server)
+		if unknown != nil {
+			return connectors.Connector{}, unknown, nil
+		}
+		r, ok := remote(e)
+		if !ok {
+			return connectors.Connector{}, fmt.Errorf("%s has no remote address Duq connects to", server), nil
+		}
+		resolved = connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}
+		first, second = entryNames(e.Name)
 	}
-	e, unknown := c.registry.Get(ctx, server)
-	if unknown != nil {
-		return connectors.Connector{}, unknown, nil
+	resolved.Name, err = c.free(first, second, resolved.URL, elsewhere)
+	if err == nil && resolved.Name == "" {
+		return connectors.Connector{}, fmt.Errorf("%s has no name Duq can give it", server), nil
 	}
-	r, ok := remote(e)
-	if !ok {
-		return connectors.Connector{}, fmt.Errorf("%s has no remote address Duq connects to", server), nil
-	}
-	resolved = connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}
-	first, second := entryNames(e.Name)
-	resolved.Name, err = c.free(first, second, r.URL, elsewhere)
 	return resolved, nil, err
 }
 
-// free returns first, or second when first is taken by a shipped server or, as elsewhere reports, by a kept connector
-// at another address than at.
+// free returns first, or second when first is empty or taken by a shipped server or, as elsewhere reports, by a kept
+// connector at another address than at.
 func (c *catalogue) free(first, second, at string, elsewhere func(name, url string) (bool, error)) (string, error) {
-	if c.shipped(first) {
+	if first == "" || c.shipped(first) {
 		return second, nil
 	}
 	taken, err := elsewhere(first, at)
