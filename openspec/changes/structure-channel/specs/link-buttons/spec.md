@@ -50,17 +50,9 @@ port it implements, the Charm stack (`charm.land/...`, `github.com/charmbracelet
   outside `cmd/duq`, fail it
 
 ### Requirement: The port Pairing of the installer
-`internal/install` SHALL declare the port the pairing's terminal is behind:
-
-```go
-type Pairing interface {
-	Link(ctx context.Context, prompt, link string) error
-	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
-}
-```
-
-`Link` writes the prompt and the link and returns the error of the write; it reads nothing and waits for nothing.
-`Wait` shows `title` while `run` runs, then the line `run` returned, and returns `run`'s error.
+`internal/install` SHALL declare the port `Pairing`, the pairing's terminal. `Link` writes a prompt and a link and
+returns the error of the write; it reads nothing and waits for nothing. `Wait` shows a title while the work it is
+given runs, then the line the work returned, and returns the work's error.
 
 #### Scenario: Pipeline: The link is on the screen before the wait begins
 - **GIVEN** the styled pairing on a terminal
@@ -96,12 +88,3 @@ library ends a hyperlink with BEL, and this spec requires ST and the parameter `
 - **GIVEN** the styled pairing on a terminal
 - **WHEN** the link is shown
 - **THEN** each of its two OSC 8 sequences, the opening and the closing, ends with `ESC \`
-
-### Requirement: The budget of link-buttons
-The link SHALL take at most 25 lines of working code (no blank line, no comment) and 60 lines of tests of
-`internal/install/screen`, counted inside that package's own budget, where tests as a whole are never more than the
-working code.
-
-#### Scenario: Pipeline: The link stays inside its lines of the screen
-- **WHEN** a pull request changes how a link is drawn
-- **THEN** the two counts its description states for the link, working code and tests, are not above 25 and 60

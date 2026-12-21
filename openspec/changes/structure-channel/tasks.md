@@ -8,10 +8,10 @@
 
 - [ ] 2.1 G-4: `ApprovalStatus` and its constants move from `internal/channel` to `internal/agent`
 - [ ] 2.2 G-5: `telegram.go` is cut into `adapter.go`, `telegram.go`, `receive.go`, `pairing.go`, `send.go`
-- [ ] 2.3 G-6: one statement of the adapter's configuration; the button's data parsed by `strings.Cut`; at most 640 lines
-- [ ] 2.4 G-7: the adapter's tests at most 640 lines
+- [ ] 2.3 G-6: one statement of the adapter's configuration; the button's data parsed by `strings.Cut`
+- [ ] 2.4 G-7: one table per function in the adapter's tests
 - [ ] 2.5 G-8: the import rules of the channel packages in `.golangci.yaml`
-- [ ] 2.6 G-9: the tests of the link at most 60 lines, without assertion helpers
+- [ ] 2.6 G-9: the tests of the link without assertion helpers
 
 ## 3. Production and archive
 

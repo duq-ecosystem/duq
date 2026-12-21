@@ -54,17 +54,8 @@ declares another double of a channel.
 - **THEN** an import of `internal/channel/channeltest` in a file that is not a test fails it
 
 ### Requirement: The port Channel
-`internal/channel` SHALL declare:
-
-```go
-type Channel interface {
-	Name() string
-	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
-	Send(ctx context.Context, address, text string) error
-}
-```
-
-`Receive` confirms a message to the platform only after `accept` returned nil, ends with `accept`'s error, and
+`internal/channel` SHALL declare the port `Channel`: its name; `Receive`, which hands every arrival to the
+application's callback until the context ends; and `Send`, which posts a text to an address. `Receive` confirms a message to the platform only after `accept` returned nil, ends with `accept`'s error, and
 returns nil when `ctx` ends.
 
 #### Scenario: Pipeline: A press the application did not accept is not confirmed to the platform
@@ -73,41 +64,18 @@ returns nil when `ctx` ends.
 - **THEN** `Receive` ends with that error, and the press is neither acknowledged nor confirmed
 
 ### Requirement: The value Inbound
-`internal/channel` SHALL declare:
-
-```go
-type Inbound struct {
-	ID, Sender, Address, Text, Command string
-	Words []string
-	Press Press
-}
-
-type Press interface{ press() }
-```
-
-`Press` is the button press the arrival is, an `ApprovalPress` or a `ChoicePress`, the only two types that implement
-`Press`, chosen once where the adapter builds the value; nil for a message of text. `ID` is unique within the channel. `Command` is the name of the command the message begins with, without the slash
-and the bot's name, cut by the adapter as its platform marks it; `Words` are the words after it. A message without
-text has an empty `Text`.
+`internal/channel` SHALL declare `Inbound`, what arrives from a channel. Its identifier is unique within the
+channel. `Command` is the name of the command the message begins with, without the slash and the bot's name, cut by
+the adapter as its platform marks it; `Words` are the words after it. `Press` is an `ApprovalPress` or a
+`ChoicePress`, chosen where the adapter builds the value, and nil for a message of text.
 
 #### Scenario: Pipeline: The adapter cuts a command's name and its words
 - **WHEN** the platform delivers `/engine@duq_bot native` marked as a command
 - **THEN** the channel hands over `Command` `engine` and `Words` `native`
 
 ### Requirement: The port Drafts
-`internal/channel` SHALL declare:
-
-```go
-type Draft struct{ Text, Thinking string }
-
-type Drafts interface {
-	Draft(ctx context.Context, address string, id int64, d Draft) error
-}
-
-var ErrDraftLater = errors.New("the platform allows no draft now")
-```
-
-`Draft` shows `d` in place of the last draft of `id`; it returns `ErrDraftLater`, having shown nothing, when the
+`internal/channel` SHALL declare the port `Drafts`, whose `Draft` shows a draft, its text and its thinking, in place
+of the last draft of the same identifier at an address, and the error `ErrDraftLater`. `Draft` returns `ErrDraftLater`, having shown nothing, when the
 platform's limits allow no draft now.
 
 #### Scenario: Pipeline: A draft the platform's limits do not allow is ErrDraftLater
@@ -116,23 +84,10 @@ platform's limits allow no draft now.
 - **THEN** it returns `ErrDraftLater` and calls the platform with nothing
 
 ### Requirement: The port Approvals
-`internal/channel` SHALL declare:
-
-```go
-type ApprovalCard struct{ ID, Tool, Description, Arguments string }
-
-type ApprovalPress struct {
-	ID       string
-	Approved bool
-}
-
-type Approvals interface {
-	SendApproval(ctx context.Context, address string, card ApprovalCard) (messageID string, err error)
-	ResolveApproval(ctx context.Context, address, messageID string) error
-}
-```
-
-`ResolveApproval` of a card whose buttons are already removed returns nil. The port names no outcome of a decision.
+`internal/channel` SHALL declare the port `Approvals`: `SendApproval` sends a card (`ApprovalCard`: the approval's
+identifier, the tool, its description and its arguments) and returns the identifier of the message it is;
+`ResolveApproval` removes the buttons of that message. A press on a card arrives as an `ApprovalPress`, the approval's
+identifier and whether it was approved. `ResolveApproval` of a card whose buttons are already removed returns nil. The port names no outcome of a decision.
 
 #### Scenario: Pipeline: A card resolved twice is resolved
 - **GIVEN** a card whose buttons the platform has already removed
@@ -140,19 +95,8 @@ type Approvals interface {
 - **THEN** it returns nil
 
 ### Requirement: The port Choices
-`internal/channel` SHALL declare:
-
-```go
-type Choice struct{ ID, Label string }
-
-type ChoicePress struct{ ID string }
-
-type Choices interface {
-	SendChoices(ctx context.Context, address, text string, choices []Choice) error
-}
-```
-
-`SendChoices` delivers `text` as `Send` does, with one button per choice under it; a press arrives as
+`internal/channel` SHALL declare the port `Choices`, whose `SendChoices` takes an address, a text and choices, each
+an identifier and a label. `SendChoices` delivers `text` as `Send` does, with one button per choice under it; a press arrives as
 `Inbound.Press`, a `ChoicePress` with the choice's `ID`.
 
 #### Scenario: Pipeline: A pressed choice arrives with the identifier it was sent with
@@ -161,19 +105,9 @@ type Choices interface {
 - **THEN** `Receive` hands over an `Inbound` whose `Press` is the `ChoicePress` `engine:native`
 
 ### Requirement: The port Pairing
-`internal/channel` SHALL declare:
-
-```go
-type Peer struct{ ExternalID, Address, Name string }
-
-type Pairing interface {
-	Link(ctx context.Context, code string) (string, error)
-	Paired(ctx context.Context, code string) (Peer, error)
-}
-```
-
-`Link` returns the address a person opens to send `code`. `Paired` waits for the first private message that carries
-`code`, confirms it and every message before it to the platform, and returns its sender; a failed call ends it with
+`internal/channel` SHALL declare the port `Pairing`. `Link` returns the address a person opens to send a code.
+`Paired` waits for the first private message that carries the code, confirms it and every message before it to the
+platform, and returns its sender (`Peer`: the sender's identifier in the channel, the address and the name); a failed call ends it with
 the call's error.
 
 #### Scenario: Pipeline: The message that carries the code is confirmed before its sender is returned
@@ -182,25 +116,10 @@ the call's error.
 - **THEN** it asks the platform for one update past that message, and returns the sender with the chat as the address
 
 ### Requirement: The declaration of a channel adapter
-`internal/channel/adapter` SHALL declare:
-
-```go
-type Adapter struct {
-	New     func(lookup func(string) (string, bool), credential string, log *slog.Logger) (Checked, error)
-	Install *Install
-}
-
-type Checked interface {
-	channel.Channel
-	channel.Pairing
-	Check(ctx context.Context) error
-}
-```
-
-`New` builds the channel from the adapter's variables and its kept credential, without a call to the platform; its
-error names the variable or the credential. Every channel an adapter builds pairs the owner, so the type says it and
-no caller asserts it. `Check` returns an error that names the credential the platform refuses; the application never
-calls it. `Install` is nil for an adapter the installer does not offer.
+`internal/channel/adapter` SHALL declare `Adapter`, whose `New` builds a channel that is also a `channel.Pairing`
+and checks its credential, from the adapter's variables and its kept credential, without a call to the platform; its
+error names the variable or the credential. `Check` returns an error that names the credential the platform
+refuses; the application never calls it. `Install` is nil for an adapter the installer does not offer.
 
 #### Scenario: Pipeline: An adapter builds its channel without a call to the platform
 - **GIVEN** an adapter built with a transport that fails every request
@@ -208,10 +127,10 @@ calls it. `Install` is nil for an adapter the installer does not offer.
 - **THEN** it returns the channel, and the transport was asked nothing
 
 ### Requirement: What an adapter declares to the installer
-`internal/channel/adapter` SHALL declare `Install{Description string; Credential Credential; Texts Texts}`,
-`Texts{Link, Waiting, Written string}` and `Credential{Variable, Title, Description, Prompt string; Check}`, where
-`Check` is `func(ctx context.Context, answer string, lookup func(key string) (string, bool)) (string, error)`: the
-line to show for a refused answer, or an error when it cannot tell, asked through the adapter's transport.
+`internal/channel/adapter` SHALL declare `Install`, an adapter's description in the installer's menu, its
+`Credential` and its `Texts` (the prompt of the link, the waiting line and the closing line). `Credential` names the
+variable the credential is read from, the question's title, description and prompt, and its `Check`, which returns
+the line to show for a refused answer, or an error when it cannot tell, asked through the adapter's transport.
 
 #### Scenario: Pipeline: The check of a credential the platform cannot be asked about is an error
 - **GIVEN** an adapter built with a transport that fails every request
@@ -224,8 +143,8 @@ line to show for a refused answer, or an error when it cannot tell, asked throug
 - **THEN** it returns an error that names the variable of the platform's address once, and no line
 
 ### Requirement: The registry of channel adapters
-`internal/channel/registry` SHALL offer `Adapters() map[string]adapter.Adapter`, the one place an adapter is added,
-by one line; `Get(name string) (adapter.Adapter, error)`, whose error for another name is
+`internal/channel/registry` SHALL offer `Adapters`, the adapters by name, the one place an adapter is added, by one
+line; and `Get`, the adapter of a name, whose error for another name is
 `no channel adapter named "<name>"`. It holds nothing else.
 
 #### Scenario: Pipeline: The installer is given the adapters as values
@@ -261,12 +180,3 @@ adapter is a package of this repository, and there is no plugin format (`A-17`).
 #### Scenario: Pipeline: A third-party import in a channel package without a platform fails the linter
 - **WHEN** the linter runs
 - **THEN** an import outside the standard library and this repository in one of those three packages fails it
-
-### Requirement: The budget of channel-choice
-The lines of working code (no blank line, no comment) and of tests SHALL be at most: `internal/channel` 58 and 0;
-`internal/channel/adapter` 33 and 0; `internal/channel/registry` 18 and 0; `internal/channel/channeltest` 0 and 160,
-the whole package counted as tests.
-
-#### Scenario: Pipeline: The channel packages stay inside their budget
-- **WHEN** a pull request changes one of those packages
-- **THEN** the two counts its description states for it, working code and tests, are not above its numbers

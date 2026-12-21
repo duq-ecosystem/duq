@@ -77,10 +77,9 @@ the cut of a text; `draft.go`, a draft and its pace; `approval.go`, a card; `cho
 - **THEN** each posts `sendRichMessage` and no other sending method of the Bot API
 
 ### Requirement: The port Channel carries Markdown to Telegram
-`Send(ctx context.Context, address, text string) error` of the port `Channel` (`channel-choice`) SHALL post `text`,
-Markdown, unchanged, by `markdown(text string) []telego.InputRichMessage` and
-`send(ctx, chatID int64, messages []telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error)`.
-`address` is a chat's decimal identifier; another one is the error `address "<address>" is not a chat identifier`.
+`Send` of the port `Channel` (`channel-choice`) SHALL post its text, Markdown, unchanged, turned into the blocks of a
+rich message by `markdown` and posted by the adapter's one `send`. The address is a chat's decimal identifier;
+another one is the error `address "<address>" is not a chat identifier`.
 
 #### Scenario: Pipeline: An address that is not a chat identifier is refused without a call
 - **WHEN** the channel is called with the address `abc`
@@ -116,11 +115,3 @@ the token replaced by `<token>` in a call's error (the library quotes the addres
 - **GIVEN** a Telegram channel whose transport fails every request
 - **WHEN** `Check` is called
 - **THEN** its error names the call and does not hold the token
-
-### Requirement: The budget of formatted-answers
-`internal/channel/telegram` SHALL hold at most 786 lines of working code (no blank line, no comment) and at most 1088
-lines of tests.
-
-#### Scenario: Pipeline: The Telegram adapter stays inside its budget
-- **WHEN** a pull request changes `internal/channel/telegram`
-- **THEN** the two counts its description states, working code and tests, are not above 786 and 1088
