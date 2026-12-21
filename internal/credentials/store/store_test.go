@@ -1,14 +1,15 @@
-package main
+package store_test
 
 import (
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 func TestTheEngineCredentialsLoadWhatWasSaved(t *testing.T) {
 	t.Parallel()
-	credentials := engineCredentials(secretstest.New(), "native")
+	credentials := store.New(secretstest.New(), "native")
 	if err := credentials.Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +21,7 @@ func TestTheEngineCredentialsLoadWhatWasSaved(t *testing.T) {
 
 func TestTheEngineCredentialsOfAnEmptyStoreReportThatNothingIsKept(t *testing.T) {
 	t.Parallel()
-	secret, kept, err := engineCredentials(secretstest.New(), "native").Load(t.Context())
+	secret, kept, err := store.New(secretstest.New(), "native").Load(t.Context())
 	if err != nil || kept {
 		t.Errorf("Load returns %q, %v, %v; want nothing kept and no error", secret, kept, err)
 	}
@@ -28,7 +29,7 @@ func TestTheEngineCredentialsOfAnEmptyStoreReportThatNothingIsKept(t *testing.T)
 
 func TestRemovedEngineCredentialsAreNoLongerKept(t *testing.T) {
 	t.Parallel()
-	credentials := engineCredentials(secretstest.New(), "native")
+	credentials := store.New(secretstest.New(), "native")
 	if err := credentials.Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}
@@ -42,11 +43,11 @@ func TestRemovedEngineCredentialsAreNoLongerKept(t *testing.T) {
 
 func TestTheEngineCredentialsAreOneRowOfTheStore(t *testing.T) {
 	t.Parallel()
-	store := secretstest.New()
-	if err := store.Put(t.Context(), "channel/telegram", "abc-secret"); err != nil {
+	secretStore := secretstest.New()
+	if err := secretStore.Put(t.Context(), "channel/telegram", "abc-secret"); err != nil {
 		t.Fatal(err)
 	}
-	credentials := engineCredentials(store, "native")
+	credentials := store.New(secretStore, "native")
 	if err := credentials.Save(t.Context(), "K"); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func TestTheEngineCredentialsAreOneRowOfTheStore(t *testing.T) {
 	if secret, kept, err := credentials.Load(t.Context()); err != nil || kept {
 		t.Errorf("the second Load returns %q, %v, %v; want nothing kept", secret, kept, err)
 	}
-	if value, err := store.Get(t.Context(), "channel/telegram"); err != nil || value != "abc-secret" {
+	if value, err := secretStore.Get(t.Context(), "channel/telegram"); err != nil || value != "abc-secret" {
 		t.Errorf("channel/telegram is %q, %v; want %q", value, err, "abc-secret")
 	}
 }

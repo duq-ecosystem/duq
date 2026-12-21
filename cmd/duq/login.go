@@ -10,6 +10,7 @@ import (
 	"os/exec"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
+	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -97,7 +98,7 @@ func (p program) runtimeAdapter(ctx context.Context) (engine.Adapter, engine.Con
 	if err != nil {
 		return engine.Adapter{}, engine.Config{}, nil, err
 	}
-	engineCfg.Credentials = engineCredentials(store, cfg.Engine)
+	engineCfg.Credentials = credentialsstore.New(store, cfg.Engine)
 	return adapter, engineCfg, db.close, nil
 }
 
