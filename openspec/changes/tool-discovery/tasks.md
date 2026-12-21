@@ -5,7 +5,7 @@
       of the discovery", "Without a deferred tool nothing is added"); its import rule in `.golangci.yaml`
 - [x] 1.3 The listing (scenarios "The description lists the servers with their tools", "A long list becomes the
       numbers of tools")
-- [ ] 1.4 `tool_search` (scenarios "A word in the name counts more than one in the description", "A word matches
+- [x] 1.4 `tool_search` (scenarios "A word in the name counts more than one in the description", "A word matches
       the name of an argument", "A search returns no more than the limit", "A search that finds nothing and a
       query without a word say so")
 - [ ] 1.5 `tool_describe` (scenario "A description is the kept definition")

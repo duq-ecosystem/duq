@@ -4,9 +4,11 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -103,6 +105,93 @@ func (p *provider) listing(all []tools.Tool) string {
 	return strings.Join(lines, "\n")
 }
 
+// Call runs a tool of the discovery, or the tool name of inner.
 func (p *provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	return p.inner.Call(ctx, name, arguments)
+	if name != toolSearch {
+		return p.inner.Call(ctx, name, arguments)
+	}
+	all, err := p.inner.List(ctx)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	return p.search(all, arguments)
+}
+
+// cut is the most characters of a tool's description a search returns.
+const cut = 500
+
+// found is the record of a tool a search returns.
+type found struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Required    []string `json:"required"`
+}
+
+// search returns the Search best of the deferred tools of all that the words of the query of the arguments find, by
+// their score and then by their order, and the number of the others found: a word counts 3 when the name holds it, otherwise 1 when the description or the name of a
+// top-level property of the input schema does.
+func (p *provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+	var args struct {
+		Query string `json:"query"`
+	}
+	var words []string
+	if json.Unmarshal(arguments, &args) == nil {
+		words = strings.FieldsFunc(strings.ToLower(args.Query), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
+	}
+	if len(words) == 0 {
+		return tools.Result{Content: "tool_search takes query: words of what the tool does.", IsError: true}, nil
+	}
+	type scored struct {
+		found
+		score int
+	}
+	var matches []scored
+	for _, t := range all {
+		if !t.Deferred {
+			continue
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		}
+		if err := json.Unmarshal(schemaOf(t), &schema); err != nil {
+			return tools.Result{}, err
+		}
+		name := strings.ToLower(t.Name)
+		text := strings.ToLower(t.Description + " " + strings.Join(slices.Collect(maps.Keys(schema.Properties)), " "))
+		score := 0
+		for _, word := range words {
+			switch {
+			case strings.Contains(name, word):
+				score += 3
+			case strings.Contains(text, word):
+				score++
+			}
+		}
+		if score > 0 {
+			description := []rune(t.Description)
+			matches = append(matches, scored{found{t.Name, string(description[:min(len(description), cut)]), schema.Required}, score})
+		}
+	}
+	slices.SortStableFunc(matches, func(a, b scored) int { return b.score - a.score })
+	shown := min(len(matches), p.limits.Search)
+	records := make([]found, 0, shown)
+	for _, m := range matches[:shown] {
+		records = append(records, m.found)
+	}
+	text, err := json.Marshal(struct {
+		Tools []found `json:"tools"`
+		More  int     `json:"more"`
+	}{records, len(matches) - shown})
+	return tools.Result{Content: string(text)}, err
+}
+
+// schemaOf returns the input schema of t, EmptySchema when it has none.
+func schemaOf(t tools.Tool) json.RawMessage {
+	if len(t.InputSchema) == 0 {
+		return json.RawMessage(tools.EmptySchema)
+	}
+	return t.InputSchema
 }
