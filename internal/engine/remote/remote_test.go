@@ -56,7 +56,7 @@ func connect(t *testing.T, lis *bufconn.Listener) *grpc.ClientConn {
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("grpc.NewClient: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := conn.Close(); err != nil {
@@ -102,13 +102,13 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 
 	got, err := c.Step(t.Context(), sent)
 	if err != nil {
-		t.Fatalf("Step: %v", err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("reply = %+v, want %+v", got, want)
+		t.Errorf("Step(req) = %+v; want %+v", got, want)
 	}
 	if req := <-received; !reflect.DeepEqual(req, sent) {
-		t.Errorf("served request = %+v, want %+v", req, sent)
+		t.Errorf("Step(sent) gave the served engine %+v; want %+v", req, sent)
 	}
 }
 
@@ -134,13 +134,13 @@ func TestTheLastReportedMessageAlwaysArrives(t *testing.T) {
 		Watch:    func(m dialog.Message) { watched = append(watched, m) },
 	})
 	if err != nil {
-		t.Fatalf("Step: %v", err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	if len(watched) == 0 || !reflect.DeepEqual(watched[len(watched)-1], writing) {
-		t.Errorf("watched = %+v, want %+v last", watched, writing)
+		t.Errorf("Step(req) reported %+v; want %+v last", watched, writing)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("reply = %+v, want %+v", got, want)
+		t.Errorf("Step(req) = %+v; want %+v", got, want)
 	}
 }
 
@@ -154,22 +154,32 @@ func TestStepWithoutWatchIgnoresWhatTheEngineReports(t *testing.T) {
 
 	got, err := c.Step(t.Context(), engine.Request{})
 	if err != nil {
-		t.Fatalf("Step: %v", err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("reply = %+v, want %+v", got, want)
+		t.Errorf("Step(req) = %+v; want %+v", got, want)
 	}
 }
 
 // Pipeline: Every error of the port crosses the engine service.
 func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 	t.Parallel()
-	for _, named := range []error{
-		engine.ErrSignedOut, engine.ErrNoText, engine.ErrCutOff, engine.ErrRefused,
-		engine.ErrTimeout, engine.ErrNoUsage, engine.ErrToolRejected, engine.ErrClosed,
+	for _, c := range []struct {
+		name  string
+		named error
+	}{
+		{name: "signed_out", named: engine.ErrSignedOut},
+		{name: "no_text", named: engine.ErrNoText},
+		{name: "cut_off", named: engine.ErrCutOff},
+		{name: "refused", named: engine.ErrRefused},
+		{name: "timeout", named: engine.ErrTimeout},
+		{name: "no_usage", named: engine.ErrNoUsage},
+		{name: "tool_rejected", named: engine.ErrToolRejected},
+		{name: "closed", named: engine.ErrClosed},
 	} {
-		t.Run(named.Error(), func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			named := c.named
 			failed := fmt.Errorf("example: %w", named)
 			c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
 				return engine.Reply{}, failed
@@ -177,10 +187,10 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 
 			_, err := c.Step(t.Context(), engine.Request{})
 			if !errors.Is(err, named) {
-				t.Errorf("Step: %v, want an error that is %v", err, named)
+				t.Errorf("Step(req) = %v; want an error that is %v", err, named)
 			}
 			if err == nil || err.Error() != failed.Error() {
-				t.Errorf("Step: %v, want the text %q", err, failed.Error())
+				t.Errorf("Step(req) = %v; want the text %q", err, failed.Error())
 			}
 		})
 	}
@@ -195,7 +205,7 @@ func TestAnotherErrorKeepsItsText(t *testing.T) {
 
 	_, err := c.Step(t.Context(), engine.Request{})
 	if err == nil || err.Error() != failed.Error() {
-		t.Errorf("Step: %v, want the text %q", err, failed.Error())
+		t.Errorf("Step(req) = %v; want the text %q", err, failed.Error())
 	}
 }
 
@@ -219,7 +229,7 @@ func TestCancelledStepIsCancelledInTheServedEngine(t *testing.T) {
 	<-entered
 	cancel()
 	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Errorf("Step: %v, want %v", err, context.Canceled)
+		t.Errorf("Step(req) after cancel() = %v; want %v", err, context.Canceled)
 	}
 	<-cancelled
 }
@@ -231,13 +241,13 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	enginev1.RegisterEngineServiceServer(srv, NewServer(enginetest.New(nil)))
 	srv.Stop()
 	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
-		t.Fatalf("Serve: %v, want %v", err, grpc.ErrServerStopped)
+		t.Fatalf("Serve(lis) of a stopped server = %v; want %v", err, grpc.ErrServerStopped)
 	}
 	c := NewClient(connect(t, lis))
 
 	_, err := c.Step(t.Context(), engine.Request{})
 	if !errors.Is(err, engine.ErrUnreachable) {
-		t.Errorf("Step: %v, want %v", err, engine.ErrUnreachable)
+		t.Errorf("Step(req) = %v; want %v", err, engine.ErrUnreachable)
 	}
 }
 
@@ -291,27 +301,27 @@ func TestForwardsToolListingsAndCalls(t *testing.T) {
 		Tools:    provider,
 	})
 	if err != nil {
-		t.Fatalf("Step: %v", err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("reply = %+v, want %+v", got, want)
+		t.Errorf("Step(req) = %+v; want %+v", got, want)
 	}
 	wantList := []tools.Tool{pingTool, failTool}
 	if !reflect.DeepEqual(gotList, wantList) {
-		t.Errorf("listed tools = %+v, want %+v", gotList, wantList)
+		t.Errorf("List() in the served engine = %+v; want %+v", gotList, wantList)
 	}
 	if gotPing != (tools.Result{Content: `pong:{"x":1}`}) {
-		t.Errorf("ping result = %+v, want %+v", gotPing, tools.Result{Content: `pong:{"x":1}`})
+		t.Errorf("Call(ping) in the served engine = %+v; want %+v", gotPing, tools.Result{Content: `pong:{"x":1}`})
 	}
 	if gotFail != (tools.Result{Content: "failed", IsError: true}) {
-		t.Errorf("boom result = %+v, want %+v", gotFail, tools.Result{Content: "failed", IsError: true})
+		t.Errorf("Call(boom) in the served engine = %+v; want %+v", gotFail, tools.Result{Content: "failed", IsError: true})
 	}
 	wantCalls := []toolstest.Call{
 		{Name: "ping", Arguments: json.RawMessage(`{"x":1}`)},
 		{Name: "boom", Arguments: json.RawMessage(`{}`)},
 	}
 	if calls := provider.Calls(); !reflect.DeepEqual(calls, wantCalls) {
-		t.Errorf("provider calls = %+v, want %+v", calls, wantCalls)
+		t.Errorf("the provider was called %+v; want %+v", calls, wantCalls)
 	}
 }
 
@@ -331,10 +341,10 @@ func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 
 	_, err := c.Step(t.Context(), engine.Request{Tools: provider})
 	if !errors.Is(err, boom) {
-		t.Errorf("Step: %v, want %v", err, boom)
+		t.Errorf("Step(req) = %v; want %v", err, boom)
 	}
 	if sErr := <-serverErr; !errors.Is(sErr, context.Canceled) {
-		t.Errorf("served tool call: %v, want %v", sErr, context.Canceled)
+		t.Errorf("Call(ping) in the served engine = %v; want %v", sErr, context.Canceled)
 	}
 }
 
@@ -366,7 +376,7 @@ func TestAToolCallWithNoToolOfferedEndsTheCall(t *testing.T) {
 
 	_, err := c.Step(t.Context(), engine.Request{})
 	if err == nil || !strings.Contains(err.Error(), `"ping"`) {
-		t.Fatalf("Step: %v, want an error that names the tool %q", err, "ping")
+		t.Errorf("Step(req) = %v; want an error that names the tool %q", err, "ping")
 	}
 }
 
@@ -386,13 +396,13 @@ func TestToolListErrorFailsStep(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("cannot list tools")
 	c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
-		t.Error("served engine should not be called when List fails")
+		t.Error("Step called the served engine; want no call when List fails")
 		return engine.Reply{}, nil
 	}))
 
 	_, err := c.Step(t.Context(), engine.Request{Tools: failingListProvider{err: boom}})
 	if !errors.Is(err, boom) {
-		t.Errorf("Step: %v, want %v", err, boom)
+		t.Errorf("Step(req) = %v; want %v", err, boom)
 	}
 }
 
@@ -424,13 +434,13 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 	<-inTool
 	cancel()
 	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Errorf("Step: %v, want %v", err, context.Canceled)
+		t.Errorf("Step(req) after cancel() = %v; want %v", err, context.Canceled)
 	}
 	if err := <-toolErr; !errors.Is(err, context.Canceled) {
-		t.Errorf("provider call: %v, want %v", err, context.Canceled)
+		t.Errorf("Call(wait) in the provider ended with %v; want %v", err, context.Canceled)
 	}
 	if err := <-serverErr; !errors.Is(err, context.Canceled) {
-		t.Errorf("served tool call: %v, want %v", err, context.Canceled)
+		t.Errorf("Call(wait) in the served engine = %v; want %v", err, context.Canceled)
 	}
 }
 
@@ -476,13 +486,13 @@ func TestToolCallsAreAnsweredWhileMessagesAreReported(t *testing.T) {
 		Watch: func(m dialog.Message) { watched = append(watched, m.Parts[0].Content) },
 	})
 	if err != nil {
-		t.Fatalf("Step: %v", err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	if reply.Message.Text() != "ok" {
-		t.Errorf("reply text = %q, want %q", reply.Message.Text(), "ok")
+		t.Errorf("Step(req) = the text %q; want %q", reply.Message.Text(), "ok")
 	}
 	if len(watched) == 0 || watched[len(watched)-1] != "step 4" {
-		t.Errorf("watched = %q, want \"step 4\" last", watched)
+		t.Errorf("Step(req) reported %q; want \"step 4\" last", watched)
 	}
 }
 
@@ -500,10 +510,10 @@ func TestWatchDoesNotBlockTheServedEngine(t *testing.T) {
 	}))
 	got, err := c.Step(t.Context(), engine.Request{Watch: func(dialog.Message) { <-reported }})
 	if err != nil {
-		t.Fatalf("Step: %v", err)
+		t.Fatalf("Step(req) = %v; want nil", err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("reply = %+v, want %+v", got, want)
+		t.Errorf("Step(req) = %+v; want %+v", got, want)
 	}
 }
 
@@ -518,7 +528,7 @@ func TestAProviderOfNoToolIsOfferedToTheServedEngine(t *testing.T) {
 		t.Fatalf("Step: %v", err)
 	}
 	if !<-offered {
-		t.Error("the served engine is offered no provider, want the provider of no tool")
+		t.Error("Step(req) offered the served engine no provider; want the provider of no tool")
 	}
 }
 
@@ -532,18 +542,18 @@ func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 	})))
 	stream, err := enginev1.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run: %v", err)
 	}
 	for _, event := range []*enginev1.RunRequest{
 		{Event: &enginev1.RunRequest_Start{Start: &enginev1.RunStart{OffersTools: true}}},
 		{Event: &enginev1.RunRequest_ToolResult{ToolResult: &enginev1.ToolResult{Id: "9"}}},
 	} {
 		if err := stream.Send(event); err != nil {
-			t.Fatal(err)
+			t.Fatalf("Send(%v): %v", event, err)
 		}
 	}
 	if err := <-called; status.Code(err) != codes.InvalidArgument {
-		t.Errorf("the tool call returns %v, want InvalidArgument", err)
+		t.Errorf("Call(ping) in the served engine = %v; want the code InvalidArgument", err)
 	}
 }
 
@@ -557,7 +567,7 @@ func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
 		provider.Add(tools.Tool{Name: name}, func(context.Context, json.RawMessage) (tools.Result, error) {
 			defer running.Add(-1)
 			if running.Add(1) > 1 {
-				t.Error("the provider was given two calls at once")
+				t.Error("the provider was given two calls at once; want one at a time")
 			}
 			return tools.Result{Content: "of " + name}, nil
 		})
@@ -575,7 +585,7 @@ func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
 	for range 20 {
 		reply, err := c.Step(t.Context(), engine.Request{Tools: provider})
 		if got := reply.Message.Text(); err != nil || got != "of first,of second" {
-			t.Fatalf("Step returned %q, %v; want %q", got, err, "of first,of second")
+			t.Errorf("Step(req) = %q, %v; want %q, nil", got, err, "of first,of second")
 		}
 	}
 }
