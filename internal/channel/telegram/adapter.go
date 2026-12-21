@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -15,6 +16,25 @@ const Name = "telegram"
 
 // tokenRefused is the installer's line under a token Telegram does not know.
 const tokenRefused = "Telegram refused this token."
+
+// variables are the channel's variables of the environment.
+type variables struct {
+	API
+	// PollTimeout is how long Telegram holds a getUpdates call open when there is nothing to deliver.
+	PollTimeout environment.Seconds `env:"DUQ_TELEGRAM_POLL_TIMEOUT,required,notEmpty"`
+	// PollGrace is how much longer than PollTimeout the channel waits for Telegram's answer to a getUpdates call.
+	PollGrace environment.Seconds `env:"DUQ_TELEGRAM_POLL_GRACE,required,notEmpty"`
+	// The drafts are Telegram's two limits of draft calls to one chat: at most so many calls within so many seconds.
+	DraftsShort        environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_SHORT,required,notEmpty"`
+	DraftsShortSeconds environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
+	DraftsLong         environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
+	DraftsLongSeconds  environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
+}
+
+// API is the variable of the Bot API's address, which the installer's check of a token reads too.
+type API struct {
+	APIURL url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
+}
 
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer.
 func Adapter() adapter.Adapter {
