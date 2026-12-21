@@ -71,10 +71,8 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 			return err
 		}
 	}
-	if !t.started {
-		if err := tr.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
-			return err
-		}
+	if err := tr.ledger.start(ctx, t); err != nil {
+		return err
 	}
 	return tr.runEngineStep(ctx, t)
 }

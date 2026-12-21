@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
@@ -400,6 +401,31 @@ type failingJournal struct{ *journaltest.Journal }
 var errJournal = errors.New("the journal is unreachable")
 
 func (failingJournal) Append(context.Context, ...journal.Event) error { return errJournal }
+
+// appendsJournal is a journal in memory that records the types of the events of each append.
+type appendsJournal struct {
+	*journaltest.Journal
+	mu      sync.Mutex
+	appends [][]string
+}
+
+func (j *appendsJournal) Append(ctx context.Context, events ...journal.Event) error {
+	appended := make([]string, 0, len(events))
+	for _, e := range events {
+		appended = append(appended, e.Type)
+	}
+	j.mu.Lock()
+	j.appends = append(j.appends, appended)
+	j.mu.Unlock()
+	return j.Journal.Append(ctx, events...)
+}
+
+// Appends returns the types of the events of each append, in order.
+func (j *appendsJournal) Appends() [][]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return slices.Clone(j.appends)
+}
 
 func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	t.Parallel()

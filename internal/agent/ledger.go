@@ -51,6 +51,22 @@ func (l *ledger) append(ctx context.Context, seq int64, eventType string, data a
 	return l.appendAll(ctx, e)
 }
 
+// start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one
+// append; with neither there is nothing to append.
+func (l *ledger) start(ctx context.Context, t *turn, events ...journal.Event) error {
+	if !t.started {
+		started, err := event(t.seq, turnStarted, struct{}{})
+		if err != nil {
+			return err
+		}
+		events = append([]journal.Event{started}, events...)
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	return l.appendAll(ctx, events...)
+}
+
 // appendAll appends the events and reads the journal.
 func (l *ledger) appendAll(ctx context.Context, events ...journal.Event) error {
 	if err := l.journal.Append(ctx, events...); err != nil {

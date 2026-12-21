@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -876,9 +877,9 @@ func TestSecondButtonPressOnDecidedApprovalDoesNothing(t *testing.T) {
 	}
 }
 
-func TestUnknownApprovalIDDoesNothing(t *testing.T) {
+func TestPipelineATurnThatEndsWithoutAStepIsWrittenInOneAppend(t *testing.T) {
 	t.Parallel()
-	j := journaltest.New()
+	j := &appendsJournal{Journal: journaltest.New()}
 	primary := &approvalChannel{plainChannel: plainChannel{name: "primary"}}
 	ids := pairAccounts(t, identity.Account{Channel: "primary", ExternalID: "42", Address: "42"})
 	toolsMem := deleteNoteProvider("deleted", false, nil)
@@ -903,6 +904,10 @@ func TestUnknownApprovalIDDoesNothing(t *testing.T) {
 	}
 	if got := eventsOfType(t, j, answerWithheld); len(got) != 1 {
 		t.Fatalf("answer.withheld count = %d, want 1", len(got))
+	}
+	appends := j.Appends()
+	if got := appends[len(appends)-2:]; !reflect.DeepEqual(got, [][]string{{turnStarted, turnFinished}, {answerWithheld}}) {
+		t.Fatalf("the press ended with the appends %v, want turn.started and turn.finished in one, then answer.withheld", got)
 	}
 }
 
