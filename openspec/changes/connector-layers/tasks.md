@@ -12,7 +12,7 @@
 ## 3. Written once
 
 - [x] 3.1 The transports, `named`, `asked` (D-5)
-- [ ] 3.2 The test of `Pipeline: A name that is no tool is an error result`; `Manager.Tools`, `Manager.Call`, the thin provider (D-6)
+- [x] 3.2 The test of `Pipeline: A name that is no tool is an error result`; `Manager.Tools`, `Manager.Call`, the thin provider (D-6)
 - [ ] 3.3 The two names unexported (D-7)
 
 ## 4. The rules
