@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -101,14 +102,17 @@ func source(refresh, ctx context.Context, o *connectors.OAuth, g grant) oauth2.T
 
 // keeping is a token source that gives its token while it is valid; then, by a renewal of the server's Grants, it
 // takes the token of the grant kept last, or renews that one and keeps it, so that of two sessions only the first
-// renews.
+// renews. Its mu guards its token.
 type keeping struct {
 	ctx, refresh context.Context //nolint:containedctx // oauth2.TokenSource.Token takes no context: the grant is kept on the session's.
 	oauth        *connectors.OAuth
+	mu           sync.Mutex
 	token        *oauth2.Token
 }
 
 func (k *keeping) Token() (*oauth2.Token, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	if k.token.Valid() {
 		return k.token, nil
 	}
