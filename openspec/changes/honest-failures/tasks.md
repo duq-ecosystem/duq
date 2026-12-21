@@ -17,7 +17,7 @@
 
 ## 3. Discovery
 
-- [ ] 3.1 The tests of `A call of a tool with an unreadable schema is refused` and `A search passes a tool with an unreadable schema`; D-12
+- [x] 3.1 The tests of `A call of a tool with an unreadable schema is refused` and `A search passes a tool with an unreadable schema`; D-12
 
 ## 4. Checks
 

@@ -251,3 +251,31 @@ func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 		t.Fatalf("the provider was called %+v, want no call", calls)
 	}
 }
+
+func TestPipelineACallOfAToolWithAnUnreadableSchemaIsRefused(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"$ref":"#/$defs/missing"}}}`)}, nil)
+
+	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+
+	if !res.IsError || !strings.HasPrefix(res.Content, "the schema of a_x cannot be read: ") {
+		t.Fatalf("tool_call returned %+v, want an error that names the tool and the cause", res)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Fatalf("the provider was called %+v, want no call", calls)
+	}
+}
+
+func TestPipelineASearchPassesAToolWithAnUnreadableSchema(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_bad", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)}, nil)
+
+	res := call(t, discovery.New(mem, limits), "tool_search", `{"query":"bad"}`)
+
+	if want := `{"tools":[{"name":"a_bad","description":"","required":null}],"more":0}`; res.IsError || res.Content != want {
+		t.Fatalf("tool_search returned %+v, want %s", res, want)
+	}
+}
