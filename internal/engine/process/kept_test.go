@@ -37,9 +37,14 @@ func runningFor(k *process.Kept[*runtime], key string) (*runtime, error) {
 	})
 }
 
+// kept returns the frame of cfg whose bridge listens in the test's process.
+func kept(cfg adapter.Config) *process.Kept[*runtime] {
+	return process.NewKept[*runtime](cfg, mcpbridge.New(cfg.Log, (&processtest.Bridge{}).Listen))
+}
+
 func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 	t.Parallel()
-	k := process.NewKept[*runtime](adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
+	k := kept(adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
 	first, firstErr := runningFor(k, "a")
 	again, againErr := runningFor(k, "a")
 	other, otherErr := runningFor(k, "b")
@@ -61,7 +66,7 @@ func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 
 func TestARuntimeThatExitedIsStartedAgain(t *testing.T) {
 	t.Parallel()
-	k := process.NewKept[*runtime](adapter.Config{Log: slog.New(slog.DiscardHandler)})
+	k := kept(adapter.Config{Log: slog.New(slog.DiscardHandler)})
 	first, err := runningFor(k, "a")
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +105,7 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			k := process.NewKept[*runtime](adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
+			k := kept(adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
 			ran := false
 			reply, err := k.Run(t.Context(), c.provider, func(_ context.Context, offer mcpbridge.Offer) (process.Answer, error) {
 				ran = true

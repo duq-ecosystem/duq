@@ -1,10 +1,12 @@
 package claude
 
 import (
-	"bufio"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,12 +14,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
+	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
 // result is a result line of a call that ended well.
@@ -36,7 +42,7 @@ func scripted(t *testing.T, credentials adapter.Credentials, scripts ...[]string
 	e := newEngine(adapter.Config{
 		Model: "model", Timeout: time.Minute, Log: slog.New(slog.DiscardHandler), Credentials: credentials,
 		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
-	})
+	}, (&processtest.Bridge{}).Listen)
 	var commands []started
 	e.spawn = processtest.Spawn(func(args, env []string) *process.Process {
 		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
@@ -187,39 +193,106 @@ func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
 	}
 }
 
-func TestTheMCPFlagsArePassedExactlyWhenAConfigurationIsGiven(t *testing.T) {
-	t.Parallel()
-	cfg := adapter.Config{Model: "model", Place: adapter.Place{Dir: "/d"}}
-	without := arguments(cfg, run{system: "system", session: "s"}, true)
-	with := arguments(cfg, run{system: "system", session: "s", tools: true}, true)
-	if slices.Contains(without, "--mcp-config") || !slices.Equal(with[len(without):], []string{"--mcp-config", "/d/claude/mcp.json", "--allowedTools", "mcp__duq__*"}) {
-		t.Fatalf("the arguments are %q without a configuration and %q with one", without, with)
+// offering returns an engine whose CLI, when it is given Duq's MCP configuration, calls read_note through it as the
+// configuration names, then reports a use of the tool used; the provider whose tools a step offers; and the arguments
+// of every start.
+func offering(t *testing.T, used string) (*Engine, *toolstest.Memory, *[][]string) {
+	t.Helper()
+	bridge := &processtest.Bridge{}
+	e := newEngine(adapter.Config{
+		Model: "model", Timeout: time.Minute, Log: slog.New(slog.DiscardHandler), Credentials: enginetest.Kept("token"),
+		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
+	}, bridge.Listen)
+	var starts [][]string
+	e.spawn = processtest.Spawn(func(args, _ []string) *process.Process {
+		starts = append(starts, args)
+		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
+		go func() {
+			lines := []string{result}
+			if i := slices.Index(args, "--mcp-config"); i >= 0 {
+				callThrough(t, bridge, args[i+1])
+				lines = append([]string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + used + `"}]}}`}, lines...)
+			}
+			writeLines(out, lines)
+		}()
+		return proc
+	})
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "read_note"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: "body of " + string(args)}, nil
+	})
+	return e, provider, &starts
+}
+
+// callThrough calls read_note as the CLI does, through the server of the MCP configuration at path.
+func callThrough(t *testing.T, bridge *processtest.Bridge, path string) {
+	t.Helper()
+	var config struct {
+		MCPServers map[string]struct {
+			Type    string            `json:"type"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
+	if err == nil {
+		err = json.Unmarshal(data, &config)
+	}
+	duq := config.MCPServers["duq"]
+	if err != nil || len(config.MCPServers) != 1 || duq.Type != "http" {
+		t.Errorf("the MCP configuration is %s, %v; want Duq's server alone, of type http", data, err)
+		return
+	}
+	if err := call(t.Context(), bridge.Client(duq.Headers["Authorization"]), duq.URL); err != nil {
+		t.Errorf("the call through the MCP configuration failed: %v", err)
 	}
 }
 
-func TestTheMCPConfigurationNamesTheBridgeInAFileOfItsOwnerOnly(t *testing.T) {
+// call calls read_note with the path a.md as a runtime whose HTTP client is client, at url.
+func call(ctx context.Context, client *http.Client, url string) error {
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "runtime"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: url, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "a.md"}})
+	return errors.Join(err, session.Close())
+}
+
+// Pipeline: The tools of a step reach the runtime of a test through Step.
+func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T) {
 	t.Parallel()
-	cfg := adapter.Config{Place: adapter.Place{Dir: t.TempDir()}}
-	path := filepath.Join(cfg.Place.Dir, "claude", "mcp.json")
-	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+	e, provider, starts := offering(t, "mcp__duq__read_note")
+	reply, err := e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeMCPConfig(cfg, "http://127.0.0.1:4321/mcp", "Bearer secret-token"); err != nil {
+	if _, err := e.Step(t.Context(), hello); err != nil {
 		t.Fatal(err)
 	}
+
+	path := filepath.Join(e.cfg.Place.Dir, "claude", "mcp.json")
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
-	want := `{"mcpServers":{"duq":{"type":"http","url":"http://127.0.0.1:4321/mcp","headers":{"Authorization":"Bearer secret-token"}}}}`
-	if err != nil || string(data) != want || info.Mode().Perm() != 0o600 {
-		t.Fatalf("the file %s of mode %o holds %s, %v; want %s of mode 600", path, info.Mode().Perm(), data, err, want)
+	parts := reply.Message.Parts
+	if info.Mode().Perm() != 0o600 || len(*starts) != 2 ||
+		!slices.Equal((*starts)[0][len((*starts)[0])-4:], []string{"--mcp-config", path, "--allowedTools", "mcp__duq__*"}) ||
+		slices.Contains((*starts)[1], "--mcp-config") {
+		t.Fatalf("the configuration is of mode %o and the CLI started with %q; want mode 600, named with tools only", info.Mode().Perm(), *starts)
+	}
+	if len(parts) != 3 || parts[0].Name != "read_note" || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1 {
+		t.Fatalf("the step returned the parts %+v; want the call of read_note, its response and the text", parts)
 	}
 }
 
-// TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered calls a process that offers tools directly: a step offers them
-// only through the bridge's listener, which a unit test does not open.
 func TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -229,15 +302,9 @@ func TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered(t *testing.T) {
 		{tool: "mcp__duq__read_note"},
 		{tool: "Bash", want: engine.ErrToolRejected},
 	} {
-		e, _ := scripted(t, enginetest.Kept("token"))
-		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
-		go writeLines(out, []string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + tc.tool + `"}]}}`, result})
-		p := &cli{run: run{tools: true}, proc: proc, out: bufio.NewReader(proc.Stdout)}
-		if _, err := e.call(t.Context(), p, []string{"hi"}, nil); !errors.Is(err, tc.want) {
+		e, provider, _ := offering(t, tc.tool)
+		if _, err := e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider}); !errors.Is(err, tc.want) {
 			t.Errorf("a use of %s with tools offered ended with %v, want %v", tc.tool, err, tc.want)
-		}
-		if err := proc.Stop(); err != nil {
-			t.Error(err)
 		}
 	}
 }
