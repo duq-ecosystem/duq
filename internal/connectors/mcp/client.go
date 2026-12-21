@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -175,7 +176,11 @@ func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arg
 		}
 		content := strings.Join(lines, "\n")
 		if len(content) > c.result {
-			content = fmt.Sprintf("%s… (cut: the result was %d bytes)", content[:c.result], len(content))
+			bound := c.result
+			for !utf8.RuneStart(content[bound]) {
+				bound--
+			}
+			content = fmt.Sprintf("%s… (cut: the result was %d bytes)", content[:bound], len(content))
 		}
 		out = tools.Result{Content: content, IsError: res.IsError}
 		return nil
