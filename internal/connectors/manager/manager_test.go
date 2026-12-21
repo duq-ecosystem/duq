@@ -867,3 +867,36 @@ func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
 	}
 	f.expectNoConnectors(t)
 }
+
+// brokenSecrets is the store of secrets in memory whose Get or Delete fails.
+type brokenSecrets struct {
+	*secretstest.Memory
+	get, del bool
+}
+
+func (s brokenSecrets) Get(ctx context.Context, name string) (string, error) {
+	if s.get {
+		return "", errBroken
+	}
+	return s.Memory.Get(ctx, name)
+}
+
+func (s brokenSecrets) Delete(ctx context.Context, name string) error {
+	if s.del {
+		return errBroken
+	}
+	return s.Memory.Delete(ctx, name)
+}
+
+func TestPipelineARefreshFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Free, "a")
+	f.serve("srv.test", sdkTool("a", "Does a"))
+
+	got, err := f.over(t, f.store, brokenSecrets{Memory: f.secrets, get: true}).Refresh(t.Context(), "srv")
+
+	if !errors.Is(err, errBroken) || got != "" {
+		t.Fatalf("Refresh returned %q, %v; want no text and the store's error", got, err)
+	}
+}

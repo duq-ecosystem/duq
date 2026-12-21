@@ -356,8 +356,11 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 		return "", err
 	}
 	definitions, failed, err := m.definitions(ctx, c)
-	if err := errors.Join(err, failed); err != nil {
-		return c.Title + " did not answer: " + err.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
+	switch {
+	case err != nil:
+		return "", err
+	case failed != nil:
+		return c.Title + " did not answer: " + failed.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 	}
 	after, _ := m.choose(c, definitions)
 	added, changed, gone := compare(before, after)
