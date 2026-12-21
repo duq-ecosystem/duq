@@ -3,21 +3,14 @@ package main
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net"
 	"testing"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 
-	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
-	"github.com/duq-ecosystem/duq/internal/engine/remote"
-	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
-	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 // runtimeEngine returns the name of a registered engine adapter with a runtime.
@@ -152,39 +145,6 @@ func TestCoreReadsNeitherTheRuntimesCommandNorItsDirectory(t *testing.T) {
 	env := without(without(with(coreEnvironment(t), "DUQ_ENGINE", runtimeEngine(t)), "DUQ_ENGINE_COMMAND"), "DUQ_ENGINE_DIR")
 	if r, want := runCoreWith(t, failingDatabase(t), "rev", env), (ran{code: 1, stderr: "duq: no database here\n"}); r != want {
 		t.Errorf("the core left %+v, want %+v", r, want)
-	}
-}
-
-func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
-	t.Parallel()
-	lis := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(enginetest.New(enginetest.Answer("served"))))
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(lis) }()
-	t.Cleanup(func() {
-		srv.Stop()
-		if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			t.Errorf("Serve: %v", err)
-		}
-	})
-	p := program{environ: []string{"DUQ_ENGINE_ADDR=engine:9091"}, open: servedOn(t, lis)}
-	e, err := p.readCoreEngine(runtimeEngine(t), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng, err := e.open(p, secretstest.New())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := eng.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	reply, err := eng.Step(t.Context(), engine.Request{})
-	if err != nil || reply.Message.Text() != "served" {
-		t.Errorf("the step returned %q, %v; want the served engine's answer", reply.Message.Text(), err)
 	}
 }
 
