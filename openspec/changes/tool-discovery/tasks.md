@@ -24,7 +24,7 @@
 
 ## 3. Documents
 
-- [ ] 3.1 `docs/architecture.md`, `AGENTS.md` (the rows of `internal/tools`, `internal/discovery`,
+- [x] 3.1 `docs/architecture.md`, `AGENTS.md` (the rows of `internal/tools`, `internal/discovery`,
       `internal/connectors`, `internal/agent`, `cmd/duq`), `README.md`
 
 ## 4. Checks

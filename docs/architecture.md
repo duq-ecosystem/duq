@@ -37,8 +37,10 @@ connects to Duq by MCP or by A2A.
   build adapters and hand them to the application.
 - **A-3** Imports. `internal/dialog` imports the standard library only. A port package imports the standard library
   and `internal/dialog`; `internal/engine` also imports `internal/tools`. `internal/approval` imports the standard
-  library and `internal/tools` only and is imported only by `cmd/duq` and `internal/agent`. `internal/agent` imports the
-  standard library, `internal/dialog`, `internal/approval` and port packages. An adapter imports its port,
+  library and `internal/tools` only and is imported only by `cmd/duq` and `internal/agent`. `internal/discovery`
+  imports the standard library, `internal/tools` and `github.com/google/jsonschema-go/jsonschema` only and is imported
+  only by `internal/agent`. `internal/agent` imports the standard library, `internal/dialog`, `internal/approval`,
+  `internal/discovery` and port packages. An adapter imports its port,
   `internal/dialog`, `internal/gen`, `internal/environment` and its library; it imports no other adapter and not
   `internal/agent`. `internal/engine/mcpbridge` imports the standard library, `internal/dialog`, `internal/tools` and
   `github.com/modelcontextprotocol/go-sdk`, and is imported only by `internal/engine/claude` and
@@ -86,7 +88,9 @@ connects to Duq by MCP or by A2A.
 - **A-12** P-4 runs as a host service with root rights, never inside a container. Every tool call from every engine
   (including runtime adapters serving tools over the loopback MCP bridge `internal/engine/mcpbridge` built on
   `github.com/modelcontextprotocol/go-sdk`) passes through `internal/approval`; a tool marked with consequences runs
-  only after the owner's explicit confirmation (`owner-approval`).
+  only after the owner's explicit confirmation (`owner-approval`). A tool of a connected server is not listed to the
+  model: `internal/discovery` over the gate's view of a step finds it by `tool_search` and calls it by `tool_call`,
+  which reaches the gate as the tool it names (`tool-discovery`).
 - **A-13** A scenario is verified on the production installation against the real Telegram, the real engine runtimes
   and the real model provider before its change is archived. A defect found there is fixed before the capability is
   called done.
