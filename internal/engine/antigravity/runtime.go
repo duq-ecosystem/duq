@@ -57,7 +57,7 @@ func (c *call) message() dialog.Message {
 func (rt *runtime) Process() *process.Process { return rt.proc }
 
 // start starts the process with the agent file of system already written, and initializes the connection. The
-// process outlives ctx: it stops with stop.
+// process outlives ctx: it stops with the engine's Stop or Close.
 func start(ctx context.Context, cfg adapter.Config, system string, mcp mcpConfig) (*runtime, error) {
 	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
@@ -270,9 +270,6 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 // allowsTool reports whether the tool call is of a tool offered by Duq's MCP server: the runtime's call_mcp_tool that
 // names the server and the tool in its input.
 func allowsTool(offered map[string]bool, tc acp.ToolCallUpdate) bool {
-	if len(offered) == 0 {
-		return false
-	}
 	name, ok := tc.Name.Value()
 	if !ok {
 		return false

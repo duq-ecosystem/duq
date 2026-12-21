@@ -62,7 +62,7 @@ func TestARuntimeThatExitedIsStartedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := first.proc.Kill(); err != nil || !errors.Is(first.proc.Err(), processtest.ErrKilled) {
-		t.Fatal(err)
+		t.Fatalf("Kill returned %v and the wait %v, want nil and %v", err, first.proc.Err(), processtest.ErrKilled)
 	}
 	again, err := runningFor(k, "a")
 	if err != nil || again == first {

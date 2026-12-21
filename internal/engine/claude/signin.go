@@ -4,7 +4,7 @@
 // "claude setup-token" has no machine-readable mode: "claude setup-token --help" lists no option but --help, and the
 // Claude Code documentation (https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) says that the
 // token prints to the terminal and is not saved anywhere. So the sign-in runs the CLI on a pseudo-terminal that passes
-// the owner's terminal through, the CLI's own screen, and reads the token off the screen the CLI leaves when it exits.
+// the owner's terminal through, the CLI's own screen, and reads the token off the CLI's screen while it runs.
 // It reads nothing else and types nothing: the owner reads the CLI's link and types the code into the CLI.
 // From the moment the token appears on the CLI's screen, the owner's terminal receives only the control sequences of
 // the CLI's output, so the token stays out of the terminal's screen and scrollback.
@@ -59,11 +59,11 @@ func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, t adapte
 	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
 		return err
 	}
-	token, shown, err := onTerminal(command(ctx, cfg, "", "setup-token"), t.In, t.Out)
+	token, err := onTerminal(command(ctx, cfg, "", "setup-token"), t.In, t.Out)
 	if err != nil {
 		return err
 	}
-	if !shown {
+	if token == "" {
 		return errNoToken
 	}
 	return d.Check(ctx, func(ctx context.Context) error {
@@ -78,24 +78,24 @@ func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, t adapte
 // and what it prints to out until its screen shows the beginning of a token, and returns the last whole token its
 // screen showed and whether it showed one. A terminal program draws by moving the cursor, so its text is read off a
 // screen, not out of its output. Every return after cmd started kills cmd and waits for it.
-func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, shown bool, err error) {
+func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, err error) {
 	size, err := pty.GetsizeFull(in)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	state, err := term.MakeRaw(int(in.Fd()))
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, term.Restore(int(in.Fd()), state)) }()
 	input, err := cancelreader.NewReader(in)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, input.Close()) }()
 	terminal, err := pty.StartWithSize(cmd, size)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, terminal.Close()) }()
 	defer func() {
@@ -119,9 +119,9 @@ func onTerminal(cmd *exec.Cmd, in *os.File, out io.Writer) (token string, shown 
 	// What the owner's terminal sends from now on is its next reader's, such as a terminal's late reply to a query of
 	// the CLI: the copy stops reading it.
 	if err := errors.Join(copied, stopTyping(input, typed)); err != nil {
-		return "", false, err
+		return "", err
 	}
-	return drawn.token, drawn.token != "", nil
+	return drawn.token, nil
 }
 
 // untilToken passes the CLI's output to the owner's terminal out and draws it on screen. Once the screen holds the

@@ -45,7 +45,7 @@ type Place struct {
 	Command string
 	// Dir is the absolute path of the directory that holds everything the runtime stores.
 	Dir string
-	// Path is the value of PATH the runtime is started with.
+	// Path is the value of PATH the runtime is started with, for an adapter that passes it.
 	Path string
 }
 
