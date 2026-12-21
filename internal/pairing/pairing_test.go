@@ -18,11 +18,11 @@ func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 	first, second := pairing.Code(), pairing.Code()
 	for _, code := range []string{first, second} {
 		if len(code) != 8 || strings.Trim(code, alphabet) != "" {
-			t.Errorf("the code %q is not 8 characters of %s", code, alphabet)
+			t.Errorf("Code() = %q; want 8 characters of %s", code, alphabet)
 		}
 	}
 	if first == second {
-		t.Errorf("two codes are both %q", first)
+		t.Errorf("Code(), Code() = %q, %q; want two different codes", first, second)
 	}
 }
 
@@ -34,7 +34,7 @@ func TestAPersonWhoSendsThePairingCodeBecomesTheOwner(t *testing.T) {
 	ch.Pair("CODE2345", person)
 	got, err := pairing.Owner(t.Context(), ids, ch.Pairing(), "chat", "CODE2345")
 	if err != nil || got != person {
-		t.Fatalf("Owner() = %+v, %v; want %+v, nil", got, err, person)
+		t.Fatalf("pairing.Owner(chat, CODE2345) = %+v, %v; want %+v, nil", got, err, person)
 	}
 	_, accounts, ok, err := ids.Owner(t.Context())
 	if want := []identity.Account{{Channel: "chat", ExternalID: "42", Address: "chat 42"}}; err != nil || !ok ||
@@ -47,7 +47,7 @@ func TestThePersonOfAnIdentifierBecomesTheOwner(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()
 	if err := pairing.OwnerByIdentifier(t.Context(), ids, "chat", "42"); err != nil {
-		t.Fatalf("OwnerByIdentifier() returned %v", err)
+		t.Fatalf("OwnerByIdentifier(chat, 42) = %v; want nil", err)
 	}
 	_, accounts, ok, err := ids.Owner(t.Context())
 	if want := []identity.Account{{Channel: "chat", ExternalID: "42", Address: "42"}}; err != nil || !ok ||
