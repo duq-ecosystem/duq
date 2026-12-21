@@ -51,9 +51,8 @@ type signIn struct {
 	ready  chan struct{}
 	link   string
 	answer string
-	// states are the states of its links, and failed the error its fetch ended with, guarded by the SignIns' mu.
+	// states are the states of its links, guarded by the SignIns' mu.
 	states []string
-	failed error
 }
 
 // give sets the link or the answer of the sign-in once.
@@ -75,32 +74,21 @@ func (s *signIn) linked() bool {
 }
 
 // fetch returns the fetch of the sign-in p: it keeps the state of the link, gives p the link, and waits for the
-// callback of the state or the end of ctx. The SDK asks again within the same session after a fetch that failed, as
-// it falls back from server/discover to initialize: a fetch after one that failed fails with its error at once.
+// callback of the state or the end of ctx.
 func (s *SignIns) fetch(p *signIn) connectors.Fetch {
 	return func(ctx context.Context, link, state string) (connectors.Authorization, error) {
 		got := make(chan callback, 1)
 		s.mu.Lock()
-		failed := p.failed
-		if failed == nil {
-			s.states[state] = got
-			p.states = append(p.states, state)
-		}
+		s.states[state] = got
+		p.states = append(p.states, state)
 		s.mu.Unlock()
-		if failed != nil {
-			return connectors.Authorization{}, failed
-		}
 		p.give(link, "")
-		var c callback
 		select {
-		case c = <-got:
+		case c := <-got:
+			return c.authorization, c.err
 		case <-ctx.Done():
-			c.err = ctx.Err()
+			return connectors.Authorization{}, ctx.Err()
 		}
-		s.mu.Lock()
-		p.failed = c.err
-		s.mu.Unlock()
-		return c.authorization, c.err
 	}
 }
 

@@ -214,20 +214,22 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	})
 }
 
-func TestAFetchThatFailsEndsTheSignInWithItsError(t *testing.T) {
+func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	t.Parallel()
 	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
 	refused := errors.New("refused")
+	fetches := 0
 
 	_, err := c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: unsigned(),
 	}, func(context.Context, string, string) (connectors.Authorization, error) {
+		fetches++
 		return connectors.Authorization{}, refused
 	})
 
-	if !errors.Is(err, refused) {
-		t.Fatalf("SignIn returned %v, want the error of the fetch", err)
+	if !errors.Is(err, refused) || fetches != 1 {
+		t.Fatalf("SignIn returned %v after %d fetches, want the error of the fetch after one", err, fetches)
 	}
 }
 

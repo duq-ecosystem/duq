@@ -39,9 +39,12 @@ func refuse(context.Context, string, string) (connectors.Authorization, error) {
 }
 
 // handler returns the SDK's handler of the sign-in o of a session in ctx: it starts from the kept grant, signs in
-// by fetch, and keeps a grant it is given or renews.
+// by fetch, and keeps a grant it is given or renews. The SDK asks for a code again within the session after a fetch
+// that failed, as it falls back from server/discover to initialize: fetch is asked once, and its error is the answer
+// to every later ask.
 func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connectors.Fetch) (*auth.AuthorizationCodeHandler, error) {
 	authClient := &http.Client{Transport: c.transport}
+	var failed error
 	config := &auth.AuthorizationCodeHandlerConfig{
 		ClientIDMetadataDocumentConfig: &auth.ClientIDMetadataDocumentConfig{URL: o.Client.ClientID},
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
@@ -55,12 +58,16 @@ func (c *Client) handler(ctx context.Context, o *connectors.OAuth, fetch connect
 		RequestRefreshToken: true,
 		Client:              authClient,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+			if failed != nil {
+				return nil, failed
+			}
 			link, err := url.Parse(args.URL)
 			if err != nil {
 				return nil, err
 			}
 			a, err := fetch(ctx, args.URL, link.Query().Get("state"))
 			if err != nil {
+				failed = err
 				return nil, err
 			}
 			return &auth.AuthorizationResult{Code: a.Code, State: a.State, Iss: a.Iss}, nil
