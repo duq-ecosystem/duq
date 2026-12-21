@@ -65,7 +65,7 @@ func approvalCard(card channel.ApprovalCard) []block {
 
 // ResolveApproval removes the inline keyboard from messageID at address. It treats Telegram's "message is not modified"
 // response as nil so repeated resolutions after a restart succeed idempotently.
-func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string, _ channel.ApprovalStatus) error {
+func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string) error {
 	chatID, err := chat(address)
 	if err != nil {
 		return err

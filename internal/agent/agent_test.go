@@ -45,7 +45,7 @@ func (*refusingChannel) SendApproval(context.Context, string, channel.ApprovalCa
 	return "", errUnreachable
 }
 
-func (*refusingChannel) ResolveApproval(context.Context, string, string, channel.ApprovalStatus) error {
+func (*refusingChannel) ResolveApproval(context.Context, string, string) error {
 	return errUnreachable
 }
 
