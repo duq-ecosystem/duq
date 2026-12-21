@@ -645,6 +645,12 @@ linters:
               desc: a <port>test package is imported by test files only (D-3)
             - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest
               desc: a <port>test package is imported by test files only (D-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/channel/channeltest
+              desc: a <port>test package is imported by test files only (agent-runner D-1)
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/enginetest
+              desc: a <port>test package is imported by test files only (agent-runner D-1)
+            - pkg: github.com/duq-ecosystem/duq/internal/command/commandtest
+              desc: a <port>test package is imported by test files only (agent-runner D-1)
     interfacebloat:
       max: 5
     cyclop:

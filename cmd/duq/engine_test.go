@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
@@ -165,20 +165,11 @@ func TestCoreReadsNeitherTheRuntimesCommandNorItsDirectory(t *testing.T) {
 	assertExit(t, runCoreWith(t, failingDatabase(t), "rev", env), 1, "duq: no database here")
 }
 
-// answering is an engine.Engine of the test that answers every step with the text answer.
-type answering string
-
-func (a answering) Step(context.Context, engine.Request) (engine.Reply, error) {
-	return engine.Reply{Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: string(a)}}}}, nil
-}
-
-func (answering) Close() error { return nil }
-
 func TestTheCoresEngineOfARuntimeIsTheEngineServedAtItsAddress(t *testing.T) {
 	t.Parallel()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(answering("served")))
+	enginev1.RegisterEngineServiceServer(srv, remote.NewServer(enginetest.New(enginetest.Answer("served"))))
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(lis) }()
 	t.Cleanup(func() {

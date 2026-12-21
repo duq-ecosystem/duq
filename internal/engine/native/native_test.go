@@ -15,6 +15,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -91,39 +92,18 @@ func unreachable() engine.Config {
 	return engine.Config{URL: "http://provider.invalid", Timeout: time.Minute, Transport: unreachableTransport{}}
 }
 
-// answers is a sign-in dialogue in which the owner types the given answers in order. It records the errors of the
-// checks it ran.
-type answers struct {
-	given   []string
-	asked   []string
-	checked []error
-}
-
-func (a *answers) Check(ctx context.Context, run func(context.Context) error) error {
-	err := run(ctx)
-	a.checked = append(a.checked, err)
-	return err
-}
-
-func (a *answers) Ask(_ context.Context, question string) (string, error) {
-	a.asked = append(a.asked, question)
-	answer := a.given[0]
-	a.given = a.given[1:]
-	return answer, nil
-}
-
 func TestTheSignInAsksForTheKeyAndChecksIt(t *testing.T) {
 	t.Parallel()
-	d := &answers{given: []string{"sk-sent"}}
+	d := &enginetest.Dialogue{Answers: []string{"sk-sent"}}
 	err := Login(t.Context(), unreachable(), d, engine.Terminal{})
-	if want := []string{"API key of the model provider"}; !slices.Equal(d.asked, want) {
-		t.Fatalf("the sign-in asked %q, want %q", d.asked, want)
+	if want := []string{"API key of the model provider"}; !slices.Equal(d.Asked, want) {
+		t.Fatalf("the sign-in asked %q, want %q", d.Asked, want)
 	}
 	if !errors.Is(err, errNoRoute) {
 		t.Fatalf("Login returned %v, want the failure of asking the unreachable provider about the key", err)
 	}
-	if len(d.checked) != 1 || !errors.Is(d.checked[0], errNoRoute) {
-		t.Errorf("the dialogue's checks ended with %v, want the one check of the key", d.checked)
+	if len(d.Checked) != 1 || !errors.Is(d.Checked[0], errNoRoute) {
+		t.Errorf("the dialogue's checks ended with %v, want the one check of the key", d.Checked)
 	}
 }
 
@@ -192,14 +172,6 @@ func TestTheAdapterHasNoRuntime(t *testing.T) {
 	}
 }
 
-type staticCredentials string
-
-func (c staticCredentials) Load(context.Context) (string, bool, error) {
-	return string(c), true, nil
-}
-func (c staticCredentials) Save(context.Context, string) error { return nil }
-func (c staticCredentials) Remove(context.Context) error       { return nil }
-
 type streamTransport struct {
 	streams  []string
 	requests [][]byte
@@ -231,7 +203,7 @@ func newTestEngine(tr http.RoundTripper) engine.Engine {
 		URL:         "http://provider.invalid",
 		Timeout:     time.Minute,
 		Transport:   tr,
-		Credentials: staticCredentials("sk-test"),
+		Credentials: enginetest.Kept("sk-test"),
 	})
 	if err != nil {
 		panic(err)
