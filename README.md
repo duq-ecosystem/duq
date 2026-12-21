@@ -85,7 +85,9 @@ flowchart LR
 
 Everything that makes Duq what it is lives in the core: the journal of the conversation, the context of every model
 call, the order of turns, the compaction of a long conversation, the keys. Every input, a message or the notice of a
-new version, is a fact of the journal, which is also the queue of inputs. A model runtime is replaceable behind one
+new version, is a fact of the journal, which is also the queue of inputs. The tools of the MCP servers you connect are
+not given to the model with every call: the model finds the one a request needs by a search over their names and
+descriptions, and calls it through the same confirmation as any other tool. A model runtime is replaceable behind one
 port and keeps nothing Duq depends on. `docs/architecture.md` states the processes, their connections and the rules the linter
 enforces; `docs/capabilities.md` lists what Duq does today and what is planned.
 
