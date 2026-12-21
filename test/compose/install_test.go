@@ -289,6 +289,26 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 	}
 }
 
+func TestThePipedAnswerAfterTheStatusesReachesItsQuestion(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+	image := builtImage(t)
+	// The installation names everything but the credential, so the credential's question is the first one, asked
+	// after the statuses of the step Database; its one answer has not the form of a credential, so the question is
+	// asked again, and the end of the answers ends the installer.
+	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", installation(t, image)) //nolint:gosec // G204: the installer the test took out of the image.
+	cmd.Env = append(os.Environ(), "DUQ_IMAGE="+image)
+	cmd.Stdin = strings.NewReader("not a credential\n")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err == nil {
+		t.Fatalf("the installer ended without an error\nstdout:\n%s", stdout.String())
+	}
+	prompt := defaultCredential(t).Prompt
+	if got := strings.Count(stdout.String(), prompt); got != 2 {
+		t.Errorf("the installer asked %q %d times, want twice: the answer was taken before it\nstdout:\n%s\nstderr:\n%s",
+			prompt, got, stdout.String(), stderr.String())
+	}
+}
+
 // withoutRuntime returns the first name, in sorted order, of an engine adapter without a runtime.
 func withoutRuntime(t *testing.T) string {
 	t.Helper()
