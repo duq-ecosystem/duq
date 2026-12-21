@@ -27,11 +27,11 @@ func Public(log *slog.Logger, publicURL string, signIns SignIns) http.Handler {
 	if publicURL != "" {
 		document := connectors.ClientDocument(publicURL)
 		// The Client ID Metadata Document of Duq.
-		mux.HandleFunc("GET /oauth/client.json", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("GET "+connectors.ClientPath, func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(log, w, r, http.StatusOK, document)
 		})
 	}
-	mux.Handle("GET /oauth/callback", callback(signIns))
+	mux.Handle("GET "+connectors.CallbackPath, callback(signIns))
 	return mux
 }
 
