@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -36,12 +35,6 @@ func system() string {
 //
 //go:embed compaction.md
 var compaction string
-
-// versionNote is the text of the input of a version: the version twice, then the notes of the versions it tells
-// about.
-//
-//go:embed version.md
-var versionNote string
 
 // stranger is the reply to a message of anybody but the owner.
 const stranger = "This is a private assistant. It does not talk to strangers."
@@ -77,19 +70,22 @@ type Agent struct {
 	tools    func(tools.Provider) tools.Provider
 	identity identity.Identity
 	limits   Limits
-	version  Version
 	channels map[string]channel.Channel
-	// defaultChannel is the name of the channel the owner is greeted in.
-	defaultChannel string
-	// commands are the commands of the core by name.
-	commands map[string]command.Command
-	// owner is the identifier of the owner, and address the address of the owner's account in the default channel;
-	// Start finds them.
-	owner   string
-	address string
+	place    *place
 	// greeting tells the runner, once, to greet the owner on the version: Start signals it.
 	greeting chan struct{}
 	ledger   *ledger
+	intake   *intake
+	greeter  *greeter
+}
+
+// place is where the owner is told: the name of the default channel, the channel the owner is greeted in, the
+// identifier of the owner and the address of the owner's account in that channel. Start finds the owner and the
+// address.
+type place struct {
+	channel string
+	owner   string
+	address string
 }
 
 // Version is the version the core runs and the notes of the versions up to it.
@@ -152,11 +148,13 @@ func New(p Parts) (*Agent, error) {
 		}
 		commands[c.Name()] = c
 	}
+	owner := &place{channel: p.DefaultChannel}
+	l := &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)}
 	return &Agent{
 		engine: p.Engine, gate: p.Gate, tools: p.Tools, identity: p.Identity, limits: p.Limits,
-		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel,
-		commands: commands, greeting: make(chan struct{}, 1),
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
+		channels: byName, place: owner, greeting: make(chan struct{}, 1), ledger: l,
+		intake:  &intake{identity: p.Identity, commands: commands, place: owner, ledger: l},
+		greeter: &greeter{version: p.Version, place: owner, ledger: l},
 	}, nil
 }
 
@@ -167,7 +165,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer stop()
 	parts := append(make([]func(context.Context) error, 0, 1+len(a.channels)), a.run)
 	for _, ch := range a.channels {
-		parts = append(parts, func(ctx context.Context) error { return a.receive(ctx, ch) })
+		parts = append(parts, func(ctx context.Context) error { return a.intake.receive(ctx, ch) })
 	}
 	stopped := make(chan error, len(parts))
 	for _, part := range parts {
@@ -189,7 +187,7 @@ func (a *Agent) Run(ctx context.Context) error {
 // owner in the default channel with an error that names it. A finished turn whose answer was not delivered stays
 // open: Run delivers it before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
-	if _, err := a.approvalsFor(a.defaultChannel); err != nil {
+	if _, err := a.approvalsFor(a.place.channel); err != nil {
 		return err
 	}
 	user, accounts, ok, err := a.identity.Owner(ctx)
@@ -199,94 +197,20 @@ func (a *Agent) Start(ctx context.Context) error {
 	if !ok {
 		return errNoOwner
 	}
-	a.owner = user.ID
+	a.place.owner = user.ID
 	if err := a.ledger.refresh(ctx); err != nil {
 		return err
 	}
 	if slices.ContainsFunc(a.ledger.state.open, func(t *turn) bool { return t.started && !t.finished }) {
 		a.ledger.state.session = ""
 	}
-	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.defaultChannel })
+	i := slices.IndexFunc(accounts, func(account identity.Account) bool { return account.Channel == a.place.channel })
 	if i < 0 {
-		return fmt.Errorf(noAccountText, a.defaultChannel)
+		return fmt.Errorf(noAccountText, a.place.channel)
 	}
-	a.address = accounts[i].Address
+	a.place.address = accounts[i].Address
 	a.greeting <- struct{}{}
 	return nil
-}
-
-// greet appends to the journal the input of the owner of the version, addressed to the owner's account in the default
-// channel, whose text gives the model the notes of every version after the last one greeted. The journal keeps one
-// input of an origin, so the owner is greeted once on a version.
-func (a *Agent) greet(ctx context.Context) error {
-	notes, err := a.version.Notes(a.ledger.state.lastVersion)
-	if err != nil {
-		return err
-	}
-	var told strings.Builder
-	for i, n := range notes {
-		if i > 0 {
-			told.WriteString("\n")
-		}
-		fmt.Fprintf(&told, "Version %s:\n%s\n", n.Version, n.Text)
-	}
-	text := fmt.Sprintf(versionNote, a.version.Name, a.version.Name, told.String())
-	return a.ledger.put(ctx, versionOrigin+a.version.Name, inputData{
-		Kind:    kindVersion,
-		Channel: a.defaultChannel,
-		Address: a.address,
-		User:    a.owner,
-		Message: dialog.TextMessage(dialog.User, text),
-	})
-}
-
-// receive hands every message of the channel to accept.
-func (a *Agent) receive(ctx context.Context, ch channel.Channel) error {
-	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error { return a.accept(ctx, ch, m) })
-}
-
-// accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
-// as its user and the name of its command, but a command of the core, which runs past the journal; anybody else is
-// sent the stranger's reply, and nothing of the message is kept. A press on a choice is answered by choose. A reply that
-// cannot be sent is an error, so that the message is not confirmed.
-func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
-	user, known, err := a.identity.Resolve(ctx, ch.Name(), m.Sender)
-	if err != nil {
-		return err
-	}
-	if m.Approval != nil {
-		if !known || !user.Owner {
-			return nil
-		}
-		return a.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
-			Kind:       kindApproval,
-			Channel:    a.defaultChannel,
-			Address:    a.address,
-			User:       user.ID,
-			ApprovalID: m.Approval.ID,
-			Approved:   m.Approval.Approved,
-		})
-	}
-	if m.Choice != nil {
-		return a.choose(ctx, ch, m, known && user.Owner)
-	}
-	if !known || !user.Owner {
-		if err := ch.Send(ctx, m.Address, stranger); err != nil {
-			return fmt.Errorf("message %s:%s: send the stranger's reply: %w", ch.Name(), m.ID, err)
-		}
-		return nil
-	}
-	if c, ok := a.commands[m.Command]; ok {
-		return a.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
-	}
-	return a.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
-		Kind:    kindMessage,
-		Channel: ch.Name(),
-		Address: m.Address,
-		User:    user.ID,
-		Command: m.Command,
-		Message: dialog.TextMessage(dialog.User, m.Text),
-	})
 }
 
 // run is the runner: it advances the open turns, and waits for a wake-up when it cannot advance.
@@ -303,7 +227,7 @@ func (a *Agent) run(ctx context.Context) error {
 			return nil
 		case <-a.ledger.wake:
 		case <-a.greeting:
-			if err := a.greet(ctx); err != nil {
+			if err := a.greeter.greet(ctx); err != nil {
 				return err
 			}
 		}

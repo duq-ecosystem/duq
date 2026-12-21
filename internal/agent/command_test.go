@@ -75,7 +75,7 @@ func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
 	a, j := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe one two", Command: "probe"}
-	if err := a.accept(t.Context(), ch, in); err != nil {
+	if err := a.intake.accept(t.Context(), ch, in); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,7 +98,7 @@ func TestPipelineAPressOnAChoiceRunsItsCommand(t *testing.T) {
 	a, _ := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Choice: &channel.ChoicePress{ID: "probe:one"}}
-	if err := a.accept(t.Context(), ch, in); err != nil {
+	if err := a.intake.accept(t.Context(), ch, in); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,7 +114,7 @@ func TestPipelineAStrangersPressRunsNothing(t *testing.T) {
 	a, j := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: "41", Address: "41", Choice: &channel.ChoicePress{ID: "probe:one"}}
-	if err := a.accept(t.Context(), ch, in); err != nil {
+	if err := a.intake.accept(t.Context(), ch, in); err != nil {
 		t.Fatal(err)
 	}
 
@@ -137,7 +137,7 @@ func TestAPressOnAChoiceOfNoCommandIsIgnored(t *testing.T) {
 
 	for _, id := range []string{"other:1", "probe"} {
 		in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Choice: &channel.ChoicePress{ID: id}}
-		if err := a.accept(t.Context(), ch, in); err != nil {
+		if err := a.intake.accept(t.Context(), ch, in); err != nil {
 			t.Errorf("accept of the press %q returned %v, want nil", id, err)
 		}
 	}
@@ -160,7 +160,7 @@ func TestAStrangersCommandGetsTheStrangersReply(t *testing.T) {
 	a, _ := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe"}
-	if err := a.accept(t.Context(), ch, in); err != nil {
+	if err := a.intake.accept(t.Context(), ch, in); err != nil {
 		t.Fatal(err)
 	}
 
@@ -179,7 +179,7 @@ func TestAMessageWithAnotherCommandEntersTheJournal(t *testing.T) {
 	a, j := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}
-	if err := a.accept(t.Context(), ch, in); err != nil {
+	if err := a.intake.accept(t.Context(), ch, in); err != nil {
 		t.Fatal(err)
 	}
 
@@ -197,7 +197,7 @@ func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 	ch := &plainChannel{name: "example"}
 	a, _ := newProbeCore(t, p, ch)
 
-	err := a.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"})
+	err := a.intake.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"})
 
 	if err == nil || err.Error() != "message example:7: /probe: boom" {
 		t.Fatalf("accept returned %v, want message example:7: /probe: boom", err)
@@ -211,7 +211,7 @@ func TestAReplyWithoutChoicesInAChannelWithoutChoicesGetsItsPlainLine(t *testing
 	ch := &plainChannel{name: "example"}
 	a, _ := newProbeCore(t, p, ch)
 
-	if err := a.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
+	if err := a.intake.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -256,7 +256,7 @@ func TestAReplyWithChoicesInAChannelWithChoicesGetsAButtonForEach(t *testing.T) 
 	ch := &choiceChannel{plainChannel: plainChannel{name: "example"}}
 	a, _ := newProbeCore(t, p, ch)
 
-	if err := a.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
+	if err := a.intake.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
 		t.Fatal(err)
 	}
 

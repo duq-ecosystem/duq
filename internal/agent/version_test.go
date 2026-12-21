@@ -37,7 +37,7 @@ func start(t *testing.T, a *Agent) error {
 	default:
 		t.Fatal("the start did not have the runner greet the owner")
 	}
-	return a.greet(ctx)
+	return a.greeter.greet(ctx)
 }
 
 // inputsOf returns the data of the input.received events of the journal whose origin is the origin.

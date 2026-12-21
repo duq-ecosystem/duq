@@ -264,7 +264,7 @@ func TestMessageOfAStrangerIsNotKept(t *testing.T) {
 	ch := newRefusingChannel()
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
+	err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"})
 
 	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") || !errors.Is(err, errUnreachable) {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
@@ -280,7 +280,7 @@ func TestABareStartOfTheOwnerEntersTheJournalWithItsCommand(t *testing.T) {
 	ch := newRefusingChannel()
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}); err != nil {
+	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -306,7 +306,7 @@ func TestAStartOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	ch := newRefusingChannel()
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"})
+	err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"})
 
 	if err == nil || !strings.Contains(err.Error(), "send the stranger's reply") {
 		t.Fatalf("accept returned %v, want the error of sending the stranger's reply", err)
@@ -322,7 +322,7 @@ func TestACommandOfTheOwnerEntersTheJournal(t *testing.T) {
 	ch := newRefusingChannel()
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
+	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/help", Command: "help"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := types(t, j); len(got) != 1 || got[0] != inputReceived {
@@ -341,7 +341,7 @@ func TestTheInputOfTheOwnerNamesTheOwner(t *testing.T) {
 	}
 	a := newAgent(t, Parts{Journal: j, Identity: ids, Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
+	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -375,11 +375,11 @@ func TestTheSameMessageHandedTwiceIsRecordedOnce(t *testing.T) {
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 	m := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}
 
-	if err := a.accept(context.Background(), ch, m); err != nil {
+	if err := a.intake.accept(context.Background(), ch, m); err != nil {
 		t.Fatal(err)
 	}
 	<-a.ledger.wake
-	if err := a.accept(context.Background(), ch, m); err != nil {
+	if err := a.intake.accept(context.Background(), ch, m); err != nil {
 		t.Fatalf("accept of the message again returned %v, want it confirmed", err)
 	}
 
@@ -406,7 +406,7 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	ch := newRefusingChannel()
 	a := newAgent(t, Parts{Journal: failingJournal{journaltest.New()}, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
+	err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"})
 
 	if !errors.Is(err, errJournal) {
 		t.Fatalf("accept returned %v, want the journal's error", err)
@@ -499,7 +499,7 @@ func TestAMessagesInputHasTheKindMessage(t *testing.T) {
 	ch := newRefusingChannel()
 	a := newAgent(t, Parts{Journal: j, Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(), Channels: []channel.Channel{ch}})
 
-	if err := a.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
+	if err := a.intake.accept(context.Background(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 

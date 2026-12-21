@@ -288,7 +288,7 @@ func (a *Agent) closeUnanswered(ctx context.Context, t *turn) error {
 func (a *Agent) approvalRequestEvents(seq int64, pending []approval.Pending) ([]journal.Event, error) {
 	events := make([]journal.Event, 0, len(pending))
 	for _, p := range pending {
-		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: a.defaultChannel, Address: a.address})
+		e, err := event(seq, approvalRequested, approvalRequestedData{Pending: p, Channel: a.place.channel, Address: a.place.address})
 		if err != nil {
 			return nil, err
 		}
