@@ -62,21 +62,26 @@ func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
 		return err
 	}
-	values, adapter, setup, err := configure(ctx, o)
+	cfg, err := configure(ctx, o)
 	if err != nil {
 		return err
 	}
-	place := placed(adapter)
-	paired, signedIn, err := credentialAndOwner(ctx, o, setup, values, place)
+	place := placed(cfg.engine)
+	s, err := readStatuses(ctx, o, place)
 	if err != nil {
 		return err
 	}
-	if !signedIn {
-		// The sign-in of the engine, in the service that runs it, on the installer's terminal: the runtime's own
-		// sign-in on its own screen, or Duq's question.
-		if err := o.Stack.Dialogue(ctx, place.service, "login"); err != nil {
-			return err
-		}
+	if err := handCredential(ctx, o, cfg, s.kept); err != nil {
+		return err
+	}
+	if err := giveNodeKey(ctx, o, cfg.values); err != nil {
+		return err
+	}
+	if err := pairOwner(ctx, o, s.owned); err != nil {
+		return err
+	}
+	if err := signInEngine(ctx, o, place, s.signedIn); err != nil {
+		return err
 	}
 	err = o.Screen.Step(ctx, "Starting Duq", func(ctx context.Context, stdout, stderr io.Writer) error {
 		return start(ctx, o.Stack, place, stdout, stderr)
@@ -94,87 +99,112 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	if !paired {
+	if s.owned {
 		return o.Screen.Done(closing, "")
 	}
-	return o.Screen.Done(closing, setup.Texts.Written)
+	return o.Screen.Done(closing, cfg.channel.Texts.Written)
+}
+
+// configured is what configure wrote: the variables of .env, the engine adapter and the installation of the default
+// channel.
+type configured struct {
+	values  map[string]string
+	engine  engineadapter.Adapter
+	channel *channeladapter.Install
 }
 
 // configure writes compose.yaml and .env into the install directory, with what the installation lacks found out and
-// the runtime of its engine installed, and returns the variables of .env, the engine adapter and the installation of
-// the default channel. A name of neither, or a default channel that does not implement the pairing, ends it before
-// .env is written, with an error that names the variable.
-func configure(ctx context.Context, o Options) (map[string]string, engineadapter.Adapter, *channeladapter.Install, error) {
-	var adapter engineadapter.Adapter
+// the runtime of its engine installed, and returns what it wrote. A name of neither, or a default channel that does
+// not implement the pairing, ends it before .env is written, with an error that names the variable.
+func configure(ctx context.Context, o Options) (configured, error) {
 	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
-		return nil, adapter, nil, err
+		return configured{}, err
 	}
 	existing, err := installed(o.Dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, adapter, nil, err
+		return configured{}, err
 	}
 	c := newConfiguration(existing, o.Env)
 	if err := find(ctx, o, c); err != nil {
-		return nil, adapter, nil, err
+		return configured{}, err
 	}
 	setup, err := channelInstall(o.Channels, c.value(keyDefaultChannel))
 	if err != nil {
-		return nil, adapter, nil, fmt.Errorf("%s: %w", keyDefaultChannel, err)
+		return configured{}, fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
-	if adapter, err = engineAdapter(o.Engines, c.value(keyEngine)); err != nil {
-		return nil, adapter, nil, fmt.Errorf("%s: %w", keyEngine, err)
+	adapter, err := engineAdapter(o.Engines, c.value(keyEngine))
+	if err != nil {
+		return configured{}, fmt.Errorf("%s: %w", keyEngine, err)
 	}
 	if err := installRuntime(ctx, o, c, adapter); err != nil {
-		return nil, adapter, nil, err
+		return configured{}, err
 	}
 	text, err := c.text(adapter)
 	if err != nil {
-		return nil, adapter, nil, err
+		return configured{}, err
 	}
-	return parseEnv(text), adapter, setup, replace(filepath.Join(o.Dir, ".env"), text)
+	return configured{values: parseEnv(text), engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), text)
 }
 
-// credentialAndOwner brings the database up, hands the credential of the default channel, whose installation is
-// setup, to the store of secrets unless it keeps one the platform accepts, gives the core the node's key, and pairs the
-// owner unless one is paired; values are the variables of the written .env. It returns whether it paired the owner,
-// and whether the engine, asked in the service of p that runs it, is signed in.
-func credentialAndOwner(ctx context.Context, o Options, setup *channeladapter.Install, values map[string]string,
-	p placement,
-) (paired, signedIn bool, err error) {
-	var kept, owned bool
-	err = o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
+// statuses is what the stack holds before the installer acts: whether the store of secrets keeps a credential of the
+// default channel the platform accepts, whether an owner is paired, and whether the engine is signed in.
+type statuses struct {
+	kept, owned, signedIn bool
+}
+
+// readStatuses brings the database up and reads the statuses, the engine's asked in the service of p that runs it.
+func readStatuses(ctx context.Context, o Options, p placement) (statuses, error) {
+	var s statuses
+	err := o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
 		var err error
 		// Docker Compose starts the database for the container of the core, which is asked whether the store of
 		// secrets keeps a credential of the default channel the platform accepts and whether an owner is paired, and
 		// for the container that runs the engine, which is asked whether it is signed in.
-		if kept, err = o.Stack.Status(ctx, CoreService, "credential", stdout, stderr); err != nil {
+		if s.kept, err = o.Stack.Status(ctx, CoreService, "credential", stdout, stderr); err != nil {
 			return err
 		}
-		if owned, err = o.Stack.Status(ctx, CoreService, "pair", stdout, stderr); err != nil {
+		if s.owned, err = o.Stack.Status(ctx, CoreService, "pair", stdout, stderr); err != nil {
 			return err
 		}
-		signedIn, err = o.Stack.Status(ctx, p.service, "login", stdout, stderr)
+		s.signedIn, err = o.Stack.Status(ctx, p.service, "login", stdout, stderr)
 		return err
 	})
+	return s, err
+}
+
+// handCredential hands the credential of the default channel of cfg to the store of secrets, unless it keeps one the
+// platform accepts.
+func handCredential(ctx context.Context, o Options, cfg configured, kept bool) error {
+	if kept {
+		return nil
+	}
+	credential, err := askCredential(ctx, o, cfg.channel.Credential, cfg.values)
 	if err != nil {
-		return false, false, err
+		return err
 	}
-	if !kept {
-		credential, err := askCredential(ctx, o, setup.Credential, values)
-		if err != nil {
-			return false, false, err
-		}
-		if err := o.Stack.InCore(ctx, credential, "credential"); err != nil {
-			return false, false, err
-		}
-	}
-	if err := o.Stack.InCore(ctx, values[keyNodeKey], "node", "--name", values[keyNodeName]); err != nil {
-		return false, false, err
-	}
+	return o.Stack.InCore(ctx, credential, "credential")
+}
+
+// giveNodeKey gives the core the node's key of values, the variables of the written .env.
+func giveNodeKey(ctx context.Context, o Options, values map[string]string) error {
+	return o.Stack.InCore(ctx, values[keyNodeKey], "node", "--name", values[keyNodeName])
+}
+
+// pairOwner pairs the owner, unless one is paired.
+func pairOwner(ctx context.Context, o Options, owned bool) error {
 	if owned {
-		return false, signedIn, nil
+		return nil
 	}
-	return true, signedIn, o.Stack.Dialogue(ctx, CoreService, "pair")
+	return o.Stack.Dialogue(ctx, CoreService, "pair")
+}
+
+// signInEngine signs the engine in, in the service of p that runs it, on the installer's terminal, unless it is
+// signed in: the runtime's own sign-in on its own screen, or Duq's question.
+func signInEngine(ctx context.Context, o Options, p placement, signedIn bool) error {
+	if signedIn {
+		return nil
+	}
+	return o.Stack.Dialogue(ctx, p.service, "login")
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among
