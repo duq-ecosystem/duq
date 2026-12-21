@@ -9,8 +9,8 @@ The target shape of the group, after the changes in flight (`port-purity`, `inst
 | `internal/channel/adapter` | What a channel adapter declares to the composition root and the installer (`Adapter`, `Install`, `Credential`, `Texts`) | the standard library, `internal/channel` | the channel adapters, `internal/channel/registry`, `internal/install`, `internal/provision`, `cmd/duq`; never `internal/agent` | — → 35 | — → 0 |
 | `internal/channel/registry` | The channel adapters by name | the standard library, `internal/channel/adapter`, every channel adapter | `cmd/duq` | 23 → 18 | 0 → 0 |
 | `internal/channel/telegram` | The Telegram adapter, the only caller of the Bot API | the standard library, `internal/channel`, `internal/channel/adapter`, `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5` | `internal/channel/registry` | 670 → 804 | 930 → 1022 |
-| `internal/channel/channeltest` | One recording channel in memory | the standard library, `internal/channel` | test files | — → 0 | — → 120 |
-| The group | | | | 779 → 915 | 930 → 1142 |
+| `internal/channel/channeltest` | One recording channel in memory | the standard library, `internal/channel` | test files | — → 0 | — → 160 |
+| The group | | | | 779 → 915 | 930 → 1182 |
 | the link, inside `internal/install/screen` (not the group's package) | The hyperlink and the plain line of a link | as that package | `cmd/duq` | 22 → 25 | 72 → 60 |
 
 Ports: `channel.Channel`, `channel.Drafts`, `channel.Approvals`, `channel.Choices`, `channel.Pairing` (signatures
@@ -28,7 +28,7 @@ first written (`telegram` 640 and 640, the group 755 and 700): the adapter gaine
 (`send.go`) and the closing of a draft's open marks (`draft.go`, about 80 lines), which the owner ruled after the
 targets were set; its tests gained those two, and the cases of messages and presses now go through `Receive` and
 assert the offset that confirms them, where they went through a private function; `channeltest` holds the approvals,
-choices and drafts of the agent's tests. No line was found that does not carry a behaviour the owner observes.
+choices and drafts of the agent's tests and the pairing and check of the core's and the pairing's. No line was found that does not carry a behaviour the owner observes.
 
 ## The share of 450 lines
 

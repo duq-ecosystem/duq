@@ -14,7 +14,7 @@ import (
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/identity"
@@ -27,11 +27,11 @@ import (
 // channelName is the name of the channel the tests configure, whose adapter channels returns.
 const channelName = "example"
 
-// errNoPlatform is the answer of every call of exampleChannel: no test reaches a platform.
+// errNoPlatform is the failure of every call of the channel of the tests: no test reaches a platform.
 var errNoPlatform = errors.New("no platform")
 
-// channels returns under channelName the adapter of exampleChannel, and the registered channel adapter of any other
-// name.
+// channels returns under channelName the adapter of a channel in memory whose every call fails, which pairs and
+// reaches nobody, and the registered channel adapter of any other name.
 func channels(name string) (channeladapter.Adapter, error) {
 	if name != channelName {
 		return registry.Get(name)
@@ -41,29 +41,12 @@ func channels(name string) (channeladapter.Adapter, error) {
 			if _, ok := lookup("DUQ_EXAMPLE_ADDRESS"); !ok {
 				return nil, errors.New("DUQ_EXAMPLE_ADDRESS is not set")
 			}
-			return exampleChannel{}, nil
+			ch := channeltest.New(channelName)
+			ch.Fail(errNoPlatform)
+			return ch.Pairing(), nil
 		},
 		Install: &channeladapter.Install{},
 	}, nil
-}
-
-// exampleChannel is the channel of the tests, which pairs and reaches nobody.
-type exampleChannel struct{}
-
-func (exampleChannel) Name() string { return channelName }
-
-func (exampleChannel) Receive(context.Context, func(context.Context, channel.Inbound) error) error {
-	return errNoPlatform
-}
-
-func (exampleChannel) Send(context.Context, string, string) error { return errNoPlatform }
-
-func (exampleChannel) Check(context.Context) error { return errNoPlatform }
-
-func (exampleChannel) Link(context.Context, string) (string, error) { return "", errNoPlatform }
-
-func (exampleChannel) Paired(context.Context, string) (channel.Peer, error) {
-	return channel.Peer{}, errNoPlatform
 }
 
 // coreEnvironment is a valid configuration of the core whose database, platform and runtime no test reaches:

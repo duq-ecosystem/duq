@@ -1,13 +1,12 @@
 package pairing_test
 
 import (
-	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/pairing"
@@ -27,26 +26,13 @@ func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 	}
 }
 
-// sentCode is a pairing of the test in which the person returns the code they were given.
-type sentCode struct {
-	code   string
-	person channel.Peer
-}
-
-func (sentCode) Link(_ context.Context, code string) (string, error) { return "link " + code, nil }
-
-func (s sentCode) Paired(_ context.Context, code string) (channel.Peer, error) {
-	if code != s.code {
-		return channel.Peer{}, errors.New("nobody sent the code " + code)
-	}
-	return s.person, nil
-}
-
 func TestAPersonWhoSendsThePairingCodeBecomesTheOwner(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()
 	person := channel.Peer{ExternalID: "42", Address: "chat 42", Name: "Ann"}
-	got, err := pairing.Owner(t.Context(), ids, sentCode{code: "CODE2345", person: person}, "chat", "CODE2345")
+	ch := channeltest.New("chat")
+	ch.Pair("CODE2345", person)
+	got, err := pairing.Owner(t.Context(), ids, ch.Pairing(), "chat", "CODE2345")
 	if err != nil || got != person {
 		t.Fatalf("Owner() = %+v, %v; want %+v, nil", got, err, person)
 	}
