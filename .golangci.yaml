@@ -85,11 +85,9 @@ linters:
             - "**/internal/command/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
-            - "**/internal/memory/*.go"
             - "**/internal/nodes/*.go"
             - "**/internal/secrets/*.go"
             - "**/internal/tools/*.go"
-            - "**/internal/tasks/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -219,9 +217,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/command$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
-            - github.com/duq-ecosystem/duq/internal/memory$
             - github.com/duq-ecosystem/duq/internal/tools$
-            - github.com/duq-ecosystem/duq/internal/tasks$
         engine-antigravity:
           list-mode: strict
           files:

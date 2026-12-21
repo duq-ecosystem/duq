@@ -105,9 +105,6 @@ func logLines(stderr io.ReadCloser, log *slog.Logger) {
 	}
 }
 
-// Exited is closed once the process has exited.
-func (p *Process) Exited() <-chan struct{} { return p.exited }
-
 // Running reports whether the process has not exited.
 func (p *Process) Running() bool {
 	select {

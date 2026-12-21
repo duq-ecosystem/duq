@@ -43,8 +43,8 @@ connects to Duq by MCP or by A2A.
   a composition helper of `cmd/duq`: it reaches the environment and the network only through its options.
 - **A-3** Imports, as the linter enforces them. Tests may import anything but what the last sentence names.
   - `internal/dialog`, `internal/models`, `internal/command` and the package `deploy` import the standard library only.
-    The ports `internal/channel`, `internal/identity`, `internal/journal`, `internal/memory`, `internal/nodes`,
-    `internal/secrets`, `internal/tools` and `internal/tasks` import the standard library and `internal/dialog`;
+    The ports `internal/channel`, `internal/identity`, `internal/journal`, `internal/nodes`, `internal/secrets` and
+    `internal/tools` import the standard library and `internal/dialog`;
     `internal/engine` also imports `internal/tools`; `internal/connectors` imports the standard library and
     `internal/tools`.
   - `internal/agent` imports the standard library, `internal/dialog`, `internal/approval` and the ports `engine`,

@@ -79,12 +79,11 @@ func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 	log, written := logTo()
 	failed := errors.New("exit status 2")
 	p := exiting(failed, func() error { return os.ErrProcessDone }, log)
-	<-p.Exited()
-	if p.Running() {
-		t.Error("Running after the exit = true")
-	}
 	if !errors.Is(p.Err(), failed) {
 		t.Errorf("Err = %v, want %v", p.Err(), failed)
+	}
+	if p.Running() {
+		t.Error("Running after the exit = true")
 	}
 	if err := p.Kill(); err != nil {
 		t.Errorf("Kill after the exit = %v, want nil", err)
