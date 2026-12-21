@@ -212,14 +212,17 @@ no caller asserts it. `Install` is nil for an adapter the installer does not off
 `internal/channel/adapter` SHALL declare `Install{Description string; Credential Credential; Texts Texts}`,
 `Texts{Link, Waiting, Written string}` and `Credential{Variable, Title, Description, Prompt string; Check}`, where
 `Check` is `func(ctx context.Context, answer string, lookup func(key string) (string, bool), transport
-http.RoundTripper) (string, error)`: the line to show for a refused answer, or an error when it cannot tell. `lookup`
-is the lookup of the configuration the adapter's `New` reads too, so an absent variable is named once, by the
-reader of the configuration.
+http.RoundTripper) (string, error)`: the line to show for a refused answer, or an error when it cannot tell.
 
 #### Scenario: Pipeline: The check of a credential the platform cannot be asked about is an error
 - **GIVEN** a transport that fails every request
 - **WHEN** an adapter's `Check` is given an answer
 - **THEN** it returns an error and no line
+
+#### Scenario: Pipeline: The check names an absent variable once
+- **GIVEN** a lookup of the configuration that holds no variable
+- **WHEN** an adapter's `Check` is given an answer
+- **THEN** it returns an error that names the variable of the platform's address once, and no line
 
 ### Requirement: The registry of channel adapters
 `internal/channel/registry` SHALL offer `Adapters() map[string]adapter.Adapter`, the one place an adapter is added,
