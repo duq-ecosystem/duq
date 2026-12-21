@@ -34,28 +34,17 @@ func TestAFailedTellKeepsTheTextOutOfItsError(t *testing.T) {
 	}
 }
 
-func TestATellBeforeTheStartIsAnError(t *testing.T) {
+func TestPipelineATextToldBeforeTheStartIsRefused(t *testing.T) {
 	t.Parallel()
-	ch := channeltest.New("example")
-	a, err := New(parts(t, ch.Approvals()))
+	ch, p := example(t)
+	a, err := New(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := a.Tell(t.Context(), "Hello."); !errors.Is(err, errNotStarted) || len(ch.Calls()) != 0 {
-		t.Fatalf("Tell returned %v and the channel was called %q, want agent: not started and no call", err, ch.Calls())
-	}
-}
+	tell, run := a.Tell(t.Context(), "hello"), a.Run(t.Context())
 
-func TestARunBeforeTheStartIsAnError(t *testing.T) {
-	t.Parallel()
-	ch := channeltest.New("example")
-	a, err := New(parts(t, ch.Approvals()))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := a.Run(t.Context()); !errors.Is(err, errNotStarted) || len(ch.Calls()) != 0 {
-		t.Fatalf("Run returned %v and the channel was called %q, want agent: not started and no call", err, ch.Calls())
+	if !errors.Is(tell, errNotStarted) || !errors.Is(run, errNotStarted) || len(ch.Calls()) != 0 {
+		t.Fatalf("Tell returned %v, Run %v, and the channel was called %q; want agent: not started and no call", tell, run, ch.Calls())
 	}
 }

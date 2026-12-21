@@ -50,12 +50,12 @@ func notesOf(name, note string) Version {
 	return Version{Name: name, Notes: func(string) ([]Note, error) { return []Note{{Version: name, Text: note}}, nil }}
 }
 
-func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
+func TestPipelineTheGreetingIsAnInputLikeAnyOther(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		j, ch, eng := journaltest.New(), channeltest.New("example"), enginetest.New(enginetest.Answer("ok"))
 		p := parts(t, ch.Approvals())
-		p.Journal, p.Engine = j, eng
+		p.Journal, p.Engine, p.Identity = j, eng, paired(t, "other", "example")
 
 		asked, inputs, err := greetOn(t, p, current)
 
@@ -76,41 +76,37 @@ func TestTheStartPutsTheInputOfItsVersion(t *testing.T) {
 	})
 }
 
-func TestASecondStartOnTheSameVersionAppendsNothing(t *testing.T) {
+func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		j := journaltest.New()
-		greet(t, j, current.Name)
+	for _, c := range []struct {
+		name   string
+		before func(t *testing.T, j journal.Journal)
+		asked  []string
+	}{
+		{"a second start on the same version appends nothing", func(t *testing.T, j journal.Journal) { greet(t, j, current.Name) }, []string{current.Name}},
+		{"the notes are asked since the last version greeted", func(t *testing.T, j journal.Journal) {
+			greet(t, j, "1.1.0.0")
+			greet(t, j, "1.0.0.0")
+		}, []string{"1.0.0.0"}},
+		{"the greeted version is read by the kind", func(t *testing.T, j journal.Journal) {
+			answered(t, j, kindMessage, "version:9.9.9.9", "notice", "ok", "")
+		}, []string{""}},
+		{"a journal with owner.greeted starts", func(t *testing.T, j journal.Journal) {
+			add(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
+		}, []string{""}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				j := journaltest.New()
+				c.before(t, j)
 
-		if _, inputs, err := greetOn(t, pairedIn(t, j, "example"), current); err != nil || len(inputs) != 1 {
-			t.Fatalf("the run returned %v with the inputs %+v, want the one of the earlier start", err, inputs)
-		}
-	})
-}
-
-func TestTheNotesAreAskedSinceTheLastVersionGreeted(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		j := journaltest.New()
-		greet(t, j, "1.1.0.0")
-		greet(t, j, "1.0.0.0")
-
-		if asked, _, err := greetOn(t, pairedIn(t, j, "example"), notesOf("1.2.0.0", "n")); err != nil || !slices.Equal(asked, []string{"1.0.0.0"}) {
-			t.Fatalf("the run returned %v with the notes asked since %q, want since 1.0.0.0, the latest greeted", err, asked)
-		}
-	})
-}
-
-func TestTheGreetedVersionIsReadByTheKind(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		j := journaltest.New()
-		answered(t, j, kindMessage, "version:9.9.9.9", "notice", "ok", "")
-
-		if asked, inputs, err := greetOn(t, pairedIn(t, j, "example"), current); err != nil || !slices.Equal(asked, []string{""}) || len(inputs) != 1 {
-			t.Fatalf("the run returned %v with the notes asked since %q and the inputs %+v, want one input asked since no version", err, asked, inputs)
-		}
-	})
+				if asked, inputs, err := greetOn(t, pairedIn(t, j, "example"), current); err != nil || !slices.Equal(asked, c.asked) || len(inputs) != 1 {
+					t.Fatalf("the run returned %v with the notes asked since %q and the inputs %+v, want one input, asked since %q", err, asked, inputs, c.asked)
+				}
+			})
+		})
+	}
 }
 
 func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
@@ -128,30 +124,7 @@ func TestTheTextHoldsEveryNoteUnderItsVersion(t *testing.T) {
 	})
 }
 
-func TestTheInputNamesTheDefaultChannelAmongTheOwnersAccounts(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		_, inputs, err := greetOn(t, pairedIn(t, journaltest.New(), "other", "example"), current)
-
-		if err != nil || len(inputs) != 1 || inputs[0].Channel != "example" {
-			t.Fatalf("the run returned %v with the inputs %+v, want the one input in example", err, inputs)
-		}
-	})
-}
-
-func TestAJournalWithOwnerGreetedStarts(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		j := journaltest.New()
-		add(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
-
-		if _, inputs, err := greetOn(t, pairedIn(t, j, "example"), current); err != nil || len(inputs) != 1 {
-			t.Fatalf("the run returned %v with the inputs %+v, want the input of the version", err, inputs)
-		}
-	})
-}
-
-func TestNotesThatCannotBeReadStopTheCore(t *testing.T) {
+func TestPipelineNotesThatCannotBeReadStopTheCore(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		j := journaltest.New()

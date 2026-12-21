@@ -110,8 +110,7 @@ func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultCh
 func TestPipelineTheApprovalsOfAStepAreNamedByTheTurnAndTheirOrder(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		p.Gate = approval.NewGate(deleteNote(tools.Result{}, nil))
 		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 			for _, path := range []string{"old.md", "new.md"} {
@@ -134,8 +133,7 @@ func TestPipelineTheApprovalsOfAStepAreNamedByTheTurnAndTheirOrder(t *testing.T)
 func TestPipelineAnUnsentConfirmationCardIsSentAfterARestart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		mem := deleteNote(tools.Result{}, nil)
 		p.Gate = approval.NewGate(mem)
 		asked(t, p.Journal, "1-1", `{"path":"old.md"}`, "")
@@ -153,8 +151,7 @@ func TestPipelineAnUnsentConfirmationCardIsSentAfterARestart(t *testing.T) {
 func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		p.Gate, p.Engine = approval.NewGate(deleteNote(tools.Result{}, nil)), callingDeleteNote(silence)
 
 		serve(t, p, ch, message("7", "delete"))
@@ -170,8 +167,7 @@ func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 func TestAGatedToolTurnWhoseEngineFailsRecordsNoApproval(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		mem := deleteNote(tools.Result{}, nil)
 		p.Gate = approval.NewGate(mem)
 		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
@@ -383,8 +379,7 @@ func TestTheOutcomeOfAnApprovedCallIsAnswered(t *testing.T) {
 func TestOpenApprovalsAreClosedInOrderBeforeACommandOfTheMessenger(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		eng := enginetest.New(enginetest.Answer("All quiet."))
 		p.Engine = eng
 		asked(t, p.Journal, "1-1", `{"path":"a.md"}`, "m1")

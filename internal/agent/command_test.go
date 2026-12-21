@@ -75,8 +75,7 @@ func TestPipelineAPressOnAChoiceRunsItsCommandForTheOwnerAlone(t *testing.T) {
 func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
-		p := parts(t, ch.Approvals())
+		ch, p := example(t)
 		p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, errors.New("boom"))}
 		stop := running(t, p)
 
