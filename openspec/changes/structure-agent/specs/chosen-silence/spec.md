@@ -55,7 +55,7 @@ does not run or deliver it again. It keeps no secret.
 
 ### Requirement: chosen-silence reads no variable and uses no library
 The capability SHALL read no variable: the marker is a constant of the code, not configuration, because the system
-text and the rule must name the same word. It SHALL use the standard library only, `regexp` and `strings`; the rule
+text and the rule must name the same word. It SHALL use the standard library only, `regexp`, `strings` and `unicode`; the rule
 is written by hand, twenty lines, since no library holds it.
 
 #### Scenario: The marker works on an installation without a variable of it
