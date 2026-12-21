@@ -11,18 +11,18 @@ import (
 
 // choose runs the command of the press m on a choice in ch, whose identifier is <command>:<argument>, with the
 // argument, when the owner, byOwner, pressed it; any other press is ignored.
-func (a *Agent) choose(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) error {
+func (in *intake) choose(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) error {
 	name, argument, found := strings.Cut(m.Choice.ID, ":")
-	c, ok := a.commands[name]
+	c, ok := in.commands[name]
 	if !byOwner || !found || !ok {
 		return nil
 	}
-	return a.runCommand(ctx, ch, m, c, []string{argument})
+	return in.runCommand(ctx, ch, m, c, []string{argument})
 }
 
 // runCommand runs the command c called by the message or press m of the owner in ch with the words, replying to the
 // address of m; its error names m and c.
-func (a *Agent) runCommand(ctx context.Context, ch channel.Channel, m channel.Inbound, c command.Command, words []string) error {
+func (in *intake) runCommand(ctx context.Context, ch channel.Channel, m channel.Inbound, c command.Command, words []string) error {
 	err := c.Run(ctx, command.Call{
 		ID:    ch.Name() + ":" + m.ID,
 		Words: words,

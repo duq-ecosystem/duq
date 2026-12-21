@@ -229,7 +229,7 @@ func TestGatedToolTurnRecordsRequestAndDeliversCardInDefaultChannel(t *testing.T
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, secondary, channel.Inbound{ID: "1", Sender: "20", Address: "sec-addr", Text: "delete old.md"}); err != nil {
+	if err := a.intake.accept(ctx, secondary, channel.Inbound{ID: "1", Sender: "20", Address: "sec-addr", Text: "delete old.md"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -303,7 +303,7 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "10", Address: "prim-addr", Text: "do x"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "10", Address: "prim-addr", Text: "do x"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -407,7 +407,7 @@ func TestGatedToolTurnWithSilentAnswerStillSendsCard(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "42", Address: "42", Text: "delete"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "42", Address: "42", Text: "delete"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -447,7 +447,7 @@ func TestGatedToolTurnWithEngineFailureRecordsNoApproval(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "42", Address: "42", Text: "delete"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "1", Sender: "42", Address: "42", Text: "delete"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -477,7 +477,7 @@ func TestApprovalPressIsRecordedWithItsKind(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "99",
 		Sender:   "42",
 		Address:  "42",
@@ -548,7 +548,7 @@ func TestStrangersButtonPressIsRefusedBeforeJournal(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "10",
 		Sender:   "99",
 		Address:  "99",
@@ -594,7 +594,7 @@ func TestPressingApproveExecutesFrozenArgumentsAndAnswers(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "10",
 		Sender:   "42",
 		Address:  "42",
@@ -681,7 +681,7 @@ func TestPendingApprovalNeverExpiresOverTime(t *testing.T) {
 		if elapsed := time.Since(start); elapsed < 30*24*time.Hour {
 			t.Fatalf("synthetic clock elapsed %v, want at least 30 days", elapsed)
 		}
-		if err := a.accept(runCtx, primary, channel.Inbound{
+		if err := a.intake.accept(runCtx, primary, channel.Inbound{
 			ID:       "20",
 			Sender:   "42",
 			Address:  "42",
@@ -838,7 +838,7 @@ func TestPressingRejectClearsCardAndNeverRunsTool(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "11",
 		Sender:   "42",
 		Address:  "42",
@@ -891,7 +891,7 @@ func TestSecondButtonPressOnDecidedApprovalDoesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"10", "11"} {
-		if err := a.accept(ctx, primary, channel.Inbound{
+		if err := a.intake.accept(ctx, primary, channel.Inbound{
 			ID:       id,
 			Sender:   "42",
 			Address:  "42",
@@ -930,7 +930,7 @@ func TestUnknownApprovalIDDoesNothing(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "10",
 		Sender:   "42",
 		Address:  "42",
@@ -980,7 +980,7 @@ func TestNewMessageClearsOldCardAndTellsModelOwnerDidNotAnswer(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "20", Sender: "42", Address: "42", Text: "actually wait, what is inside old.md?"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "20", Sender: "42", Address: "42", Text: "actually wait, what is inside old.md?"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -1027,7 +1027,7 @@ func TestPressingApproveOnCardClosedByLaterMessageNeverRunsTool(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "20", Sender: "42", Address: "42", Text: "never mind"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "20", Sender: "42", Address: "42", Text: "never mind"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -1038,7 +1038,7 @@ func TestPressingApproveOnCardClosedByLaterMessageNeverRunsTool(t *testing.T) {
 	}
 	beforeEngine := len(eng.Requests())
 
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "21",
 		Sender:   "42",
 		Address:  "42",
@@ -1078,7 +1078,7 @@ func TestPressingApproveWhenToolReturnsGoErrorFailsTurn(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "10",
 		Sender:   "42",
 		Address:  "42",
@@ -1124,7 +1124,7 @@ func TestPressingApproveWhenToolReturnsIsErrorFormatsErrorNotice(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{
+	if err := a.intake.accept(ctx, primary, channel.Inbound{
 		ID:       "10",
 		Sender:   "42",
 		Address:  "42",
@@ -1170,7 +1170,7 @@ func TestMultipleOpenApprovalsClosedInOrderBeforeCommandAndText(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "30", Sender: "42", Address: "42", Text: "/status", Command: "status"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "30", Sender: "42", Address: "42", Text: "/status", Command: "status"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {
@@ -1207,7 +1207,7 @@ func TestCompactionPassesNilTools(t *testing.T) {
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.accept(ctx, primary, channel.Inbound{ID: "2", Sender: "42", Address: "42", Text: "second"}); err != nil {
+	if err := a.intake.accept(ctx, primary, channel.Inbound{ID: "2", Sender: "42", Address: "42", Text: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ledger.refresh(ctx); err != nil {

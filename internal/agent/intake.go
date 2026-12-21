@@ -1,0 +1,71 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/command"
+	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/identity"
+)
+
+// intake takes what arrives from the channels: it keeps the inputs of the owner in the journal, answers a stranger,
+// and runs the commands of the core.
+type intake struct {
+	identity identity.Identity
+	// commands are the commands of the core by name.
+	commands map[string]command.Command
+	place    *place
+	ledger   *ledger
+}
+
+// receive hands every message of the channel to accept.
+func (in *intake) receive(ctx context.Context, ch channel.Channel) error {
+	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error { return in.accept(ctx, ch, m) })
+}
+
+// accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with the owner
+// as its user and the name of its command, but a command of the core, which runs past the journal; anybody else is
+// sent the stranger's reply, and nothing of the message is kept. A press on a choice is answered by choose. A reply that
+// cannot be sent is an error, so that the message is not confirmed.
+func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	user, known, err := in.identity.Resolve(ctx, ch.Name(), m.Sender)
+	if err != nil {
+		return err
+	}
+	if m.Approval != nil {
+		if !known || !user.Owner {
+			return nil
+		}
+		return in.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
+			Kind:       kindApproval,
+			Channel:    in.place.channel,
+			Address:    in.place.address,
+			User:       user.ID,
+			ApprovalID: m.Approval.ID,
+			Approved:   m.Approval.Approved,
+		})
+	}
+	if m.Choice != nil {
+		return in.choose(ctx, ch, m, known && user.Owner)
+	}
+	if !known || !user.Owner {
+		if err := ch.Send(ctx, m.Address, stranger); err != nil {
+			return fmt.Errorf("message %s:%s: send the stranger's reply: %w", ch.Name(), m.ID, err)
+		}
+		return nil
+	}
+	if c, ok := in.commands[m.Command]; ok {
+		return in.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
+	}
+	return in.ledger.put(ctx, ch.Name()+":"+m.ID, inputData{
+		Kind:    kindMessage,
+		Channel: ch.Name(),
+		Address: m.Address,
+		User:    user.ID,
+		Command: m.Command,
+		Message: dialog.TextMessage(dialog.User, m.Text),
+	})
+}
