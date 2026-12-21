@@ -93,13 +93,14 @@ func NewProvider(manager *Manager) *Provider {
 	return &Provider{manager: manager}
 }
 
-// List returns the tools that manage the connectors, then the tools of every connected server that are not off.
+// List returns the tools that manage the connectors, then the tools of every connected server that are not off,
+// deferred, each of the group of its connector's name.
 func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 	list := p.managing()
 	err := p.each(ctx, func(c Connector, t Tool) bool {
 		list = append(list, tools.Tool{
 			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == Asks,
-			Card: serverCard(c, t),
+			Card: serverCard(c, t), Deferred: true, Group: c.Name,
 		})
 		return false
 	})
