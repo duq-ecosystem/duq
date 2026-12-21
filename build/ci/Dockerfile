@@ -34,7 +34,7 @@ RUN cd deps \
  && go build -ldflags='-s -w' -o /out/ github.com/zricethezav/gitleaks/v8
 
 FROM ghcr.io/duq-ecosystem/mirror/node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS openspec
-RUN npm install --global @fission-ai/openspec@2.4.1
+RUN npm install --global --ignore-scripts @fission-ai/openspec@2.4.1
 
 FROM go AS base
 COPY --from=docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 \

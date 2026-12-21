@@ -7,8 +7,8 @@
 Duq is a self-hosted personal AI assistant. You talk to it in Telegram, and it answers as it writes. It runs on your
 own server from one `compose.yaml` and one `.env` file. Licensed under Apache-2.0.
 
-Status: early development. Today Duq talks: memory, tools and actions on your devices are planned
-(`docs/capabilities.md`).
+Status: early development. Today Duq talks and uses the tools of the MCP servers you connect: memory and actions on
+your devices are planned (`docs/capabilities.md`).
 
 ![Duq's first message: Hello! I'm Duq, and I've just come up on version 0.0.0.0. Here's what you can do now: Write to me in Telegram in plain text, and I'll answer. Talk as long as you like: I keep our whole conversation, remember it after a restart, and summarise the old parts myself when it gets long. Keep me private: only you can talk to me, and anyone else is told I'm private. Whenever I come up on a new version, I'll tell you what it brought.](docs/images/first-greeting-0.0.0.0.png)
 
