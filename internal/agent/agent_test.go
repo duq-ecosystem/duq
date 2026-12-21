@@ -16,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
@@ -57,8 +58,8 @@ func paired(t *testing.T) *identitytest.Identity {
 	return ids
 }
 
-// newAgent returns the agent of the parts; a test that does not look at the log, the engine or the gate leaves them
-// out.
+// newAgent returns the agent of the parts; a test that does not look at the log, the engine, the gate or the wrapping
+// of a turn's tools leaves them out.
 func newAgent(t *testing.T, p Parts) *Agent {
 	t.Helper()
 	if p.Log == nil {
@@ -70,6 +71,9 @@ func newAgent(t *testing.T, p Parts) *Agent {
 	if p.Gate == nil {
 		p.Gate = approval.NewGate(toolstest.New())
 	}
+	if p.Tools == nil {
+		p.Tools = unwrapped
+	}
 	a, err := New(p)
 	if err != nil {
 		t.Fatal(err)
@@ -77,11 +81,15 @@ func newAgent(t *testing.T, p Parts) *Agent {
 	return a
 }
 
+// unwrapped gives a turn the tools of the gate as they are.
+func unwrapped(p tools.Provider) tools.Provider { return p }
+
 // allParts returns the parts of an agent of the owner of paired whose one channel is ch.
 func allParts(t *testing.T, ch channel.Channel) Parts {
 	t.Helper()
 	return Parts{
-		Log: discard, Engine: &stepEngine{}, Gate: approval.NewGate(toolstest.New()), Journal: journaltest.New(),
+		Log: discard, Engine: &stepEngine{}, Gate: approval.NewGate(toolstest.New()), Tools: unwrapped,
+		Journal:  journaltest.New(),
 		Identity: paired(t), Limits: Limits{Tokens: 100}, Version: current, DefaultChannel: ch.Name(),
 		Channels: []channel.Channel{ch},
 	}
@@ -96,6 +104,18 @@ func TestPipelineTheAgentIsNotBuiltWithoutItsGate(t *testing.T) {
 
 	if a != nil || err == nil || !strings.Contains(err.Error(), "Gate") {
 		t.Fatalf("New returned %v, %v; want no agent and an error that names the Gate", a, err)
+	}
+}
+
+func TestPipelineTheApplicationIsNotBuiltWithoutTheWrappingOfATurnsTools(t *testing.T) {
+	t.Parallel()
+	p := allParts(t, &plainChannel{name: "example"})
+	p.Tools = nil
+
+	a, err := New(p)
+
+	if a != nil || err == nil || err.Error() != "agent: no Tools" {
+		t.Fatalf("New returned %v, %v; want no agent and the error agent: no Tools", a, err)
 	}
 }
 

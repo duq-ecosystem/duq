@@ -23,6 +23,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
+	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -33,6 +34,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
+	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -106,12 +108,18 @@ func (c ConnectorsConfig) manager(store connectors.Store, keys secrets.Store, tr
 		connectorsregistry.New(transport, c.RegistryURL, c.SearchLimit, time.Duration(c.Timeout)*time.Second), keys, signIns, c.ToolsLimit, c.TextLimit)
 }
 
-// limits returns the limits of the context and of the discovery of tools the configuration names.
+// limits returns the limits of the context the configuration names.
 func (c config) limits() (agent.Limits, error) {
 	if c.ContextKeepTurns < 0 {
 		return agent.Limits{}, fmt.Errorf("DUQ_CONTEXT_KEEP_TURNS: below zero: %d", c.ContextKeepTurns)
 	}
-	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns, Search: c.ToolsSearch, Listing: c.ToolsListing}, nil
+	return agent.Limits{Tokens: c.ContextLimit, KeepTurns: c.ContextKeepTurns}, nil
+}
+
+// discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
+// names.
+func (c config) discover(turn tools.Provider) tools.Provider {
+	return discovery.New(turn, discovery.Limits{Search: c.ToolsSearch, Listing: c.ToolsListing})
 }
 
 // adapter returns the engine adapter the configuration names and the configuration it gets, with the model of the
@@ -220,7 +228,8 @@ func (s *server) build(cfg config, limits agent.Limits, eng engine.Engine, store
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Journal: s.db.journal,
+		Log: s.log, Engine: eng, Gate: approval.NewGate(connectors.NewProvider(manager)), Tools: cfg.discover,
+		Journal:  s.db.journal,
 		Identity: s.db.identity, Limits: limits, Version: agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: s.ch.Name(), Commands: append(manager.Commands(), engineCommand), Channels: []channel.Channel{s.ch},
 	})
