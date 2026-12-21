@@ -167,9 +167,8 @@ type outputLine struct {
 	Error   string `json:"error"`
 	Message struct {
 		Content []struct {
-			Type     string `json:"type"`
-			Name     string `json:"name"`
-			Thinking string `json:"thinking"`
+			Type string `json:"type"`
+			Name string `json:"name"`
 		} `json:"content"`
 	} `json:"message"`
 	IsError              bool     `json:"is_error"`
@@ -213,10 +212,11 @@ type progress struct {
 	text strings.Builder
 }
 
-// read takes the model's progress from a line and reports the message as it stands: on the start of a thinking block,
-// on every piece of thinking or text, and on the CLI's sign that the model is still thinking.
+// read takes the model's progress from a line, with or without a watch, and reports the message as it stands: on the
+// start of a thinking block, on every piece of thinking or text, and on the CLI's sign that the model is still
+// thinking.
 func (p *progress) read(line outputLine) {
-	if p.watch != nil && p.take(line) {
+	if p.take(line) && p.watch != nil {
 		p.watch(p.message())
 	}
 }

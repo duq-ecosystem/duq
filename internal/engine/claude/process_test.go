@@ -288,6 +288,25 @@ func TestCallAllowsDuqMCPToolUseAndRejectsOthers(t *testing.T) {
 	}
 }
 
+func TestTheReasoningOfACallWithoutAWatcherIsTheStreamed(t *testing.T) {
+	t.Parallel()
+	e, p := pipedProcess(t,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`,
+		`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`,
+	)
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
+	reply, err := e.call(t.Context(), p, []string{"hi"}, nil, false)
+
+	if want := said(true, "Count", "done"); err != nil || !reflect.DeepEqual(reply.Message, want) {
+		t.Fatalf("call returned %+v, %v; want %+v", reply.Message, err, want)
+	}
+}
+
 // Pipeline: A reply has its parts in the port's order.
 func TestOutcomePlacesToolPartsBetweenReasoningAndText(t *testing.T) {
 	t.Parallel()

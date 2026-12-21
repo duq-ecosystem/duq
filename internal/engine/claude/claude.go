@@ -127,10 +127,11 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 // step runs a call without its time limit. A session the CLI does not have is replaced once by a new session that is
 // given the whole context: the session is a cache of the context.
 func (e *Engine) step(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	mcpConfig, hasTools, err := e.prepareTools(ctx, req.Tools)
+	mcpConfig, err := e.prepareTools(ctx, req.Tools)
 	if err != nil {
 		return engine.Reply{}, err
 	}
+	hasTools := mcpConfig != ""
 	p, fresh, err := e.process(req.System, req.Session, token, mcpConfig) //nolint:contextcheck // the process outlives the call: it stops with stop or close.
 	if err != nil {
 		return engine.Reply{}, err
@@ -146,17 +147,13 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string) (en
 }
 
 // prepareTools offers the provider's tools through the bridge and returns the path of the MCP config that names it,
-// and whether there are tools.
-func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (string, bool, error) {
+// or "" when there are no tools.
+func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (string, error) {
 	offer, err := e.bridge.Offer(ctx, provider)
 	if err != nil || offer.URL == "" {
-		return "", false, err
+		return "", err
 	}
-	path, err := writeMCPConfig(e.cfg.Dir, offer.URL, offer.Authorization)
-	if err != nil {
-		return "", false, err
-	}
-	return path, true, nil
+	return writeMCPConfig(e.cfg.Dir, offer.URL, offer.Authorization)
 }
 
 // process returns the running process of the system text, MCP config path, and session, and whether its session is
@@ -199,7 +196,6 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(di
 	defer context.AfterFunc(ctx, func() { e.kill(p) })()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
-	var reasoning strings.Builder
 	// failure is the error an assistant line named.
 	var failure string
 	written := progress{watch: watch}
@@ -210,7 +206,7 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(di
 		}
 		written.read(line)
 		if line.Type == "result" {
-			return e.result(p, line, reasoning.String(), failure)
+			return e.result(p, line, written.reasoning.String(), failure)
 		}
 		if line.Type != "assistant" {
 			continue
@@ -219,13 +215,7 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(di
 			failure = line.Error
 		}
 		for _, block := range line.Message.Content {
-			switch block.Type {
-			case "thinking":
-				reasoning.WriteString(block.Thinking)
-			case "tool_use":
-				if hasTools && strings.HasPrefix(block.Name, mcpbridge.ToolPrefix) {
-					continue
-				}
+			if block.Type == "tool_use" && (!hasTools || !strings.HasPrefix(block.Name, mcpbridge.ToolPrefix)) {
 				return engine.Reply{}, errors.Join(engine.ErrToolRejected, e.stop())
 			}
 		}
