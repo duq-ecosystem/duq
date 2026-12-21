@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -21,21 +20,18 @@ const (
 	approvalReject  = "0"
 )
 
-// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, in as many messages
-// as its text needs, with Approve and Reject inline buttons under the last one, and returns that message's identifier.
+// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, in as many rich
+// messages as its text needs, with Approve and Reject inline buttons under the last one, and returns that message's
+// identifier.
 func (c *Channel) SendApproval(ctx context.Context, address string, card channel.ApprovalCard) (string, error) {
 	chatID, err := chat(address)
 	if err != nil {
 		return "", err
 	}
-	parts := split(approvalCard(card), messageLimit)
+	parts := split(approvalCard(card), richLimit)
 	var sent *telego.Message
 	for i, part := range parts {
-		params := &telego.SendMessageParams{
-			ChatID:   telego.ChatID{ID: chatID},
-			Text:     part.Text,
-			Entities: part.Entities,
-		}
+		params := &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: telego.InputRichMessage{Blocks: rich(part)}}
 		if i == len(parts)-1 {
 			params.ReplyMarkup = &telego.InlineKeyboardMarkup{
 				InlineKeyboard: [][]telego.InlineKeyboardButton{{
@@ -44,7 +40,7 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 				}},
 			}
 		}
-		if sent, err = c.bot.SendMessage(ctx, params); err != nil {
+		if sent, err = c.bot.SendRichMessage(ctx, params); err != nil {
 			return "", err
 		}
 	}
@@ -56,33 +52,18 @@ func approvalData(id, choice string) string {
 	return approvalPrefix + id + ":" + choice
 }
 
-func approvalCard(card channel.ApprovalCard) formatted {
-	var b strings.Builder
-	var entities []telego.MessageEntity
-	writeEntity := func(kind, language, text string) {
-		entities = append(entities, telego.MessageEntity{
-			Type:     kind,
-			Offset:   utf16Len(b.String()),
-			Length:   utf16Len(text),
-			Language: language,
-		})
-		b.WriteString(text)
-	}
-	writeEntity(telego.EntityTypeBold, "", card.Tool)
+// approvalCard returns the blocks of card: a paragraph of the tool's name bold and its description on the next line,
+// then its arguments as a pre-formatted block of JSON.
+func approvalCard(card channel.ApprovalCard) []block {
+	heading := block{kind: telego.BlockTypeParagraph, runs: []run{{text: card.Tool, marks: []*mark{{kind: telego.TextTypeBold}}}}}
 	if card.Description != "" {
-		b.WriteByte('\n')
-		b.WriteString(card.Description)
+		heading.runs = append(heading.runs, run{text: "\n" + card.Description})
 	}
-	if card.Arguments != "" {
-		b.WriteString("\n\n")
-		writeEntity(telego.EntityTypePre, "json", card.Arguments)
+	if card.Arguments == "" {
+		return []block{heading}
 	}
-	return formatted{Text: b.String(), Entities: entities}
-}
-
-// utf16Len returns the length of s in UTF-16 code units, the unit of Telegram's offsets and lengths.
-func utf16Len(s string) int {
-	return len(utf16.Encode([]rune(s)))
+	heading.runs = append(heading.runs, run{text: "\n\n"})
+	return []block{heading, {kind: telego.BlockTypePreformatted, language: "json", runs: []run{{text: card.Arguments}}}}
 }
 
 // ResolveApproval removes the inline keyboard from messageID at address. It treats Telegram's "message is not modified"
