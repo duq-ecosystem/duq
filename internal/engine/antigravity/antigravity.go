@@ -17,7 +17,6 @@ import (
 
 	"github.com/coder/acp-go-sdk"
 
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
@@ -95,9 +94,9 @@ type mcpConfig struct {
 	digest string
 }
 
-// New returns the engine. The runtime starts with the first call.
+// New returns the engine with its MCP bridge. The runtime starts with the first call.
 func New(cfg engine.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg}, nil
+	return &Engine{cfg: cfg, bridge: mcpbridge.New()}, nil
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
@@ -144,7 +143,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, err
 	}
-	defer e.takeParts()
+	defer e.bridge.TakeParts()
 	rt, err := e.runtime(ctx, req.System, mcp)
 	if err != nil {
 		return engine.Reply{}, err
@@ -161,9 +160,9 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, rt.cause(err)
 	}
-	parts := e.takeParts()
-	if e.bridge != nil && e.bridge.Err() != nil {
-		return engine.Reply{}, e.bridge.Err()
+	parts := e.bridge.TakeParts()
+	if err := e.bridge.Err(); err != nil {
+		return engine.Reply{}, err
 	}
 	reply, err := c.reply(resp, parts)
 	if err != nil {
@@ -173,49 +172,24 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, nil
 }
 
+// prepareTools offers the provider's tools through the bridge and returns where the runtime reaches them, their names
+// and their digest.
 func (e *Engine) prepareTools(ctx context.Context, provider tools.Provider) (mcpConfig, error) {
-	if provider == nil {
-		return mcpConfig{}, nil
-	}
-	if e.bridge == nil {
-		e.bridge = mcpbridge.New()
-	}
-	listed, err := e.bridge.SetStep(ctx, provider)
-	if err != nil {
+	offer, err := e.bridge.Offer(ctx, provider)
+	if err != nil || offer.URL == "" {
 		return mcpConfig{}, err
 	}
-	if len(listed) == 0 {
-		return mcpConfig{}, nil
-	}
-	url, err := e.bridge.Listen(ctx)
-	if err != nil {
-		return mcpConfig{}, err
-	}
-	names := make(map[string]bool, len(listed))
-	for _, tl := range listed {
+	names := make(map[string]bool, len(offer.Tools))
+	for _, tl := range offer.Tools {
 		names[tl.Name] = true
 	}
-	return mcpConfig{url: url, token: e.bridge.Token(), tools: names, digest: toolsDigest(listed)}, nil
-}
-
-func (e *Engine) takeParts() []dialog.Part {
-	if e.bridge == nil {
-		return nil
-	}
-	return e.bridge.TakeParts()
+	return mcpConfig{url: offer.URL, token: offer.Token, tools: names, digest: toolsDigest(offer.Tools)}, nil
 }
 
 // Close stops the runtime process and the MCP bridge.
 func (e *Engine) Close() error {
 	e.closed = true
-	rtErr := e.stop()
-	var bridgeErr error
-	if e.bridge != nil {
-		b := e.bridge
-		e.bridge = nil
-		bridgeErr = b.Close()
-	}
-	return errors.Join(rtErr, bridgeErr)
+	return errors.Join(e.stop(), e.bridge.Close())
 }
 
 // stop stops the runtime process, if there is one.

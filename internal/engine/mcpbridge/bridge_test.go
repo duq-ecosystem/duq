@@ -35,7 +35,7 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 	transport := &mcp.StreamableClientTransport{
 		Endpoint: "http://127.0.0.1/mcp",
 		HTTPClient: &http.Client{
-			Transport: handlerRoundTripper{handler: b.handler(), token: b.Token()},
+			Transport: handlerRoundTripper{handler: b.handler(), token: b.token},
 		},
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
@@ -55,8 +55,8 @@ func connectClient(t *testing.T, b *Bridge) *mcp.ClientSession {
 func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 	t.Parallel()
 	b := New()
-	if len(b.Token()) != 64 {
-		t.Fatalf("token length = %d, want 64 hex chars", len(b.Token()))
+	if len(b.token) != 64 {
+		t.Fatalf("token length = %d, want 64 hex chars", len(b.token))
 	}
 
 	cases := []struct {
@@ -64,7 +64,7 @@ func TestHandlerRequiresMatchingBearerToken(t *testing.T) {
 		auth string
 	}{
 		{name: "missing"},
-		{name: "wrong scheme", auth: "Basic " + b.Token()},
+		{name: "wrong scheme", auth: "Basic " + b.token},
 		{name: "wrong token", auth: "Bearer deadbeef"},
 	}
 	for _, tc := range cases {
@@ -97,7 +97,7 @@ func TestSetStepListsOfferedToolsAndNormalizesEmptySchema(t *testing.T) {
 		Description: "List notes",
 	}, nil)
 
-	listed, err := b.SetStep(t.Context(), mem)
+	listed, err := b.setStep(t.Context(), mem)
 	if err != nil {
 		t.Fatalf("SetStep: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestSetStepRejectsInvalidInputSchema(t *testing.T) {
 		Name:        "bad",
 		InputSchema: json.RawMessage(`{"type":"string"}`),
 	}, nil)
-	if _, err := b.SetStep(t.Context(), mem); err == nil {
+	if _, err := b.setStep(t.Context(), mem); err == nil {
 		t.Fatal("SetStep returned nil error for non-object schema")
 	}
 }
@@ -163,7 +163,7 @@ func TestCallToolRunsProviderRecordsPartsAndClearsStep(t *testing.T) {
 	}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "not found", IsError: true}, nil
 	})
-	if _, err := b.SetStep(t.Context(), mem); err != nil {
+	if _, err := b.setStep(t.Context(), mem); err != nil {
 		t.Fatal(err)
 	}
 
@@ -233,7 +233,7 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 	mem.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, failed
 	})
-	if _, err := b.SetStep(t.Context(), mem); err != nil {
+	if _, err := b.setStep(t.Context(), mem); err != nil {
 		t.Fatal(err)
 	}
 	session := connectClient(t, b)
@@ -248,7 +248,7 @@ func TestCallToolKeepsTheProvidersErrorAndGivesTheRuntimeAToolError(t *testing.T
 	if len(parts) != 2 || parts[0].Type != dialog.ToolCall || parts[1].Type != dialog.ToolResponse || !parts[1].IsError || parts[1].Content != "boom failed" {
 		t.Fatalf("parts = %+v", parts)
 	}
-	if _, err := b.SetStep(t.Context(), mem); err != nil {
+	if _, err := b.setStep(t.Context(), mem); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Err(); err != nil {
@@ -263,7 +263,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	first.Add(tools.Tool{Name: "old_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "old"}, nil
 	})
-	if _, err := b.SetStep(t.Context(), first); err != nil {
+	if _, err := b.setStep(t.Context(), first); err != nil {
 		t.Fatal(err)
 	}
 	session := connectClient(t, b)
@@ -275,7 +275,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	second.Add(tools.Tool{Name: "new_tool"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "new"}, nil
 	})
-	if _, err := b.SetStep(t.Context(), second); err != nil {
+	if _, err := b.setStep(t.Context(), second); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := session.ListTools(t.Context(), nil)
@@ -289,7 +289,7 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 		t.Fatalf("parts after SetStep = %+v, want nil", got)
 	}
 
-	if _, err := b.SetStep(t.Context(), nil); err != nil {
+	if _, err := b.setStep(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	listed, err = session.ListTools(t.Context(), nil)
@@ -301,5 +301,33 @@ func TestSetStepReplacesToolsAndResetsParts(t *testing.T) {
 	}
 	if err := b.Close(); err != nil {
 		t.Fatalf("Close without Listen: %v", err)
+	}
+}
+
+func TestOfferOfNoToolsIsTheZeroOffer(t *testing.T) {
+	t.Parallel()
+	b := New()
+	first := toolstest.New()
+	first.Add(tools.Tool{Name: "old_tool"}, nil)
+	if _, err := b.setStep(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	session := connectClient(t, b)
+
+	for _, provider := range []tools.Provider{nil, toolstest.New()} {
+		offer, err := b.Offer(t.Context(), provider)
+		if err != nil || !reflect.DeepEqual(offer, Offer{}) {
+			t.Fatalf("Offer of %v returned %+v, %v; want the zero Offer", provider, offer, err)
+		}
+	}
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Tools) != 0 {
+		t.Fatalf("tools after an offer of none = %+v, want empty", listed.Tools)
+	}
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close without an offer of tools: %v", err)
 	}
 }
