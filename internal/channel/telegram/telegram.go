@@ -365,10 +365,6 @@ func command(m *telego.Message) string {
 // limits (https://core.telegram.org/bots/api#rich-message-limits).
 const richLimit = 32768
 
-// messageLimit is the most characters the Bot API accepts in the text of one message
-// (https://core.telegram.org/bots/api#sendmessage).
-const messageLimit = 4096
-
 // Send sends text, Markdown, to the chat whose decimal identifier is address, its formatting shown as Telegram shows it.
 func (c *Channel) Send(ctx context.Context, address, text string) error {
 	chatID, err := chat(address)
@@ -389,11 +385,7 @@ func chat(address string) (int64, error) {
 
 // send sends text, Markdown, to the chat as the rich messages of messages, one after another.
 func (c *Channel) send(ctx context.Context, chatID int64, text string) error {
-	final, err := messages(chatID, text)
-	if err != nil {
-		return err
-	}
-	for _, params := range final {
+	for _, params := range messages(chatID, text) {
 		if _, err := c.bot.SendRichMessage(ctx, params); err != nil {
 			return err
 		}
@@ -401,19 +393,15 @@ func (c *Channel) send(ctx context.Context, chatID int64, text string) error {
 	return nil
 }
 
-// messages returns the rich messages that show text, Markdown, in the chat: for each part of split of the text and
-// entities of format, the blocks of rich over it. A rich message is what completes a rich draft
+// messages returns the rich messages that show text, Markdown, in the chat: the blocks of rich over each part of split
+// of the blocks of format. A rich message is what completes a rich draft
 // (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn gives way to them.
-func messages(chatID int64, text string) ([]*telego.SendRichMessageParams, error) {
+func messages(chatID int64, text string) []*telego.SendRichMessageParams {
 	var final []*telego.SendRichMessageParams
 	for _, part := range split(format(text), richLimit) {
-		blocks, err := rich(part)
-		if err != nil {
-			return nil, err
-		}
 		final = append(final, &telego.SendRichMessageParams{
-			ChatID: telego.ChatID{ID: chatID}, RichMessage: telego.InputRichMessage{Blocks: blocks},
+			ChatID: telego.ChatID{ID: chatID}, RichMessage: telego.InputRichMessage{Blocks: rich(part)},
 		})
 	}
-	return final, nil
+	return final
 }

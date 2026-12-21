@@ -78,25 +78,16 @@ func TestSendApprovalPostsCardWithInlineButtons(t *testing.T) {
 	if msgID != "99" {
 		t.Fatalf("SendApproval returned message ID %q, want %q", msgID, "99")
 	}
-	if gotMethod != "sendMessage" {
-		t.Fatalf("method = %q, want sendMessage", gotMethod)
+	if gotMethod != "sendRichMessage" {
+		t.Fatalf("method = %q, want sendRichMessage", gotMethod)
 	}
 	if got := gotBody["chat_id"]; got != float64(4242) {
 		t.Errorf("chat_id = %v, want 4242", got)
 	}
-	if _, hasParseMode := gotBody["parse_mode"]; hasParseMode {
-		t.Errorf("parse_mode was set: %v; want entities without parse_mode", gotBody["parse_mode"])
-	}
-	wantText := "delete_note\nDeletes a note permanently\n\n{\"path\":\"old.md\"}"
-	if got := gotBody["text"]; got != wantText {
-		t.Errorf("text = %q, want %q", got, wantText)
-	}
-	wantEntities := []any{
-		map[string]any{"type": "bold", "offset": float64(0), "length": float64(len("delete_note"))},
-		map[string]any{"type": "pre", "offset": float64(len("delete_note\nDeletes a note permanently\n\n")), "length": float64(len(`{"path":"old.md"}`)), "language": "json"},
-	}
-	if !reflect.DeepEqual(gotBody["entities"], wantEntities) {
-		t.Errorf("entities = %#v, want %#v", gotBody["entities"], wantEntities)
+	wantRich := decoded(t, `{"blocks":[{"type":"paragraph","text":[{"type":"bold","text":"delete_note"},`+
+		`"\nDeletes a note permanently"]},{"type":"pre","text":"{\"path\":\"old.md\"}","language":"json"}]}`)
+	if !reflect.DeepEqual(gotBody["rich_message"], wantRich) {
+		t.Errorf("rich_message = %#v, want %#v", gotBody["rich_message"], wantRich)
 	}
 	wantMarkup := map[string]any{
 		"inline_keyboard": []any{
@@ -111,7 +102,7 @@ func TestSendApprovalPostsCardWithInlineButtons(t *testing.T) {
 	}
 }
 
-func TestSendApprovalOmitsEmptyDescriptionAndComputesUTF16Offsets(t *testing.T) {
+func TestSendApprovalOmitsAnEmptyDescription(t *testing.T) {
 	t.Parallel()
 	var gotBody map[string]any
 	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -132,18 +123,21 @@ func TestSendApprovalOmitsEmptyDescriptionAndComputesUTF16Offsets(t *testing.T) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	wantText := "tool_🗑\n\n{\"a\":1}"
-	if got := gotBody["text"]; got != wantText {
-		t.Errorf("text = %q, want %q", got, wantText)
+	wantRich := decoded(t, `{"blocks":[{"type":"paragraph","text":{"type":"bold","text":"tool_🗑"}},`+
+		`{"type":"pre","text":"{\"a\":1}","language":"json"}]}`)
+	if !reflect.DeepEqual(gotBody["rich_message"], wantRich) {
+		t.Errorf("rich_message = %#v, want %#v", gotBody["rich_message"], wantRich)
 	}
-	// "tool_" is 5 UTF-16 code units, "🗑" is 2 UTF-16 code units, "\n\n" is 2 UTF-16 code units.
-	wantEntities := []any{
-		map[string]any{"type": "bold", "offset": float64(0), "length": float64(7)},
-		map[string]any{"type": "pre", "offset": float64(9), "length": float64(7), "language": "json"},
+}
+
+// decoded returns the value of the JSON s.
+func decoded(t *testing.T, s string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(gotBody["entities"], wantEntities) {
-		t.Errorf("entities = %#v, want %#v", gotBody["entities"], wantEntities)
-	}
+	return v
 }
 
 func TestSendApprovalRejectsInvalidAddress(t *testing.T) {
@@ -516,8 +510,8 @@ func TestSendApprovalSendsLongCardInPartsWithButtonsUnderTheLast(t *testing.T) {
 	t.Parallel()
 	var bodies []map[string]any
 	c := newWithTransport(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if method := req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:]; method != "sendMessage" {
-			t.Errorf("method = %q, want sendMessage", method)
+		if method := req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:]; method != "sendRichMessage" {
+			t.Errorf("method = %q, want sendRichMessage", method)
 		}
 		raw, err := io.ReadAll(req.Body)
 		if err != nil {
@@ -531,33 +525,27 @@ func TestSendApprovalSendsLongCardInPartsWithButtonsUnderTheLast(t *testing.T) {
 		id := 100 + len(bodies)
 		return apiResponse(req, http.StatusOK, `{"ok":true,"result":{"message_id":`+strconv.Itoa(id)+`,"date":1,"chat":{"id":4242,"type":"private"}}}`), nil
 	}))
-	card := channel.ApprovalCard{
-		ID:          "7-1",
-		Tool:        "write_note",
-		Description: "Writes a note",
-		Arguments:   strings.Repeat(strings.Repeat("a", 99)+"\n", 50),
-	}
+	line := strings.Repeat("a", 1000) + "\n"
+	card := channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: "Writes a note", Arguments: strings.Repeat(line, 40)}
 
 	msgID, err := c.SendApproval(context.Background(), "4242", card)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(bodies) != 2 {
-		t.Fatalf("sendMessage called %d times, want 2", len(bodies))
+		t.Fatalf("sendRichMessage called %d times, want 2", len(bodies))
 	}
-	var joined strings.Builder
-	for i, body := range bodies {
-		text, ok := body["text"].(string)
-		if !ok {
-			t.Fatalf("part %d has no text: %#v", i, body)
-		}
-		if n := units(text); n > 4096 {
-			t.Errorf("part %d is %d UTF-16 code units, want at most 4096", i, n)
-		}
-		joined.WriteString(text)
+	heading := map[string]any{"type": "paragraph", "text": decoded(t, `[{"type":"bold","text":"write_note"},"\nWrites a note"]`)}
+	pre := func(lines int) map[string]any {
+		return map[string]any{"type": "pre", "text": strings.Repeat(line, lines), "language": "json"}
 	}
-	if want := approvalCard(card).Text; joined.String() != want {
-		t.Errorf("joined parts = %q, want the whole card %q", joined.String(), want)
+	for i, want := range [][]any{{heading, pre(32)}, {pre(8)}} {
+		if got := bodies[i]["rich_message"].(map[string]any)["blocks"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("part %d has the blocks %.200v, want %.200v", i, got, want)
+		}
+	}
+	if n := units("write_note\nWrites a note\n\n" + strings.Repeat(line, 32)); n > richLimit {
+		t.Errorf("the first part is %d UTF-16 code units, want at most %d", n, richLimit)
 	}
 	if markup, ok := bodies[0]["reply_markup"]; ok {
 		t.Errorf("first part has reply_markup %#v, want none", markup)

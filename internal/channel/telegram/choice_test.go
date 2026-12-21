@@ -36,14 +36,15 @@ func TestSendChoicesSendsOneMessageWithOneRowOfButtons(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(methods, []string{"sendMessage"}) {
-		t.Fatalf("methods = %q, want one sendMessage", methods)
+	if !reflect.DeepEqual(methods, []string{"sendRichMessage"}) {
+		t.Fatalf("methods = %q, want one sendRichMessage", methods)
 	}
 	if got := gotBody["chat_id"]; got != float64(4242) {
 		t.Errorf("chat_id = %v, want 4242", got)
 	}
-	if got := gotBody["text"]; got != "Engine: native" {
-		t.Errorf("text = %q, want %q", got, "Engine: native")
+	wantRich := decoded(t, `{"blocks":[{"type":"paragraph","text":"Engine: native"}]}`)
+	if !reflect.DeepEqual(gotBody["rich_message"], wantRich) {
+		t.Errorf("rich_message = %#v, want %#v", gotBody["rich_message"], wantRich)
 	}
 	wantMarkup := map[string]any{
 		"inline_keyboard": []any{
