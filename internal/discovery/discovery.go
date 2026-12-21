@@ -107,14 +107,32 @@ func (p *provider) listing(all []tools.Tool) string {
 
 // Call runs a tool of the discovery, or the tool name of inner.
 func (p *provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if name != toolSearch {
+	if name != toolSearch && name != toolDescribe {
 		return p.inner.Call(ctx, name, arguments)
 	}
 	all, err := p.inner.List(ctx)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	return p.search(all, arguments)
+	if name == toolSearch {
+		return p.search(all, arguments)
+	}
+	var args struct {
+		Name string `json:"name"`
+	}
+	i := -1
+	if json.Unmarshal(arguments, &args) == nil {
+		i = slices.IndexFunc(all, func(t tools.Tool) bool { return t.Deferred && t.Name == args.Name })
+	}
+	if i < 0 {
+		return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
+	}
+	text, err := json.Marshal(struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		InputSchema json.RawMessage `json:"input_schema"`
+	}{all[i].Name, all[i].Description, schemaOf(all[i])})
+	return tools.Result{Content: string(text)}, err
 }
 
 // cut is the most characters of a tool's description a search returns.
