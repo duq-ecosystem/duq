@@ -18,7 +18,7 @@ type Sealer struct {
 }
 
 // errKeyForm is the error of a key that is not 64 hexadecimal digits.
-var errKeyForm = errors.New("DUQ_STORE_KEY is not 64 hexadecimal digits")
+var errKeyForm = errors.New("the key is not 64 hexadecimal digits")
 
 var errTooShort = errors.New("the sealed value is shorter than its nonce")
 

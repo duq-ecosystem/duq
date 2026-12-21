@@ -91,8 +91,8 @@ func TestAKeyThatIsNot64HexadecimalDigitsIsRefused(t *testing.T) {
 			t.Errorf("the key %q is accepted", key)
 			continue
 		}
-		if !strings.Contains(err.Error(), "DUQ_STORE_KEY") {
-			t.Errorf("the error %q of the key %q does not name DUQ_STORE_KEY", err, key)
+		if err.Error() != "the key is not 64 hexadecimal digits" {
+			t.Errorf("the error of the key %q is %q, want the key's form", key, err)
 		}
 	}
 }

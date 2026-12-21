@@ -87,7 +87,7 @@ func public() func(network, address string, conn syscall.RawConn) error {
 func openPostgres(ctx context.Context, cfg *pgxpool.Config, storeKey string) (database, error) {
 	sealer, err := secretspg.NewSealer(storeKey)
 	if err != nil {
-		return database{}, err
+		return database{}, fmt.Errorf("DUQ_STORE_KEY: %w", err)
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
