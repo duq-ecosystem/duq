@@ -70,9 +70,9 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	setup := o.Channels[values[keyDefaultChannel]].Install
-	if setup == nil {
-		return fmt.Errorf("%s: %s: %w", keyDefaultChannel, values[keyDefaultChannel], errNoPairing)
+	setup, err := channelInstall(o.Channels, values[keyDefaultChannel])
+	if err != nil {
+		return fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
 	paired, err := credentialAndOwner(ctx, o, setup, values)
 	if err != nil {
@@ -118,7 +118,7 @@ func configure(ctx context.Context, o Options) (map[string]string, error) {
 	if err := find(ctx, o, c); err != nil {
 		return nil, err
 	}
-	text, err := c.text(o.Engines)
+	text, err := c.text(o.Engines, o.Channels)
 	if err != nil {
 		return nil, err
 	}

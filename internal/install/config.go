@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/duq-ecosystem/duq/deploy"
@@ -91,10 +92,13 @@ func (c configuration) value(key string) string {
 // derives are never kept: COMPOSE_PROFILES follows the placement of the engine and DUQ_PUBLIC_EDGE, DUQ_PUBLIC_HOST is
 // the host of DUQ_PUBLIC_URL, DUQ_PUBLIC_EDGE is false without an address, DUQ_ENGINE_RUNTIME is noRuntime for an
 // engine without one, and DUQ_ENGINE_URL is the engine's own without a current one.
-func (c configuration) text(engines map[string]engineadapter.Adapter) (string, error) {
+func (c configuration) text(engines map[string]engineadapter.Adapter, channels map[string]channeladapter.Adapter) (string, error) {
 	adapter, err := engineAdapter(engines, c.value(keyEngine))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", keyEngine, err)
+	}
+	if _, err := channelInstall(channels, c.value(keyDefaultChannel)); err != nil {
+		return "", fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
 	place := placed(adapter)
 	address, edge := c.value(keyPublicURL), "false"

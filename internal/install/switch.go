@@ -8,7 +8,8 @@ import (
 
 // Switch switches the installation in the install directory to the engine named name: it writes .env with the engine
 // and the variables that follow from it, starts the stack and prints the engine. An installation already on the engine
-// is left as it is. It asks nothing, and the first step that fails ends it before .env is written.
+// is left as it is. It asks nothing; a check that fails ends it before .env is written, and a stack that does not
+// start ends it after.
 func Switch(ctx context.Context, o Options, name string) error {
 	adapter, err := engineAdapter(o.Engines, name)
 	if err != nil {
@@ -22,8 +23,8 @@ func Switch(ctx context.Context, o Options, name string) error {
 		env := map[string]string{keyEngine: name}
 		place := placed(adapter)
 		if place.runtime {
-			path := filepath.Join(o.Home, adapter.Setup.Executable)
-			if !executable(path) {
+			path, ok := runtimePath(o.Home, adapter)
+			if !ok {
 				return fmt.Errorf("the runtime of %s is not installed at %s: run the install command with %s=%s",
 					name, path, keyEngine, name)
 			}
@@ -33,7 +34,7 @@ func Switch(ctx context.Context, o Options, name string) error {
 			value, ok := env[key]
 			return value, ok
 		})
-		text, err := c.text(o.Engines)
+		text, err := c.text(o.Engines, o.Channels)
 		if err != nil {
 			return err
 		}

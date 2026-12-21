@@ -2,6 +2,9 @@ package install_test
 
 import (
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -234,5 +237,18 @@ func TestTheNodeIsInstalledFromTheCoresImage(t *testing.T) {
 	installed := slices.Index(s.calls, call{kind: "program", args: node + " install --env-file " + o.Dir + "/.env"})
 	if copied < 0 || installed < copied {
 		t.Errorf("the commands are %v, want the node copied out of the core, then installed", s.calls)
+	}
+}
+
+func TestADefaultChannelThatCannotPairIsRefusedBeforeEnvIsWritten(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"mute", "unknown"} {
+		o, _ := installer(t, nil, map[string]string{"DUQ_ENGINE": provider, "DUQ_DEFAULT_CHANNEL": name}, "\n", &strings.Builder{})
+		if err := install.Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "DUQ_DEFAULT_CHANNEL") {
+			t.Errorf("Run on %s returned %v, want an error that names DUQ_DEFAULT_CHANNEL", name, err)
+		}
+		if _, err := os.Stat(filepath.Join(o.Dir, ".env")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("on %s .env: %v, want it not written", name, err)
+		}
 	}
 }

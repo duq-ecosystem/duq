@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
@@ -67,6 +68,19 @@ func engineAdapter(engines map[string]engineadapter.Adapter, name string) (engin
 	return adapter, nil
 }
 
+// channelInstall returns the installation of the channel adapter of channels named name; an unknown name and a channel
+// that does not implement the pairing are errors.
+func channelInstall(channels map[string]channeladapter.Adapter, name string) (*channeladapter.Install, error) {
+	adapter, ok := channels[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown channel %q: one of %s", name, strings.Join(slices.Sorted(maps.Keys(channels)), ", "))
+	}
+	if adapter.Install == nil {
+		return nil, fmt.Errorf("%s: %w", name, errNoPairing)
+	}
+	return adapter.Install, nil
+}
+
 // installRuntime runs the vendor's installer of the runtime of the engine of c, unless it has none or the current
 // runtime is an executable file, and keeps the path of the runtime it installed in c.
 func installRuntime(ctx context.Context, o Options, c configuration) error {
@@ -83,12 +97,18 @@ func installRuntime(ctx context.Context, o Options, c configuration) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(o.Home, adapter.Setup.Executable)
-	if !executable(path) {
+	path, ok := runtimePath(o.Home, adapter)
+	if !ok {
 		return fmt.Errorf("the runtime installer left no executable at %s", path)
 	}
 	c.found[keyRuntime] = path
 	return nil
+}
+
+// runtimePath returns the path of the runtime of adapter in the home directory home, and whether it is installed there.
+func runtimePath(home string, adapter engineadapter.Adapter) (string, bool) {
+	path := filepath.Join(home, adapter.Setup.Executable)
+	return path, executable(path)
 }
 
 // executable reports whether path names a regular file that may be executed.
