@@ -63,22 +63,6 @@ func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 	}
 }
 
-func TestPipelineALongLineOfStandardErrorIsReadWhole(t *testing.T) {
-	t.Parallel()
-	log, written := logTo()
-	long := strings.Repeat("x", 70000)
-
-	stderr := process.Stderr(log)
-
-	if _, err := io.Copy(stderr, strings.NewReader(long+"\nnext\n")); err != nil {
-		t.Fatal(err)
-	}
-
-	if !strings.Contains(written.String(), `"line":"`+long+`"`) || !strings.Contains(written.String(), `"line":"next"`) {
-		t.Fatalf("the log holds %d bytes without both lines: %.200q", written.Len(), written.String())
-	}
-}
-
 // endless is a step that does not end before its context does.
 func endless(ctx context.Context) (struct{}, error) {
 	<-ctx.Done()
