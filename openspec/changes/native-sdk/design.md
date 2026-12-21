@@ -27,3 +27,17 @@ regression suite of this change and are not rewritten beyond what a removed type
 The library's module requires cloud SDKs it uses for other providers; they enter `go.sum` and the scan of
 `govulncheck`, not the programs. If the linked program grows by more than the removed code saves in lines, the
 report of task 2.1 says by how much.
+
+## From the full reading of the engines (every line, 21.12)
+
+Findings of `full-scan-2026-12-21/result7.md` in the process directory that lie in `internal/engine/native`:
+
+- **R-1** (F5) The replay of a turn's tool rounds is one explicit pass, a round being its calls and their answers,
+  written without a closure over mutable variables; the reasoning of a round stays with its round.
+- **R-2** (F17) The two errors of a tool call (the provider's and the arguments') have a branch each.
+- **R-3** `SignedIn` builds no client per call and reads the answer into nothing named as a list.
+- **R-4** Tests: `TestNativeEngineExecutesMultipleToolCallsInOrder` keeps what the first tool test does not show
+  (several calls in a round, a second round) and expects `{}` for a call without arguments;
+  `TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON` is named for what it shows; the copy of the port's error
+  text beside `errors.Is` is deleted; a test helper fails by `t.Fatal`, not by `panic`; the doubles of
+  `engine.Dialogue` and `engine.Credentials` written in the test file stay until a package `enginetest` exists.
