@@ -1,6 +1,7 @@
 package secrets_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -8,15 +9,8 @@ import (
 
 func TestTheNamesOfTheSecretsAreTheStoredOnes(t *testing.T) {
 	t.Parallel()
-	for _, name := range []struct{ got, want string }{
-		{secrets.Channel("telegram"), "channel/telegram"},
-		{secrets.Engine("native"), "engine/native"},
-		{secrets.Node("home"), "node/home"},
-		{secrets.Connector("notion"), "connector/notion"},
-		{secrets.OAuth("notion"), "oauth/notion"},
-	} {
-		if name.got != name.want {
-			t.Errorf("name %q, want %q", name.got, name.want)
-		}
+	got := []string{secrets.Channel("telegram"), secrets.Engine("native"), secrets.Node("home"), secrets.Connector("notion"), secrets.OAuth("notion")}
+	if want := []string{"channel/telegram", "engine/native", "node/home", "connector/notion", "oauth/notion"}; !slices.Equal(got, want) {
+		t.Errorf("names %q, want %q", got, want)
 	}
 }

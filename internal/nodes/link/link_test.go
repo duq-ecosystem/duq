@@ -2,8 +2,6 @@ package link_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -41,8 +39,7 @@ type core struct {
 func newCore(t *testing.T) core {
 	t.Helper()
 	store := secretstest.New()
-	sum := sha256.Sum256([]byte(alphaKey))
-	if err := store.Put(t.Context(), "node/alpha", hex.EncodeToString(sum[:])); err != nil {
+	if err := store.Put(t.Context(), "node/alpha", nodes.KeyHash(alphaKey)); err != nil {
 		t.Fatal(err)
 	}
 	l := link.New(store)
