@@ -14,7 +14,7 @@ after `node-tunnel` (its scenario `Pipeline: A second tunnel of a name closes th
 
 | Package | One duty | Imports (besides the standard library) | Imported only by |
 |---|---|---|---|
-| `internal/install` | The use cases install, switch and deploy; declares `Screen` (`Dialogue`, `Steps`), `Stack`, `Machine`, `Core` | `deploy`, `internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`; no `os/exec`, `net`, `net/http` | `cmd/duq`, `internal/install/screen`, `internal/install/compose` |
+| `internal/install` | The use cases install, switch and deploy; declares `Screen` (`Dialogue`, `Steps`), `Stack`, `Machine`, `Core` | `deploy`, `internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`, `internal/nodes`, `internal/secrets`; no `os/exec`, `net`, `net/http` | `cmd/duq`, `internal/install/screen`, `internal/install/compose` |
 | `internal/install/screen` | The terminal of the installer, of the pairing and of a sign-in, styled and plain | `internal/install`, `charm.land/...`, `github.com/charmbracelet/colorprofile`, `github.com/boombuler/barcode`, `golang.org/x/term` | `cmd/duq` |
 | `internal/install/compose` | `Stack`, `Machine` and `Core`: Docker, Docker Compose, the host's programs, the installed core over HTTP | `internal/install`, `internal/atomicfile` | `cmd/duq` |
 | `internal/provision` | What `duq credential`, `duq node` and `duq login` do; declares `Screen` of a sign-in | `internal/secrets`, `internal/nodes`, `internal/engine/adapter` | `cmd/duq` |
