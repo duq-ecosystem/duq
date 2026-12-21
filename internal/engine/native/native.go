@@ -162,10 +162,7 @@ func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]me
 		if err != nil {
 			return nil, nil, err
 		}
-		parts = append(parts,
-			dialog.Part{Type: dialog.ToolCall, ID: tc.ID, Name: tc.Function.Name, Arguments: args},
-			dialog.Part{Type: dialog.ToolResponse, ID: tc.ID, Name: tc.Function.Name, Content: res.Content, IsError: res.IsError},
-		)
+		parts = append(parts, dialog.ToolCalled(tc.ID, tc.Function.Name, args, res.Content, res.IsError)...)
 		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})
 	}
 	return out, parts, nil

@@ -104,6 +104,14 @@ dialog.Message` SHALL be the one builder of the model's message: reasoning, tool
 - **WHEN** `engine.Message` is given a reasoning, two tool parts and a text
 - **THEN** the message has the role assistant and the parts reasoning, call, response, text, in this order
 
+### Requirement: The one builder of a tool call and its response
+`dialog.ToolCalled(id, name string, arguments json.RawMessage, content string, isError bool) []dialog.Part` SHALL be
+the one builder of a tool call followed by its response, used by `native` and `mcpbridge` alike.
+
+#### Scenario: Pipeline: A tool call is followed by its response
+- **WHEN** `dialog.ToolCalled` is given a call's identifier, name, arguments and an error's text
+- **THEN** it returns the call part and then the response part of the same identifier and name, marked as an error
+
 ### Requirement: The port adapter.Credentials
 `adapter.Credentials` SHALL be `Load(ctx context.Context) (string, bool, error)`, which returns the kept secret and
 whether there is one, `Save(ctx context.Context, secret string) error`, which keeps it in place of the kept one, and
