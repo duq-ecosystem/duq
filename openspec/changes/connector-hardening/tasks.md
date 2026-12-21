@@ -1,6 +1,6 @@
 ## 1. The core keeps running
 
-- [ ] 1.1 `choose`: what cannot be kept is left out (scenario "A definition with a NUL character is left out");
+- [x] 1.1 `choose`: what cannot be kept is left out (scenario "A definition with a NUL character is left out");
       `test/integration` (scenario "The store keeps what the manager gives it")
 
 ## 2. Addresses
