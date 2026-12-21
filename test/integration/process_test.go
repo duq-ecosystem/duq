@@ -96,3 +96,24 @@ func TestTheLastLineOfARuntimeThatExitedIsLogged(t *testing.T) {
 		}
 	}
 }
+
+// Pipeline: A long line of standard error is read whole.
+func TestALongLineOfStandardErrorIsReadWhole(t *testing.T) {
+	t.Parallel()
+	lines := make(stderrLines, 2)
+	long := strings.Repeat("x", 70000)
+	p, err := process.Start(exec.CommandContext(t.Context(), "sh", "-c", `{ head -c 70000 /dev/zero | tr '\0' x; printf '\nnext\n'; } >&2`), slog.New(lines))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	close(lines)
+	if first, second := <-lines, <-lines; first != long || second != "next" {
+		t.Fatalf("the log holds a line of %d bytes and %q, want %d bytes and %q", len(first), second, len(long), "next")
+	}
+}
