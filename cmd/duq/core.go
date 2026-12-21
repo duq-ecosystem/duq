@@ -295,20 +295,16 @@ func (s *server) run(ctx context.Context, addrs addresses) error {
 
 	work, stopWork := context.WithCancel(ctx)
 	defer stopWork()
-	// served receives the end of the HTTP server and of the public one.
-	served := make(chan error, 2)
+	// served receives the end of the HTTP server, of the public one and of the link of the nodes.
+	served := make(chan error, 3)
 	go func() { served <- httpServer.Serve(listener) }()
 	go func() { served <- publicServer.Serve(publicListener) }()
-	linked := make(chan error, 1)
-	go func() { linked <- linkServer.Serve(nodesListener) }()
+	go func() { served <- linkServer.Serve(nodesListener) }()
 	agentStopped := make(chan error, 1)
 	go func() { agentStopped <- s.agent.Run(work) }()
 	var failure error
 	select {
 	case failure = <-served:
-		stopWork()
-		failure = errors.Join(failure, <-agentStopped)
-	case failure = <-linked:
 		stopWork()
 		failure = errors.Join(failure, <-agentStopped)
 	case failure = <-agentStopped:
@@ -337,21 +333,24 @@ func (s *server) httpServer(ctx context.Context, mux http.Handler) *http.Server 
 	}
 }
 
-// listen listens at the addresses for HTTP, for nodes and for the public address.
+// listen listens at the addresses for HTTP, for nodes and for the public address. A failure names the variable of its
+// address and closes the listeners opened before it.
 func listen(ctx context.Context, addrs addresses) (listener, nodesListener, publicListener net.Listener, err error) {
-	listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addrs.http)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("DUQ_HTTP_ADDR: %w", err)
+	var opened []net.Listener
+	for _, at := range []struct{ variable, addr string }{
+		{"DUQ_HTTP_ADDR", addrs.http}, {"DUQ_NODES_ADDR", addrs.nodes}, {"DUQ_PUBLIC_ADDR", addrs.public},
+	} {
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", at.addr)
+		if err != nil {
+			err = fmt.Errorf("%s: %w", at.variable, err)
+			for _, o := range opened {
+				err = errors.Join(err, o.Close())
+			}
+			return nil, nil, nil, err
+		}
+		opened = append(opened, l)
 	}
-	nodesListener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addrs.nodes)
-	if err != nil {
-		return nil, nil, nil, errors.Join(fmt.Errorf("DUQ_NODES_ADDR: %w", err), listener.Close())
-	}
-	publicListener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addrs.public)
-	if err != nil {
-		return nil, nil, nil, errors.Join(fmt.Errorf("DUQ_PUBLIC_ADDR: %w", err), listener.Close(), nodesListener.Close())
-	}
-	return listener, nodesListener, publicListener, nil
+	return opened[0], opened[1], opened[2], nil
 }
 
 // notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.

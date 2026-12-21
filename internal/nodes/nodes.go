@@ -3,6 +3,7 @@ package nodes
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"regexp"
 )
@@ -17,6 +18,12 @@ func ValidName(name string) bool { return namePattern.MatchString(name) }
 
 // KeyDigits is the number of hexadecimal digits of a node's key.
 const KeyDigits = 64
+
+// ValidKey reports whether key has the form of a node's key: KeyDigits hexadecimal digits.
+func ValidKey(key string) bool {
+	_, err := hex.DecodeString(key)
+	return len(key) == KeyDigits && err == nil
+}
 
 // ErrNotConnected is the error of a name with no connected node.
 var ErrNotConnected = errors.New("node not connected")
