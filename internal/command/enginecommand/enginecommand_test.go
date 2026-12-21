@@ -5,53 +5,31 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
-	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
-// serverNode is the name of the node the engines of these tests switch through.
-const serverNode = "server"
-
-// switchingNode is the node of a core: the nodes in memory, and the request identifiers the core asked them with.
-type switchingNode struct {
-	*nodestest.Memory
-	mu       sync.Mutex
-	requests []string
-}
-
-// command returns the engine command of a core on three that switches through the node serverNode of n.
-func (n *switchingNode) command() command.Command {
+// switching returns the engine command of a core on three, among one, two and three, whose switch returns err, and
+// the switches it was asked for, each as its request identifier and its engine.
+func switching(err error) (command.Command, *[][2]string) {
+	asked := &[][2]string{}
 	return enginecommand.New("three", []string{"one", "two", "three"},
-		func(ctx context.Context, requestID, engine string) error {
-			n.mu.Lock()
-			n.requests = append(n.requests, requestID)
-			n.mu.Unlock()
-			return n.SwitchEngine(ctx, serverNode, requestID, engine)
-		})
-}
-
-// Requests returns the request identifiers the core asked the node with, in order.
-func (n *switchingNode) Requests() []string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return slices.Clone(n.requests)
+		func(_ context.Context, requestID, engine string) error {
+			*asked = append(*asked, [2]string{requestID, engine})
+			return err
+		}), asked
 }
 
 // replies records the replies of the calls of a command.
 type replies struct {
-	mu   sync.Mutex
 	sent []command.Reply
 }
 
 // call returns the call example:7 of the command with the words, whose replies r records.
 func (r *replies) call(words ...string) command.Call {
 	return command.Call{ID: "example:7", Words: words, Reply: func(_ context.Context, reply command.Reply) error {
-		r.mu.Lock()
-		defer r.mu.Unlock()
 		r.sent = append(r.sent, reply)
 		return nil
 	}}
@@ -59,8 +37,6 @@ func (r *replies) call(words ...string) command.Call {
 
 // Texts returns the texts of the replies, in order.
 func (r *replies) Texts() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	out := make([]string, 0, len(r.sent))
 	for _, reply := range r.sent {
 		out = append(out, reply.Text)
@@ -70,10 +46,10 @@ func (r *replies) Texts() []string {
 
 func TestTheMenuOffersEveryOtherEngine(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.New()}
+	c, asked := switching(nil)
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call()); err != nil {
+	if err := c.Run(t.Context(), r.call()); err != nil {
 		t.Fatalf("Run() returned %v", err)
 	}
 
@@ -85,35 +61,34 @@ func TestTheMenuOffersEveryOtherEngine(t *testing.T) {
 	if !reflect.DeepEqual(r.sent, want) {
 		t.Errorf("Run() replied %+v, want %+v", r.sent, want)
 	}
-	if requests := n.Requests(); len(requests) != 0 {
-		t.Errorf("Run() asked the node %q, want nothing", requests)
+	if len(*asked) != 0 {
+		t.Errorf("Run() asked for the switches %q, want none", *asked)
 	}
 }
 
 func TestTheEngineTheCoreRunsOnIsAnsweredWithoutTheNode(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.New()}
+	c, asked := switching(nil)
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("three")); err != nil {
+	if err := c.Run(t.Context(), r.call("three")); err != nil {
 		t.Fatalf("Run() returned %v", err)
 	}
 
 	if got, want := r.Texts(), []string{"Engine: three"}; !slices.Equal(got, want) {
 		t.Errorf("Run() replied %q, want %q", got, want)
 	}
-	if requests := n.Requests(); len(requests) != 0 {
-		t.Errorf("Run() asked the node %q, want nothing", requests)
+	if len(*asked) != 0 {
+		t.Errorf("Run() asked for the switches %q, want none", *asked)
 	}
 }
 
 func TestTheNodesErrorIsTold(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.New()}
-	n.Fail(serverNode, "boom")
+	c, asked := switching(errors.New("boom"))
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
+	if err := c.Run(t.Context(), r.call("two")); err != nil {
 		t.Fatalf("Run() returned %v", err)
 	}
 
@@ -121,19 +96,17 @@ func TestTheNodesErrorIsTold(t *testing.T) {
 	if got := r.Texts(); !slices.Equal(got, want) {
 		t.Errorf("Run() replied %q, want %q", got, want)
 	}
-	if requests, switched := n.Requests(), n.Switched(serverNode); !slices.Equal(requests, []string{"example:7"}) ||
-		!slices.Equal(switched, []string{"two"}) {
-		t.Errorf("Run() asked the node %q to switch to %q, want example:7 and two", requests, switched)
+	if want := [][2]string{{"example:7", "two"}}; !slices.Equal(*asked, want) {
+		t.Errorf("Run() asked for the switches %q, want %q", *asked, want)
 	}
 }
 
 func TestASwitchThatDidNotRestartTheCoreIsTold(t *testing.T) {
 	t.Parallel()
-	n := &switchingNode{Memory: nodestest.New()}
-	n.Hold(serverNode, "R")
+	c, _ := switching(nil)
 	r := &replies{}
 
-	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
+	if err := c.Run(t.Context(), r.call("two")); err != nil {
 		t.Fatalf("Run() returned %v", err)
 	}
 
