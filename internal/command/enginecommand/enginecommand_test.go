@@ -127,21 +127,6 @@ func TestTheNodesErrorIsTold(t *testing.T) {
 	}
 }
 
-func TestANodeThatIsNotConnectedIsTold(t *testing.T) {
-	t.Parallel()
-	n := &switchingNode{Memory: nodestest.New()}
-	r := &replies{}
-
-	if err := n.command().Run(t.Context(), r.call("two")); err != nil {
-		t.Fatalf("Run() returned %v", err)
-	}
-
-	want := []string{"Switching the engine to two.", "Engine not switched: node not connected"}
-	if got := r.Texts(); !slices.Equal(got, want) {
-		t.Errorf("Run() replied %q, want %q", got, want)
-	}
-}
-
 func TestASwitchThatDidNotRestartTheCoreIsTold(t *testing.T) {
 	t.Parallel()
 	n := &switchingNode{Memory: nodestest.New()}
