@@ -47,3 +47,16 @@ func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 		})
 	}
 }
+
+// Pipeline: The handler of the core serves its two routes and no other.
+func TestTheCoreServesNoOtherPath(t *testing.T) {
+	t.Parallel()
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nodestest.New())
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/other", nil))
+
+	if rec.Code != http.StatusNotFound || rec.Header().Get("X-Request-Id") == "" {
+		t.Errorf("GET /other = %d with X-Request-Id %q, want 404 with an identifier", rec.Code, rec.Header().Get("X-Request-Id"))
+	}
+}
