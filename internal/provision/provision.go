@@ -9,7 +9,6 @@ import (
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
-	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
@@ -56,9 +55,16 @@ func NodeKey(ctx context.Context, store secrets.Store, name, key string) error {
 	return store.Put(ctx, secrets.Node(name), nodes.KeyHash(key))
 }
 
+// Screen is Duq's screen of an engine's sign-in: the dialogue of each attempt and the refusal of the one before.
+type Screen interface {
+	engineadapter.Dialogue
+	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.
+	Refused(ctx context.Context, text string) error
+}
+
 // SignIn runs attempts of login through s until one ends otherwise than refused. The text of a refused attempt is
 // shown on s, and the next attempt starts.
-func SignIn(ctx context.Context, s install.SignIn, login func(context.Context, engineadapter.Dialogue) error) error {
+func SignIn(ctx context.Context, s Screen, login func(context.Context, engineadapter.Dialogue) error) error {
 	for {
 		err := login(ctx, s)
 		var refusal engineadapter.RefusalError
