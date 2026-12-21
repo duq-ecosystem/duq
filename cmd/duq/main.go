@@ -64,8 +64,8 @@ func (p program) home() (string, error) {
 	return home, nil
 }
 
-// run runs the command of args and returns the exit status; an error is printed to the standard error unless it is
-// silent.
+// run runs the command of args and returns the exit status; an error is printed to the standard error on one line
+// unless it is silent.
 func run(p program, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -73,7 +73,8 @@ func run(p program, args []string) int {
 	coded := &codedError{code: 1, err: err}
 	errors.As(err, &coded)
 	if err != nil && !coded.silent {
-		fmt.Fprintf(p.err, "duq: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
+		// An error may span several lines, as the database driver's does; one line is printed.
+		fmt.Fprintf(p.err, "duq: %s\n", strings.Join(strings.Fields(err.Error()), " ")) //nolint:errcheck // the standard error is the last place an error is told
 	}
 	if err == nil {
 		return 0

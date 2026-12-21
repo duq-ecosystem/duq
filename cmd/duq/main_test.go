@@ -353,6 +353,17 @@ func TestCoreRefusesAnUnknownDefaultChannel(t *testing.T) {
 	}
 }
 
+func TestAnErrorOfSeveralLinesIsPrintedOnOne(t *testing.T) {
+	t.Parallel()
+	open := closedOutside(t)
+	open.database = func(context.Context, *pgxpool.Config, string) (database, error) {
+		return database{}, errors.New("no database\n\there:\n  refused")
+	}
+	if r, want := runCoreWith(t, open, "rev", coreEnvironment(t)), (ran{code: 1, stderr: "duq: no database here: refused\n"}); r != want {
+		t.Errorf("the core left %+v, want %+v", r, want)
+	}
+}
+
 func TestACoreBuiltWithoutARevisionDoesNotRun(t *testing.T) {
 	t.Parallel()
 	if r, want := runCore(t, "", coreEnvironment(t)), (ran{code: 1, stderr: "duq: built without a revision\n"}); r != want {
