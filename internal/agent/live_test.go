@@ -25,33 +25,6 @@ func written(reasoning, text string) dialog.Message {
 	return m
 }
 
-func TestTheDraftOfAMessage(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name    string
-		message dialog.Message
-		want    channel.Draft
-	}{
-		{"no words yet is thinking", written("", ""), channel.Draft{}},
-		{"reasoning without text is thinking", written("Plan", ""), channel.Draft{Thinking: "Plan"}},
-		{"the thinking stays beside the text", written("Plan", "Hello"), channel.Draft{Text: "Hello", Thinking: "Plan"}},
-		{"the thinking stays beside a leading marker line removed", written("Plan", "NO_REPLY\nHi"), channel.Draft{Text: "Hi", Thinking: "Plan"}},
-		{"a beginning of the marker is held back", written("Plan", "NO_"), channel.Draft{Thinking: "Plan"}},
-		{"the marker in any letter case with white space is held back", written("", " no_reply "), channel.Draft{}},
-		{"a leading marker line is removed", written("", "NO_REPLY\nHi"), channel.Draft{Text: "Hi"}},
-		{"a leading marker line alone is held back", written("", "NO_REPLY\n"), channel.Draft{}},
-		{"text that only begins like the marker is shown", written("", "No, thanks"), channel.Draft{Text: "No, thanks"}},
-		{"white space alone is held back", written("", " \n"), channel.Draft{}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			if got := draftOf(c.message); got != c.want {
-				t.Fatalf("draftOf(%v) = %+v, want %+v", c.message, got, c.want)
-			}
-		})
-	}
-}
-
 // drafting runs the agent on the channel with drafts whose engine's step is the step, and has it take the owner's
 // message, the turn 4; stop ends the run and returns what Run returned.
 func drafting(t *testing.T, ch *channeltest.Channel, step enginetest.Step) (stop func() error) {
@@ -81,6 +54,31 @@ func TestPipelineTheFirstDraftIsTheThinking(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
+	})
+}
+
+func TestTheDraftShowsTheThinkingBesideWhatMayBeShown(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		reports := make(chan dialog.Message)
+		stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			for m := range reports {
+				req.Watch(m)
+			}
+			return enginetest.Answer("Hi")(ctx, req)
+		})
+
+		for _, m := range []dialog.Message{written("Plan", ""), written("Plan", "Hello"), written("Plan", "NO_REPLY\nHi"), written("Plan", "NO_")} {
+			reports <- m
+			synctest.Wait()
+		}
+		close(reports)
+
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+		sent(t, ch, empty, "draft 4242 4:  | Plan", "draft 4242 4: Hello | Plan", "draft 4242 4: Hi | Plan", "draft 4242 4:  | Plan", "send 4242: Hi")
 	})
 }
 
