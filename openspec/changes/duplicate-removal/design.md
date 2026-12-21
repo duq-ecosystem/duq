@@ -13,7 +13,7 @@ Goal: every item below done, the count at least 300 lines lower, no behaviour ch
 
 ### D-1. The engines
 
-1. `engine.Reply(thought bool, reasoning, text string) dialog.Message`: a reasoning part when `thought`, then a text
+1. `engine.Message(thought bool, reasoning, text string) dialog.Message`: a reasoning part when `thought`, then a text
    part when `text` is not empty. `written.message` of `native/wire.go`, `call.message` of `antigravity/runtime.go`
    and `progress.message` of `claude/process.go` call it; the first two pass `reasoning != ""` as `thought`.
 2. `transcript`: `formatHistoryMessage` and `writeToolPart` become one loop with a `switch` on the part's type; the
@@ -21,7 +21,8 @@ Goal: every item below done, the count at least 300 lines lower, no behaviour ch
 3. `remote`: the checks `len(x) > 0` before `json.RawMessage(x)` leave; `cloneTools` and the checks of `ctx.Err()`
    in the remote tools leave, when the tests stay green without them.
 4. `native/wire.go`: `toolCallDelta` embeds `toolCall` and adds `Index`; `streamOptions` becomes an anonymous struct.
-5. `dialog.Message` gains the method that tells whether it holds a tool part; `native` and `transcript` use it.
+5. `dialog.Message` gains the method that tells whether it holds a tool part; `native` and `transcript` use it; `native` keeps its check of the
+   assistant's role in front of it.
 
 ### D-2. The agent and the connectors
 
@@ -59,7 +60,7 @@ Found by reading every file of the working code. Each item replaces copies by on
    its error to `ErrTimeout`; the two adapters lose that branch.
 2. `mcpbridge.Bridge.Taken() ([]dialog.Part, error)`: the parts of the step and the first error of the provider;
    the two adapters call it in place of `TakeParts` followed by `Err`.
-3. `dialog.Text(role, text) dialog.Message`: the message of one text part; every place that writes that literal in
+3. `dialog.TextMessage(role, text) dialog.Message`: the message of one text part; every place that writes that literal in
    the working code calls it.
 4. `internal/agent`: one generic function `decode[T any](e journal.Event) (T, error)`; every handler of the fold
    that begins by unmarshalling the event's data calls it.
@@ -71,8 +72,8 @@ Found by reading every file of the working code. Each item replaces copies by on
 7. A new package `internal/atomicfile` with one function `Write(path string, data []byte, mode fs.FileMode) error`:
    a temporary file beside the path, written, given the mode, closed and renamed over the path, removed on a
    failure. `install.replace` (0600), `credentials/file.Save` (0600) and the unit file of `duq-node install` (0644) call
-   it; `fill`, `replaceWith` and their copies leave. The rule of `.golangci.yaml` that lists what `cmd/duq-node`
-   imports gains `internal/atomicfile`, and `AGENTS.md` gains its row. This item replaces D-3.5.
+   it; `fill`, `replaceWith` and their copies leave. The rules of `.golangci.yaml` that list what `cmd/duq-node`
+   and `internal/install` import gain `internal/atomicfile`, and `AGENTS.md` gains its row. This item replaces D-3.5.
 8. `internal/environment`: a field tagged `positive:"true"` is refused by `Parse` when it is not above zero, with
    the text `<variable>: not above zero: <value>`, the first such field in the order of the struct. The checks of
    that text in `cmd/duq/core.go` (`limits`, `ConnectorsConfig.check`, `DUQ_ENGINE_TIMEOUT`) and in
@@ -90,7 +91,7 @@ import rules forbid, is left as it is and named in the report with its reason.
 
 ### D-5. The tests
 
-`engine.Reply` gets the unit test of the scenario below. A test of a removed function leaves with it. Every other
+`engine.Message` gets the unit test of the scenario below. A test of a removed function leaves with it. Every other
 test stays as it is and stays green: it is the proof that nothing changed.
 
 ## Risks / Trade-offs
