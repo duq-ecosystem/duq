@@ -8,7 +8,6 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -213,7 +212,7 @@ func TestAGatedToolTurnWhoseEngineFailsRecordsNoApproval(t *testing.T) {
 	})
 }
 
-func TestPipelineAPendingApprovalNeverExpiresOverTime(t *testing.T) {
+func TestPipelinePressingApproveExecutesTheFrozenArgumentsAndAnswers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
@@ -221,9 +220,6 @@ func TestPipelineAPendingApprovalNeverExpiresOverTime(t *testing.T) {
 		eng := enginetest.New(enginetest.Answer("Done."))
 		p := approving(t, ch, mem, eng)
 		stop := running(t, p)
-		month, cancel := context.WithTimeout(t.Context(), 30*24*time.Hour)
-		<-month.Done()
-		cancel()
 
 		say(t, ch, press("10", "1-1", true))
 

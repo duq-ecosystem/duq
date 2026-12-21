@@ -29,7 +29,8 @@ Tests:
   it is left.
 - **D-5** Names and places: tests are named by what they show, in one style; `connect.go` is `tell.go`; the test of
   `tool_call` through the gate lies beside `internal/discovery` on `approval.NewGate`; the compaction test lies
-  with the compaction tests; `TestPendingApprovalNeverExpiresOverTime` loses the check of the fake clock.
+  with the compaction tests; `TestPendingApprovalNeverExpiresOverTime` loses the wait on the fake clock and is named
+  `TestPipelinePressingApproveExecutesTheFrozenArgumentsAndAnswers`.
 
 Code of `internal/agent`:
 

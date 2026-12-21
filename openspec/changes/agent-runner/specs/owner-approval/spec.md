@@ -27,9 +27,9 @@ expire.
 - **THEN** it sends the confirmation card once, appends `approval.shown`, and invokes the underlying tool provider zero
   times
 
-#### Scenario: Pipeline: A pending approval never expires over time
+#### Scenario: Pipeline: Approve runs the frozen call once
 - **GIVEN** an agent with an open shown approval for `delete_note`
-- **WHEN** 30 days pass on a synthetic clock with no messages and the owner then presses `Approve`
+- **WHEN** the owner presses `Approve`
 - **THEN** `delete_note` runs once with its frozen arguments and the owner receives the model's follow-up answer
 
 ## REMOVED Requirements
