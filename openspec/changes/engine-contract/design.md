@@ -18,17 +18,24 @@ The comment of `Reply.Message` states this order. The three adapters build their
 
 **D-2. Every error of the port crosses gRPC.** `FailureKind` gains `FAILURE_KIND_TOOL_REJECTED = 8` and
 `FAILURE_KIND_CLOSED = 9`; `kinds()` of `remote` names `engine.ErrToolRejected` and `engine.ErrClosed`. A test of
-`remote` over `bufconn` runs over every exported `Err*` of the port from one list declared in the port
-(`engine.Errors()`), so an error added later without a kind fails it.
+`remote` over `bufconn` runs over `engine.Errors()`, the list, declared in the port, of the eight errors a call of
+an engine ends with, so an error added to it later without a kind fails the test. `ErrUnreachable` is not in the
+list: it is the error of the client that did not reach the engine, never of a served call.
 
 **D-3. `internal/engine/process`.** A new package that imports the standard library and `internal/engine` (for
 `ErrTimeout`). It holds:
 - `Timed`, moved as it is;
-- `Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error)`: what `engine.Start` did, and one goroutine that waits
-  for the command and closes `Exited`;
+- `New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, log *slog.Logger) *Process`: a process
+  of the streams and of the two functions, with one goroutine that calls `wait`, keeps its error and closes `Exited`;
+  an exit that neither `Kill`, `Stop` nor `Close` asked for is logged as `engine exited` with the error, for every
+  runtime;
+- `Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error)`: what `engine.Start` did, then `New` over the command's
+  streams, `cmd.Process.Kill` and `cmd.Wait`;
 - `Process` with `Stdin io.WriteCloser`, `Stdout io.ReadCloser`, `Exited() <-chan struct{}`, `Running() bool`,
-  `Kill() error` (no error when the process has exited already) and `Stop() error` (kill, wait for the exit, close
-  the output).
+  `Err() error` (the error of the wait, once it has exited), `Kill() error` (no error when the process has exited
+  already), `Stop() error` (kill, wait for the exit, close the output) and `Close() error` (close the input and wait
+  for the exit, without a kill).
+The unit tests build a `Process` by `New`.
 `claude` and `antigravity` keep a `*process.Process` and drop their own goroutine, channel, `running` and kill.
 `engine.WritePrivate` is removed: its callers call `os.MkdirAll(dir, 0o700)` and `atomicfile.Write(path, data, 0o600)`.
 The import rules: `internal/engine/process` is imported only by `internal/engine/native`, `internal/engine/claude`
