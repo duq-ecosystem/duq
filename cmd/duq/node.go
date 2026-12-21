@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
@@ -20,9 +19,6 @@ func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	return func(ctx context.Context) error { return interrupted(ctx, p.keepNodeKey(ctx, *name)) }
 }
 
-// nodeName is the node name pattern.
-var nodeName = regexp.MustCompile(nodes.NamePattern)
-
 // errInvalidNodeName is the error of a name outside the node name pattern.
 var errInvalidNodeName = errors.New("invalid node name")
 
@@ -33,7 +29,7 @@ var errNodeKeyForm = fmt.Errorf("the node's key is not %d hexadecimal digits", n
 // to its end, cuts one trailing line break, refuses a key that is not nodes.KeyDigits hexadecimal digits, and keeps the SHA-256 of
 // the key under node/<name> in the store of secrets.
 func (p program) keepNodeKey(ctx context.Context, name string) error {
-	if !nodeName.MatchString(name) {
+	if !nodes.ValidName(name) {
 		return errInvalidNodeName
 	}
 	input, err := io.ReadAll(p.in)

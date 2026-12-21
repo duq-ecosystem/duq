@@ -46,9 +46,9 @@ type replies struct {
 	sent []command.Reply
 }
 
-// call returns the call telegram:7 of the command with the words, whose replies r records.
+// call returns the call example:7 of the command with the words, whose replies r records.
 func (r *replies) call(words ...string) command.Call {
-	return command.Call{ID: "telegram:7", Words: words, Reply: func(_ context.Context, reply command.Reply) error {
+	return command.Call{ID: "example:7", Words: words, Reply: func(_ context.Context, reply command.Reply) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.sent = append(r.sent, reply)
@@ -131,9 +131,9 @@ func TestTheNodesErrorIsTold(t *testing.T) {
 	if got := r.Texts(); !slices.Equal(got, want) {
 		t.Errorf("the owner is replied %q, want %q", got, want)
 	}
-	if requests, switched := n.Requests(), n.Switched(serverNode); !slices.Equal(requests, []string{"telegram:7"}) ||
+	if requests, switched := n.Requests(), n.Switched(serverNode); !slices.Equal(requests, []string{"example:7"}) ||
 		!slices.Equal(switched, []string{"claude"}) {
-		t.Errorf("the node is asked %q to switch to %q, want telegram:7 and claude", requests, switched)
+		t.Errorf("the node is asked %q to switch to %q, want example:7 and claude", requests, switched)
 	}
 }
 

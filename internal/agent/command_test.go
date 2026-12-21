@@ -71,7 +71,7 @@ func sentTexts(sent []sentText) []string {
 func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, j := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe one two", Command: "probe"}
@@ -80,8 +80,8 @@ func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
 	}
 
 	if got, ids := p.Calls(), p.IDs(); len(got) != 1 || !slices.Equal(got[0], []string{"one", "two"}) ||
-		!slices.Equal(ids, []string{"telegram:7"}) {
-		t.Errorf("probe ran with %q as %q, want once with one and two as telegram:7", got, ids)
+		!slices.Equal(ids, []string{"example:7"}) {
+		t.Errorf("probe ran with %q as %q, want once with one and two as example:7", got, ids)
 	}
 	if got, want := ch.Sent(), []sentText{{owner, "probed"}}; !slices.Equal(got, want) {
 		t.Errorf("the owner is sent %q, want %q", sentTexts(got), sentTexts(want))
@@ -94,7 +94,7 @@ func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
 func TestPipelineAPressOnAChoiceRunsItsCommand(t *testing.T) {
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, _ := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Choice: &channel.ChoicePress{ID: "probe:one"}}
@@ -110,7 +110,7 @@ func TestPipelineAPressOnAChoiceRunsItsCommand(t *testing.T) {
 func TestPipelineAStrangersPressRunsNothing(t *testing.T) {
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, j := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: "41", Address: "41", Choice: &channel.ChoicePress{ID: "probe:one"}}
@@ -132,7 +132,7 @@ func TestPipelineAStrangersPressRunsNothing(t *testing.T) {
 func TestAPressOnAChoiceOfNoCommandIsIgnored(t *testing.T) {
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, j := newProbeCore(t, p, ch)
 
 	for _, id := range []string{"other:1", "probe"} {
@@ -156,7 +156,7 @@ func TestAPressOnAChoiceOfNoCommandIsIgnored(t *testing.T) {
 func TestAStrangersCommandGetsTheStrangersReply(t *testing.T) {
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, _ := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe"}
@@ -175,7 +175,7 @@ func TestAStrangersCommandGetsTheStrangersReply(t *testing.T) {
 func TestAMessageWithAnotherCommandEntersTheJournal(t *testing.T) {
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "probed"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, j := newProbeCore(t, p, ch)
 
 	in := channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/start", Command: "start"}
@@ -194,13 +194,13 @@ func TestAMessageWithAnotherCommandEntersTheJournal(t *testing.T) {
 func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 	t.Parallel()
 	p := &probe{err: errors.New("boom")}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, _ := newProbeCore(t, p, ch)
 
 	err := a.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"})
 
-	if err == nil || err.Error() != "message telegram:7: /probe: boom" {
-		t.Fatalf("accept returned %v, want message telegram:7: /probe: boom", err)
+	if err == nil || err.Error() != "message example:7: /probe: boom" {
+		t.Fatalf("accept returned %v, want message example:7: /probe: boom", err)
 	}
 }
 
@@ -208,7 +208,7 @@ func TestAReplyWithoutChoicesInAChannelWithoutChoicesGetsItsPlainLine(t *testing
 	t.Parallel()
 	p := &probe{reply: command.Reply{Text: "Probe: one", Choices: []command.Choice{{Argument: "two", Label: "Two"}},
 		Plain: "Other: /probe two"}}
-	ch := &plainChannel{name: "telegram"}
+	ch := &plainChannel{name: "example"}
 	a, _ := newProbeCore(t, p, ch)
 
 	if err := a.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
@@ -253,7 +253,7 @@ func TestAReplyWithChoicesInAChannelWithChoicesGetsAButtonForEach(t *testing.T) 
 	p := &probe{reply: command.Reply{Text: "Probe: one",
 		Choices: []command.Choice{{Argument: "two", Label: "Two"}, {Argument: "three", Label: "Three"}},
 		Plain:   "Other: /probe two, /probe three"}}
-	ch := &choiceChannel{plainChannel: plainChannel{name: "telegram"}}
+	ch := &choiceChannel{plainChannel: plainChannel{name: "example"}}
 	a, _ := newProbeCore(t, p, ch)
 
 	if err := a.accept(t.Context(), ch, channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/probe", Command: "probe"}); err != nil {
@@ -272,7 +272,7 @@ func TestAReplyWithChoicesInAChannelWithChoicesGetsAButtonForEach(t *testing.T) 
 
 func TestPipelineTwoCommandsOfOneNameAreRefused(t *testing.T) {
 	t.Parallel()
-	p := allParts(t, &plainChannel{name: "telegram"})
+	p := allParts(t, &plainChannel{name: "example"})
 	p.Commands = []command.Command{&probe{}, &probe{}}
 
 	a, err := New(p)
