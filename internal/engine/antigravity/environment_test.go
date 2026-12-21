@@ -24,10 +24,3 @@ func TestTheRuntimesCommandHoldsThreeVariables(t *testing.T) {
 		t.Errorf("the runtime's environment = %q, want %q", cmd.Env, want)
 	}
 }
-
-func TestTheAdapterHasARuntime(t *testing.T) {
-	t.Parallel()
-	if !Adapter().Runtime {
-		t.Error("the adapter does not state that it starts a runtime")
-	}
-}

@@ -252,7 +252,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/charmbracelet/x/ansi
             - github.com/creack/pty
+            - github.com/google/uuid
             - github.com/muesli/cancelreader
             - github.com/vito/midterm
             - golang.org/x/term
@@ -286,7 +288,10 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/tools$
         engine-process-importers:
           files:
             - $all
@@ -568,6 +573,7 @@ linters:
           files:
             - $all
             - "!**/internal/install/screen/**"
+            - "!**/internal/engine/claude/**"
           deny:
             - pkg: charm.land
               desc: the Charm stack is used only in internal/install/screen (A-3)
@@ -596,11 +602,12 @@ linters:
           files:
             - $all
             - "!**/internal/engine/mcpbridge/**"
+            - "!**/internal/engine/process/**"
             - "!**/internal/engine/claude/**"
             - "!**/internal/engine/antigravity/**"
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge
-              desc: the loopback MCP bridge is imported only by subscription runtime adapters (D-3)
+              desc: the loopback MCP bridge is imported only by internal/engine/process and the subscription runtime adapters (D-3)
         approval-gate:
           files:
             - $all

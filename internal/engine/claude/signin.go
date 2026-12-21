@@ -14,16 +14,17 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 	"github.com/muesli/cancelreader"
 	"github.com/vito/midterm"
@@ -40,15 +41,13 @@ var (
 // tokenStart is the beginning of every subscription token.
 const tokenStart = "sk-ant-"
 
-// runeClass is the class of the characters of a subscription token.
-const runeClass = `[A-Za-z0-9_-]`
+// tokenText matches a whole subscription token.
+var tokenText = regexp.MustCompile(`^` + tokenStart + `oat[0-9]*-[A-Za-z0-9_-]+$`)
 
-var (
-	// tokenText matches a whole subscription token.
-	tokenText = regexp.MustCompile(`^` + tokenStart + `oat[0-9]*-` + runeClass + `+$`)
-	// tokenRest matches a text that holds nothing but characters of a token.
-	tokenRest = regexp.MustCompile(`^` + runeClass + `+$`)
-)
+// tokenRune reports whether r is a character of a subscription token.
+func tokenRune(r rune) bool {
+	return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-'
+}
 
 // Login runs "<CLI> setup-token" on a pseudo-terminal of the size of the owner's terminal that passes it through, reads
 // the token off the CLI's screen while it runs, and, within the dialogue's check, checks it by one step of the CLI with it
@@ -57,11 +56,10 @@ func Login(ctx context.Context, cfg engine.Config, d engine.Dialogue, t engine.T
 	if !term.IsTerminal(int(t.In.Fd())) {
 		return errNoTerminal
 	}
-	cmd, err := command(ctx, cfg, "", "setup-token")
-	if err != nil {
+	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
 		return err
 	}
-	token, err := onTerminal(cmd, t.In, t.Out)
+	token, err := onTerminal(command(ctx, cfg, "", "setup-token"), t.In, t.Out)
 	if err != nil {
 		return err
 	}
@@ -146,14 +144,10 @@ func (w *untilToken) Write(p []byte) (int, error) {
 	if _, err := w.screen.Write(p); err != nil {
 		return 0, err
 	}
-	rows := make([]string, 0, len(w.screen.Content))
-	for _, row := range w.screen.Content {
-		rows = append(rows, string(row))
-	}
 	if !w.shown {
-		w.shown = strings.Contains(strings.Join(rows, ""), tokenStart)
+		w.shown = strings.Contains(string(slices.Concat(w.screen.Content...)), tokenStart)
 	}
-	if token, ok := printedToken(rows); ok {
+	if token, ok := printedToken(w.screen.Content); ok {
 		w.token = token
 	}
 	if !w.shown {
@@ -167,50 +161,20 @@ func (w *untilToken) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// controlSequences returns the control sequences of output (ECMA-48), without its other bytes, and the start of a
-// sequence cut at its end: ESC [ up to its final byte; ESC ], ESC P, ESC X, ESC ^ and ESC _ with their string up to
-// BEL or ESC \; any other ESC with its intermediate bytes and its final byte.
+// controlSequences returns the control sequences of output, as the decoder of ECMA-48 reads them, without its other
+// bytes, and the start of a sequence cut at its end.
 func controlSequences(output []byte) (sequences, cut []byte) {
-	const esc = 0x1b
-	for i := 0; i < len(output); {
-		if output[i] != esc {
-			i++
-			continue
+	for len(output) > 0 {
+		seq, width, n, state := ansi.DecodeSequence(output, ansi.NormalState, nil)
+		if state != ansi.NormalState {
+			return sequences, seq
 		}
-		end := -1
-		switch {
-		case i+1 == len(output):
-		case output[i+1] == '[':
-			if j := bytes.IndexFunc(output[i+2:], func(r rune) bool { return r >= 0x40 && r <= 0x7e }); j >= 0 {
-				end = i + 2 + j + 1
-			}
-		case bytes.IndexByte([]byte("]PX^_"), output[i+1]) >= 0:
-			end = oscEnd(output, i+2)
-		default:
-			if j := bytes.IndexFunc(output[i+1:], func(r rune) bool { return r < 0x20 || r > 0x2f }); j >= 0 {
-				end = i + 1 + j + 1
-			}
+		if width == 0 && seq[0] == ansi.ESC {
+			sequences = append(sequences, seq...)
 		}
-		if end < 0 {
-			return sequences, output[i:]
-		}
-		sequences = append(sequences, output[i:end]...)
-		i = end
+		output = output[n:]
 	}
 	return sequences, nil
-}
-
-// oscEnd returns the index after the BEL or ESC \ that ends the control string whose text starts at start, or -1 when
-// output does not hold it.
-func oscEnd(output []byte, start int) int {
-	end := -1
-	if j := bytes.IndexByte(output[start:], '\a'); j >= 0 {
-		end = start + j + 1
-	}
-	if j := bytes.Index(output[start:], []byte("\x1b\\")); j >= 0 && (end < 0 || start+j+2 < end) {
-		end = start + j + 2
-	}
-	return end
 }
 
 // stopTyping stops the copy of what the owner types to the CLI and waits for it to end. A write to a pseudo-terminal
@@ -223,22 +187,18 @@ func stopTyping(input cancelreader.CancelReader, typed <-chan error) error {
 	return nil
 }
 
-// printedToken returns the last subscription token on the rows of a screen. The CLI wraps its text, the token
+// printedToken returns the last subscription token on a screen. The CLI wraps its text, the token
 // included, at the screen's width, even inside the token's beginning: the token starts at the last tokenStart of the
 // rows joined end to end, runs over each row it fills to the end, and goes on into the row below while its beginning
 // is not whole yet or that row holds nothing but more of it.
-func printedToken(rows []string) (string, bool) {
-	screen := make([][]rune, 0, len(rows))
-	for _, row := range rows {
-		screen = append(screen, []rune(row))
-	}
+func printedToken(screen [][]rune) (string, bool) {
 	row, col, ok := lastStart(screen)
 	if !ok {
 		return "", false
 	}
 	var token []rune
 	for row < len(screen) {
-		for col < len(screen[row]) && tokenRest.MatchString(string(screen[row][col])) {
+		for col < len(screen[row]) && tokenRune(screen[row][col]) {
 			token = append(token, screen[row][col])
 			col++
 		}
@@ -246,8 +206,7 @@ func printedToken(rows []string) (string, bool) {
 			break
 		}
 		row, col = row+1, 0
-		if row < len(screen) && tokenText.MatchString(string(token)) &&
-			!tokenRest.MatchString(strings.TrimSpace(string(screen[row]))) {
+		if row < len(screen) && tokenText.MatchString(string(token)) && !holdsOnlyToken(screen[row]) {
 			break
 		}
 	}
@@ -257,15 +216,18 @@ func printedToken(rows []string) (string, bool) {
 	return string(token), true
 }
 
+// holdsOnlyToken reports whether the row holds characters of a token and nothing else but spaces around them.
+func holdsOnlyToken(row []rune) bool {
+	text := strings.TrimSpace(string(row))
+	return text != "" && strings.IndexFunc(text, func(r rune) bool { return !tokenRune(r) }) < 0
+}
+
 // lastStart returns the row and column of the last tokenStart on the screen, read row after row as one text.
 func lastStart(screen [][]rune) (row, col int, ok bool) {
-	var text []rune
-	for _, r := range screen {
-		text = append(text, r...)
-	}
+	text := slices.Concat(screen...)
 	start := []rune(tokenStart)
 	for at := len(text) - len(start); at >= 0; at-- {
-		if string(text[at:at+len(start)]) != tokenStart {
+		if !slices.Equal(text[at:at+len(start)], start) {
 			continue
 		}
 		for row = 0; at >= len(screen[row]); row++ {

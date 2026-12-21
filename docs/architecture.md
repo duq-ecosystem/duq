@@ -96,7 +96,8 @@ connects to Duq by MCP or by A2A.
     `internal/identity/postgres`, `internal/connectors/postgres`, `internal/migrations` and `cmd/duq`; no client of
     a message broker; `telego` only in `internal/channel/telegram`; the ACP library only in
     `internal/engine/antigravity`; `github.com/modelcontextprotocol/go-sdk` only in `internal/engine/mcpbridge` and
-    `internal/connectors/mcp`; the Charm stack only in `internal/install/screen`.
+    `internal/connectors/mcp`; the Charm stack only in `internal/install/screen`, but for its decoder of control
+    sequences, `github.com/charmbracelet/x/ansi`, also in `internal/engine/claude`.
   - The `<port>test` packages are imported by test files only; `os/exec` and `testcontainers-go` only by the tests
     of `test/integration` and `test/compose`.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface

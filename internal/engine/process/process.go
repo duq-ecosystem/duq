@@ -45,7 +45,7 @@ type Process struct {
 	// Stdout is the runtime's standard output; it reads to its end once the runtime has exited.
 	Stdout io.ReadCloser
 	kill   func() error
-	// asked is set once Kill, Stop or Close has asked the runtime to end: an exit after it is not logged.
+	// asked is set once Kill or Stop has asked the runtime to end: an exit after it is not logged.
 	asked atomic.Bool
 	// exited is closed once the wait has returned; err then holds its error.
 	exited chan struct{}
@@ -53,7 +53,7 @@ type Process struct {
 }
 
 // New returns the process of the streams, ended by kill and waited for by wait, which one goroutine calls. An exit
-// that neither Kill, Stop nor Close asked for is logged to log with the error of the wait.
+// that neither Kill nor Stop asked for is logged to log with the error of the wait.
 func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, log *slog.Logger) *Process {
 	p := &Process{Stdin: stdin, Stdout: stdout, kill: kill, exited: make(chan struct{})}
 	go func() {
@@ -142,12 +142,4 @@ func (p *Process) Stop() error {
 	}
 	<-p.exited
 	return p.Stdout.Close()
-}
-
-// Close closes the input of the process, waits until it has exited, without a kill, and closes its output.
-func (p *Process) Close() error {
-	p.asked.Store(true)
-	err := p.Stdin.Close()
-	<-p.exited
-	return errors.Join(err, p.Stdout.Close())
 }
