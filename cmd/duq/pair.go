@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -13,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/pairing"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
@@ -36,7 +36,7 @@ func (p program) pairCommand(flags *flag.FlagSet) func(context.Context) error {
 // pair prints the link of a new pairing code in the default channel, waits for the person who sends the code there, makes that person
 // the owner and prints the person's name.
 func (p program) pair(ctx context.Context) error {
-	code, err := pairingCode()
+	code, err := pairing.Code()
 	if err != nil {
 		return err
 	}
@@ -54,15 +54,8 @@ func (p program) pair(ctx context.Context) error {
 		return err
 	}
 	return terminal.Wait(ctx, ch.texts.Waiting, func(ctx context.Context) (string, error) {
-		peer, err := ch.Paired(ctx, code)
-		if err != nil {
-			return "", err
-		}
-		account := identity.Account{Channel: ch.name, ExternalID: peer.ExternalID, Address: peer.Address}
-		if _, err := ids.PairOwner(ctx, account); err != nil {
-			return "", err
-		}
-		return "Owner: " + peer.Name, nil
+		peer, err := pairing.Owner(ctx, ids, ch, ch.name, code)
+		return "Owner: " + peer.Name, err
 	})
 }
 
@@ -74,7 +67,7 @@ func (p program) pairByIdentifier(ctx context.Context, id string) error {
 		return err
 	}
 	defer closeDatabase()
-	if _, err := ids.PairOwner(ctx, identity.Account{Channel: ch.name, ExternalID: id, Address: id}); err != nil {
+	if err := pairing.OwnerByIdentifier(ctx, ids, ch.name, id); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(p.out, "Owner: %s\n", id)
@@ -119,12 +112,12 @@ func (p program) pairing(ctx context.Context) (identity.Identity, pairer, func()
 		db.close()
 		return nil, pairer{}, nil, err
 	}
-	pairing, ok := ch.(channel.Pairing)
+	chPairing, ok := ch.(channel.Pairing)
 	if !ok || adapter.Install == nil {
 		db.close()
 		return nil, pairer{}, nil, fmt.Errorf("DUQ_DEFAULT_CHANNEL: the channel %s cannot pair the owner", ch.Name())
 	}
-	return db.identity, pairer{Pairing: pairing, name: ch.Name(), texts: adapter.Install.Texts}, db.close, nil
+	return db.identity, pairer{Pairing: chPairing, name: ch.Name(), texts: adapter.Install.Texts}, db.close, nil
 }
 
 // StoreConfig is the key of the store of secrets: what the core and every command that opens the store need.
@@ -169,23 +162,4 @@ func (p program) openDatabase(ctx context.Context, cfg databaseConfig) (database
 		return database{}, err
 	}
 	return db, nil
-}
-
-// codeAlphabet is the alphabet of a pairing code: capital letters and digits without the look-alikes I, O, 0 and 1.
-// It has 32 characters, so a random byte modulo 32 picks each of them equally often.
-const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
-// codeLength is the number of characters of a pairing code.
-const codeLength = 8
-
-// pairingCode returns a new pairing code of random characters of codeAlphabet.
-func pairingCode() (string, error) {
-	b := make([]byte, codeLength)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	for i := range b {
-		b[i] = codeAlphabet[int(b[i])%len(codeAlphabet)]
-	}
-	return string(b), nil
 }
