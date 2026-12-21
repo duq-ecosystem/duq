@@ -6,19 +6,16 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 )
 
-func TestASavedSecretIsLoaded(t *testing.T) {
+func TestTheFileKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	c := file.New(t.TempDir())
-
-	if err := c.Save(t.Context(), "T"); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	secret, ok, err := c.Load(t.Context())
-	if err != nil || !ok || secret != "T" {
-		t.Errorf("Load = %q, %v, %v; want %q, true, nil", secret, ok, err, "T")
-	}
+	enginetest.CredentialsContract(t, func(t *testing.T) adapter.Credentials {
+		t.Helper()
+		return file.New(t.TempDir())
+	})
 }
 
 func TestTheSavedFileIsReadableByItsOwnerOnly(t *testing.T) {
@@ -34,38 +31,5 @@ func TestTheSavedFileIsReadableByItsOwnerOnly(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode != 0o600 {
 		t.Errorf("mode = %v, want %v", mode, os.FileMode(0o600))
-	}
-}
-
-func TestLoadOfNothingReportsThatNothingIsKept(t *testing.T) {
-	t.Parallel()
-
-	secret, ok, err := file.New(t.TempDir()).Load(t.Context())
-	if err != nil || ok || secret != "" {
-		t.Errorf("Load = %q, %v, %v; want \"\", false, nil", secret, ok, err)
-	}
-}
-
-func TestRemoveThenLoadReportsThatNothingIsKept(t *testing.T) {
-	t.Parallel()
-	c := file.New(t.TempDir())
-	if err := c.Save(t.Context(), "T"); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-
-	if err := c.Remove(t.Context()); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	secret, ok, err := c.Load(t.Context())
-	if err != nil || ok || secret != "" {
-		t.Errorf("Load = %q, %v, %v; want \"\", false, nil", secret, ok, err)
-	}
-}
-
-func TestRemoveOfNothingIsNoError(t *testing.T) {
-	t.Parallel()
-
-	if err := file.New(t.TempDir()).Remove(t.Context()); err != nil {
-		t.Errorf("Remove: %v", err)
 	}
 }
