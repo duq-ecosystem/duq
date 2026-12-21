@@ -112,6 +112,9 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 		if unknown != nil {
 			return server + " did not connect: " + unknown.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
 		}
+		if refused := address(resolved.URL); refused != "" {
+			return server + " is not an address Duq connects to: " + refused, nil
+		}
 		c, err = m.kept(ctx, resolved)
 	}
 	if err != nil {
@@ -121,6 +124,23 @@ func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 		return c.Title + " is already connected.", nil
 	}
 	return m.finish(ctx, c)
+}
+
+// address returns why raw is not an address Duq connects to: one of https with a host, without user information, a
+// query or a fragment; or "".
+func address(raw string) string {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return err.Error()
+	case u.Scheme != "https" || u.Host == "":
+		return "it is not https with a host"
+	case u.User != nil:
+		return "it carries user information"
+	case u.RawQuery != "" || u.Fragment != "":
+		return "it carries a query or a fragment"
+	}
+	return ""
 }
 
 // kept keeps the connector c, not connected, and returns it, or returns the kept connector of its name.

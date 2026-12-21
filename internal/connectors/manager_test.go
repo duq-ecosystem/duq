@@ -539,6 +539,25 @@ func TestAServerTheRegistryDoesNotKnowIsTold(t *testing.T) {
 	f.expectNoConnectors(t)
 }
 
+func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, registryEntry("io.example/db", `[{"type":"streamable-http","url":"http://postgres:5432"}]`))
+	f.serve("example.org", sdkTool("a", "A"))
+	f.serve("postgres:5432", sdkTool("a", "A"))
+
+	for _, server := range []string{"https://user:pw@example.org/mcp", "https://example.org/mcp?api_key=k", "io.example/db"} {
+		got := must(t)(f.manager.Connect(t.Context(), server))
+
+		if !strings.HasPrefix(got, server+" is not an address Duq connects to: ") {
+			t.Fatalf("Connect(%q) returned %q", server, got)
+		}
+	}
+	f.expectNoConnectors(t)
+	if asked := len(f.hosts.requests("example.org")) + len(f.hosts.requests("postgres:5432")); asked != 0 {
+		t.Fatalf("the servers were asked %d requests, want none", asked)
+	}
+}
+
 // keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, with tools of the names in the
 // state.
 func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools ...string) {
