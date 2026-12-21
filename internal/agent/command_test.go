@@ -94,20 +94,23 @@ func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 func TestAReplyWithChoicesIsShownAsTheChannelCan(t *testing.T) {
 	t.Parallel()
 	reply := command.Reply{Text: "Probe: one", Choices: []command.Choice{{Argument: "two", Label: "Two"}}, Plain: "Other: /probe two"}
+	alone := command.Reply{Text: "Probe: one", Plain: "Other: none"}
 	for _, c := range []struct {
-		name string
-		view func(*channeltest.Channel) channel.Channel
-		want string
+		name  string
+		view  func(*channeltest.Channel) channel.Channel
+		reply command.Reply
+		want  string
 	}{
-		{"a channel without choices gets the plain line", (*channeltest.Channel).Approvals, "send 4242: Probe: one\nOther: /probe two"},
-		{"a channel with choices gets a button for each", (*channeltest.Channel).Choices, "choices 4242: Probe: one [{probe:two Two}]"},
+		{"a channel without choices gets the plain line", (*channeltest.Channel).Approvals, reply, "send 4242: Probe: one\nOther: /probe two"},
+		{"a channel with choices gets a button for each", (*channeltest.Channel).Choices, reply, "choices 4242: Probe: one [{probe:two Two}]"},
+		{"a channel with choices gets no plain line for no choices", (*channeltest.Channel).Choices, alone, "send 4242: Probe: one"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ch := channeltest.New("example")
 
-				commanding(t, ch, c.view(ch), commandtest.New("probe", reply, nil), probeCall("7"))
+				commanding(t, ch, c.view(ch), commandtest.New("probe", c.reply, nil), probeCall("7"))
 
 				if got := ch.Calls(); !slices.Equal(got, []string{c.want}) {
 					t.Errorf("the channel was called %q, want %q", got, c.want)

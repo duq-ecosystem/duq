@@ -35,18 +35,19 @@ func (in *intake) runCommand(ctx context.Context, ch channel.Channel, m channel.
 	return nil
 }
 
-// reply sends r to the address in ch: in a channel with choices, its choices as buttons that call the command name
-// again; otherwise its text followed by its plain line.
+// reply sends r to the address in ch: in a channel with choices, its text with its choices, if any, as buttons that
+// call the command name again; otherwise its text followed by its plain line.
 func reply(ctx context.Context, ch channel.Channel, address, name string, r command.Reply) error {
-	if choices, ok := ch.(channel.Choices); ok && len(r.Choices) > 0 {
+	choices, ok := ch.(channel.Choices)
+	switch {
+	case ok && len(r.Choices) > 0:
 		buttons := make([]channel.Choice, 0, len(r.Choices))
 		for _, c := range r.Choices {
 			buttons = append(buttons, channel.Choice{ID: name + ":" + c.Argument, Label: c.Label})
 		}
 		return choices.SendChoices(ctx, address, r.Text, buttons)
+	case ok || r.Plain == "":
+		return ch.Send(ctx, address, r.Text)
 	}
-	if r.Plain != "" {
-		return ch.Send(ctx, address, r.Text+"\n"+r.Plain)
-	}
-	return ch.Send(ctx, address, r.Text)
+	return ch.Send(ctx, address, r.Text+"\n"+r.Plain)
 }
