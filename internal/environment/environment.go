@@ -27,8 +27,12 @@ func Lookup(environ []string) func(key string) (string, bool) {
 }
 
 // Parse reads the variables of cfg, a pointer to a configuration struct, from the environment lookup returns. The
-// error holds every failure of the variables, each naming its variable.
+// error holds every failure of the variables, each naming its variable. A struct that holds a variable in a field that
+// is not exported is refused before anything is read, with an error that names the field.
 func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
+	if field, ok := unexported(reflect.TypeFor[T]()); ok {
+		return fmt.Errorf("%s: not exported, so its variables are not read", field)
+	}
 	fields, err := env.GetFieldParams(cfg)
 	if err != nil {
 		return err
@@ -54,6 +58,39 @@ func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 		errs = append(errs, e)
 	}
 	return errors.Join(errs...)
+}
+
+// unexported returns the path of the first field of the struct t, its field names joined by dots, that is not exported
+// and holds a variable: a field tagged env, or a struct with one at any depth.
+func unexported(t reflect.Type) (string, bool) {
+	for i := range t.NumField() {
+		field := t.Field(i)
+		if !field.IsExported() && holdsVariable(field) {
+			return field.Name, true
+		}
+		if field.Type.Kind() == reflect.Struct {
+			if path, ok := unexported(field.Type); ok {
+				return field.Name + "." + path, true
+			}
+		}
+	}
+	return "", false
+}
+
+// holdsVariable reports whether field is tagged env, or is a struct with a field that holds a variable.
+func holdsVariable(field reflect.StructField) bool {
+	if _, ok := field.Tag.Lookup("env"); ok {
+		return true
+	}
+	if field.Type.Kind() != reflect.Struct {
+		return false
+	}
+	for i := range field.Type.NumField() {
+		if holdsVariable(field.Type.Field(i)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Name returns the variable of the field of a configuration struct T whose address field returns, by its env tag,
