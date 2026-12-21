@@ -107,6 +107,8 @@ type Config struct {
 	Command string
 	// Dir is the absolute path of the directory that holds everything the runtime stores.
 	Dir string
+	// Path is the value of PATH a runtime is started with.
+	Path string
 	// URL is the address of the model provider, for an adapter that calls one.
 	URL string
 	// Transport carries the calls to the model provider, for an adapter that calls one.

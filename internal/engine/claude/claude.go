@@ -55,7 +55,7 @@ func command(ctx context.Context, cfg engine.Config, token string, args ...strin
 	cmd.Dir = work
 	cmd.Env = []string{
 		"HOME=" + cfg.Dir,
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + cfg.Path,
 		"CLAUDE_CONFIG_DIR=" + filepath.Join(cfg.Dir, "claude"),
 		// The context is Duq's: the CLI neither compacts it nor adds a memory to it.
 		"DISABLE_AUTO_COMPACT=1",
