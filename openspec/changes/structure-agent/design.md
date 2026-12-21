@@ -2,7 +2,7 @@
 
 The group `agent` is four packages and one package of a test double. The shape is the target: what the changes in
 flight (`agent-runner`, `event-records`, `textless-intake`, `port-purity`, `edge-faults`, `dead-weight`,
-`reading-rest`, `go-rules`, `linter-cover`, `test-style`) leave, and, where none of them covers a defect, what
+`reading-rest`, `small-wheels`, `go-rules`, `linter-cover`, `test-style`) leave, and, where none of them covers a defect, what
 this change states.
 
 | Package | Its one duty | May import | Imported only by |
@@ -38,16 +38,16 @@ the latest value one call at a time by events alone).
 
 ### Budget
 
-Working code is counted without blank lines and comments; "now" is `master` at `797e74b`.
+Working code is counted without blank lines and comments; "now" is `master` at `d236d75`.
 
 | Package | Working code now | Target | Tests now | Target |
 |---|---|---|---|---|
-| `internal/agent` | 1 271 | 1 000 | 2 599 | 930 |
+| `internal/agent` | 1 271 | 1 000 | 2 543 | 930 |
 | `internal/approval` | 91 | 80 | 236 | 80 |
 | `internal/command` | 20 | 20 | 0 | 0 |
-| `internal/command/enginecommand` | 53 | 53 | 157 | 53 |
+| `internal/command/enginecommand` | 53 | 53 | 151 | 53 |
 | `internal/command/commandtest` | — | — | — | 15 |
-| The group | 1 435 | 1 153 | 2 992 | 1 078 |
+| The group | 1 435 | 1 153 | 2 930 | 1 078 |
 
 The share of the group is 900 lines of working code. It does not hold: `internal/approval`, `internal/command` and
 `enginecommand` take 153, which leaves 747 for `internal/agent`, and `internal/agent` needs 1 000. The 253 lines
@@ -87,7 +87,6 @@ By capability, of the 1 000 lines of `internal/agent`: `telegram-text-turn` 540,
 | `telegram-text-turn` | A core restart runs the interrupted turn again | its pipeline scenario asserted private fields | An interrupted turn is run again after a restart |
 | `context-compaction` | Production compacts its context | a past deployment, not a behaviour | The limits come from the configuration (kept) |
 | `chosen-silence` | Every input reaches the model, which may choose silence | two scenarios compared `system.md` with its own phrases | Every input reaches the model, which may answer with the marker |
-| `version-greeting` | The notes of 0.0.0.0 do not promise a sign-in in the chat | a scenario compared the notes' file with words | The notes of 0.0.0.0 are these five lines |
 | `owner-approval` | A pending approval is shown in the default channel | the check belongs to `New`; thirty days on a clock test no timer | A gated call is shown as a card in the default channel |
 | `owner-approval` | Approving runs the frozen call once and answers from its outcome | buttons "cleared as approved": a channel only removes them | Approve runs the frozen call once |
 | `owner-approval` | Rejecting, duplicate presses and stranger presses never run the tool | the same; the events of a press on a closed card were not said | Reject, a repeated press and a stranger's press run no tool |
@@ -102,6 +101,8 @@ Not touched here, so that two deltas do not change one requirement:
   answers are split`, `A long approval card is sent in parts`, `A split keeps the formatting` (changed by
   `telegram-markdown`).
 - `live-answer`: the five requirements `telegram-markdown` changes or removes.
+- `version-greeting`: `Every version has its notes` and `The notes of 0.0.0.0 do not promise a sign-in in the chat`
+  (both replaced by `dead-weight`).
 - Requirements whose subject is the Telegram adapter or an engine adapter (polling, the token, the limits of
   drafts, the reports of the adapters, the cache counts of the runtimes) are kept as they are; their packages
   belong to other groups. Seen while reading and left to the owner of `internal/channel/telegram`: `live-answer`,
@@ -129,8 +130,8 @@ it; "none" means no change covers it.
 - **G-6** `connect.go` holds only `Tell`. Owner: `agent-runner` D-5.
 - **G-7** `engine.Summary` builds the summary's block in the port; each adapter decides what a reply without text
   is. Owners: `port-purity` D-3, `edge-faults` D-3.
-- **G-8** The linter's rule `agent` still allows `internal/memory` and `internal/tasks` and denies neither the
-  adapters' packages nor `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`. Owners: `dead-weight`,
+- **G-8** The linter's rule `agent` denies neither the adapters' packages (`internal/engine/adapter`,
+  `internal/channel/adapter`) nor `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`. Owners:
   `port-purity` D-4, `linter-cover`.
 - **G-9** `internal/approval`: `normalizeArguments` repeats the rule of `tools.Arguments` (no owner); one branch
   answers both a card's error and its refusal (`reading-rest` D-9 gives the refusal its own result; the split of
@@ -144,7 +145,7 @@ it; "none" means no change covers it.
   call sites). The ledger takes the typed data and builds the events in one place. Owner: none.
 - **G-13** `internal/agent` has 1 271 lines of working code and `internal/approval` 91; the targets are 1 000 and
   80. `agent-runner` names the removals and no number. Owner of the number: none.
-- **G-14** The tests are 2 599, 236 and 157 lines against 1 271, 91 and 53 of working code; the targets are 930, 80
+- **G-14** The tests are 2 543, 236 and 151 lines against 1 271, 91 and 53 of working code; the targets are 930, 80
   and 53. Owners of the way: `agent-runner` D-1…D-5 (every test runs the agent through `Run` and the doubles of
   the ports), `test-style` (`internal/approval`, `enginecommand`). Owner of the numbers: none.
 - **G-15** The row of `AGENTS.md` for `internal/agent` names `connect.go` and not `context.go` and `tell.go`.

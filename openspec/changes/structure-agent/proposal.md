@@ -8,7 +8,7 @@ stored, configuration, libraries and a budget of lines.
 
 ## What Changes
 
-- Behaviour: every requirement of the eight specs was re-read against the code. Eleven are replaced, each because
+- Behaviour: every requirement of the eight specs was re-read against the code. Ten are replaced, each because
   it was wrong or demanded a test that shows nothing; `design.md` lists them with the reason. No capability the
   owner observes is dropped.
 - Structure: fifty-five requirements are added that state the target shape of the packages, as the changes in

@@ -21,4 +21,4 @@ does; it is ticked here when `master` has the stated shape.
 
 ## 2. Archive
 
-- [ ] 2.1 Archive `structure-agent` after `textless-intake`, `telegram-markdown` and `event-records`, so that their deltas of `telegram-text-turn` and `live-answer` are in `openspec/specs/` first; `openspec validate --all --strict`
+- [ ] 2.1 Archive `structure-agent` after `textless-intake`, `telegram-markdown`, `dead-weight` and `event-records`, so that their deltas of `telegram-text-turn`, `live-answer` and `version-greeting` are in `openspec/specs/` first; `openspec validate --all --strict`

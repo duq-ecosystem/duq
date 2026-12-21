@@ -43,9 +43,9 @@ the conversation. Its `data` SHALL be `{"summary":"<text>","through":<seq>,"usag
 - **THEN** the model call carries that summary and the messages of the third turn and of the new one only
 
 ### Requirement: The limits reach the application as agent.Limits
-`cmd/duq` SHALL read `DUQ_CONTEXT_LIMIT`, an `int64`, refused by the reader of `internal/environment` when absent,
-empty, not a number or not above zero, and `DUQ_CONTEXT_KEEP_TURNS`, an `int`, refused when absent, empty, not a
-number, or below zero with `DUQ_CONTEXT_KEEP_TURNS: below zero: <n>`. It SHALL give them as
+`cmd/duq` SHALL read `DUQ_CONTEXT_LIMIT`, an `environment.Positive`, refused by `internal/environment` when
+absent, empty, not a number or not above zero, and `DUQ_CONTEXT_KEEP_TURNS`, an `int`, refused when absent, empty,
+not a number, or below zero with `DUQ_CONTEXT_KEEP_TURNS: below zero: <n>`. It SHALL give them as
 `agent.Limits{Tokens int64, KeepTurns int}`. Neither has a default in code.
 
 #### Scenario: Pipeline: A context limit that is not a number stops the core

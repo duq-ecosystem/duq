@@ -64,7 +64,7 @@ identifier is zero.
 ### Requirement: The configuration of live-answer
 `internal/agent` SHALL read no variable for a draft and SHALL hold no timer, interval or limit of one. The Telegram
 adapter reads `DUQ_TELEGRAM_DRAFTS_SHORT`, `DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS`, `DUQ_TELEGRAM_DRAFTS_LONG` and
-`DUQ_TELEGRAM_DRAFTS_LONG_SECONDS`, each an `int`, refused by the reader of `internal/environment` when absent,
+`DUQ_TELEGRAM_DRAFTS_LONG_SECONDS`, each an `environment.Positive`, refused by `internal/environment` when absent,
 empty, not a number or not above zero. None has a default in code.
 
 #### Scenario: Pipeline: A draft limit of zero stops the core
