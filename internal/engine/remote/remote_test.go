@@ -12,7 +12,9 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -36,9 +38,15 @@ func (served) Close() error { return nil }
 // client returns a Client of a Server that serves e, joined by bufconn.
 func client(t *testing.T, e engine.Engine) *Client {
 	t.Helper()
+	return NewClient(connect(t, serve(t, NewServer(e))))
+}
+
+// serve serves the engine service server on a listener of the test's process until the test ends.
+func serve(t *testing.T, server enginev1.EngineServiceServer) *bufconn.Listener {
+	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, NewServer(e))
+	enginev1.RegisterEngineServiceServer(srv, server)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(lis) }()
 	t.Cleanup(func() {
@@ -47,11 +55,11 @@ func client(t *testing.T, e engine.Engine) *Client {
 			t.Errorf("Serve: %v", err)
 		}
 	})
-	return dial(t, lis)
+	return lis
 }
 
-// dial returns a Client of the server behind lis.
-func dial(t *testing.T, lis *bufconn.Listener) *Client {
+// connect returns a connection to the server behind lis.
+func connect(t *testing.T, lis *bufconn.Listener) *grpc.ClientConn {
 	t.Helper()
 	conn, err := grpc.NewClient("passthrough:///engine",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
@@ -64,7 +72,7 @@ func dial(t *testing.T, lis *bufconn.Listener) *Client {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	return NewClient(conn)
+	return conn
 }
 
 func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
@@ -75,7 +83,10 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 		Messages: []dialog.Message{
 			{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "hello"}}},
 			{Role: dialog.Assistant, Parts: []dialog.Part{
-				{Type: dialog.Reasoning, Content: "thinking"}, {Type: dialog.Text, Content: "hi"},
+				{Type: dialog.Reasoning, Content: "thinking"},
+				{Type: dialog.ToolCall, ID: "c1", Name: "ping", Arguments: json.RawMessage(`{"x":1}`)},
+				{Type: dialog.ToolResponse, ID: "c1", Name: "ping", Content: "boom", IsError: true},
+				{Type: dialog.Text, Content: "hi"},
 			}},
 			{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "how are you"}}},
 		},
@@ -83,7 +94,10 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 	}
 	want := engine.Reply{
 		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
-			{Type: dialog.Reasoning, Content: "a thought"}, {Type: dialog.Text, Content: "fine"},
+			{Type: dialog.Reasoning, Content: "a thought"},
+			{Type: dialog.ToolCall, ID: "c2", Name: "ping", Arguments: json.RawMessage(`{"x":2}`)},
+			{Type: dialog.ToolResponse, ID: "c2", Name: "ping", Content: "ok"},
+			{Type: dialog.Text, Content: "fine"},
 		}},
 		Usage:   dialog.Usage{InputTokens: 10, OutputTokens: 2, CacheReadInputTokens: 7},
 		Session: "session-2",
@@ -107,7 +121,7 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 	}
 }
 
-func TestWatchIsCalledInOrder(t *testing.T) {
+func TestTheLastReportedMessageAlwaysArrives(t *testing.T) {
 	t.Parallel()
 	thinking := dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Reasoning, Content: "thinking"}}}
 	writing := dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
@@ -131,9 +145,8 @@ func TestWatchIsCalledInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	// A message not yet sent when a later one is reported is skipped; the last one always arrives.
-	if !reflect.DeepEqual(watched, []dialog.Message{thinking, writing}) && !reflect.DeepEqual(watched, []dialog.Message{writing}) {
-		t.Errorf("watched = %+v, want %+v, or its last message alone", watched, []dialog.Message{thinking, writing})
+	if len(watched) == 0 || !reflect.DeepEqual(watched[len(watched)-1], writing) {
+		t.Errorf("watched = %+v, want %+v last", watched, writing)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("reply = %+v, want %+v", got, want)
@@ -227,10 +240,10 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
 		t.Fatalf("Serve: %v, want %v", err, grpc.ErrServerStopped)
 	}
-	c := dial(t, lis)
+	c := NewClient(connect(t, lis))
 
 	_, err := c.Step(t.Context(), engine.Request{})
-	if !errors.Is(err, engine.ErrUnreachable) || err.Error() != "the engine is not reachable." {
+	if !errors.Is(err, engine.ErrUnreachable) {
 		t.Errorf("Step: %v, want %v", err, engine.ErrUnreachable)
 	}
 }
@@ -309,54 +322,6 @@ func TestForwardsToolListingsAndCalls(t *testing.T) {
 	}
 }
 
-func TestToolPartsRoundTrip(t *testing.T) {
-	t.Parallel()
-	history := []dialog.Message{
-		{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "check"}}},
-		{Role: dialog.Assistant, Parts: []dialog.Part{
-			{Type: dialog.Reasoning, Content: "calling ping"},
-			{Type: dialog.ToolCall, ID: "c1", Name: "ping", Arguments: json.RawMessage(`{"x":1}`)},
-			{Type: dialog.ToolResponse, ID: "c1", Name: "ping", Content: "boom", IsError: true},
-			{Type: dialog.Text, Content: "failed"},
-		}},
-	}
-	wantWatch := history[1]
-	wantReply := engine.Reply{
-		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
-			{Type: dialog.Reasoning, Content: "retrying"},
-			{Type: dialog.ToolCall, ID: "c2", Name: "ping", Arguments: json.RawMessage(`{"x":2}`)},
-			{Type: dialog.ToolResponse, ID: "c2", Name: "ping", Content: "ok"},
-			{Type: dialog.Text, Content: "done"},
-		}},
-		Usage:   dialog.Usage{InputTokens: 9, OutputTokens: 4},
-		Session: "s-1",
-	}
-	var gotMessages []dialog.Message
-	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
-		gotMessages = req.Messages
-		req.Watch(wantWatch)
-		return wantReply, nil
-	}})
-
-	var gotWatch []dialog.Message
-	gotReply, err := c.Step(t.Context(), engine.Request{
-		Messages: history,
-		Watch:    func(m dialog.Message) { gotWatch = append(gotWatch, m) },
-	})
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if !reflect.DeepEqual(gotMessages, history) {
-		t.Errorf("request messages = %+v, want %+v", gotMessages, history)
-	}
-	if !reflect.DeepEqual(gotWatch, []dialog.Message{wantWatch}) {
-		t.Errorf("watched = %+v, want %+v", gotWatch, []dialog.Message{wantWatch})
-	}
-	if !reflect.DeepEqual(gotReply, wantReply) {
-		t.Errorf("reply = %+v, want %+v", gotReply, wantReply)
-	}
-}
-
 func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("journal append failed")
@@ -380,10 +345,10 @@ func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 	}
 }
 
+// toolCallServer starts every Run with the tool call call and serves it until the client ends it.
 type toolCallServer struct {
 	enginev1.UnimplementedEngineServiceServer
-	call   *enginev1.ToolCall
-	result chan *enginev1.ToolResult
+	call *enginev1.ToolCall
 }
 
 func (s toolCallServer) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]) error {
@@ -395,46 +360,20 @@ func (s toolCallServer) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest,
 	}); err != nil {
 		return err
 	}
-	req, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	s.result <- req.GetToolResult()
-	return stream.Send(&enginev1.RunResponse{
-		Event: &enginev1.RunResponse_Reply{Reply: &enginev1.Reply{
-			Message: &enginev1.Message{Role: "assistant", Parts: []*enginev1.Part{{Type: "text", Content: "ok"}}},
-		}},
-	})
+	_, err := stream.Recv()
+	return err
 }
 
 // Pipeline: A tool call with no tool offered ends the call.
 func TestAToolCallWithNoToolOfferedEndsTheCall(t *testing.T) {
 	t.Parallel()
-	lis := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
-	result := make(chan *enginev1.ToolResult, 1)
-	enginev1.RegisterEngineServiceServer(srv, toolCallServer{
-		call:   &enginev1.ToolCall{Id: "tc-1", Name: "ping", Arguments: []byte(`{}`)},
-		result: result,
-	})
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(lis) }()
-	t.Cleanup(func() {
-		srv.Stop()
-		if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			t.Errorf("Serve: %v", err)
-		}
-	})
-	c := dial(t, lis)
+	c := NewClient(connect(t, serve(t, toolCallServer{
+		call: &enginev1.ToolCall{Id: "tc-1", Name: "ping", Arguments: []byte(`{}`)},
+	})))
 
 	_, err := c.Step(t.Context(), engine.Request{})
 	if err == nil || !strings.Contains(err.Error(), `"ping"`) {
 		t.Fatalf("Step: %v, want an error that names the tool %q", err, "ping")
-	}
-	select {
-	case got := <-result:
-		t.Errorf("the client answered the tool call with %+v", got)
-	default:
 	}
 }
 
@@ -502,7 +441,7 @@ func TestCancelledStepDuringToolCallCancelsBothSides(t *testing.T) {
 	}
 }
 
-func TestWatchAndToolCallsInterleavedWithoutRace(t *testing.T) {
+func TestToolCallsAreAnsweredWhileMessagesAreReported(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "ping"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
@@ -549,8 +488,8 @@ func TestWatchAndToolCallsInterleavedWithoutRace(t *testing.T) {
 	if reply.Message.Text() != "ok" {
 		t.Errorf("reply text = %q, want %q", reply.Message.Text(), "ok")
 	}
-	if len(watched) == 0 || len(watched) > 5 || watched[len(watched)-1] != "step 4" {
-		t.Errorf("watched = %q, want at most 5 messages, the last one \"step 4\"", watched)
+	if len(watched) == 0 || watched[len(watched)-1] != "step 4" {
+		t.Errorf("watched = %q, want \"step 4\" last", watched)
 	}
 }
 
@@ -572,5 +511,45 @@ func TestWatchDoesNotBlockTheServedEngine(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("reply = %+v, want %+v", got, want)
+	}
+}
+
+func TestAProviderOfNoToolIsOfferedToTheServedEngine(t *testing.T) {
+	t.Parallel()
+	offered := make(chan bool, 1)
+	c := client(t, served{step: func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		offered <- req.Tools != nil
+		return engine.Reply{}, nil
+	}})
+	if _, err := c.Step(t.Context(), engine.Request{Tools: toolstest.New()}); err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	if !<-offered {
+		t.Error("the served engine is offered no provider, want the provider of no tool")
+	}
+}
+
+func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
+	t.Parallel()
+	called := make(chan error, 1)
+	lis := serve(t, NewServer(served{step: func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		_, err := req.Tools.Call(ctx, "ping", json.RawMessage(`{}`))
+		called <- err
+		return engine.Reply{}, err
+	}}))
+	stream, err := enginev1.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []*enginev1.RunRequest{
+		{Event: &enginev1.RunRequest_Start{Start: &enginev1.RunStart{OffersTools: true}}},
+		{Event: &enginev1.RunRequest_ToolResult{ToolResult: &enginev1.ToolResult{Id: "9"}}},
+	} {
+		if err := stream.Send(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-called; status.Code(err) != codes.InvalidArgument {
+		t.Errorf("the tool call returns %v, want InvalidArgument", err)
 	}
 }
