@@ -115,11 +115,11 @@ and be imported only by `cmd/duq`. `internal/nodes/nodestest` SHALL be imported 
 
 ### Requirement: The packages internal/node and cmd/duq-node
 
-`internal/node` SHALL hold the node's answers to the core and the loop that reopens the tunnel; it
-SHALL import the standard library without `os`, `os/exec`, `net` and `syscall`, `internal/gen`, gRPC, `grpctunnel`
-and `github.com/cenkalti/backoff/v5`. `cmd/duq-node`, its one importer, SHALL hold the configuration, the
-connection, the machine's side and the unit's installer; it imports `internal/node`, `internal/nodes`,
-`internal/environment`, `internal/atomicfile` and `internal/version`.
+`internal/node` SHALL hold the node's answers and the loop of its tunnel; it SHALL import the standard library
+without `os`, `os/exec`, `net` and `syscall`, `internal/gen`, `internal/nodes`, gRPC, `grpctunnel` and
+`github.com/cenkalti/backoff/v5`. `cmd/duq-node`, its one importer, SHALL hold the configuration, the connection, the
+machine's side and the unit's installer; it imports `internal/node`, `internal/nodes`, `internal/environment`,
+`internal/atomicfile` and `internal/version`.
 
 #### Scenario: Pipeline: The node's composition root imports nothing of the core
 - **WHEN** a file of `cmd/duq-node` imports a package of `internal` other than the five named here
