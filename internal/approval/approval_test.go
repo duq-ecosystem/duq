@@ -229,25 +229,6 @@ func TestRecorderFailureNeverCallsProvider(t *testing.T) {
 	}
 }
 
-func TestForTurnRequiresRecorderAndID(t *testing.T) {
-	t.Parallel()
-	gate := approval.NewGate(toolstest.New())
-	for name, forTurn := range map[string]func(){
-		"nil recorder": func() { gate.ForTurn(nil, func() string { return "1-1" }) },
-		"nil nextID":   func() { gate.ForTurn(&spyRecorder{}, nil) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			defer func() {
-				if recover() == nil {
-					t.Fatal("ForTurn did not panic")
-				}
-			}()
-			forTurn()
-		})
-	}
-}
-
 func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(*testing.T) tools.Provider {

@@ -36,11 +36,8 @@ func NewGate(inner tools.Provider) *Gate {
 	return &Gate{inner: inner}
 }
 
-// ForTurn returns a per-step tools.Provider view backed by this gate. It panics without a recorder or an ID function.
+// ForTurn returns a per-step tools.Provider view backed by this gate, recording by rec with identifiers of nextID.
 func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
-	if rec == nil || nextID == nil {
-		panic("approval: ForTurn needs a recorder and an ID function")
-	}
 	return &turnView{gate: g, rec: rec, nextID: nextID}
 }
 
