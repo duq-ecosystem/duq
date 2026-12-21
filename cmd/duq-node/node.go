@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,7 +36,7 @@ func (p program) node(ctx context.Context) (err error) {
 	if !nodes.ValidName(cfg.Name) {
 		return fmt.Errorf("DUQ_NODE_NAME: must match %s", nodes.NamePattern)
 	}
-	if _, err := hex.DecodeString(cfg.Key); len(cfg.Key) != nodes.KeyDigits || err != nil {
+	if !nodes.ValidKey(cfg.Key) {
 		return fmt.Errorf("DUQ_NODE_KEY: must be %d hexadecimal digits", nodes.KeyDigits)
 	}
 	log := slog.New(slog.NewJSONHandler(p.out, nil))

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/duq-ecosystem/duq/internal/version"
@@ -45,6 +46,12 @@ func (p program) installDir() (string, error) {
 	}
 	program, err = filepath.EvalSymlinks(program)
 	return filepath.Dir(program), err
+}
+
+// line reads the standard input to its end and returns it without one trailing line break.
+func (p program) line() (string, error) {
+	input, err := io.ReadAll(p.in)
+	return strings.TrimSuffix(string(input), "\n"), err
 }
 
 // home returns the home directory, $HOME; an absent or empty one is an error.

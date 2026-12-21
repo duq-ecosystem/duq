@@ -5,8 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -49,11 +47,10 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 // keepCredential reads the credential of the default channel from the standard input to its end, cuts one trailing
 // line break, refuses an empty value and keeps it in the store of secrets.
 func (p program) keepCredential(ctx context.Context) error {
-	input, err := io.ReadAll(p.in)
+	credential, err := p.line()
 	if err != nil {
 		return err
 	}
-	credential := strings.TrimSuffix(string(input), "\n")
 	if credential == "" {
 		return errEmptyCredential
 	}

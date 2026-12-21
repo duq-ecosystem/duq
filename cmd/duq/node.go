@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
@@ -32,12 +29,11 @@ func (p program) keepNodeKey(ctx context.Context, name string) error {
 	if !nodes.ValidName(name) {
 		return errInvalidNodeName
 	}
-	input, err := io.ReadAll(p.in)
+	key, err := p.line()
 	if err != nil {
 		return err
 	}
-	key := strings.TrimSuffix(string(input), "\n")
-	if _, err := hex.DecodeString(key); len(key) != nodes.KeyDigits || err != nil {
+	if !nodes.ValidKey(key) {
 		return errNodeKeyForm
 	}
 	db, store, err := p.openStore(ctx)
