@@ -12,11 +12,10 @@ pairing of the owner, which imports the standard library, `internal/channel` and
 - **THEN** it fails
 
 ### Requirement: The port identity
-`identity.Identity` SHALL have `Resolve(ctx context.Context, channel, externalID string) (User, bool, error)`, the
-user of an account and whether there is one; `Owner(ctx context.Context) (User, []Account, bool, error)`, the owner,
-its accounts ordered by channel, and whether there is an owner; and
-`PairOwner(ctx context.Context, account Account) error`. A `User` SHALL hold `ID string` and `Owner bool`;
-an `Account` `Channel`, `ExternalID` and `Address`, each a `string`.
+`identity.Identity` SHALL have `Resolve`, the user of an account in a channel and whether there is one; `Owner`,
+the owner, its accounts ordered by channel, and whether there is an owner; and `PairOwner`, which makes the person
+of an account the owner. A `User` SHALL hold its identifier and whether it is the owner; an `Account` its channel,
+its identifier in the channel and its address.
 
 #### Scenario: Pipeline: The owner is returned with the accounts of every channel
 - **GIVEN** an identity whose owner was paired in two channels
@@ -35,12 +34,9 @@ index `users_one_owner`, not by the code.
 - **THEN** the identity holds one user, the owner, with an account in each channel
 
 ### Requirement: The pairing of the owner is three functions
-`internal/pairing` SHALL offer `Code() string`, a new code;
-`Owner(ctx context.Context, ids Owners, ch channel.Pairing, name, code string) (channel.Peer, error)`, `Owners` being
-the `PairOwner` of the identity,
-which waits for the person who sends the code in the channel `name` and makes that person the owner; and
-`OwnerByIdentifier(ctx context.Context, ids Owners, name, id string) error`, with `id` as the account's
-identifier and address. `cmd/duq` SHALL hold the flags and the screen only.
+`internal/pairing` SHALL offer `Code`, a new code; `Owner`, which waits for the person who sends the code in a
+channel and makes that person the owner through the identity's `PairOwner` (`Owners`); and `OwnerByIdentifier`,
+which makes the person of an identifier in a channel the owner, the identifier also being the account's address. `cmd/duq` SHALL hold the flags and the screen only.
 
 #### Scenario: Pipeline: The person of an identifier becomes the owner with the identifier as the address
 - **GIVEN** an identity without an owner
@@ -86,14 +82,3 @@ Postgres 18; a pairing code is five bytes of `crypto/rand` written by `encoding/
 - **WHEN** `duq pair` is called through the program's function
 - **THEN** it returns 1 and standard error is one line that starts with
   `duq: DUQ_DEFAULT_CHANNEL: no channel adapter named "nobody"`
-
-### Requirement: The budget of owner-identity
-Working code, blank lines and comment lines left out, SHALL be at most: `internal/identity` 16 lines,
-`internal/identity/postgres` 71, `internal/pairing` 34. Tests SHALL be at most: `internal/pairing` 62; the adapter
-is tested by the contract suite in `test/integration`. The identity in memory and the contract suite
-`internal/identity/identitytest` are counted in `test-pyramid`.
-
-#### Scenario: The packages of owner-identity are within their budget
-- **GIVEN** the commit the production installation runs
-- **WHEN** the lines of each of these packages are counted, blank lines and comment lines left out
-- **THEN** none is above its number

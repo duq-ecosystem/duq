@@ -39,10 +39,8 @@ tests only.
 - **THEN** it fails
 
 ### Requirement: The port secrets
-`secrets.Store` SHALL have `Get(ctx context.Context, name string) (string, error)`, which returns
-`secrets.ErrNotFound` for a name the store does not hold; `Put(ctx context.Context, name, value string) error`,
-which replaces an older value; and `Delete(ctx context.Context, name string) error`, which is no error for a name
-not held. The port SHALL know nothing of the sealing.
+`secrets.Store` SHALL have `Get`, the value of a name, which returns `secrets.ErrNotFound` for a name the store does
+not hold; `Put`, which replaces an older value; and `Delete`, which is no error for a name not held. The port SHALL know nothing of the sealing.
 
 #### Scenario: Pipeline: A deleted secret is not found
 - **GIVEN** a store that holds a value under a name
@@ -51,8 +49,7 @@ not held. The port SHALL know nothing of the sealing.
 
 ### Requirement: The name of a secret is made in one place
 A secret SHALL be named `<kind>/<name>` by a function of `internal/secrets` and by no other code:
-`Channel(adapter string) string`, `Engine(adapter string) string`, `Node(name string) string`,
-`Connector(name string) string` and `OAuth(name string) string`, for the kinds `channel`, `engine`, `node`,
+`Channel`, `Engine`, `Node`, `Connector` and `OAuth`, for the kinds `channel`, `engine`, `node`,
 `connector` and `oauth`.
 
 #### Scenario: Pipeline: The credential of the default channel is kept under the name of its kind
@@ -60,10 +57,10 @@ A secret SHALL be named `<kind>/<name>` by a function of `internal/secrets` and 
 - **THEN** the store holds `abc` under `secrets.Channel` of the default channel
 
 ### Requirement: The sealed value is a nonce followed by the sealing
-`postgres.NewSealer(variable, key string) (*Sealer, error)` SHALL refuse a key that is not 64 hexadecimal digits
-with `<variable>: the key is not 64 hexadecimal digits`. `Seal(name, value string) []byte` SHALL return a fresh random
-nonce of 24 bytes followed by the value sealed by XChaCha20-Poly1305 with the name as additional data;
-`Open(name string, sealed []byte) (string, error)` SHALL fail with
+`postgres.NewSealer`, given the name of the key's variable and the key, SHALL refuse a key that is not 64
+hexadecimal digits with `<variable>: the key is not 64 hexadecimal digits`. `Seal` SHALL return a fresh random nonce
+of 24 bytes followed by the value sealed by XChaCha20-Poly1305 with the secret's name as additional data; `Open` of a
+value that does not open SHALL fail with
 `the secret <name> does not open with DUQ_STORE_KEY: <cause>`.
 
 #### Scenario: Pipeline: A sealed value shorter than its nonce does not open
@@ -97,13 +94,3 @@ installer and without a default; a lost key leaves the store unreadable. The sea
 - **GIVEN** `DUQ_STORE_KEY=abc`
 - **WHEN** `duq credential --status` is called through the program's function
 - **THEN** it returns 2, and standard error is one line that names `DUQ_STORE_KEY` and does not contain `abc`
-
-### Requirement: The budget of secrets
-Working code, blank lines and comment lines left out, SHALL be at most: `internal/secrets` 26 lines,
-`internal/secrets/postgres` 80. Tests SHALL be at most: `internal/secrets` 0, `internal/secrets/postgres` 80. The
-store in memory and the contract suite `internal/secrets/secretstest` are counted in `test-pyramid`.
-
-#### Scenario: The packages of secrets are within their budget
-- **GIVEN** the commit the production installation runs
-- **WHEN** the lines of each of these packages are counted, blank lines and comment lines left out
-- **THEN** none is above its number

@@ -264,9 +264,8 @@ the engine port. One function SHALL open the database and the store of secrets f
 
 ### Requirement: The inbound HTTP adapter owns the routes
 `internal/api` SHALL import the standard library, `internal/connectors` and `internal/nodes`, and be imported only
-by `cmd/duq`, which SHALL name no route. `Core(log *slog.Logger, ping func(context.Context) error, revision string,
-nodes informer) http.Handler` SHALL serve `GET /health` and `GET /nodes/{name}`; `Public(log *slog.Logger,
-publicURL string, signIns SignIns) http.Handler` SHALL serve `GET /oauth/client.json` and `GET /oauth/callback`.
+by `cmd/duq`, which SHALL name no route. The handler `Core` SHALL serve `GET /health` and `GET /nodes/{name}`; the
+handler `Public` SHALL serve `GET /oauth/client.json` and `GET /oauth/callback`.
 
 #### Scenario: Pipeline: The handler of the core serves its two routes and no other
 - **WHEN** the handler `Core` returns, built on nodes in memory without a node, is asked `GET /health`,
@@ -274,18 +273,17 @@ publicURL string, signIns SignIns) http.Handler` SHALL serve `GET /oauth/client.
 - **THEN** it answers 200, 404 with `{"error":"node not found"}`, and 404, each with an `X-Request-Id`
 
 ### Requirement: The port of the sign-ins of the HTTP adapter
-`api.SignIns` SHALL have `Authorize(state string, a connectors.Authorization) bool` and
-`Refuse(state, code string) (reason string, known bool)`. Each SHALL give the sign-in of the state, once, what the
-authorization server sent, and report whether the state was known; `Refuse` returns the text the browser is shown.
-The lookup SHALL ask the nodes through `Info(ctx context.Context, name, requestID string) (nodes.Info, error)`.
+`api.SignIns` SHALL have `Authorize` and `Refuse`. Each SHALL give the sign-in of a state, once, what the
+authorization server sent, and report whether the state was known; `Refuse` also returns the text the browser is
+shown. The lookup of a node SHALL ask the nodes for its information by the port `nodes`.
 
 #### Scenario: Pipeline: A refused sign-in shows the browser its reason
 - **WHEN** the public handler receives a callback with a known state and the error `access_denied`
 - **THEN** it answers 200 with `Not signed in: <the reason Refuse returned>. Return to the chat with Duq.`
 
 ### Requirement: The reader of a configuration struct
-`internal/environment` SHALL offer `Lookup(environ []string)`, the lookup of `KEY=value` lines; `Parse[T any](lookup,
-cfg *T) error`, which reads `cfg` by its `env` tags through `github.com/caarlos0/env/v11` and names every failed
+`internal/environment` SHALL offer `Lookup`, the lookup of `KEY=value` lines; `Parse`, which reads a configuration
+struct by its `env` tags through `github.com/caarlos0/env/v11` and names every failed
 variable; `Name`, the variable of a field by its tag, which every other error about a variable names; and
 `Positive`, which refuses a value not above zero as `<variable>: not above zero: <value>`. It SHALL import
 the standard library and that module.
@@ -295,10 +293,10 @@ the standard library and that module.
 - **THEN** the one error names both variables
 
 ### Requirement: The replacement of a file whole
-`atomicfile.Write(path string, data []byte, mode fs.FileMode) error` SHALL write a temporary file beside the path,
+`atomicfile.Write` SHALL write a temporary file beside the path,
 give it the mode whatever the umask, sync it and rename it over the path; a failure SHALL leave the path untouched
-and remove the temporary file. Every file Duq replaces SHALL be written by it. It is written by hand: 26 lines
-against a new direct dependency.
+and remove the temporary file. Every file Duq replaces SHALL be written by it. It is written by hand rather than
+taken as a new direct dependency.
 
 #### Scenario: Pipeline: A write that fails leaves the older file and no other
 - **GIVEN** a directory that holds a file, and a write to it that cannot rename over its path
@@ -307,10 +305,9 @@ against a new direct dependency.
 
 ### Requirement: The revision, the version and its notes
 `internal/version` SHALL hold `Revision`, set by the linker; `Version()`, the text of the embedded `VERSION`;
-`Since(dir fs.FS, current, last string) ([]Note, error)`: the notes `<version>.md` of `dir` after `last` up to
-`current`, oldest first, or the note of `current` alone when `last` is empty or nothing is newer; and
-`NotesSince(last)`, `Since` of the embedded notes and `Version()`. A version not of four parts, or `current` without
-a note, SHALL be an error.
+`Since`: the notes `<version>.md` of a directory after the last version up to the current one, oldest first, or the note of the current one alone when the last is empty or nothing is newer; and
+`NotesSince`, `Since` of the embedded notes and `Version()`. A version not of four parts, or a current version
+without a note, SHALL be an error.
 
 #### Scenario: Pipeline: The notes since a version are the newer ones, oldest first
 - **GIVEN** notes of the versions `0.0.0.1`, `0.0.0.2` and `0.0.0.10`, and the current version `0.0.0.10`
@@ -318,7 +315,7 @@ a note, SHALL be an error.
 - **THEN** they are those of `0.0.0.2` and `0.0.0.10`, in that order
 
 ### Requirement: What foundation stores
-`migrations.Up(ctx context.Context, pool *pgxpool.Pool) error` SHALL apply, in order, every embedded file
+`migrations.Up` SHALL apply, in order, every embedded file
 `internal/migrations/*.sql` the database lacks, and wrap a failure as `migrate the database: <cause>`. The
 capability SHALL store only the table `goose_db_version`, which goose makes and owns. A migration that reached
 `master` SHALL NOT be edited. The capability keeps no secret; `.env` holds `DUQ_POSTGRES_PASSWORD`, `DUQ_STORE_KEY`
@@ -339,14 +336,3 @@ versions, which no library has.
 #### Scenario: Pipeline: The core's log is lines of JSON
 - **WHEN** the core's function runs to its `listening` line
 - **THEN** every line of its standard output is one JSON object with `time`, `level` and `msg`
-
-### Requirement: The budget of foundation
-Working code, blank lines and comment lines left out, SHALL be at most: `cmd/duq` 1 183 lines, `internal/api` 171,
-`internal/environment` 114, `internal/atomicfile` 28, `internal/migrations` 22, `internal/version` 94. Tests SHALL
-be at most: `cmd/duq` 840, `internal/api` 268, `internal/environment` 139, `internal/atomicfile` 47,
-`internal/version` 80; the migrations are tested in `test/integration`.
-
-#### Scenario: The packages of foundation are within their budget
-- **GIVEN** the commit the production installation runs
-- **WHEN** the lines of each of these packages are counted, blank lines and comment lines left out
-- **THEN** none is above its number

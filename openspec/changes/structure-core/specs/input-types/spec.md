@@ -57,12 +57,3 @@ table of its own and no secret.
 - **WHEN** the channel hands over the text `hello` of the owner
 - **THEN** the data of the `input.received` is a JSON object whose keys are `kind`, `channel`, `address`, `user`
   and `message`, and the message is `{"role":"user","parts":[{"type":"text","content":"hello"}]}`
-
-### Requirement: The budget of input-types
-The capability SHALL add no line outside `internal/agent`: 0 lines of working code and 0 lines of tests in a
-package of its own. The intake and the table of kinds are counted in the budget of the application.
-
-#### Scenario: The repository holds no package of input-types
-- **GIVEN** the commit the production installation runs
-- **WHEN** the packages of the repository are listed
-- **THEN** none exists for the kinds of an input apart from `internal/agent`
