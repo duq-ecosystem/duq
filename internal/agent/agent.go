@@ -14,6 +14,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -80,6 +81,8 @@ type Agent struct {
 	defaultChannel string
 	engines        Engines
 	connectors     Connectors
+	// commands are the commands of the core by name.
+	commands map[string]command.Command
 	// owner is the identifier of the owner, and address the address of the owner's account in the default channel;
 	// Start finds them.
 	owner   string
@@ -122,11 +125,13 @@ type Parts struct {
 	Engines Engines
 	// Connectors answers the commands of the connectors.
 	Connectors Connectors
-	Channels   []channel.Channel
+	// Commands are the commands of the core the agent runs; no two have one name.
+	Commands []command.Command
+	Channels []channel.Channel
 }
 
-// New returns the agent of the parts. It fails with an error that names what is wrong when a part is absent or the
-// default channel is not one of the channels.
+// New returns the agent of the parts. It fails with an error that names what is wrong when a part is absent, the
+// default channel is not one of the channels, or two commands have one name.
 func New(p Parts) (*Agent, error) {
 	for _, part := range []struct {
 		name   string
@@ -146,10 +151,17 @@ func New(p Parts) (*Agent, error) {
 	if _, ok := byName[p.DefaultChannel]; !ok {
 		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
 	}
+	commands := map[string]command.Command{}
+	for _, c := range p.Commands {
+		if _, ok := commands[c.Name()]; ok {
+			return nil, fmt.Errorf("agent: two commands named %q", c.Name())
+		}
+		commands[c.Name()] = c
+	}
 	return &Agent{
 		log: p.Log, engine: p.Engine, gate: p.Gate, journal: p.Journal, identity: p.Identity, limits: p.Limits,
 		version: p.Version, channels: byName, defaultChannel: p.DefaultChannel, engines: p.Engines,
-		connectors: p.Connectors, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+		connectors: p.Connectors, commands: commands, greeting: make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -269,6 +281,9 @@ func (a *Agent) accept(ctx context.Context, ch channel.Channel, m channel.Inboun
 			return fmt.Errorf("message %s:%s: send the stranger's reply: %w", ch.Name(), m.ID, err)
 		}
 		return nil
+	}
+	if c, ok := a.commands[m.Command]; ok {
+		return a.runCommand(ctx, ch, m, c, strings.Fields(m.Text)[1:])
 	}
 	if m.Command == engineCommand {
 		return a.answerEngine(ctx, ch, m)

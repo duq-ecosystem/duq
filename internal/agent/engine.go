@@ -32,11 +32,11 @@ func (e Engines) others() []string {
 	return out
 }
 
-// choose answers the press m on a choice in ch: a press of the owner, byOwner, on the choice of an engine switches to
-// that engine; any other press is ignored.
-func (a *Agent) choose(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) error {
+// chooseEngine answers the press m of the owner on a choice in ch: a press on the choice of an engine switches to that
+// engine; any other press is ignored.
+func (a *Agent) chooseEngine(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	name, isEngine := strings.CutPrefix(m.Choice.ID, engineChoice)
-	if !byOwner || !isEngine {
+	if !isEngine {
 		return nil
 	}
 	return a.switchEngine(ctx, ch, m, name)
