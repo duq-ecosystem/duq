@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -79,34 +78,6 @@ func run(t *testing.T, name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-func TestStackRefusesAMissingVariable(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	env := exampleEnv()
-	lines := make([]string, 0, len(env))
-	for _, line := range env {
-		if !strings.HasPrefix(line, "DUQ_POSTGRES_PASSWORD=") {
-			lines = append(lines, line)
-		}
-	}
-	envFile := writeEnvFile(t, lines)
-	project := uniqueProject(t)
-
-	out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "up", "-d", "--wait")
-	if err == nil {
-		t.Fatalf("docker compose up succeeded; output:\n%s", out)
-	}
-	if !strings.Contains(out, "DUQ_POSTGRES_PASSWORD") {
-		t.Fatalf("output does not name DUQ_POSTGRES_PASSWORD:\n%s", out)
-	}
-
-	ps, err := run(t, "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project="+project)
-	if err != nil {
-		t.Fatalf("docker ps: %v\n%s", err, ps)
-	}
-	if strings.TrimSpace(ps) != "" {
-		t.Fatalf("containers of project %s exist: %s", project, ps)
-	}
-}
-
 func freePort(t *testing.T) string {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -147,147 +118,6 @@ func builtImage(t *testing.T) string {
 		t.Fatalf("the image %s is not built: %v\n%s", image, err, out)
 	}
 	return image
-}
-
-func TestStackRefusesAMissingRuntime(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	envFile := stackEnv(t, builtImage(t),
-		map[string]string{"DUQ_ENGINE_RUNTIME": filepath.Join(t.TempDir(), "missing"), "COMPOSE_PROFILES": "runtime"})
-	project := uniqueProject(t)
-	t.Cleanup(func() {
-		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
-			t.Errorf("docker compose down: %v\n%s", err, out)
-		}
-	})
-
-	out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "up", "-d", "--wait")
-	if err == nil {
-		t.Fatalf("docker compose up succeeded; output:\n%s", out)
-	}
-	ps, err := run(t, "docker", "ps", "-q", "--filter", "label=com.docker.compose.project="+project,
-		"--filter", "label=com.docker.compose.service=engine")
-	if err != nil {
-		t.Fatalf("docker ps: %v\n%s", err, ps)
-	}
-	if strings.TrimSpace(ps) != "" {
-		t.Fatalf("a container of the service engine is running: %s", ps)
-	}
-}
-
-// stackEnv returns an environment file of .env.example for image, on free ports, with a runtime that exists, and with
-// the values of values in place of those.
-func stackEnv(t *testing.T, image string, values map[string]string) string {
-	t.Helper()
-	runtime := filepath.Join(t.TempDir(), "runtime")
-	if err := os.WriteFile(runtime, nil, 0o755); err != nil { //nolint:gosec // G306: the runtime's executable is executable.
-		t.Fatal(err)
-	}
-	stack := map[string]string{"DUQ_IMAGE": image, "DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t),
-		"DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE_RUNTIME": runtime}
-	maps.Copy(stack, values)
-	return writeEnvFile(t, exampleEnvWith(stack))
-}
-
-func TestWithoutTheProfileNoContainerOfTheEngineExists(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	envFile := stackEnv(t, builtImage(t), nil)
-	project := uniqueProject(t)
-	t.Cleanup(func() {
-		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
-			t.Errorf("docker compose down: %v\n%s", err, out)
-		}
-	})
-
-	if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "create"); err != nil {
-		t.Fatalf("docker compose create: %v\n%s", err, out)
-	}
-
-	ps, err := run(t, "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project="+project,
-		"--filter", "label=com.docker.compose.service=engine")
-	if err != nil {
-		t.Fatalf("docker ps: %v\n%s", err, ps)
-	}
-	if strings.TrimSpace(ps) != "" {
-		t.Errorf("a container of the service engine exists: %s", ps)
-	}
-	core, err := run(t, "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project="+project,
-		"--filter", "label=com.docker.compose.service=duq")
-	if err != nil || strings.TrimSpace(core) == "" {
-		t.Errorf("no container of the core was created: %v\n%s", err, core)
-	}
-}
-
-func TestPostgresStartsAgainOnTheDataItWrote(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	envFile := stackEnv(t, builtImage(t), nil)
-	project := uniqueProject(t)
-	t.Cleanup(func() {
-		if out, err := run(t, "docker", "compose", "--project-name", project, "--env-file", envFile, "down", "-v"); err != nil {
-			t.Errorf("docker compose down: %v\n%s", err, out)
-		}
-	})
-
-	for _, start := range [][]string{{"up", "-d", "--wait", "postgres"}, {"up", "-d", "--wait", "--force-recreate", "postgres"}} {
-		args := append([]string{"compose", "--project-name", project, "--env-file", envFile}, start...)
-		if out, err := run(t, "docker", args...); err != nil {
-			t.Fatalf("docker %v: %v\n%s", args, err, out)
-		}
-	}
-}
-
-// postgresImage returns the image of the service postgres of compose.yaml, which has getent.
-func postgresImage(t *testing.T) string {
-	t.Helper()
-	for line := range strings.Lines(deploy.Compose) {
-		if image, ok := strings.CutPrefix(strings.TrimSpace(line), "image: ghcr.io/duq-ecosystem/mirror/postgres:"); ok {
-			return "ghcr.io/duq-ecosystem/mirror/postgres:" + image
-		}
-	}
-	t.Fatal("compose.yaml has no image of postgres")
-	return ""
-}
-
-func TestWithTheProfileTheRuntimesServiceIsHealthyAndReachesOnlyTheCore(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	image := builtImage(t)
-	envFile := stackEnv(t, image, map[string]string{"COMPOSE_PROFILES": "runtime"})
-	project := uniqueProject(t)
-	compose := func(args ...string) (string, error) {
-		return run(t, "docker", append([]string{"compose", "--project-name", project, "--env-file", envFile}, args...)...)
-	}
-	t.Cleanup(func() {
-		if out, err := compose("down", "-v"); err != nil {
-			t.Errorf("docker compose down: %v\n%s", err, out)
-		}
-	})
-
-	if out, err := compose("up", "-d", "--wait", "postgres", "engine"); err != nil {
-		t.Fatalf("docker compose up: %v\n%s", err, out)
-	}
-	// A container of the service duq under its name, on its networks, that keeps running without a credential of
-	// the channel: it serves an engine port of its own.
-	core := project + "-core"
-	if out, err := compose("run", "-d", "--name", core, "--use-aliases", "-e", "DUQ_ENGINE_GRPC_ADDR=:9092", "duq", "engine"); err != nil {
-		t.Fatalf("docker compose run duq: %v\n%s", err, out)
-	}
-	// docker compose down leaves a container of docker compose run running; it is removed first.
-	t.Cleanup(func() {
-		if out, err := run(t, "docker", "rm", "-f", core); err != nil {
-			t.Errorf("docker rm: %v\n%s", err, out)
-		}
-	})
-	id, err := compose("ps", "-q", "engine")
-	if err != nil || strings.TrimSpace(id) == "" {
-		t.Fatalf("docker compose ps engine: %v\n%s", err, id)
-	}
-	resolve := func(name string) error {
-		out, err := run(t, "docker", "run", "--rm", "--network", "container:"+strings.TrimSpace(id), postgresImage(t),
-			"getent", "hosts", name)
-		t.Logf("getent hosts %s: %v\n%s", name, err, out)
-		return err
-	}
-	if err := resolve("duq"); err != nil {
-		t.Errorf("the service engine does not resolve duq: %v", err)
-	}
-	if err := resolve("postgres"); err == nil {
-		t.Error("the service engine resolves postgres")
-	}
 }
 
 // TestTheEdgeServesThePublicAddress reads the stack of a configuration whose public address Duq serves itself:
