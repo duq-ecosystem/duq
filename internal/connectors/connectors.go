@@ -3,7 +3,6 @@
 package connectors
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,11 +59,6 @@ type Tool struct {
 	Description string
 	InputSchema json.RawMessage
 	State       State
-}
-
-// Unchanged reports whether t has the name, description and schema of o.
-func (t Tool) Unchanged(o Tool) bool {
-	return t.Name == o.Name && t.Description == o.Description && bytes.Equal(t.InputSchema, o.InputSchema)
 }
 
 // Store keeps the connectors.

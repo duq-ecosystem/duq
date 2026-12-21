@@ -3,6 +3,7 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -447,10 +448,15 @@ func keepStates(tools []connectors.Tool) func(present []connectors.Tool) []conne
 	return func(present []connectors.Tool) []connectors.Tool {
 		out := slices.Clone(tools)
 		for i, t := range out {
-			if j := slices.IndexFunc(present, t.Unchanged); j >= 0 {
+			if j := slices.IndexFunc(present, func(p connectors.Tool) bool { return unchanged(t, p) }); j >= 0 {
 				out[i].State = present[j].State
 			}
 		}
 		return out
 	}
+}
+
+// unchanged reports whether the tools a and b have the same name, description and schema.
+func unchanged(a, b connectors.Tool) bool {
+	return a.Name == b.Name && a.Description == b.Description && bytes.Equal(a.InputSchema, b.InputSchema)
 }
