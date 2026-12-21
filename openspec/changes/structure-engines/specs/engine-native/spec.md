@@ -11,7 +11,8 @@ code and no test of this repository is its subject.
 The capability SHALL be built of `internal/engine` (the port of a model call), `internal/engine/adapter` (what an
 engine adapter declares), `internal/engine/registry` (the adapters by name), `internal/engine/native` (the adapter of
 a model provider), `internal/credentials/store` (the key in the store of secrets) and `internal/engine/enginetest`
-(the port's doubles), each with one strict depguard rule in `.golangci.yaml`.
+(the port's doubles), each with one strict depguard rule in `.golangci.yaml` but `enginetest`, which as a package of
+tests' doubles has none.
 
 #### Scenario: Pipeline: The linter holds the import rules of engine-native
 - **WHEN** the pipeline runs `golangci-lint run`
@@ -63,7 +64,7 @@ read no file and no variable.
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The package internal/credentials/store keeps the key in the store of secrets
-`internal/credentials/store` SHALL hold `New(store secrets.Store, adapter string) adapter.Credentials`, the row
+`internal/credentials/store` SHALL hold `New(store secrets.Store, adapter string) *Credentials`, the row
 `secrets.Engine(adapter)` of the store of secrets as the port `adapter.Credentials`. It SHALL import the standard
 library, `internal/engine/adapter` and `internal/secrets`; only `cmd/duq` SHALL import it.
 
