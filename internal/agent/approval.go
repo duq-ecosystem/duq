@@ -259,12 +259,11 @@ func (r *approvals) prepare(ctx context.Context, t *turn) (bool, error) {
 	if t.decided == nil {
 		ap := r.ledger.state.approval(t.input.ApprovalID)
 		if ap == nil {
-			if !t.started {
-				if err := r.ledger.append(ctx, t.seq, turnStarted, struct{}{}); err != nil {
-					return false, err
-				}
+			finished, err := event(t.seq, turnFinished, finishedData{})
+			if err != nil {
+				return false, err
 			}
-			return false, r.ledger.append(ctx, t.seq, turnFinished, finishedData{})
+			return false, r.ledger.start(ctx, t, finished)
 		}
 		status := channel.ApprovalRejected
 		if t.input.Approved {
