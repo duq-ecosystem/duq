@@ -9,16 +9,17 @@ import (
 
 func TestTheCLIRunsWithThePathOfItsConfiguration(t *testing.T) {
 	t.Parallel()
-	cmd := command(t.Context(), adapter.Config{Place: adapter.Place{Command: "/runtime/claude", Dir: "/d", Path: "/runtime/bin"}}, "", "-p")
+	dir := t.TempDir()
+	cmd, err := command(t.Context(), adapter.Config{Place: adapter.Place{Command: "/runtime/claude", Dir: dir, Path: "/runtime/bin"}}, "", "-p")
 	want := []string{
-		"HOME=/d",
+		"HOME=" + dir,
 		"PATH=/runtime/bin",
-		"CLAUDE_CONFIG_DIR=/d/claude",
+		"CLAUDE_CONFIG_DIR=" + dir + "/claude",
 		"DISABLE_AUTO_COMPACT=1",
 		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 		"DISABLE_AUTOUPDATER=1",
 	}
-	if !slices.Equal(cmd.Env, want) {
-		t.Errorf("the CLI's environment = %q, want %q", cmd.Env, want)
+	if err != nil || !slices.Equal(cmd.Env, want) {
+		t.Errorf("the CLI's environment = %q, %v; want %q", cmd.Env, err, want)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"uuid"
@@ -23,9 +22,10 @@ import (
 // errNoResult is the outcome of a call whose CLI exited without a result.
 var errNoResult = errors.New("the Claude CLI exited without a result.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
 
-// run is what a process of the CLI runs with: the system text, the session, and the path of the MCP configuration.
+// run is what a process of the CLI runs with: the system text, the session, and whether Duq's tools are offered.
 type run struct {
-	system, session, mcpConfig string
+	system, session string
+	tools           bool
 }
 
 // cli is one process of the CLI.
@@ -38,28 +38,33 @@ type cli struct {
 // Process returns the process of the CLI.
 func (p *cli) Process() *process.Process { return p.proc }
 
-// start starts the process with the token for r: in the session of r when it names one, else in a new session.
-func start(cfg adapter.Config, token string, r run) (*cli, error) {
+// start starts the process with the token for r: in the session of r when it names one, else in a new session, with
+// the MCP configuration of the offer when r offers tools.
+func start(cfg adapter.Config, token string, r run, offer mcpbridge.Offer) (*cli, error) {
 	fresh := r.session == ""
 	if fresh {
 		r.session = uuid.NewV4().String()
 	}
-	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
+	// The process outlives the call that starts it: it stops with the engine's Stop or Close.
+	cmd, err := command(context.Background(), cfg, token, arguments(cfg, r, fresh)...)
+	if err == nil && r.tools {
+		err = writeMCPConfig(cfg, offer.URL, offer.Authorization)
+	}
+	if err != nil {
 		return nil, err
 	}
-	// The process outlives the call that starts it: it stops with the engine's Stop or Close.
-	proc, err := process.Start(command(context.Background(), cfg, token, arguments(cfg.Model, r, fresh)...), cfg.Log)
+	proc, err := process.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
 	return &cli{run: r, proc: proc, out: bufio.NewReader(proc.Stdout)}, nil
 }
 
-// arguments returns the arguments of the CLI for the model and r: a new session when fresh, else the one to resume.
-// The CLI writes the events of the call as they happen, with the words of the model's thinking, which the CLI leaves
-// out unless asked (--thinking-display is how the Agent SDK asks for it). With an MCP configuration, Duq's loopback MCP
-// server is the sole allowed tool source.
-func arguments(model string, r run, fresh bool) []string {
+// arguments returns the arguments of the CLI for the model of cfg and r: a new session when fresh, else the one to
+// resume. The CLI writes the events of the call as they happen, with the words of the model's thinking, which the CLI
+// leaves out unless asked (--thinking-display is how the Agent SDK asks for it). With tools, Duq's loopback MCP server
+// of the MCP configuration is the sole allowed tool source.
+func arguments(cfg adapter.Config, r run, fresh bool) []string {
 	sessionFlag := "--resume"
 	if fresh {
 		sessionFlag = "--session-id"
@@ -67,19 +72,22 @@ func arguments(model string, r run, fresh bool) []string {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--thinking-display", "summarized",
-		"--model", model, "--system-prompt", r.system,
+		"--model", cfg.Model, "--system-prompt", r.system,
 		"--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
 		sessionFlag, r.session,
 	}
-	if r.mcpConfig != "" {
-		args = append(args, "--mcp-config", r.mcpConfig, "--allowedTools", mcpbridge.ToolPrefix+"*")
+	if r.tools {
+		args = append(args, "--mcp-config", mcpConfigPath(cfg), "--allowedTools", mcpbridge.ToolPrefix+"*")
 	}
 	return args
 }
 
+// mcpConfigPath returns the path of the CLI's MCP configuration file.
+func mcpConfigPath(cfg adapter.Config) string { return filepath.Join(cliDir(cfg), "mcp.json") }
+
 // writeMCPConfig writes the CLI's MCP configuration file pointing to Duq's loopback bridge, which the CLI presents
-// authorization to, and returns its path.
-func writeMCPConfig(cfg adapter.Config, url, authorization string) (string, error) {
+// authorization to, into the CLI's directory, which the CLI's command has created.
+func writeMCPConfig(cfg adapter.Config, url, authorization string) error {
 	type server struct {
 		Type    string            `json:"type"`
 		URL     string            `json:"url"`
@@ -89,13 +97,9 @@ func writeMCPConfig(cfg adapter.Config, url, authorization string) (string, erro
 		mcpbridge.ServerName: {Type: "http", URL: url, Headers: map[string]string{"Authorization": authorization}},
 	}})
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := os.MkdirAll(cliDir(cfg), 0o700); err != nil {
-		return "", err
-	}
-	path := filepath.Join(cliDir(cfg), "mcp.json")
-	return path, atomicfile.Write(path, data, 0o600)
+	return atomicfile.Write(mcpConfigPath(cfg), data, 0o600)
 }
 
 // textBlock is a text block of a user message.

@@ -7,6 +7,7 @@ package claude
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -50,9 +51,12 @@ func cliDir(cfg adapter.Config) string { return filepath.Join(cfg.Place.Dir, "cl
 // workDir returns the directory the CLI runs in.
 func workDir(cfg adapter.Config) string { return filepath.Join(cliDir(cfg), "work") }
 
-// command returns the CLI's command with args, in its work directory, with exactly the environment the adapter gives
-// the CLI; the token is part of it when it is not empty.
-func command(ctx context.Context, cfg adapter.Config, token string, args ...string) *exec.Cmd {
+// command returns the CLI's command with args, in its work directory, which it creates, with exactly the environment
+// the adapter gives the CLI; the token is part of it when it is not empty.
+func command(ctx context.Context, cfg adapter.Config, token string, args ...string) (*exec.Cmd, error) {
+	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, cfg.Place.Command, args...) //nolint:gosec // G204: the runtime's command is the adapter's configuration.
 	cmd.Dir = workDir(cfg)
 	cmd.Env = []string{
@@ -68,7 +72,7 @@ func command(ctx context.Context, cfg adapter.Config, token string, args ...stri
 	if token != "" {
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_TOKEN="+token)
 	}
-	return cmd
+	return cmd, nil
 }
 
 // SignedIn reports whether a token is kept.
@@ -127,14 +131,8 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 // step runs a call with the tools of the offer. A session the CLI does not have is replaced once by a new session that
 // is given the whole context: the session is a cache of the context.
 func (e *Engine) step(ctx context.Context, req engine.Request, token string, offer mcpbridge.Offer) (process.Answer, error) {
-	want := run{system: req.System, session: req.Session}
-	if offer.URL != "" {
-		var err error
-		if want.mcpConfig, err = writeMCPConfig(e.cfg, offer.URL, offer.Authorization); err != nil {
-			return process.Answer{}, err
-		}
-	}
-	p, err := e.running(want, token) //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
+	want := run{system: req.System, session: req.Session, tools: offer.URL != ""}
+	p, err := e.running(want, token, offer) //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
 	if err != nil {
 		return process.Answer{}, err
 	}
@@ -143,16 +141,16 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string, off
 		return answer, err
 	}
 	want.session = ""
-	if p, err = e.running(want, token); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
+	if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
 		return process.Answer{}, err
 	}
 	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch)
 }
 
-// running returns the running process of want, or starts another with the token: in the session of want when it
-// names one, in a new session when it does not.
-func (e *Engine) running(want run, token string) (*cli, error) {
-	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return start(e.cfg, token, want) })
+// running returns the running process of want, or starts another with the token and the tools of the offer: in the
+// session of want when it names one, in a new session when it does not.
+func (e *Engine) running(want run, token string, offer mcpbridge.Offer) (*cli, error) {
+	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return start(e.cfg, token, want, offer) })
 }
 
 // token returns the kept token; without one the engine is signed out.
@@ -189,7 +187,7 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(di
 			failure = line.Error
 		}
 		for _, block := range line.Message.Content {
-			if block.Type == "tool_use" && (p.mcpConfig == "" || !strings.HasPrefix(block.Name, mcpbridge.ToolPrefix)) {
+			if block.Type == "tool_use" && (!p.tools || !strings.HasPrefix(block.Name, mcpbridge.ToolPrefix)) {
 				return process.Answer{}, errors.Join(engine.ErrToolRejected, e.Stop())
 			}
 		}

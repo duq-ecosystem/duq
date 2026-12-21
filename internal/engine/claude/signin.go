@@ -41,8 +41,9 @@ var (
 // tokenStart is the beginning of every subscription token.
 const tokenStart = "sk-ant-"
 
-// tokenText matches a whole subscription token.
-var tokenText = regexp.MustCompile(`^` + tokenStart + `oat[0-9]*-[A-Za-z0-9_-]+$`)
+// tokenText matches the characters of a token, as tokenRune reads them, that are a whole subscription token: its
+// prefix and something after it.
+var tokenText = regexp.MustCompile(`^` + tokenStart + `oat[0-9]*-.`)
 
 // tokenRune reports whether r is a character of a subscription token.
 func tokenRune(r rune) bool {
@@ -56,10 +57,11 @@ func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, t adapte
 	if !term.IsTerminal(int(t.In.Fd())) {
 		return errNoTerminal
 	}
-	if err := os.MkdirAll(workDir(cfg), 0o700); err != nil {
+	cmd, err := command(ctx, cfg, "", "setup-token")
+	if err != nil {
 		return err
 	}
-	token, err := onTerminal(command(ctx, cfg, "", "setup-token"), t.In, t.Out)
+	token, err := onTerminal(cmd, t.In, t.Out)
 	if err != nil {
 		return err
 	}

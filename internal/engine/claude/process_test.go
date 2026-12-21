@@ -110,9 +110,10 @@ func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
 
 func TestTheMCPFlagsArePassedExactlyWhenAConfigurationIsGiven(t *testing.T) {
 	t.Parallel()
-	without := arguments("model", run{system: "system", session: "s"}, true)
-	with := arguments("model", run{system: "system", session: "s", mcpConfig: "/d/mcp.json"}, true)
-	if slices.Contains(without, "--mcp-config") || !slices.Equal(with[len(without):], []string{"--mcp-config", "/d/mcp.json", "--allowedTools", "mcp__duq__*"}) {
+	cfg := adapter.Config{Model: "model", Place: adapter.Place{Dir: "/d"}}
+	without := arguments(cfg, run{system: "system", session: "s"}, true)
+	with := arguments(cfg, run{system: "system", session: "s", tools: true}, true)
+	if slices.Contains(without, "--mcp-config") || !slices.Equal(with[len(without):], []string{"--mcp-config", "/d/claude/mcp.json", "--allowedTools", "mcp__duq__*"}) {
 		t.Fatalf("the arguments are %q without a configuration and %q with one", without, with)
 	}
 }
@@ -120,8 +121,11 @@ func TestTheMCPFlagsArePassedExactlyWhenAConfigurationIsGiven(t *testing.T) {
 func TestTheMCPConfigurationNamesTheBridgeInAFileOfItsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	cfg := adapter.Config{Place: adapter.Place{Dir: t.TempDir()}}
-	path, err := writeMCPConfig(cfg, "http://127.0.0.1:4321/mcp", "Bearer secret-token")
-	if err != nil {
+	path := filepath.Join(cfg.Place.Dir, "claude", "mcp.json")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMCPConfig(cfg, "http://127.0.0.1:4321/mcp", "Bearer secret-token"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
@@ -130,7 +134,7 @@ func TestTheMCPConfigurationNamesTheBridgeInAFileOfItsOwnerOnly(t *testing.T) {
 	}
 	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
 	want := `{"mcpServers":{"duq":{"type":"http","url":"http://127.0.0.1:4321/mcp","headers":{"Authorization":"Bearer secret-token"}}}}`
-	if err != nil || string(data) != want || info.Mode().Perm() != 0o600 || path != filepath.Join(cfg.Place.Dir, "claude", "mcp.json") {
+	if err != nil || string(data) != want || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the file %s of mode %o holds %s, %v; want %s of mode 600", path, info.Mode().Perm(), data, err, want)
 	}
 }
@@ -141,10 +145,7 @@ func piped(t *testing.T, withTools bool, lines ...string) (*Engine, *cli) {
 	t.Helper()
 	e := newEngine(adapter.Config{Log: slog.New(slog.DiscardHandler)})
 	proc, out := processtest.Awaiting(e.cfg.Log)
-	p := &cli{proc: proc, out: bufio.NewReader(proc.Stdout)}
-	if withTools {
-		p.mcpConfig = "/d/mcp.json"
-	}
+	p := &cli{run: run{tools: withTools}, proc: proc, out: bufio.NewReader(proc.Stdout)}
 	go func() {
 		for _, line := range lines {
 			if _, err := io.WriteString(out, line+"\n"); err != nil {
