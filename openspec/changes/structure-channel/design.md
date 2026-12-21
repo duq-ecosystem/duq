@@ -6,11 +6,11 @@ The target shape of the group, after the changes in flight (`port-purity`, `inst
 | Package | One duty | May import | Imported only by | Working | Tests |
 |---|---|---|---|---|---|
 | `internal/channel` | The port: what the application asks of a channel (`Channel`, `Drafts`, `Approvals`, `Choices`, `Pairing`, `Inbound` and their values) | the standard library, without `net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall` | anyone | 86 → 58 | 0 → 0 |
-| `internal/channel/adapter` | What a channel adapter declares to the composition root and the installer (`Adapter`, `Install`, `Credential`, `Texts`) | the standard library, `internal/channel` | the channel adapters, `internal/channel/registry`, `internal/install`, `internal/provision`, `cmd/duq`; never `internal/agent` | — → 35 | — → 0 |
+| `internal/channel/adapter` | What a channel adapter declares to the composition root and the installer (`Adapter`, `Install`, `Credential`, `Texts`) | the standard library, `internal/channel` | the channel adapters, `internal/channel/registry`, `internal/install`, `internal/provision`, `cmd/duq`; never `internal/agent` | — → 33 | — → 0 |
 | `internal/channel/registry` | The channel adapters by name | the standard library, `internal/channel/adapter`, every channel adapter | `cmd/duq` | 23 → 18 | 0 → 0 |
-| `internal/channel/telegram` | The Telegram adapter, the only caller of the Bot API | the standard library, `internal/channel`, `internal/channel/adapter`, `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5` | `internal/channel/registry` | 670 → 800 | 930 → 1029 |
+| `internal/channel/telegram` | The Telegram adapter, the only caller of the Bot API | the standard library, `internal/channel`, `internal/channel/adapter`, `internal/environment`, `github.com/mymmrac/telego`, `github.com/cenkalti/backoff/v5` | `internal/channel/registry` | 670 → 786 | 930 → 1088 |
 | `internal/channel/channeltest` | One recording channel in memory | the standard library, `internal/channel` | test files | — → 0 | — → 160 |
-| The group | | | | 779 → 911 | 930 → 1189 |
+| The group | | | | 779 → 895 | 930 → 1248 |
 | the link, inside `internal/install/screen` (not the group's package) | The hyperlink and the plain line of a link | as that package | `cmd/duq` | 22 → 25 | 72 → 60 |
 
 Ports: `channel.Channel`, `channel.Drafts`, `channel.Approvals`, `channel.Choices`, `channel.Pairing` (signatures
@@ -27,7 +27,8 @@ The numbers above are the counts after round 4 of the review and the defects see
 first written (`telegram` 640 and 640, the group 755 and 700): the adapter gained the hard line break of a paragraph
 (`send.go`) and the closing of a draft's open marks (`draft.go`, about 80 lines), which the owner ruled after the
 targets were set; its tests gained those two, and the cases of messages and presses now go through `Receive` and
-assert the offset that confirms them, where they went through a private function; `channeltest` holds the approvals,
+assert the offset that confirms them, and the cases of the cut, the draft and the thinking go through `Send`,
+`Draft` and `SendApproval`, where they went through private functions; `channeltest` holds the approvals,
 choices and drafts of the agent's tests and the pairing and check of the core's and the pairing's. No line was found that does not carry a behaviour the owner observes.
 
 ## The share of 450 lines
@@ -43,7 +44,7 @@ thinking, the pace of Telegram's two limits), `approval.go` 89 (`owner-approval`
 can go without its capability. Either the shares of those groups carry these 380 lines, or the share of this group
 is 755.
 
-Tests: the adapter's tests are 1029 lines (see the reason under the table). No check program and no pipeline
+Tests: the adapter's tests are 1088 lines (see the reason under the table). No check program and no pipeline
 step counts the lines: the two counts are the figures a pull request already states in its description.
 
 ## Changes in flight that touch the same requirements
