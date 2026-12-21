@@ -166,7 +166,7 @@ func TestAnUnclosedMarkIsDrawnAsText(t *testing.T) {
 func TestTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
 	t.Parallel()
 	answer := "**" + strings.Repeat("a", 30000) + "**\n" + strings.Repeat("b", 30000)
-	final := messages(42, answer)
+	final := messages(42, format(answer))
 	if len(final) != 2 {
 		t.Fatalf("the answer is sent as %d messages, want 2", len(final))
 	}
@@ -181,7 +181,7 @@ func TestTheDraftOfALongAnswerIsItsFirstMessage(t *testing.T) {
 
 func TestTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) {
 	t.Parallel()
-	final := messages(42, "Here is **bold** text")
+	final := messages(42, format("Here is **bold** text"))
 	got, err := json.Marshal(final)
 	if err != nil {
 		t.Fatal(err)

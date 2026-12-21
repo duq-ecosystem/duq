@@ -540,8 +540,8 @@ func TestSendApprovalSendsLongCardInPartsWithButtonsUnderTheLast(t *testing.T) {
 		return map[string]any{"type": "pre", "text": strings.Repeat(line, lines), "language": "json"}
 	}
 	for i, want := range [][]any{{heading, pre(32)}, {pre(8)}} {
-		if got := bodies[i]["rich_message"].(map[string]any)["blocks"]; !reflect.DeepEqual(got, want) {
-			t.Errorf("part %d has the blocks %.200v, want %.200v", i, got, want)
+		if got := bodies[i]["rich_message"]; !reflect.DeepEqual(got, map[string]any{"blocks": want}) {
+			t.Errorf("part %d is the rich message %.200v, want the blocks %.200v", i, got, want)
 		}
 	}
 	if n := units("write_note\nWrites a note\n\n" + strings.Repeat(line, 32)); n > richLimit {
