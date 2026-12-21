@@ -78,6 +78,19 @@ linters:
             - "!$test"
           allow:
             - $gostd
+          deny: &machine
+            - pkg: net$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: net/http$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: os$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: os/exec$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: database/sql$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+            - pkg: syscall$
+              desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
         ports:
           list-mode: strict
           files:
@@ -92,6 +105,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
+          deny: *machine
         engine:
           list-mode: strict
           files:
@@ -101,6 +115,23 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+          deny: *machine
+        engine-adapter:
+          list-mode: strict
+          files:
+            - "**/internal/engine/adapter/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/engine$
+        channel-adapter:
+          list-mode: strict
+          files:
+            - "**/internal/channel/adapter/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/channel$
         command:
           list-mode: strict
           files:
@@ -141,7 +172,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/secrets$
         credentials-store-importers:
           files:
@@ -194,6 +225,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
+          deny: *machine
         discovery:
           list-mode: strict
           files:
@@ -203,6 +235,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+          deny: *machine
         toolschema:
           list-mode: strict
           files:
@@ -235,6 +268,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/tools$
+          deny: *machine
         engine-antigravity:
           list-mode: strict
           files:
@@ -244,6 +278,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
@@ -260,6 +295,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
@@ -287,6 +323,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -362,6 +399,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/gen/
             - github.com/mymmrac/telego
@@ -374,7 +412,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
         connectors:
           list-mode: strict
@@ -384,6 +422,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
+          deny: *machine
         connectors-manager:
           list-mode: strict
           files:
@@ -396,6 +435,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+          deny: *machine
         connectors-manager-importers:
           files:
             - $all
@@ -481,9 +521,9 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
-            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/registry$
-            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/channel/registry$
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - golang.org/x/term
@@ -558,6 +598,19 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq/internal/nodes/link
               desc: the link of the nodes is imported only by cmd/duq, the composition root (D-6)
+        engine-adapters:
+          files:
+            - $all
+            - "!$test"
+            - "!**/test/**"
+            - "!**/internal/engine/registry/**"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/antigravity$
+              desc: an engine adapter is imported only by internal/engine/registry (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/claude$
+              desc: an engine adapter is imported only by internal/engine/registry (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/native$
+              desc: an engine adapter is imported only by internal/engine/registry (A-3)
         channel-adapters:
           files:
             - $all
