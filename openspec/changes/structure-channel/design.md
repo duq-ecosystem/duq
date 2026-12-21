@@ -105,8 +105,10 @@ Covered by no change in flight:
   rows in place of the tests that repeat a request's reading, and the tests of `New(Config{…})` led through the
   adapter's `New`.
 - **G-8** `.golangci.yaml`: the allow list of `internal/channel/telegram` loses `internal/dialog` and
-  `internal/gen/`, which it does not import, and gains `internal/channel/adapter`; strict rules for
-  `internal/channel/adapter` and `internal/channel/channeltest`; `internal/channel/registry` is refused outside
+  `internal/gen/`, which it does not import, and gains `internal/channel/adapter`; a strict rule
+  for `internal/channel/adapter`, and one for `internal/channel` that also denies the packages of the machine
+  (`net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`); `internal/channel/channeltest`, a `<port>test`
+  package, has no rule (`A-3`); `internal/channel/registry` is refused outside
   `cmd/duq`.
 - **G-9** The tests of the link in `internal/install/screen/link_test.go` (72 lines without the QR code's) go to at
   most 60, without the assertion helpers `checkHyperlink` and `checkNoButton` (`install-app` R-8 names them).
