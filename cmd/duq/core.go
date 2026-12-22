@@ -123,9 +123,10 @@ type ConnectorsConfig struct {
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
 // in keys, signed in to by signIns of Duq at the public address publicURL, that tells the shipped servers first,
-// reaches the servers and the registry through transport, tells the owner the end of a sign-in by tell and logs to log.
+// reaches the servers and the registry through transport, gives the core the end of a sign-in by notify and logs to
+// log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
-	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, tell func(ctx context.Context, text string),
+	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, notify func(ctx context.Context, text string),
 	log *slog.Logger,
 ) *manager.Manager {
 	timeout := c.Timeout.Duration()
@@ -133,7 +134,7 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 		Store: store, ToolStore: toolStore,
 		Servers:  mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
 		Registry: connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout),
-		Featured: featured(), Keys: keys, SignIns: signIns, Tell: tell,
+		Featured: featured(), Keys: keys, SignIns: signIns, Notify: notify,
 	}, manager.Config{
 		PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
 		Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
