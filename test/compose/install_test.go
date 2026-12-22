@@ -78,8 +78,9 @@ func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) { //nolint:parallelt
 
 // interruptInstaller starts the installer of image of the installation in dir on a pseudo-terminal, with the variables env and the process attributes attr, waits until the screen holds each
 // of shown in turn and presses Ctrl-C. It requires that the installer ends with 130, the terminal has its echo and
-// line editing back, and it shows `duq: interrupted` once, on a line of its own. A cleanup closes both sides of the
-// terminal and waits until the screen is no longer read.
+// line editing back, and it shows `duq: interrupted` once, on a line of its own. The installer's exit closes the
+// test's side of the terminal, so a wait for a text the installer never drew fails with what the screen holds. A
+// cleanup closes both sides of the terminal and waits until the screen is no longer read.
 func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAttr, env []string, shown ...string) {
 	t.Helper()
 	keyboard, tty, err := pty.Open()
@@ -106,27 +107,37 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	type exit struct {
+		err     error
+		termios *unix.Termios
+		tcErr   error
+	}
+	exited := make(chan exit, 1)
+	go func() {
+		err := cmd.Wait()
+		termios, tcErr := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
+		// Closing the terminal's side ends the reading of the controlling side once every program has left it.
+		if err := tty.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			t.Error(err)
+		}
+		exited <- exit{err, termios, tcErr}
+	}()
 	for _, text := range shown {
 		screen.WaitFor(t, text)
 	}
 	if _, err := io.WriteString(keyboard, "\x03"); err != nil {
 		t.Fatal(err)
 	}
-	err = cmd.Wait()
+	ended := <-exited
 	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 {
-		t.Errorf("Wait() of the installer after Ctrl-C = %v; want the exit status 130", err)
+	if !errors.As(ended.err, &exitErr) || exitErr.ExitCode() != 130 {
+		t.Errorf("Wait() of the installer after Ctrl-C = %v; want the exit status 130", ended.err)
 	}
-	termios, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
-	if err != nil {
-		t.Fatal(err)
+	if ended.tcErr != nil {
+		t.Fatal(ended.tcErr)
 	}
-	if termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
-		t.Errorf("the terminal's lflag after the installer = %#o; want ECHO and ICANON set", termios.Lflag)
-	}
-	// Closing the terminal's side ends the reading of the controlling side once every program has left it.
-	if err := tty.Close(); err != nil {
-		t.Fatal(err)
+	if ended.termios.Lflag&(unix.ECHO|unix.ICANON) != unix.ECHO|unix.ICANON {
+		t.Errorf("the terminal's lflag after the installer = %#o; want ECHO and ICANON set", ended.termios.Lflag)
 	}
 	shownLast := screen.UntilClosed()
 	if got := strings.Count(shownLast, "duq: interrupted"); got != 1 || !slices.Contains(strings.Split(shownLast, "\n"), "duq: interrupted") {
