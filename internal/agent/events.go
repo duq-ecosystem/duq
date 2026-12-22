@@ -14,10 +14,13 @@ import (
 // The types of the events, kept in the append-only journal (A-6).
 const (
 	// The events of a turn, in the order a delivered answer leaves them.
-	inputReceived   = "input.received"
-	turnStarted     = "turn.started"
-	modelReplied    = "model.replied"
-	turnFinished    = "turn.finished"
+	inputReceived = "input.received"
+	turnStarted   = "turn.started"
+	modelReplied  = "model.replied"
+	turnFinished  = "turn.finished"
+	// answerPart follows each sent message of an answer that has a later one: their count is the message to continue
+	// from.
+	answerPart      = "answer.part"
 	answerDelivered = "answer.delivered"
 	// answerWithheld closes a turn whose answer sends nothing: nothing was sent.
 	answerWithheld = "answer.withheld"
@@ -106,7 +109,7 @@ type finishedData struct {
 	Error string `json:"error,omitempty"`
 }
 
-// noData is the data of a turn.started, an answer.delivered and an answer.withheld: nothing.
+// noData is the data of a turn.started, an answer.part, an answer.delivered and an answer.withheld: nothing.
 type noData struct{}
 
 // approvalRequestedData is the data of an approval.requested event: the pending call and where its card is shown.
@@ -178,8 +181,10 @@ type turn struct {
 	// answer is the text of the model's message once it replied.
 	answer string
 	// failure is the cause of a failed turn.
-	failure    string
-	finished   bool
+	failure  string
+	finished bool
+	// parts is the count of the messages of its answer that were sent and have a later one.
+	parts      int
 	answered   bool
 	requested  []*openApproval
 	decided    *decidedApproval
@@ -324,6 +329,7 @@ var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:g
 	contextCompacted:  on((*state).compact),
 	modelReplied:      on((*state).reply),
 	turnFinished:      on((*state).finish),
+	answerPart:        on((*state).part),
 	answerDelivered:   on((*state).answered),
 	answerWithheld:    on((*state).answered),
 	approvalRequested: on((*state).requested),
@@ -374,6 +380,12 @@ func (s *state) seeDecision(t *turn) {
 	if t.decided != nil {
 		s.see(t)
 	}
+}
+
+// part records the answer.part of the turn t.
+func (*state) part(t *turn, _ noData) error {
+	t.parts++
+	return nil
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.

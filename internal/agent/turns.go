@@ -130,8 +130,9 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 	return tr.approvals.show(ctx, t)
 }
 
-// deliverAnswer sends the outcome of the finished turn t and appends its answer.delivered; an answer that is the
-// silence marker is not sent, and the turn gets answer.withheld instead. An outcome that could not be sent is an
+// deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
+// answer.part records, appends an answer.part after each message that has a later one and its answer.delivered after
+// the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. An outcome that could not be sent is an
 // error and leaves the turn without answer.delivered, so that the next start of the core sends it again from the
 // journal.
 func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
@@ -141,7 +142,8 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
-		if err := send(ctx, ch, t.input.Address, text, 0, nil); err != nil {
+		part := func() error { return tr.ledger.append(ctx, t.seq, record{answerPart, noData{}}) }
+		if err := send(ctx, ch, t.input.Address, text, t.parts, part); err != nil {
 			return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 		}
 		outcome, logged = answerDelivered, "answer delivered"

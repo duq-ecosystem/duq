@@ -424,6 +424,47 @@ func TestAnAnswerThatCannotBeSentStopsTheCore(t *testing.T) {
 	})
 }
 
+func TestPipelineAnAnswerOfThreeMessagesIsRecordedMessageByMessage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		ch.Messages("ok", 3)
+
+		serve(t, p, ch, message("7", "one"))
+
+		if got, want := ch.Calls(), []string{"send 4242 0: ok", "send 4242 1: ok", "send 4242 2: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		want := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerPart, answerPart, answerDelivered}
+		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
+			t.Errorf("the journal holds %v; want %v", got, want)
+		}
+	})
+}
+
+func TestPipelineAStartContinuesAnAnswerFromTheMessageAfterTheLastRecordedOne(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		ch.Messages("long answer", 3)
+		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("one")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("long answer")}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		last := add(t, p.Journal, mustEvent(t, seq, answerPart, noData{}))
+
+		if err := running(t, p)(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if got, want := ch.Calls(), []string{"send 4242 1: long answer", "send 4242 2: long answer"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		if got, want := typesAfter(t, p.Journal, last), []string{answerPart, answerDelivered}; !slices.Equal(got, want) {
+			t.Errorf("the journal gained %v; want %v", got, want)
+		}
+	})
+}
+
 func TestASilentAnswerIsWithheldWithoutTheChannel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

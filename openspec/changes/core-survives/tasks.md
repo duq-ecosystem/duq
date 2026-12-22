@@ -29,8 +29,8 @@ is carried over unchanged already has its test.
 ## 4. The delivery of an answer
 
 - [x] 4.1 `Pipeline: A reply of tool calls without text sends only the card` (D-7)
-- [ ] 4.2 `Pipeline: An answer of three messages is recorded message by message`: `answer.part`
-- [ ] 4.3 `Pipeline: A start continues an answer from the message after the last recorded one`
+- [x] 4.2 `Pipeline: An answer of three messages is recorded message by message`: `answer.part`
+- [x] 4.3 `Pipeline: A start continues an answer from the message after the last recorded one`
 - [ ] 4.4 `Pipeline: An answer that cannot be sent closes its turn and the next turn runs`: `answer.undelivered` (D-3); remove the test of the answer that stops the core
 - [ ] 4.5 `Pipeline: The model is told of the answer that was not delivered` (D-5)
 - [ ] 4.6 `Pipeline: A failed message of a long answer tells the model how many arrived`
