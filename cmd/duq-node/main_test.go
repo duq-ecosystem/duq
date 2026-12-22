@@ -41,15 +41,6 @@ func TestNodeRefusesAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
-func TestNodeRefusesANameWithAForbiddenCharacter(t *testing.T) {
-	t.Parallel()
-	code, stderr := runNode(t, "rev", nodeEnvironment("my.node"))
-	if code != 1 || !strings.HasPrefix(stderr, "duq-node: ") || strings.Count(stderr, "\n") != 1 ||
-		!strings.Contains(stderr, "DUQ_NODE_NAME") {
-		t.Errorf("duq-node with DUQ_NODE_NAME=my.node = %d, stderr %q; want 1 and one line that names DUQ_NODE_NAME", code, stderr)
-	}
-}
-
 func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 	t.Parallel()
 	env := nodeEnvironment("alpha")
@@ -59,12 +50,16 @@ func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 	}
 }
 
-func TestNodeRefusesAKeyOfAWrongFormWithoutItsValue(t *testing.T) {
+func TestANameAndAKeyAreReadFromAVariable(t *testing.T) {
 	t.Parallel()
-	env := nodeEnvironment("alpha")
-	env["DUQ_NODE_KEY"] = "abc"
-	if code, stderr := runNode(t, "rev", env); code != 1 || !strings.Contains(stderr, "DUQ_NODE_KEY") ||
-		strings.Contains(stderr, "abc") {
-		t.Errorf("duq-node with DUQ_NODE_KEY=abc = %d, stderr %q; want 1 and DUQ_NODE_KEY named without its value", code, stderr)
+	for _, c := range []struct{ variable, value, stderr string }{
+		{variable: "DUQ_NODE_NAME", value: "Alpha.1", stderr: "duq-node: DUQ_NODE_NAME: invalid node name\n"},
+		{variable: "DUQ_NODE_KEY", value: "abc", stderr: "duq-node: DUQ_NODE_KEY: the node's key is not 64 hexadecimal digits\n"},
+	} {
+		env := nodeEnvironment("alpha")
+		env[c.variable] = c.value
+		if code, stderr := runNode(t, "rev", env); code != 1 || stderr != c.stderr || strings.Contains(stderr, env["DUQ_NODE_KEY"]) {
+			t.Errorf("duq-node with %s=%s = %d, stderr %q; want 1 and %q", c.variable, c.value, code, stderr, c.stderr)
+		}
 	}
 }

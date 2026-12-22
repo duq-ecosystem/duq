@@ -15,10 +15,10 @@ import (
 )
 
 type config struct {
-	Name         string `env:"DUQ_NODE_NAME,required,notEmpty"`
-	CoreAddr     string `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
-	Key          string `env:"DUQ_NODE_KEY,required,notEmpty"`
-	NotifySocket string `env:"NOTIFY_SOCKET"`
+	Name         nodes.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
+	CoreAddr     string     `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
+	Key          nodes.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
+	NotifySocket string     `env:"NOTIFY_SOCKET"`
 }
 
 // node reads the configuration from the environment and runs the node over its tunnel to the core until ctx ends,
@@ -27,12 +27,6 @@ func (p program) node(ctx context.Context) (err error) {
 	var cfg config
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
-	}
-	if !nodes.ValidName(cfg.Name) {
-		return fmt.Errorf("%s: must match %s", environment.Name(func(c *config) any { return &c.Name }), nodes.NamePattern)
-	}
-	if !nodes.ValidKey(cfg.Key) {
-		return fmt.Errorf("%s: must be %d hexadecimal digits", environment.Name(func(c *config) any { return &c.Key }), nodes.KeyDigits)
 	}
 	conn, err := grpc.NewClient(cfg.CoreAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
