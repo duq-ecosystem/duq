@@ -67,7 +67,11 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	s, err := readStatuses(ctx, o, engineService(cfg.engine))
+	var s statuses
+	err = o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) (err error) {
+		s, err = readStatuses(ctx, o.Stack, engineService(cfg.engine), stdout, stderr)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -157,23 +161,18 @@ type statuses struct {
 	kept, owned, signedIn bool
 }
 
-// readStatuses brings the database up and reads the statuses, the engine's asked in the service that runs it.
-func readStatuses(ctx context.Context, o Options, service string) (statuses, error) {
-	var s statuses
-	err := o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
-		var err error
-		// Docker Compose starts the database for the container of the core, which is asked whether the store of
-		// secrets keeps a credential of the default channel the platform accepts and whether an owner is paired, and
-		// for the container that runs the engine, which is asked whether it is signed in.
-		if s.kept, err = o.Stack.Status(ctx, CoreService, programs.Credential, stdout, stderr); err != nil {
-			return err
-		}
-		if s.owned, err = o.Stack.Status(ctx, CoreService, programs.Pair, stdout, stderr); err != nil {
-			return err
-		}
-		s.signedIn, err = o.Stack.Status(ctx, service, programs.Login, stdout, stderr)
-		return err
-	})
+// readStatuses brings the database up and reads the statuses of the stack, the engine's asked in the service that
+// runs it: Docker Compose starts the database for the container of the core, which is asked whether the store of
+// secrets keeps a credential of the default channel the platform accepts and whether an owner is paired, and for the
+// container that runs the engine, which is asked whether it is signed in.
+func readStatuses(ctx context.Context, stack Stack, service string, stdout, stderr io.Writer) (s statuses, err error) {
+	if s.kept, err = stack.Status(ctx, CoreService, programs.Credential, stdout, stderr); err != nil {
+		return s, err
+	}
+	if s.owned, err = stack.Status(ctx, CoreService, programs.Pair, stdout, stderr); err != nil {
+		return s, err
+	}
+	s.signedIn, err = stack.Status(ctx, service, programs.Login, stdout, stderr)
 	return s, err
 }
 

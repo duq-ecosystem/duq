@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/compose"
 )
@@ -24,7 +25,7 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err,
-		Machine: compose.Machine{Host: p.host(dir, nil), Transport: p.open.transport}}
+	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Stack: compose.Stack{Host: p.host(dir, nil)},
+		Machine: compose.Machine{Host: p.host(dir, nil), Transport: p.open.transport}, Engines: registry.Adapters()}
 	return install.Deploy(ctx, o, args[0])
 }
