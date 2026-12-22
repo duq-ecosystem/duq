@@ -102,7 +102,7 @@ func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
 // the context. A token the CLI refuses is removed, so that the engine is signed out.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	token, err := e.token(ctx)
+	token, err := e.Config.KeptSecret(ctx)
 	if err != nil {
 		return engine.Reply{}, err
 	}
@@ -139,15 +139,6 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 // session of want when it names one, in a new session when it does not.
 func (e *Engine) running(want run, token string, offer mcpbridge.Offer) (*cli, error) {
 	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return e.start(token, want, offer) })
-}
-
-// token returns the kept token; without one the engine is signed out.
-func (e *Engine) token(ctx context.Context) (string, error) {
-	token, ok, err := e.Config.Credentials.Load(ctx)
-	if err == nil && !ok {
-		err = engine.ErrSignedOut
-	}
-	return token, err
 }
 
 // call gives the text to the process as one user message, gives written what the model writes, and returns the

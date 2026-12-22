@@ -5,6 +5,7 @@ package process
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
 // Process is a started runtime: its standard input and output, and how it is killed and waited for.
@@ -90,6 +93,16 @@ func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 		err := cmd.Wait()
 		return errors.Join(err, kill(), <-logged)
 	}, log), nil
+}
+
+// SignIn runs cmd, the command of the sign-in of the runtime named name, on the owner's terminal t, where the runtime
+// shows and asks on its own. Duq reads nothing of it.
+func SignIn(cmd *exec.Cmd, t adapter.Terminal, name string) error {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = t.In, t.Out, t.Err
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("the %s sign-in failed: %w", name, err)
+	}
+	return nil
 }
 
 // killGroup kills every process of the group the runtime of pid leads; a group that is gone already is no error.

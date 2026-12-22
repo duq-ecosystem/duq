@@ -59,12 +59,9 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 // step runs a call without its time limit: completions until one stops, the reply holding the tool parts of the step,
 // the text of the last completion and its usage.
 func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	key, ok, err := e.cfg.Credentials.Load(ctx)
-	switch {
-	case err != nil:
+	key, err := e.cfg.KeptSecret(ctx)
+	if err != nil {
 		return engine.Reply{}, err
-	case !ok:
-		return engine.Reply{}, engine.ErrSignedOut
 	}
 	offered, err := listTools(ctx, req.Tools)
 	if err != nil {

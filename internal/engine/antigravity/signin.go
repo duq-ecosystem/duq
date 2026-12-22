@@ -3,9 +3,9 @@ package antigravity
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
 // errNotSignedIn is the outcome of a sign-in the CLI ended well whose status is signed out.
@@ -24,12 +24,7 @@ func runtimeSignInSteps() []string {
 // RuntimeSignIn runs "<runtime> login --no-browser" with the engine's environment and directory on the owner's
 // terminal t, where it shows its link and asks for the code on its own. Duq reads nothing of it.
 func RuntimeSignIn(ctx context.Context, cfg adapter.Config, t adapter.Terminal) error {
-	cmd := command(ctx, cfg, "login", "--no-browser")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = t.In, t.Out, t.Err
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("the Antigravity sign-in failed: %w", err)
-	}
-	return nil
+	return process.SignIn(command(ctx, cfg, "login", "--no-browser"), t, "Antigravity")
 }
 
 // Login decides, within the dialogue's check, the outcome of a sign-in the CLI ended well by the runtime's status.

@@ -42,21 +42,14 @@ const keyQuestion = "API key of the model provider"
 // errKeyRefused ends an attempt whose key the provider refused.
 var errKeyRefused = errors.New("the provider refused this key")
 
-// Login asks the owner for the API key in the dialogue, checks it with GET <URL>/models, and keeps a key the provider
-// accepts, within the dialogue's check. A refused key ends the attempt with errKeyRefused as an adapter.RefusalError.
+// Login runs one attempt of the sign-in by the API key, checked with GET <URL>/models. A key the provider refuses
+// ends the attempt with errKeyRefused as an adapter.RefusalError.
 func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
-	key, err := d.Ask(ctx, keyQuestion)
-	if err != nil {
-		return err
-	}
-	return d.Check(ctx, func(ctx context.Context) error {
+	return adapter.Secret{Question: keyQuestion, Check: func(ctx context.Context, key string) error {
 		err := checkKey(ctx, cfg, key)
-		switch {
-		case errors.Is(err, engine.ErrSignedOut):
+		if errors.Is(err, engine.ErrSignedOut) {
 			return adapter.RefusalError{Err: errKeyRefused}
-		case err != nil:
-			return err
 		}
-		return cfg.Credentials.Save(ctx, key)
-	})
+		return err
+	}}.Login(ctx, cfg, d)
 }

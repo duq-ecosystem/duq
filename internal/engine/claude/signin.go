@@ -3,7 +3,6 @@ package claude
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"golang.org/x/term"
@@ -12,6 +11,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
 // The form of the token "<CLI> setup-token" prints, as OpenClaw checks it: its prefix and its shortest length.
@@ -52,11 +52,7 @@ func RuntimeSignIn(ctx context.Context, cfg adapter.Config, t adapter.Terminal) 
 	if err != nil {
 		return err
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = t.In, t.Out, t.Err
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("the Claude sign-in failed: %w", err)
-	}
-	return nil
+	return process.SignIn(cmd, t, "Claude")
 }
 
 // Login asks the owner for the token the CLI printed, checks it by one step of the CLI and keeps it.
@@ -77,31 +73,18 @@ func subscriptionToken(answer string) (string, error) {
 	return token, nil
 }
 
-// login asks the owner for the token in the dialogue and, within the dialogue's check, makes one step of the CLI with
-// it, the one-word prompt of a sign-in, and keeps a token the CLI accepts. A refused token ends the attempt with
-// errTokenRefused as an adapter.RefusalError; an answer without the form of a token is refused before the CLI is
-// asked. The engine is closed after its step.
+// login runs one attempt of the sign-in by the token: an answer without the form of a token is refused before the CLI
+// is asked; a token is checked by one step of the CLI with it, the one-word prompt of a sign-in, and one the CLI
+// refuses ends the attempt with errTokenRefused as an adapter.RefusalError. The engine is closed after its step.
 func (e *Engine) login(ctx context.Context, d adapter.Dialogue) error {
-	answer, err := d.Ask(ctx, tokenQuestion)
-	if err != nil {
-		return err
-	}
-	token, err := subscriptionToken(answer)
-	if err != nil {
-		return adapter.RefusalError{Err: err}
-	}
-	return d.Check(ctx, func(ctx context.Context) error {
+	return adapter.Secret{Question: tokenQuestion, Form: subscriptionToken, Check: func(ctx context.Context, token string) error {
 		_, err := e.timed(ctx, engine.Request{
 			System:   "Answer in one word.",
 			Messages: []dialog.Message{dialog.TextMessage(dialog.User, "Hello")},
 		}, token)
-		err = errors.Join(err, e.Close())
-		switch {
-		case errors.Is(err, errTokenRefused):
+		if err = errors.Join(err, e.Close()); errors.Is(err, errTokenRefused) {
 			return adapter.RefusalError{Err: err}
-		case err != nil:
-			return err
 		}
-		return e.Config.Credentials.Save(ctx, token)
-	})
+		return err
+	}}.Login(ctx, e.Config, d)
 }
