@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
@@ -29,7 +26,7 @@ func (p program) node(ctx context.Context) (err error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(cfg.CoreAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := dialCore(cfg.CoreAddr)
 	if err != nil {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.CoreAddr }), err)
 	}

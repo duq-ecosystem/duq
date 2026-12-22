@@ -49,7 +49,7 @@ func RuntimeSignIn(ctx context.Context, cfg adapter.Config, t adapter.Terminal) 
 
 // Login asks the owner for the token the CLI printed, checks it by one step of the CLI and keeps it.
 func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
-	return newEngine(cfg, mcpbridge.Loopback).login(ctx, d)
+	return newEngine(cfg, mcpbridge.Loopback(cfg.Listen)).login(ctx, d)
 }
 
 // subscriptionToken returns the answer without its white space, which the rows of a token the terminal wrapped and

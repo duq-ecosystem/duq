@@ -171,6 +171,7 @@ func (p program) engineConfig(name string, cfg RuntimeConfig, adapter engineadap
 		return engineadapter.Config{}, err
 	}
 	engineCfg.Place = engineadapter.Place{Command: string(place.EngineCommand), Dir: string(place.EngineDir), Path: place.Path}
+	engineCfg.Listen = p.open.listen
 	return engineCfg, nil
 }
 
