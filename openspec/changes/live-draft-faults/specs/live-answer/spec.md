@@ -8,9 +8,11 @@ rest: with nothing left, the thinking alone, or the "Thinking…" placeholder. T
 
 #### Scenario: A long list is shown while it is written
 - **GIVEN** a running core with the engine `native`
-- **WHEN** the owner sends `Give me a numbered list of 15 fruits, each in bold.` three times
-- **THEN** no turn fails, the drafts show bold items of the list before each final message arrives, and each final
-  message is the numbered list of 15 bold fruits
+- **WHEN** the owner sends
+  `Give me a numbered list of 15 fruits, each name in bold followed by two sentences about it.`
+  three times
+- **THEN** no turn fails, a draft shows items of the list with their names bold before each final message arrives,
+  and each final message is the numbered list of 15 fruits with their names bold
 
 #### Scenario: An answer that begins with a code block is shown while it is written
 - **GIVEN** a running core with the engine `native`
@@ -41,9 +43,10 @@ ended at that point. A formatting mark the model has opened but not yet closed S
 
 #### Scenario: Formatting is shown while it is written
 - **GIVEN** a running core
-- **WHEN** the owner sends `Give me a numbered list of 15 fruits, each in bold.`
-- **THEN** the draft shows the finished items bold before the final message arrives, and the final message shows them
-  the same way
+- **WHEN** the owner sends
+  `Give me a numbered list of 15 fruits, each name in bold followed by two sentences about it.`
+- **THEN** a draft shows the names of the finished items bold before the final message arrives, and the final
+  message shows them the same way
 
 #### Scenario: A draft with an open mark is shown
 - **GIVEN** a running core
