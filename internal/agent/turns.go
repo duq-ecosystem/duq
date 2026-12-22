@@ -14,8 +14,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// turns runs the turns on the engine and the commands of the core, one at a time in journal order, compacts the
-// context of the turns, and delivers their answers.
+// turns runs the turns, on the engine or, a turn of a command of the core, by its command, one at a time in journal
+// order, compacts the context of the turns, and delivers their answers.
 type turns struct {
 	log    *slog.Logger
 	engine engine.Engine
@@ -31,20 +31,16 @@ type turns struct {
 	commands  *commands
 }
 
-// advance runs the open turns and the commands of the core in the order of the journal, one at a time: it runs and
-// delivers a turn and runs a command, until none is left.
+// advance runs the open turns in the order of the journal, one at a time: it runs and delivers a turn, until none is
+// left.
 func (tr *turns) advance(ctx context.Context) error {
 	for {
-		c, t := tr.ledger.command(), tr.ledger.next()
+		t := tr.ledger.next()
 		switch {
-		case c != nil:
-			if err := tr.commands.run(ctx, c); err != nil {
-				return err
-			}
 		case t == nil:
 			return nil
 		case !t.finished:
-			if err := tr.step(ctx, t); err != nil {
+			if err := tr.run(ctx, t); err != nil {
 				return err
 			}
 		default:
@@ -53,6 +49,15 @@ func (tr *turns) advance(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// run runs the turn t, which is not finished: a turn of a command of the core by its command, any other by a step
+// on the engine.
+func (tr *turns) run(ctx context.Context, t *turn) error {
+	if t.input.Kind == kindCommand {
+		return tr.commands.run(ctx, t)
+	}
+	return tr.step(ctx, t)
 }
 
 // step closes the approvals a message leaves unanswered or readies the turn t of a press, then, unless that finished
@@ -68,7 +73,7 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		err = tr.approvals.closeUnanswered(ctx, t)
 	case kindApproval:
 		err = tr.approvals.prepare(ctx, t)
-	case kindVersion, kindNotice:
+	case kindVersion, kindNotice, kindCommand:
 	}
 	if err != nil || t.finished {
 		return err

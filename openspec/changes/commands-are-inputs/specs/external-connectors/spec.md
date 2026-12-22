@@ -38,8 +38,8 @@ removes or sets states. An unknown form SHALL be answered with its usage, a stra
 
 `/key <name> <key>` SHALL offer `command.Keeper`: at the handing over it SHALL keep, in the secret
 `connector/<name>`, the value of the first header that waits for a key, and give the journal the server's name and
-the header's; with nothing waiting, the name alone; for another form, no word. Its run SHALL finish the connection
-of a kept key. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
+its connector's identity; with nothing waiting, the name alone; for another form, no word. Its run SHALL finish the
+connection of that connector. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
 after the key SHALL drop connector and secret.
 
 #### Scenario: A server with a key is connected
@@ -54,13 +54,13 @@ after the key SHALL drop connector and secret.
 - **WHEN** the owner sends `/key srv abc`
 - **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc`, the tools are read with it, and
   the owner is sent the text of the connection
-- **AND** the words the journal is given are `srv` and `Authorization`
+- **AND** the words the journal is given are `srv` and the identity of the connector, and not `abc`
 
 #### Scenario: Pipeline: The key is kept when the message is handed over
 - **GIVEN** a waiting connector `srv` whose required header `Authorization` has no value
 - **WHEN** `Keep` of the command `key` is called with `srv` and `abc`, and `Run` is not called
 - **THEN** the secret `connector/srv` holds `Authorization` equal to `abc`, the server was asked nothing, and
-  `Keep` returned `srv` and `Authorization`
+  `Keep` returned `srv` and the identity of the connector
 
 #### Scenario: Pipeline: A key nothing waits for is not kept
 - **GIVEN** a connected connector `srv` and no connector `other`
@@ -82,7 +82,7 @@ after the key SHALL drop connector and secret.
   which holds the key, are kept
 
 #### Scenario: Pipeline: A key whose command is run again goes on with the connection
-- **GIVEN** a waiting connector `srv` whose key was kept by `Keep`, which returned `srv` and `Authorization`
+- **GIVEN** a waiting connector `srv` whose key was kept by `Keep`, which returned `srv` and its identity
 - **WHEN** `Run` of the command `key` is called twice with those words
 - **THEN** the first answers with the text of the connection, the second `<title> is already connected.`, and the
   secret `connector/srv` holds the key once, as the value of `Authorization`

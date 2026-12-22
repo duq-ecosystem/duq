@@ -5,15 +5,18 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/command"
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // Commands returns the commands of the core over the connectors, connect, connectors and key, each of which replies
-// the text of its action, or the usage of the command for a form it does not know.
+// the text of its action, or the usage of the command for a form it does not know. The command key keeps the key of
+// its call before the journal is given the call.
 func (m *Manager) Commands() []command.Command {
 	return []command.Command{
 		textCommand{name: "connect", run: m.connectCommand},
 		textCommand{name: managingPrefix, run: m.connectorsCommand},
-		textCommand{name: "key", run: m.keyCommand},
+		keyCommand{textCommand: textCommand{name: "key", run: m.keyCommand}, keep: m.keepKey},
 	}
 }
 
@@ -34,6 +37,18 @@ func (c textCommand) Run(ctx context.Context, call command.Call) error {
 	return nil
 }
 
+// keyCommand is the command key: a text command whose call carries a secret, the key, which keep keeps.
+type keyCommand struct {
+	textCommand
+	keep func(ctx context.Context, words []string) ([]string, error)
+}
+
+var _ command.Keeper = keyCommand{}
+
+func (c keyCommand) Keep(ctx context.Context, words []string) ([]string, error) {
+	return c.keep(ctx, words)
+}
+
 // keyUsage is the usage of the command key.
 const keyUsage = "/key <name> <key> — give a server the key it waits for"
 
@@ -47,12 +62,52 @@ func connectorsUsage() string {
 		command + " <name> <tool> <state> — set one tool of a server to " + states()
 }
 
-// keyCommand gives the server of the first word the key of the second.
-func (m *Manager) keyCommand(ctx context.Context, words []string) (string, error) {
+// keepKey keeps the key of the call <name> <key> of the command key as the value of the first header of the kept
+// connector name that waits for one, and returns the words the journal is given, none of which is the key: the name
+// and the identity of the connector whose header waited, the name alone when nothing waits for a key, and none for a
+// call of another form. It asks the server nothing. A connector gone before its key was written keeps no key, and
+// the run of the command, which finds another or none under the name, says so.
+func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error) {
 	if len(words) != 2 {
+		return nil, nil
+	}
+	journaled := []string{words[0]}
+	_, err := m.on(ctx, words[0], func(c connectors.Connector, found bool) (string, error) {
+		if !found {
+			return "", nil
+		}
+		keys, err := m.vault.keys(ctx, c)
+		if err != nil {
+			return "", err
+		}
+		h, ok := waiting(c, keys)
+		if !ok {
+			return "", nil
+		}
+		journaled = append(journaled, c.ID)
+		keys[h.Name] = fill(h.Value, words[1])
+		return "", put(ctx, m.vault, c, secrets.Connector, keys)
+	})
+	return journaled, err
+}
+
+// keyCommand answers the call of the command key by the words keepKey gave the journal: it goes on with the
+// connection of the connector whose key was kept, when the store still keeps that one under the name, says that
+// nothing asked for a key that was not kept, and replies the usage to a call of another form.
+func (m *Manager) keyCommand(ctx context.Context, words []string) (string, error) {
+	switch len(words) {
+	case 1:
+		return nothingAsks, nil
+	case 2:
+		return m.on(ctx, words[0], func(c connectors.Connector, found bool) (string, error) {
+			if !found || c.ID != words[1] {
+				return notConnected(words[0]), nil
+			}
+			return m.finish(ctx, c)
+		})
+	default:
 		return keyUsage, nil
 	}
-	return m.Key(ctx, words[0], words[1])
 }
 
 // connectCommand connects the server of one word with a slash or https://, or a shipped server's name, and otherwise

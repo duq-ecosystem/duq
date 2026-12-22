@@ -25,26 +25,17 @@ func New(current string, names []string, switchTo func(ctx context.Context, requ
 	return &Command{current: current, names: slices.Clone(names), switchTo: switchTo}
 }
 
-var (
-	_ command.Command = (*Command)(nil)
-	_ command.Resumer = (*Command)(nil)
-)
+var _ command.Command = (*Command)(nil)
 
 // Name returns the name of the command, engine.
 func (*Command) Name() string { return name }
 
-// Run switches to the engine of the one word of the call, and otherwise shows the menu.
+// Run switches to the engine of the one word of the call, and otherwise shows the menu. A call run again shows the
+// menu too: the core that began it was ended, as a switch ends it, and the engine this core runs on is the answer.
 func (c *Command) Run(ctx context.Context, call command.Call) error {
-	if len(call.Words) == 1 {
+	if len(call.Words) == 1 && !call.Again {
 		return c.switchEngine(ctx, call, call.Words[0])
 	}
-	call.Reply(ctx, c.menu())
-	return nil
-}
-
-// Resume answers a call the end of the core cut short, a switch among them, with the menu: the engine the core
-// that started runs on.
-func (c *Command) Resume(ctx context.Context, call command.Call) error {
 	call.Reply(ctx, c.menu())
 	return nil
 }
@@ -61,7 +52,7 @@ func (c *Command) switchEngine(ctx context.Context, call command.Call, engine st
 		answer = command.Reply{Text: "Engine not switched: the stack was not started again."}
 	}
 	if ctx.Err() == nil {
-		// Otherwise the core is stopping, as the switch stops it: the core that starts on the engine resumes the call.
+		// Otherwise the core is stopping, as the switch stops it: the core that starts on the engine runs the call again.
 		call.Reply(ctx, answer)
 	}
 	return nil

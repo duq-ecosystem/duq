@@ -31,7 +31,7 @@ the journal, and two types of event are no longer appended.
 | `agent.intake` (`intake.go`) | A command is put as an input of the kind `command`, after its `Keeper`, if any, was given the words | D-1, D-3 |
 | `agent.ledger` (`ledger.go`) | `put` is the one way an input enters; `mu`, `calls`, `call`, `words`, `end`, `receive` go | D-1 |
 | `agent` fold (`events.go`) | `state.commands`, `state.command`, `call`, `commandData`, `endedData` go; `command.received` and `command.ended` are passed; a turn of a command puts nothing into the context and sends no answer | D-2, D-6, D-7 |
-| `agent.turns` (`turns.go`) | `advance` takes the first open turn only; `step` gives a turn of a command to `commands.run` | D-2 |
+| `agent.turns` (`turns.go`) | `advance` takes the first open turn only; `run` gives a turn of a command to `commands.run` and any other to `step` | D-2 |
 | `agent.commands` (`command.go`) | `run` runs the command of a turn between the turn's `turn.started` and `turn.finished`; `answer` goes | D-2, D-4, D-5 |
 | `command.Keeper` | New optional interface of a command: `Keep` | D-3 |
 | `command.Call.Again` | New field | D-4 |
@@ -50,11 +50,13 @@ unchanged.
   `words`. An origin the journal holds is a repeat; an error of the journal is the error of `accept`; the runner is
   woken: all as for a message, by the same function.
 
-- **D-2 The turn of a command runs the command.** `advance` has one question again: the first open turn. `step`,
-  for a turn of the kind `command`, calls `commands.run` and nothing else of a step: it closes no approval (only a
-  message does), starts no draft and calls no engine. `commands.run`:
+- **D-2 The turn of a command runs the command.** `advance` has one question again: the first open turn. A turn
+  that is not finished is run by `turns.run`: a turn of the kind `command` by `commands.run`, any other by `step`.
+  So a command closes no approval (only the step of a message does), starts no draft and calls no engine.
+  `commands.run`:
 
-  1. finds the channel of the input; a channel the core does not run is the runner's error, as for an answer;
+  1. finds the channel of the input and the command; a channel the core does not run is the runner's error, as
+     for an answer, and so is a command it does not have (D-5);
   2. appends `turn.started` (`ledger.start`), noting first whether the turn was started already;
   3. calls `Run` of the command in the runner's context, with the call's identifier (the origin), the words of the
      input, `Again`, and the reply to the address of the input;
@@ -84,11 +86,13 @@ unchanged.
 
   - no word, for a call that is not two words: the journal is given nothing a key may be in;
   - the server's name, when no such connector is kept or none of its headers waits;
-  - the server's name and the header's name, when the key was kept.
+  - the server's name and the identity of the connector (`Connector.ID`), when one of its headers waited: the key
+    was written for that identity (`put`), which writes nothing for a connector that is gone.
 
   Its `Run` reads the form back: no word, or more than two, is the usage; one word is `Nothing asks for a key.`;
-  two words go on with the connection of the kept connector (`known`, then `finish`), the second half of today's
-  `Manager.Key`. Every text the owner is sent stays what it is.
+  two words go on with the connection (`finish`) of the connector the store keeps under the name, when it is the one
+  of the journaled identity, and answer `No MCP server is connected as <name>.` otherwise: the second half of
+  today's `Manager.Key`. Every text the owner is sent stays what it is.
 
   `Keep` reaches no server and has no context of its own. What it reads and writes is what `Manager.Key` reads and
   writes today, in the same secret, behind the same port.
@@ -151,9 +155,11 @@ unchanged.
 - [The key is kept by what the store holds when the message arrives] → `/key` sent while the `/connect` that makes
   the server wait still stands in the queue keeps nothing and is answered `Nothing asks for a key.` when the runner
   reaches it; the owner sends the key again after Duq asked for it.
-- [The reception keeps a key while the runner or the end of a sign-in removes the connector] → the secret
-  `connector/<name>` may be written after the removal deleted it and stay without its connector, until a connector
-  of that name is removed. `Manager.Key` in the runner has the same window against the end of a sign-in today.
+  Two keys of one server sent at once are both kept before the first command runs: the first answers with the
+  connection and the second `<title> is already connected.`
+- [The reception keeps a key while the runner or the end of a sign-in removes the connector] → the write and the
+  removal take the vault's one place and the write names the connector by its identity (`connector-identified`):
+  nothing is written for a connector that is gone, and the command answers that the server is not connected.
 - [A `/key` message delivered twice, when the core ended between the keeping and the platform's confirmation] →
   the second keeping finds the first header filled: for a server with one such header the call is answered
   `Nothing asks for a key.` and `/connect <name>` goes on; for a server with several the key is kept as the next

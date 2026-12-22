@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -14,17 +15,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/command/commandtest"
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// The events of one command that returned, in order.
-var commandEvents = []string{string(commandReceived), string(commandEnded)}
-
-// unfinished is what the owner is told of the command probe that a restart cut short.
-const unfinished = "send 4242: /probe was not finished: Duq restarted. Send it again."
+// The events of one command that returned, in order: the events of its turn.
+var commandEvents = []string{string(inputReceived), string(turnStarted), string(turnFinished), string(answerWithheld)}
 
 // probeCall is the owner's call id of the command probe with the words.
 func probeCall(id string, words ...string) channel.Inbound {
@@ -84,7 +83,7 @@ func TestPipelineAMessageHandedOverWhileACommandRunsIsInTheJournalBeforeTheComma
 		say(t, ch, message("8", "hello"))
 		say(t, ch, press("9", "1-1", true))
 
-		want := []string{string(commandReceived), string(inputReceived), string(inputReceived)}
+		want := []string{string(inputReceived), string(turnStarted), string(inputReceived), string(inputReceived)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("while the command waits the journal holds %v; want %v", got, want)
 		}
@@ -179,7 +178,7 @@ func TestPipelineACommandLeavesAPendingApprovalPending(t *testing.T) {
 	})
 }
 
-func TestPipelineTheWordsOfACommandAreInNoEventAndNoLineOfTheLog(t *testing.T) {
+func TestPipelineTheWordsOfACommandAreInNoLineOfTheLog(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
@@ -187,21 +186,101 @@ func TestPipelineTheWordsOfACommandAreInNoEventAndNoLineOfTheLog(t *testing.T) {
 		p.Commands = []command.Command{recorded}
 		logged := logs(&p)
 
-		serve(t, p, ch, probeCall("7", "s3cret"))
+		serve(t, p, ch, probeCall("7", "w0rd"))
 
-		if want := []commandtest.Called{{ID: "example:7", Words: []string{"s3cret"}}}; !reflect.DeepEqual(recorded.Calls(), want) {
+		if want := []commandtest.Called{{ID: "example:7", Words: []string{"w0rd"}}}; !reflect.DeepEqual(recorded.Calls(), want) {
 			t.Errorf("probe ran %+v; want %+v", recorded.Calls(), want)
 		}
-		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, commandEvents) {
-			t.Errorf("the journal holds %v; want %v", got, commandEvents)
+		if strings.Contains(logged(), "w0rd") {
+			t.Errorf("the agent logged %s; want no word of the command", logged())
+		}
+	})
+}
+
+// keeping is the command probe that offers command.Keeper: it keeps all but the first word of a call, or fails with
+// its error, and records what it is asked.
+type keeping struct {
+	err       error
+	kept, ran [][]string
+}
+
+func (*keeping) Name() string { return "probe" }
+
+func (k *keeping) Keep(_ context.Context, words []string) ([]string, error) {
+	k.kept = append(k.kept, words)
+	return words[:1], k.err
+}
+
+func (k *keeping) Run(_ context.Context, call command.Call) error {
+	k.ran = append(k.ran, call.Words)
+	return nil
+}
+
+func TestPipelineTheJournalIsGivenTheWordsAKeeperReturned(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		keeper := &keeping{}
+		p.Commands = []command.Command{keeper}
+		logged := logs(&p)
+
+		serve(t, p, ch, probeCall("7", "name", "s3cret"))
+
+		if kept, ran := [][]string{{"name", "s3cret"}}, [][]string{{"name"}}; !reflect.DeepEqual(keeper.kept, kept) || !reflect.DeepEqual(keeper.ran, ran) {
+			t.Errorf("probe kept %q and ran with %q; want %q and %q", keeper.kept, keeper.ran, kept, ran)
 		}
 		for _, e := range read(t, p.Journal) {
 			if strings.Contains(string(e.Data), "s3cret") {
-				t.Errorf("the event %s holds %s; want no word of the command", e.Type, e.Data)
+				t.Errorf("the event %s holds %s; want no secret of the command", e.Type, e.Data)
 			}
 		}
 		if strings.Contains(logged(), "s3cret") {
-			t.Errorf("the agent logged %s; want no word of the command", logged())
+			t.Errorf("the agent logged %s; want no secret of the command", logged())
+		}
+	})
+}
+
+func TestPipelineAKeeperThatFailsLeavesNothingInTheJournal(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		failed := errors.New("E")
+		keeper := &keeping{err: failed}
+		p.Commands = []command.Command{keeper}
+		stop := running(t, p)
+
+		if err := ch.Hand(probeCall("7", "name", "s3cret")); !errors.Is(err, failed) {
+			t.Errorf("Hand(/probe) with a keeper that fails = %v; want %v", err, failed)
+		}
+		synctest.Wait() // the failure ends Run by itself before the core is stopped.
+		if err := stop(); !errors.Is(err, failed) {
+			t.Errorf("Run() with a keeper that fails = %v; want %v", err, failed)
+		}
+		if got := typesAfter(t, p.Journal, greeting); len(got) != 0 || len(keeper.ran) != 0 {
+			t.Errorf("the journal holds %v and probe ran with %q; want no event and no run", got, keeper.ran)
+		}
+	})
+}
+
+func TestPipelineACommandAndAPressOnAChoiceAreRecordedWithTheirKind(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Approvals())
+		p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil)}
+
+		serve(t, p, ch, probeCall("7", "one", "two"), choice("8", owner, "probe:x"))
+
+		var got []journal.Event
+		for _, e := range read(t, p.Journal) {
+			if e.Type == string(inputReceived) && strings.Contains(string(e.Data), `"kind":"command"`) {
+				got = append(got, journal.Event{Origin: e.Origin, Data: e.Data})
+			}
+		}
+		const first = `{"kind":"command","channel":"example","address":"4242","user":"owner","command":"probe","words":["one","two"],"message":{"role":"","parts":null}}`
+		const second = `{"kind":"command","channel":"example","address":"4242","user":"owner","command":"probe","words":["x"],"message":{"role":"","parts":null}}`
+		if len(got) != 2 || got[0].Origin != "example:7" || string(got[0].Data) != first || got[1].Origin != "example:8" || string(got[1].Data) != second {
+			t.Errorf("the journal holds the inputs of the commands %+v; want example:7 with %s and example:8 with %s", got, first, second)
 		}
 	})
 }
@@ -218,6 +297,42 @@ func TestPipelineTheAgentRunsACommandItWasGiven(t *testing.T) {
 		}
 		if got, want := ch.Calls(), []string{"send 4242: probed"}; !slices.Equal(got, want) || !slices.Equal(kept, commandEvents) {
 			t.Errorf("the channel was called %q and the journal holds %v; want %q and %v", got, kept, want, commandEvents)
+		}
+	})
+}
+
+func TestPipelineACommandLeavesTheEventsOfATurn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+
+		_, kept := commanding(t, ch, ch.Approvals(), commandtest.New("probe", command.Reply{Text: "probed"}, nil), probeCall("7"))
+
+		if !slices.Equal(kept, commandEvents) {
+			t.Errorf("the journal holds of the command %v; want %v", kept, commandEvents)
+		}
+	})
+}
+
+func TestPipelineACommandLeavesAnInputOfItsKindAndNothingForTheModel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := enginetest.New(enginetest.Answer("ok"))
+		p.Engine = eng
+		p.Commands = []command.Command{commandtest.New("probe", command.Reply{Text: "probed"}, nil)}
+
+		serve(t, p, ch, probeCall("7"), probeCall("8", "native"), message("9", "hello"))
+
+		commands, messages := 0, 0
+		for _, raw := range data(t, p.Journal, inputReceived) {
+			commands += strings.Count(raw, `"kind":"command"`)
+			messages += strings.Count(raw, `"kind":"message"`)
+		}
+		requests := eng.Requests()
+		if commands != 2 || messages != 1 || len(requests) != 1 || !reflect.DeepEqual(requests[0].Messages, []dialog.Message{user("hello")}) {
+			t.Errorf("the journal holds %d inputs of commands and %d of messages, and the model was called with %+v; want 2, 1 and one call with hello alone",
+				commands, messages, requests)
 		}
 	})
 }
@@ -261,6 +376,9 @@ func TestPipelineACommandThatFailsIsToldAndTheNextOneRuns(t *testing.T) {
 		}
 		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(commandEvents, commandEvents); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
+		}
+		if got, want := data(t, p.Journal, turnFinished)[1:], []string{"{}", "{}"}; !slices.Equal(got, want) {
+			t.Errorf("the journal finished the turns with %s; want %s, no failure of a turn", got, want)
 		}
 		line := `"level":"ERROR","msg":"command failed","request_id":"example:7","command":"probe","error":"E"`
 		if got := logged(); strings.Count(got, `"msg":"command failed"`) != 1 || !strings.Contains(got, line) {
@@ -318,8 +436,8 @@ func TestPipelineAReplyTheChannelDoesNotTakeEndsTheCommand(t *testing.T) {
 		if got, want := ch.Calls(), []string{"send 4242: probed", "send 4242: ok"}; !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q; want %q, the reply asked once", got, want)
 		}
-		if got := data(t, p.Journal, commandEnded); !slices.Equal(got, []string{`{"id":"example:7"}`}) {
-			t.Errorf("the journal ended %s; want the command example:7", got)
+		if got := typesAfter(t, p.Journal, greeting)[:len(commandEvents)]; !slices.Equal(got, commandEvents) {
+			t.Errorf("the journal holds of the command %v; want %v", got, commandEvents)
 		}
 	})
 }
@@ -340,7 +458,7 @@ func TestPipelineAStopEndsTheRunningCommandAndLeavesItWithoutAnEnd(t *testing.T)
 		if err := stop(); err != nil {
 			t.Errorf("Run() stopped during a command = %v; want nil", err)
 		}
-		want := []string{string(commandReceived), string(commandReceived)}
+		want := []string{string(inputReceived), string(turnStarted), string(inputReceived)}
 		if got := typesAfter(t, p.Journal, greeting); calls != 1 || !slices.Equal(got, want) {
 			t.Errorf("probe ran %d times and the journal holds %v; want one call and %v", calls, got, want)
 		}
@@ -355,7 +473,7 @@ func cut(t *testing.T, ch *channeltest.Channel, p Parts, messages ...channel.Inb
 	serve(t, p, ch, messages...)
 }
 
-func TestPipelineACommandTheStopCutShortIsToldByTheNextCoreAndRunByNone(t *testing.T) {
+func TestPipelineACommandTheStopCutShortIsRunByTheNextCoreWithItsWords(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
@@ -367,75 +485,47 @@ func TestPipelineACommandTheStopCutShortIsToldByTheNextCoreAndRunByNone(t *testi
 		serve(t, p, ch)
 		serve(t, p, ch)
 
-		if got, want := ch.Calls()[before:], []string{unfinished, unfinished}; !slices.Equal(got, want) || len(recorded.Calls()) != 0 {
-			t.Errorf("the next cores sent %q and ran probe %+v; want %q and no call", got, recorded.Calls(), want)
+		want := []commandtest.Called{{ID: "example:7", Words: []string{"one"}, Again: true}, {ID: "example:8", Words: []string{"two"}}}
+		if !reflect.DeepEqual(recorded.Calls(), want) {
+			t.Errorf("the next cores ran probe %+v; want %+v, once", recorded.Calls(), want)
 		}
-		if got, want := data(t, p.Journal, commandEnded), []string{`{"id":"example:7"}`, `{"id":"example:8"}`}; !slices.Equal(got, want) {
-			t.Errorf("the journal ended %s; want %s", got, want)
-		}
-	})
-}
-
-// cutCommand appends to the journal the command.received of the command name with the origin example:7, without an
-// end.
-func cutCommand(t *testing.T, j journal.Journal, name string) {
-	t.Helper()
-	e := mustEvent(t, 0, commandReceived, commandData{Channel: "example", Address: owner, Command: name})
-	e.Origin = "example:7"
-	add(t, j, e)
-}
-
-func TestPipelineACutCommandTheCoreNoLongerHasIsToldByItsName(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ch, p := example(t)
-		cutCommand(t, p.Journal, "gone")
-
-		serve(t, p, ch)
-
-		if got, want := ch.Calls(), []string{"send 4242: /gone was not finished: Duq restarted. Send it again."}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q; want %q", got, want)
-		}
-		if got := data(t, p.Journal, commandEnded); !slices.Equal(got, []string{`{"id":"example:7"}`}) {
-			t.Errorf("the journal ended %s; want the command example:7", got)
+		if got, want := ch.Calls()[before:], []string{"send 4242: probed", "send 4242: probed"}; !slices.Equal(got, want) {
+			t.Errorf("the next cores sent %q; want %q", got, want)
 		}
 	})
 }
 
-// resuming is the command probe that offers command.Resumer and records what it is asked.
-type resuming struct{ ran, resumed []command.Call }
-
-func (*resuming) Name() string { return "probe" }
-
-func (r *resuming) Run(_ context.Context, call command.Call) error {
-	r.ran = append(r.ran, call)
-	return nil
-}
-
-func (r *resuming) Resume(ctx context.Context, call command.Call) error {
-	r.resumed = append(r.resumed, call)
-	call.Reply(ctx, command.Reply{Text: "resumed"})
-	return nil
-}
-
-func TestPipelineACommandThatResumesAnswersItsCutCallItself(t *testing.T) {
+func TestPipelineACutCommandTheCoreNoLongerHasStopsTheRunner(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		cutCommand(t, p.Journal, "probe")
-		resumes := &resuming{}
-		p.Commands = []command.Command{resumes}
+		add(t, p.Journal, input(t, "example:7", inputData{Kind: kindCommand, Channel: "example", Address: owner, Command: "gone"}))
+
+		err := running(t, p)()
+
+		if want := `turn example:7 names the command "gone", which the core does not have`; err == nil || err.Error() != want {
+			t.Errorf("Run() = %v; want %s", err, want)
+		}
+		if got := ch.Calls(); len(got) != 0 {
+			t.Errorf("the channel was called %q; want nothing sent", got)
+		}
+	})
+}
+
+func TestPipelineACoreOnAJournalWithACommandWrittenBeforeRunsNothingOfIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		before := add(t, p.Journal, journal.Event{
+			Type: "command.received", Origin: "example:7", Data: json.RawMessage(`{"channel":"example","address":"4242","command":"probe"}`),
+		})
+		recorded := commandtest.New("probe", command.Reply{Text: "probed"}, nil)
+		p.Commands = []command.Command{recorded}
 
 		serve(t, p, ch)
 
-		if len(resumes.ran) != 0 || len(resumes.resumed) != 1 || resumes.resumed[0].ID != "example:7" || len(resumes.resumed[0].Words) != 0 {
-			t.Errorf("probe ran %d times and resumed %+v; want no run and one call example:7 without words", len(resumes.ran), resumes.resumed)
-		}
-		if got, want := ch.Calls(), []string{"send 4242: resumed"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q; want %q", got, want)
-		}
-		if got := data(t, p.Journal, commandEnded); !slices.Equal(got, []string{`{"id":"example:7"}`}) {
-			t.Errorf("the journal ended %s; want the command example:7", got)
+		if got := typesAfter(t, p.Journal, before); len(recorded.Calls()) != 0 || len(ch.Calls()) != 0 || len(got) != 0 {
+			t.Errorf("probe ran %+v, the channel was called %q and the journal gained %v; want nothing of the command", recorded.Calls(), ch.Calls(), got)
 		}
 	})
 }

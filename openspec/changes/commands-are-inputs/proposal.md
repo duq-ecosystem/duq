@@ -27,7 +27,7 @@ runner. The queue is the journal's `input.received`. This change makes a command
   the reception gives it the words of the call before the journal is given anything, the command keeps the secret
   among them in the store of secrets, and returns the words the journal keeps. Only `/key` offers it: it keeps the
   key in the secret `connector/<name>`, where it is kept today, and gives the journal the server's name and the
-  name of the header the key was kept for.
+  identity of the connector the key was kept for.
 - **A command the core's end cut short is run again**, from the journal, by the core that starts, as a turn is.
   `/<name> was not finished: Duq restarted. Send it again.` goes.
 - **BREAKING** (what the owner observes): a command sent before a restart, or cut short by one, is answered after
@@ -54,8 +54,9 @@ runner. The queue is the journal's `input.received`. This change makes a command
    interface, a second run path and a map in memory.
 2. **Keeping the key at the reception is outside the journal's order.** The key is kept against what the store
    holds when the message arrives, not when the runner reaches the command, and by the goroutine of the reception,
-   beside the runner (`design.md`, D-3 and Risks). Nothing is added to serialise it: the manager's actions already
-   run beside each other (a sign-in ends in a goroutine of its own and removes its connector there).
+   beside the runner (`design.md`, D-3 and Risks). Nothing is added to serialise it: the write of a secret and the
+   removal of its connector already take one place, and a write names its connector by its identity
+   (`connector-identified`).
 3. **A `/key` message the platform delivers twice keeps its key twice.** The key is kept before the journal can say
    that the origin is a repeat; no transaction spans the two ports (`design.md`, Risks).
 
@@ -84,7 +85,8 @@ None.
 
 ## Requirements of open changes this change builds on
 
-`commands-apart`, `switch-owned-by-node` and `connector-error-kinds` (merged, not archived) are archived before
+`commands-apart`, `switch-owned-by-node`, `connector-error-kinds` and `connector-identified` (merged, not archived)
+are archived before
 this change. The code this change is written on is `master` with all of them implemented.
 
 | Capability | Requirement | Latest text in |
@@ -117,8 +119,8 @@ requirement of the same text; this change adds a kind and changes neither.
 - The events of the turn of a command, which are the events of every turn: `turn.started`, appended before the
   command is called (it is what makes a call run again known); `turn.finished`, appended when it returned;
   `answer.withheld`, which closes the turn: a command sends its replies itself, and its turn has no answer.
-- Of `/key`, the `words` are: none for a call that is not `<name> <key>`; the server's name when nothing was kept;
-  the server's name and the name of the header when the key was kept. The key itself is in the secret
+- Of `/key`, the `words` are: none for a call that is not `<name> <key>`; the server's name when nothing waited for a key;
+  the server's name and the identity of its connector (`connectors.Connector.ID`) when a header waited. The key itself is in the secret
   `connector/<name>` of the table `secrets`, behind the port `secrets`, where it is today.
 - Nothing else. No table, no column, no secret of a new kind, no variable, no migration.
 
@@ -132,7 +134,7 @@ requirement of the same text; this change adds a kind and changes neither.
 - A text for a command a restart cut short.
 - A staging place for a secret (a secret named by the call, read and deleted by the run): a second kind of secret
   with a lifetime of its own.
-- A lock between the reception's keeping of a key and the runner.
+- A lock of its own between the reception's keeping of a key and the runner.
 - A check of whether the journal holds the origin before the key is kept: the port `journal` has no such question,
   and none is added.
 - A reply of a command in the journal. A reply the channel did not take is logged and not sent again, as today.
@@ -150,24 +152,25 @@ command `key`); the text `/<name> was not finished: Duq restarted. Send it again
 
 ## Size
 
-Lines of working code, without blank and comment lines, on `master` and estimated after:
+Lines of working code, without blank and comment lines, on `master` and after this change:
 
 | File | Before | After |
 |---|---|---|
-| `internal/agent/ledger.go` | 98 | 76 |
-| `internal/agent/events.go` | 384 | 362 |
-| `internal/agent/command.go` | 62 | 58 |
-| `internal/agent/turns.go` | 155 | 153 |
+| `internal/agent/ledger.go` | 98 | 73 |
+| `internal/agent/events.go` | 384 | 358 |
+| `internal/agent/command.go` | 62 | 61 |
+| `internal/agent/turns.go` | 155 | 157 |
 | `internal/agent/intake.go` | 62 | 70 |
 | `internal/agent/agent.go` | 168 | 168 |
 | `internal/command/command.go` | 23 | 24 |
+| `internal/command/commandtest/command.go` | 37 | 38 |
 | `internal/command/enginecommand/enginecommand.go` | 60 | 53 |
-| `internal/connectors/manager/command.go` | 66 | 84 |
-| `internal/connectors/manager/manager.go` | 416 | 402 |
+| `internal/connectors/manager/command.go` | 66 | 103 |
+| `internal/connectors/manager/manager.go` | 416 | 397 |
 
-`internal/agent` 929 to about 887; `internal/command` with its packages 120 to about 114;
-`internal/connectors/manager` grows by a few lines: the one action `Key` becomes the two halves of the command.
-The sum decreases.
+`internal/agent` 929 to 887; `internal/command` with its packages 120 to 115; `internal/connectors/manager` 482 to
+500: the one action `Key` is now the two halves of the command `key`, the keeping and the run, with the type that
+offers `Keeper`. The sum is 1531 to 1502.
 
 ## Impact
 

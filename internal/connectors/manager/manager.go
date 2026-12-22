@@ -357,28 +357,6 @@ func (m *Manager) choose(c connectors.Connector, definitions []connectors.Defini
 	return kept, left
 }
 
-// Key keeps key as the value of the first header of the connector name that waits for one, and goes on connecting.
-func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
-	return m.on(ctx, name, func(c connectors.Connector, found bool) (string, error) {
-		if !found {
-			return nothingAsks, nil
-		}
-		keys, err := m.vault.keys(ctx, c)
-		if err != nil {
-			return "", err
-		}
-		h, ok := waiting(c, keys)
-		if !ok {
-			return nothingAsks, nil
-		}
-		keys[h.Name] = fill(h.Value, key)
-		if err := put(ctx, m.vault, c, secrets.Connector, keys); err != nil {
-			return "", err
-		}
-		return m.finish(ctx, c)
-	})
-}
-
 // fill returns the declared value of a header asked of the owner with its placeholder replaced by key, or key when
 // nothing is declared.
 func fill(declared, key string) string {

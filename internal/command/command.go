@@ -1,5 +1,5 @@
 // Package command is the port of the commands of the core: what the owner sends that the core answers itself, in
-// the order of the journal, which is given no word of it.
+// the order of the journal, which keeps the call.
 package command
 
 import "context"
@@ -13,20 +13,24 @@ type Command interface {
 	Run(ctx context.Context, call Call) error
 }
 
-// Resumer is a command that answers a call the end of the core cut short. A command without it is told to the owner
-// as not finished.
-type Resumer interface {
-	// Resume answers the call, which was not run or not run to its end by the core before this one, and has no
-	// words: they were kept nowhere. Its error is treated as an error of Run.
-	Resume(ctx context.Context, call Call) error
+// Keeper is a command whose call carries a secret, which the journal must not be given.
+type Keeper interface {
+	// Keep is given the words of a call before the journal is given anything of it. It keeps the secret among them
+	// and returns the words the journal keeps, which Run is called with. Its error fails the handing over of the
+	// message: nothing of the call is kept by the journal.
+	Keep(ctx context.Context, words []string) ([]string, error)
 }
 
 // Call is one call of a command.
 type Call struct {
 	// ID is "<channel>:<message id>" of the message or the press that called the command.
 	ID string
-	// Words are the words after the command; of a press on a choice, its argument alone; none of a call resumed.
+	// Words are the words after the command; of a press on a choice, its argument alone; of a Keeper, the words its
+	// Keep returned.
 	Words []string
+	// Again reports that a core that has ended began this call: the command is run again, and may have done its
+	// work, or a part of it, before.
+	Again bool
 	// Reply sends a reply to whoever called the command.
 	Reply func(ctx context.Context, r Reply)
 }
