@@ -27,13 +27,15 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 2. A restart
 
-- [x] 2.1 `Pipeline: A command the stop cut short is run by the next core with its words`: the test does not
-  compile (no `Call.Again`); D-4 in `command` and `commands.run`. The tests of the fixed text and of
-  `command.Resumer` go with them
+- [x] 2.1 `Pipeline: A command the stop cut short is run by the next core with its words`: the test fails (the
+  next core tells the fixed text); it passes with 1.2. The tests of the fixed text and of `command.Resumer` go
 - [x] 2.2 `Pipeline: A cut command the core no longer has stops the runner`: the test fails (a nil command is
   called); D-5
-- [x] 2.3 `Pipeline: The engine command answers a call run again with the engine and the choices`: the test fails
-  (the node is asked); D-4 in `enginecommand`; `Resume` and its test go
+- [x] 2.3 `Pipeline: The engine the core runs on is answered without the node`: the test fails (the node is asked
+  and its error told); D-4 in `enginecommand`; `Resume` and its test go, and the text of `nodes.ErrNotConnected`
+  is the owner's sentence
+- [x] 2.4 `Pipeline: A stop ends the running command and leaves it without an end`, as the delta words it: the test
+  fails (the journal holds a `turn.started`); D-2: the turn is started and finished in one append
 
 ## 3. A secret
 
@@ -49,7 +51,7 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 4. Documents and checks
 
-- [x] 4.1 `AGENTS.md`: the rows of `internal/command` and `internal/agent`
+- [x] 4.1 `AGENTS.md`: the rows of `internal/command`, `internal/agent` and `internal/connectors/manager`
 - [x] 4.2 `go build ./... && go vet ./...`, `golangci-lint run`, `go test -short -race -count=1 ./...`,
   `openspec validate --all --strict`
 - [x] 4.3 The sizes of `proposal.md` are the counted ones
