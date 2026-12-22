@@ -9,11 +9,11 @@ for the reason expected, then only the code that passes it and every earlier tes
 - [x] 1.3 `Pipeline: A command cut short is resumed in the channel it was called from`; regression
 - [x] 1.4 `Pipeline: A card is closed in the channel it was shown in`: the test fails (the removal is asked of
   `two`); D-8
-- [ ] 1.5 `Pipeline: The core is given every added channel` and
+- [x] 1.5 `Pipeline: The core is given every added channel` and
   `Pipeline: A channel without an account of the owner is not run`: the test fails (`two` receives nothing); D-1,
   with `open.channels` as the adapters by name
-- [ ] 1.6 `Pipeline: An added channel its platform refuses stops the core`; D-1
-- [ ] 1.7 `Pipeline: The core runs a channel it was given by the registry alone`; regression after 1.5.
+- [x] 1.6 `Pipeline: An added channel its platform refuses stops the core`; D-1
+- [x] 1.7 `Pipeline: The core runs a channel it was given by the registry alone`; regression after 1.5.
   `Pipeline: The core's composition root names no channel adapter`: the rules `only-channel-telegram` and
   `only-channel-adapter` hold it already, seen by an import added and removed
 

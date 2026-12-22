@@ -142,17 +142,17 @@ func (p program) core(ctx context.Context) error {
 }
 
 // setup is the core's configuration, read from the environment and checked before anything outside the process is
-// opened: its variables, the engine, the default channel's name and adapter, and what the connectors and the
-// discovery of tools are built from without the store.
+// opened: its variables, the engine, the default channel's name and the channel adapters by name, and what the
+// connectors and the discovery of tools are built from without the store.
 type setup struct {
 	config
-	engine         func(secrets.Store) (engine.Engine, error)
-	channel        string
-	channelAdapter channeladapter.Adapter
-	servers        *mcp.Client
-	catalogue      *connectorsregistry.Client
-	hub            *hub.Client
-	discover       discovery.Discovery
+	engine    func(secrets.Store) (engine.Engine, error)
+	channel   string
+	channels  map[string]channeladapter.Adapter
+	servers   *mcp.Client
+	catalogue *connectorsregistry.Client
+	hub       *hub.Client
+	discover  discovery.Discovery
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.
@@ -165,7 +165,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err != nil {
 		return setup{}, err
 	}
-	name, adapter, err := p.channelAdapter()
+	name, adapters, err := p.channelAdapters()
 	if err != nil {
 		return setup{}, err
 	}
@@ -174,22 +174,19 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	return setup{
-		config: cfg, engine: eng, channel: name, channelAdapter: adapter, servers: servers, catalogue: catalogue,
+		config: cfg, engine: eng, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
 		hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }
 
-// serve owns what the core of cfg runs on its database db. It builds the default channel from its kept credential
-// and has the platform accept it; then it opens the engine, the context of the run and, in it, the sign-ins, the
+// serve owns what the core of cfg runs on its database db. It builds every added channel from its kept credential
+// and has its platform accept it; then it opens the engine, the context of the run and, in it, the sign-ins, the
 // HTTP server and the link of the nodes, and from there every return passes the one closing: the end of the
 // context, of the link, of the HTTP server and its requests, of the sign-ins under way, and of the engine. It
 // returns what first ended the context, with the errors of the closing.
 func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Logger) (err error) {
-	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, db.secrets, log)
+	channels, err := addedChannels(ctx, cfg.channel, cfg.channels, p.env, db, log)
 	if err != nil {
-		return err
-	}
-	if err := ch.Check(ctx); err != nil {
 		return err
 	}
 	eng, err := cfg.engine(db.secrets)
@@ -211,7 +208,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		s.signIns.Close()
 		err = errors.Join(ended(work), shut, eng.Close())
 	}()
-	if err := s.build(cfg, db, ch, eng); err != nil {
+	if err := s.build(cfg, db, channels, eng); err != nil {
 		return err
 	}
 	return s.run(work, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr})
@@ -226,9 +223,9 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-// build builds the agent of cfg on the database db, the default channel ch and the engine eng, with the connectors
-// as its tools and commands and the engine command. It opens nothing.
-func (s *server) build(cfg setup, db database, ch channel.Channel, eng engine.Engine) (err error) {
+// build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
+// and commands and the engine command. It opens nothing.
+func (s *server) build(cfg setup, db database, channels []channel.Channel, eng engine.Engine) (err error) {
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, ToolStore: db.connectorTools, Servers: cfg.servers, Registry: cfg.catalogue,
 		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub,
@@ -247,7 +244,7 @@ func (s *server) build(cfg setup, db database, ch channel.Channel, eng engine.En
 		Log: s.log, Engine: eng, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
 		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: int(cfg.ContextKeepTurns)},
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: ch.Name(), Commands: append(s.connectors.Commands(), engineCommand), Channels: []channel.Channel{ch},
+		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 	})
 	return err
 }

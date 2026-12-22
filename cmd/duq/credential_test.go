@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -51,16 +50,14 @@ func TestTheCredentialStatusWithoutACredentialIsThree(t *testing.T) {
 // check accepts the credential abc and refuses any other.
 func checkedChannel(store secrets.Store) outside {
 	open := inMemory(identitytest.New(), store)
-	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
-		return channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
-			Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
-				if answer != "abc" {
-					return "refused", nil
-				}
-				return "", nil
-			},
-		}}}, nil
-	}
+	open.channels = only(channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
+		Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
+			if answer != "abc" {
+				return "refused", nil
+			}
+			return "", nil
+		},
+	}}})
 	return open
 }
 
@@ -72,14 +69,12 @@ func TestTheStatusOfAKeptCredentialAsksNoPlatform(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := inMemory(identitytest.New(), store)
-	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
-		return channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
-			Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
-				t.Errorf("duq credential --status asked the platform about %q; want no question", answer)
-				return "refused", nil
-			},
-		}}}, nil
-	}
+	open.channels = only(channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
+		Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
+			t.Errorf("duq credential --status asked the platform about %q; want no question", answer)
+			return "refused", nil
+		},
+	}}})
 	if r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status"); r != (ran{}) {
 		t.Errorf("duq credential --status of a kept credential left %+v; want 0 and nothing printed", r)
 	}
@@ -107,19 +102,17 @@ func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T)
 	store := secretstest.New()
 	checked := make(chan string, 1)
 	open := inMemory(identitytest.New(), store)
-	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
-		return channeladapter.Adapter{
-			New: func(_ func(string) (string, bool), credential string, _ *slog.Logger) (channeladapter.Checked, error) {
-				return nil, errors.New("built from " + credential)
+	open.channels = only(channeladapter.Adapter{
+		New: func(_ func(string) (string, bool), credential string, _ *slog.Logger) (channeladapter.Checked, error) {
+			return nil, errors.New("built from " + credential)
+		},
+		Install: &channeladapter.Install{Credential: channeladapter.Credential{
+			Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
+				checked <- answer
+				return "", nil
 			},
-			Install: &channeladapter.Install{Credential: channeladapter.Credential{
-				Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
-					checked <- answer
-					return "", nil
-				},
-			}},
-		}, nil
-	}
+		}},
+	})
 	env := coreEnvironment(t)
 	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{code: programs.StatusNo}) || len(checked) != 0 {
 		t.Errorf("duq credential --status without a credential left %+v and asked the platform %d times; want %d, "+

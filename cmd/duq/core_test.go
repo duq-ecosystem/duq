@@ -196,11 +196,9 @@ func TestPipelineAStopAnswersTheRequestUnderWayAndEndsTheCore(t *testing.T) {
 func unlistening(t *testing.T, ch channeladapter.Checked) (open outside, closed *atomic.Int32) {
 	t.Helper()
 	open, closed = listening(t), &atomic.Int32{}
-	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
-		return channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
-			return ch, nil
-		}}, nil
-	}
+	open.channels = only(channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
+		return ch, nil
+	}})
 	open.listen = closedOutside(t).listen
 	inMemory := open.database
 	open.database = func(ctx context.Context, dsn, key string) (database, error) {
