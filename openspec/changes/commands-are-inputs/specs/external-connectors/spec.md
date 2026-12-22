@@ -38,7 +38,7 @@ removes or sets states. An unknown form SHALL be answered with its usage, a stra
 
 `/key <name> <key>` SHALL offer `command.Keeper`: at the handing over it SHALL keep, in the secret
 `connector/<name>`, the value of the first header that waits for a key, and give the journal the server's name and
-its connector's identity; with nothing waiting, the name alone; for another form, no word. Its run SHALL finish the
+its connector's identity; with nothing waiting, the name alone; else no word. Its run SHALL finish the
 connection of that connector. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
 after the key SHALL drop connector and secret.
 

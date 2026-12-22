@@ -169,16 +169,16 @@ Lines of working code, without blank and comment lines, on `master` and after th
 | `internal/agent/command.go` | 62 | 57 |
 | `internal/agent/turns.go` | 155 | 157 |
 | `internal/agent/intake.go` | 62 | 70 |
-| `internal/agent/agent.go` | 168 | 168 |
+| `internal/agent/agent.go` | 170 | 170 |
 | `internal/command/command.go` | 23 | 23 |
 | `internal/command/commandtest/command.go` | 37 | 37 |
 | `internal/command/enginecommand/enginecommand.go` | 60 | 51 |
-| `internal/connectors/manager/command.go` | 66 | 103 |
-| `internal/connectors/manager/manager.go` | 416 | 397 |
+| `internal/connectors/manager/command.go` | 66 | 108 |
+| `internal/connectors/manager/manager.go` | 404 | 384 |
 
-`internal/agent` 929 to 883; `internal/command` with its packages 120 to 111; `internal/connectors/manager` 482 to
-500: the one action `Key` is now the two halves of the command `key`, the keeping and the run, with the type that
-offers `Keeper`. The sum is 1531 to 1494.
+`internal/agent` 931 to 885; `internal/command` with its packages 120 to 111; `internal/connectors/manager` 470 to
+492: the one action `Key` is now the two halves of the command `key`, the keeping and the run, with the type that
+offers `Keeper`. The sum is 1521 to 1488.
 
 ## Impact
 
