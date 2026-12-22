@@ -114,10 +114,12 @@ func (p *Plain) until(ctx context.Context, prompt string, accept func(ctx contex
 	}
 }
 
-// Link prints the prompt and the link as one line.
-func (p *Plain) Link(_ context.Context, prompt, link string) error {
-	_, err := fmt.Fprintf(p.out, "%s: %s\n", prompt, link)
-	return err
+// Pair prints the prompt and the link as one line, then waits as Wait does.
+func (p *Plain) Pair(ctx context.Context, prompt, link, title string, run func(ctx context.Context) (string, error)) error {
+	if _, err := fmt.Fprintf(p.out, "%s: %s\n", prompt, link); err != nil {
+		return err
+	}
+	return p.Wait(ctx, title, run)
 }
 
 // Wait runs run and prints the line it returned.

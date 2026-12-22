@@ -76,6 +76,16 @@ func qrModules(t *testing.T, link string) [][]bool {
 	return modules
 }
 
+// paired runs the pairing of pairingLink on the display with a wait that ends at once.
+func (d *display) paired(t *testing.T) {
+	t.Helper()
+	err := d.pairing().Pair(t.Context(), "Open this link in the chat", pairingLink, "Waiting for you in the chat",
+		func(context.Context) (string, error) { return "Owner: Ann", nil })
+	if err != nil {
+		t.Fatalf("Pair(ctx, prompt, pairingLink, title, run) = %v; want nil", err)
+	}
+}
+
 // qrRows returns the number of rows of the terminal the QR code of modules takes.
 func qrRows(modules [][]bool) int {
 	return (len(modules) + 1) / 2
@@ -84,9 +94,7 @@ func qrRows(modules [][]bool) int {
 func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-	}
+	d.paired(t)
 	raw := d.Raw()
 	opened, closed := hyperlinked(raw)
 	if !slices.Equal(opened, []string{"id=duq-link", pairingLink, pairingLink}) || !slices.Equal(closed, []string{""}) {
@@ -104,9 +112,7 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.Ascii)
-	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-	}
+	d.paired(t)
 	raw := d.Raw()
 	opened, closed := hyperlinked(raw)
 	if !slices.Equal(opened, []string{"id=duq-link", pairingLink, pairingLink}) || !slices.Equal(closed, []string{""}) {
@@ -127,11 +133,9 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.NoTTY)
-	if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-	}
-	if raw, want := d.Raw(), "Open this link in the chat:\n"+pairingLink+"\n"; raw != want {
-		t.Errorf("Link on a dumb terminal drew %q; want %q", raw, want)
+	d.paired(t)
+	if raw, want := d.Raw(), "Open this link in the chat:\n"+pairingLink+"\n"; !strings.HasPrefix(raw, want) {
+		t.Errorf("Pair on a dumb terminal drew %q; want it to begin %q", raw, want)
 	}
 }
 
@@ -139,13 +143,10 @@ func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-	}
 	release := make(chan struct{})
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
+		waited <- s.Pair(t.Context(), "Open this link in the chat", pairingLink, "Waiting for you in the chat", func(context.Context) (string, error) {
 			<-release
 			return "Owner: Ann", nil
 		})
@@ -209,9 +210,7 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 		t.Run(size.name, func(t *testing.T) {
 			t.Parallel()
 			d := newDisplayOf(t, size.rows, size.cols, colorprofile.ANSI256)
-			if err := d.pairing().Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-				t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-			}
+			d.paired(t)
 			raw := d.Raw()
 			if drawn := strings.ContainsAny(raw, halfBlocks); drawn != size.drawn {
 				t.Errorf("Link on %d rows and %d columns drew the QR code %t; want %t:\n%s", size.rows, size.cols, drawn,

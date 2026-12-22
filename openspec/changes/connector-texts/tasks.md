@@ -15,7 +15,7 @@ the one of `design.md`; the number in brackets is the estimate of working lines.
 
 ## 2. Checks
 
-- [ ] 2.1 Build, linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`; the count of
+- [x] 2.1 Build, linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`; the count of
   working lines and of the linter's violations before and after, for the pull request
 
 ## 3. Production and the archive

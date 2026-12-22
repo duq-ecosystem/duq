@@ -48,10 +48,7 @@ func (p program) pair(ctx context.Context) error {
 			return err
 		}
 		terminal := screen.ForPairing(display, p.in, p.out, p.environ)
-		if err := terminal.Link(ctx, adapter.Install.Texts.Link, link); err != nil {
-			return err
-		}
-		return terminal.Wait(ctx, adapter.Install.Texts.Waiting, func(ctx context.Context) (string, error) {
+		return terminal.Pair(ctx, adapter.Install.Texts.Link, link, adapter.Install.Texts.Waiting, func(ctx context.Context) (string, error) {
 			peer, err := pairing.Owner(ctx, db.identity, ch, name, code)
 			return "Owner: " + peer.Name, err
 		})

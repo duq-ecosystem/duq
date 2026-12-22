@@ -89,7 +89,7 @@ func (s styledSignIn) Refused(_ context.Context, text string) error {
 func (s styledSignIn) Check(ctx context.Context, run func(ctx context.Context) error) error {
 	_, err := s.spin(ctx, checking, func(ctx context.Context) (string, error) {
 		return signedIn, run(ctx)
-	})
+	}, nil)
 	return err
 }
 
@@ -192,7 +192,7 @@ func (s *Styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	var output bytes.Buffer
 	failed, err := s.spin(ctx, title, func(ctx context.Context) (string, error) {
 		return title, run(ctx, &output, &output)
-	})
+	}, nil)
 	if failed {
 		_, shown := s.lines.Write(output.Bytes())
 		return errors.Join(err, shown)
@@ -200,21 +200,29 @@ func (s *Styled) Step(ctx context.Context, title string, run func(ctx context.Co
 	return err
 }
 
-// Link shows the prompt; the link alone on its line in the accent colour, a hyperlink to the link; the hint; and a QR
-// code of the link where the terminal shows colours and has room for it. Where the terminal keeps no escape sequence,
-// it shows the prompt and the link alone.
-func (s *Styled) Link(_ context.Context, prompt, link string) error {
+// Pair shows the prompt; the link alone on its line in the accent colour, a hyperlink to the link; and the hint. Then it
+// runs run while the spinner turns beside the title, under a QR code of the link where the terminal shows colours and
+// has room for it, by the size the terminal reports while it waits, and an empty line. Where the terminal keeps no
+// escape sequence, it shows the prompt and the link alone before the wait.
+func (s *Styled) Pair(ctx context.Context, prompt, link, title string, run func(ctx context.Context) (string, error)) error {
 	if s.display.Profile <= colorprofile.NoTTY {
-		_, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link)
+		if _, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link); err != nil {
+			return err
+		}
+		_, err := s.spin(ctx, title, run, nil)
 		return err
 	}
-	code, err := s.qrCode(link)
+	code, err := s.linkCode(link)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(s.lines, "%s:\n%s\n%s\n%s\n", prompt,
+	_, err = fmt.Fprintf(s.lines, "%s:\n%s\n%s\n", prompt,
 		hyperlinkTo(link, lipgloss.NewStyle().Foreground(accent).Render(link)),
-		lipgloss.NewStyle().Foreground(dim).Render(linkHint), code)
+		lipgloss.NewStyle().Foreground(dim).Render(linkHint))
+	if err != nil {
+		return err
+	}
+	_, err = s.spin(ctx, title, run, code)
 	return err
 }
 
@@ -224,20 +232,25 @@ func hyperlinkTo(link, text string) string {
 	return "\x1b]8;" + linkID + ";" + link + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
 
-// qrCode returns the rows of the QR code of link, each ended by a line end, or nothing where the terminal shows no
-// colours or has no room for the code and the rest of the link.
-func (s *Styled) qrCode(link string) (string, error) {
-	if s.display.Profile <= colorprofile.ASCII {
-		return "", nil
-	}
+// linkCode returns what is drawn above the wait for link on a terminal of cols and rows: the rows of the QR code of
+// link, each ended by a line end, and an empty line; or the empty line alone where the terminal shows no colours or
+// has no room for the code and the rest of the link.
+func (s *Styled) linkCode(link string) (func(cols, rows int) string, error) {
 	code, err := qr.Encode(link, qr.L, qr.Auto)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	size := code.Bounds().Dx() + 2*qrQuietZone
-	if s.display.Cols < size || s.display.Rows < (size+1)/2+linkRows {
-		return "", nil
-	}
+	return func(cols, rows int) string {
+		if s.display.Profile <= colorprofile.ASCII || cols < size || rows < (size+1)/2+linkRows {
+			return "\n"
+		}
+		return qrDrawing(code, size) + "\n"
+	}, nil
+}
+
+// qrDrawing returns the rows of the QR code with its quiet zone, size modules a side, each ended by a line end.
+func qrDrawing(code barcode.Barcode, size int) string {
 	dark := func(x, y int) bool {
 		x, y = x-qrQuietZone, y-qrQuietZone
 		return image.Pt(x, y).In(code.Bounds()) && code.At(x, y) == barcode.ColorScheme16.Foreground
@@ -251,7 +264,7 @@ func (s *Styled) qrCode(link string) (string, error) {
 		}
 		out.WriteString(style.Render(row.String()) + "\n")
 	}
-	return out.String(), nil
+	return out.String()
 }
 
 // halfBlock returns the character of a cell whose upper and lower halves are dark or not.
@@ -267,17 +280,13 @@ func halfBlock(upper, lower bool) rune {
 	return ' '
 }
 
-// Wait runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
-// cross with the title. When ctx is cancelled, as the SIGINT of Ctrl-C does, run is stopped and the wait returns
-// ctx's error once run has returned, without a line of its own.
-func (s *Styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
-	_, err := s.spin(ctx, title, run)
-	return err
-}
-
-// spin runs run while the spinner turns beside the title, then shows a check mark with the line run returned, or a
-// cross with the title. It reports whether it was run that failed, with run's error.
-func (s *Styled) spin(ctx context.Context, title string, run func(ctx context.Context) (string, error)) (failed bool, err error) {
+// spin runs run while the spinner turns beside the title, under what above draws for the size of the terminal when it
+// is not nil, then shows a check mark with the line run returned, or a cross with the title. When ctx is cancelled, as
+// the SIGINT of Ctrl-C does, run is stopped and spin returns ctx's error once run has returned, without a line of its
+// own. It reports whether it was run that failed, with run's error.
+func (s *Styled) spin(ctx context.Context, title string, run func(ctx context.Context) (string, error),
+	above func(cols, rows int) string,
+) (failed bool, err error) {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
 	result := make(chan finished, 1)
@@ -290,6 +299,7 @@ func (s *Styled) spin(ctx context.Context, title string, run func(ctx context.Co
 	model := &step{
 		spinner:     spinner.New(spinner.WithSpinner(s.spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(accent))),
 		title:       title,
+		above:       above,
 		result:      result,
 		interrupted: ctx.Done(),
 	}
@@ -353,7 +363,10 @@ type finished struct {
 type step struct {
 	spinner spinner.Model
 	title   string
-	result  <-chan finished
+	// above draws, for the size of the terminal the program was last told, what stays above the step's line.
+	above      func(cols, rows int) string
+	cols, rows int
+	result     <-chan finished
 	// interrupted is closed once the step is interrupted, which stops its command.
 	interrupted <-chan struct{}
 	ended       bool
@@ -367,6 +380,10 @@ func (s *step) Init() tea.Cmd {
 }
 
 func (s *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		s.cols, s.rows = size.Width, size.Height
+		return s, nil
+	}
 	if msg, ok := msg.(finished); ok {
 		s.ended, s.err = true, msg.err
 		select {
@@ -385,11 +402,15 @@ func (s *step) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (s *step) View() tea.View {
+	var above string
+	if s.above != nil {
+		above = s.above(s.cols, s.rows)
+	}
 	switch {
 	case s.cleared:
-		return tea.NewView("")
+		return tea.NewView(above)
 	case s.ended:
-		return tea.NewView(mark(s.err == nil, s.title) + "\n")
+		return tea.NewView(above + mark(s.err == nil, s.title) + "\n")
 	}
-	return tea.NewView(s.spinner.View() + " " + s.title)
+	return tea.NewView(above + s.spinner.View() + " " + s.title)
 }

@@ -54,13 +54,13 @@ COMPOSE_PROJECT_NAME set to another name`.
 - **THEN** it exits with a non-zero status and an error that names `P`, the container of `postgres` of `P` has the
   identifier it had, and `docker compose ls --all` names for `P` the one configuration file it named
 
-### Requirement: A dialogue in the container is drawn for the size of the installer's terminal
+### Requirement: The QR code of the pairing follows the size the terminal reports
 
-On a terminal, `Stack.Dialogue` SHALL give the one-off container the columns and the rows of the installer's
-terminal as `COLUMNS` and `LINES`, beside `TERM`. `screen.Measure` SHALL take the size the terminal reports and,
-for a dimension it reports as zero, that of `COLUMNS` or `LINES` of the environment it is given, as Bubble Tea
-reads a size. A screen of Duq in a container that Docker Compose started before it sized the terminal SHALL thus
-be drawn for the installer's terminal.
+On a terminal that shows colours, the pairing SHALL draw the QR code of its link under the hint line for the size
+Bubble Tea tells the program of the wait each time the terminal reports one, at its start and at every change, and
+SHALL draw it when that size has room for it. No size read once where `duq pair` starts, and no variable `COLUMNS`
+or `LINES` given by the installer, SHALL decide it. A pairing in a container that Docker Compose sized after it
+started SHALL thus show the QR code.
 
 #### Scenario: A clean installation shows the QR code of the pairing
 - **GIVEN** the production server without an installation, and the install command on a colour terminal of at
@@ -68,13 +68,7 @@ be drawn for the installer's terminal.
 - **WHEN** the installer reaches the pairing
 - **THEN** the QR code of the pairing link is drawn under the hint line
 
-#### Scenario: Pipeline: A terminal that reports no size is measured by COLUMNS and LINES
-- **WHEN** the size of a terminal is read for a terminal that reports 0 columns and 0 rows with `COLUMNS=120` and
-  `LINES=40` in the environment, for one that reports 100 and 30 with the same environment, and for one that
-  reports 0 and 0 with neither variable
-- **THEN** the sizes are 120 by 40, 100 by 30, and 0 by 0
-
-#### Scenario: Pipeline: A dialogue's container is given the size of the installer's terminal
-- **WHEN** the command line of a dialogue is built for a terminal of 120 columns and 40 rows, and for no terminal
-- **THEN** the first holds `-e TERM -e COLUMNS=120 -e LINES=40` before the service, and the second holds `-T` and
-  names neither `COLUMNS` nor `LINES`
+#### Scenario: Pipeline: The QR code of the pairing follows the size of the terminal
+- **GIVEN** the wait of a pairing on a colour terminal
+- **WHEN** its program is told a terminal of 0 columns and 0 rows, then one of 120 columns and 40 rows
+- **THEN** it draws no QR code for the first, and the QR code of the link for the second

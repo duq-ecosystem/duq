@@ -25,11 +25,12 @@ when it creates the container (`github.com/docker/cli` v29.10.1, `cli/command/co
 
 What reads the size `Measure` returns: `Styled.program` gives it to Bubble Tea as `tea.WithWindowSize`
 (`styled.go:72`), and `Styled.qrCode` compares it with the room the QR code needs (`styled.go:231`). On a terminal
-Bubble Tea does not use the first: it reads the size itself when a program starts, takes `COLUMNS` and `LINES` of
-the environment it is given for a dimension reported as zero, and follows `SIGWINCH`
-(`github.com/duq-ecosystem/bubbletea/v2`, the `replace` of `go.mod`: `tea.go`, the block `Get the initial window
-size`; `tty.go`, `fallbackDimensions` and `checkResize`; `signals_unix.go`, `listenForResize`). So the QR code is
-the one thing of Duq's screen that a size of 0 by 0 changes: it is left out.
+Bubble Tea does not use the first: it reads the size itself when a program starts, and follows `SIGWINCH`, sending
+the program a `tea.WindowSizeMsg` each time (`github.com/duq-ecosystem/bubbletea/v2`, the `replace` of `go.mod`:
+`tea.go`, the block `Get the initial window size` and `handleResize`; `tty.go`, `checkResize`; `signals_unix.go`,
+`listenForResize`); the resize is followed whether or not the program handles signals (`tea.WithoutSignalHandler`).
+So the QR code is the one thing of Duq's screen that a size of 0 by 0 changes: `Link` prints it outside any program,
+by the size read once, and leaves it out.
 
 This is the author's reading of the plan's line `under docker compose run the terminal is 0×0 at the start`: the
 line names the cause that was found when the reader of the Claude CLI's screen failed, and that reader was removed
@@ -39,8 +40,7 @@ by `claude-token-question`.
 programs the installer starts (`machineEnvironment`, its `cmd/duq/install.go`) and replaces the two files of the
 configuration after the checks; it does not read the projects of the machine and does not touch the command line
 of a dialogue. Nothing here contradicts it: the installer still reads `COMPOSE_PROJECT_NAME` of its own
-environment through `Options.Env`, and `COLUMNS` and `LINES` are given to the container by `-e NAME=value`, not
-through the environment of Docker.
+environment through `Options.Env`.
 
 ## Structure
 
@@ -49,13 +49,11 @@ No package, port, table, secret, variable or library is added.
 | Package | What changes | Decision |
 |---|---|---|
 | `internal/install` | One function, called where the installer has read the configuration of the install directory and found no `.env`: it reads the names of the machine's projects through `Stack.Compose` in a step of the screen and refuses a name that is taken. The name of the variable `COMPOSE_PROJECT_NAME` becomes a constant beside the other names | D-1 |
-| `internal/install/compose` | `Stack` holds the columns and the rows of the installer's terminal beside `Terminal`; the command line of a dialogue on a terminal gains `-e COLUMNS=<columns> -e LINES=<rows>` | D-2 |
-| `internal/install/screen` | `Measure` takes a dimension the terminal reports as zero from `COLUMNS` or `LINES` of the environment it is given | D-2 |
-| `cmd/duq` | The line that builds `compose.Stack` gives it the columns and the rows of the measured display | D-2 |
+| `internal/install/screen` | The screen of the pairing has one method, `Pair`, in place of `Link` and `Wait`: the styled one prints the prompt, the link and the hint, then runs the wait's program, whose view draws the QR code above the wait's line for the size of the last `tea.WindowSizeMsg`; the plain one prints the line of the link and waits as before | D-2 |
+| `cmd/duq` | `duq pair` calls `Pair` | D-2 |
 
 Imports: only of the standard library, which every rule of these packages allows: `internal/install` gains
-`bytes` and `strings`, `internal/install/screen` `strconv` and `strings`, `internal/install/compose` `strconv`. No
-rule of `.golangci.yaml` changes.
+`bytes` and `strings`. No rule of `.golangci.yaml` changes.
 
 Ports: `install.Stack` keeps its four methods (`Compose`, `InCore`, `Status`, `Dialogue`); the list of the
 projects is asked through `Compose(ctx, []string{"ls", "--all", "--quiet"}, stdout, stderr)`. `install.Screen` is
@@ -64,17 +62,12 @@ unchanged: the reading is one `Step`, titled `Compose project`.
 Stored: nothing.
 
 Configuration: no variable is added. `COMPOSE_PROJECT_NAME` is read as every variable of `.env` is: the existing
-`.env`, the installer's environment, `.env.example`. `COLUMNS` and `LINES` are not variables of Duq's
-configuration: they are the POSIX variables of a terminal's size, given to one container for one dialogue and
-never written to `.env`.
+`.env`, the installer's environment, `.env.example`.
 
-Libraries, all already in `go.mod`: `golang.org/x/term` (`GetSize`), `charm.land/bubbletea/v2` (reads the same two
-variables by itself, from the environment `tea.WithEnvironment` gives it). Docker Compose: `ls` with `--all`, which
-lists the stopped projects too, and `--quiet`, which prints the names only
-(<https://docs.docker.com/reference/cli/docker/compose/ls/>); how a project is named
-(<https://docs.docker.com/compose/how-tos/project-name/>). `COLUMNS` and `LINES`: POSIX, Base Definitions, chapter
-8 (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html>). By hand: the reading of the two
-variables in `Measure`, about eight lines; the function of Bubble Tea that does it is not exported.
+Libraries, all already in `go.mod`: `charm.land/bubbletea/v2` (`tea.WindowSizeMsg`, sent at the start of a program
+and at every `SIGWINCH`). Docker Compose: `ls` with `--all`, which lists the stopped projects too, and `--quiet`,
+which prints the names only (<https://docs.docker.com/reference/cli/docker/compose/ls/>); how a project is named
+(<https://docs.docker.com/compose/how-tos/project-name/>).
 
 ## Decisions
 
@@ -103,22 +96,23 @@ variables in `Measure`, about eight lines; the function of Bubble Tea that does 
   is taken, a silent default. *Rejected:* another default name, or the name of the directory: the collision moves,
   and the directory `/opt/duq` gives `duq` again.
 
-- **D-2 The dialogue's container is told the size, and the screen reads it as Bubble Tea does.** The installer
-  measured its own terminal when it started (`screen.Measure` in `cmd/duq`); `compose.Stack` is built with that
-  size. The command line of `Dialogue` on a terminal is
-  `docker compose --project-directory <dir> --progress quiet run --rm -e TERM -e COLUMNS=<columns> -e LINES=<rows>
-  <service> <command>`; without a terminal it stays `-T` and names neither. In the container `Measure` calls
-  `term.GetSize` as today and replaces a zero dimension by the value of `COLUMNS` or `LINES` of the environment it
-  is given when that value is a number above zero; a dimension the terminal reports is never replaced. The pure
-  rule is one function of the columns, the rows and the environment, which the unit test calls. Bubble Tea's
-  programs of the same screen read the same two variables by themselves for their first frame, and follow the
-  terminal from then on.
+- **D-2 The QR code is drawn by the wait, for the size Bubble Tea tells it.** The pairing's screen has one method,
+  `Pair(ctx, prompt, link, title, run)`. The styled one prints the prompt, the link and the hint as `Link` did, then
+  runs the wait's program as `Wait` did; that program keeps the width and the height of the last `tea.WindowSizeMsg`
+  it was sent, and its view is the QR code of the link, when the terminal shows colours and that size has room for
+  it and the rest of the link, then an empty line, then the wait's line. Bubble Tea sends that message when the
+  program starts and at every `SIGWINCH`, and the view is drawn again after it: a terminal that Docker Compose sizes
+  after the start is sized while the program waits for the owner, and the QR code is drawn then. A terminal the owner
+  resizes during the wait has its QR code drawn or left out by its new size. The view of the ended wait keeps the
+  QR code above the returned line; an interrupted wait keeps it and leaves no line. The plain screen prints the line
+  of the link and waits as before. Nothing reads the size of the terminal outside Bubble Tea for the QR code.
 
-  *Rejected:* waiting for `SIGWINCH` while the terminal reports no size: a terminal that has no size (a
-  pseudo-terminal nobody sized) never sends it, and the wait would need a time bound, a mechanism this change
-  does not name. *Rejected:* setting the size of the container's terminal from inside by `TIOCSWINSZ`: more code
-  and a new import for the same picture on Duq's screen. *Rejected:* `docker run` in place of
-  `docker compose run`: it would rebuild the service's environment, networks and volumes by hand.
+  *Rejected:* `COLUMNS` and `LINES` given to the dialogue's container and read by `Measure` when the terminal reports
+  no size: a second source of the size, read once, and a size the owner changes before the pairing is not followed.
+  *Rejected:* waiting for `SIGWINCH` before the link is printed: a terminal that has no size (a pseudo-terminal
+  nobody sized) never sends it, and the wait would need a time bound, a mechanism this change does not name.
+  *Rejected:* `docker run` in place of `docker compose run`: it would rebuild the service's environment, networks and
+  volumes by hand.
 
 ## Estimate of working lines
 
@@ -127,23 +121,22 @@ Lines of working Go without comments and blanks; the count before and after goes
 | Decision | Added | Removed |
 |---|---|---|
 | D-1 the function, its call, the constant | 17 | 0 |
-| D-2 `compose.Stack` and the command line of a dialogue | 5 | 1 |
-| D-2 `Measure` and the rule of a zero dimension | 11 | 1 |
-| D-2 the line of `cmd/duq` | 1 | 1 |
-| Total | 34 | 3 |
+| D-2 `Pair`, the wait's view of the QR code by the window-size message | 30 | 22 |
+| D-2 the call of `cmd/duq` | 1 | 4 |
+| Total | 48 | 26 |
 
 Tests: about 45 lines in `internal/install` (four cases over the stack in memory, which learns to answer `ls`),
-12 in `internal/install/screen`, 12 in `internal/install/compose` (its first test file, of a function that starts
-nothing), 35 in `test/compose`.
+25 in `internal/install/screen` (the wait's model told two sizes, and the tests of the link calling `Pair`), 70 in
+`test/compose`.
 
 ## Risks
 
 - A project whose containers were all removed and whose volumes remain is not listed, so a new installation under
   its name takes its volumes. Closing it needs a second reading, of the volumes, which this change does not name.
 - An install directory that holds a `.env` of another program is read as an installation, as today.
-- The size given to the container is the one the installer measured when it started; a window the owner resized
-  before the pairing draws the QR code, or leaves it out, by the earlier size. Bubble Tea's programs follow the
-  terminal by themselves.
+- On a terminal that reports no size when the wait starts, Bubble Tea's first message carries its default size, 80
+  columns and 24 rows, until the terminal is sized: the QR code may be drawn or left out by that size for that
+  moment.
 - A vendor's CLI started in the first moments of the container may draw its first frame for a terminal without a
   size. Whether the Claude CLI or the Antigravity CLI does so could not be established from the code of this
   repository; Duq draws nothing of that screen, and the white space a wrapped token brings is removed where the

@@ -1,0 +1,29 @@
+package screen
+
+import (
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+)
+
+func TestTheQRCodeOfThePairingFollowsTheSizeOfTheTerminal(t *testing.T) {
+	t.Parallel()
+	code, err := newStyled(Display{Terminal: true, Profile: colorprofile.ANSI256}, nil, io.Discard, nil).linkCode("https://chat.example/start?ABCDEFGH")
+	if err != nil {
+		t.Fatalf("linkCode = %v; want nil", err)
+	}
+	wait := &step{spinner: spinner.New(), title: "Waiting for you in the chat", above: code}
+	drawn := make([]bool, 0, 2)
+	for _, size := range []tea.WindowSizeMsg{{Width: 0, Height: 0}, {Width: 120, Height: 40}} {
+		wait.Update(size)
+		drawn = append(drawn, strings.ContainsAny(wait.View().Content, "▀▄█"))
+	}
+	if !slices.Equal(drawn, []bool{false, true}) {
+		t.Errorf("the wait told 0 by 0, then 120 by 40, drew the QR code %v; want [false true]", drawn)
+	}
+}
