@@ -11,6 +11,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -106,7 +107,7 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z.1")
-	if err := f.secrets.Put(t.Context(), "connector/a", `{"X-Key":"k"}`); err != nil {
+	if err := f.secrets.Put(t.Context(), secrets.Connector("a"), `{"X-Key":"k"}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/a", err)
 	}
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Result: tools.Result{Content: "done"}})

@@ -116,7 +116,7 @@ func apart(err error) (failed, core error) {
 
 // readSecret returns the secret name of the store as the JSON value it holds; an error of the store is marked by
 // errStore.
-func readSecret[T any](ctx context.Context, store secrets.Store, name string) (T, error) {
+func readSecret[T any](ctx context.Context, store secrets.Store, name secrets.Name) (T, error) {
 	var v T
 	value, err := store.Get(ctx, name)
 	if err != nil {
@@ -127,7 +127,7 @@ func readSecret[T any](ctx context.Context, store secrets.Store, name string) (T
 
 // writeSecret keeps v as the JSON value of the secret name of the store; an error of the store is marked by
 // errStore.
-func writeSecret[T any](ctx context.Context, store secrets.Store, name string, v T) error {
+func writeSecret[T any](ctx context.Context, store secrets.Store, name secrets.Name, v T) error {
 	value, err := json.Marshal(v)
 	if err != nil {
 		return err

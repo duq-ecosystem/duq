@@ -27,7 +27,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 ## 4. The name of a secret
 
 - [x] 4.1 The contract case `Pipeline: The names of two kinds do not meet` in `secretstest.Contract`
-- [ ] 4.2 `secrets.Name` with `String`; the five functions return it; `secrets.Store` takes it (D-4); `internal/secrets/postgres`, `internal/secrets/secretstest`, `internal/credentials/store`, `internal/connectors/manager/vault.go`, `internal/provision`, `internal/nodes/link` and `cmd/duq/channel.go` follow. The contract of the port stays green in memory and in `test/integration`
+- [x] 4.2 `secrets.Name` with `String`; the five functions return it; `secrets.Store` takes it (D-4); `internal/secrets/postgres`, `internal/secrets/secretstest`, `internal/credentials/store`, `internal/connectors/manager/vault.go`, `internal/provision`, `internal/nodes/link` and `cmd/duq/channel.go` follow. The contract of the port stays green in memory and in `test/integration`
 
 ## 5. Interfaces that go
 

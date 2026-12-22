@@ -392,7 +392,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	if want := "Srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", "srv", "abc", got, err, want)
 	}
-	if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer abc"}` {
+	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("srv")); err != nil || secret != `{"Authorization":"Bearer abc"}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "connector/srv", secret, err, `{"Authorization":"Bearer abc"}`)
 	}
 	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 || asked[0].Server.Headers["Authorization"] != "Bearer abc" {
@@ -409,7 +409,7 @@ func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 		if got, err := f.manager.Key(t.Context(), name, "abc"); err != nil || got != "Nothing asks for a key." {
 			t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", name, "abc", got, err, "Nothing asks for a key.")
 		}
-		if secret, err := f.secrets.Get(t.Context(), "connector/"+name); !errors.Is(err, secrets.ErrNotFound) {
+		if secret, err := f.secrets.Get(t.Context(), secrets.Connector(name)); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "connector/"+name, secret, err, secrets.ErrNotFound)
 		}
 	}
@@ -432,7 +432,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 		t.Errorf("the second Key(%q, %q) = %q, %v; want the text to begin %q, nil", "srv", "t", second, err, want)
 	}
 
-	if secret, err := f.secrets.Get(t.Context(), "connector/srv"); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
+	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("srv")); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "connector/srv", secret, err, `{"Authorization":"Bearer t","X-Key":"k"}`)
 	}
 }
@@ -451,7 +451,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
 	}
-	if secret, err := f.secrets.Get(t.Context(), "connector/docs"); !errors.Is(err, secrets.ErrNotFound) {
+	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("docs")); !errors.Is(err, secrets.ErrNotFound) {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "connector/docs", secret, err, secrets.ErrNotFound)
 	}
 }
@@ -585,7 +585,7 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "x")
-	for name, value := range map[string]string{"connector/a": `{"X-Key":"k"}`, "oauth/a": `{"code":"c"}`} {
+	for name, value := range map[secrets.Name]string{secrets.Connector("a"): `{"X-Key":"k"}`, secrets.OAuth("a"): `{"code":"c"}`} {
 		if err := f.secrets.Put(t.Context(), name, value); err != nil {
 			t.Fatalf("Put(%q) = %v; want nil", name, err)
 		}
@@ -601,7 +601,7 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
 	}
-	for _, name := range []string{"connector/a", "oauth/a"} {
+	for _, name := range []secrets.Name{secrets.Connector("a"), secrets.OAuth("a")} {
 		if secret, err := f.secrets.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", name, secret, err, secrets.ErrNotFound)
 		}
@@ -701,21 +701,21 @@ type brokenSecrets struct {
 	get, put, del bool
 }
 
-func (s brokenSecrets) Put(ctx context.Context, name, value string) error {
+func (s brokenSecrets) Put(ctx context.Context, name secrets.Name, value string) error {
 	if s.put {
 		return errBroken
 	}
 	return s.Memory.Put(ctx, name, value)
 }
 
-func (s brokenSecrets) Get(ctx context.Context, name string) (string, error) {
+func (s brokenSecrets) Get(ctx context.Context, name secrets.Name) (string, error) {
 	if s.get {
 		return "", errBroken
 	}
 	return s.Memory.Get(ctx, name)
 }
 
-func (s brokenSecrets) Delete(ctx context.Context, name string) error {
+func (s brokenSecrets) Delete(ctx context.Context, name secrets.Name) error {
 	if s.del {
 		return errBroken
 	}
@@ -781,7 +781,7 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Result: tools.Result{Content: "found"}})
 	f.keep(t, "srv", connectors.Free, "find")
-	if err := f.secrets.Put(t.Context(), "oauth/srv", `{"n":1}`); err != nil {
+	if err := f.secrets.Put(t.Context(), secrets.OAuth("srv"), `{"n":1}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
@@ -793,7 +793,7 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 	if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the states of the tools of srv are %v; want %v", got, want)
 	}
-	if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || grant != `{"n":1}` {
+	if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || grant != `{"n":1}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
 	}
 }
@@ -803,7 +803,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Tools: definitions("find")})
 	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
-	if err := f.secrets.Put(t.Context(), "oauth/srv", `{"n":1}`); err != nil {
+	if err := f.secrets.Put(t.Context(), secrets.OAuth("srv"), `{"n":1}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
@@ -815,7 +815,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 	if c, err := f.store.Get(t.Context(), "srv"); err != nil || c.Connected {
 		t.Errorf("Get(%q) = %+v, %v; want the connector kept, not connected", "srv", c, err)
 	}
-	if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || grant != `{"n":1}` {
+	if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || grant != `{"n":1}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
 	}
 }

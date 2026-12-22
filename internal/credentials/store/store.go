@@ -12,7 +12,7 @@ import (
 // Credentials are the engine's credentials as one row of the store of secrets.
 type Credentials struct {
 	store secrets.Store
-	name  string
+	name  secrets.Name
 }
 
 var _ adapter.Credentials = (*Credentials)(nil)
