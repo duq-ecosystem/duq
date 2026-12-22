@@ -91,20 +91,24 @@ func asks(c connectors.Connector) string {
 	return c.Title + " asks for a sign-in. The owner opens: " + c.SignIn
 }
 
-// begin answers with the link of the sign-in under way to the server of c, or begins one, c kept or not when its
-// connection began, and answers with its first answer, its link or its end before one, or with the end of ctx. It
-// waits for no other sign-in: of two begun at once, the store keeps one link, and both answer with it.
-func (m *Manager) begin(ctx context.Context, c connectors.Connector, kept bool) (string, error) {
-	if now, err := m.store.Get(ctx, c.Name); err == nil && now.SignIn != "" {
-		return asks(now), nil
-	} else if err != nil && !errors.Is(err, connectors.ErrNotFound) {
-		return "", err
+// begin answers with the link of the sign-in under way to the server of c, or begins one, and answers with its first
+// answer, its link or its end before one, or with the end of ctx. It waits for no other sign-in: of two begun at once,
+// the store keeps one link, and both answer with it. A connector that is not kept holds no link yet.
+func (m *Manager) begin(ctx context.Context, c connectors.Connector) (string, error) {
+	if c.ID != "" {
+		now, err := m.store.Get(ctx, c.Name)
+		switch {
+		case err != nil:
+			return "", err
+		case now.ID == c.ID && now.SignIn != "":
+			return asks(now), nil
+		}
 	}
 	first := make(chan began, 2)
-	m.signIns.start(c.Name, func(signing context.Context) { m.signIn(signing, c, kept, first) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
+	m.signIns.start(c.Name, func(signing context.Context) { m.signIn(signing, c, first) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	select {
 	case b := <-first:
-		return unlessRemoved(c.Name, b.text, b.err)
+		return b.text, b.err
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
@@ -114,38 +118,41 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, kept bool) 
 // at the same time, stands.
 var errAnother = errors.New("another sign-in of the connector stands")
 
-// signIn signs in to the server of c and keeps the outcome, once: the tools of a server it connected, or that the
-// sign-in whose link was given ended. What follows a sign-in that succeeded runs past the core's stop. A sign-in the
-// core's stop or the removal of c ended keeps and tells nothing, and answers the request that still waits for it: a
-// link it left kept is ended when the core starts. A sign-in that another stands in place of keeps, removes and tells
-// nothing.
-func (m *Manager) signIn(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) {
-	definitions, linked, text, err := m.exchange(ctx, c, kept, first)
+// signIn signs in to the server of c and keeps the outcome, once, for the connector its link was kept on: the tools of
+// a server it connected, or that the sign-in whose link was given ended. What follows a sign-in that succeeded runs
+// past the core's stop. A sign-in the core's stop or the removal of c ended keeps and tells nothing, and answers the
+// request that still waits for it: a link it left kept is ended when the core starts. A sign-in that another stands
+// in place of keeps, removes and tells nothing, and so does one that finds its connector gone after its link.
+func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan<- began) {
+	definitions, on, linked, text, err := m.exchange(ctx, c, first)
 	after, ok := context.WithoutCancel(ctx), text == nil && err == nil
 	switch {
 	case errors.Is(err, errAnother):
 		return
-	case ok && c.Connected:
-		text = said.Text{said.Theirs(c.Title), said.Ours(" is signed in.")}
-		_, err = m.store.SetSignIn(after, c.Name, "")
+	case ok && on.Connected:
+		text = said.Text{said.Theirs(on.Title), said.Ours(" is signed in.")}
+		_, err = m.store.SetSignIn(after, on, "")
 	case ok:
-		text, err = m.connected(after, c, kept || linked, definitions)
+		text, err = m.connected(after, on, definitions)
 	case ctx.Err() != nil:
 		first <- began{text: c.Title + " did not sign in: its sign-in was stopped"}
 		return
 	case linked:
-		_, ended := m.store.SetSignIn(after, c.Name, "")
+		_, ended := m.store.SetSignIn(after, on, "")
 		err = errors.Join(err, ended)
-	case err == nil && kept && !c.Connected:
-		err = m.drop(after, c.Name)
+	case err == nil && c.ID != "" && !c.Connected:
+		err = m.drop(after, c)
 	}
 	m.told(after, c, first, linked, text, err)
 }
 
 // told tells the end of a sign-in to the server of c: as a notice when its link was given, framed, and otherwise to
-// the request that waits on first, as it is. The core's error err is told as Duq's failure, and text otherwise.
+// the request that waits on first, as it is. The core's error err is told as Duq's failure, and text otherwise; a
+// sign-in that found its connector gone after its link tells nothing.
 func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<- began, linked bool, text said.Text, err error) {
 	switch {
+	case linked && errors.Is(err, connectors.ErrNotFound):
+		// The connector was removed since its link was given: its removal is what the owner was told.
 	case err != nil && linked:
 		m.notify(ctx, said.Text{said.Ours("Duq failed while signing in to "), said.Theirs(c.Title), said.Ours(": " + err.Error())}.FramedWithin(m.config.Text))
 	case err != nil:
@@ -158,13 +165,13 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 }
 
 // exchange signs in to the server of c within the sign-in's time, ended when it gave no link within the start, and
-// returns the definitions of the server's tools, whether a link was given, the text of the server's failure or of
-// the end of the sign-in's time, or the core's error. Once the return holds the wait of the link, it stops the start,
-// which bounds nothing the store is asked: a link that came after the start had passed is not kept. It keeps the
-// link, with c when c was not kept, and only then gives it to the request that waits on first; a store that fails
-// then ends the exchange with its error, and a store that holds the link of another sign-in ends it with errAnother,
-// after that link was given to the request.
-func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) (definitions []connectors.Definition, linked bool, failed said.Text, err error) {
+// returns the definitions of the server's tools, the connector the link was kept on, whether a link was given, the
+// text of the server's failure or of the end of the sign-in's time, or the core's error. Once the return holds the
+// wait of the link, it stops the start, which bounds nothing the store is asked: a link that came after the start had
+// passed is not kept. It keeps the link on c, kept then when it was not, and only then gives it to the request that
+// waits on first; a store that fails then ends the exchange with its error, and a store that holds the link of
+// another sign-in, or the name of c at another address, ends it with errAnother, after the request was answered.
+func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first chan<- began) (definitions []connectors.Definition, on connectors.Connector, linked bool, failed said.Text, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
 	start, started := context.WithTimeout(signing, m.config.SignInStart)
@@ -172,38 +179,52 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept boo
 	given := context.AfterFunc(start, cancel)
 	s, err := m.vault.server(signing, c)
 	if err != nil {
-		return nil, false, nil, err
+		return nil, c, false, nil, err
 	}
-	s.OAuth = m.vault.oauth(c.Name, nil)
+	on = c
+	s.OAuth = m.vault.oauth(&on, nil)
 	var begun error
 	definitions, signedOut, err := m.client.SignIn(signing, s, func(ctx context.Context, link, state string) (connectors.Authorization, error) {
 		return m.ret.Await(ctx, state, func() {
 			if !given() {
 				return
 			}
-			if begun = m.keep(signing, c, kept); begun == nil {
-				c.SignIn, begun = m.store.SetSignIn(signing, c.Name, link)
-			}
-			switch {
-			case begun != nil:
+			if linked, begun = m.link(signing, &on, link, first); begun != nil {
 				cancel()
-				return
-			case c.SignIn != link:
-				begun = errAnother
-				cancel()
-			default:
-				linked = true
 			}
-			first <- began{text: asks(c)}
 		})
 	})
 	switch {
 	case begun != nil:
-		return nil, false, nil, begun
+		return nil, on, false, nil, begun
 	case signedOut.Kind != 0 || err != nil && signing.Err() != nil:
-		return nil, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
+		return nil, on, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
 	}
-	return definitions, linked, nil, err
+	return definitions, on, linked, nil, err
+}
+
+// link keeps link as the link of the sign-in on the connector on, which it keeps first when it was not kept, and
+// answers the request that waits on first with the link the connector then holds. The store's error ends the
+// exchange unanswered; the link of another sign-in, or the name of on at another address, which is the answer then,
+// ends it with errAnother.
+func (m *Manager) link(ctx context.Context, on *connectors.Connector, link string, first chan<- began) (linked bool, err error) {
+	kept, told, err := m.keep(ctx, *on)
+	switch {
+	case err != nil:
+		return false, err
+	case told != nil:
+		first <- began{text: told.Plain()}
+		return false, errAnother
+	}
+	*on = kept
+	if on.SignIn, err = m.store.SetSignIn(ctx, kept, link); err != nil {
+		return false, err
+	}
+	first <- began{text: asks(*on)}
+	if on.SignIn != link {
+		return false, errAnother
+	}
+	return true, nil
 }
 
 // signInEnd returns the text of a sign-in to the server of c in signing that the server failed with failed, or that

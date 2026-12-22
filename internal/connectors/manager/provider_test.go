@@ -10,7 +10,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
-	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -80,7 +79,7 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "b", connectors.Free, "x", "y")
-	if err := f.store.SetState(t.Context(), "b", []string{"y"}, connectors.Off); err != nil {
+	if err := f.store.SetState(t.Context(), f.kept(t, "b"), []string{"y"}, connectors.Off); err != nil {
 		t.Fatalf("SetState(%q, [y], off) = %v; want nil", "b", err)
 	}
 	f.keep(t, "a", connectors.Asks, "z.1")
@@ -106,7 +105,7 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z.1")
-	if err := f.secrets.Put(t.Context(), secrets.Connector("a"), `{"X-Key":"k"}`); err != nil {
+	if err := f.secrets.Put(t.Context(), f.key(t, "a"), `{"X-Key":"k"}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/a", err)
 	}
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Result: tools.Result{Content: "done"}})
@@ -394,7 +393,7 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
 			f.add(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP})
-			if err := f.store.ReplaceTools(t.Context(), "srv", func([]connectors.Tool) []connectors.Tool {
+			if err := f.store.ReplaceTools(t.Context(), f.kept(t, "srv"), func([]connectors.Tool) []connectors.Tool {
 				return []connectors.Tool{{
 					Name: "x", Description: c.first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
 				}}

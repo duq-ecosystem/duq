@@ -62,9 +62,9 @@ func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
 	open := listening(t)
 	kept, events := connectorstest.New(), journaltest.New()
 	begun := connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP}
-	added := kept.Add(t.Context(), begun)
-	_, set := kept.SetSignIn(t.Context(), "srv", "https://as.test/authorize")
-	if err := errors.Join(added, set); err != nil {
+	added, err := kept.Add(t.Context(), begun)
+	_, set := kept.SetSignIn(t.Context(), added, "https://as.test/authorize")
+	if err := errors.Join(err, set); err != nil {
 		t.Fatal(err)
 	}
 	inMemory := open.database
@@ -107,9 +107,9 @@ func TestPipelineANoticeTheJournalDoesNotTakeEndsTheCore(t *testing.T) {
 	open.listen = func(context.Context, string) (net.Listener, error) { return bufconn.Listen(1 << 10), nil }
 	kept := connectorstest.New()
 	begun := connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP}
-	added := kept.Add(t.Context(), begun)
-	_, set := kept.SetSignIn(t.Context(), "srv", "https://as.test/authorize")
-	if err := errors.Join(added, set); err != nil {
+	added, err := kept.Add(t.Context(), begun)
+	_, set := kept.SetSignIn(t.Context(), added, "https://as.test/authorize")
+	if err := errors.Join(err, set); err != nil {
 		t.Fatal(err)
 	}
 	inMemory := open.database

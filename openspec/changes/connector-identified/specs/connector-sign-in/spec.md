@@ -72,3 +72,23 @@ off it; the PKCE verifier is not stored: a restart ends the sign-in.
 - **THEN** the store of secrets holds, under `oauth/` and the identity of `srv`, the grant the client of the servers
   gave to be kept, in the form `A kept sign-in keeps its form` of `architecture` fixes, and no other secret is
   written
+
+### Requirement: A store that fails in a sign-in is told as Duq's failure
+
+When Duq's own store fails in a sign-in whose link the owner was given, the notice SHALL be
+`Duq failed while signing in to "<title>": <cause>`, and Duq SHALL keep the connector, its tools and its secrets as
+they are. When no link was given yet, the failure SHALL be the error of the request that began the sign-in, and a
+connector that was not kept SHALL stay not kept. Neither SHALL be told as `<title> did not sign in`.
+
+#### Scenario: Pipeline: A store that fails at the end of a sign-in keeps the connector and its grant
+- **GIVEN** a sign-in under way at a connection, whose link the owner was given, and a store of connectors that
+  fails to keep the tools
+- **WHEN** the callback comes with its `state` and a code the authorization server accepts
+- **THEN** the notice is `Duq failed while signing in to "<title>": <cause>`, and the connector is kept, not
+  connected, with the secret of its grant
+
+#### Scenario: Pipeline: A store that fails before a sign-in's link is the request's error
+- **GIVEN** a connector kept and not connected whose server answers 401, and a store of secrets whose reads fail
+  once the server was asked
+- **WHEN** it is connected
+- **THEN** the connection returns the store's error, no notice is given, and the connector is kept as it was

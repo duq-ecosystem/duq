@@ -117,9 +117,21 @@ func entry(name, address string, headers ...connectors.Header) connectors.Entry 
 // add keeps the connector c, not connected.
 func (f *fixture) add(t *testing.T, c connectors.Connector) {
 	t.Helper()
-	if err := f.store.Add(t.Context(), c); err != nil {
+	if _, err := f.store.Add(t.Context(), c); err != nil {
 		t.Fatalf("Add(%+v) = %v; want nil", c, err)
 	}
+}
+
+// key returns the name of the secret of the keys of the connector kept under name, and oauth the name of the secret
+// of its sign-in.
+func (f *fixture) key(t *testing.T, name string) secrets.Name {
+	t.Helper()
+	return secrets.Connector(f.kept(t, name).ID)
+}
+
+func (f *fixture) oauth(t *testing.T, name string) secrets.Name {
+	t.Helper()
+	return secrets.OAuth(f.kept(t, name).ID)
 }
 
 // keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, connected with tools of the
@@ -131,7 +143,7 @@ func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools 
 	for i, d := range definitions(tools...) {
 		kept = append(kept, connectors.Tool{Position: i, Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: state})
 	}
-	if err := f.store.ReplaceTools(t.Context(), name, func([]connectors.Tool) []connectors.Tool { return kept }); err != nil {
+	if err := f.store.ReplaceTools(t.Context(), f.kept(t, name), func([]connectors.Tool) []connectors.Tool { return kept }); err != nil {
 		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
 	}
 }
@@ -139,7 +151,7 @@ func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools 
 // states returns the states of the tools of the connector name, by the tool's name.
 func (f *fixture) states(t *testing.T, name string) map[string]connectors.State {
 	t.Helper()
-	tools, err := f.store.Tools(t.Context(), name)
+	tools, err := f.store.Tools(t.Context(), f.kept(t, name))
 	if err != nil {
 		t.Fatalf("Tools(%q) = %v; want the kept tools", name, err)
 	}
@@ -210,11 +222,11 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
 	}
 	c, err := f.store.Get(t.Context(), "srv-test")
-	if want := (connectors.Connector{Name: "srv-test", Title: "srv.test", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Connected: true}); err != nil ||
+	if want := (connectors.Connector{ID: c.ID, Name: "srv-test", Title: "srv.test", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Connected: true}); err != nil ||
 		!reflect.DeepEqual(c, want) {
 		t.Errorf("Get(%q) after Connect = %+v, %v; want %+v, nil", "srv-test", c, err, want)
 	}
-	tools, err := f.store.Tools(t.Context(), "srv-test")
+	tools, err := f.store.Tools(t.Context(), f.kept(t, "srv-test"))
 	if want := definitions("a.b")[0]; err != nil || len(tools) != 1 || tools[0].Name != want.Name || tools[0].Description != want.Description ||
 		tools[0].State != connectors.Asks || string(tools[0].InputSchema) != string(want.InputSchema) {
 		t.Errorf("Tools(%q) after Connect = %+v, %v; want a.b asking, nil", "srv-test", tools, err)
@@ -269,7 +281,7 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.add(t, shipped[0].Connector)
-	if err := f.store.ReplaceTools(t.Context(), "context7", func([]connectors.Tool) []connectors.Tool { return nil }); err != nil {
+	if err := f.store.ReplaceTools(t.Context(), f.kept(t, "context7"), func([]connectors.Tool) []connectors.Tool { return nil }); err != nil {
 		t.Fatalf("ReplaceTools(%q) = %v; want nil", "context7", err)
 	}
 
@@ -354,7 +366,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 	c, err := f.store.Get(t.Context(), "docs")
 	want := connectors.Connector{
-		Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: connectors.StreamableHTTP,
+		ID: c.ID, Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: connectors.StreamableHTTP,
 		Headers: []connectors.Header{token},
 	}
 	if err != nil || !reflect.DeepEqual(c, want) {
@@ -377,7 +389,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	if want := "Srv is connected as srv with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", "srv", "abc", got, err, want)
 	}
-	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("srv")); err != nil || secret != `{"Authorization":"Bearer abc"}` {
+	if secret, err := f.secrets.Get(t.Context(), f.key(t, "srv")); err != nil || secret != `{"Authorization":"Bearer abc"}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "connector/srv", secret, err, `{"Authorization":"Bearer abc"}`)
 	}
 	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 || asked[0].Server.Headers["Authorization"] != "Bearer abc" {
@@ -394,9 +406,9 @@ func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 		if got, err := f.manager.Key(t.Context(), name, "abc"); err != nil || got != "Nothing asks for a key." {
 			t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", name, "abc", got, err, "Nothing asks for a key.")
 		}
-		if secret, err := f.secrets.Get(t.Context(), secrets.Connector(name)); !errors.Is(err, secrets.ErrNotFound) {
-			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "connector/"+name, secret, err, secrets.ErrNotFound)
-		}
+	}
+	if secret, err := f.secrets.Get(t.Context(), f.key(t, "srv")); !errors.Is(err, secrets.ErrNotFound) {
+		t.Errorf("Get(%q) of the secrets = %q, %v; want %v", f.key(t, "srv"), secret, err, secrets.ErrNotFound)
 	}
 }
 
@@ -417,7 +429,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 		t.Errorf("the second Key(%q, %q) = %q, %v; want the text to begin %q, nil", "srv", "t", second, err, want)
 	}
 
-	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("srv")); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
+	if secret, err := f.secrets.Get(t.Context(), f.key(t, "srv")); err != nil || secret != `{"Authorization":"Bearer t","X-Key":"k"}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "connector/srv", secret, err, `{"Authorization":"Bearer t","X-Key":"k"}`)
 	}
 }
@@ -429,6 +441,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 	if got, err := f.manager.Connect(t.Context(), "io.example/docs"); err != nil {
 		t.Fatalf("Connect(%q) = %q, %v; want no error", "io.example/docs", got, err)
 	}
+	key := f.key(t, "docs")
 
 	if got, err := f.manager.Key(t.Context(), "docs", "wrong"); err != nil || !strings.HasPrefix(got, "Title of io.example/docs did not sign in: ") {
 		t.Errorf("Key(%q, %q) = %q, %v; want the text to begin %q, nil", "docs", "wrong", got, err, "Title of io.example/docs did not sign in: ")
@@ -436,8 +449,8 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
 	}
-	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("docs")); !errors.Is(err, secrets.ErrNotFound) {
-		t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "connector/docs", secret, err, secrets.ErrNotFound)
+	if secret, err := f.secrets.Get(t.Context(), key); !errors.Is(err, secrets.ErrNotFound) {
+		t.Errorf("Get(%q) of the secrets = %q, %v; want %v", key, secret, err, secrets.ErrNotFound)
 	}
 }
 
@@ -591,7 +604,8 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "x")
-	for name, value := range map[secrets.Name]string{secrets.Connector("a"): `{"X-Key":"k"}`, secrets.OAuth("a"): `{"code":"c"}`} {
+	key, grant := f.key(t, "a"), f.oauth(t, "a")
+	for name, value := range map[secrets.Name]string{key: `{"X-Key":"k"}`, grant: `{"code":"c"}`} {
 		if err := f.secrets.Put(t.Context(), name, value); err != nil {
 			t.Fatalf("Put(%q) = %v; want nil", name, err)
 		}
@@ -607,7 +621,7 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
 	}
-	for _, name := range []secrets.Name{secrets.Connector("a"), secrets.OAuth("a")} {
+	for _, name := range []secrets.Name{key, grant} {
 		if secret, err := f.secrets.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", name, secret, err, secrets.ErrNotFound)
 		}
@@ -621,7 +635,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 		t.Errorf("List() of no connector = %q, %v; want %q, nil", empty, err, "No MCP server is connected.")
 	}
 	f.keep(t, "a", connectors.Free, "x", "y")
-	if err := f.store.SetState(t.Context(), "a", []string{"y"}, connectors.Off); err != nil {
+	if err := f.store.SetState(t.Context(), f.kept(t, "a"), []string{"y"}, connectors.Off); err != nil {
 		t.Fatalf("SetState(%q, [y], off) = %v; want nil", "a", err)
 	}
 	f.add(t, connectors.Connector{Name: "b", Title: "Title of b", URL: "https://b.test/mcp", Transport: connectors.StreamableHTTP,
@@ -787,7 +801,7 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Result: tools.Result{Content: "found"}})
 	f.keep(t, "srv", connectors.Free, "find")
-	if err := f.secrets.Put(t.Context(), secrets.OAuth("srv"), `{"n":1}`); err != nil {
+	if err := f.secrets.Put(t.Context(), f.oauth(t, "srv"), `{"n":1}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
@@ -799,7 +813,7 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 	if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the states of the tools of srv are %v; want %v", got, want)
 	}
-	if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || grant != `{"n":1}` {
+	if grant, err := f.secrets.Get(t.Context(), f.oauth(t, "srv")); err != nil || grant != `{"n":1}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
 	}
 }
@@ -809,7 +823,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Tools: definitions("find")})
 	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
-	if err := f.secrets.Put(t.Context(), secrets.OAuth("srv"), `{"n":1}`); err != nil {
+	if err := f.secrets.Put(t.Context(), f.oauth(t, "srv"), `{"n":1}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
@@ -821,7 +835,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 	if c, err := f.store.Get(t.Context(), "srv"); err != nil || c.Connected {
 		t.Errorf("Get(%q) = %+v, %v; want the connector kept, not connected", "srv", c, err)
 	}
-	if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || grant != `{"n":1}` {
+	if grant, err := f.secrets.Get(t.Context(), f.oauth(t, "srv")); err != nil || grant != `{"n":1}` {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
 	}
 }

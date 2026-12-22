@@ -59,8 +59,9 @@ func remote(e connectors.Entry) (connectors.Remote, bool) {
 }
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, of
-// the transport SSE when its path ends in /sse and StreamableHTTP otherwise, or a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
-// address. failed is the failure of the server's address, of the registry, or of a server
+// the transport SSE when its path ends in /sse and StreamableHTTP otherwise, or a name of the registry. Its name is chosen by what is kept at that moment: not a shipped name, and not the name of
+// a connector kept then at another address; whether the name is taken is answered when the connector is kept.
+// failed is the failure of the server's address, of the registry, or of a server
 // that has no name Duq can give it; err the core's.
 func (c *catalogue) resolve(ctx context.Context, server string) (resolved connectors.Connector, failed, err error) {
 	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
@@ -96,8 +97,9 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 	return resolved, nil, err
 }
 
-// free returns first, or second when first is empty or taken by a shipped server or by a kept connector at another
-// address than at.
+// free returns first, or second when first is empty, the name of a shipped server, or the name of a connector kept,
+// as it looks, at another address than at. It promises nothing of the name: the store answers for it when the
+// connector is kept.
 func (c *catalogue) free(ctx context.Context, first, second, at string) (string, error) {
 	if first == "" || c.shipped(first) {
 		return second, nil

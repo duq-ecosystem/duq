@@ -22,7 +22,7 @@ func (f *fixture) waiting(t *testing.T, key string, headers ...connectors.Header
 	if key == "" {
 		return
 	}
-	if err := f.secrets.Put(t.Context(), secrets.Connector("srv"), key); err != nil {
+	if err := f.secrets.Put(t.Context(), f.key(t, "srv"), key); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/srv", err)
 	}
 }
@@ -33,7 +33,7 @@ func (f *fixture) stillWaits(t *testing.T, key string) {
 	if c, err := f.store.Get(t.Context(), "srv"); err != nil || c.Connected {
 		t.Errorf("Get(%q) = %+v, %v; want the connector kept, not connected", "srv", c, err)
 	}
-	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("srv")); err != nil || secret != key {
+	if secret, err := f.secrets.Get(t.Context(), f.key(t, "srv")); err != nil || secret != key {
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "connector/srv", secret, err, key)
 	}
 }
@@ -108,7 +108,7 @@ func TestPipelineAServerThatCannotBeReachedAtACallBeginsNoSignIn(t *testing.T) {
 		if tools, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(tools, want) {
 			t.Errorf("the states of the tools of srv are %v; want %v", tools, want)
 		}
-		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || grant != `{"token":"t1"}` {
+		if grant, err := f.secrets.Get(t.Context(), f.oauth(t, "srv")); err != nil || grant != `{"token":"t1"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant as it was, nil", "oauth/srv", grant, err)
 		}
 	})
@@ -120,12 +120,12 @@ type removesSecond struct {
 	failed *bool
 }
 
-func (s removesSecond) Remove(ctx context.Context, name string) error {
+func (s removesSecond) Remove(ctx context.Context, c connectors.Connector) error {
 	if !*s.failed {
 		*s.failed = true
 		return errBroken
 	}
-	return s.Store.Remove(ctx, name)
+	return s.Store.Remove(ctx, c)
 }
 
 func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.T) {
@@ -133,7 +133,7 @@ func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"token":"t1"}`)
-	if err := f.secrets.Put(t.Context(), secrets.Connector("srv"), `{"X-Key":"k"}`); err != nil {
+	if err := f.secrets.Put(t.Context(), f.key(t, "srv"), `{"X-Key":"k"}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/srv", err)
 	}
 	m := f.built(t, removesSecond{Store: f.store, failed: new(bool)}, f.secrets, 200, 16384)
@@ -146,7 +146,7 @@ func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.
 	if c, err := f.store.Get(t.Context(), "srv"); err != nil {
 		t.Errorf("Get(%q) after the failed Remove = %+v, %v; want the connector kept", "srv", c, err)
 	}
-	for _, name := range []secrets.Name{secrets.Connector("srv"), secrets.OAuth("srv")} {
+	for _, name := range []secrets.Name{f.key(t, "srv"), f.oauth(t, "srv")} {
 		if secret, err := f.secrets.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%v) of the secrets after the failed Remove = %q, %v; want %v", name, secret, err, secrets.ErrNotFound)
 		}
@@ -188,7 +188,7 @@ func TestPipelineTheListClaimsASignInOnlyWhileItsLinkIsKept(t *testing.T) {
 	}
 
 	unreached, err := f.manager.List(t.Context())
-	_, begun := f.store.SetSignIn(t.Context(), "srv", "https://as.test/authorize")
+	_, begun := f.store.SetSignIn(t.Context(), f.kept(t, "srv"), "https://as.test/authorize")
 	linked, linkedErr := f.manager.List(t.Context())
 
 	if want := "srv — Srv, https://srv.test/mcp, not connected"; err != nil || unreached != want {
@@ -204,7 +204,7 @@ func TestPipelineAKeptToolWhoseSchemaCannotBeReadIsNotGivenToTheModel(t *testing
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("good")})
 	f.keep(t, "srv", connectors.Free, "good", "bad")
-	if err := f.store.ReplaceTools(t.Context(), "srv", func(kept []connectors.Tool) []connectors.Tool {
+	if err := f.store.ReplaceTools(t.Context(), f.kept(t, "srv"), func(kept []connectors.Tool) []connectors.Tool {
 		kept[1].InputSchema = json.RawMessage(`{"type":"object","properties":[]}`)
 		return kept
 	}); err != nil {

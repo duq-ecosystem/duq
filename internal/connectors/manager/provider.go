@@ -244,21 +244,17 @@ func unreadable(schema json.RawMessage) bool {
 }
 
 // kept returns every kept tool that is not off and whose schema Duq reads, of every connector, by the connector's name
-// and the tool's position. A connector removed while they are read has none.
+// and the tool's position, from one read of the store.
 func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []serverTool
-	for _, c := range list {
-		kept, _, err := m.tools(ctx, c.Name)
-		if err != nil {
-			return nil, err
-		}
-		for _, t := range kept {
+	for _, l := range list {
+		for _, t := range l.Tools {
 			if t.State != connectors.Off && !unreadable(t.InputSchema) {
-				out = append(out, serverTool{Connector: c, Tool: t})
+				out = append(out, serverTool{Connector: l.Connector, Tool: t})
 			}
 		}
 	}
@@ -329,18 +325,21 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	if err != nil || wrong != "" {
 		return "", nil, wrong, err
 	}
-	c, told, err := p.manager.known(ctx, args.Connector, notConnected(args.Connector))
+	var card string
+	told, err := p.manager.on(ctx, args.Connector, func(c connectors.Connector, found bool) (string, error) {
+		if !found {
+			return notConnected(args.Connector), nil
+		}
+		_, named, err := p.manager.named(ctx, c, args.Tools)
+		args.Tools = named
+		card = "Set " + toolCount(len(named)) + " of " + c.Title + " to " + args.State
+		return "", err
+	})
 	if told != "" || err != nil {
 		return "", nil, told, err
 	}
-	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
-	if err != nil {
-		removed, err := unlessRemoved(args.Connector, "", err)
-		return "", nil, removed, err
-	}
-	args.Tools = named
 	frozen, err := json.Marshal(args)
-	return "Set " + toolCount(len(named)) + " of " + c.Title + " to " + args.State, frozen, "", err
+	return card, frozen, "", err
 }
 
 // removeCard returns the line of the server the call removes as the card, with the arguments as they are.
@@ -349,16 +348,17 @@ func (p *Provider) removeCard(ctx context.Context, arguments json.RawMessage) (s
 	if err != nil || wrong != "" {
 		return "", nil, wrong, err
 	}
-	c, told, err := p.manager.known(ctx, args.Connector, notConnected(args.Connector))
-	if told != "" || err != nil {
-		return "", nil, told, err
+	c, err := p.manager.store.Get(ctx, args.Connector)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return "", nil, notConnected(args.Connector), nil
 	}
-	return "Remove " + c.Title + " — " + c.URL, arguments, "", nil
+	return "Remove " + c.Title + " — " + c.URL, arguments, "", err
 }
 
 // call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
-// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and so is the manager's own
-// errSignedOut, which the port returns in the chain of its error; any other error is the core's.
+// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and so are
+// connectors.ErrSignedOut, which the port returns in the chain of its error, and a sign-in that found the connector
+// gone; any other error is the core's.
 func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	kept, err := m.kept(ctx)
 	if err != nil {
@@ -375,12 +375,15 @@ func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessa
 	}
 	res, failed, err := m.client.Call(ctx, server, tool.Name, arguments)
 	switch {
-	case errors.Is(err, errSignedOut):
-		return tools.Result{Content: connector.Title + " did not answer: " + errSignedOut.Error(), IsError: true}, nil
+	case errors.Is(err, connectors.ErrSignedOut):
+		return tools.Result{Content: connector.Title + " did not answer: " + connectors.ErrSignedOut.Error(), IsError: true}, nil
 	case err != nil:
 		return tools.Result{}, err
 	case failed.Kind == connectors.Refused:
-		text, err := m.begin(ctx, connector, true)
+		text, err := m.begin(ctx, connector)
+		if errors.Is(err, connectors.ErrNotFound) {
+			return tools.Result{Content: notConnected(connector.Name), IsError: true}, nil
+		}
 		return tools.Result{Content: text, IsError: true}, err
 	case failed.Kind != 0:
 		return tools.Result{Content: connector.Title + " did not answer: " + failed.Cause.Error(), IsError: true}, nil

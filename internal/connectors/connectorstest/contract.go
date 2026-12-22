@@ -32,14 +32,17 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 		run  func(t *testing.T, s Stores)
 	}{
 		{name: "an_added_connector_is_read_back_not_connected", run: func(t *testing.T, s Stores) {
+			given := sample("a")
+			given.ID, given.Connected = "given", true
+
+			added := add(t, s, given)
+
 			want := sample("a")
-			want.Connected = true
-			add(t, s, want)
-
-			got, err := s.Get(t.Context(), "a")
-
-			want.Connected = false
-			if err != nil || !reflect.DeepEqual(got, want) {
+			want.ID = added.ID
+			if added.ID == "" || added.ID == "given" || !reflect.DeepEqual(added, want) {
+				t.Errorf("Add(%q) = %+v; want %+v with an identity of the store's", "a", added, want)
+			}
+			if got, err := s.Get(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "a", got, err, want)
 			}
 			if _, err := s.Get(t.Context(), "b"); !errors.Is(err, connectors.ErrNotFound) {
@@ -58,13 +61,12 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			}
 		}},
 		{name: "a_taken_name_keeps_the_first_connector", run: func(t *testing.T, s Stores) {
-			first := sample("a")
-			add(t, s, first)
+			first := add(t, s, sample("a"))
 			second := sample("a")
-			second.Title, second.SignIn = "Another", "https://as.test/authorize?state=2"
+			second.Title, second.URL, second.SignIn = "Another", "https://another.example/mcp", "https://as.test/authorize?state=2"
 
-			if err := s.Add(t.Context(), second); err != nil {
-				t.Errorf("Add(%q) of a taken name = %v; want nil", second.Name, err)
+			if got, err := s.Add(t.Context(), second); err != nil || !reflect.DeepEqual(got, first) {
+				t.Errorf("Add(%q) of a taken name = %+v, %v; want the first connector %+v, nil", second.Name, got, err, first)
 			}
 			if got, err := s.Get(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, first) {
 				t.Errorf("Get(%q) = %+v, %v; want the first connector %+v, nil", "a", got, err, first)
@@ -77,11 +79,14 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			for _, name := range []string{"b", "c", "a"} {
 				add(t, s, sample(name))
 			}
+			setTools(t, s, "b", tool(1, "y", connectors.Free), tool(0, "x", connectors.Asks))
 
 			got, err := s.List(t.Context())
 
-			want := []connectors.Connector{sample("a"), sample("b"), sample("c")}
-			if err != nil || !reflect.DeepEqual(got, want) {
+			listed := []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Free)}
+			want := []connectors.Listed{{Connector: sample("a")}, {Connector: sample("b"), Tools: listed}, {Connector: sample("c")}}
+			want[1].Connector.Connected = true
+			if err != nil || !reflect.DeepEqual(plain(got), want) {
 				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, want)
 			}
 		}},
@@ -99,16 +104,8 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			if got := readTools(t, s, "b"); len(got) != 0 {
 				t.Errorf("Tools(%q) of a connector without tools = %+v; want none", "b", got)
 			}
-			connected := sample("a")
-			connected.Connected = true
-			if got, err := s.Get(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, connected) {
-				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "a", got, err, connected)
-			}
-			if err := s.ReplaceTools(t.Context(), "c", func([]connectors.Tool) []connectors.Tool { return nil }); !errors.Is(err, connectors.ErrNotFound) {
-				t.Errorf("ReplaceTools(%q) of an absent connector = %v; want %v", "c", err, connectors.ErrNotFound)
-			}
-			if _, err := s.Tools(t.Context(), "c"); !errors.Is(err, connectors.ErrNotFound) {
-				t.Errorf("Tools(%q) of an absent connector = %v; want %v", "c", err, connectors.ErrNotFound)
+			if got := kept(t, s, "a"); !got.Connected {
+				t.Errorf("Get(%q) = %+v; want it connected", "a", got)
 			}
 		}},
 		{name: "a_store_keeps_the_states_it_is_given", run: func(t *testing.T, s Stores) {
@@ -116,7 +113,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			setTools(t, s, "a", tool(0, "x", connectors.Free), tool(1, "y", connectors.Off))
 			var given []connectors.Tool
 
-			err := s.ReplaceTools(t.Context(), "a", func(present []connectors.Tool) []connectors.Tool {
+			err := s.ReplaceTools(t.Context(), kept(t, s, "a"), func(present []connectors.Tool) []connectors.Tool {
 				given = present
 				return []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks)}
 			})
@@ -144,11 +141,6 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("Tools(%q) of another connector = %+v; want it unchanged, %+v", "b", got, []connectors.Tool{tool(0, "x", connectors.Asks)})
 			}
 		}},
-		{name: "a_state_set_of_an_absent_connector_is_not_found", run: func(t *testing.T, s Stores) {
-			if err := s.SetState(t.Context(), "b", []string{"x"}, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
-				t.Errorf("SetState(%q, [x]) of an absent connector = %v; want %v", "b", err, connectors.ErrNotFound)
-			}
-		}},
 		{name: "a_state_set_before_a_replacement_that_reorders_the_tools_lands_on_the_tool_of_its_name", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
 			setTools(t, s, "a", tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
@@ -172,26 +164,50 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			}
 		}},
 		{name: "a_removed_connector_is_gone_with_its_tools_and_a_new_one_of_its_name_has_none", run: func(t *testing.T, s Stores) {
-			add(t, s, sample("a"))
+			first := add(t, s, sample("a"))
 			add(t, s, sample("b"))
 			setTools(t, s, "a", tool(0, "x", connectors.Free))
 
-			if err := s.Remove(t.Context(), "a"); err != nil {
+			if err := s.Remove(t.Context(), first); err != nil {
 				t.Fatalf("Remove(%q) = %v; want nil", "a", err)
 			}
 
 			if _, err := s.Get(t.Context(), "a"); !errors.Is(err, connectors.ErrNotFound) {
 				t.Errorf("Get(%q) of a removed connector = %v; want %v", "a", err, connectors.ErrNotFound)
 			}
-			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(got, []connectors.Connector{sample("b")}) {
-				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, []connectors.Connector{sample("b")})
+			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(plain(got), []connectors.Listed{{Connector: sample("b")}}) {
+				t.Errorf("List() = %+v, %v; want %q alone, nil", got, err, "b")
+			}
+			second := add(t, s, sample("a"))
+			if got := readTools(t, s, "a"); len(got) != 0 || second.ID == first.ID {
+				t.Errorf("a connector added again has the tools %+v and the identity %q; want none, and another than %q", got, second.ID, first.ID)
+			}
+		}},
+		{name: "what_is_asked_for_a_removed_connector_leaves_the_one_kept_under_its_name", run: func(t *testing.T, s Stores) {
+			first := add(t, s, sample("a"))
+			if err := s.Remove(t.Context(), first); err != nil {
+				t.Fatalf("Remove(%q) = %v; want nil", "a", err)
 			}
 			add(t, s, sample("a"))
-			if got := readTools(t, s, "a"); len(got) != 0 {
-				t.Errorf("Tools(%q) of a connector added again = %+v; want none", "a", got)
+			setTools(t, s, "a", tool(0, "x", connectors.Asks))
+			none := func([]connectors.Tool) []connectors.Tool { return nil }
+
+			_, read := s.Tools(t.Context(), first)
+			_, link := s.SetSignIn(t.Context(), first, "https://as.test/authorize?state=1")
+			for name, err := range map[string]error{
+				"ReplaceTools": s.ReplaceTools(t.Context(), first, none), "Tools": read, "SetSignIn": link,
+				"SetState": s.SetState(t.Context(), first, []string{"x"}, connectors.Free),
+			} {
+				if !errors.Is(err, connectors.ErrNotFound) {
+					t.Errorf("%s of a removed connector = %v; want %v", name, err, connectors.ErrNotFound)
+				}
 			}
-			if err := s.Remove(t.Context(), "c"); !errors.Is(err, connectors.ErrNotFound) {
-				t.Errorf("Remove(%q) of an absent connector = %v; want %v", "c", err, connectors.ErrNotFound)
+			if err := s.Remove(t.Context(), first); err != nil {
+				t.Errorf("Remove(%q) again = %v; want nil", "a", err)
+			}
+			second := kept(t, s, "a")
+			if got := readTools(t, s, "a"); !second.Connected || second.SignIn != "" || !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
+				t.Errorf("the connector kept under the name is %+v with the tools %+v; want it connected, without a link, with x asking", second, got)
 			}
 		}},
 		{name: "the_first_link_of_a_sign_in_is_kept_until_it_is_set_to_none_or_the_tools_are_replaced", run: func(t *testing.T, s Stores) {
@@ -201,23 +217,20 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			add(t, s, sample("b"))
 			set := func(name, link, held string) {
 				t.Helper()
-				if got, err := s.SetSignIn(t.Context(), name, link); err != nil || got != held {
+				if got, err := s.SetSignIn(t.Context(), kept(t, s, name), link); err != nil || got != held {
 					t.Fatalf("SetSignIn(%q, %q) = %q, %v; want %q, nil", name, link, got, err, held)
 				}
 			}
 			set("b", second.SignIn, second.SignIn)
 			set("b", given.SignIn, second.SignIn)
-			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(got, []connectors.Connector{sample("a"), second}) {
-				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, []connectors.Connector{sample("a"), second})
+			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(plain(got), []connectors.Listed{{Connector: sample("a")}, {Connector: second}}) {
+				t.Errorf("List() = %+v, %v; want %q without a link and %q with %q, nil", got, err, "a", "b", second.SignIn)
 			}
 			set("b", "", "")
 			set("a", given.SignIn, given.SignIn)
 			setTools(t, s, "a", tool(0, "x", connectors.Asks))
-			if got, err := s.List(t.Context()); err != nil || len(got) != 2 || !got[0].Connected || got[0].SignIn+got[1].SignIn != "" {
+			if got, err := s.List(t.Context()); err != nil || len(got) != 2 || !got[0].Connector.Connected || got[0].Connector.SignIn+got[1].Connector.SignIn != "" {
 				t.Errorf("List() = %+v, %v; want a connected and neither with a link, nil", got, err)
-			}
-			if _, err := s.SetSignIn(t.Context(), "c", given.SignIn); !errors.Is(err, connectors.ErrNotFound) {
-				t.Errorf("SetSignIn(%q, %q) of an absent connector = %v; want %v", "c", given.SignIn, err, connectors.ErrNotFound)
 			}
 		}},
 	}
@@ -237,12 +250,37 @@ func sample(name string) connectors.Connector {
 	}
 }
 
-// add keeps c in s.
-func add(t *testing.T, s Stores, c connectors.Connector) {
+// add keeps c in s and returns it as it is kept.
+func add(t *testing.T, s Stores, c connectors.Connector) connectors.Connector {
 	t.Helper()
-	if err := s.Add(t.Context(), c); err != nil {
+	added, err := s.Add(t.Context(), c)
+	if err != nil {
 		t.Fatalf("Add(%q) = %v; want nil", c.Name, err)
 	}
+	return added
+}
+
+// kept returns the connector name of s.
+func kept(t *testing.T, s Stores, name string) connectors.Connector {
+	t.Helper()
+	c, err := s.Get(t.Context(), name)
+	if err != nil {
+		t.Fatalf("Get(%q) = %v; want nil", name, err)
+	}
+	return c
+}
+
+// plain returns list with every connector without its identity, and with no tools where a connector has none.
+func plain(list []connectors.Listed) []connectors.Listed {
+	out := make([]connectors.Listed, len(list))
+	for i, l := range list {
+		l.Connector.ID = ""
+		if len(l.Tools) == 0 {
+			l.Tools = nil
+		}
+		out[i] = l
+	}
+	return out
 }
 
 // tool returns a tool at position named name in the state st.
@@ -256,7 +294,7 @@ func tool(position int, name string, st connectors.State) connectors.Tool {
 // setTools replaces the tools of the connector name in s by tools.
 func setTools(t *testing.T, s Stores, name string, tools ...connectors.Tool) {
 	t.Helper()
-	if err := s.ReplaceTools(t.Context(), name, func([]connectors.Tool) []connectors.Tool { return tools }); err != nil {
+	if err := s.ReplaceTools(t.Context(), kept(t, s, name), func([]connectors.Tool) []connectors.Tool { return tools }); err != nil {
 		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
 	}
 }
@@ -264,7 +302,7 @@ func setTools(t *testing.T, s Stores, name string, tools ...connectors.Tool) {
 // reorder replaces the two tools of the connector name in s by the same two, the second first, each with its state.
 func reorder(t *testing.T, s Stores, name string) {
 	t.Helper()
-	if err := s.ReplaceTools(t.Context(), name, func(present []connectors.Tool) []connectors.Tool {
+	if err := s.ReplaceTools(t.Context(), kept(t, s, name), func(present []connectors.Tool) []connectors.Tool {
 		return []connectors.Tool{tool(0, present[1].Name, present[1].State), tool(1, present[0].Name, present[0].State)}
 	}); err != nil {
 		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
@@ -274,7 +312,7 @@ func reorder(t *testing.T, s Stores, name string) {
 // readTools returns the tools of the connector name in s.
 func readTools(t *testing.T, s Stores, name string) []connectors.Tool {
 	t.Helper()
-	got, err := s.Tools(t.Context(), name)
+	got, err := s.Tools(t.Context(), kept(t, s, name))
 	if err != nil {
 		t.Fatalf("Tools(%q) = %v; want nil", name, err)
 	}
@@ -284,7 +322,7 @@ func readTools(t *testing.T, s Stores, name string) []connectors.Tool {
 // setState sets the state of the tools of the connector name in s.
 func setState(t *testing.T, s Stores, name string, st connectors.State, tools ...string) {
 	t.Helper()
-	if err := s.SetState(t.Context(), name, tools, st); err != nil {
+	if err := s.SetState(t.Context(), kept(t, s, name), tools, st); err != nil {
 		t.Fatalf("SetState(%q, %v, %v) = %v; want nil", name, tools, st, err)
 	}
 }
@@ -428,12 +466,16 @@ func (g *Grants) Keep(_ context.Context, grant json.RawMessage) error {
 	return g.Failed
 }
 
-// Renew gives renew the grant in force and keeps what it returns when that differs.
+// Renew gives renew the grant in force and keeps what it returns when that differs, or returns
+// connectors.ErrSignedOut when none is kept.
 func (g *Grants) Renew(_ context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.Failed != nil {
 		return g.Failed
+	}
+	if len(g.Kept) == 0 {
+		return connectors.ErrSignedOut
 	}
 	last := g.Kept[len(g.Kept)-1]
 	renewed, err := renew(last)
