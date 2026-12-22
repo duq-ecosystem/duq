@@ -124,25 +124,26 @@ func answered(ctx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", errDisconnected, err)
 }
 
-// Authenticate is the stream interceptor of the server the nodes open their tunnels on. The name must match the node
-// name pattern, and the SHA-256 of the key must equal the one kept under node/<name>; otherwise the stream ends with
+// Authenticate is the stream interceptor of the server the nodes open their tunnels on. The name must be a
+// nodes.Name and the key a nodes.Key whose hash equals the one kept under node/<name>; otherwise the stream ends with
 // the status Unauthenticated before it reaches handler.
 func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 	ctx := ss.Context()
-	n := name(ctx)
 	md, _ := metadata.FromIncomingContext(ctx)
-	key, bearer := strings.CutPrefix(first(md.Get(tunnel.KeyHeader)), tunnel.KeyScheme)
-	if !bearer || !nodes.ValidName(n) {
+	text, bearer := strings.CutPrefix(first(md.Get(tunnel.KeyHeader)), tunnel.KeyScheme)
+	n, nameErr := nodes.ParseName(name(ctx))
+	key, keyErr := nodes.ParseKey(text)
+	if !bearer || nameErr != nil || keyErr != nil {
 		return errRefused
 	}
-	kept, err := l.keys.Get(ctx, secrets.Node(n))
+	kept, err := l.keys.Get(ctx, secrets.Node(n.String()))
 	if errors.Is(err, secrets.ErrNotFound) {
 		return errRefused
 	}
 	if err != nil {
 		return err
 	}
-	if subtle.ConstantTimeCompare([]byte(nodes.KeyHash(key)), []byte(kept)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(key.Hash()), []byte(kept)) != 1 {
 		return errRefused
 	}
 	return handler(srv, ss)

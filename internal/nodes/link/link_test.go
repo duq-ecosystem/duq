@@ -42,8 +42,12 @@ type core struct {
 
 func newCore(t *testing.T) core {
 	t.Helper()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	store := secretstest.New()
-	if err := store.Put(t.Context(), secrets.Node("alpha"), nodes.KeyHash(alphaKey)); err != nil {
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
 		t.Fatal(err)
 	}
 	l := link.New(store)

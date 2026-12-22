@@ -10,16 +10,11 @@ import (
 	"regexp"
 )
 
-// NamePattern is the pattern of a node name.
-const NamePattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
-
-var namePattern = regexp.MustCompile(NamePattern)
+// namePattern is the pattern of a node name.
+var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // ErrInvalidName is the error of a name outside the node name pattern.
 var ErrInvalidName = errors.New("invalid node name")
-
-// ValidName reports whether name is the name of a node.
-func ValidName(name string) bool { return namePattern.MatchString(name) }
 
 // Name is the name of a node. Only ParseName builds one.
 type Name struct{ text string }
@@ -72,19 +67,6 @@ func (k Key) Text() string { return k.text }
 // Hash is what the store of secrets keeps of the key: the SHA-256 of its text, as lowercase hexadecimal digits.
 func (k Key) Hash() string {
 	sum := sha256.Sum256([]byte(k.text))
-	return hex.EncodeToString(sum[:])
-}
-
-// ValidKey reports whether key has the form of a node's key: KeyDigits hexadecimal digits.
-func ValidKey(key string) bool {
-	_, err := hex.DecodeString(key)
-	return len(key) == KeyDigits && err == nil
-}
-
-// KeyHash is what the store of secrets keeps of a node's key: the SHA-256 of its text, as lowercase hexadecimal
-// digits.
-func KeyHash(key string) string {
-	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])
 }
 
