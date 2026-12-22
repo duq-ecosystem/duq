@@ -121,6 +121,9 @@ func TestTheErrorOfACommandNamesTheMessageAndTheCommand(t *testing.T) {
 		if err := stop(); err == nil {
 			t.Error("Run() = nil; want the error of the command")
 		}
+		if got := typesAfter(t, p.Journal, greeting); len(got) != 0 {
+			t.Errorf("the journal holds %v; want nothing", got)
+		}
 	})
 }
 

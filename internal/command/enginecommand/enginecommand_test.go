@@ -105,7 +105,7 @@ func TestPipelineTheEngineCommandDoesNotSeeALaterChangeOfTheNamesItWasGiven(t *t
 
 	err := c.Run(t.Context(), command.Call{Reply: func(_ context.Context, r command.Reply) error { got = r; return nil }})
 
-	if err != nil || got.Plain != "Switch: /engine one" {
-		t.Errorf("Run() = %v and replied %+v; want nil and the plain line %q", err, got, "Switch: /engine one")
+	if want := []command.Choice{{Argument: "one", Label: "one"}}; err != nil || !reflect.DeepEqual(got.Choices, want) || got.Plain != "Switch: /engine one" {
+		t.Errorf("Run() = %v and replied %+v; want nil, the one choice %+v and the plain line %q", err, got, want, "Switch: /engine one")
 	}
 }
