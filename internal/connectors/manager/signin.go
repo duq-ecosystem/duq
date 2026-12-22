@@ -90,21 +90,24 @@ func (s *SignIns) join(name string) (*signIn, context.Context, bool) {
 func (s *SignIns) forget(name string) {
 	s.mu.Lock()
 	p, ok := s.under[name]
+	delete(s.under, name)
 	s.mu.Unlock()
 	if ok {
 		p.stop()
-		s.end(name, p)
 		<-p.done
 	}
 }
 
-// end forgets the sign-in p of the connector name.
-func (s *SignIns) end(name string, p *signIn) {
+// end forgets the sign-in p of the connector name, and reports whether it was under way until now: forget had not
+// ended it.
+func (s *SignIns) end(name string, p *signIn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.under[name] == p {
+	under := s.under[name] == p
+	if under {
 		delete(s.under, name)
 	}
+	return under
 }
 
 // signInFor is what a sign-in is for: the words that ask the owner to open its link, the end of a sign-in that
@@ -155,7 +158,7 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 }
 
 // signIn runs the sign-in p to the server of c within its bounds, then the end of f outside them, tells its end, and
-// releases its context ctx when it returns. A sign-in ended by forget or by the core's stop, which cancel ctx, gives
+// releases its context ctx when it returns. A sign-in ended by forget, or by the core's stop before its link, gives
 // no notice, and tells a request that waits for its link that it was stopped.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	defer close(p.done)
@@ -165,8 +168,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 	if failed == nil && err == nil {
 		text, err = f.end(ctx, definitions)
 	}
-	m.signIns.end(c.Name, p)
-	if ctx.Err() != nil {
+	if !m.signIns.end(c.Name, p) || ctx.Err() != nil && !p.linked() {
 		p.give("", c.Title+" did not sign in: its sign-in was stopped", nil)
 		return
 	}
@@ -188,7 +190,7 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn
 	})
 	definitions, signedOut, err := m.signedIn(signing, c, p)
 	if signedOut != nil {
-		return nil, signInEnd(signing, c, p.linked(), signedOut), err
+		return nil, signInEnd(signing, c, ctx.Err() != nil, p.linked(), signedOut), err
 	}
 	return definitions, nil, err
 }
@@ -214,9 +216,9 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor,
 	}
 }
 
-// signInEnd returns the text of a sign-in to the server of c in signing that failed with failed, and gave a link
-// when linked.
-func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) said {
+// signInEnd returns the text of a sign-in to the server of c in signing that failed with failed, was ended by the
+// core's stop when stopped, and gave a link when linked.
+func signInEnd(signing context.Context, c connectors.Connector, stopped, linked bool, failed error) said {
 	text := said{theirs(c.Title)}
 	var refused connectors.RefusalError
 	switch {
@@ -228,6 +230,8 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, fai
 		return text
 	case errors.Is(failed, connectors.ErrNoSignIn):
 		return append(text, ours(" asks for a sign-in over a transport Duq cannot sign in over."))
+	case stopped:
+		return append(text, ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good."))
 	case signing.Err() != nil && !linked:
 		return append(text, ours(" did not sign in: its sign-in did not start in time"))
 	case signing.Err() != nil:
