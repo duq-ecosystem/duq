@@ -85,8 +85,9 @@ No package, port, table, variable of the configuration, message of `proto/` or l
 |---|---|---|
 | `antigravity.requestLimit` | New constant, 191,589: the most bytes of text of one request the runtime was measured to pass with nothing cut; its comment names this design | D-1 |
 | `antigravity.goesOn` | New constant: the note a request that is not the last ends with | D-2 |
-| `antigravity.requests` | New, in `antigravity.go`: the requests of a prompt, each its text blocks; replaces `blocks` | D-2 |
+| `antigravity.requests` | New, in `antigravity.go`: the requests of a prompt, each its text blocks; `Step` calls it in place of `blocks`, which it uses for a prompt within the bound | D-2 |
 | `Engine.Step` | Prompts the session with each request in order; the answer of the last is the step's | D-3 |
+| `runtime.prompt` | Takes the call it runs, which `Step` builds | D-3 |
 | `call.carries` | New field of `runtime.go`: the call of a request that only carries the context | D-3 |
 | `runtime.SessionUpdate`, `runtime.RequestPermission` | Write nothing of a call that only carries the context, and reject its every permission request | D-3 |
 
@@ -122,10 +123,15 @@ No package, port, table, variable of the configuration, message of `proto/` or l
   none of its chunks to the step's `Written`, so no draft shows `OK`; `RequestPermission` answers its every
   request `reject once`, logged as any rejection is, so the history cannot run a tool; its response goes through
   `call.answer`, so a refusal, a cut answer or an answer without usage fails the step with the error it has today,
-  and its answer and usage are otherwise dropped. A rejection in such a request does not make the step
-  `engine.ErrToolRejected`: that rule is of the request whose text is the reply. The step's reply is the answer of
+  and its answer and usage are otherwise dropped. The step's reply is the answer of
   the last request, with its usage: the input the runtime reports there, cache reads included, is the whole
   context, which is what `engine.Reply.Usage` promises and what `context-compaction` reads.
+
+  The usage of the carrying requests is not counted, though each is a model call the account pays for:
+  `runtime-contract` states that `Reply.Usage` is the counts of the step's last model call and that a step with
+  several model calls does not add them, because the agent reads the size of the context off that usage. Their sum
+  would make a conversation look larger than it is and compact it early. Counting what a step costs apart from the
+  size of its context needs a field the port does not have, and is not part of this change.
 
   A step that fails between requests returns no session; the agent names none in the next call, and the adapter
   builds a new one from the context.

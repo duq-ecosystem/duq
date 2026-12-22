@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/coder/acp-go-sdk"
 
@@ -50,6 +52,14 @@ const sessionNotFound = -32002
 
 // authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
 const authenticationRequired = -32000
+
+// requestLimit is the most bytes of text of one request the runtime passes to the model with nothing cut: it gives
+// the model 192,000 bytes of a request it wraps, its own trailer after the text included, and drops the rest without
+// an error. Measured on the Antigravity CLI 1.5.32 (the change context-fits-runtime).
+const requestLimit = 191589
+
+// goesOn ends every request of a prompt but the last.
+const goesOn = "\n\n[This message is one part of a longer one and stops where the next part goes on. Do not act on it and call no tool. Reply with the single word OK.]"
 
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() adapter.Adapter {
@@ -109,7 +119,8 @@ func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd 
 }
 
 // Step gives the context to the runtime in the session of the request, or in a session built from the context, with
-// the tools of the offer, giving written what the model writes.
+// the tools of the offer, giving written what the model writes. A prompt the runtime would cut is given as several
+// requests in order; the answer of the last is the step's, and the failure of any fails it.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
 		rt, err := e.running(ctx, req.System, offer)
@@ -123,13 +134,20 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
-		c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), written)
-		if err != nil {
-			return process.Answer{}, rt.cause(err)
+		var answer process.Answer
+		reqs := requests(transcript.Prompt(req, fresh))
+		for i, blocks := range reqs {
+			c := &call{session: acp.SessionId(session), written: written, carries: i < len(reqs)-1}
+			resp, err := rt.prompt(ctx, c, blocks)
+			if err != nil {
+				return process.Answer{}, rt.cause(err)
+			}
+			if answer, err = c.answer(resp); err != nil {
+				return process.Answer{}, err
+			}
 		}
-		answer, err := c.answer(resp)
 		answer.Session = session
-		return answer, err
+		return answer, nil
 	})
 }
 
@@ -160,7 +178,28 @@ func writeFiles(dir, system string, tools bool) error {
 	return nil
 }
 
-// blocks returns the prompt of a call as text blocks.
+// requests returns the requests a prompt is given to the runtime as, each its text blocks. A prompt within requestLimit
+// is one request of a block per text. A larger one is its texts joined, as the runtime joins them, in pieces of one
+// block each: every piece but the last is the longest that ends at a character's boundary and is within requestLimit
+// with goesOn after it.
+func requests(prompt []string) [][]acp.ContentBlock {
+	rest := strings.Join(prompt, "")
+	if len(rest) <= requestLimit {
+		return [][]acp.ContentBlock{blocks(prompt)}
+	}
+	var out [][]acp.ContentBlock
+	for len(rest) > requestLimit {
+		cut := requestLimit - len(goesOn)
+		for !utf8.RuneStart(rest[cut]) {
+			cut--
+		}
+		out = append(out, []acp.ContentBlock{acp.TextBlock(rest[:cut] + goesOn)})
+		rest = rest[cut:]
+	}
+	return append(out, []acp.ContentBlock{acp.TextBlock(rest)})
+}
+
+// blocks returns the texts as text blocks.
 func blocks(prompt []string) []acp.ContentBlock {
 	out := make([]acp.ContentBlock, 0, len(prompt))
 	for _, text := range prompt {

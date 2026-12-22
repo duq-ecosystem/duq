@@ -9,15 +9,15 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 2. The adapter
 
-- [ ] 2.1 `Pipeline: A prompt at the bound is one request and a byte more makes two`: `requestLimit`, `goesOn` and
-  `requests` in `antigravity.go`; `blocks` goes
-- [ ] 2.2 `Pipeline: The pieces of a prompt are its text whole`: a row of the same test, with a character of several
+- [x] 2.1 `Pipeline: A prompt at the bound is one request and a byte more makes two`: `requestLimit`, `goesOn` and
+  `requests` in `antigravity.go`
+- [x] 2.2 `Pipeline: The pieces of a prompt are its text whole`: a row of the same test, with a character of several
   bytes at the cut
-- [ ] 2.3 `Pipeline: A prompt above the bound reaches the session as requests in order`: the loop of `Step`
-- [ ] 2.4 `Pipeline: A request that only carries the context writes nothing and runs no tool`: `call.carries`,
+- [x] 2.3 `Pipeline: A prompt above the bound reaches the session as requests in order`: the loop of `Step`
+- [x] 2.4 `Pipeline: A request that only carries the context writes nothing and runs no tool`: `call.carries`,
   `SessionUpdate`, `RequestPermission`
-- [ ] 2.5 `Pipeline: A carrying request that fails fails the step`
-- [ ] 2.6 The replays of the recordings stay green (regression tests): a prompt within the bound is one request of
+- [x] 2.5 `Pipeline: A carrying request that fails fails the step`
+- [x] 2.6 The replays of the recordings stay green (regression tests): a prompt within the bound is one request of
   the same blocks
 
 ## 3. Checks

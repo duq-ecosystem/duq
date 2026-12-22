@@ -41,6 +41,9 @@ type runtime struct {
 type call struct {
 	session acp.SessionId
 	written *step.Written
+	// carries is set for a request of a prompt that is not its last: it only carries the context, so nothing of it is
+	// written and no tool of it is allowed.
+	carries bool
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime says so in
 	// one message chunk that begins with failureMark, and ends the prompt without usage.
 	lastChunk string
@@ -183,10 +186,9 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 	return nil
 }
 
-// prompt sends the blocks into the session and returns the call, with what the runtime sent during it, and the
-// runtime's response that ended it; written gets what the model writes.
-func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, written *step.Written) (*call, acp.PromptResponse, error) {
-	c := &call{session: acp.SessionId(session), written: written}
+// prompt sends the blocks into the session of the call c, which gets what the runtime sends during it, and returns the
+// runtime's response that ended it.
+func (rt *runtime) prompt(ctx context.Context, c *call, blocks []acp.ContentBlock) (acp.PromptResponse, error) {
 	rt.mu.Lock()
 	rt.call = c
 	rt.mu.Unlock()
@@ -196,8 +198,7 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 		rt.mu.Unlock()
 	}()
 	// Once the call is no longer the running prompt, no update reaches it.
-	resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: blocks})
-	return c, resp, err
+	return rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: blocks})
 }
 
 // answer returns the answer of the call that the runtime ended with resp.
@@ -231,7 +232,8 @@ func usage(u *acp.Usage) dialog.Usage {
 	return got
 }
 
-// SessionUpdate gives the call what the thought and text chunks of the running prompt write and the usage the runtime
+// SessionUpdate gives the call what the thought and text chunks of the running prompt write, unless the prompt only
+// carries the context, and the usage the runtime
 // reports after each of its model calls, under _meta.antigravity.turnUsage of a usage update; every other update is
 // dropped.
 func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
@@ -244,10 +246,14 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	u := params.Update
 	switch {
 	case u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil:
-		c.written.Reasoning(u.AgentThoughtChunk.Content.Text.Text)
+		if !c.carries {
+			c.written.Reasoning(u.AgentThoughtChunk.Content.Text.Text)
+		}
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
 		c.lastChunk = u.AgentMessageChunk.Content.Text.Text
-		c.written.Text(c.lastChunk)
+		if !c.carries {
+			c.written.Text(c.lastChunk)
+		}
 	case u.UsageUpdate != nil && u.UsageUpdate.Meta["antigravity"] != nil:
 		var reported struct {
 			TurnUsage acp.Usage `json:"turnUsage"`
@@ -261,12 +267,12 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 }
 
 // RequestPermission allows only offered tools originating from Duq's MCP server and rejects every other tool (A-12),
-// logging the name of the call it rejects. A request of the running prompt drops the text its model call wrote: the
-// runtime asks for every tool call.
+// logging the name of the call it rejects; in a prompt that only carries the context it rejects every tool. A request
+// of the running prompt drops the text its model call wrote: the runtime asks for every tool call.
 func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	allowed := false
 	rt.mu.Lock()
-	if c := rt.call; c != nil && c.session == params.SessionId {
+	if c := rt.call; c != nil && c.session == params.SessionId && !c.carries {
 		c.written.ToolCalled()
 		allowed = allowsTool(rt.offer.Tools, params.ToolCall)
 	}

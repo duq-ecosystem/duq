@@ -40,6 +40,9 @@ type acpAgent struct {
 	updates  []acp.SessionUpdate
 	asked    []string
 	response acp.PromptResponse
+	// carried, when it is set, is what the runtime does, in place of the three fields above, in a prompt that ends
+	// with the note that the message goes on.
+	carried *acpAgent
 	// exits makes the runtime exit during a prompt.
 	exits bool
 	// script, when it is set, is what the model does in every prompt, in place of the fields above.
@@ -93,12 +96,16 @@ func (a *acpAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.Promp
 	if a.script != nil {
 		return a.play(ctx, req.SessionId)
 	}
-	for _, u := range a.updates {
+	said := a
+	if a.carried != nil && strings.HasSuffix(req.Prompt[len(req.Prompt)-1].Text.Text, goesOn) {
+		said = a.carried
+	}
+	for _, u := range said.updates {
 		if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: req.SessionId, Update: u}); err != nil {
 			return acp.PromptResponse{}, err
 		}
 	}
-	for _, name := range a.asked {
+	for _, name := range said.asked {
 		allowed, err := a.ask(ctx, req.SessionId, name)
 		if err == nil && allowed {
 			err = a.callTool(ctx, "read_note", json.RawMessage(`{"path":"a.md"}`))
@@ -107,7 +114,7 @@ func (a *acpAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.Promp
 			return acp.PromptResponse{}, err
 		}
 	}
-	return a.response, nil
+	return said.response, nil
 }
 
 // agentFile returns the agent file the adapter wrote for the runtime.
