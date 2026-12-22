@@ -138,23 +138,21 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return p.withStore(ctx, func(db database) error {
-		s, err := p.server(ctx, cfg, db, log)
-		if err != nil {
-			return err
-		}
-		defer s.signIns.Close()
-		return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr}), s.engine.Close())
-	})
+	return p.withStore(ctx, func(db database) error { return p.serve(ctx, cfg, db, log) })
 }
 
 // setup is the core's configuration, read from the environment and checked before anything outside the process is
-// opened: its variables, the engine, and the default channel's name and adapter.
+// opened: its variables, the engine, the default channel's name and adapter, and what the connectors and the
+// discovery of tools are built from without the store.
 type setup struct {
 	config
 	engine         func(secrets.Store) (engine.Engine, error)
 	channel        string
 	channelAdapter channeladapter.Adapter
+	servers        *mcp.Client
+	catalogue      *connectorsregistry.Client
+	hub            *hub.Client
+	discover       discovery.Discovery
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.
@@ -168,75 +166,107 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		return setup{}, err
 	}
 	name, adapter, err := p.channelAdapter()
-	return setup{config: cfg, engine: eng, channel: name, channelAdapter: adapter}, err
+	if err != nil {
+		return setup{}, err
+	}
+	timeout, body := cfg.Timeout.Duration(), int64(cfg.BodyLimit)
+	servers, serversErr := mcp.New(p.open.connectors, timeout, int(cfg.ResultLimit), body, log)
+	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
+	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
+	return setup{
+		config: cfg, engine: eng, channel: name, channelAdapter: adapter, servers: servers, catalogue: catalogue,
+		hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
+	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }
 
-// server builds the core of cfg on its database db and the store of secrets in it, store: the default channel, the
-// engine, the link of the nodes, the sign-ins and the agent, with the connectors as its tools and commands and the
-// engine command.
-func (p program) server(ctx context.Context, cfg setup, db database, log *slog.Logger) (*server, error) {
-	store := db.secrets
-	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, store, log)
+// serve owns what the core of cfg runs on its database db. It builds the default channel from its kept credential
+// and has the platform accept it; then it opens the engine, the context of the run and, in it, the sign-ins, the
+// HTTP server and the link of the nodes, and from there every return passes the one closing: the end of the
+// context, of the link, of the HTTP server and its requests, of the sign-ins under way, and of the engine. It
+// returns what first ended the context, with the errors of the closing.
+func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Logger) (err error) {
+	ch, err := defaultChannel(ctx, cfg.channel, cfg.channelAdapter, p.env, db.secrets, log)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	eng, err := cfg.engine(store)
+	if err := ch.Check(ctx); err != nil {
+		return err
+	}
+	eng, err := cfg.engine(db.secrets)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, untold: make(chan error, 1)}
-	s.signIns = manager.NewSignIns(ctx)
-	timeout := cfg.Timeout.Duration()
-	servers, serversErr := mcp.New(p.open.connectors, timeout, int(cfg.ResultLimit), int64(cfg.BodyLimit), log)
-	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), int64(cfg.BodyLimit), timeout)
-	connected := manager.New(manager.Dependencies{
-		Store: db.connectors, ToolStore: db.connectorTools, Servers: servers, Registry: catalogue,
-		Featured: featured(), Keys: store, SignIns: s.signIns, Notify: s.notify,
-		Return: hub.NewClient(p.open.connectors, string(cfg.HubURL), int64(cfg.BodyLimit)),
+	work, end := context.WithCancelCause(ctx)
+	s := &server{log: log, nodes: link.New(db.secrets), signIns: manager.NewSignIns(work), end: end}
+	s.link = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
+	s.link.RegisterService(s.nodes.Service())
+	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
+		Handler:     api.Core(log, db.ping, p.revision, s.nodes),
+		BaseContext: func(net.Listener) context.Context { return work },
+	}
+	defer func() {
+		end(err)
+		s.link.Stop()
+		shut := s.http.Shutdown(context.WithoutCancel(work))
+		s.signIns.Close()
+		err = errors.Join(ended(work), shut, eng.Close())
+	}()
+	if err := s.build(cfg, db, ch, eng); err != nil {
+		return err
+	}
+	return s.run(work, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr})
+}
+
+// ended returns what ended ctx, its cause, and nil when the cause is the stop: the error context.Canceled, by what
+// it is.
+func ended(ctx context.Context) error {
+	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	return nil
+}
+
+// build builds the agent of cfg on the database db, the default channel ch and the engine eng, with the connectors
+// as its tools and commands and the engine command. It opens nothing.
+func (s *server) build(cfg setup, db database, ch channel.Channel, eng engine.Engine) (err error) {
+	s.connectors = manager.New(manager.Dependencies{
+		Store: db.connectors, ToolStore: db.connectorTools, Servers: cfg.servers, Registry: cfg.catalogue,
+		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub,
 	}, manager.Config{
-		HubURL: string(cfg.HubURL), SignInStart: timeout, SignInTimeout: cfg.SignInTimeout.Duration(),
+		HubURL: string(cfg.HubURL), SignInStart: cfg.Timeout.Duration(), SignInTimeout: cfg.SignInTimeout.Duration(),
 		Tools: int(cfg.ToolsLimit), Text: int(cfg.TextLimit),
 	})
-	s.connectors = connected
-	provider, providerErr := manager.NewProvider(connected)
-	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
-	if err := errors.Join(serversErr, catalogueErr, providerErr, discoverErr); err != nil {
-		return nil, errors.Join(err, eng.Close())
+	provider, err := manager.NewProvider(s.connectors)
+	if err != nil {
+		return err
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: log, Engine: eng, Gate: approval.NewGate(provider), Tools: discover.Of,
+		Log: s.log, Engine: eng, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
 		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: int(cfg.ContextKeepTurns)},
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{ch},
+		DefaultChannel: ch.Name(), Commands: append(s.connectors.Commands(), engineCommand), Channels: []channel.Channel{ch},
 	})
-	if err != nil {
-		return nil, errors.Join(err, eng.Close())
-	}
-	return s, nil
+	return err
 }
 
-// server is the running core.
+// server is the core that runs.
 type server struct {
 	log *slog.Logger
-	db  database
-	// ch is the default channel, the one channel the core runs.
-	ch channeladapter.Checked
-	// engine is the engine the agent calls, which the core closes when it stops.
-	engine engine.Engine
-	// nodes serves the streams of the nodes and asks the nodes through them.
+	// nodes serves the streams of the nodes and asks the nodes through them, on the server link; http is the server of
+	// the health check and of the lookup of a node. Both are built without serving, and run has them serve.
 	nodes *link.Link
+	link  *grpc.Server
+	http  *http.Server
 	// signIns are the sign-ins to the servers of the connectors, and connectors their manager, which run starts.
 	signIns    *manager.SignIns
 	connectors *manager.Manager
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
-	// untold receives the error of the first notice the agent did not take, which ends run.
-	untold chan error
-	// revision is the build revision the core reports.
-	revision string
+	// end ends the context of the run with what ended it.
+	end context.CancelCauseFunc
 }
 
 // addresses are where the core listens: for HTTP and for nodes.
@@ -244,97 +274,46 @@ type addresses struct {
 	http, nodes string
 }
 
-// run checks the channel, starts the agent, ends the sign-ins a core before it left under way, listens at the addresses
-// through open, and serves until ctx ends, a part fails or the agent does not take a notice.
-func (s *server) run(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
-	if err := s.ch.Check(ctx); err != nil {
+// run starts the agent, ends the sign-ins a core before it left under way, listens at the addresses through open,
+// and serves in work: the end of a server ends work with its error, and run returns when the agent, which work
+// ends, has returned.
+func (s *server) run(work context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
+	if err := s.agent.Start(work); err != nil {
 		return err
 	}
-	if err := s.agent.Start(ctx); err != nil {
+	if err := s.connectors.Start(work); err != nil {
 		return err
 	}
-	if err := s.connectors.Start(ctx); err != nil {
-		return err
-	}
-	listener, nodesListener, err := listen(ctx, open, addrs)
+	listener, nodesListener, err := listen(work, open, addrs)
 	if err != nil {
 		return err
 	}
-	httpServer, linkServer := s.servers(ctx)
 	s.log.Info("listening", "addr", listener.Addr().String())
-
-	work, stopWork := context.WithCancel(ctx)
-	defer stopWork()
-	// served receives the end of the HTTP server and of the link of the nodes.
-	served := make(chan error, 2)
-	go func() { served <- httpServer.Serve(listener) }()
-	go func() { served <- linkServer.Serve(nodesListener) }()
-	agentStopped := make(chan error, 1)
-	go func() { agentStopped <- s.agent.Run(work) }()
-	var failure error
-	select {
-	case failure = <-served:
-		stopWork()
-		failure = errors.Join(failure, <-agentStopped)
-	case failure = <-s.untold:
-		stopWork()
-		failure = errors.Join(failure, <-agentStopped)
-	case failure = <-agentStopped:
-	case <-ctx.Done():
-		failure = <-agentStopped
-	}
-	stopWork()
-	linkServer.Stop()
-	shutdown := context.WithoutCancel(ctx)
-	return errors.Join(failure, httpServer.Shutdown(shutdown))
+	go func() { s.end(s.http.Serve(listener)) }()
+	go func() { s.end(s.link.Serve(nodesListener)) }()
+	return s.agent.Run(work)
 }
 
-// servers returns the HTTP server of the health check and of the lookup of a node, whose requests live in ctx, and the
-// server of the link of the nodes.
-func (s *server) servers(ctx context.Context) (httpServer *http.Server, linkServer *grpc.Server) {
-	linkServer = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
-	linkServer.RegisterService(s.nodes.Service())
-	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), linkServer
-}
-
-// notify gives Duq the text as a notice. A sign-in that ends has nobody to return an error to: the error of the first
-// notice the agent did not take ends the core's run, and the outcome the notice told of is kept already.
+// notify gives Duq the text as a notice. A sign-in that ends has nobody to return an error to: the error of a notice
+// the agent did not take ends the core's run, and the outcome the notice told of is kept already.
 func (s *server) notify(ctx context.Context, text string) {
 	if err := s.agent.Notify(ctx, text); err != nil {
-		select {
-		case s.untold <- fmt.Errorf("notify Duq: %w", err):
-		default:
-		}
+		s.end(fmt.Errorf("notify Duq: %w", err))
 	}
 }
 
-// httpServer returns the HTTP server of the routes, whose requests live in ctx.
-func (s *server) httpServer(ctx context.Context, routes http.Handler) *http.Server {
-	return &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
-		Handler:     routes,
-		BaseContext: func(net.Listener) context.Context { return ctx },
-	}
-}
-
-// listen listens through open at the addresses for HTTP and for nodes. A failure names the variable of its address and
-// closes the listeners opened before it.
+// listen listens through open at the addresses for HTTP and for nodes. A failure names the variable of its address,
+// and the one of the second closes the first.
 func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses,
 ) (listener, nodesListener net.Listener, err error) {
-	var opened []net.Listener
-	for _, at := range []struct{ variable, addr string }{
-		{environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), addrs.http}, {environment.Name(func(c *config) *string { return &c.NodesAddr }), addrs.nodes},
-	} {
-		l, err := open(ctx, at.addr)
-		if err != nil {
-			err = fmt.Errorf("%s: %w", at.variable, err)
-			for _, o := range opened {
-				err = errors.Join(err, o.Close())
-			}
-			return nil, nil, err
-		}
-		opened = append(opened, l)
+	if listener, err = open(ctx, addrs.http); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), err)
 	}
-	return opened[0], opened[1], nil
+	if nodesListener, err = open(ctx, addrs.nodes); err != nil {
+		err = fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.NodesAddr }), err)
+		return nil, nil, errors.Join(err, listener.Close())
+	}
+	return listener, nodesListener, nil
 }
 
 // notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.

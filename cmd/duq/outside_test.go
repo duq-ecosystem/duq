@@ -11,7 +11,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"google.golang.org/grpc/test/bufconn"
@@ -40,9 +39,9 @@ func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
 	}
 }
 
-func TestPipelineACoreWithoutATransportOfTheConnectorsStopsAtStart(t *testing.T) {
+func TestPipelineACoreWithoutATransportOfTheConnectorsOpensNoDatabase(t *testing.T) {
 	t.Parallel()
-	open := inMemory(identitytest.New(), keptCredential(t))
+	open := closedOutside(t)
 	open.connectors = nil
 	r := runCoreWith(t, open, "rev", coreEnvironment(t))
 	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || !strings.Contains(r.stderr, "has no transport") {

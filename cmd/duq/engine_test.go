@@ -206,3 +206,31 @@ func TestEngineNamesAnAddressItCannotListenAt(t *testing.T) {
 		t.Errorf("duq engine at an address it cannot listen at left %+v; want %+v", r, want)
 	}
 }
+
+func TestPipelineAServiceStoppedBeforeItServesEndsWithoutAnError(t *testing.T) {
+	t.Parallel()
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	lis := &idle{closed: make(chan struct{})}
+	open := closedOutside(t)
+	open.listen = func(context.Context, string) (net.Listener, error) { return lis, nil }
+
+	if err := coreProgram(t, open, "", "rev", engineEnvironment(t)).run(stopped, []string{"engine"}); err != nil {
+		t.Errorf("duq engine stopped before it served ended with %v; want no error", err)
+	}
+	<-lis.closed
+}
+
+func TestPipelineAServiceWhoseListenerFailsEndsWithItsError(t *testing.T) {
+	t.Parallel()
+	lis := &idle{broken: make(chan error, 1), closed: make(chan struct{})}
+	lis.broken <- errors.New("broken")
+	open := closedOutside(t)
+	open.listen = func(context.Context, string) (net.Listener, error) { return lis, nil }
+
+	r := runCoreWith(t, open, "rev", engineEnvironment(t), "engine")
+
+	if want := (ran{code: 1, stderr: "duq: broken\n"}); r != want {
+		t.Errorf("duq engine whose listener failed left %+v; want %+v", r, want)
+	}
+}
