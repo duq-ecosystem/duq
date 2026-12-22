@@ -6,7 +6,8 @@ Two texts of the connectors were seen wrong on the production installation, and 
   that every tool of a server asks first, and how a key is given. That text is written for the model. The card
   does not say in words which server is set, to which state, or how many tools.
 - Setting one tool is answered `<title>: 1 tools set to <state>.`, and a connection of one tool
-  `<title> is connected as <name> with 1 tools: …`.
+  `<title> is connected as <name> with 1 tools: …`, and the description of `tool_search` that counts a server's
+  tools `<server>: 1 tools`.
 
 ## What Changes
 

@@ -61,7 +61,7 @@ refusal, the text of another failure of the server. The answer of the request th
 - **GIVEN** the bound of 1 tool, and a sign-in under way, whose link was given, to `srv.test`, which lists `find` and
   `search`
 - **WHEN** the callback comes with its `state` and a code the authorization server accepts
-- **THEN** the notice is `"srv.test" is connected as "srv-test" with 1 tools: "find".`, the line
+- **THEN** the notice is `"srv.test" is connected as "srv-test" with 1 tool: "find".`, the line
   `Left out: "search"` and the line `Every tool asks the owner before it runs.`
 
 #### Scenario: Pipeline: A failure of the server is quoted in the notice

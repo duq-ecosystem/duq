@@ -115,7 +115,7 @@ type callArguments struct {
 }
 
 // listing returns one line for each group of the deferred tools of all, in the order of its first tool:
-// "<group>: <name>, <name>", or "<group>: <n> tools" when those lines are longer than the listing limit.
+// "<group>: <name>, <name>", or "<group>: <n> tools" ("1 tool" for one) when those lines are longer than the listing limit.
 func (p *Provider) listing(all []tools.Tool) string {
 	var groups []string
 	names := map[string][]string{}
@@ -137,6 +137,9 @@ func (p *Provider) listing(all []tools.Tool) string {
 	}
 	for i, g := range groups {
 		lines[i] = g + ": " + strconv.Itoa(len(names[g])) + " tools"
+		if len(names[g]) == 1 {
+			lines[i] = g + ": 1 tool"
+		}
 	}
 	return strings.Join(lines, "\n")
 }

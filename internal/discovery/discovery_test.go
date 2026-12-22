@@ -102,8 +102,8 @@ func TestTheDescriptionListsTheServersWithTheirTools(t *testing.T) {
 
 func TestALongListBecomesTheNumbersOfTools(t *testing.T) {
 	t.Parallel()
-	if got := searchDescription(t, 10); !strings.HasSuffix(got, "\na: 2 tools\nb: 1 tools") {
-		t.Errorf("List() gave tool_search the description %q; want it to end with the lines a: 2 tools and b: 1 tools", got)
+	if got := searchDescription(t, 10); !strings.HasSuffix(got, "\na: 2 tools\nb: 1 tool") {
+		t.Errorf("List() gave tool_search the description %q; want it to end with the lines a: 2 tools and b: 1 tool", got)
 	}
 }
 
