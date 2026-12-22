@@ -78,7 +78,8 @@ func NewProvider(manager *Manager) (*Provider, error) {
 		{tools.Tool{
 			Name: toolConnect,
 			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
-				"confirms it first." + asksFirst,
+				"confirms it first. A sign-in link is never repeated from the conversation: connecting the server " +
+				"again gives the link that is good now." + asksFirst,
 			InputSchema:  connect,
 			Consequences: true,
 			Card:         p.connectCard,

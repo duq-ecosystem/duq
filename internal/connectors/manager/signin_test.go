@@ -421,26 +421,48 @@ func TestPipelineTheCoresStopWaitsForASignInUnderWay(t *testing.T) {
 	})
 }
 
-func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
+func TestPipelineASignInTheCoresStopEndsIsGivenAsANotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
-			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
 		f.stop()
-		synctest.Wait()
+		told := <-f.notices
 
-		select {
-		case told := <-f.notices:
-			t.Errorf("the notice was %q; want none", told)
-		default:
+		if want := `"srv.test"` + " was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good."; told != want {
+			t.Errorf("the notice was %q; want %q", told, want)
 		}
 		if f.code() {
-			t.Errorf("Authorize(%q) after the core stopped = true; want the state unknown", "1")
+			t.Errorf("Authorize(%q) after the core stopped = true; want its wait ended", "1")
 		}
+		if c, err := f.store.Get(t.Context(), "srv-test"); err != nil || c.Connected {
+			t.Errorf("Get(%q) of the store = %+v, %v; want the connector kept, not connected", "srv-test", c, err)
+		}
+	})
+}
+
+func TestPipelineASignInTheCoresStopEndsBeforeItsLinkGivesNoNotice(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
+		connected := make(chan string, 1)
+		go func() {
+			text, err := f.manager.Connect(t.Context(), signing)
+			connected <- fmt.Sprint(text, err)
+		}()
+		synctest.Wait()
+
+		f.stop()
+
+		if got, want := <-connected, "srv.test did not sign in: its sign-in was stopped<nil>"; got != want {
+			t.Errorf("Connect(%q) = %q; want %q", signing, got, want)
+		}
+		f.noNotice(t)
 	})
 }
 
