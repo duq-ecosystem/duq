@@ -142,18 +142,22 @@ func (p *Provider) listing(all []tools.Tool) string {
 }
 
 // Call runs a tool of the discovery, or the tool name of inner. tool_describe and tool_call answer a name that is not
-// a deferred tool of inner with an error result; tool_call checks the arguments against the tool's input schema
-// before it calls the tool of inner.
+// a deferred tool of inner with an error result; tool_call, and a call of a deferred tool by its own name, check the
+// arguments against the tool's input schema before they call the tool of inner.
 func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	if name != toolSearch && name != toolDescribe && name != toolCall {
-		return p.inner.Call(ctx, name, arguments)
-	}
 	all, err := p.inner.List(ctx)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	if name == toolSearch {
+	switch name {
+	case toolSearch:
 		return p.search(all, arguments)
+	case toolDescribe, toolCall:
+	default:
+		if i := slices.IndexFunc(all, func(t tools.Tool) bool { return t.Deferred && t.Name == name }); i >= 0 {
+			return p.call(ctx, all[i], arguments)
+		}
+		return p.inner.Call(ctx, name, arguments)
 	}
 	var args callArguments
 	if err := json.Unmarshal(arguments, &args); err != nil {

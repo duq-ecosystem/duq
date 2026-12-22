@@ -296,6 +296,42 @@ func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 	}
 }
 
+// requiresQ is the schema of a tool that requires the string q.
+const requiresQ = `{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`
+
+func TestPipelineAFoundToolCalledByItsOwnNameWithArgumentsThatDoNotFitCallsNothing(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(requiresQ)}, nil)
+
+	res := call(t, discover(t, mem, limits), "a_x", `{"q":1}`)
+
+	if !res.IsError || !strings.HasPrefix(res.Content, "a_x: ") {
+		t.Errorf("Call(a_x, {q: 1}) = %+v; want an error that begins with a_x: ", res)
+	}
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Errorf("Call(a_x, {q: 1}) called the provider %+v; want no call", calls)
+	}
+}
+
+func TestPipelineAFoundToolCalledByItsOwnNameWithArgumentsThatFitRuns(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(requiresQ)},
+		func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "found"}, nil
+		})
+
+	res := call(t, discover(t, mem, limits), "a_x", `{"q":"w"}`)
+
+	if res != (tools.Result{Content: "found"}) {
+		t.Errorf("Call(a_x, {q: w}) = %+v; want the tool's own result", res)
+	}
+	if calls, want := mem.Calls(), []toolstest.Call{{Name: "a_x", Arguments: json.RawMessage(`{"q":"w"}`)}}; !reflect.DeepEqual(calls, want) {
+		t.Errorf("Call(a_x, {q: w}) called the provider %+v; want %+v", calls, want)
+	}
+}
+
 func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
