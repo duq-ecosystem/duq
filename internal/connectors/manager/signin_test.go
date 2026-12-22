@@ -400,7 +400,7 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	})
 }
 
-func TestASignInNobodyFinishedIsTold(t *testing.T) {
+func TestPipelineASignInNobodyFinishedIsTold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
@@ -412,7 +412,7 @@ func TestASignInNobodyFinishedIsTold(t *testing.T) {
 
 		told := <-f.told
 
-		if want := "srv.test was not signed in to: the link is no longer good. Ask Duq to connect it again."; told != want {
+		if want := "srv.test was not signed in to: the sign-in was not finished in time, and its link is no longer good."; told != want {
 			t.Errorf("the owner was told %q; want %q", told, want)
 		}
 		if waited := time.Since(start); waited != signInTimeout {
