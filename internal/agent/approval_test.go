@@ -177,7 +177,7 @@ func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		want := []string{inputReceived, turnStarted, modelReplied, approvalRequested, turnFinished, answerWithheld, approvalShown}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(answerWithheld), string(approvalShown)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
@@ -203,7 +203,7 @@ func TestPipelineAReplyOfToolCallsWithoutTextSendsOnlyTheCard(t *testing.T) {
 		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		want := []string{inputReceived, turnStarted, modelReplied, approvalRequested, turnFinished, answerWithheld, approvalShown}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(answerWithheld), string(approvalShown)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
@@ -276,7 +276,7 @@ func TestPipelineTheStartOfAnApprovedCallIsRecordedBeforeTheProviderIsCalled(t *
 
 		serve(t, p, ch, press("10", "1-1", true))
 
-		if len(seen) == 0 || seen[len(seen)-1].Type != toolStarted || string(seen[len(seen)-1].Data) != `{"id":"1-1"}` {
+		if len(seen) == 0 || seen[len(seen)-1].Type != string(toolStarted) || string(seen[len(seen)-1].Data) != `{"id":"1-1"}` {
 			t.Errorf("the provider read a journal of %d events ending with %+v; want it to end with %s holding {\"id\":\"1-1\"}", len(seen), seen[len(seen)-1:], toolStarted)
 		}
 	})
@@ -441,7 +441,7 @@ func TestPipelineATurnThatEndsWithoutAStepIsWrittenInOneAppend(t *testing.T) {
 					t.Errorf("the press called delete_note %+v, the engine %d times and the channel %q; want nothing more",
 						mem.Calls(), len(eng.Requests()), ch.Calls())
 				}
-				want := [][]string{{turnStarted, turnFinished}, {answerWithheld}}
+				want := [][]string{{string(turnStarted), string(turnFinished)}, {string(answerWithheld)}}
 				if appends := j.Appends(); len(appends) < len(want) || !slices.EqualFunc(appends[len(appends)-len(want):], want, slices.Equal) {
 					t.Errorf("the journal was appended %v; want it to end with %v", appends, want)
 				}

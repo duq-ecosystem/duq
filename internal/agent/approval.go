@@ -59,7 +59,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if t.decided == nil {
 		ap := r.ledger.approval(t.input.ApprovalID)
 		if ap == nil {
-			return r.ledger.start(ctx, t, record{turnFinished, finishedData{}})
+			return r.ledger.start(ctx, t, turnFinished.of(finishedData{}))
 		}
 		status := rejected
 		if t.input.Approved {
@@ -73,7 +73,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if t.status != approved || t.called || t.executed != nil {
 		return nil
 	}
-	if err := r.ledger.append(ctx, t.seq, record{toolStarted, toolStartedData{ID: d.ID}}); err != nil {
+	if err := r.ledger.append(ctx, t.seq, toolStarted.of(toolStartedData{ID: d.ID})); err != nil {
 		return err
 	}
 	res, err := r.execute(ctx, approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
@@ -84,7 +84,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 		res = tools.Result{Content: err.Error(), IsError: true}
 	}
 	executed := toolExecutedData{ID: d.ID, Tool: d.Tool, Content: res.Content, IsError: res.IsError}
-	return r.ledger.append(ctx, t.seq, record{toolExecuted, executed})
+	return r.ledger.append(ctx, t.seq, toolExecuted.of(executed))
 }
 
 // decide clears the buttons of the card of the approval ap and appends its approval.decided as status to the turn
@@ -94,17 +94,17 @@ func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, sta
 	if err := r.cards.ResolveApproval(ctx, ap.Address, ap.messageID); err != nil {
 		r.log.Error("approval card not closed", "approval_id", ap.ID, "error", err)
 	}
-	return r.ledger.append(ctx, seq, record{approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}})
+	return r.ledger.append(ctx, seq, approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: status}))
 }
 
 // requestEvents returns the approval.requested of the pending calls, addressed to the owner in the default channel.
 func (r *approvals) requestEvents(pending []approval.Pending) []record {
 	records := make([]record, 0, len(pending))
 	for _, p := range pending {
-		records = append(records, record{approvalRequested, approvalRequestedData{
+		records = append(records, approvalRequested.of(approvalRequestedData{
 			ID: p.ID, Tool: p.Tool, Description: p.Description, Arguments: p.Arguments,
 			Channel: r.place.channel, Address: r.place.address,
-		}})
+		}))
 	}
 	return records
 }
@@ -116,10 +116,10 @@ func (r *approvals) show(ctx context.Context, t *turn) error {
 		ap := t.owed[0]
 		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
 		msgID, err := r.cards.SendApproval(ctx, ap.Address, card)
-		shown := record{approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}}
+		shown := approvalShown.of(approvalShownData{ID: ap.ID, MessageID: msgID})
 		if err != nil {
 			r.log.Error("approval card not shown", "request_id", t.origin, "approval_id", ap.ID, "error", err)
-			shown = record{approvalDecided, approvalDecidedData{ID: ap.ID, Status: unshown, Error: err.Error()}}
+			shown = approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: unshown, Error: err.Error()})
 		} else {
 			r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 		}

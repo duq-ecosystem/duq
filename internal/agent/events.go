@@ -13,30 +13,30 @@ import (
 // The types of the events, kept in the append-only journal (A-6).
 const (
 	// The events of a turn, in the order a delivered answer leaves them.
-	inputReceived = "input.received"
-	turnStarted   = "turn.started"
-	modelReplied  = "model.replied"
-	turnFinished  = "turn.finished"
+	inputReceived event[inputData]    = "input.received"
+	turnStarted   event[noData]       = "turn.started"
+	modelReplied  event[repliedData]  = "model.replied"
+	turnFinished  event[finishedData] = "turn.finished"
 	// answerPart follows each sent message of an answer that has a later one: their count is the message to continue
 	// from.
-	answerPart = "answer.part"
+	answerPart event[noData] = "answer.part"
 	// answerUndelivered closes a turn whose answer could not be sent, with the reason.
-	answerUndelivered = "answer.undelivered"
-	answerDelivered   = "answer.delivered"
+	answerUndelivered event[undeliveredData] = "answer.undelivered"
+	answerDelivered   event[noData]          = "answer.delivered"
 	// answerWithheld closes a turn whose answer sends nothing: nothing was sent.
-	answerWithheld = "answer.withheld"
+	answerWithheld event[noData] = "answer.withheld"
 	// contextCompacted records a summary of the conversation, made before the model call of the turn it names.
-	contextCompacted = "context.compacted"
+	contextCompacted event[compactedData] = "context.compacted"
 	// ownerGreeted recorded the fixed greeting of the owner through a channel, which earlier versions sent; journals
 	// written by them hold it, and it changes nothing.
 	ownerGreeted = "owner.greeted"
 	// The events of an approval lifecycle.
-	approvalRequested = "approval.requested"
-	approvalShown     = "approval.shown"
-	approvalDecided   = "approval.decided"
+	approvalRequested event[approvalRequestedData] = "approval.requested"
+	approvalShown     event[approvalShownData]     = "approval.shown"
+	approvalDecided   event[approvalDecidedData]   = "approval.decided"
 	// toolStarted precedes the run of an approved call: without its tool.executed after it, the call was cut off.
-	toolStarted  = "tool.started"
-	toolExecuted = "tool.executed"
+	toolStarted  event[toolStartedData]  = "tool.started"
+	toolExecuted event[toolExecutedData] = "tool.executed"
 )
 
 // The beginnings of the origins of the core's own inputs: of a version, followed by the version, and of a notice,
@@ -149,21 +149,35 @@ type toolExecutedData struct {
 	IsError bool   `json:"is_error"`
 }
 
+// event is a type of event whose data is a T: an event is written and folded with the data of its type only.
+type event[T any] string
+
 // record is an event of a turn before it is marshalled: its type and its data.
 type record struct {
 	eventType string
-	data      any
+	data      func() ([]byte, error)
 }
 
-// on returns the handler of the events of an open turn whose data is a T: it decodes the data and has handle take it.
-func on[T any](handle func(*state, *turn, T) error) func(*state, *turn, journal.Event) error {
-	return func(s *state, t *turn, e journal.Event) error {
+// of returns the record of an event of the type e with its data.
+func (e event[T]) of(data T) record {
+	return record{string(e), func() ([]byte, error) { return json.Marshal(data) }}
+}
+
+// handler is the handler of the events of one type of an open turn.
+type handler struct {
+	eventType string
+	handle    func(*state, *turn, journal.Event) error
+}
+
+// on returns the handler of the events of the type e of an open turn: it decodes the data and has handle take it.
+func on[T any](e event[T], handle func(*state, *turn, T) error) handler {
+	return handler{string(e), func(s *state, t *turn, ev journal.Event) error {
 		var d T
-		if err := json.Unmarshal(e.Data, &d); err != nil {
+		if err := json.Unmarshal(ev.Data, &d); err != nil {
 			return err
 		}
 		return handle(s, t, d)
-	}
+	}}
 }
 
 // turn is what the journal says about one open turn: one whose answer is not delivered or withheld yet, or one of
@@ -282,7 +296,7 @@ func (s *state) fold(events []journal.Event) error {
 
 func (s *state) apply(e journal.Event) error {
 	switch e.Type {
-	case inputReceived:
+	case string(inputReceived):
 		return s.received(e)
 	case ownerGreeted:
 		return nil
@@ -291,31 +305,31 @@ func (s *state) apply(e journal.Event) error {
 	if t == nil {
 		return fmt.Errorf("turn %d is not open", e.Turn)
 	}
-	handle, ok := turnEvents[e.Type]
-	if !ok {
+	i := slices.IndexFunc(turnEvents, func(h handler) bool { return h.eventType == e.Type })
+	if i < 0 {
 		return fmt.Errorf("unknown event type %q", e.Type)
 	}
-	if err := handle(s, t, e); err != nil {
+	if err := turnEvents[i].handle(s, t, e); err != nil {
 		return fmt.Errorf("%s: %w", e.Type, err)
 	}
 	return nil
 }
 
-// turnEvents are the handlers of the events of an open turn by their type.
-var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:gochecknoglobals // the table of the fold: a map cannot be a constant.
-	turnStarted:       on((*state).start),
-	contextCompacted:  on((*state).compact),
-	modelReplied:      on((*state).reply),
-	turnFinished:      on((*state).finish),
-	answerPart:        on((*state).part),
-	answerUndelivered: on((*state).undelivered),
-	answerDelivered:   on((*state).answered),
-	answerWithheld:    on((*state).answered),
-	approvalRequested: on((*state).requested),
-	approvalShown:     on((*state).cardShown),
-	approvalDecided:   on((*state).decided),
-	toolStarted:       on((*state).called),
-	toolExecuted:      on((*state).executed),
+// turnEvents are the handlers of the events of an open turn, one for each type.
+var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: a slice cannot be a constant.
+	on(turnStarted, (*state).start),
+	on(contextCompacted, (*state).compact),
+	on(modelReplied, (*state).reply),
+	on(turnFinished, (*state).finish),
+	on(answerPart, (*state).part),
+	on(answerUndelivered, (*state).undelivered),
+	on(answerDelivered, (*state).answered),
+	on(answerWithheld, (*state).answered),
+	on(approvalRequested, (*state).requested),
+	on(approvalShown, (*state).cardShown),
+	on(approvalDecided, (*state).decided),
+	on(toolStarted, (*state).called),
+	on(toolExecuted, (*state).executed),
 }
 
 // received opens the turn of the input.received e; an input of a version is the last one greeted.

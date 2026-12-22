@@ -34,7 +34,7 @@ func greetOn(t *testing.T, p Parts, version Version) (asked []string, inputs []i
 	}}
 	err = running(t, p)()
 	for _, e := range read(t, p.Journal) {
-		if e.Type == inputReceived && e.Origin == versionOrigin+version.Name {
+		if e.Type == string(inputReceived) && e.Origin == versionOrigin+version.Name {
 			var d inputData
 			if err := json.Unmarshal(e.Data, &d); err != nil {
 				t.Fatal(err)
@@ -61,7 +61,7 @@ func TestPipelineTheGreetingIsAnInputLikeAnyOther(t *testing.T) {
 			!strings.Contains(d.Message.Text(), "1.2.3.4") || !strings.Contains(d.Message.Text(), "Reads voice messages.") {
 			t.Errorf("the input is %+v; want the version and its notes to the owner in example", d)
 		}
-		if got := data(t, j, ownerGreeted); len(got) != 0 {
+		if got := data[noData](t, j, ownerGreeted); len(got) != 0 {
 			t.Errorf("the journal holds %s; want no %s", got, ownerGreeted)
 		}
 		if calls := eng.Requests(); len(calls) != 1 || lastSeen(t, eng) != inputs[0].Message.Text() {
@@ -109,7 +109,7 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 			name: "a_journal_with_owner.greeted_starts",
 			before: func(t *testing.T, j journal.Journal) {
 				t.Helper()
-				add(t, j, mustEvent(t, 0, ownerGreeted, map[string]string{"channel": "example"}))
+				add(t, j, mustEvent[map[string]string](t, 0, ownerGreeted, map[string]string{"channel": "example"}))
 			},
 			asked: []string{""},
 		},

@@ -98,9 +98,9 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	if err != nil {
 		return nil, err
 	}
-	records := []record{{modelReplied, repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session}}}
+	records := []record{modelReplied.of(repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})}
 	records = append(records, tr.approvals.requestEvents(rec.pending)...)
-	return append(records, record{turnFinished, finishedData{}}), nil
+	return append(records, turnFinished.of(finishedData{})), nil
 }
 
 // call has the engine take the request; a reply without tool parts whose text is nothing but white space is
@@ -128,7 +128,7 @@ func (tr *turns) compact(call context.Context, t *turn) ([]record, error) {
 		return nil, fmt.Errorf("context compaction failed: %w", err)
 	}
 	tr.log.Info("context compacted", "request_id", t.origin)
-	return []record{{contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}}}, nil
+	return []record{contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage})}, nil
 }
 
 // deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent, and shows
@@ -161,18 +161,18 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 			}
 			if err != nil {
 				tr.log.Error("answer not delivered", "request_id", t.origin, "error", err)
-				return tr.ledger.append(ctx, t.seq, record{answerUndelivered, undeliveredData{Error: err.Error()}})
+				return tr.ledger.append(ctx, t.seq, answerUndelivered.of(undeliveredData{Error: err.Error()}))
 			}
 			if !more {
 				break
 			}
-			if err := tr.ledger.append(ctx, t.seq, record{answerPart, noData{}}); err != nil {
+			if err := tr.ledger.append(ctx, t.seq, answerPart.of(noData{})); err != nil {
 				return err
 			}
 		}
 		outcome, logged = answerDelivered, "answer delivered"
 	}
-	if err := tr.ledger.append(ctx, t.seq, record{outcome, noData{}}); err != nil {
+	if err := tr.ledger.append(ctx, t.seq, outcome.of(noData{})); err != nil {
 		return err
 	}
 	tr.log.Info(logged, "request_id", t.origin)
