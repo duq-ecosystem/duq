@@ -17,7 +17,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   `readSecret` and `writeSecret`, `apart`, its call in `call`; the server in memory renews its grant at a request
 - [x] 1.7 `Pipeline: A store that fails while the tools are read keeps the connector`; D-3: `apart` in
   `definitions`
-- [ ] 1.8 `Pipeline: A store that fails while a failed connection is undone is the request's error`; D-3: the
+- [x] 1.8 `Pipeline: A store that fails while a failed connection is undone is the request's error`; D-3: the
   error of a sign-in without a link is the error of `begin`
 - [ ] 1.9 `Pipeline: A store that fails before a sign-in's link is the request's error`; D-3: `signedIn` returns
   the server's failure apart from the core's error

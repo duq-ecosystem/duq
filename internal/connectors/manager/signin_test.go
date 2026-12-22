@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -514,6 +515,20 @@ func TestPipelineAConnectionThatFailsAgainEndsTheSignInUnderWay(t *testing.T) {
 		}
 		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv-test", grant, err, secrets.ErrNotFound)
+		}
+	})
+}
+
+func TestPipelineAStoreThatFailsWhileAFailedConnectionIsUndoneIsTheRequestsError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+
+		got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Connect(t.Context(), signing)
+
+		if !errors.Is(err, errBroken) || strings.HasPrefix(got, "srv.test did not sign in: ") {
+			t.Errorf("Connect(%q) over secrets whose Delete fails = %q, %v; want %v and no text that begins %q", signing, got, err, errBroken, "srv.test did not sign in: ")
 		}
 	})
 }
