@@ -1,7 +1,6 @@
 package manager
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,7 +96,7 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 		return err
 	}
 	renewed, err := renew(kept)
-	if err != nil || bytes.Equal(renewed, kept) {
+	if err != nil {
 		return err
 	}
 	return g.Keep(ctx, renewed)
