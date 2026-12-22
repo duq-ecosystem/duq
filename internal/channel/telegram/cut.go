@@ -20,9 +20,9 @@ func decode(u []uint16) string {
 
 // cutMarkdown returns the parts of text, Markdown, of at most richLimit UTF-16 code units each, one empty part for an
 // empty text. A cut falls after the last line break inside the limit; when there is none, at the limit, never inside a
-// surrogate pair. A part that a cut ends inside a fenced code block ends with a line of the fence, and the next part begins with the block's opening
-// line, or with the fence alone when that line is longer than half of richLimit; the room for those lines is taken
-// from richLimit.
+// surrogate pair. A part that a cut ends inside a fenced code block ends with a line of the fence, and the next part
+// begins with the block's opening line, or with the fence alone when that line is longer than half of richLimit; the
+// room for those lines is taken from richLimit.
 func cutMarkdown(text string) []string {
 	u := units(text)
 	closing := len("\n" + fence)

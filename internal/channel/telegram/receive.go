@@ -29,10 +29,10 @@ func private(m *telego.Message) bool {
 	return m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate
 }
 
-// Receive receives updates by long polling until ctx ends, and hands every private message and private approval
-// or choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
-// returned nil. A failed call is repeated with the
-// same offset after a growing pause; a call whose token Telegram rejects ends Receive with an error.
+// Receive receives updates by long polling until ctx ends, and hands every private message and private approval or
+// choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after
+// accept returned nil. A failed call is repeated with the same offset after a growing pause; a call whose token
+// Telegram rejects ends Receive with an error.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
 	for {
@@ -118,11 +118,11 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	return nil
 }
 
-// command returns the name of the command m begins with and the words of its text after the command: Telegram marks
-// a command by a bot_command entity, and m begins with one when that entity is at offset 0
+// command returns the name of the command m begins with and the words of its text after the command: Telegram marks a
+// command by a bot_command entity, and m begins with one when that entity is at offset 0
 // (https://core.telegram.org/bots/api#messageentity). The name is the entity's text, measured in UTF-16 code units,
-// after the slash and without the bot's username after an "@". A message without that entity, or whose entity does not lie inside its text, begins with no command, and its name and
-// words are empty.
+// after the slash and without the bot's username after an "@". A message without that entity, or whose entity does not
+// lie inside its text, begins with no command, and its name and words are empty.
 func command(m *telego.Message) (string, []string) {
 	u := units(m.Text)
 	for _, e := range m.Entities {
