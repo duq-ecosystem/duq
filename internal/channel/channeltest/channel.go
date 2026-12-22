@@ -1,4 +1,5 @@
-// Package channeltest holds a channel in memory that records every call to its platform. It is imported by tests only.
+// Package channeltest holds the contract of the channel port as one suite of tests, and the channel in memory that
+// passes it and records every call to its platform. It is imported by tests only.
 package channeltest
 
 import (
@@ -13,8 +14,9 @@ import (
 )
 
 // Channel is a channel in memory: its Receive hands the callback what the test hands it, and every call to the
-// platform is recorded as one line, in order. It offers approvals, choices and drafts through the views a test asks
-// for, and the pairing and the check of its credential through Pairing.
+// platform is recorded as one line, in order. It is the platform's side of itself, the Platform of the contract. It
+// offers approvals, choices and drafts through the views a test asks for, and the pairing and the check of its
+// credential through Pairing.
 type Channel struct {
 	name   string
 	handed chan handed
@@ -28,8 +30,14 @@ type Channel struct {
 	peers    map[string]channel.Peer
 	// messages are how many messages Send shows a text as, by the text; one for a text not named.
 	messages map[string]int
-	// posted is the number of messages the platform took.
-	posted int
+	// posted are the messages the platform took, in order.
+	posted []message
+}
+
+// message is a message the platform took: its identifier, of a card alone, and the labels of the buttons under it.
+type message struct {
+	id      string
+	buttons []string
 }
 
 // handed is a message handed to Receive and the place of what the callback returned for it.
@@ -196,14 +204,14 @@ func (c *Channel) call(format string, args ...any) error {
 	return c.err
 }
 
-// post records the line of a call that posts a message, waits while the calls are held, and returns the failure of
-// every call; the platform takes the message of a call that does not fail.
-func (c *Channel) post(format string, args ...any) error {
+// post records the line of a call that posts m, waits while the calls are held, and returns the failure of every call;
+// the platform takes the message of a call that does not fail.
+func (c *Channel) post(m message, format string, args ...any) error {
 	c.record(format, args...)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err == nil {
-		c.posted++
+		c.posted = append(c.posted, m)
 	}
 	return c.err
 }
@@ -212,7 +220,14 @@ func (c *Channel) post(format string, args ...any) error {
 func (c *Channel) Posted() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.posted
+	return len(c.posted)
+}
+
+// Buttons returns the labels of the buttons under the message the platform took as the one numbered n, from zero.
+func (c *Channel) Buttons(n int) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.posted[n].buttons)
 }
 
 // twoMessages is the text TwoMessages makes Send show as two messages.
@@ -275,28 +290,43 @@ func (c *Channel) Send(_ context.Context, address, text string, part int) (bool,
 		return false, fmt.Errorf("%w: part %d is not a message of a text of %d", channel.ErrRefused, part, n)
 	}
 	if n == 1 {
-		return false, c.post("send %s: %s", address, text)
+		return false, c.post(message{}, "send %s: %s", address, text)
 	}
-	return part+1 < n, c.post("send %s %d: %s", address, part, text)
+	return part+1 < n, c.post(message{}, "send %s %d: %s", address, part, text)
 }
 
-// SendApproval records "card <address>: <id> <tool> <arguments>" and returns the message m<n> of the n-th card.
+// SendApproval records "card <address>: <id> <tool> <arguments>" and returns the message m<n> of the n-th card, which
+// has the buttons Approve and Reject.
 func (c *Channel) SendApproval(_ context.Context, address string, card channel.ApprovalCard) (string, error) {
 	c.mu.Lock()
 	c.cards++
 	id := fmt.Sprintf("m%d", c.cards)
 	c.mu.Unlock()
-	return id, c.call("card %s: %s %s %s", address, card.ID, card.Tool, card.Arguments)
+	return id, c.post(message{id: id, buttons: []string{"Approve", "Reject"}}, "card %s: %s %s %s", address, card.ID, card.Tool, card.Arguments)
 }
 
-// ResolveApproval records "resolve <address> <message>".
+// ResolveApproval records "resolve <address> <message>" and takes the buttons from under the message.
 func (c *Channel) ResolveApproval(_ context.Context, address, messageID string) error {
-	return c.call("resolve %s %s", address, messageID)
+	if err := c.call("resolve %s %s", address, messageID); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.posted {
+		if c.posted[i].id == messageID {
+			c.posted[i].buttons = nil
+		}
+	}
+	return nil
 }
 
-// SendChoices records "choices <address>: <text> <choices>".
+// SendChoices records "choices <address>: <text> <choices>"; its message has one button per choice, of its label.
 func (c *Channel) SendChoices(_ context.Context, address, text string, choices []channel.Choice) error {
-	return c.call("choices %s: %s %v", address, text, choices)
+	labels := make([]string, 0, len(choices))
+	for _, choice := range choices {
+		labels = append(labels, choice.Label)
+	}
+	return c.post(message{buttons: labels}, "choices %s: %s %v", address, text, choices)
 }
 
 // Draft records "draft <address> <id>: <text> | <thinking>"; a draft has no outcome, so the failure of every call is
