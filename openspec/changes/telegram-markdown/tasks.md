@@ -9,4 +9,4 @@
 
 ## 2. Production
 
-- [ ] 2.1 Deploy and verify first `A draft with an open mark is shown`, then every scenario of the delta that is not `Pipeline:`
+- [x] 2.1 Deploy and verify first `A draft with an open mark is shown`, then every scenario of the delta that is not `Pipeline:`
