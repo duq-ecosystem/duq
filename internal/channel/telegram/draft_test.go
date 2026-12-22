@@ -41,7 +41,7 @@ func TestPipelineTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 	t.Parallel()
 	answer := strings.Repeat("a", 4096)
-	room := richLimit - 4096
+	room := richLimit - len("<tg-thinking></tg-thinking>\n\n") - 4096
 	for _, c := range []struct {
 		name, character string
 		units           int
@@ -56,8 +56,10 @@ func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 				t.Errorf("Draft of a thought that fits beside the answer sent %d bytes; want the thought whole and the answer", len(got))
 			}
 			cutShort := strings.Repeat(c.character, (room-1)/c.units) + "…"
-			if got := draftOf(t, channel.Draft{Thinking: fits + c.character, Text: answer}); got != "<tg-thinking>"+cutShort+"</tg-thinking>\n\n"+answer {
-				t.Errorf("Draft of a thought one character too long sent %d bytes; want its first %d units and … and the answer", len(got), room-1)
+			got := draftOf(t, channel.Draft{Thinking: fits + c.character, Text: answer})
+			if got != "<tg-thinking>"+cutShort+"</tg-thinking>\n\n"+answer || len(units(got)) != richLimit {
+				t.Errorf("Draft of a thought one character too long sent %d units; want its first %d units and … and the answer, %d units",
+					len(units(got)), room-1, richLimit)
 			}
 		})
 	}
