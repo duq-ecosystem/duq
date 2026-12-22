@@ -384,7 +384,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Headers: []connectors.Header{token}})
 
-	got, err := f.manager.Key(t.Context(), "srv", "abc")
+	got, err := giveKey(t, f.manager, "srv", "abc")
 
 	if want := "Srv is connected as srv with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", "srv", "abc", got, err, want)
@@ -403,7 +403,7 @@ func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 	f.keep(t, "srv", connectors.Asks, "find")
 
 	for _, name := range []string{"nothing", "srv"} {
-		if got, err := f.manager.Key(t.Context(), name, "abc"); err != nil || got != "Nothing asks for a key." {
+		if got, err := giveKey(t, f.manager, name, "abc"); err != nil || got != "Nothing asks for a key." {
 			t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", name, "abc", got, err, "Nothing asks for a key.")
 		}
 	}
@@ -420,11 +420,11 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 		{Name: "X-Key", Description: "The key", Required: true}, {Name: "X-Region", Description: "The region"}, token,
 	}})
 
-	first, err := f.manager.Key(t.Context(), "srv", "k")
+	first, err := giveKey(t, f.manager, "srv", "k")
 	if want := "Srv needs a key: The token. The owner sends: /key srv <key>"; err != nil || first != want {
 		t.Errorf("the first Key(%q, %q) = %q, %v; want %q, nil", "srv", "k", first, err, want)
 	}
-	second, err := f.manager.Key(t.Context(), "srv", "t")
+	second, err := giveKey(t, f.manager, "srv", "t")
 	if want := "Srv is connected as srv with 1 tool: find."; err != nil || !strings.HasPrefix(second, want) {
 		t.Errorf("the second Key(%q, %q) = %q, %v; want the text to begin %q, nil", "srv", "t", second, err, want)
 	}
@@ -443,7 +443,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 	}
 	key := f.key(t, "docs")
 
-	if got, err := f.manager.Key(t.Context(), "docs", "wrong"); err != nil || !strings.HasPrefix(got, "Title of io.example/docs did not sign in: ") {
+	if got, err := giveKey(t, f.manager, "docs", "wrong"); err != nil || !strings.HasPrefix(got, "Title of io.example/docs did not sign in: ") {
 		t.Errorf("Key(%q, %q) = %q, %v; want the text to begin %q, nil", "docs", "wrong", got, err, "Title of io.example/docs did not sign in: ")
 	}
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {

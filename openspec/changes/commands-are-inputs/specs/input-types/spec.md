@@ -35,7 +35,7 @@ something outside a turn, or `command` for a command of the core and a press on 
 - **WHEN** its channel hands it the owner's `/probe one two` with the identifier `7`, then the owner's press on the
   choice `probe:x` with the identifier `8`
 - **THEN** the journal holds two `input.received` of the kind `command`, with the origins `example:7` and
-  `example:8`, the command `probe`, and the words `one`, `two` and `x`
+  `example:8`, whose data hold `"command":"probe"`, and `"words":["one","two"]` and `"words":["x"]`
 
 #### Scenario: Pipeline: The greeted version is read by the kind
 - **GIVEN** a journal that holds an `input.received` of the kind `message` whose origin is `version:9.9.9.9`, and no
@@ -60,9 +60,3 @@ own and no secret.
 - **WHEN** the channel hands over the text `hello` of the owner
 - **THEN** the data of the `input.received` is a JSON object whose keys are `kind`, `channel`, `address`, `user`
   and `message`, and the message is `{"role":"user","parts":[{"type":"text","content":"hello"}]}`
-
-#### Scenario: Pipeline: The data of a command's input holds its name and its words
-- **GIVEN** an agent given the recording command `probe`
-- **WHEN** the channel hands over the owner's `/probe one two`
-- **THEN** the data of the `input.received` holds `"kind":"command"`, `"command":"probe"` and
-  `"words":["one","two"]`

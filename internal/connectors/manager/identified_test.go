@@ -87,7 +87,7 @@ func TestPipelineAKeyGivenWhileItsConnectorIsRemovedIsNoKeyOfTheNext(t *testing.
 	var mu sync.Mutex
 	var written []string
 
-	got, err := f.built(t, removing, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 200, 16384).Key(t.Context(), "srv", "abc")
+	got, err := giveKey(t, f.built(t, removing, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 200, 16384), "srv", "abc")
 	f.waiting(t, "", token)
 	next, nextErr := f.manager.Connect(t.Context(), "srv")
 
@@ -108,7 +108,7 @@ func TestPipelineAKeyGivenWhileItsConnectorIsReplacedReachesNoServerOfTheOther(t
 	f.add(t, srvAt("https://one.test/mcp", token))
 	replacing := onceRead{f.store, &sync.Once{}, func() { f.replace(t, srvAt("https://two.test/mcp", token)) }}
 
-	got, err := f.built(t, replacing, f.secrets, 200, 16384).Key(t.Context(), "srv", "abc")
+	got, err := giveKey(t, f.built(t, replacing, f.secrets, 200, 16384), "srv", "abc")
 
 	if err != nil || got != gone {
 		t.Errorf("Key(%q, %q) of a connector replaced meanwhile = %q, %v; want %q, nil", "srv", "abc", got, err, gone)

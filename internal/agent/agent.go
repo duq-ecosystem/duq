@@ -108,7 +108,7 @@ func New(p Parts) (*Agent, error) {
 	}
 	a := &Agent{
 		parts:  p,
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), calls: map[string][]string{}},
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
 	}
 	var err error
 	if a.channels, err = byName("channels", p.Channels); err != nil {

@@ -41,10 +41,10 @@ const (
 	// toolStarted precedes the run of an approved call: without its tool.executed after it, the call was cut off.
 	toolStarted  event[toolStartedData]  = "tool.started"
 	toolExecuted event[toolExecutedData] = "tool.executed"
-	// The events of a command of the core, which belong to no turn: commandReceived has the origin of the message
-	// or the press that called the command, and commandEnded follows the command's return.
-	commandReceived event[commandData] = "command.received"
-	commandEnded    event[endedData]   = "command.ended"
+	// commandReceived and commandEnded recorded a command of the core beside the turns, which earlier versions
+	// did; journals written by them hold both, and they change nothing.
+	commandReceived = "command.received"
+	commandEnded    = "command.ended"
 )
 
 // The beginnings of the origins of the core's own inputs: of a version, followed by the version, and of a notice,
@@ -58,12 +58,14 @@ const (
 type kind string
 
 // The kinds of input: a person's message through a channel, the core's own notice that it came up on a version, the
-// owner's press on an approval card, and the core's notice of what happened outside a turn.
+// owner's press on an approval card, the core's notice of what happened outside a turn, and the owner's command of
+// the core, sent as a message or as a press on a choice.
 const (
 	kindMessage  kind = "message"
 	kindVersion  kind = "version"
 	kindApproval kind = "approval"
 	kindNotice   kind = "notice"
+	kindCommand  kind = "command"
 )
 
 // inputData is the data of an input.received.
@@ -72,9 +74,11 @@ type inputData struct {
 	Channel string `json:"channel"`
 	Address string `json:"address"`
 	User    string `json:"user"`
-	// Command is the name of the command of the messenger the message begins with; empty for none, and for an input
-	// of a journal written before inputs kept it.
-	Command    string         `json:"command,omitempty"`
+	// Command is the name of the command of the messenger the message begins with, or of the command of the core an
+	// input of the kind command calls; empty for none, and for an input of a journal written before inputs kept it.
+	Command string `json:"command,omitempty"`
+	// Words are the words of the call of a command of the core, which its turn runs it with.
+	Words      []string       `json:"words,omitempty"`
 	ApprovalID string         `json:"approval_id,omitempty"`
 	Approved   bool           `json:"approved,omitempty"`
 	Message    dialog.Message `json:"message"`
@@ -159,19 +163,6 @@ type toolExecutedData struct {
 	IsError bool   `json:"is_error"`
 }
 
-// commandData is the data of a command.received: where the reply of the command goes and the command's name, and no
-// word of its call.
-type commandData struct {
-	Channel string `json:"channel"`
-	Address string `json:"address"`
-	Command string `json:"command"`
-}
-
-// endedData is the data of a command.ended: the origin of its command.received.
-type endedData struct {
-	ID string `json:"id"`
-}
-
 // event is a type of event whose data is a T: an event is written and folded with the data of its type only.
 type event[T any] string
 
@@ -235,29 +226,21 @@ type openApproval struct {
 	messageID string
 }
 
-// text is what the owner is sent once the turn has finished, and whether anything is sent: nothing of a press on an
-// approval no longer pending, whose turn ended without a step.
+// text is what the owner is sent once the turn has finished, and whether anything is sent: nothing of a command,
+// which sent its replies itself, and nothing of a press on an approval no longer pending, whose turn ended without a
+// step.
 func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
 	}
-	if t.input.Kind == kindApproval && t.decided == nil {
+	if t.input.Kind == kindCommand || t.input.Kind == kindApproval && t.decided == nil {
 		return "", false
 	}
 	return visible(t.answer, false)
 }
 
-// call is what the journal says about one command of the core that has no end.
-type call struct {
-	seq    int64
-	origin string
-	commandData
-}
-
 // state is the view of the journal the runner works from.
 type state struct {
-	// commands holds the commands of the core without a command.ended, in seq order.
-	commands []*call
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
@@ -284,15 +267,6 @@ func (s *state) next() *turn {
 		return nil
 	}
 	return s.open[0]
-}
-
-// command returns the first command without an end, unless an open turn stands before it in the journal; nil then
-// and for none.
-func (s *state) command() *call {
-	if len(s.commands) == 0 || len(s.open) > 0 && s.open[0].seq < s.commands[0].seq {
-		return nil
-	}
-	return s.commands[0]
 }
 
 // lastGreeted returns the last version greeted; empty for none.
@@ -336,16 +310,7 @@ func (s *state) apply(e journal.Event) error {
 	switch e.Type {
 	case string(inputReceived):
 		return s.received(e)
-	case string(commandReceived):
-		c := &call{seq: e.Seq, origin: e.Origin}
-		s.commands = append(s.commands, c)
-		return json.Unmarshal(e.Data, &c.commandData)
-	case string(commandEnded):
-		var d endedData
-		err := json.Unmarshal(e.Data, &d)
-		s.commands = slices.DeleteFunc(s.commands, func(c *call) bool { return c.origin == d.ID })
-		return err
-	case ownerGreeted:
+	case ownerGreeted, commandReceived, commandEnded:
 		return nil
 	}
 	t := s.turn(e.Turn)
@@ -389,7 +354,7 @@ func (s *state) received(e journal.Event) error {
 	switch t.input.Kind {
 	case kindVersion:
 		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
-	case kindMessage, kindApproval, kindNotice:
+	case kindMessage, kindApproval, kindNotice, kindCommand:
 	default:
 		return fmt.Errorf("unknown input kind %q", t.input.Kind)
 	}
@@ -398,7 +363,8 @@ func (s *state) received(e journal.Event) error {
 }
 
 // start records the turn.started of the turn t and puts its message as the model sees it into the context; a press on
-// an approval no longer open puts nothing.
+// an approval no longer open puts nothing, and neither does a command of the core, of which the model is given
+// nothing.
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	switch t.input.Kind {
@@ -408,6 +374,7 @@ func (s *state) start(t *turn, _ noData) error {
 		if t.decided != nil {
 			s.context = append(s.context, entry{turn: t.seq, message: t.approvalNotice()})
 		}
+	case kindCommand:
 	}
 	return nil
 }

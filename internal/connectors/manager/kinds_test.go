@@ -81,7 +81,7 @@ func TestPipelineAServerThatCannotBeReachedAfterTheKeyKeepsTheConnectorAndItsKey
 	f := newFixture(t)
 	f.waiting(t, "", token)
 
-	got, err := f.manager.Key(t.Context(), "srv", "abc")
+	got, err := giveKey(t, f.manager, "srv", "abc")
 
 	if err != nil || !strings.HasPrefix(got, "Srv did not connect: ") {
 		t.Errorf("Key(%q, %q) of a server that cannot be reached = %q, %v; want the text to begin %q, nil", "srv", "abc", got, err, "Srv did not connect: ")
