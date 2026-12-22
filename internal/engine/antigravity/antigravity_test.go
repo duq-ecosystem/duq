@@ -208,6 +208,19 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 	}
 }
 
+// Pipeline: A usage update of the Antigravity runtime without its turn usage fails the step.
+func TestAUsageUpdateWithoutItsTurnUsageFailsTheStep(t *testing.T) {
+	t.Parallel()
+	e, _ := served(t, &acpAgent{
+		updates:  []acp.SessionUpdate{{UsageUpdate: &acp.SessionUsageUpdate{Meta: acp.Meta{"antigravity": json.RawMessage(`{}`)}}}},
+		response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage},
+	})
+	want := "the Antigravity CLI reported a usage update without its turn usage."
+	if reply, err := e.Step(t.Context(), conversation); err == nil || err.Error() != want {
+		t.Errorf("Step(conversation) = %+v, %v; want the error %q", reply, err, want)
+	}
+}
+
 func TestASignedOutRuntimeIsStoppedAndTheStepSignedOut(t *testing.T) {
 	t.Parallel()
 	e, starts := served(t, &acpAgent{opened: acp.NewRequestError(-32000, "Authentication required", nil)})

@@ -47,10 +47,16 @@ type call struct {
 	// counted is the usage of the prompt's model calls so far, added together as the runtime reports it after each of
 	// them, and before is what it was before the last of them.
 	counted, before dialog.Usage
+	// unread is the error of a usage update the counts could not be read from: the library only logs the error of an
+	// update, so the call keeps it and the answer fails with it.
+	unread error
 }
 
 // failureMark begins, after its white space, the message chunk in which the runtime says its model request failed.
 const failureMark = "⚠"
+
+// errNoTurnUsage is the outcome of a prompt in which a usage update of the runtime named no counts of its model calls.
+var errNoTurnUsage = errors.New("the Antigravity CLI reported a usage update without its turn usage.")
 
 // Process returns the runtime's process.
 func (rt *runtime) Process() *process.Process { return rt.proc }
@@ -211,6 +217,8 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 		return process.Answer{}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
 	case resp.Usage == nil:
 		return process.Answer{}, engine.ErrNoUsage
+	case c.unread != nil:
+		return process.Answer{}, c.unread
 	}
 	sum := usage(resp.Usage)
 	return process.Answer{Usage: dialog.Usage{
@@ -250,12 +258,15 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 		c.written.Text(c.lastChunk)
 	case u.UsageUpdate != nil && u.UsageUpdate.Meta["antigravity"] != nil:
 		var reported struct {
-			TurnUsage acp.Usage `json:"turnUsage"`
+			TurnUsage *acp.Usage `json:"turnUsage"`
 		}
-		if err := u.UsageUpdate.Meta.Get("antigravity", &reported); err != nil {
-			return err
+		if c.unread = u.UsageUpdate.Meta.Get("antigravity", &reported); c.unread == nil && reported.TurnUsage == nil {
+			c.unread = errNoTurnUsage
 		}
-		c.before, c.counted = c.counted, usage(&reported.TurnUsage)
+		if c.unread != nil {
+			return c.unread
+		}
+		c.before, c.counted = c.counted, usage(reported.TurnUsage)
 	}
 	return nil
 }
