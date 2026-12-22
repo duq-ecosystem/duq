@@ -5,7 +5,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
 
 - [x] 1.1 `Pipeline: A connection that fails again ends the sign-in under way`; D-1: `drop` ends the sign-in, and
   `Remove` loses its own call of `forget`
-- [ ] 1.2 `Pipeline: A renewal under way at a removal keeps no grant`; D-1 and D-9: `vault.forget` takes the one
+- [x] 1.2 `Pipeline: A renewal under way at a removal keeps no grant`; D-1 and D-9: `vault.forget` takes the one
   place of renewal, which replaces the map of places by connector
 - [ ] 1.3 `Pipeline: A renewal is given the grant kept last and keeps what it returns`, as the delta restates it;
   D-9: `Renew` loses the comparison, and `countedPut` is deleted

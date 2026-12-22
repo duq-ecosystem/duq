@@ -37,8 +37,8 @@ type signIn struct {
 	once sync.Once
 	// ready is closed when the sign-in gave its link, or ended before one with the answer; done when it returned.
 	ready, done chan struct{}
-	link   string
-	answer string
+	link        string
+	answer      string
 	// states are the states of its links, guarded by the SignIns' mu.
 	states []string
 }

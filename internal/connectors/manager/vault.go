@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -17,14 +16,13 @@ type vault struct {
 	secrets secrets.Store
 	// client is the client Duq is known as in its sign-ins.
 	client connectors.ClientMetadata
-	// renewals holds, by connector, the one place a renewal of its grant takes; mu guards it.
-	mu       sync.Mutex
-	renewals map[string]chan struct{}
+	// renewal is the one place a renewal of a grant, or the deletion of one, takes.
+	renewal chan struct{}
 }
 
 // newVault returns the vault of the store of secrets keys, whose sign-ins are made by Duq as the client.
 func newVault(keys secrets.Store, client connectors.ClientMetadata) *vault {
-	return &vault{secrets: keys, client: client, renewals: map[string]chan struct{}{}}
+	return &vault{secrets: keys, client: client, renewal: make(chan struct{}, 1)}
 }
 
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
@@ -77,24 +75,14 @@ func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error)
 
 // oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none.
 func (v *vault) oauth(name string, g json.RawMessage) *connectors.OAuth {
-	return &connectors.OAuth{Client: v.client, Grant: g, Grants: v.grants(name)}
+	return &connectors.OAuth{Client: v.client, Grant: g, Grants: grants{vault: v, name: name}}
 }
 
-// grants returns the grants of the connector name, whose renewals are made one at a time.
-func (v *vault) grants(name string) grants {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if _, ok := v.renewals[name]; !ok {
-		v.renewals[name] = make(chan struct{}, 1)
-	}
-	return grants{vault: v, name: name, renewal: v.renewals[name]}
-}
-
-// grants is the grant of the connector name kept as its secret, renewed while it holds the one place of renewal.
+// grants is the grant of the connector name kept as its secret, renewed while it holds the vault's one place of
+// renewal.
 type grants struct {
-	vault   *vault
-	name    string
-	renewal chan struct{}
+	vault *vault
+	name  string
 }
 
 func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
@@ -102,8 +90,8 @@ func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
 }
 
 func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
-	g.renewal <- struct{}{}
-	defer func() { <-g.renewal }()
+	g.vault.renewal <- struct{}{}
+	defer func() { <-g.vault.renewal }()
 	kept, err := g.vault.grant(ctx, g.name)
 	if err != nil {
 		return err
@@ -139,8 +127,10 @@ func writeSecret[T any](ctx context.Context, store secrets.Store, name string, v
 	return store.Put(ctx, name, string(value))
 }
 
-// forget deletes the kept keys and sign-in of the connector name.
+// forget deletes the kept keys and sign-in of the connector name while it holds the one place of renewal.
 func (v *vault) forget(ctx context.Context, name string) error {
+	v.renewal <- struct{}{}
+	defer func() { <-v.renewal }()
 	return errors.Join(v.secrets.Delete(ctx, secrets.Connector(name)), v.secrets.Delete(ctx, secrets.OAuth(name)))
 }
 

@@ -271,6 +271,48 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 	}
 }
 
+func TestPipelineARenewalUnderWayAtARemovalKeepsNoGrant(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, `{"token":"t1"}`)
+		if got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+			t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
+		}
+		grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
+		renewed, removed, release := make(chan error, 1), make(chan error, 1), make(chan struct{})
+		go func() {
+			renewed <- grants.Renew(t.Context(), func(json.RawMessage) (json.RawMessage, error) {
+				<-release
+				return json.RawMessage(`{"token":"t2"}`), nil
+			})
+		}()
+		synctest.Wait()
+
+		go func() {
+			_, err := f.manager.Remove(t.Context(), "srv")
+			removed <- err
+		}()
+		synctest.Wait()
+		select {
+		case err := <-removed:
+			t.Errorf("Remove(%q) returned %v before the renewal ended; want it to wait", "srv", err)
+			removed <- err
+		default:
+		}
+		close(release)
+
+		if err := errors.Join(<-renewed, <-removed); err != nil {
+			t.Errorf("Renew and Remove(%q) = %v; want nil", "srv", err)
+		}
+		if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv", grant, err, secrets.ErrNotFound)
+		}
+	})
+}
+
 func TestPipelineTwoRenewalsOfOneServerRunOneAtATime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
