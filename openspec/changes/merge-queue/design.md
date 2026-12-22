@@ -26,3 +26,7 @@
   protection (a pull request without the job gets no analysis from then on, and is updated from `master`); then
   the required checks and the rule of the queue are changed together; then a pull request is passed through the
   queue. A failed pass turns the rule off and restores today's protection.
+- **D-6** The analysis is given the coverage of the tests: `check` runs them with `-coverpkg=./... -coverprofile` and
+  hands the profile to `analysis` as an artifact (`actions/upload-artifact`, `actions/download-artifact`). Without
+  it the quality gate reads the coverage of new code as zero and fails. What is source, what is a test and where the
+  profile is read are in `sonar-project.properties`.
