@@ -48,7 +48,7 @@ test pass. The decision named is the one of `design.md`; the lines are working G
 ## 4. The composition root and the documents
 
 - [x] 4.1 `cmd/duq/core.go`: `server.notify` in place of `server.tell`, given to the manager; D-6 (+0 −0)
-- [ ] 4.2 `AGENTS.md`: the row of `internal/agent` (`Notify` in place of `Tell`, `notice.go` in place of `tell.go`),
+- [x] 4.2 `AGENTS.md`: the row of `internal/agent` (`Notify` in place of `Tell`, `notice.go` in place of `tell.go`),
   of `internal/connectors` (`RefusalError`) and of `internal/api`
 
 ## 5. Checks
