@@ -45,7 +45,7 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 			if events[0].Seq >= events[1].Seq || events[1].Seq >= events[2].Seq {
 				t.Errorf("Read(0) returned the seqs %d, %d, %d; want them rising", events[0].Seq, events[1].Seq, events[2].Seq)
 			}
-			if events[0].Origin != "a" || events[1].Turn != turn || !sameJSON(t, events[2].Data, third.Data) {
+			if events[0].Origin != "a" || events[0].Turn != 0 || events[1].Turn != turn || !sameJSON(t, events[2].Data, third.Data) {
 				t.Errorf("Read(0) = %+v; want %+v, %+v and %+v with the seqs it gave", events, first, second, third)
 			}
 			after, err := j.Read(t.Context(), events[0].Seq)
