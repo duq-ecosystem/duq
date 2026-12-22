@@ -15,6 +15,10 @@ of a text, a timing, a question or an exit status; a new mechanism.
 is not exported and is tagged `env`, or is a struct (or embeds one) that holds a field tagged `env` at any depth, ends
 `Parse` with the error `<field>: not exported, so its variables are not read`, where `<field>` is the path of field
 names from the configuration struct, joined by dots. Exported struct fields are walked into; other types are not.
+A value that does not parse is named by its variable at any depth: the error of `caarlos0/env` gives the field's
+name and type only, and `Parse` takes the first field, in the order of the fields, of the struct or of a struct field
+of it at any depth, embedded or named, with that name and type (`fieldOf`), in place of `FieldByName`, which finds
+only the fields of the struct and of the structs it embeds.
 
 **D-2. One resolution of a server.** `type resolution struct { connector connectors.Connector; kept bool; refused
 string }`; `func (m *Manager) connector(ctx, server) (resolution, error)`. `Connect` and `Provider.connectCard` read

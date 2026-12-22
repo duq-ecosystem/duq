@@ -52,12 +52,28 @@ func Parse[T any](lookup func(string) (string, bool), cfg *T) error {
 	for _, e := range aggregate.Errors {
 		var parseErr env.ParseError
 		if errors.As(e, &parseErr) {
-			field, _ := reflect.TypeFor[T]().FieldByName(parseErr.Name)
-			e = fmt.Errorf("%s: %w", variable(field), parseErr.Err)
+			e = fmt.Errorf("%s: %w", variable(fieldOf(reflect.TypeFor[T](), parseErr.Name, parseErr.Type)), parseErr.Err)
 		}
 		errs = append(errs, e)
 	}
 	return errors.Join(errs...)
+}
+
+// fieldOf returns the first field, in the order of the fields, of the struct t or of a struct field of it at any
+// depth, embedded or named, whose name and type are name and typ: the field a parse error of the reader names.
+func fieldOf(t reflect.Type, name string, typ reflect.Type) reflect.StructField {
+	for i := range t.NumField() {
+		field := t.Field(i)
+		if field.Name == name && field.Type == typ {
+			return field
+		}
+		if field.Type.Kind() == reflect.Struct {
+			if found := fieldOf(field.Type, name, typ); found.Name != "" {
+				return found
+			}
+		}
+	}
+	return reflect.StructField{}
 }
 
 // unexported returns the path of the first field of the struct t, its field names joined by dots, that is not exported

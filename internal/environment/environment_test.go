@@ -73,6 +73,24 @@ func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
 	}
 }
 
+// nested holds a variable of a named struct field, not embedded.
+type nested struct {
+	Name  string `env:"TEST_NAME"`
+	Inner Inner
+}
+
+// Pipeline: A variable of a nested struct that does not parse is named.
+func TestParseNamesAVariableOfANestedStructThatDoesNotParse(t *testing.T) {
+	t.Parallel()
+	var cfg nested
+
+	err := environment.Parse(lookup(map[string]string{"TEST_NAME": "n", "TEST_PORT": "seven"}), &cfg)
+
+	if err == nil || !strings.HasPrefix(err.Error(), "TEST_PORT: ") {
+		t.Errorf("Parse(TEST_NAME=n TEST_PORT=seven) of a nested struct = %v; want an error that starts with %q", err, "TEST_PORT: ")
+	}
+}
+
 // hidden holds a variable the reader cannot reach: its struct field is not exported.
 type hidden struct {
 	Name  string `env:"TEST_NAME"`

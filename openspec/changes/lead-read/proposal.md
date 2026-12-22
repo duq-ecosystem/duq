@@ -10,8 +10,10 @@ the stack holds and acts on it.
 
 - `environment.Parse` refuses, with an error that names the field, a configuration struct that holds an unexported
   field tagged `env`, or an unexported struct field that holds one at any depth. Today such a field is skipped and
-  the program runs with its zero value. This is the one change a person can observe: a program built with such a
-  struct ends at its start instead of running without the variable.
+  the program runs with its zero value. A person can observe it: a program built with such a struct ends at its start
+  instead of running without the variable.
+- `environment.Parse` names the variable of a value that does not parse in an exported, named (not embedded) struct
+  field. Today its error starts with an empty name. A person can observe it in the line a program ends with.
 - `Manager.connector` returns one value, the resolution of a server (the connector, whether it is kept, the text told
   when Duq does not connect it), and an error.
 - `manager.New` takes one struct of its dependencies and the manager's `Config`.
@@ -36,6 +38,5 @@ None.
 Code: `internal/environment`, `internal/connectors/manager`, `cmd/duq/core.go`, `internal/install/install.go`, the
 tests that build a manager, `AGENTS.md`. Stored: nothing. Configuration: nothing added. Dependencies: none. Absent on
 purpose: any change under `internal/engine`, `internal/agent` and `internal/channel`; a check of a nil pointer to a
-struct of variables, which the reader also leaves unread, and the name of a variable of an exported nested struct
-that does not parse, which the error does not hold today; neither is named by the reading, and both are left for
-the owner to decide.
+struct of variables, which the reader also leaves unread; it is not named by the reading, and is left for the owner
+to decide.
