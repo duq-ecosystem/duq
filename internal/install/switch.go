@@ -23,9 +23,9 @@ type SwitchOptions struct {
 }
 
 // Switch switches the installation in the install directory to the engine named name: it writes .env with the engine
-// and the variables that follow from it, starts the stack and prints the engine. An installation already on the engine
-// is left as it is. It asks nothing; a check that fails ends it before .env is written, and a stack that does not
-// start ends it after.
+// and the variables that follow from it, starts the stack and prints the engine. An .env that
+// already names the engine is left as it is. It asks nothing; a check that fails ends it before .env is written, and a
+// stack that does not start ends it after: the switch run again starts the stack.
 func Switch(ctx context.Context, o SwitchOptions, name string) error {
 	adapter, err := engineAdapter(o.Engines, name)
 	if err != nil {
@@ -52,9 +52,9 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 		if err := replace(filepath.Join(o.Dir, ".env"), c.text(adapter)); err != nil {
 			return err
 		}
-		if err := start(ctx, o.Stack, adapter, o.Out, o.Err); err != nil {
-			return err
-		}
+	}
+	if err := start(ctx, o.Stack, adapter, o.Out, o.Err); err != nil {
+		return err
 	}
 	_, err = fmt.Fprintf(o.Out, "Engine: %s\n", name)
 	return err

@@ -215,7 +215,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
 	}
 	text, err := m.connected(ctx, c, definitions)
-	return text.plain(), err
+	return unlessRemoved(c.Name, text.plain(), err)
 }
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
@@ -332,7 +332,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	}
 	kept, tools, err := m.named(ctx, connector, tools)
 	if err != nil {
-		return "", err
+		return unlessRemoved(connector, "", err)
 	}
 	for _, name := range tools {
 		if !slices.ContainsFunc(kept, func(t connectors.Tool) bool { return t.Name == name }) {
@@ -340,7 +340,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 		}
 	}
 	if err := m.toolStore.SetState(ctx, connector, tools, connectors.State(state)); err != nil {
-		return "", err
+		return unlessRemoved(connector, "", err)
 	}
 	return fmt.Sprintf("%s: %s set to %s.", c.Title, toolCount(len(tools)), state), nil
 }
@@ -365,7 +365,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 		tools, added, changed, gone = merged(present, after)
 		return tools
 	}); err != nil {
-		return "", err
+		return unlessRemoved(connector, "", err)
 	}
 	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
 }
@@ -387,11 +387,15 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(list) == 0 {
-		return "No MCP server is connected.", nil
-	}
 	var lines []string
 	for _, c := range list {
+		tools, kept, err := m.tools(ctx, c.Name)
+		if err != nil {
+			return "", err
+		}
+		if !kept {
+			continue
+		}
 		keys, err := m.vault.keys(ctx, c.Name)
 		if err != nil {
 			return "", err
@@ -405,13 +409,12 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 			line += ", waits for a sign-in"
 		}
 		lines = append(lines, line)
-		tools, err := m.toolStore.Tools(ctx, c.Name)
-		if err != nil {
-			return "", err
-		}
 		for _, t := range tools {
 			lines = append(lines, "  "+t.Name+": "+string(t.State))
 		}
+	}
+	if len(lines) == 0 {
+		return "No MCP server is connected.", nil
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -425,14 +428,35 @@ func (m *Manager) known(ctx context.Context, name, unknown string) (connectors.C
 	return c, "", err
 }
 
+// unlessRemoved returns text and err of an action on the connector name, which was read before, or, when err says that
+// it is not kept, the answer that it is not connected: it was removed meanwhile.
+func unlessRemoved(name, text string, err error) (string, error) {
+	if errors.Is(err, connectors.ErrNotFound) {
+		return notConnected(name), nil
+	}
+	return text, err
+}
+
+// tools returns the tools of the listed connector name, and whether it is still kept.
+func (m *Manager) tools(ctx context.Context, name string) (kept []connectors.Tool, ok bool, err error) {
+	kept, err = m.toolStore.Tools(ctx, name)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return nil, false, nil
+	}
+	return kept, err == nil, err
+}
+
 // drop ends the sign-in under way of the connector name and waits for its end, deletes its secret and its sign-in,
-// then the connector and its tools.
+// then the connector and its tools; a connector removed meanwhile is dropped.
 func (m *Manager) drop(ctx context.Context, name string) error {
 	m.signIns.forget(name)
 	if err := m.vault.forget(ctx, name); err != nil {
 		return err
 	}
-	return m.store.Remove(ctx, name)
+	if err := m.store.Remove(ctx, name); !errors.Is(err, connectors.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 // merged returns the tools of after to keep in place of present, each unchanged one with its present state, and the

@@ -28,15 +28,15 @@ type call struct {
 }
 
 // stack is the stack of an installation in memory: it records the commands, answers ls with the lines of projects, a
-// status with no for the commands of no and with the errors of failed, ends a dialogue with the errors of failed, and
-// the runtime's installer leaves an executable file at the path of runtimePath.
+// status with no for the commands of no, ends a command with the errors of failed, and the runtime's installer
+// leaves an executable file at the path of runtimePath.
 type stack struct {
 	t     *testing.T
 	calls []call
 	// projects are the names of the machine's Compose projects.
 	projects []string
-	// no are the commands whose status is no; failed are the errors of a status or a dialogue by its kind and command,
-	// as "status login" or "dialogue pair".
+	// no are the commands whose status is no; failed are the errors of a command by its kind and name, as "status
+	// login", "dialogue pair" or "compose up".
 	no          []string
 	failed      map[string]error
 	runtimePath string
@@ -47,7 +47,7 @@ type stack struct {
 func (s *stack) Compose(_ context.Context, args []string, stdout, _ io.Writer) error {
 	s.calls = append(s.calls, call{kind: "compose", args: strings.Join(args, " ")})
 	if args[0] != "ls" {
-		return nil
+		return s.failed["compose "+args[0]]
 	}
 	for _, name := range s.projects {
 		if _, err := io.WriteString(stdout, name+"\n"); err != nil {

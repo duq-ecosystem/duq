@@ -85,7 +85,9 @@ func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
 }
 
 func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
-	g.vault.renewal <- struct{}{}
+	if err := g.vault.renewing(ctx); err != nil {
+		return err
+	}
 	defer func() { <-g.vault.renewal }()
 	kept, err := g.vault.grant(ctx, g.name)
 	if err != nil {
@@ -96,6 +98,16 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 		return err
 	}
 	return g.Keep(ctx, renewed)
+}
+
+// renewing takes the one place of renewal, which its caller empties, or returns the error of ctx when ctx ends first.
+func (v *vault) renewing(ctx context.Context) error {
+	select {
+	case v.renewal <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // errStore marks an error of the store of secrets: a failure of the core, never of a server.
@@ -110,12 +122,15 @@ func apart(err error) (failed, core error) {
 	return err, nil
 }
 
-// readSecret returns the secret name of the store as the JSON value it holds; an error of the store is marked by
-// errStore.
+// readSecret returns the secret name of the store as the JSON value it holds, or secrets.ErrNotFound; a failure of the
+// store is marked by errStore.
 func readSecret[T any](ctx context.Context, store secrets.Store, name secrets.Name) (T, error) {
 	var v T
 	value, err := store.Get(ctx, name)
-	if err != nil {
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		return v, err
+	case err != nil:
 		return v, fmt.Errorf("%w: %w", errStore, err)
 	}
 	return v, json.Unmarshal([]byte(value), &v)
@@ -136,7 +151,9 @@ func writeSecret[T any](ctx context.Context, store secrets.Store, name secrets.N
 
 // forget deletes the kept keys and sign-in of the connector name while it holds the one place of renewal.
 func (v *vault) forget(ctx context.Context, name string) error {
-	v.renewal <- struct{}{}
+	if err := v.renewing(ctx); err != nil {
+		return err
+	}
 	defer func() { <-v.renewal }()
 	return errors.Join(v.secrets.Delete(ctx, secrets.Connector(name)), v.secrets.Delete(ctx, secrets.OAuth(name)))
 }
