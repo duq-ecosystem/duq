@@ -13,4 +13,4 @@
 
 ## 3. Production
 
-- [ ] 3.1 Deploy and verify on the production installation the scenario `The owner is answered after the rules are kept`
+- [x] 3.1 Deploy and verify on the production installation the scenario `The owner is answered after the rules are kept`
