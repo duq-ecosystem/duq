@@ -12,4 +12,4 @@
 
 ## 3. Production
 
-- [ ] 3.1 Deploy and verify on the production installation the scenario `The node is connected and switches the engine over the tunnel`
+- [x] 3.1 Deploy and verify on the production installation the scenario `The node is connected and switches the engine over the tunnel`
