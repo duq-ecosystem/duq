@@ -188,13 +188,12 @@ func TestTheModelsThinkingReachesTheWatcher(t *testing.T) {
 	want := []dialog.Message{
 		{Role: dialog.Assistant, Parts: []dialog.Part{think}},
 		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
-		{Role: dialog.Assistant, Parts: []dialog.Part{think, hi}},
 	}
 	if !reflect.DeepEqual(watched, want) {
 		t.Errorf("Step(hi) reported to the watcher %v; want %v", watched, want)
 	}
 	// Pipeline: a usage without cached tokens reports none.
-	wantReply := engine.Reply{Message: want[2], Usage: dialog.Usage{InputTokens: 7, OutputTokens: 3}}
+	wantReply := engine.Reply{Message: want[1], Usage: dialog.Usage{InputTokens: 7, OutputTokens: 3}}
 	if !reflect.DeepEqual(reply, wantReply) {
 		t.Errorf("Step(hi) = %v; want %v", reply, wantReply)
 	}
@@ -276,6 +275,7 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}
 	wantReply := engine.Reply{
 		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
+			{Type: dialog.Reasoning, Content: "Let me read it."},
 			{Type: dialog.ToolCall, ID: "call_1", Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)},
 			{Type: dialog.ToolResponse, ID: "call_1", Name: "read_note", Content: "hello note"},
 			{Type: dialog.Text, Content: "Done."},

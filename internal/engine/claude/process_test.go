@@ -26,8 +26,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-// result is a result line of a call that ended well.
-const result = `{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`
+// ended is the result line of a call that ended well.
+const ended = `{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`
+
+// done is the line of the model's text done.
+const done = `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}}`
+
+// result is the lines of a call whose model wrote done and that ended well.
+const result = done + "\n" + ended
 
 // hello is a request of one user message.
 var hello = engine.Request{System: "system", Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hi")}}
@@ -84,7 +90,7 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 		},
 		{
 			name: "cache_reads_in_the_input",
-			script: []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
+			script: []string{done, `{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
 				`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`},
 			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
 		},
@@ -153,7 +159,7 @@ func TestAStepWithoutAKeptTokenIsSignedOutAndStartsNothing(t *testing.T) {
 // reports returns the messages a step whose CLI writes the lines and a result reports to its watch.
 func reports(t *testing.T, lines ...string) []dialog.Message {
 	t.Helper()
-	e, _ := scripted(t, enginetest.Kept("token"), append(lines, result))
+	e, _ := scripted(t, enginetest.Kept("token"), append(lines, ended))
 	var got []dialog.Message
 	req := hello
 	req.Watch = func(m dialog.Message) { got = append(got, m) }
@@ -191,15 +197,17 @@ func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
 	}
 }
 
-func TestANewThoughtAfterTextShowsTheThinkingAgain(t *testing.T) {
+func TestANewThoughtAfterAToolUseShowsTheThinkingWithoutTheText(t *testing.T) {
 	t.Parallel()
 	got := reports(t,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me think."}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"mcp__duq__read_note"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`,
 	)
 	want := []dialog.Message{
 		{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Text, Content: "Let me think."}}},
+		{Role: dialog.Assistant},
 		{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Reasoning}}},
 	}
 	if !reflect.DeepEqual(got, want) {

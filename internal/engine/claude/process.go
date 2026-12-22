@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 	"uuid"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
@@ -17,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 )
 
 // errNoResult is the outcome of a call whose CLI exited without a result.
@@ -190,60 +190,28 @@ func (p *cli) next() (outputLine, error) {
 	return line, nil
 }
 
-// progress is what the model of a call has written so far, reported to watch, which may be nil.
-type progress struct {
-	watch func(dialog.Message)
-	// thought is set once the model has started to think.
-	thought   bool
-	reasoning strings.Builder
-	// text is the text block being written: the result of the call holds the last one.
-	text strings.Builder
-}
-
-// read takes the model's progress from a line, with or without a watch, and reports the message as it stands: on the
-// start of a thinking block, on every piece of thinking or text, and on the CLI's sign that the model is still
-// thinking.
-func (p *progress) read(line outputLine) {
-	if p.take(line) && p.watch != nil {
-		p.watch(p.message())
-	}
-}
-
-// take takes the model's progress from a line and reports whether the line is one to report the message on.
-func (p *progress) take(line outputLine) bool {
-	if line.Type == "system" {
-		return line.Subtype == "thinking_tokens"
-	}
-	if line.Type != "stream_event" {
-		return false
-	}
-	e := line.Event
+// write gives written what the model wrote in the line: the start of a thinking block and the CLI's sign that the
+// model is still thinking show that it thinks, the start of a tool use drops the text of its model call, and the
+// pieces of thinking and of text are added.
+func (l outputLine) write(written *step.Written) {
+	e := l.Event
 	switch {
+	case l.Type == "system" && l.Subtype == "thinking_tokens":
+		written.Reasoning("")
+	case l.Type != "stream_event":
 	case e.Type == "content_block_start" && e.ContentBlock.Type == "thinking":
-		p.thought = true
-		p.text.Reset()
-		return true
-	case e.Type == "content_block_start" && e.ContentBlock.Type == "text":
-		p.text.Reset()
+		written.Reasoning("")
+	case e.Type == "content_block_start" && e.ContentBlock.Type == "tool_use":
+		written.ToolCalled()
 	case e.Delta.Type == "thinking_delta":
-		p.thought = true
-		p.reasoning.WriteString(e.Delta.Thinking)
-		return true
+		written.Reasoning(e.Delta.Thinking)
 	case e.Delta.Type == "text_delta":
-		p.text.WriteString(e.Delta.Text)
-		return true
+		written.Text(e.Delta.Text)
 	}
-	return false
 }
 
-// message returns the model's message as it stands: a reasoning part once it has started to think, then a text part
-// when the text block being written has any.
-func (p *progress) message() dialog.Message {
-	return engine.Message(p.thought, p.reasoning.String(), p.text.String())
-}
-
-// outcome returns the answer of a result line with the reasoning streamed before it, or the error it names.
-func (l outputLine) outcome(reasoning string) (process.Answer, error) {
+// outcome returns the answer of a result line, or the error it names.
+func (l outputLine) outcome() (process.Answer, error) {
 	switch {
 	case l.StopReason == "max_tokens":
 		return process.Answer{}, engine.ErrCutOff
@@ -256,8 +224,6 @@ func (l outputLine) outcome(reasoning string) (process.Answer, error) {
 	}
 	u := l.Usage
 	return process.Answer{
-		Reasoning: reasoning,
-		Text:      l.Result,
 		Usage: dialog.Usage{
 			InputTokens:          u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
 			OutputTokens:         u.OutputTokens,

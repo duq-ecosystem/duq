@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 )
 
@@ -117,20 +117,20 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 
 // timed runs a call with the token within the time limit.
 func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
-	return e.Run(ctx, req.Tools, func(ctx context.Context, offer mcpbridge.Offer) (process.Answer, error) {
-		return e.step(ctx, req, token, offer)
+	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
+		return e.step(ctx, req, token, offer, written)
 	})
 }
 
-// step runs a call with the tools of the offer. A session the CLI does not have is replaced once by a new session that
-// is given the whole context: the session is a cache of the context.
-func (e *Engine) step(ctx context.Context, req engine.Request, token string, offer mcpbridge.Offer) (process.Answer, error) {
+// step runs a call with the tools of the offer, giving written what the model writes. A session the CLI does not have
+// is replaced once by a new session that is given the whole context: the session is a cache of the context.
+func (e *Engine) step(ctx context.Context, req engine.Request, token string, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
 	want := run{system: req.System, session: req.Session, tools: offer.URL != ""}
 	p, err := e.running(want, token, offer) //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
 	if err != nil {
 		return process.Answer{}, err
 	}
-	answer, err := e.call(ctx, p, transcript.Prompt(req, want.session == ""), req.Watch)
+	answer, err := e.call(ctx, p, transcript.Prompt(req, want.session == ""), written)
 	if !errors.Is(err, errSessionLost) {
 		return answer, err
 	}
@@ -138,7 +138,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, token string, off
 	if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
 		return process.Answer{}, err
 	}
-	return e.call(ctx, p, transcript.Prompt(req, true), req.Watch)
+	return e.call(ctx, p, transcript.Prompt(req, true), written)
 }
 
 // running returns the running process of want, or starts another with the token and the tools of the offer: in the
@@ -156,23 +156,22 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 	return token, err
 }
 
-// call gives the texts to the process as one user message and returns the answer the result of the CLI names; watch,
-// when set, gets the model's message as it is written.
-func (e *Engine) call(ctx context.Context, p *cli, texts []string, watch func(dialog.Message)) (process.Answer, error) {
+// call gives the texts to the process as one user message, gives written what the model writes, and returns the
+// answer the result of the CLI names.
+func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step.Written) (process.Answer, error) {
 	defer context.AfterFunc(ctx, func() { e.kill(p) })()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
 	// failure is the error an assistant line named.
 	var failure string
-	written := progress{watch: watch}
 	for {
 		line, err := p.next()
 		if err != nil {
 			return process.Answer{}, errors.Join(sent, err)
 		}
-		written.read(line)
+		line.write(written)
 		if line.Type == "result" {
-			return e.result(p, line, written.reasoning.String(), failure)
+			return e.result(p, line, failure)
 		}
 		if line.Type != "assistant" {
 			continue
@@ -197,7 +196,7 @@ func (e *Engine) kill(p *cli) {
 
 // result returns the answer of the result line, or the error the line or an assistant line named. A refused token
 // stops the process.
-func (e *Engine) result(p *cli, line outputLine, reasoning, failure string) (process.Answer, error) {
+func (e *Engine) result(p *cli, line outputLine, failure string) (process.Answer, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
 		return process.Answer{}, errSessionLost
@@ -206,7 +205,7 @@ func (e *Engine) result(p *cli, line outputLine, reasoning, failure string) (pro
 	case failure == "rate_limit":
 		return process.Answer{}, errLimit
 	}
-	answer, err := line.outcome(reasoning)
+	answer, err := line.outcome()
 	if err == nil {
 		p.session = answer.Session
 	}

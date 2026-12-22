@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -55,7 +56,7 @@ func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 		t.Errorf("Close() = %v and the runtime running %v; want nil and stopped", err, other.proc.Running())
 	}
 	ran := false
-	_, err := k.Run(t.Context(), toolstest.New(), func(context.Context, mcpbridge.Offer) (process.Answer, error) {
+	_, err := k.Run(t.Context(), engine.Request{Tools: toolstest.New()}, func(context.Context, mcpbridge.Offer, *step.Written) (process.Answer, error) {
 		ran = true
 		return process.Answer{}, nil
 	})
@@ -85,7 +86,7 @@ func TestARuntimeThatExitedIsStartedAgain(t *testing.T) {
 
 func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 	t.Parallel()
-	answer := process.Answer{Reasoning: "thinking", Text: "Hello.", Usage: dialog.Usage{InputTokens: 3, OutputTokens: 1}, Session: "s"}
+	answer := process.Answer{Usage: dialog.Usage{InputTokens: 3, OutputTokens: 1}, Session: "s"}
 	failed := errors.New("the runtime failed")
 	unoffered := toolstest.New()
 	unoffered.Add(tools.Tool{Name: "bad", InputSchema: json.RawMessage(`{"type":"string"}`)}, nil)
@@ -107,8 +108,10 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 			t.Parallel()
 			k := kept(adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
 			ran := false
-			reply, err := k.Run(t.Context(), c.provider, func(_ context.Context, offer mcpbridge.Offer) (process.Answer, error) {
+			reply, err := k.Run(t.Context(), engine.Request{Tools: c.provider}, func(_ context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
 				ran = true
+				written.Reasoning("thinking")
+				written.Text("Hello.")
 				if !reflect.DeepEqual(offer, mcpbridge.Offer{}) {
 					t.Errorf("Run offered the step %+v; want mcpbridge.Offer{}", offer)
 				}
