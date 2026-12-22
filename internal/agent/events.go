@@ -20,8 +20,10 @@ const (
 	turnFinished  = "turn.finished"
 	// answerPart follows each sent message of an answer that has a later one: their count is the message to continue
 	// from.
-	answerPart      = "answer.part"
-	answerDelivered = "answer.delivered"
+	answerPart = "answer.part"
+	// answerUndelivered closes a turn whose answer could not be sent, with the reason.
+	answerUndelivered = "answer.undelivered"
+	answerDelivered   = "answer.delivered"
 	// answerWithheld closes a turn whose answer sends nothing: nothing was sent.
 	answerWithheld = "answer.withheld"
 	// contextCompacted records a summary of the conversation, made before the model call of the turn it names.
@@ -107,6 +109,11 @@ type compactedData struct {
 // finishedData is the data of a turn.finished; Error is empty when the model answered.
 type finishedData struct {
 	Error string `json:"error,omitempty"`
+}
+
+// undeliveredData is the data of an answer.undelivered: why the answer could not be sent.
+type undeliveredData struct {
+	Error string `json:"error"`
 }
 
 // noData is the data of a turn.started, an answer.part, an answer.delivered and an answer.withheld: nothing.
@@ -330,6 +337,7 @@ var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:g
 	modelReplied:      on((*state).reply),
 	turnFinished:      on((*state).finish),
 	answerPart:        on((*state).part),
+	answerUndelivered: on((*state).undelivered),
 	answerDelivered:   on((*state).answered),
 	answerWithheld:    on((*state).answered),
 	approvalRequested: on((*state).requested),
@@ -386,6 +394,11 @@ func (s *state) seeDecision(t *turn) {
 func (*state) part(t *turn, _ noData) error {
 	t.parts++
 	return nil
+}
+
+// undelivered records the answer.undelivered of the turn t, which closes it as an answer does.
+func (s *state) undelivered(t *turn, _ undeliveredData) error {
+	return s.answered(t, noData{})
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.
