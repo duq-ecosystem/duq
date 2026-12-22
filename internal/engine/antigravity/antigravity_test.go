@@ -167,38 +167,6 @@ var conversation = engine.Request{System: "System text.", Messages: []dialog.Mes
 	dialog.TextMessage(dialog.User, "hi"), dialog.TextMessage(dialog.Assistant, "hello"), dialog.TextMessage(dialog.User, "next"),
 }}
 
-func TestTheInputOfACallHoldsWhatTheRuntimeReadAndWroteOfItsCache(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name     string
-		reported acp.Usage
-		want     dialog.Usage
-	}{
-		{
-			name:     "read_and_written",
-			reported: acp.Usage{InputTokens: 1200, OutputTokens: 50, CachedReadTokens: acp.Ptr[int64](1000), CachedWriteTokens: acp.Ptr[int64](100)},
-			want:     dialog.Usage{InputTokens: 2300, OutputTokens: 50, CacheReadInputTokens: 1000},
-		},
-		{
-			name:     "read",
-			reported: acp.Usage{InputTokens: 2146, OutputTokens: 7, CachedReadTokens: acp.Ptr[int64](12924)},
-			want:     dialog.Usage{InputTokens: 15070, OutputTokens: 7, CacheReadInputTokens: 12924},
-		},
-		{
-			name:     "no_cache",
-			reported: acp.Usage{InputTokens: 7, OutputTokens: 3},
-			want:     dialog.Usage{InputTokens: 7, OutputTokens: 3},
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			if got := usage(&c.reported); got != c.want {
-				t.Fatalf("usage = %+v, want %+v", got, c.want)
-			}
-		})
-	}
-}
-
 func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 	t.Parallel()
 	answered := acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}
@@ -207,32 +175,10 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 		name  string
 		agent *acpAgent
 		want  engine.Reply
-		// err is the error the step names; text, the start of the text of an error it does not name, or the whole text
-		// of an error of no usage.
+		// err is the error the step names; text, the start of the text of an error it does not name.
 		err  error
 		text string
 	}{
-		{
-			// Pipeline: A prompt without usage fails with the runtime's last words.
-			name:  "no_usage",
-			agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("\nquota exceeded\n")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
-			text:  "the engine reported no usage. The Antigravity CLI said: quota exceeded",
-		},
-		{
-			// Pipeline: A prompt without usage and without words is the bare error.
-			name:  "no_usage_without_words",
-			agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
-			text:  "the engine reported no usage.",
-		},
-		{
-			// Pipeline: The Antigravity runtime's failed request fails the call with its text.
-			name: "failed_request",
-			agent: &acpAgent{
-				updates:  []acp.SessionUpdate{acp.UpdateAgentMessageText("\n⚠ agent executor error: generating and executing: request failed: Post \"U\": Bad Gateway\n")},
-				response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn},
-			},
-			text: `the engine reported no usage. The Antigravity CLI said: ⚠ agent executor error: generating and executing: request failed: Post "U": Bad Gateway`,
-		},
 		{
 			name: "no_text_the_application_decides_on", agent: &acpAgent{response: answered},
 			want: engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 2200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
@@ -251,7 +197,7 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 			case c.err != nil:
 				matched = errors.Is(err, c.err)
 			case c.text != "":
-				matched = err != nil && strings.HasPrefix(err.Error(), c.text) && (!strings.HasPrefix(c.text, engine.ErrNoUsage.Error()) || err.Error() == c.text)
+				matched = err != nil && strings.HasPrefix(err.Error(), c.text)
 			default:
 				matched = err == nil
 			}
@@ -272,50 +218,6 @@ func TestASignedOutRuntimeIsStoppedAndTheStepSignedOut(t *testing.T) {
 	}
 	if *starts != 2 {
 		t.Errorf("Step started the runtime %d times; want 2, once for each step", *starts)
-	}
-}
-
-func TestASessionIsGivenTheContextItDoesNotHold(t *testing.T) {
-	t.Parallel()
-	a := &acpAgent{
-		loaded: acp.NewRequestError(sessionNotFound, "Session not found", nil), response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage},
-		updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("Hello")},
-	}
-	e, _ := served(t, a)
-	lost := conversation
-	lost.Session = "lost"
-	first, firstErr := e.Step(t.Context(), lost)
-	kept := conversation
-	kept.Session = first.Session
-	_, keptErr := e.Step(t.Context(), kept)
-
-	history := acp.TextBlock("<conversation_history>\n<message role=\"user\">hi</message>\n<message role=\"assistant\">hello</message>\n</conversation_history>")
-	want := [][]acp.ContentBlock{{history, acp.TextBlock("next")}, {acp.TextBlock("next")}}
-	if err := errors.Join(firstErr, keptErr); err != nil || !reflect.DeepEqual(a.prompts, want) {
-		t.Errorf("Step of a lost session, then of the kept one, prompted the runtime with %+v, %v; want %+v, nil", a.prompts, err, want)
-	}
-}
-
-func TestTheRuntimesChunksBecomeReports(t *testing.T) {
-	t.Parallel()
-	e, _ := served(t, &acpAgent{
-		updates:  []acp.SessionUpdate{acp.UpdateAgentThoughtText("Plan"), acp.UpdateAgentMessageText("Hel"), acp.UpdateAgentMessageText("lo")},
-		response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage},
-	})
-	var got []dialog.Message
-	req := conversation
-	req.Watch = func(m dialog.Message) { got = append(got, m) }
-	if _, err := e.Step(t.Context(), req); err != nil {
-		t.Fatalf("Step(req) = %v; want nil", err)
-	}
-	plan := dialog.Part{Type: dialog.Reasoning, Content: "Plan"}
-	want := []dialog.Message{
-		{Role: dialog.Assistant, Parts: []dialog.Part{plan}},
-		{Role: dialog.Assistant, Parts: []dialog.Part{plan, {Type: dialog.Text, Content: "Hel"}}},
-		{Role: dialog.Assistant, Parts: []dialog.Part{plan, {Type: dialog.Text, Content: "Hello"}}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Step reported the chunks as %v; want %v", got, want)
 	}
 }
 

@@ -160,9 +160,19 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
       call and names its failures` and `The model gets the context from the journal` that are not `Pipeline:`.
 - [ ] 12.3 On each engine: `An answer after a tool holds only the answer` and `The context's size after a turn with
       a tool is the size of its last call`; compare with the numbers of 1.2 and 1.3.
-- [ ] 12.4 Antigravity: `Owner lists the connectors on the Antigravity engine`. A record `tool rejected` names the
+      Antigravity, read on 22.12.2026 on 267ca8f8, Antigravity CLI 1.5.32: the recorded exchange of a turn with a
+      tool (`internal/engine/antigravity/testdata/tool.jsonl`) holds a usage update of 2449, 66, 46942 after the
+      first model call and of 4665, 191, 94284 after the second and in the answer; the journal's `model.replied` of
+      that turn holds `input_tokens` 49558 and `cache_read_input_tokens` 47342, the second call alone (88590 in
+      1.2), and its text part is the answer alone. `claude` and `native` are not read yet.
+- [x] 12.4 Antigravity: `Owner lists the connectors on the Antigravity engine`. A record `tool rejected` names the
       form the runtime really uses: correct the delta and 7.5 to it, have it approved, deploy again. No answer with
       the agent file without the server: revert 7.6 and report.
+      Read on 22.12.2026 on 267ca8f8, Antigravity CLI 1.5.32: the owner was answered with the list, and the
+      recorded exchange of that turn (`internal/engine/antigravity/testdata/tool.jsonl`) holds the runtime's
+      permission request for `mcp_duq_connectors_list`, the adapter's answer `allow`, and the call of
+      `connectors_list` at the bridge, the server named by the session request alone; the log of the service
+      `engine` held no `tool rejected`. 7.5 and 7.6 stand.
 - [ ] 12.5 `The running Claude CLI holds its own variables only` and `The running Antigravity runtime holds three
       variables`: read `/proc/<pid>/environ` of the runtime in the service `engine` during a turn.
 - [ ] 12.6 `Tool permission is rejected` and `Engine rejects a permission request`: ask Duq on `claude` and on

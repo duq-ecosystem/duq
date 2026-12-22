@@ -105,12 +105,13 @@ one, each read as `prompt-cache` reads them, and SHALL NOT report the answer's c
 calls.
 
 #### Scenario: Pipeline: The Antigravity engine reports its last model call and not the prompt's sum
-- **GIVEN** a prompt of the adapter in which the runtime's model calls the offered tool `read_note` and then answers
-  `Done.`
-- **WHEN** the runtime sends a usage update of the usage `{"inputTokens":50,"outputTokens":20,"cachedReadTokens":50}`
-  after the first model call and one of `{"inputTokens":90,"outputTokens":30,"cachedReadTokens":150}` after the
-  second, and answers the prompt with the second
-- **THEN** the reply's usage is 140 input tokens, 10 output tokens and 100 input tokens read from the cache
+- **GIVEN** a prompt of the adapter in which the runtime's model calls the offered tool `connectors_list` and then
+  answers
+- **WHEN** the runtime sends a usage update of the usage
+  `{"inputTokens":2449,"outputTokens":66,"cachedReadTokens":46942}` after the first model call and one of
+  `{"inputTokens":4665,"outputTokens":191,"cachedReadTokens":94284}` after the second, and answers the prompt with
+  the second, as the recording `tool` holds them
+- **THEN** the reply's usage is 49558 input tokens, 125 output tokens and 47342 input tokens read from the cache
 
 ## MODIFIED Requirements
 
@@ -193,27 +194,41 @@ the model, and the step goes on to the model's next answer (`engine-native`).
   `tool rejected` of that turn
 
 ### Requirement: The Antigravity engine names the failures of the runtime
-A session request the runtime answers with the code -32000 SHALL fail the step with the signed-out error and stop
-the runtime. A prompt that ends without usage SHALL fail with `the engine reported no usage.`, followed, when the
-runtime wrote a message chunk, by ` The Antigravity CLI said: <the last chunk without the white space around it>`.
-A connection error after the runtime exited SHALL be `the engine exited: <status>`; any other answer of the
-runtime SHALL be its message with its data.
+A session request answered with the code -32000 SHALL fail the step with the signed-out error and stop the runtime.
+A prompt that ends without usage SHALL fail with `the engine reported no usage.`, followed by ` The Antigravity CLI
+said: <chunk>` only when its last message chunk begins with `⚠`, the runtime's mark. A connection error after the
+runtime exited SHALL be `the engine exited: <status>`; any other answer SHALL be its message with its data.
 
 #### Scenario: A signed-out Antigravity runtime is told to the owner
 - **GIVEN** a running core with the engine `antigravity` whose runtime's sign-in was removed
 - **WHEN** the owner sends `hello`
 - **THEN** the answer is `Turn failed: the engine is signed out; run the install command on the server again.`
 
-#### Scenario: Pipeline: A prompt without usage fails with the runtime's last words
-- **GIVEN** a call of the adapter that received the message chunk `quota exceeded`
-- **WHEN** the runtime ends the prompt without usage
-- **THEN** the answer of the call is the error
-  `the engine reported no usage. The Antigravity CLI said: quota exceeded`
+#### Scenario: A runtime ended while it answers is told without the answer's words
+- **GIVEN** the production installation on `antigravity`
+- **WHEN** the owner asks for an essay of a thousand words, and the runtime's process is sent `SIGTERM` while the
+  answer is being written
+- **THEN** the owner receives `Turn failed: the engine reported no usage.` and no word of the essay after it
+
+#### Scenario: Pipeline: A prompt the runtime ends while the model writes fails without the model's words
+- **GIVEN** the recording `terminated`, in which the runtime, sent `SIGTERM`, answers the prompt `end_turn` without
+  usage after 55 message chunks of the model's essay
+- **WHEN** a step runs on it
+- **THEN** the step fails with the error `the engine reported no usage.`
 
 #### Scenario: Pipeline: A prompt without usage and without words is the bare error
-- **GIVEN** a call of the adapter that received no message chunk
-- **WHEN** the runtime ends the prompt without usage
-- **THEN** the answer of the call is the error `the engine reported no usage.`
+- **GIVEN** the recording `terminated-thinking`, in which the runtime, sent `SIGTERM`, answers the prompt `end_turn`
+  without usage after one thought chunk and no message chunk
+- **WHEN** a step runs on it
+- **THEN** the step fails with the error `the engine reported no usage.`
+
+#### Scenario: Pipeline: A prompt without usage fails with the runtime's last words
+- **GIVEN** the recording `failed`, in which the runtime, cut off from its network after an answered prompt, writes
+  the message chunk `\n⚠ There was a network issue connecting to the server, please try again.\n` and answers the
+  next prompt `end_turn` without usage
+- **WHEN** two steps run on it
+- **THEN** the first is answered, and the second fails with `the engine reported no usage. The Antigravity CLI said:
+  ⚠ There was a network issue connecting to the server, please try again.`
 
 ### Requirement: engine-isolation is built of these packages
 The capability SHALL be built of `internal/engine/remote` (the engine port over gRPC), `internal/credentials/file`
