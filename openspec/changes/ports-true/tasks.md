@@ -59,7 +59,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 - [x] 10.1 `docs/architecture.md` (`A-2`, `A-3`, `A-11`) and the rows of `AGENTS.md`, as D-11 lists them
 - [x] 10.2 The test of `Pipeline: The application returns the session it was given, unread`: the existing test of `internal/agent` that reads the session of the next step, extended to read `model.replied`; no working code changes
-- [ ] 10.3 Build, the linter, `go test -short -race -count=1 ./...`, `go test -race -count=1 -v ./...`, `openspec validate --all --strict`
+- [x] 10.3 Build, the linter, `go test -short -race -count=1 ./...`, `go test -race -count=1 -v ./...`, `openspec validate --all --strict`
 - [x] 10.4 `openspec-verify-change`: the code does what the deltas say and nothing more; the working lines of Go and of `.golangci.yaml` added and removed, counted, go into the description of the pull request beside the estimate of `design.md`
 
 ## 11. Deployment and production
