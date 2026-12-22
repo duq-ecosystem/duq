@@ -30,9 +30,17 @@ reads, and `Table names a model of every level for every adapter` a test that pa
 **Migration**: `The table of models names every level for every adapter` below: the table is checked by the code at
 the start.
 
-## MODIFIED Requirements
-
 ### Requirement: Production runs the target architecture
+
+**Reason**: Its scenario `Pipeline: production answers through the core's engine` is named as one a pipeline run
+verifies, yet it is verified on the production installation against the real Telegram and engine.
+
+**Migration**: `Production answers by the engine the core calls` below, with the scenario `Production answers
+through the core's engine`.
+
+## ADDED Requirements
+
+### Requirement: Production answers by the engine the core calls
 The production server SHALL answer the owner by the engine the core calls: the model provider for an engine without
 a runtime, and the runtime in the container of the service `engine` for an engine with one, signed in with
 `duq login`.
@@ -46,8 +54,6 @@ a runtime, and the runtime in the container of the service `engine` for an engin
   contains `Duq`
 - **AND** after the core's container is restarted and the owner writes
   `Which single word did I ask you to reply with?`, the chat receives a message whose text contains `pong`
-
-## ADDED Requirements
 
 ### Requirement: An origin the journal holds is a repeat
 An input SHALL become a turn only as one `input.received` of the journal, which names its origin:
