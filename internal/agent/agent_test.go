@@ -462,6 +462,95 @@ func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
 	})
 }
 
+// failingPart is a channel whose send of the message part of the text fails with err, unrecorded.
+type failingPart struct {
+	*channeltest.Channel
+	text string
+	part int
+	err  error
+}
+
+func (c failingPart) Send(ctx context.Context, address, text string, part int) (bool, error) {
+	if text == c.text && part == c.part {
+		return false, c.err
+	}
+	return c.Channel.Send(ctx, address, text, part)
+}
+
+func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		ch.Messages("after one", 3)
+		p := parts(t, failingPart{Channel: ch, text: "after one", part: 1, err: errors.New("E")})
+		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		p.Engine = eng
+
+		serve(t, p, ch, message("one", "one"), message("two", "two"))
+
+		one := read(t, p.Journal)[greeting].Seq
+		var ends []string
+		for _, e := range read(t, p.Journal) {
+			if e.Turn == one {
+				ends = append(ends, e.Type)
+			}
+		}
+		if len(ends) < 2 || !slices.Equal(ends[len(ends)-2:], []string{answerPart, answerUndelivered}) {
+			t.Errorf("the turn of one holds %v; want it to end with %s, %s", ends, answerPart, answerUndelivered)
+		}
+		notice := "[undelivered answer: 1 of its messages reached the owner before the send failed: E]"
+		if requests := eng.Requests(); len(requests) != 2 || !slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
+			t.Errorf("the engine was asked %+v; want the call for two to hold %q", requests, notice)
+		}
+	})
+}
+
+// stalledSend is a channel whose every send waits until its context ends and returns the context's error.
+type stalledSend struct{ *channeltest.Channel }
+
+func (stalledSend) Send(ctx context.Context, _, _ string, _ int) (bool, error) {
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func TestPipelineASendCutShortByTheStopLeavesTheTurnToTheNextStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledSend{ch})
+		stop := running(t, p)
+		say(t, ch, message("one", "one"))
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if got := typesAfter(t, p.Journal, greeting); slices.Contains(got, answerDelivered) || slices.Contains(got, answerUndelivered) {
+			t.Errorf("the journal holds %v; want neither %s nor %s", got, answerDelivered, answerUndelivered)
+		}
+	})
+}
+
+func TestPipelineAnAnswerTheJournalHoldsUnsentIsSentAtTheStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Engine = replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		seq := add(t, p.Journal, input(t, "example:one", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("one")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("after one")}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+
+		serve(t, p, ch, message("two", "two"))
+
+		if got, want := ch.Calls(), []string{"send 4242: after one", "send 4242: after two"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		if got := data(t, p.Journal, answerDelivered); len(got) != 2 {
+			t.Errorf("the journal holds %d answer.delivered; want one of each turn", len(got))
+		}
+	})
+}
+
 func TestPipelineAnAnswerOfThreeMessagesIsRecordedMessageByMessage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
