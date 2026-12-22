@@ -46,18 +46,20 @@ type signIn struct {
 	// stop ends the sign-in and releases its context.
 	stop context.CancelFunc
 	once sync.Once
-	// ready is closed when the sign-in gave its link, or ended before one with the answer; done when it returned.
+	// ready is closed when the sign-in gave its link, or ended before one with the answer or the core's error err;
+	// done when it returned.
 	ready, done chan struct{}
 	link        string
 	answer      string
+	err         error
 	// states are the states of its links, guarded by the SignIns' mu.
 	states []string
 }
 
-// give sets the link or the answer of the sign-in once.
-func (s *signIn) give(link, answer string) {
+// give sets the link, or the answer and the core's error, of the sign-in once.
+func (s *signIn) give(link, answer string, err error) {
 	s.once.Do(func() {
-		s.link, s.answer = link, answer
+		s.link, s.answer, s.err = link, answer, err
 		close(s.ready)
 	})
 }
@@ -81,7 +83,7 @@ func (s *SignIns) fetch(p *signIn) connectors.Fetch {
 		s.states[state] = got
 		p.states = append(p.states, state)
 		s.mu.Unlock()
-		p.give(link, "")
+		p.give(link, "", nil)
 		select {
 		case c := <-got:
 			return c.authorization, c.err
@@ -208,7 +210,7 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 		return "", ctx.Err()
 	}
 	if p.link == "" {
-		return p.answer, nil
+		return p.answer, p.err
 	}
 	return c.Title + f.asks + p.link, nil
 }
@@ -224,10 +226,10 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 	text, err := m.bounded(ctx, c, f, p)
 	m.signIns.end(c.Name, p)
 	if ctx.Err() != nil {
-		p.give("", "")
+		p.give("", "", nil)
 		return
 	}
-	m.told(ctx, c, f, p, text, err)
+	m.told(ctx, f, p, text, err)
 }
 
 // bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it with errLate when it gave
@@ -249,18 +251,20 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInF
 }
 
 // told tells the owner text, the end of the sign-in p to the server of c, when it gave a link; otherwise it gives the
-// text to the request that started it, undoing what f undoes when the sign-in failed with err.
-func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, err error) {
+// text to the request that started it, undoing what f undoes when the sign-in failed with err, or gives it the core's
+// error of the undoing.
+func (m *Manager) told(ctx context.Context, f signInFor, p *signIn, text string, err error) {
 	if p.linked() {
 		m.tell(ctx, text)
 		return
 	}
 	if err != nil && f.failed != nil {
 		if err := f.failed(ctx); err != nil {
-			text = c.Title + " did not sign in: " + err.Error()
+			p.give("", "", err)
+			return
 		}
 	}
-	p.give("", text)
+	p.give("", text, nil)
 }
 
 // signInEnd returns the text of the end of a sign-in to the server of c in signing that returned text and err, and
