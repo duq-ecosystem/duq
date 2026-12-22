@@ -37,7 +37,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 6. The installer's machine
 
-- [ ] 6.1 `Machine.Version` in `internal/install` and `internal/install/compose`; `install.Core`, `compose.Core` and `DeployOptions.Core` go; `cmd/duq/deploy.go` builds the machine with the transport (D-6). The machine in memory of the tests gains the method. `Pipeline: A deployment reads the versions through the machine` is read off the run of `master` in 11.1
+- [x] 6.1 `Machine.Version` in `internal/install` and `internal/install/compose`; `install.Core`, `compose.Core` and `DeployOptions.Core` go; `cmd/duq/deploy.go` builds the machine with the transport (D-6). The machine in memory of the tests gains the method. `Pipeline: A deployment reads the versions through the machine` is read off the run of `master` in 11.1
 
 ## 7. The channel's credential
 
