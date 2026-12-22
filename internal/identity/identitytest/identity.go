@@ -15,7 +15,6 @@ const ownerID = "owner"
 // Identity is the identity in memory: at most one user, the owner, and its accounts.
 type Identity struct {
 	mu       sync.Mutex
-	paired   bool
 	accounts []identity.Account
 }
 
@@ -42,7 +41,7 @@ func (i *Identity) Resolve(_ context.Context, channel, externalID string) (ident
 func (i *Identity) Owner(context.Context) (identity.User, []identity.Account, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if !i.paired {
+	if len(i.accounts) == 0 {
 		return identity.User{}, nil, false, nil
 	}
 	accounts := slices.SortedFunc(slices.Values(i.accounts), func(a, b identity.Account) int {
@@ -56,7 +55,7 @@ func (i *Identity) Owner(context.Context) (identity.User, []identity.Account, bo
 func (i *Identity) PairOwner(_ context.Context, account identity.Account) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.paired = true
+
 	i.accounts = slices.DeleteFunc(i.accounts, func(a identity.Account) bool { return a.Channel == account.Channel })
 	i.accounts = append(i.accounts, account)
 	return nil

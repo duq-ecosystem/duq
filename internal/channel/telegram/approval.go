@@ -29,20 +29,14 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	}
 	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
-			{Text: "Approve", CallbackData: approvalData(card.ID, approvalApprove)},
-			{Text: "Reject", CallbackData: approvalData(card.ID, approvalReject)},
+			{Text: "Approve", CallbackData: approvalPrefix + card.ID + ":" + approvalApprove},
+			{Text: "Reject", CallbackData: approvalPrefix + card.ID + ":" + approvalReject},
 		}},
 	})
 	if err != nil {
 		return "", err
 	}
 	return strconv.Itoa(sent.MessageID), nil
-}
-
-// approvalData returns the callback data of the button of choice, approvalApprove or approvalReject, on the card id,
-// which holds no colon.
-func approvalData(id, choice string) string {
-	return approvalPrefix + id + ":" + choice
 }
 
 // approvalCard returns the rich messages of card, built as blocks so that Telegram parses nothing of it: a paragraph
