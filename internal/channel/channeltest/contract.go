@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -23,6 +24,9 @@ type Platform interface {
 	Lose()
 	// Posted is the number of messages the platform took.
 	Posted() int
+	// Buttons returns the labels of the buttons under the message the platform took as the one numbered message, from
+	// zero; none for a message without buttons.
+	Buttons(message int) []string
 	// TwoMessages returns a text the platform shows as two messages.
 	TwoMessages() string
 }
@@ -55,9 +59,10 @@ func Contract(t *testing.T, open func(t *testing.T) (channel.Channel, Platform))
 	}
 }
 
-// scenarios returns the cases of the contract a channel as c has.
-func scenarios(channel.Channel) []scenario {
-	return []scenario{
+// scenarios returns the cases of the contract a channel as c has: the cases of the port, and the cases of each
+// optional port c offers.
+func scenarios(c channel.Channel) []scenario {
+	cases := []scenario{
 		{name: "an_arrival_is_handed_over_with_every_field", run: arrivals},
 		{name: "an_error_of_accept_ends_Receive_with_that_error", run: refusedArrival},
 		{name: "Receive_whose_context_ends_returns_the_contexts_error", run: endedContext},
@@ -66,6 +71,26 @@ func scenarios(channel.Channel) []scenario {
 		{name: "a_send_the_platform_refuses_for_good_is_refused_with_the_platforms_text", run: refusedSend},
 		{name: "a_send_that_did_not_arrive_is_an_error_that_is_not_a_refusal", run: lostSend},
 	}
+	if _, ok := c.(channel.Drafts); ok {
+		cases = append(cases, scenario{name: "Drafts_a_draft_has_no_outcome_and_the_answer_is_sent_all_the_same", run: draft})
+	}
+	if _, ok := c.(channel.Approvals); ok {
+		cases = append(cases, scenario{name: "Approvals_a_card_is_a_message_with_buttons_until_it_is_resolved", run: card})
+	}
+	if _, ok := c.(channel.Choices); ok {
+		cases = append(cases, scenario{name: "Choices_a_text_has_one_button_per_choice_and_a_press_arrives_as_its_choice", run: choices})
+	}
+	return cases
+}
+
+// port returns the optional port P of c, which a case of that port is run on.
+func port[P any](tb testing.TB, c channel.Channel) P {
+	tb.Helper()
+	offered, ok := c.(P)
+	if !ok {
+		tb.Fatalf("the channel %T does not offer %T; want it to, as the channel its cases were listed for does", c, (*P)(nil))
+	}
+	return offered
 }
 
 // listen runs Receive of c until end is called, and returns what it hands over, each arrival answered with refusal,
@@ -201,4 +226,42 @@ func lostSend(tb testing.TB, c channel.Channel, p Platform) {
 	if _, err := c.Send(tb.Context(), address, "hello", 0); err == nil || errors.Is(err, channel.ErrRefused) {
 		tb.Errorf("Send(%q, %q, 0) that did not arrive = %v; want an error that is not %v", address, "hello", err, channel.ErrRefused)
 	}
+}
+
+func draft(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	port[channel.Drafts](tb, c).Draft(tb.Context(), address, 1, channel.Draft{Text: "hel", Thinking: "A greeting."})
+	if p.Posted() != 0 {
+		tb.Errorf("Draft(%q, 1) left the platform with %d messages; want none, a draft is no message", address, p.Posted())
+	}
+	if more, err := c.Send(tb.Context(), address, "hello", 0); more || err != nil || p.Posted() != 1 {
+		tb.Errorf("Send(%q, %q, 0) after a draft = %v, %v, and the platform took %d messages; want false, nil and 1", address, "hello", more, err, p.Posted())
+	}
+}
+
+func card(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	approvals := port[channel.Approvals](tb, c)
+	asked := channel.ApprovalCard{ID: "7-1", Tool: "delete_note", Description: "Deletes a note.", Arguments: `{"path":"old.md"}`}
+	message, err := approvals.SendApproval(tb.Context(), address, asked)
+	if err != nil || message == "" || p.Posted() != 1 || len(p.Buttons(0)) == 0 {
+		tb.Fatalf("SendApproval(%q, %+v) = %q, %v, and the platform took %d messages; want the identifier of the one message, which has buttons",
+			address, asked, message, err, p.Posted())
+	}
+	if err := approvals.ResolveApproval(tb.Context(), address, message); err != nil || len(p.Buttons(0)) != 0 {
+		tb.Errorf("ResolveApproval(%q, %q) = %v, and its message has the buttons %q; want nil and none", address, message, err, p.Buttons(0))
+	}
+}
+
+func choices(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	offered := []channel.Choice{{ID: "colour:red", Label: "red"}, {ID: "colour:blue", Label: "blue"}}
+	err := port[channel.Choices](tb, c).SendChoices(tb.Context(), address, "Colour: green", offered)
+	if err != nil || p.Posted() != 1 || !slices.Equal(p.Buttons(0), []string{"red", "blue"}) {
+		tb.Fatalf("SendChoices(%q, %q, %+v) = %v, and the platform took %d messages; want nil and one, with the buttons %q",
+			address, "Colour: green", offered, err, p.Posted(), []string{"red", "blue"})
+	}
+	handed, _, end := listen(tb, c, nil)
+	defer end()
+	handsOver(tb, p, handed, channel.Inbound{Sender: sender, Address: address, Press: channel.ChoicePress{ID: "colour:blue"}})
 }
