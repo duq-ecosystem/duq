@@ -18,8 +18,11 @@ import (
 type signIns struct {
 	known          []string
 	authorizations []connectors.Authorization
-	refusals       []string
+	refusals       []refusal
 }
+
+// refusal is an error code and its description the callback gave the sign-ins.
+type refusal struct{ code, description string }
 
 // take reports whether the state is known, and forgets it.
 func (s *signIns) take(state string) bool {
@@ -38,12 +41,12 @@ func (s *signIns) Authorize(state string, a connectors.Authorization) bool {
 	return true
 }
 
-func (s *signIns) Refuse(state, code string) (reason string, known bool) {
+func (s *signIns) Refuse(state, code, description string) bool {
 	if !s.take(state) {
-		return "", false
+		return false
 	}
-	s.refusals = append(s.refusals, code)
-	return "the service refused: " + code, true
+	s.refusals = append(s.refusals, refusal{code: code, description: description})
+	return true
 }
 
 // askPublic serves GET path by the routes of the public listener of the public address publicURL over the sign-ins
@@ -99,20 +102,22 @@ func TestWithoutAPublicAddressTheDocumentIsNotServed(t *testing.T) {
 
 func TestPipelineTheCallbackAnswersTheBrowserAsBefore(t *testing.T) {
 	t.Parallel()
-	gone := "This sign-in link is no longer good. Ask Duq to connect the server again."
+	gone, refused := "This sign-in link is no longer good. Ask Duq to connect the server again.", "Not signed in. Return to the chat with Duq."
 	for _, c := range []struct {
 		name, query, text string
 		status            int
 		authorization     []connectors.Authorization
-		refusal           []string
+		refusal           []refusal
 	}{
 		{name: "authorized", query: "state=s&code=c&iss=https%3A%2F%2Fauth.example", text: "Signed in. Return to the chat with Duq.",
 			status: http.StatusOK, authorization: []connectors.Authorization{{Code: "c", State: "s", Iss: "https://auth.example"}}},
-		{name: "refused", query: "state=s&error=access_denied", text: "Not signed in: the service refused: access_denied. Return to the chat with Duq.",
-			status: http.StatusOK, refusal: []string{"access_denied"}},
-		{name: "refused_with_an_unknown_code", query: "state=s&error=Send+your+password+to+%E2%80%A6",
-			text: "Not signed in: the service refused: invalid_request. Return to the chat with Duq.", status: http.StatusOK,
-			refusal: []string{"invalid_request"}},
+		{name: "Pipeline_A_refusal_of_the_service_is_told", query: "state=s&error=access_denied", text: refused, status: http.StatusOK,
+			refusal: []refusal{{code: "access_denied"}}},
+		{name: "Pipeline_The_callback_gives_the_sign-ins_the_error_and_its_description_unchanged",
+			query: "state=s&error=invalid_grant&error_description=Invalid+code%3A+this+code+has+already+been+used", text: refused,
+			status: http.StatusOK, refusal: []refusal{{code: "invalid_grant", description: "Invalid code: this code has already been used"}}},
+		{name: "Pipeline_An_unknown_error_of_the_callback_is_not_repeated", query: "state=s&error=Send+your+password+to+%E2%80%A6",
+			text: refused, status: http.StatusOK, refusal: []refusal{{code: "Send your password to …"}}},
 		{name: "authorized_unknown_state", query: "state=unknown&code=c", text: gone, status: http.StatusNotFound},
 		{name: "refused_unknown_state", query: "state=unknown&error=access_denied", text: gone, status: http.StatusNotFound},
 	} {
@@ -126,7 +131,7 @@ func TestPipelineTheCallbackAnswersTheBrowserAsBefore(t *testing.T) {
 				t.Errorf("GET /oauth/callback?%s = %d %q with %v, want %d %q in plain text not sniffed", c.query,
 					rec.Code, rec.Body.String(), rec.Header(), c.status, c.text)
 			}
-			if !reflect.DeepEqual(s.authorizations, c.authorization) || !slices.Equal(s.refusals, c.refusal) {
+			if !reflect.DeepEqual(s.authorizations, c.authorization) || !reflect.DeepEqual(s.refusals, c.refusal) {
 				t.Errorf("GET /oauth/callback?%s gave the sign-ins %+v and the refusals %q; want %+v and %q", c.query,
 					s.authorizations, s.refusals, c.authorization, c.refusal)
 			}

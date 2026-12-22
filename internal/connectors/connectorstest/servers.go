@@ -27,6 +27,8 @@ type Server struct {
 	// instead.
 	SignInErr error
 	Stalls    bool
+	// SignInEnd ends a sign-in, once its fetch returned the authorization, as a token endpoint that refuses it does.
+	SignInEnd error
 }
 
 // Request is what a server was sent: the server as Duq reaches it, and for a call the tool and its arguments.
@@ -110,7 +112,8 @@ func (s *Servers) Call(ctx context.Context, srv connectors.Server, tool string, 
 }
 
 // SignIn gives fetch the link <address>/authorize?state=<n> of a new state n, keeps the grant {"code":<code>} of the
-// code it returns by the server's OAuth, and returns the tools of the server.
+// code it returns by the server's OAuth, and returns the tools of the server; a server with SignInEnd returns it once
+// fetch returned, and keeps no grant.
 func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
 	if srv.Transport != connectors.StreamableHTTP {
 		return nil, connectors.ErrNoSignIn
@@ -130,8 +133,11 @@ func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch conne
 	state := strconv.Itoa(s.signIns)
 	s.mu.Unlock()
 	a, err := fetch(ctx, strings.TrimSuffix(srv.URL, "/")+"/authorize?state="+state, state)
-	if err != nil {
+	switch {
+	case err != nil:
 		return nil, err
+	case server.SignInEnd != nil:
+		return nil, server.SignInEnd
 	}
 	grant, err := json.Marshal(map[string]string{"code": a.Code})
 	if err != nil {
