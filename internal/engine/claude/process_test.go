@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +114,16 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 			script: []string{begun, counted, `{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
 			want:   engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
 		},
+		{
+			// Pipeline: A model call the Claude CLI repeats by itself is answered. The CLI announces a repeated call in
+			// a system line that names the error's category (https://code.claude.com/docs/en/headless#handle-api-retries).
+			name: "a_call_the_cli_repeats",
+			script: []string{
+				`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":429,"error":"rate_limit","session_id":"s1"}`,
+				result,
+			},
+			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
+		},
 		{name: "cut_off", script: []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, err: engine.ErrCutOff},
 		{name: "usage_limit", script: []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, err: errLimit},
 	} {
@@ -126,10 +138,28 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 	}
 }
 
+// recorded returns the lines the Claude Code CLI wrote in the recording named name under testdata: what the CLI of the
+// version its first line names wrote to its output when it was run as the adapter runs it.
+func recorded(t *testing.T, name string) []string {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS("testdata"), name+".jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	var runtime struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &runtime); err != nil || runtime.Version == "" {
+		t.Fatalf("the first line of the recording %s names the runtime's version %q, %v", name, runtime.Version, err)
+	}
+	return lines[1:]
+}
+
+// Pipeline: A recorded session the Claude CLI does not have is replaced by a new one.
 func TestASessionTheCLIDoesNotHaveIsReplacedByANewOne(t *testing.T) {
 	t.Parallel()
-	e, commands := scripted(t, enginetest.Kept("token"),
-		[]string{`{"type":"result","startup_failure_reason":"resume_target_not_found"}`}, []string{result})
+	e, commands := scripted(t, enginetest.Kept("token"), recorded(t, "lost"), []string{result})
 	req := hello
 	req.Session = "lost"
 
@@ -141,17 +171,28 @@ func TestASessionTheCLIDoesNotHaveIsReplacedByANewOne(t *testing.T) {
 	}
 }
 
+// Pipeline: The recorded stream of a Claude CLI that has no credential it accepts signs the engine out. The recording
+// is of a CLI given no token: it is where the CLI names authentication_failed without a sign-in to record with.
 func TestATokenTheCLIRefusesIsRemovedAndTheEngineSignedOut(t *testing.T) {
 	t.Parallel()
 	credentials := enginetest.Kept("token")
-	e, commands := scripted(t, credentials,
-		[]string{`{"type":"assistant","error":"authentication_failed","message":{"content":[]}}`, `{"type":"result","is_error":true}`})
+	e, commands := scripted(t, credentials, recorded(t, "no-credential"))
 
 	_, err := e.Step(t.Context(), hello)
 
 	_, kept, loadErr := credentials.Load(t.Context())
 	if !errors.Is(err, engine.ErrSignedOut) || kept || loadErr != nil || len(*commands) != 1 || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN=token") {
 		t.Errorf("Step(hello) = %v, the token kept %v, %v, after the starts %q; want %v, the token removed and one start with it", err, kept, loadErr, *commands, engine.ErrSignedOut)
+	}
+}
+
+// Pipeline: A line of the Claude CLI that is not JSON fails the step with the line.
+func TestALineOfTheCLIThatIsNotJSONFailsTheStepWithTheLine(t *testing.T) {
+	t.Parallel()
+	e, _ := scripted(t, enginetest.Kept("token"), []string{begun, "Killed"})
+	want := `the Claude CLI wrote "Killed\n": `
+	if reply, err := e.Step(t.Context(), hello); err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("Step(hello) = %+v, %v; want an error that begins with %q", reply, err, want)
 	}
 }
 

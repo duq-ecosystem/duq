@@ -1,0 +1,17 @@
+# systemd 255 (255.4-1ubuntu8.19) read this unit: "systemd-analyze verify" names no defect of it.
+[Unit]
+Description=Duq node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=root
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=infinity
+EnvironmentFile=/opt/my duq %%h/.env
+ExecStart="/opt/my duq %%h/duq-node"
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
