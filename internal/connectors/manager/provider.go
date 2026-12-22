@@ -329,7 +329,8 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 }
 
 // call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
-// unknown tool, and a server that fails, or asks for a sign-in again, is an error result.
+// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and a failure of Duq's own store
+// is the core's error.
 func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	kept, err := m.kept(ctx)
 	if err != nil {
@@ -345,6 +346,10 @@ func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessa
 		return tools.Result{}, err
 	}
 	res, err := m.client.Call(ctx, server, tool.Name, arguments)
+	err, core := apart(err)
+	if core != nil {
+		return tools.Result{}, core
+	}
 	if errors.Is(err, connectors.ErrUnauthorized) {
 		text, err := m.unauthorized(ctx, connector, calling(connector))
 		return tools.Result{Content: text, IsError: true}, err
