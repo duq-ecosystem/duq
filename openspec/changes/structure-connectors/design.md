@@ -65,11 +65,13 @@ Each is a difference between the structure stated and the code, with the change 
    state" is written three times: in `postgres.go`, in `connectorstest/store.go` and, for the text, in `text.go`.
    It moves to the manager once, as `keepStates`; both stores run `replace` inside the change that replaces the
    tools. In flight: `connector-rules` D-1, stopped. Closed by: none.
-2. **The arguments of a managing tool are checked by `internal/toolschema`.** `decode`, `arguments`, `missing`,
-   `empty` and `decoded` of `provider.go` are deleted; `check` of `discovery.go` becomes the call of
-   `toolschema.Check`; the strict lists of both packages allow `internal/toolschema`, and that of
-   `internal/discovery` no longer `jsonschema-go`. In flight: `argument-check`, which lands on the shape of
-   `connector-rules`.
+2. **The arguments of a managing tool are checked by `internal/toolschema`.** The hand-written checks of
+   `provider.go` (`arguments`, `missing`, `empty`, `decoded`) are deleted; `decode` stays as the call of
+   `toolschema.Check` followed by the reading of the arguments into the tool's own type, which every managing tool
+   and card needs; `call` of `discovery.go` calls `toolschema.Check`; the strict lists of both packages allow
+   `internal/toolschema`, and that of `internal/discovery` no longer `jsonschema-go`. In flight: `argument-check`,
+   which lands on the shape of `connector-rules`. Corrected after `argument-check` landed: `decode` was kept as the
+   one reader of a managing tool's arguments, not deleted.
 3. **The names of the secrets come from `internal/secrets`.** `secretName` and `grantName` of `vault.go` are
    deleted for `secrets.Connector` and `secrets.OAuth`. In flight: `secret-names`.
 4. **`SignIns` alone holds a sign-in under way.** It is built with the context of the core's run, so that a
