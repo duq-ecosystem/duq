@@ -23,7 +23,8 @@ type Pending struct {
 
 // Recorder records a pending approval request for the current turn.
 type Recorder interface {
-	Record(ctx context.Context, p Pending) error
+	// Record appends p to the step's own list.
+	Record(p Pending)
 }
 
 // Gate wraps a tools.Provider so tools marked with Consequences never run on a model call directly.
@@ -90,8 +91,6 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 		}
 		description, arguments = card, frozen
 	}
-	if err := v.rec.Record(ctx, Pending{ID: v.nextID(), Tool: tool.Name, Description: description, Arguments: arguments}); err != nil {
-		return tools.Result{}, err
-	}
+	v.rec.Record(Pending{ID: v.nextID(), Tool: tool.Name, Description: description, Arguments: arguments})
 	return tools.Result{Content: confirmationRequested}, nil
 }

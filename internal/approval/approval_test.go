@@ -3,7 +3,6 @@ package approval_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"testing"
 
@@ -12,15 +11,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-// recorder records the approvals of a turn, or fails with err when it is not nil.
+// recorder records the approvals of a turn.
 type recorder struct {
 	recorded []approval.Pending
-	err      error
 }
 
-func (r *recorder) Record(_ context.Context, p approval.Pending) error {
+func (r *recorder) Record(p approval.Pending) {
 	r.recorded = append(r.recorded, p)
-	return r.err
 }
 
 // gated returns the tools in memory, read_note free, delete_note with consequences and connect with consequences and
@@ -101,13 +98,18 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 	}
 }
 
-func TestPipelineARecorderThatFailsFailsTheCall(t *testing.T) {
+func TestACallWithConsequencesIsRecordedFrozenAndItsProviderIsNotCalled(t *testing.T) {
 	t.Parallel()
 	gate, mem := gated()
-	failed := errors.New("record failed")
+	rec := &recorder{}
 
-	if _, err := gate.ForTurn(&recorder{err: failed}, func() string { return "1-1" }).Call(t.Context(), "delete_note", nil); !errors.Is(err, failed) || len(mem.Calls()) != 0 {
-		t.Errorf("Call(delete_note) with a failing recorder = %v and called %+v; want %v and no call", err, mem.Calls(), failed)
+	got, err := gate.ForTurn(rec, func() string { return "7-1" }).Call(t.Context(), "delete_note", json.RawMessage(`{ "path" : "old.md" }`))
+
+	want := []approval.Pending{{ID: "7-1", Tool: "delete_note", Description: "Delete a note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
+	confirmation := tools.Result{Content: "Confirmation requested from the owner in the chat; the action has not run yet."}
+	if err != nil || got != confirmation || !reflect.DeepEqual(rec.recorded, want) || len(mem.Calls()) != 0 {
+		t.Errorf("Call(delete_note) = %+v, %v, recorded %+v and called %+v; want %+v, nil, recorded %+v and no call",
+			got, err, rec.recorded, mem.Calls(), confirmation, want)
 	}
 }
 

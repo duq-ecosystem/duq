@@ -261,9 +261,8 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 // recorded is the recorder of a turn's pending approvals.
 type recorded []approval.Pending
 
-func (r *recorded) Record(_ context.Context, p approval.Pending) error {
+func (r *recorded) Record(p approval.Pending) {
 	*r = append(*r, p)
-	return nil
 }
 
 func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {

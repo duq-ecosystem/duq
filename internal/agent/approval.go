@@ -27,9 +27,8 @@ type turnRecorder struct {
 	pending []approval.Pending
 }
 
-func (r *turnRecorder) Record(_ context.Context, p approval.Pending) error {
+func (r *turnRecorder) Record(p approval.Pending) {
 	r.pending = append(r.pending, p)
-	return nil
 }
 
 // ids returns the identifiers of the approvals of the turn seq, in order: <seq>-1, <seq>-2 and so on.
