@@ -12,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/compose"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
 // installCommand declares the flag --dir of the command install.
@@ -57,10 +58,11 @@ func (p program) installation(dir string) (install.Options, error) {
 	}
 	return install.Options{
 		Dir: dir, Env: p.env, Home: home,
-		Screen:   screen.For(display, p.in, p.out, p.err, p.environ),
-		Stack:    compose.Stack{Host: p.host(dir), Terminal: display.Terminal},
-		Machine:  compose.Machine{Host: p.host(dir)},
-		Engines:  registry.Adapters(),
-		Channels: channelregistry.Adapters(p.open.transport),
+		Screen:       screen.For(display, p.in, p.out, p.err, p.environ),
+		Stack:        compose.Stack{Host: p.host(dir), Terminal: display.Terminal},
+		Machine:      compose.Machine{Host: p.host(dir)},
+		Engines:      registry.Adapters(),
+		Channels:     channelregistry.Adapters(p.open.transport),
+		StoreKeySize: secretspg.KeySize,
 	}, nil
 }

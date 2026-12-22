@@ -14,16 +14,16 @@ after `node-tunnel` (its scenario `Pipeline: A second tunnel of a name closes th
 
 | Package | One duty | Imports (besides the standard library) | Imported only by |
 |---|---|---|---|
-| `internal/install` | The use cases install, switch and deploy; declares `Screen` (`Dialogue`, `Steps`), `Stack`, `Machine`, `Core` | `deploy`, `internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`, `internal/nodes`, `internal/secrets`; no `os/exec`, `net`, `net/http` | `cmd/duq`, `internal/install/screen`, `internal/install/compose` |
+| `internal/install` | The use cases install, switch and deploy; declares `Screen` (`Dialogue`, `Steps`), `Stack`, `Machine`, `Core` | `deploy`, `internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`, `internal/nodes`; no `os/exec`, `net`, `net/http` | `cmd/duq`, `internal/install/screen`, `internal/install/compose` |
 | `internal/install/screen` | The terminal of the installer, of the pairing and of a sign-in, styled and plain | `internal/install`, `charm.land/...`, `github.com/charmbracelet/colorprofile`, `github.com/boombuler/barcode`, `golang.org/x/term` | `cmd/duq` |
 | `internal/install/compose` | `Stack`, `Machine` and `Core`: Docker, Docker Compose, the host's programs, the installed core over HTTP | `internal/install`, `internal/atomicfile` | `cmd/duq` |
 | `internal/provision` | What `duq credential`, `duq node` and `duq login` do; declares `Screen` of a sign-in | `internal/secrets`, `internal/nodes`, `internal/engine/adapter` | `cmd/duq` |
 | `internal/publicaddress` | `Valid(address string) bool` | — | `cmd/duq`, `internal/install` |
 | `deploy` | `compose.yaml` and `.env.example`, embedded | — | `internal/install`, `test/compose` |
-| `internal/nodes` | The port `Nodes`, its errors, the form of a node's name and key, `KeyHash`, the metadata of a node's tunnel | — | the core's side, `cmd/duq-node`, `internal/node` (the metadata of its tunnel), `internal/provision`, `internal/install` (`KeyDigits` of the generated key) |
-| `internal/nodes/link` | `Nodes` over the tunnels the nodes open; the check of a node's key | `internal/nodes`, `internal/secrets`, `internal/gen`, gRPC, `github.com/jhump/grpctunnel` | `cmd/duq` |
+| `internal/nodes` | The port `Nodes`, its errors, the form of a node's name and key, `KeyHash` | — | the core's side, `cmd/duq-node`, `internal/provision`, `internal/install` (`KeyDigits` of the generated key) |
+| `internal/nodes/link` | `Nodes` over the tunnels the nodes open; the check of a node's key | `internal/nodes`, `internal/secrets`, `internal/tunnel`, `internal/gen`, gRPC, `github.com/jhump/grpctunnel` | `cmd/duq` |
 | `internal/nodes/nodestest` | The contract of `Nodes` and the nodes in memory | `internal/nodes` | test files |
-| `internal/node` | The node's application: `NodeService`, the loop of the tunnel; declares `Installation`, `Readiness` | `internal/gen`, `internal/nodes`, gRPC, `github.com/jhump/grpctunnel`, `github.com/cenkalti/backoff/v5`; no `os`, `os/exec`, `net`, `syscall` | `cmd/duq-node` |
+| `internal/node` | The node's application: `NodeService`, the loop of the tunnel; declares `Installation`, `Readiness` | `internal/gen`, `internal/tunnel`, gRPC, `github.com/jhump/grpctunnel`, `github.com/cenkalti/backoff/v5`; no `os`, `os/exec`, `net`, `syscall` | `cmd/duq-node` |
 | `cmd/duq-node` | The node's composition root: configuration, connection, `duq switch`, the readiness datagram, the unit's installer | `internal/node`, `internal/nodes`, `internal/environment`, `internal/atomicfile`, `internal/version`, gRPC | nothing |
 
 Dependencies point inward: `cmd/duq` → `compose`, `screen` → `install` → the adapter declarations; `cmd/duq` →

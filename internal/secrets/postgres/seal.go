@@ -9,8 +9,6 @@ import (
 	"fmt"
 
 	"golang.org/x/crypto/chacha20poly1305"
-
-	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // Sealer seals and opens the values of the store with XChaCha20-Poly1305 under the store's key. The additional data of
@@ -20,16 +18,20 @@ type Sealer struct {
 	variable string
 }
 
-// errKeyForm is the error of a key that is not 2*secrets.KeySize hexadecimal digits.
-var errKeyForm = fmt.Errorf("the key is not %d hexadecimal digits", 2*secrets.KeySize)
+// KeySize is the number of bytes of the key the store seals its secrets under, given in twice as many hexadecimal
+// digits: the key size of XChaCha20-Poly1305.
+const KeySize = chacha20poly1305.KeySize
+
+// errKeyForm is the error of a key that is not 2*KeySize hexadecimal digits.
+var errKeyForm = fmt.Errorf("the key is not %d hexadecimal digits", 2*KeySize)
 
 var errTooShort = errors.New("the sealed value is shorter than its nonce")
 
-// NewSealer returns the sealer of the key given as 2*secrets.KeySize hexadecimal digits, whose errors name the
+// NewSealer returns the sealer of the key given as 2*KeySize hexadecimal digits, whose errors name the
 // variable the key was read from.
 func NewSealer(variable, key string) (*Sealer, error) {
 	raw, err := hex.DecodeString(key)
-	if err != nil || len(raw) != secrets.KeySize {
+	if err != nil || len(raw) != KeySize {
 		return nil, fmt.Errorf("%s: %w", variable, errKeyForm)
 	}
 	aead, err := chacha20poly1305.NewX(raw)

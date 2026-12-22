@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -35,7 +36,8 @@ func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 		t.Fatalf("Run = %v; want nil", err)
 	}
 	first := env(t, o.Dir)
-	for key, digits := range map[string]string{"DUQ_POSTGRES_PASSWORD": "32", "DUQ_STORE_KEY": "64", "DUQ_NODE_KEY": "64"} {
+	storeKey := strconv.Itoa(2 * o.StoreKeySize)
+	for key, digits := range map[string]string{"DUQ_POSTGRES_PASSWORD": "32", "DUQ_STORE_KEY": storeKey, "DUQ_NODE_KEY": "64"} {
 		if !regexp.MustCompile(`^[0-9a-f]{` + digits + `}$`).MatchString(first[key]) {
 			t.Errorf("%s after Run is %q; want %s hexadecimal digits", key, first[key], digits)
 		}

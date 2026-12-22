@@ -21,7 +21,6 @@ import (
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/nodes"
-	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // Options is what an installation runs with.
@@ -38,6 +37,8 @@ type Options struct {
 	// Engines and Channels are the engine and channel adapters by name.
 	Engines  map[string]engineadapter.Adapter
 	Channels map[string]channeladapter.Adapter
+	// StoreKeySize is the number of bytes of the key the store of secrets seals under, generated for DUQ_STORE_KEY.
+	StoreKeySize int
 }
 
 // closing is the last line of an installation; after a pairing the styled screen shows the default channel's closing
@@ -239,7 +240,7 @@ func find(ctx context.Context, o Options, c configuration) error {
 		}
 		c.found[keyPublicURL], c.found[keyPublicEdge] = address, strconv.FormatBool(edge)
 	}
-	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: secrets.KeySize, keyNodeKey: nodes.KeyDigits / 2} {
+	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: o.StoreKeySize, keyNodeKey: nodes.KeyDigits / 2} {
 		if _, ok := c.current(key); !ok {
 			c.found[key] = random(n)
 		}
