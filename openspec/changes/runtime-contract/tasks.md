@@ -17,6 +17,13 @@ the deleted code and is done when every test passes without it. Estimates of wor
 - [ ] 1.3 Native: the same two turns on `native` before the change; the first `input_tokens` is expected to be the
       larger (the sum this change removes). Record both numbers for 12.3.
 
+The facts of 1.1–1.3 are not yet observed on production; the code was written before them. Three code tasks rest on
+facts only production shows, and their tests show the adapter's logic against what a fake runtime is made to say, not
+the vendor's runtime: 6.2 (the Claude CLI's stream carries the usage of each model call, fact 1.1), 7.5 (the
+Antigravity runtime names a tool of Duq behind `mcp_duq_` and no other way) and 7.6 (the Antigravity runtime takes
+Duq's MCP server from the session request alone, the agent file naming none). Section 12 verifies them on production
+(12.3, 12.4, 12.8); a defect found there is fixed before the change is called done.
+
 ## 2. A runtime is a process group (`internal/engine/process`, `test/integration`)
 
 - [x] 2.1 `Pipeline: Killing a runtime ends its output though a child held it`: an integration test in
