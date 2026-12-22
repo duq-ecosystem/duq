@@ -44,7 +44,7 @@ func TestPipelineACoreWithoutATransportOfTheConnectorsOpensNoDatabase(t *testing
 	open := closedOutside(t)
 	open.connectors = nil
 	r := runCoreWith(t, open, "rev", coreEnvironment(t))
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || !strings.Contains(r.stderr, "has no transport") {
+	if r.code != 1 || !strings.Contains(told(r), "has no transport") {
 		t.Errorf("duq without a transport of the connectors left %+v; want 1 and the refusal of a client without a transport", r)
 	}
 }
@@ -121,7 +121,7 @@ func TestPipelineANoticeTheJournalDoesNotTakeEndsTheCore(t *testing.T) {
 
 	r := runCoreWith(t, open, "rev", coreEnvironment(t))
 
-	if r.code != 1 || !strings.Contains(r.stderr, "boom") || strings.Count(r.stderr, "\n") != 1 {
+	if r.code != 1 || !strings.Contains(told(r), "boom") {
 		t.Errorf("duq whose journal refuses a notice left %+v; want 1 and one line of the standard error that holds boom", r)
 	}
 }

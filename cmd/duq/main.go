@@ -74,14 +74,13 @@ func run(p program, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	err := p.run(ctx, args)
-	coded := &codedError{code: 1, err: err}
-	errors.As(err, &coded)
-	if err != nil && !coded.silent {
-		// An error may span several lines, as the database driver's does; one line is printed.
-		fmt.Fprintf(p.err, "duq: %s\n", strings.Join(strings.Fields(err.Error()), " ")) //nolint:errcheck // the standard error is the last place an error is told
-	}
 	if err == nil {
 		return 0
+	}
+	coded := &codedError{code: 1, err: err}
+	errors.As(err, &coded)
+	if !coded.silent {
+		programs.TellError(p.err, "duq", err)
 	}
 	return coded.code
 }
