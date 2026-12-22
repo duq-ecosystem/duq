@@ -96,7 +96,7 @@ none for `DO NOTHING`); `SELECT ... FOR UPDATE`,
 
 - **D-4 The manager answers for a connector that is gone in two places.** One function reads the connector of a
   name, runs the action on it, and answers `No MCP server is connected as <name>.` when the action returns the
-  store's `ErrNotFound`. `Key`, `SetTools`, `Refresh`, `Remove`, the connection of a kept connector and the card of
+  store's `ErrNotFound`. `Key`, `SetTools`, `Refresh`, `Remove`, every connection and the card of
   `connectors_set_tools` run through it; what each answers for a name that is not kept when it begins is as today.
   The second place is `call`, whose answer is the result of a tool. `unlessRemoved` goes. `Remove` answers as a
   removal for a connector removed meanwhile, as today.
@@ -125,7 +125,8 @@ none for `DO NOTHING`); `SELECT ... FOR UPDATE`,
   written to it. A name another address holds then ends the exchange as a sign-in another stands in place of: the
   request is answered with the text of D-4, and nothing more is written or told. A sign-in that finds its
   connector gone keeps nothing: before its link the request is answered by D-4, after it nothing is told, as for a
-  sign-in its removal ended.
+  sign-in its removal ended. A sign-in of a server that is not kept reads no link before it begins: there is no
+  connector to hold one, and two begun at once meet at the store's write of the link, as two of a kept connector do.
 
 - **D-8 The catalogue chooses a name; the store answers for it.** `free` chooses between two names by what is kept
   when it looks. Whether the name is taken is answered at the write (D-4). The comments say so.

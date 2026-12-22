@@ -25,11 +25,12 @@ func Engine(adapter string) Name { return Name{text: "engine/" + adapter} }
 // Node is the name of the hash of the key of the node name.
 func Node(name string) Name { return Name{text: "node/" + name} }
 
-// Connector is the name of the values of the secret headers of the connector name.
-func Connector(name string) Name { return Name{text: "connector/" + name} }
+// Connector is the name of the values of the secret headers of the connector of the identity id, which the store of
+// connectors gives to one connector and never again.
+func Connector(id string) Name { return Name{text: "connector/" + id} }
 
-// OAuth is the name of the sign-in to the connector name.
-func OAuth(name string) Name { return Name{text: "oauth/" + name} }
+// OAuth is the name of the sign-in to the connector of the identity id.
+func OAuth(id string) Name { return Name{text: "oauth/" + id} }
 
 // Store keeps the secrets.
 type Store interface {

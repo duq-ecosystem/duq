@@ -4,7 +4,8 @@ Six findings of the audit of 2026-12-22 (F7, F196, F83, F147, F80, F30) have one
 of the connectors, not in where a key is kept.
 
 **The root.** An action of the manager reads a connector once, holds that value across a call of the server, which
-takes up to `DUQ_CONNECTORS_TIMEOUT`, and then writes with nothing of the value but its `Name`:
+takes up to `DUQ_CONNECTORS_TIMEOUT`, and then writes with nothing of the value but its `Name` (the lines are those
+of `master` before this change):
 
 - `finish` (`internal/connectors/manager/manager.go:219`) holds `c` across `m.definitions` (`:231`) and gives it to
   `connected` (`:247`), which writes `ReplaceTools(ctx, c.Name, …)` (`:256`) after `keep` (`:193`), whose
@@ -74,6 +75,8 @@ Before this change the same write left a row under the name, which the next conn
   the other. Before, it wrote onto the other.
 - A connection of a new server whose name another address took while its server was asked answers
   `<name> is connected at another address: <address>.` Before, it answered `is connected`.
+- Nothing is read from the store of secrets for a server that is not kept: it has no identity and no secret. So a
+  store of secrets that fails cannot fail the sign-in of a new server before its link.
 - `/connectors` and the tools given to the model are one read: a connector removed in that moment is named in that
   one answer.
 - A sign-in that ends after its connector was removed tells nothing. Before: `Duq failed while signing in to …`.
@@ -103,6 +106,8 @@ are archived before this change.
 | `external-connectors` | `The port connectors.ToolStore` | `signin-kept` |
 | `external-connectors` | `What external-connectors stores` | `signin-kept` |
 | `external-connectors` | `A connector removed while it is used is told as not connected` | `audit-faults` |
+| `connector-sign-in` | `What connector-sign-in stores` | `signin-kept` |
+| `connector-sign-in` | `A store that fails in a sign-in is told as Duq's failure` | `signin-kept` |
 
 Every other requirement is written from `openspec/specs/`. A scenario this change does not modify that says "the
 secret `connector/<name>`" or "`oauth/<name>`" means the secret of the connector `<name>`, kept under its identity.

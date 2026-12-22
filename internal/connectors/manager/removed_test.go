@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -29,15 +29,32 @@ func (m meanwhile) Call(ctx context.Context, s connectors.Server, tool string, a
 	return m.Servers.Call(ctx, s, tool, arguments)
 }
 
-// removedOnceListed is a store in memory that removes the connector name once the connectors were listed.
+// removedOnceListed is a store in memory that counts the lists and the tools it is asked for, and removes the
+// connector name once the connectors were listed.
 type removedOnceListed struct {
 	*connectorstest.Store
-	name string
+	name         string
+	lists, tools *atomic.Int32
 }
 
-func (s removedOnceListed) List(ctx context.Context) ([]connectors.Connector, error) {
+func (s removedOnceListed) List(ctx context.Context) ([]connectors.Listed, error) {
+	s.lists.Add(1)
 	list, err := s.Store.List(ctx)
-	return list, errors.Join(err, s.Remove(ctx, s.name))
+	return list, errors.Join(err, removed(ctx, s.Store, s.name))
+}
+
+func (s removedOnceListed) Tools(ctx context.Context, c connectors.Connector) ([]connectors.Tool, error) {
+	s.tools.Add(1)
+	return s.Store.Tools(ctx, c)
+}
+
+// removed removes the connector kept under name, when there is one, from s.
+func removed(ctx context.Context, s *connectorstest.Store, name string) error {
+	c, err := s.Get(ctx, name)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return nil
+	}
+	return errors.Join(err, s.Remove(ctx, c))
 }
 
 // removedOnceRead is a store in memory that removes a connector once it was read.
@@ -45,7 +62,7 @@ type removedOnceRead struct{ *connectorstest.Store }
 
 func (s removedOnceRead) Get(ctx context.Context, name string) (connectors.Connector, error) {
 	c, err := s.Store.Get(ctx, name)
-	return c, errors.Join(err, s.Remove(ctx, name))
+	return c, errors.Join(err, s.Remove(ctx, c))
 }
 
 // gone is the answer about the connector srv that is not kept.
@@ -87,27 +104,24 @@ func TestPipelineAConnectorRemovedDuringARequestIsToldAsNotConnected(t *testing.
 	}
 }
 
-func TestPipelineAConnectorRemovedWhileTheListsAreReadIsLeftOut(t *testing.T) {
+func TestPipelineTheConnectorsAndTheirToolsAreListedByOneRead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "one", connectors.Free, "find")
 	f.keep(t, "two", connectors.Free, "find")
+	lists, tools := &atomic.Int32{}, &atomic.Int32{}
 
-	got, err := f.built(t, removedOnceListed{f.store, "one"}, f.secrets, 200, 16384).List(t.Context())
+	got, err := f.built(t, removedOnceListed{f.store, "one", lists, tools}, f.secrets, 200, 16384).List(t.Context())
 
-	if want := "two — Title of two, https://two.test/mcp\n  find: free"; err != nil || got != want {
-		t.Errorf("List() = %q, %v; want %q, nil", got, err, want)
-	}
-
-	alone := newFixture(t)
-	alone.keep(t, "one", connectors.Free, "find")
-	got, err = alone.built(t, removedOnceListed{alone.store, "one"}, alone.secrets, 200, 16384).List(t.Context())
-	if want := "No MCP server is connected."; err != nil || got != want {
-		t.Errorf("List() of the removed connector alone = %q, %v; want %q, nil", got, err, want)
+	want := "one — Title of one, https://one.test/mcp\n  find: free\ntwo — Title of two, https://two.test/mcp\n  find: free"
+	if err != nil || got != want || lists.Load() != 1 || tools.Load() != 0 {
+		t.Errorf("List() = %q, %v, after %d lists and %d reads of tools; want %q, nil, after one list and no read of tools",
+			got, err, lists.Load(), tools.Load(), want)
 	}
 
 	f.keep(t, "one", connectors.Free, "find")
-	listed, err := provider(t, f.built(t, removedOnceListed{f.store, "one"}, f.secrets, 200, 16384)).List(t.Context())
+	lists.Store(0)
+	listed, err := provider(t, f.built(t, removedOnceListed{f.store, "one", lists, tools}, f.secrets, 200, 16384)).List(t.Context())
 
 	var deferred []string
 	for _, tool := range listed {
@@ -115,8 +129,9 @@ func TestPipelineAConnectorRemovedWhileTheListsAreReadIsLeftOut(t *testing.T) {
 			deferred = append(deferred, tool.Name)
 		}
 	}
-	if names := strings.Join(deferred, " "); err != nil || names != "two_find" {
-		t.Errorf("List() of the tools gives the servers' tools %q, %v; want %q, nil", names, err, "two_find")
+	if names := strings.Join(deferred, " "); err != nil || names != "one_find two_find" || lists.Load() != 1 || tools.Load() != 0 {
+		t.Errorf("List() of the tools gives the servers' tools %q, %v, after %d lists and %d reads of tools; want %q, nil, after one list and no read of tools",
+			names, err, lists.Load(), tools.Load(), "one_find two_find")
 	}
 }
 
@@ -161,7 +176,7 @@ func TestPipelineASignInRemovedBeforeACallRenewsItIsTheCallsFailure(t *testing.T
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"token":"t1"}`)
 	f.reach = meanwhile{f.servers, func() {
-		if err := f.secrets.Delete(t.Context(), secrets.OAuth("srv")); err != nil {
+		if err := f.secrets.Delete(t.Context(), f.oauth(t, "srv")); err != nil {
 			t.Errorf("Delete(%q) = %v; want nil", "oauth/srv", err)
 		}
 	}}

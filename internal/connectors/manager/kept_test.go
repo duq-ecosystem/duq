@@ -70,9 +70,13 @@ type brokenWrites struct {
 	*connectorstest.Store
 }
 
-func (brokenWrites) Add(context.Context, connectors.Connector) error { return errBroken }
+func (brokenWrites) Add(context.Context, connectors.Connector) (connectors.Connector, error) {
+	return connectors.Connector{}, errBroken
+}
 
-func (brokenWrites) SetSignIn(context.Context, string, string) (string, error) { return "", errBroken }
+func (brokenWrites) SetSignIn(context.Context, connectors.Connector, string) (string, error) {
+	return "", errBroken
+}
 
 func TestPipelineAStoreThatCannotKeepThatASignInBeganGivesNoLink(t *testing.T) {
 	t.Parallel()
@@ -197,7 +201,7 @@ func TestPipelineASignInLeftBegunIsEndedAndToldWhenTheCoreStarts(t *testing.T) {
 	f.add(t, connectors.Connector{Name: "key", Title: "Key", URL: "https://key.test/mcp", Transport: connectors.StreamableHTTP})
 	f.keep(t, "old", connectors.Free, "find")
 	for _, name := range []string{"srv", "old"} {
-		if _, err := f.store.SetSignIn(t.Context(), name, "https://as.test/authorize"); err != nil {
+		if _, err := f.store.SetSignIn(t.Context(), f.kept(t, name), "https://as.test/authorize"); err != nil {
 			t.Fatalf("SetSignIn(%q) = %v; want nil", name, err)
 		}
 	}
@@ -251,14 +255,14 @@ type countedWrites struct {
 	writes *atomic.Int32
 }
 
-func (s countedWrites) Add(ctx context.Context, c connectors.Connector) error {
+func (s countedWrites) Add(ctx context.Context, c connectors.Connector) (connectors.Connector, error) {
 	s.writes.Add(1)
 	return s.Store.Add(ctx, c)
 }
 
-func (s countedWrites) Remove(ctx context.Context, name string) error {
+func (s countedWrites) Remove(ctx context.Context, c connectors.Connector) error {
 	s.writes.Add(1)
-	return s.Store.Remove(ctx, name)
+	return s.Store.Remove(ctx, c)
 }
 
 // countedDeletes is the store of secrets in memory that counts what it was asked to delete.

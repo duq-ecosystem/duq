@@ -19,19 +19,29 @@ type vault struct {
 	renewal chan struct{}
 }
 
-// keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
-func (v *vault) keys(ctx context.Context, name string) (map[string]string, error) {
-	keys, err := readSecret[map[string]string](ctx, v.secrets, secrets.Connector(name))
+// keys returns the kept values of the headers the owner gave for the connector c, by the header's name.
+func (v *vault) keys(ctx context.Context, c connectors.Connector) (map[string]string, error) {
+	keys, err := kept[map[string]string](ctx, v, c, secrets.Connector)
 	if errors.Is(err, secrets.ErrNotFound) {
 		return map[string]string{}, nil
 	}
 	return keys, err
 }
 
+// kept returns the secret of the connector c that name names by the identity of c, or secrets.ErrNotFound. A
+// connector that is not kept has no identity, and so no secret: nothing is read for it.
+func kept[T any](ctx context.Context, v *vault, c connectors.Connector, name func(id string) secrets.Name) (T, error) {
+	if c.ID == "" {
+		var none T
+		return none, secrets.ErrNotFound
+	}
+	return readSecret[T](ctx, v.secrets, name(c.ID))
+}
+
 // headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
 // every required header that is not asked of the owner.
 func (v *vault) headers(ctx context.Context, c connectors.Connector) (map[string]string, error) {
-	headers, err := v.keys(ctx, c.Name)
+	headers, err := v.keys(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -51,39 +61,32 @@ func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.
 		return connectors.Server{}, err
 	}
 	s := connectors.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
-	g, err := v.grant(ctx, c.Name)
+	g, err := kept[json.RawMessage](ctx, v, c, secrets.OAuth)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		return s, nil
 	case err != nil:
 		return connectors.Server{}, err
 	}
-	s.OAuth = v.oauth(c.Name, g)
+	s.OAuth = v.oauth(&c, g)
 	return s, nil
 }
 
-// grant returns the kept sign-in of the connector name.
-func (v *vault) grant(ctx context.Context, name string) (json.RawMessage, error) {
-	return readSecret[json.RawMessage](ctx, v.secrets, secrets.OAuth(name))
+// oauth returns the sign-in of the sessions of the connector of, from the kept grant g or none. The grant is kept and
+// renewed for the identity of holds at that moment: a connector that was not kept gets its identity with the
+// link of its sign-in, before any grant.
+func (v *vault) oauth(of *connectors.Connector, g json.RawMessage) *connectors.OAuth {
+	return &connectors.OAuth{Client: v.client, Grant: g, Grants: grants{vault: v, of: of}}
 }
 
-// oauth returns the sign-in of the sessions of the connector name, from the kept grant g or none.
-func (v *vault) oauth(name string, g json.RawMessage) *connectors.OAuth {
-	return &connectors.OAuth{Client: v.client, Grant: g, Grants: grants{vault: v, name: name}}
-}
-
-// errSignedOut is the error of a renewal that found no grant: the sign-in was removed since the session was given it.
-var errSignedOut = errors.New("its sign-in was removed")
-
-// grants is the grant of the connector name kept as its secret, renewed while it holds the vault's one place of
-// renewal.
+// grants is the grant of the connector of kept as its secret, renewed while it holds the vault's one place of renewal.
 type grants struct {
 	vault *vault
-	name  string
+	of    *connectors.Connector
 }
 
 func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
-	return writeSecret(ctx, g.vault.secrets, secrets.OAuth(g.name), grant)
+	return writeSecret(ctx, g.vault.secrets, secrets.OAuth(g.of.ID), grant)
 }
 
 func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
@@ -91,14 +94,14 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 		return err
 	}
 	defer func() { <-g.vault.renewal }()
-	kept, err := g.vault.grant(ctx, g.name)
+	held, err := kept[json.RawMessage](ctx, g.vault, *g.of, secrets.OAuth)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
-		return errSignedOut
+		return connectors.ErrSignedOut
 	case err != nil:
 		return err
 	}
-	renewed, err := renew(kept)
+	renewed, err := renew(held)
 	if err != nil {
 		return err
 	}
@@ -134,15 +137,15 @@ func writeSecret[T any](ctx context.Context, store secrets.Store, name secrets.N
 	return store.Put(ctx, name, string(value))
 }
 
-// forget deletes the kept keys and sign-in of the connector name while it holds the one place of renewal. It comes
+// forget deletes the kept keys and sign-in of the connector c while it holds the one place of renewal. It comes
 // before the deletion of the connector's row: the secrets and the row are kept behind two ports, which no transaction
-// spans, and in this order no secret is ever kept without its connector.
-func (v *vault) forget(ctx context.Context, name string) error {
+// spans, and in this order a removal that fails leaves no secret without its connector.
+func (v *vault) forget(ctx context.Context, c connectors.Connector) error {
 	if err := v.renewing(ctx); err != nil {
 		return err
 	}
 	defer func() { <-v.renewal }()
-	return errors.Join(v.secrets.Delete(ctx, secrets.Connector(name)), v.secrets.Delete(ctx, secrets.OAuth(name)))
+	return errors.Join(v.secrets.Delete(ctx, secrets.Connector(c.ID)), v.secrets.Delete(ctx, secrets.OAuth(c.ID)))
 }
 
 // waiting returns the first header of c asked of the owner that has no kept value in keys, and whether there is one.

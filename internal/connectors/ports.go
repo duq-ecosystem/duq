@@ -154,9 +154,13 @@ type Grants interface {
 	// Keep keeps the grant the authorization server gave.
 	Keep(ctx context.Context, grant json.RawMessage) error
 	// Renew gives renew the grant kept last and keeps what it returns, one renewal at a time; it returns the error of
-	// renew and keeps nothing then. An error of the store stays in the chain of the error either method returns.
+	// renew and keeps nothing then, and ErrSignedOut, without calling renew, when no grant is kept. An error of the
+	// store stays in the chain of the error either method returns.
 	Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error
 }
+
+// ErrSignedOut is the error of a renewal that found no grant: the sign-in was removed since the session was given it.
+var ErrSignedOut = errors.New("its sign-in was removed")
 
 // Authorization is what the authorization server sent to the redirect address.
 type Authorization struct {
