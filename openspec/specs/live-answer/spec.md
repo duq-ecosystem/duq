@@ -34,8 +34,8 @@ SHALL remain in the chat after the final message.
 ### Requirement: The thinking is shown in Telegram's thinking block
 While the draft has neither words of reasoning nor anything of the answer to show, it SHALL be `sendMessageDraft` with an
 empty text, Telegram's "Thinking…" placeholder. Once the model has written words of reasoning, the draft SHALL be
-`sendRichMessageDraft` whose first block is one `InputRichBlockThinking` holding the latest paragraph of the reasoning
-in full.
+`sendRichMessageDraft` whose Markdown begins with one `<tg-thinking>` element holding the latest paragraph of the
+reasoning in full, its `&`, `<` and `>` written as entities.
 
 #### Scenario: Thinking block before the answer
 - **GIVEN** a running core
@@ -50,23 +50,23 @@ in full.
   starts
 
 #### Scenario: Pipeline: The thinking text is the latest paragraph in full
-- **WHEN** the reasoning so far is `First step.\n\nSecond, a much longer step of 300 characters…` and no answer
-- **THEN** the thinking block's text is the whole second paragraph
+- **WHEN** the reasoning so far is `First step.\n\nSecond, a < b` and no answer
+- **THEN** the draft's Markdown is `<tg-thinking>Second, a &lt; b</tg-thinking>`
 
 ### Requirement: The thinking is cut only at Telegram's limit
-The thinking block's paragraph SHALL be cut only where the rich draft would exceed Telegram's published limit of 32768
-characters of a rich message's text, counted as the thinking block's text and the text of the answer's first message:
-then to the characters that fit, `…` the last of them. When the answer's first message leaves no character, the draft
-SHALL be the answer alone.
+The thinking's paragraph SHALL be cut only where the draft would exceed Telegram's published limit of 32768
+characters of a rich message's text, counted as the paragraph and the Markdown of the answer's first message: then to
+the characters that fit, `…` the last of them. When the answer's first message leaves no character, the draft SHALL
+be the answer alone.
 
 #### Scenario: Pipeline: The thinking is cut only at Telegram's limit
 - **WHEN** the latest paragraph of the reasoning and the draft's answer together have more than 32768 characters
-- **THEN** the thinking block holds the paragraph's first characters, `…` the last of them, so that its text and the
-  text of the answer's first message have 32768 characters together
+- **THEN** the thinking element holds the paragraph's first characters, `…` the last of them, so that they and the
+  answer's first message have 32768 characters together
 
 #### Scenario: Pipeline: The thinking is left out when the answer fills the draft
 - **WHEN** the draft has the reasoning `Plan` and an answer of 32768 letters `a`
-- **THEN** the rich draft is the answer's blocks alone, without a thinking block
+- **THEN** the draft's Markdown is the answer alone
 
 ### Requirement: The thinking stays above the answer
 When words of the answer arrive, the draft SHALL show the thinking block first and the answer written so far after it,
@@ -93,33 +93,10 @@ thinking.
 - **WHEN** the Claude CLI writes a text block, then the start of a thinking block
 - **THEN** the adapter reports a message with the text, then a message with only a reasoning part
 
-### Requirement: The live answer looks like the final message
-The answer in a draft SHALL be the blocks of the final message as it would be formatted and split if the answer ended
-at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
-
-#### Scenario: Formatting is shown while it is written
-- **GIVEN** a running core
-- **WHEN** the owner sends `Give me a short list of three fruits in bold.`
-- **THEN** the draft shows the finished items bold before the final message arrives, and the final message shows them
-  the same way
-
-#### Scenario: Pipeline: An unclosed mark is drawn as text
-- **WHEN** the answer written so far is `Here is **bold`
-- **THEN** the draft's answer is one paragraph of the plain text `Here is **bold`, and for `Here is **bold** text` it
-  is the plain `Here is `, the bold `bold` and the plain ` text`
-
-#### Scenario: Pipeline: Every mark of the final message has its rich form
-- **WHEN** the answer written so far has a heading, bold, italic, strikethrough, code, a web link, a link that is not a
-  web address, a bullet list, a task list, a quotation, a fenced code block with a language, a table and a thematic
-  break
-- **THEN** each part of the draft's answer is the rich form of its mark: bold, italic, strikethrough, code and a link
-  the rich text of the same kind, a code block a pre-formatted block with its language, a table a pre-formatted
-  block, a quotation a quotation block, and the rest plain text in paragraphs between those blocks
-
 ### Requirement: The final message takes the draft's place
 Every message a turn ends with, the answer or the `Turn failed: ` message, SHALL be sent with `sendRichMessage`, the
-call the Bot API names to persist a rich draft, as the blocks the draft makes of the same text without the thinking
-block. The answer SHALL be in the chat once.
+call the Bot API names to persist a rich draft, as the Markdown of the same text without the thinking element. The
+answer SHALL be in the chat once.
 
 #### Scenario: After the turn the chat holds the answer once
 - **GIVEN** a running core
@@ -130,17 +107,17 @@ block. The answer SHALL be in the chat once.
 
 #### Scenario: Pipeline: The final message is the rich message of the draft's answer
 - **WHEN** the answer is `Here is **bold** text` and the last draft has the reasoning `Plan`
-- **THEN** the final message is one `sendRichMessage` to the chat whose blocks are the draft's blocks after its thinking
-  block, and it carries no draft identifier
+- **THEN** the final message is one `sendRichMessage` to the chat whose Markdown is the draft's Markdown after its
+  thinking element, and it carries no draft identifier
 
 ### Requirement: A long answer shows its first message while it is written
 When the answer written so far is longer than one Telegram message, the draft SHALL show the first message of the final
-answer as it would be split if the answer ended at that point. At the end every message of the answer SHALL be sent as
+answer as it would be cut if the answer ended at that point. At the end every message of the answer SHALL be sent as
 a rich message, and none before the turn has finished.
 
 #### Scenario: Pipeline: The draft of a long answer is its first message
-- **WHEN** the answer written so far would be split into two messages
-- **THEN** the draft's answer is the blocks of the first of them
+- **WHEN** the answer written so far would be cut into two messages
+- **THEN** the draft's answer is the Markdown of the first of them
 
 #### Scenario: A long answer streams and arrives whole
 - **GIVEN** a running core
@@ -269,3 +246,18 @@ succeeds SHALL hold the text of its reply; a call without a watcher SHALL report
 #### Scenario: Pipeline: The runtime's chunks become reports
 - **WHEN** the Antigravity runtime sends a thought chunk `Plan`, then message chunks `Hel` and `lo` during a prompt
 - **THEN** the adapter reports the reasoning `Plan`, then the reasoning with the texts `Hel` and `Hello`
+
+### Requirement: A draft shows the answer as the final message will
+The answer in a draft SHALL be the Markdown of the first message of the final answer as it would be cut if the answer
+ended at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft fail.
+
+#### Scenario: Formatting is shown while it is written
+- **GIVEN** a running core
+- **WHEN** the owner sends `Give me a short list of three fruits in bold.`
+- **THEN** the draft shows the finished items bold before the final message arrives, and the final message shows them
+  the same way
+
+#### Scenario: A draft with an open mark is shown
+- **GIVEN** a running core
+- **WHEN** the owner sends `Write three long paragraphs, each one bold as a whole.`
+- **THEN** the drafts grow while a paragraph's bold mark is still open, and the turn does not fail
