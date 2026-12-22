@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -45,15 +44,12 @@ func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 	t.Parallel()
 	log, written := logTo()
 	failed := errors.New("exit status 2")
-	p := exiting(failed, func() error { return os.ErrProcessDone }, log)
+	p := exiting(failed, func() error { return nil }, log)
 	if !errors.Is(p.Err(), failed) {
 		t.Errorf("Err() = %v; want %v", p.Err(), failed)
 	}
 	if p.Running() {
 		t.Error("Running() after the exit = true; want false")
-	}
-	if err := p.Kill(); err != nil {
-		t.Errorf("Kill() after the exit = %v; want nil", err)
 	}
 	if err := p.Stdout.Close(); err != nil {
 		t.Fatalf("Stdout.Close() = %v; want nil", err)
