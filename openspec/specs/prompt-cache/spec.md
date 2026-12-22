@@ -74,10 +74,10 @@ usage the provider sent for the call, and zero for a usage without it.
   not above its `input_tokens`
 
 ### Requirement: The Claude and Antigravity engines report the runtime's cache reads
-The engine adapter `claude` SHALL report as `cache_read_input_tokens` the `cache_read_input_tokens` of the usage the
-CLI reported for the call. The engine adapter `antigravity` SHALL report as `cache_read_input_tokens` the
-`cachedReadTokens` of the usage the runtime reported for the call, and zero for a usage without it. Neither SHALL
-change the input and output token counts it reports.
+The engine adapters `claude` and `antigravity` SHALL report as `cache_read_input_tokens` the cache reads the runtime
+reported for the call (`cache_read_input_tokens`, `cachedReadTokens`), zero when it reported none, and as the input
+tokens the runtime's input with its cache reads and writes added (`cache_creation_input_tokens`,
+`cachedWriteTokens`), a missing count being zero, so the cache reads are never above the input tokens.
 
 #### Scenario: Pipeline: the Claude CLI's cache reads become the cache count
 - **WHEN** the CLI's result line reports the usage
@@ -86,8 +86,13 @@ change the input and output token counts it reports.
 
 #### Scenario: Pipeline: the Antigravity runtime's cache reads become the cache count
 - **WHEN** the runtime's answer to a prompt reports the usage
-  `{"inputTokens":1200,"outputTokens":50,"cachedReadTokens":1000}`
-- **THEN** the call returns 1200 input tokens, 50 output tokens and 1000 input tokens read from the cache
+  `{"inputTokens":1200,"outputTokens":50,"cachedReadTokens":1000,"cachedWriteTokens":100}`
+- **THEN** the call returns 2300 input tokens, 50 output tokens and 1000 input tokens read from the cache
+
+#### Scenario: Pipeline: the Antigravity runtime's input excludes its cache, and the call's input includes it
+- **WHEN** the runtime's answer to a prompt reports the usage
+  `{"inputTokens":2146,"outputTokens":7,"cachedReadTokens":12924}`
+- **THEN** the call returns 15070 input tokens, 7 output tokens and 12924 input tokens read from the cache
 
 #### Scenario: Pipeline: an Antigravity usage without cache reads reports none
 - **WHEN** the runtime's answer to a prompt reports the usage `{"inputTokens":7,"outputTokens":3}`
@@ -103,4 +108,5 @@ change the input and output token counts it reports.
 - **GIVEN** a running core with the engine `antigravity` and a signed-in runtime
 - **WHEN** the owner sends a message, receives the answer, and then sends a second message and receives its answer
 - **THEN** the usage in the data of the second turn's `model.replied` holds `cache_read_input_tokens` equal to the
-  `cachedReadTokens` the runtime reported for that prompt, zero when it reported none
+  `cachedReadTokens` the runtime reported for that prompt, zero when it reported none, and not above its
+  `input_tokens`
