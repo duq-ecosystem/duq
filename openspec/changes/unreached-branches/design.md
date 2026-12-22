@@ -4,12 +4,12 @@
   `core-survives`; `intake.handle` returns nil after a fixed reply itself. `enginecommand.switchEngine` tells the
   switch and asks for it without a branch between the two.
 
-- **D-2 One road to a node that is not connected.** `link.client(name)` returns
-  `nodev1.NewNodeServiceClient(l.tunnels.KeyAsChannel(name))`. A call on a name with no tunnel is answered by
-  `github.com/jhump/grpctunnel` with the status `Unavailable`, which `answered` already names
-  `nodes.ErrNotConnected`; a call in an ended context fails, and `answered` already returns the context's error
-  first. The scenarios `A name whose node went away is not connected` and the context's end of `node-link` are the
-  regression tests.
+- **D-2 One road to a node that is not connected.** `link.client` no longer asks `tunnel.Ready()`. A call on a name
+  with no tunnel is answered by `github.com/jhump/grpctunnel` with the status `Unavailable`, which `answered` already
+  names `nodes.ErrNotConnected`. The scenario `A name whose node went away is not connected` of `node-link` is the
+  regression test. The check of the context before the call stays: a call in a context that has already ended may
+  still be answered, as a run of the merge group showed (`a_context_ended_before_the_call_is_its_error` of the
+  contract suite returned nil), and the port states that such a call is the context's error.
 
 - **D-3 `nodes.ErrDisconnected`.** The port declares the `*nodes.RemoteError` of the cause `node disconnected`; the
   link and the nodes in memory return it. The contract suite keeps the text, which is what the requirement states.

@@ -69,7 +69,11 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 
 // Version asks the node name for the version it runs over its tunnel.
 func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (string, error) {
-	info, err := l.client(name).Info(ctx, &nodev1.InfoRequest{RequestId: requestID})
+	client, err := l.client(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	info, err := client.Info(ctx, &nodev1.InfoRequest{RequestId: requestID})
 	if err != nil {
 		return "", answered(ctx, err)
 	}
@@ -78,16 +82,23 @@ func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (
 
 // SwitchEngine asks the node name over its tunnel to switch the engine of its installation.
 func (l *Link) SwitchEngine(ctx context.Context, name nodes.Name, requestID, engine string) error {
-	if _, err := l.client(name).SwitchEngine(ctx, &nodev1.SwitchEngineRequest{RequestId: requestID, Engine: engine}); err != nil {
+	client, err := l.client(ctx, name)
+	if err != nil {
+		return err
+	}
+	if _, err := client.SwitchEngine(ctx, &nodev1.SwitchEngineRequest{RequestId: requestID, Engine: engine}); err != nil {
 		return answered(ctx, err)
 	}
 	return nil
 }
 
-// client is the client of the service of the node name over its tunnel; a call of a name with no tunnel is answered
-// with the status Unavailable.
-func (l *Link) client(name nodes.Name) nodev1.NodeServiceClient {
-	return nodev1.NewNodeServiceClient(l.tunnels.KeyAsChannel(name.String()))
+// client is the client of the service of the node name over its tunnel, or the error of ctx when it has ended: a call
+// in an ended context may still be answered. A call of a name with no tunnel is answered with the status Unavailable.
+func (l *Link) client(ctx context.Context, name nodes.Name) (nodev1.NodeServiceClient, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nodev1.NewNodeServiceClient(l.tunnels.KeyAsChannel(name.String())), nil
 }
 
 // answered is the error of a call that failed: the error of ctx when it ended, the end of the tunnel for the status
