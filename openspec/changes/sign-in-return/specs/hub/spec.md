@@ -11,11 +11,12 @@ browser returns to, and the wait from which an installation takes the outcome of
 `GET /oauth/client.json` SHALL answer 200 with the Client ID Metadata Document of Duq for `DUQ_HUB_URL`, the same for
 every installation: `client_id` `<hub>/oauth/client.json`, `client_name` `Duq`, `redirect_uris`
 `["<hub>/oauth/callback"]`, `grant_types` `["authorization_code","refresh_token"]`, `response_types` `["code"]`,
-`token_endpoint_auth_method` `none`. The hub SHALL serve no route but the three of this capability.
+`token_endpoint_auth_method` `none`. The hub SHALL serve no route but the three of this capability, and SHALL derive
+no address from a request's headers.
 
 #### Scenario: The hub's document is reached from the internet
 - **WHEN** `https://<the hub's domain>/oauth/client.json` is requested from a machine outside the hub's network
-- **THEN** the answer is 200 over the certificate of that domain, and the document's `client_id` is that address and
+- **THEN** the answer is 200 over HTTPS, and the document's `client_id` is that address and
   its `redirect_uris` is `["https://<the hub's domain>/oauth/callback"]`
 
 #### Scenario: Pipeline: The hub's document names the client
@@ -24,6 +25,12 @@ every installation: `client_id` `<hub>/oauth/client.json`, `client_name` `Duq`, 
 - **THEN** the answer is 200 `application/json` with `client_id` `https://duq.example/oauth/client.json`,
   `client_name` `Duq`, `redirect_uris` `["https://duq.example/oauth/callback"]`, `grant_types`
   `["authorization_code","refresh_token"]`, `response_types` `["code"]` and `token_endpoint_auth_method` `none`
+
+#### Scenario: Pipeline: The hub's addresses come from its configuration
+- **GIVEN** a hub of `DUQ_HUB_URL=https://duq.example`
+- **WHEN** `GET /oauth/client.json` is called with `Host: other.example` and `X-Forwarded-Host: other.example`
+- **THEN** the document names `https://duq.example/oauth/client.json` and `https://duq.example/oauth/callback`, and
+  nothing of `other.example`
 
 #### Scenario: Pipeline: The hub serves nothing else
 - **WHEN** `GET /health`, `GET /nodes/server`, `GET /oauth/outcome` and `POST /oauth/callback` are called
@@ -133,13 +140,14 @@ request may take to send its headers. None has a default in code; a wrong or mis
 ### Requirement: The hub is built into Duq's image and run by its own stack
 
 The image SHALL hold `/usr/local/bin/duq-hub` beside `duq` and `duq-node`. `deploy/hub/compose.yaml` SHALL run the
-service `hub` of that image and Caddy, which obtains the certificate of `DUQ_HUB_URL` on the ports 80 and 443 and
-forwards to `hub`; the image of Caddy is a copy of `ghcr.io/duq-ecosystem/mirror`. `duq-hub` SHALL take no argument.
+service `hub` of that image alone, published on `127.0.0.1:${DUQ_HUB_PORT}`; the site's web server, which the
+project's operator runs, forwards `/oauth/` of the site to that port and holds its certificate. `duq-hub` SHALL take
+no argument.
 
 #### Scenario: Pipeline: The image runs the hub
-- **GIVEN** the image of the commit, run on the real Docker Compose with the entrypoint `/usr/local/bin/duq-hub` and
-  the variables of `deploy/hub/.env.example`
-- **WHEN** `GET /oauth/client.json` is asked of its port
+- **GIVEN** the stack of `deploy/hub/compose.yaml` with the image of the commit and the variables of
+  `deploy/hub/.env.example`, on the real Docker Compose
+- **WHEN** `GET /oauth/client.json` is asked of `127.0.0.1:<DUQ_HUB_PORT>`
 - **THEN** the answer is 200, the document of `https://duq.example`
 
 #### Scenario: Pipeline: The hub refuses an argument

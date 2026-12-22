@@ -178,8 +178,7 @@ runtime and empty otherwise. No variable has a default in code.
 ### Requirement: Duq serves its public address itself, or the owner's web server does
 
 **Reason**: No installation serves an address: the service `edge`, its profile and the forwarding line are deleted.
-**Migration**: Caddy runs only in the hub's stack, `deploy/hub/compose.yaml`; an upgrade removes the container of
-`edge` (`--remove-orphans`).
+**Migration**: No Caddy remains; an upgrade removes the container of `edge` (`--remove-orphans`).
 
 ### Requirement: The packages internal/provision and internal/publicaddress
 

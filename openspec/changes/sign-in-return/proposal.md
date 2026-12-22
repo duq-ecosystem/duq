@@ -25,16 +25,15 @@ without an address cannot sign in at all.
   `POST /oauth/outcome` with the link's `state`; the hub answers its headers at once and its body when the browser
   returns. The sign-ins under way stay in the core's memory as today; the code is exchanged by the core with its PKCE
   verifier, which never leaves the installation.
-- One variable names the hub for the core: `DUQ_HUB_URL`, in `deploy/.env.example` with `https://duq.example`
-  (the real default is the lead's decision, below).
+- One variable names the hub for the core: `DUQ_HUB_URL`, in `deploy/.env.example` with the address of the
+  product's site, the one place that address is written; every example elsewhere is `https://duq.example`.
 - **BREAKING** The installer's questions `Public address of Duq` and `Does Duq serve this address itself?`, its line
   `Forward https://<host>/oauth/ to http://127.0.0.1:<port>`, `internal/install/public.go` and the method `Tell` of
   the installer's screen, which only that line used, are deleted.
 - **BREAKING** The variables `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_HOST`, `DUQ_PUBLIC_EDGE`, `DUQ_PUBLIC_PORT` and
   `DUQ_PUBLIC_ADDR` are deleted; `.env` loses them at the next run of the installer by the rule it already has.
 - **BREAKING** The service `edge` and the profile `edge` leave `deploy/compose.yaml`, with the network `edge` and the
-  volume `edge-data`; the core publishes no public port. Caddy moves to the hub's own stack,
-  `deploy/hub/compose.yaml`.
+  volume `edge-data`; the core publishes no public port. No Caddy remains in the repository.
 - **BREAKING** The core's public listener and its routes (`internal/api/public.go`, `api.Public`, `api.SignIns`)
   are deleted; `internal/api` serves `GET /health` and `GET /nodes/{name}` only.
 - `internal/publicaddress` is deleted; its rule, `https://<host>` without a path, becomes the type
@@ -49,42 +48,41 @@ without an address cannot sign in at all.
 
 ## Decisions for the lead
 
-Each point is written into the deltas by the recommendation.
+The lead decided each point on 22.12.2026; the deltas are written by those decisions.
 
 - **a) The name and the real address of the site's program.** The owner called the site the future hub of Duq's
-  agents. Recommended: `cmd/duq-hub`, `internal/hub`, the variable `DUQ_HUB_URL`, the process `P-6` "hub". The real
-  default of `DUQ_HUB_URL` in `deploy/.env.example` is the project's domain, which only the lead may write into the
-  repository: the change writes `https://duq.example`, and **this placeholder must be replaced before the change is
-  deployed** (it is the one value every installation takes as it is).
-- **b) How an installation waits.** Recommended: one request per sign-in, held open by the hub until the browser
+  agents. Decided: `cmd/duq-hub`, `internal/hub`, the variable `DUQ_HUB_URL`, the process `P-6` "hub". The default of
+  `DUQ_HUB_URL` in `deploy/.env.example` is the product's site, the address every installation
+  uses, as the Telegram API's address in the same file; it is written there and only there.
+- **b) How an installation waits.** Decided: one request per sign-in, held open by the hub until the browser
   returns or the installation's own time of the sign-in (`DUQ_CONNECTORS_SIGNIN_TIMEOUT`) ends, its headers sent at
   once so that the core gives the link only after the hub holds its `state`. Alternative: repeated short requests as
   in RFC 8628 §3.5 (`authorization_pending`, an interval); rejected here because it needs an interval, a store of an
   outcome that arrived between two requests and its lifetime, and it is polling, which `A-18` forbids. A request cut
   by the network or a restart of the hub ends the sign-in as Duq's failure, told to the owner by the model
   (`connector-outcome`); nothing retries.
-- **c) The two bounds of a public server.** The hub is reachable by anybody. Recommended: `DUQ_HUB_WAITERS`, the most
+- **c) The two bounds of a public server.** The hub is reachable by anybody. Decided: `DUQ_HUB_WAITERS`, the most
   waits held at once (beyond it `503`), and `DUQ_HUB_HEADER_TIMEOUT`, the seconds a request may take to send its
   headers (`http.Server.ReadHeaderTimeout`). Without them one client holds the hub's memory and connections without
   bound. No rate limit, no per-address limit, no limit of a wait's duration: none was decided, and a wait ends with
   its request.
-- **d) Where the hub runs and how it is updated.** Recommended: the same image; `deploy/hub/compose.yaml` runs the
-  service `hub` and Caddy (the image and digest of today's `edge`), which obtains the certificate of `DUQ_HUB_URL` on
-  the ports 80 and 443 of the machine the lead chooses; the operator starts and upgrades it with
-  `docker compose --file deploy/hub/compose.yaml --env-file <file> up -d --wait`. This change adds no step to the
-  pipeline: the pipeline deploys installations (`A-9`), and a deployment of the hub is a decision of its own. When the
-  hub's machine is the production server, its web server must free the ports 80 and 443 first.
+- **d) Where the hub runs and how it is updated.** Decided: the same image; `deploy/hub/compose.yaml` runs the
+  service `hub` alone, published on `127.0.0.1:${DUQ_HUB_PORT}`; the certificate and the ports 80 and 443 of the site
+  are the site's web server's, which the project's operator runs and which forwards `/oauth/` of the site to that
+  port. No Caddy anywhere in the repository: the project runs the hub once, on a machine that already has a web
+  server, and a second way to run it is not built. The operator starts and upgrades it with
+  `docker compose --file deploy/hub/compose.yaml --env-file <file> up -d --wait`. No step of the pipeline.
 - **e) Grants kept under the old client.** A grant kept before this change holds the `client_id` of the installation's
-  old address. Recommended: no migration. Its token is renewed with the kept `client_id` as long as the authorization
+  old address. Decided: no migration. Its token is renewed with the kept `client_id` as long as the authorization
   server accepts it; when it refuses, the server answers 401 and Duq asks for a sign-in again, now through the hub.
-- **f) The documents of the architecture.** The hub is a process outside every installation. Recommended: `P-6` in
+- **f) The documents of the architecture.** The hub is a process outside every installation. Decided: `P-6` in
   `docs/architecture.md`, run by the project, holding no key and no state of an installation; `A-9` names the hub's
   stack beside `deploy/compose.yaml`; `A-24` (Duq is one process) is kept, since the hub is no part of an
   installation's Duq; `A-18` is kept, since one wait per sign-in is an event delivered on one request, not polling.
 
 - **g) The container of `edge` on an upgraded installation.** `duq install` starts the stack with
   `up -d --wait`, which leaves a container of a service the new `compose.yaml` no longer names running: Caddy would
-  keep the ports 80 and 443. Recommended: `up -d --wait --remove-orphans`, Docker Compose's own option ("Remove
+  keep the ports 80 and 443. Decided: `up -d --wait --remove-orphans`, Docker Compose's own option ("Remove
   containers for services not defined in the Compose file"). Alternative: the operator of each such installation
   removes it by hand; rejected, since every installation upgrades by the install command alone.
 
@@ -130,8 +128,7 @@ the error and its description unchanged.
   from the callback's request to the waiting response and is kept nowhere. A restart of the hub loses the waits under
   way; each such sign-in ends as Duq's failure, and the owner asks again.
 - `.env` of an installation loses `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_HOST`, `DUQ_PUBLIC_EDGE` and `DUQ_PUBLIC_PORT` and
-  gains `DUQ_HUB_URL`. The volume `edge-data` of an installation is no longer named; the hub's stack has its own
-  `caddy-data`.
+  gains `DUQ_HUB_URL`. The volume `edge-data` of an installation is no longer named. The hub's stack has no volume.
 
 ## What is deliberately absent
 
@@ -145,7 +142,8 @@ the error and its description unchanged.
 - Any feature of a hub of agents beyond the return of a sign-in: no accounts, no routing, no API of agents.
 - A pre-registered client of the project for servers that accept no Client ID Metadata Document and no dynamic
   registration: such servers stay unsupported, as today (`design.md`, D-8).
-- A deployment of the hub by the pipeline (decision d).
+- A deployment of the hub by the pipeline, a web server or a certificate of the hub's own (decision d).
+- Any address of the hub taken from a request (`Host`, `X-Forwarded-*`): its addresses come from `DUQ_HUB_URL`.
 
 ## Impact
 
@@ -155,7 +153,7 @@ return in memory), `internal/environment` (`Origin`), `internal/api` (`public.go
 `internal/install` (`public.go` deleted, `config.go`, `install.go`, `engine.go` with `--remove-orphans`, `switch.go`,
 `ports.go`),
 `internal/install/screen` (`Tell` deleted), `internal/publicaddress` (deleted), `Dockerfile`, `deploy/compose.yaml`,
-`deploy/.env.example`, new `deploy/hub/compose.yaml` and `deploy/hub/.env.example`, `.golangci.yaml` (rules of the
+`deploy/.env.example`, new `deploy/hub/compose.yaml`, `deploy/hub/.env.example` and `deploy/hub/README.md`, `.golangci.yaml` (rules of the
 new packages, the deleted one, `internal/api`, `internal/install`), the tests of those packages, `test/compose`,
 `test/integration/core_test.go`, `README.md`, `AGENTS.md`, `docs/architecture.md`.
 
