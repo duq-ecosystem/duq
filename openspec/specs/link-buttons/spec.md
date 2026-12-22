@@ -10,8 +10,8 @@ owner's click.
 ### Requirement: A link is one hyperlink with a hint
 On a terminal, every link the installer shows SHALL be drawn under `<prompt>:` as: the whole link on one logical line,
 an OSC 8 hyperlink to the link and plain text a selection takes; the dim line
-`Ctrl+click opens the link · right-click copies it`; then the QR code. No button SHALL be shown. The only such link is
-the pairing's: an engine's sign-in link is its CLI's own.
+`Ctrl+click opens the link · right-click copies it`; then, where `owner-identity` draws one, the QR code. No button
+SHALL be shown. The only such link is the pairing's: an engine's sign-in link is its CLI's own.
 
 #### Scenario: Pipeline: The link is one hyperlink to the exact link under the prompt
 - **GIVEN** the styled pairing on a terminal of 100 × 30
@@ -36,7 +36,7 @@ written. Without colours the hyperlink SHALL stay.
 - **WHEN** the link is shown
 - **THEN** the output holds the link, the hint and the one hyperlink, and no colour, no button and no QR code
 
-### Requirement: A link without hyperlinks is shown alone
+### Requirement: A terminal that keeps no escape sequence shows the link alone
 Where the terminal keeps no escape sequence (`TERM=dumb`), the prompt and the link SHALL be shown alone, without the
 hint. Without a terminal, `<prompt>: <link>` SHALL be one line with no escape sequence.
 
@@ -45,7 +45,53 @@ hint. Without a terminal, `<prompt>: <link>` SHALL be one line with no escape se
 - **WHEN** the link is shown
 - **THEN** the output is the prompt and the link, with no escape sequence, no hint and no QR code
 
-#### Scenario: Pipeline: The plain link is one line
-- **GIVEN** the plain screen
+### Requirement: link-buttons is built of these packages
+`internal/install/screen` SHALL be the only package that writes a link to a terminal: its styled screen draws the
+hyperlink and the hint, its plain screen prints the line. It imports the standard library, `internal/install` for the
+port it implements, the Charm stack (`charm.land/...`, `github.com/charmbracelet/colorprofile`),
+`github.com/boombuler/barcode` and `golang.org/x/term`; only `cmd/duq` imports it. The capability adds no package.
+
+#### Scenario: Pipeline: The linter holds the imports of the screen that draws a link
+- **WHEN** the linter runs
+- **THEN** an import of the Charm stack outside `internal/install/screen`, and an import of `internal/install/screen`
+  outside `cmd/duq`, fail it
+
+### Requirement: The port Pairing of the installer
+`internal/install` SHALL declare the port `Pairing`, the pairing's terminal. `Link` writes a prompt and a link and
+returns the error of the write; it reads nothing and waits for nothing. `Wait` shows a title while the work it is
+given runs, then the line the work returned, and returns the work's error.
+
+#### Scenario: Pipeline: The link is on the screen before the wait begins
+- **GIVEN** the styled pairing on a terminal
+- **WHEN** `Link` has returned and `Wait` is called
+- **THEN** the screen holds the link above the wait's line
+
+### Requirement: What link-buttons stores
+The capability SHALL store nothing: no table, no secret, no file. A link is drawn from the two strings `Link` is
+given and is drawn again by every run.
+
+#### Scenario: A second run of the pairing draws its link anew
+- **GIVEN** the production installation with no owner, and a pairing interrupted with Ctrl-C at its wait
+- **WHEN** the install command is run again
+- **THEN** the screen shows a link under the same prompt, with the hint under it
+
+### Requirement: The configuration of link-buttons
+The capability SHALL have no variable of Duq. What the terminal keeps is read by `colorprofile.Detect` from the
+output and from the environment the screen is given as a value (`TERM`, `NO_COLOR` and what else the library
+reads), never from the machine's environment: no profile draws the prompt and the link alone, a profile without
+colours keeps the hyperlink. Nothing refuses a value.
+
+#### Scenario: Pipeline: The screen reads the terminal from the environment it is given
+- **GIVEN** the styled pairing built with the environment `TERM=dumb` as a value
 - **WHEN** the link is shown
-- **THEN** it prints `<prompt>: <link>` and a line end, with no escape sequence
+- **THEN** the output holds no escape sequence
+
+### Requirement: The libraries of link-buttons
+`charm.land/lipgloss/v2` SHALL colour the link and the hint, and `github.com/charmbracelet/colorprofile` detect
+what the terminal keeps. The OSC 8 sequence is written by hand in one function, around text already styled: the
+library ends a hyperlink with BEL, and this spec requires ST and the parameter `id=duq-link`.
+
+#### Scenario: Pipeline: The hyperlink of a link ends with ST
+- **GIVEN** the styled pairing on a terminal
+- **WHEN** the link is shown
+- **THEN** each of its two OSC 8 sequences, the opening and the closing, ends with `ESC \`
