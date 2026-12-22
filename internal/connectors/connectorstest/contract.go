@@ -194,28 +194,29 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("Remove(%q) of an absent connector = %v; want %v", "c", err, connectors.ErrNotFound)
 			}
 		}},
-		{name: "the_link_of_a_sign_in_is_kept_until_it_is_set_to_none_or_the_tools_are_replaced", run: func(t *testing.T, s Stores) {
+		{name: "the_first_link_of_a_sign_in_is_kept_until_it_is_set_to_none_or_the_tools_are_replaced", run: func(t *testing.T, s Stores) {
 			given, second := sample("a"), sample("b")
 			given.SignIn, second.SignIn = "https://as.test/authorize?state=1", "https://as.test/authorize?state=2"
 			add(t, s, given)
 			add(t, s, sample("b"))
-			set := func(name, link string) {
+			set := func(name, link, held string) {
 				t.Helper()
-				if err := s.SetSignIn(t.Context(), name, link); err != nil {
-					t.Fatalf("SetSignIn(%q, %q) = %v; want nil", name, link, err)
+				if got, err := s.SetSignIn(t.Context(), name, link); err != nil || got != held {
+					t.Fatalf("SetSignIn(%q, %q) = %q, %v; want %q, nil", name, link, got, err, held)
 				}
 			}
-			set("b", second.SignIn)
+			set("b", second.SignIn, second.SignIn)
+			set("b", given.SignIn, second.SignIn)
 			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(got, []connectors.Connector{sample("a"), second}) {
 				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, []connectors.Connector{sample("a"), second})
 			}
-			set("b", "")
-			set("a", given.SignIn)
+			set("b", "", "")
+			set("a", given.SignIn, given.SignIn)
 			setTools(t, s, "a", tool(0, "x", connectors.Asks))
 			if got, err := s.List(t.Context()); err != nil || len(got) != 2 || !got[0].Connected || got[0].SignIn+got[1].SignIn != "" {
 				t.Errorf("List() = %+v, %v; want a connected and neither with a link, nil", got, err)
 			}
-			if err := s.SetSignIn(t.Context(), "c", given.SignIn); !errors.Is(err, connectors.ErrNotFound) {
+			if _, err := s.SetSignIn(t.Context(), "c", given.SignIn); !errors.Is(err, connectors.ErrNotFound) {
 				t.Errorf("SetSignIn(%q, %q) of an absent connector = %v; want %v", "c", given.SignIn, err, connectors.ErrNotFound)
 			}
 		}},

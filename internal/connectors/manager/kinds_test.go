@@ -188,7 +188,7 @@ func TestPipelineTheListClaimsASignInOnlyWhileItsLinkIsKept(t *testing.T) {
 	}
 
 	unreached, err := f.manager.List(t.Context())
-	begun := f.store.SetSignIn(t.Context(), "srv", "https://as.test/authorize")
+	_, begun := f.store.SetSignIn(t.Context(), "srv", "https://as.test/authorize")
 	linked, linkedErr := f.manager.List(t.Context())
 
 	if want := "srv — Srv, https://srv.test/mcp, not connected"; err != nil || unreached != want {

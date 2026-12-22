@@ -72,10 +72,20 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	return affected(tag.RowsAffected(), err)
 }
 
-// SetSignIn keeps link as the link of the sign-in under way to the connector name, or that there is none.
-func (s *Store) SetSignIn(ctx context.Context, name, link string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE connectors SET sign_in = $2 WHERE name = $1`, name, link)
-	return affected(tag.RowsAffected(), err)
+// setSignIn keeps the link $2 of the connector $1 unless the connector holds one, or, $2 empty, that there is none,
+// and returns the link the connector then holds.
+const setSignIn = `UPDATE connectors SET sign_in = CASE WHEN $2 = '' OR sign_in = '' THEN $2 ELSE sign_in END
+	WHERE name = $1 RETURNING sign_in`
+
+// SetSignIn keeps link as the link of the sign-in under way to the connector name, unless it holds one, or that
+// there is none, and returns the link it then holds, in one statement.
+func (s *Store) SetSignIn(ctx context.Context, name, link string) (string, error) {
+	var held string
+	err := s.pool.QueryRow(ctx, setSignIn, name, link).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", connectors.ErrNotFound
+	}
+	return held, err
 }
 
 // ReplaceTools gives replace the tools of the connector name and keeps those it returns, marks it connected and ends

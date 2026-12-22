@@ -112,7 +112,7 @@ func New(p Parts) (*Agent, error) {
 	}
 	a := &Agent{
 		parts: p, channels: map[string]channel.Channel{}, commands: map[string]command.Command{},
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), calls: map[string][]string{}},
 	}
 	for _, ch := range p.Channels {
 		a.channels[ch.Name()] = ch
@@ -161,7 +161,8 @@ func (a *Agent) Start(ctx context.Context) error {
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, limits: a.parts.Limits, channels: a.channels, ledger: a.ledger, approvals: ap,
-			tools: func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
+			commands: &commands{log: a.parts.Log, commands: a.commands, channels: a.channels, ledger: a.ledger},
+			tools:    func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
 		},
 	}
 	return nil

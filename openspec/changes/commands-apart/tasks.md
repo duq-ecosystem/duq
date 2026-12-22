@@ -4,17 +4,17 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 1. A command in the journal's order
 
-- [ ] 1.1 `Pipeline: The events of a command are read as they are stored`: the test fails (the fold refuses
+- [x] 1.1 `Pipeline: The events of a command are read as they are stored`: the test fails (the fold refuses
   `command.received`); D-2: the two events, their stored forms, their fold and `next` in `events.go`
-- [ ] 1.2 `Pipeline: A message handed over while a command runs is in the journal before the command ends`: the
+- [x] 1.2 `Pipeline: A message handed over while a command runs is in the journal before the command ends`: the
   test fails (the handing over of `/probe` does not return while the command waits); D-1 and D-2: `accept` appends
   the event with the words kept by the ledger, `advance` runs the command and appends its end
-- [ ] 1.3 `Pipeline: A command waits for the turn before it, and the turn after it for the command`; regression
+- [x] 1.3 `Pipeline: A command waits for the turn before it, and the turn after it for the command`; regression
   after 1.2
-- [ ] 1.4 `Pipeline: A command handed over twice runs once`; regression after 1.2
-- [ ] 1.5 `Pipeline: A command leaves a pending approval pending`; regression
-- [ ] 1.6 `Pipeline: The words of a command are in no event and no line of the log`; regression
-- [ ] 1.7 `Pipeline: The agent runs a command it was given` and `Pipeline: The engine command leaves the journal as
+- [x] 1.4 `Pipeline: A command handed over twice runs once`; regression after 1.2
+- [x] 1.5 `Pipeline: A command leaves a pending approval pending`; regression
+- [x] 1.6 `Pipeline: The words of a command are in no event and no line of the log`; regression
+- [x] 1.7 `Pipeline: The agent runs a command it was given` and `Pipeline: The engine command leaves the journal as
   it was`, as the delta words them; `Pipeline: A press on a choice runs its command`, `Pipeline: A stranger's
   press runs nothing`, `Pipeline: A stranger's press and an unknown choice are ignored`, `Pipeline: A reply with
   choices is plain text in a channel without buttons`, `Pipeline: The words after a command reach it` stay green; a
@@ -22,53 +22,53 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 2. A failure, a stop and a restart
 
-- [ ] 2.1 `Pipeline: A command that fails is told, and the next one runs`: the test fails (the runner ends with
+- [x] 2.1 `Pipeline: A command that fails is told, and the next one runs`: the test fails (the runner ends with
   the command's error); D-3. `TestACommandThatStopsTheCoreEndsTheRunWithoutAnError` and the test of
   `Pipeline: A command that fails leaves its message unconfirmed` go with the path they held
-- [ ] 2.2 `Pipeline: A command that returns a cancelled context of its own leaves the core running`; regression
+- [x] 2.2 `Pipeline: A command that returns a cancelled context of its own leaves the core running`; regression
   after 2.1, the test of F194
-- [ ] 2.3 `Pipeline: A reply the channel does not take ends the command`; regression
-- [ ] 2.4 `Pipeline: A stop ends the running command and leaves it without an end`; regression
-- [ ] 2.5 `Pipeline: A command the stop cut short is told by the next core and run by none`: the test fails (the
+- [x] 2.3 `Pipeline: A reply the channel does not take ends the command`; regression
+- [x] 2.4 `Pipeline: A stop ends the running command and leaves it without an end`; regression
+- [x] 2.5 `Pipeline: A command the stop cut short is told by the next core and run by none`: the test fails (the
   second core sends nothing of the commands); D-4: the fixed text
-- [ ] 2.6 `Pipeline: A cut command the core no longer has is told by its name`; regression after 2.5
-- [ ] 2.7 `Pipeline: A command that resumes answers its cut call itself`: the test does not compile (no
+- [x] 2.6 `Pipeline: A cut command the core no longer has is told by its name`; regression after 2.5
+- [x] 2.7 `Pipeline: A command that resumes answers its cut call itself`: the test does not compile (no
   `command.Resumer`); D-4
-- [ ] 2.8 `Pipeline: The engine command resumes with the engine and the choices`: the test does not compile (no
+- [x] 2.8 `Pipeline: The engine command resumes with the engine and the choices`: the test does not compile (no
   `Resume`); D-4 in `enginecommand`
-- [ ] 2.9 `Pipeline: A switch cut short by the end of the core says nothing more`: the test fails (`Run` returns
+- [x] 2.9 `Pipeline: A switch cut short by the end of the core says nothing more`: the test fails (`Run` returns
   the context's error); D-4
-- [ ] 2.10 `Pipeline: The engine the core runs on is answered without the node`, `Pipeline: The node's error of a
+- [x] 2.10 `Pipeline: The engine the core runs on is answered without the node`, `Pipeline: The node's error of a
   switch is told to the owner`, `Pipeline: A node that is not connected is told`, `Pipeline: A switch that did not
   restart the core is told` stay green
 
 ## 3. Whose sign-in stands
 
-- [ ] 3.1 `Pipeline: The store of connectors keeps its contract in memory`, the case "a second link set while one
+- [x] 3.1 `Pipeline: The store of connectors keeps its contract in memory`, the case "a second link set while one
   is held returns the first and leaves it held": the suite does not compile (`SetSignIn` returns one value); D-6:
   the port, the store in memory, the statement of Postgres; the suite against Postgres in `test/integration`
-- [ ] 3.2 `Pipeline: A sign-in of one server does not wait for a slow one of another`: the test fails (the
+- [x] 3.2 `Pipeline: A sign-in of one server does not wait for a slow one of another`: the test fails (the
   connection of `b` waits for `SignIns.one`); D-6: `one` goes
-- [ ] 3.3 `Pipeline: A request for a sign-in ends with its context`; regression after 3.2, the test of F195
-- [ ] 3.4 `Pipeline: Two sign-ins of one server begun at once give one link`: the test fails (the first request is
+- [x] 3.3 `Pipeline: A request for a sign-in ends with its context`; regression after 3.2, the test of F195
+- [x] 3.4 `Pipeline: Two sign-ins of one server begun at once give one link`: the test fails (the first request is
   answered `its sign-in was stopped`); D-6 and D-7: the end "another sign-in stands", `replace` goes, the
   beginning of a sign-in ends no wait
-- [ ] 3.5 `Pipeline: An ended wait and a removal leave no entry`: the test fails (two entries); D-7
-- [ ] 3.6 `Pipeline: A removed connector ends its wait`, `Pipeline: A second request gets the same link`,
+- [x] 3.5 `Pipeline: An ended wait and a removal leave no entry`: the test fails (two entries); D-7
+- [x] 3.6 `Pipeline: A removed connector ends its wait`, `Pipeline: A second request gets the same link`,
   `Pipeline: A sign-in stopped before its link answers the request that began it`, `Pipeline: A sign-in that began
   is kept when its link is given`, `Pipeline: A store that cannot keep that a sign-in began gives no link` stay
   green
 
 ## 4. The start limit
 
-- [ ] 4.1 `Pipeline: A link given in time is kept and given whatever the store takes`: the test fails (the store's
+- [x] 4.1 `Pipeline: A link given in time is kept and given whatever the store takes`: the test fails (the store's
   context ends when the start limit passes, and the connection returns `context canceled`); D-8
-- [ ] 4.2 `Pipeline: A link given after the start limit is not kept`; regression after 4.1
-- [ ] 4.3 `Pipeline: A sign-in that ends well is told as the connection whatever its start took` stays green
+- [x] 4.2 `Pipeline: A link given after the start limit is not kept`; regression after 4.1
+- [x] 4.3 `Pipeline: A sign-in that ends well is told as the connection whatever its start took` stays green
 
 ## 5. Checks
 
-- [ ] 5.1 `AGENTS.md`: the rows of `internal/command`, `internal/agent` and `internal/connectors/manager`; the
+- [x] 5.1 `AGENTS.md`: the rows of `internal/command`, `internal/agent` and `internal/connectors/manager`; the
   comments of the port `command.Command`
 - [ ] 5.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
   `go test -race -count=1 ./test/integration/...`, `govulncheck`, `openspec validate --all --strict`

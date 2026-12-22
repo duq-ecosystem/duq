@@ -1033,3 +1033,208 @@ func TestPipelineTheOutcomeOfTheHubEndsTheSignIn(t *testing.T) {
 		}
 	})
 }
+
+// answer is what a connection returned.
+type answer struct {
+	text string
+	err  error
+}
+
+// connecting connects the server at the address by m in ctx beside the test and returns where its answer arrives.
+func connecting(ctx context.Context, m *manager.Manager, address string) <-chan answer {
+	connected := make(chan answer, 1)
+	go func() {
+		text, err := m.Connect(ctx, address)
+		connected <- answer{text: text, err: err}
+	}()
+	return connected
+}
+
+// stalled is the answer of the connection of a.test, which gave no link in time.
+var stalled = answer{text: "a.test did not sign in: its sign-in did not start in time"}
+
+func TestPipelineASignInOfOneServerDoesNotWaitForASlowOneOfAnother(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: refused, Stalls: true})
+		f.servers.Serve("https://b.test/mcp", connectorstest.Server{Tools: definitions("find"), Failure: refused})
+		slow := connecting(t.Context(), f.manager, "https://a.test/mcp")
+		synctest.Wait()
+		start := time.Now()
+
+		got := <-connecting(t.Context(), f.manager, "https://b.test/mcp")
+
+		want := answer{text: "b.test asks for a sign-in. The owner opens: https://b.test/mcp/authorize?state=1"}
+		if got != want || time.Since(start) != 0 {
+			t.Errorf("Connect(b) = %+v after %v; want %+v at once", got, time.Since(start), want)
+		}
+		select {
+		case a := <-slow:
+			t.Errorf("Connect(a) = %+v; want it to wait still", a)
+		default:
+		}
+		if a := <-slow; a != stalled {
+			t.Errorf("Connect(a) = %+v; want %+v", a, stalled)
+		}
+		f.code()
+		f.endOfASignIn()
+	})
+}
+
+func TestPipelineARequestForASignInEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: refused, Stalls: true})
+		f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: refused, Stalls: true})
+		slow := connecting(t.Context(), f.manager, "https://a.test/mcp")
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), timeout/2)
+		defer cancel()
+		start := time.Now()
+
+		got := <-connecting(ctx, f.manager, "https://b.test/mcp")
+
+		if got.text != "" || !errors.Is(got.err, context.DeadlineExceeded) || time.Since(start) != timeout/2 {
+			t.Errorf("Connect(b) = %+v after %v; want %v after %v", got, time.Since(start), context.DeadlineExceeded, timeout/2)
+		}
+		if a := <-slow; a != stalled {
+			t.Errorf("Connect(a) = %+v; want %+v", a, stalled)
+		}
+	})
+}
+
+func TestPipelineTwoSignInsOfOneServerBegunAtOnceGiveOneLink(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		held := heldReturn{Return: f.ret, answer: make(chan struct{}), state: make(chan string, 2)}
+		m := manager.New(manager.Dependencies{
+			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
+			Return: held, Notify: func(_ context.Context, text string) { f.notices <- text },
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		first, second := connecting(t.Context(), m, signing), connecting(t.Context(), m, signing)
+		states := []string{<-held.state, <-held.state}
+
+		close(held.answer)
+		one, other := <-first, <-second
+
+		kept := f.kept(t, "srv-test")
+		want := answer{text: "srv.test asks for a sign-in. The owner opens: " + kept.SignIn}
+		if one != want || other != want || kept.SignIn == "" {
+			t.Errorf("the connections = %+v and %+v, and the store holds the link %q; want both %+v of one link", one, other, kept.SignIn, want)
+		}
+		f.noNotice(t)
+		left := 0
+		for _, state := range states {
+			if f.ret.Authorize(state, connectors.Authorization{Code: "code", State: state}) {
+				left++
+			}
+		}
+		if left != 1 {
+			t.Errorf("%d waits were left at the return; want one", left)
+		}
+		f.endOfASignIn()
+	})
+}
+
+func TestPipelineAnEndedWaitAndARemovalLeaveNoEntry(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no")})
+		f.add(t, connectors.Connector{Name: "other", Title: "Other", URL: "https://other.test/mcp", Transport: connectors.StreamableHTTP})
+
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != "srv.test did not sign in: no" {
+			t.Errorf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, "srv.test did not sign in: no")
+		}
+		if got, err := f.manager.Remove(t.Context(), "other"); err != nil || got != "Other is removed." {
+			t.Errorf("Remove(%q) = %q, %v; want %q, nil", "other", got, err, "Other is removed.")
+		}
+
+		synctest.Wait()
+		if got := f.signIns.Entries(); got != 0 {
+			t.Errorf("the sign-ins hold %d entries; want none", got)
+		}
+	})
+}
+
+// slowLink is the store of connectors in memory that keeps a link only after the sign-ins' start has passed, and
+// records in ended the error, by then, of the context it was asked in.
+type slowLink struct {
+	*connectorstest.Store
+	ended *error
+}
+
+func (s slowLink) SetSignIn(ctx context.Context, name, link string) (string, error) {
+	wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*timeout)
+	defer cancel()
+	<-wait.Done()
+	*s.ended = ctx.Err()
+	return s.Store.SetSignIn(ctx, name, link)
+}
+
+func TestPipelineALinkGivenInTimeIsKeptAndGivenWhateverTheStoreTakes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		ended := errors.New("the store was not asked")
+
+		got, err := f.built(t, slowLink{Store: f.store, ended: &ended}, f.secrets, 200, 16384).Connect(t.Context(), signing)
+
+		if err != nil || got != asking || ended != nil {
+			t.Errorf("Connect(%q) = %q, %v, and the store's context ended with %v; want %q, nil and a context that had not ended",
+				signing, got, err, ended, asking)
+		}
+		if kept := f.kept(t, "srv-test"); kept.SignIn != signing+"/authorize?state=1" {
+			t.Errorf("the store holds the link %q; want %q", kept.SignIn, signing+"/authorize?state=1")
+		}
+		f.code()
+		f.endOfASignIn()
+	})
+}
+
+// late are the servers in memory whose sign-in gives its link only once its context has ended.
+type late struct {
+	*connectorstest.Servers
+}
+
+func (s late) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+	<-ctx.Done()
+	_, err := fetch(ctx, srv.URL+"/authorize?state=1", "1")
+	return nil, connectors.Failure{Kind: connectors.Unreachable, Cause: err}, nil
+}
+
+// countedLinks is the store of connectors in memory that counts the links it was asked to keep.
+type countedLinks struct {
+	*connectorstest.Store
+	asked *int
+}
+
+func (s countedLinks) SetSignIn(ctx context.Context, name, link string) (string, error) {
+	*s.asked++
+	return s.Store.SetSignIn(ctx, name, link)
+}
+
+func TestPipelineALinkGivenAfterTheStartLimitIsNotKept(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		f.reach = late{Servers: f.servers}
+		asked := 0
+
+		got, err := f.built(t, countedLinks{Store: f.store, asked: &asked}, f.secrets, 200, 16384).Connect(t.Context(), signing)
+
+		if want := "srv.test did not sign in: its sign-in did not start in time"; err != nil || got != want || asked != 0 {
+			t.Errorf("Connect(%q) = %q, %v, and the store was asked to keep %d links; want %q, nil and none", signing, got, err, asked, want)
+		}
+		if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
+			t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
+		}
+		f.noNotice(t)
+	})
+}

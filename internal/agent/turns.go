@@ -14,8 +14,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// turns runs the turns on the engine one at a time in journal order, compacts their context, and delivers their
-// answers.
+// turns runs the turns on the engine and the commands of the core, one at a time in journal order, compacts the
+// context of the turns, and delivers their answers.
 type turns struct {
 	log    *slog.Logger
 	engine engine.Engine
@@ -25,21 +25,32 @@ type turns struct {
 	channels  map[string]channel.Channel
 	ledger    *ledger
 	approvals *approvals
+	commands  *commands
 }
 
-// advance runs and delivers the open turns in order until none is left, or until the answer of one did not arrive:
-// that turn stays open, and the next advance, at the next input or the next start, sends it before any later turn.
+// advance runs the open turns and the commands of the core in the order of the journal, one at a time: it runs and
+// delivers a turn and runs a command, until none is left, or until the answer of a turn did not arrive: that turn
+// stays open, and the next advance, at the next input or the next start, sends it before anything later.
 func (tr *turns) advance(ctx context.Context) error {
-	for t := tr.ledger.next(); t != nil; t = tr.ledger.next() {
-		if !t.finished {
+	for {
+		c, t := tr.ledger.command(), tr.ledger.next()
+		switch {
+		case c != nil:
+			if err := tr.commands.run(ctx, c); err != nil {
+				return err
+			}
+		case t == nil:
+			return nil
+		case !t.finished:
 			if err := tr.step(ctx, t); err != nil {
 				return err
 			}
-		} else if arrived, err := tr.deliver(ctx, t); err != nil || !arrived {
-			return err
+		default:
+			if arrived, err := tr.deliver(ctx, t); err != nil || !arrived {
+				return err
+			}
 		}
 	}
-	return nil
 }
 
 // step closes the approvals a message leaves unanswered or readies the turn t of a press, then, unless that finished

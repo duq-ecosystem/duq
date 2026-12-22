@@ -79,7 +79,7 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 	}
 }
 
-func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
+func TestPipelineASwitchCutShortByTheEndOfTheCoreSaysNothingMore(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 
@@ -89,9 +89,29 @@ func TestASwitchCutShortByTheEndOfTheCoreFails(t *testing.T) {
 	}, "two")
 
 	want := []command.Reply{{Text: "Switching the engine to two."}}
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(got, want) {
-		t.Errorf("Run(two) = %v and replied %+v; want %v, which leaves the message unconfirmed, and %+v",
-			err, got, context.Canceled, want)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Run(two) = %v and replied %+v; want nil and %+v, the answer left to the core that starts", err, got, want)
+	}
+}
+
+func TestPipelineTheEngineCommandResumesWithTheEngineAndTheChoices(t *testing.T) {
+	t.Parallel()
+	asked := false
+	c := enginecommand.New("three", []string{"one", "two", "three"}, func(context.Context, string, string) error {
+		asked = true
+		return nil
+	})
+	var got []command.Reply
+
+	err := c.Resume(t.Context(), command.Call{ID: "example:7", Reply: func(_ context.Context, r command.Reply) { got = append(got, r) }})
+
+	want := []command.Reply{{
+		Text:    "Engine: three",
+		Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
+		Plain:   "Switch: /engine one, /engine two",
+	}}
+	if err != nil || asked || !reflect.DeepEqual(got, want) {
+		t.Errorf("Resume() = %v, replied %+v and asked the switch: %t; want nil, %+v and no switch", err, got, asked, want)
 	}
 }
 

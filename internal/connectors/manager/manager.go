@@ -89,7 +89,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		if c.SignIn == "" {
 			continue
 		}
-		if err := m.store.SetSignIn(ctx, c.Name, ""); err != nil {
+		if _, err := m.store.SetSignIn(ctx, c.Name, ""); err != nil {
 			return err
 		}
 		m.notify(ctx, said{theirs(c.Title), ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.")}.framed(m.config.Text))
@@ -403,7 +403,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if told != "" || err != nil {
 		return told, err
 	}
-	m.signIns.replace(connector, func() {})
+	m.signIns.end(connector)
 	return c.Title + " is removed.", m.drop(ctx, connector)
 }
 
