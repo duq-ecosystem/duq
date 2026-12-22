@@ -15,7 +15,7 @@ How to use this file:
 ## Ordered
 
 The rows `external-connectors`, `connector-sign-in`, `tool-discovery` and `local-connectors` are the four parts of one
-feature, the MCP connectors; each part is a change of its own.
+feature, the connectors, and connect MCP servers; each part is a change of its own.
 
 | Order | ID | The user observes | Status |
 |---|---|---|---|

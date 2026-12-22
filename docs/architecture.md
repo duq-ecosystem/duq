@@ -27,6 +27,13 @@ P-1 takes the outcome of its own sign-in from it by one request it holds open. N
 the machine: its ports are on the loopback only. The stack has no message broker. Software outside this repository
 connects to Duq by MCP or by A2A.
 
+## Entities
+
+- **Connector**: a system outside Duq that the owner connected and that Duq uses when the model decides to. Duq
+  reaches a connector by MCP or by A2A; the protocol is a property of the connector, kept with it, and not a kind
+  the owner chooses between. Every connector is in one list, is connected, listed, refreshed and removed by the same
+  actions, and its calls pass the same approval gate (`A-12`).
+
 ## Rules
 
 - **A-1** Duq is one agent with one conversation and one owner. Everything that makes it Duq lives in P-1: the
@@ -139,9 +146,9 @@ connects to Duq by MCP or by A2A.
 - **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package, but
   the frames of the tunnel of the nodes, which are the library's (`grpctunnel.v1`). A change that breaks a published
   message fails the pipeline.
-- **A-17** Outward there are two protocols and no other: MCP for a tool that acts at once, A2A for a task handed to a
-  system with its own agents, whose outcome returns as an input of the journal. A third-party MCP server is connected by its
-  address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
+- **A-17** Outward there are two protocols and no other, the two protocols of a connector: MCP for a tool that acts
+  at once, A2A for a task handed to a system with its own agents, whose outcome returns as an input of the journal. A
+  third-party MCP server is connected by its address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
 - **A-18** Nothing polls. A thing that happens later arrives as an event. The one exception is the long polling of an
   outside API that offers nothing else, named in the design of its change, as the Telegram Bot API's `getUpdates`.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
