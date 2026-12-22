@@ -19,16 +19,18 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr}, os.Args[1:])
+	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, open: outside{dial: dialCore, executable: os.Executable}}, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
 
-// program is one run of the node: its build revision, its environment, and its standard streams.
+// program is one run of the node: its build revision, its environment, its standard streams, and what it takes of
+// the machine.
 type program struct {
 	revision string
 	env      func(key string) (string, bool)
 	out, err io.Writer
+	open     outside
 }
 
 // run runs the command of args until ctx ends and returns the exit status; an error is printed to the standard error on one
@@ -45,8 +47,13 @@ func (p program) run(ctx context.Context, args []string) error {
 	if p.revision == "" {
 		return errors.New("built without a revision")
 	}
+	// The path of the program is read once: the node switches the installation beside it, and the unit runs it.
+	executable, err := p.open.executable()
+	if err != nil {
+		return err
+	}
 	if len(args) == 0 {
-		return p.node(ctx)
+		return p.node(ctx, executable)
 	}
 	if args[0] != programs.Install {
 		return fmt.Errorf("unknown command: %s", args[0])
@@ -61,5 +68,5 @@ func (p program) run(ctx context.Context, args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return host.InstallUnit(ctx, *envFile, *unitDir, p.err)
+	return host.InstallUnit(ctx, *envFile, *unitDir, executable, p.err)
 }

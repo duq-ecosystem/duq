@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -23,6 +24,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/compose"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
@@ -139,12 +142,26 @@ func closedOutside(t *testing.T) outside {
 		connectors: unreachableTransport{},
 		channels:   channels,
 		executable: func() (string, error) { return "", opened("the program's path") },
+		stack: func(compose.Stack) install.Stack {
+			t.Error("the run built the installer's stack")
+			return projectless{}
+		},
+		machine: func(compose.Machine) install.Machine {
+			t.Error("the run built the installer's machine")
+			return nil
+		},
 		listen: func(context.Context, string) (net.Listener, error) {
 			return nil, opened("a listener")
 		},
 		engineDial: func(context.Context, string) (net.Conn, error) { return nil, opened("the engine's address") },
 	}
 }
+
+// projectless is a stack of the installer on a machine without a Compose project. It starts nothing: it answers the
+// list of the projects, and any other call of it ends the test.
+type projectless struct{ install.Stack }
+
+func (projectless) Compose(context.Context, []string, io.Writer, io.Writer) error { return nil }
 
 // unreachableTransport is an HTTP transport through which no request reaches a server.
 type unreachableTransport struct{}
@@ -491,9 +508,10 @@ func TestAnErrorOfTheStatusCheckExitsWithTwo(t *testing.T) {
 	}
 }
 
+// Pipeline: The installer runs through the stack its outside gives.
 // Pipeline: The install directory is the directory of the program. The directory's compose.yaml is a directory that
-// holds a file, so the installation ends when it replaces compose.yaml with the checked configuration, before any
-// program is started.
+// holds a file, so the installation ends when it replaces compose.yaml with the checked configuration; its stack is
+// the outside's, which starts no program.
 func TestTheInstallDirectoryIsTheDirectoryOfTheProgram(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -505,6 +523,8 @@ func TestTheInstallDirectoryIsTheDirectoryOfTheProgram(t *testing.T) {
 	}
 	open := closedOutside(t)
 	open.executable = func() (string, error) { return filepath.Join(dir, "duq"), nil }
+	open.stack = func(compose.Stack) install.Stack { return projectless{} }
+	open.machine = func(compose.Machine) install.Machine { return nil }
 	channel := slices.Sorted(maps.Keys(registry.Adapters(nil)))[0]
 	env := with(with(with(coreEnvironment(t), "HOME", t.TempDir()), "DUQ_DEFAULT_CHANNEL", channel), "DUQ_ENGINE", providerEngine(t))
 
@@ -604,6 +624,7 @@ func TestACommandThatWaitsForTheOwnerAndFailsAfterASignalEndsAsAnInterrupt(t *te
 			signalled, signal := context.WithCancel(t.Context())
 			signal()
 			open := inMemory(identitytest.New(), secretstest.New())
+			open.stack = func(compose.Stack) install.Stack { return projectless{} }
 			open.executable = func() (string, error) {
 				if !tc.installed {
 					return "", errors.New("no program")

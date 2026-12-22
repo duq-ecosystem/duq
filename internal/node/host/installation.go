@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,23 +13,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
-// Installation is the installation the node's own program lies in.
-type Installation struct{}
+// Installation is the directory the programs of an installation lie in.
+type Installation string
 
-// Switch runs duq switch engine, where duq is the program of that name in the directory of the node's own executable,
-// with the node's environment. It returns nil when the program exits with 0; otherwise an error whose text is what the
+// Switch runs duq switch engine, where duq is the program of that name in the directory, with the node's environment. It returns nil when the program exits with 0; otherwise an error whose text is what the
 // program wrote to its standard error, or the error of its start when it wrote nothing.
-func (Installation) Switch(ctx context.Context, engine string) error {
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	self, err = filepath.EvalSymlinks(self)
-	if err != nil {
-		return err
-	}
+func (dir Installation) Switch(ctx context.Context, engine string) error {
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(self), "duq"), programs.Switch, engine) //nolint:gosec // G204: the program duq beside this program's own executable.
+	cmd := exec.CommandContext(ctx, filepath.Join(string(dir), "duq"), programs.Switch, engine) //nolint:gosec // G204: the program duq of the installation's directory.
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if text := strings.TrimSpace(stderr.String()); text != "" {

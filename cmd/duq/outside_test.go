@@ -18,24 +18,24 @@ import (
 
 func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
 	t.Parallel()
-	connectors := realOutside().connectors
-	for _, address := range []string{
-		"100.64.0.1:443", "198.18.0.1:443", "240.0.0.1:80", "[64:ff9b::7f00:1]:443", "127.0.0.1:80", "10.0.0.5:443",
-		"169.254.169.254:80", "[::1]:443", "[::ffff:10.0.0.5]:443", "[fe80::1]:443", "224.0.0.1:80",
+	// The control the dialer runs is asked alone, with the network and the address a dialer gives it: no socket is made.
+	for _, c := range []struct{ network, address string }{
+		{"tcp4", "100.64.0.1:443"}, {"tcp4", "198.18.0.1:443"}, {"tcp4", "240.0.0.1:80"}, {"tcp6", "[64:ff9b::7f00:1]:443"},
+		{"tcp4", "127.0.0.1:80"}, {"tcp4", "10.0.0.5:443"}, {"tcp4", "169.254.169.254:80"}, {"tcp6", "[::1]:443"},
+		{"tcp6", "[::ffff:10.0.0.5]:443"}, {"tcp6", "[fe80::1]:443"}, {"tcp4", "224.0.0.1:80"},
 	} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/", nil)
-		if err != nil {
-			t.Fatal(err)
+		if err := public()(c.network, c.address, nil); err == nil || !strings.Contains(err.Error(), " is not a public address") {
+			t.Errorf("public()(%s, %s) = %v; want it refused as not a public address", c.network, c.address, err)
 		}
-		resp, err := connectors.RoundTrip(req)
-		if err == nil {
-			t.Errorf("RoundTrip(GET http://%s/) = %d, nil; want it refused as not a public address", address, resp.StatusCode)
-			if err := resp.Body.Close(); err != nil {
-				t.Error(err)
-			}
-		} else if !strings.Contains(err.Error(), " is not a public address") {
-			t.Errorf("RoundTrip(GET http://%s/) = _, %v; want it refused as not a public address", address, err)
-		}
+	}
+}
+
+func TestPipelineTheTransportOfTheConnectorsClosesAnIdleConnectionAndBoundsAHandshake(t *testing.T) {
+	t.Parallel()
+	transport, ok := realOutside().connectors.(*http.Transport)
+	if !ok || transport.IdleConnTimeout <= 0 || transport.TLSHandshakeTimeout <= 0 || transport.Proxy != nil {
+		t.Errorf("the transport of the connectors is %+v; want one that closes an idle connection, bounds a handshake "+
+			"and has no proxy", realOutside().connectors)
 	}
 }
 

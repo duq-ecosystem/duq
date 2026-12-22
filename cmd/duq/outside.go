@@ -20,6 +20,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
+	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/compose"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
@@ -45,6 +47,10 @@ type outside struct {
 	listen func(ctx context.Context, addr string) (net.Listener, error)
 	// engineDial connects to the address of a served engine port.
 	engineDial func(ctx context.Context, addr string) (net.Conn, error)
+	// stack returns the stack of an installation that Docker Compose runs as described, and machine its machine on
+	// the host: what the installer, the switch and the deployment start their programs through.
+	stack   func(compose.Stack) install.Stack
+	machine func(compose.Machine) install.Machine
 }
 
 // database is the core's database as the core uses it.
@@ -62,12 +68,20 @@ type database struct {
 	close func()
 }
 
-// realOutside is what the core opens outside its process when it runs: Postgres and the network.
+// realOutside is what the core opens outside its process when it runs: Postgres, the network, and Docker Compose
+// and the host of an installation.
 func realOutside() outside {
+	// The standard library's transport, with its bounds of an idle connection and of a handshake. It dials the address
+	// it is asked for and no proxy of the environment, which the control of the dialer would check in its place.
+	connectors := http.DefaultTransport.(*http.Transport).Clone() //nolint:errcheck // net/http declares it a *http.Transport.
+	connectors.DialContext = (&net.Dialer{Control: public()}).DialContext
+	connectors.Proxy = nil
 	return outside{
 		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
-		connectors: &http.Transport{DialContext: (&net.Dialer{Control: public()}).DialContext, ForceAttemptHTTP2: true},
+		connectors: connectors,
 		executable: os.Executable,
+		stack:      func(s compose.Stack) install.Stack { return s },
+		machine:    func(m compose.Machine) install.Machine { return m },
 		listen: func(ctx context.Context, addr string) (net.Listener, error) {
 			return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 		},
