@@ -17,11 +17,23 @@ func (c *Channel) poll(ctx context.Context, offset int, allowed ...string) ([]te
 	return c.updates(ctx, &telego.GetUpdatesParams{Offset: offset, Timeout: int(c.vars.PollTimeout.Positive), AllowedUpdates: allowed})
 }
 
-// updates asks Telegram for the updates params name, the call bounded by the long poll and its grace.
+// updates asks Telegram for the updates params name, each call bounded by the long poll and its grace. A failed call is
+// repeated as it was after a growing pause; a call whose token Telegram rejects ends it with an error that names the
+// channel's credential, and the end of ctx with the error of ctx.
 func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) ([]telego.Update, error) {
-	callCtx, cancel := context.WithTimeout(ctx, c.vars.PollTimeout.Duration()+c.vars.PollGrace.Duration())
-	defer cancel()
-	return c.bot.GetUpdates(callCtx, params)
+	return backoff.Retry(ctx, func() ([]telego.Update, error) {
+		callCtx, cancel := context.WithTimeout(ctx, c.vars.PollTimeout.Duration()+c.vars.PollGrace.Duration())
+		defer cancel()
+		updates, err := c.bot.GetUpdates(callCtx, params)
+		if rejectsToken(err) {
+			return nil, backoff.Permanent(refused(err))
+		}
+		return updates, err
+	},
+		backoff.WithBackOff(backoff.NewExponentialBackOff()),
+		backoff.WithMaxElapsedTime(0),
+		backoff.WithNotify(func(err error, _ time.Duration) { c.log.Warn("telegram poll failed", "error", err) }),
+	)
 }
 
 // private reports whether m is a message of a user in a private chat.
@@ -31,23 +43,11 @@ func private(m *telego.Message) bool {
 
 // Receive receives updates by long polling until ctx ends, when it returns the error of ctx, and hands every private
 // message and private approval or choice callback query to accept. An update is confirmed to Telegram, by the offset
-// of the next call, only after
-// accept returned nil. A failed call is repeated with the same offset after a growing pause; a call whose token
-// Telegram rejects ends Receive with an error.
+// of the next call, only after accept returned nil. A poll that updates does not repeat ends Receive with its error.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
 	for ctx.Err() == nil {
-		updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
-			updates, err := c.poll(ctx, offset, "message", "callback_query")
-			if rejectsToken(err) {
-				return nil, backoff.Permanent(refused(err))
-			}
-			return updates, err
-		},
-			backoff.WithBackOff(backoff.NewExponentialBackOff()),
-			backoff.WithMaxElapsedTime(0),
-			backoff.WithNotify(func(err error, _ time.Duration) { c.log.Warn("telegram poll failed", "error", err) }),
-		)
+		updates, err := c.poll(ctx, offset, "message", "callback_query")
 		if err != nil {
 			return err
 		}

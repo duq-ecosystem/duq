@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mymmrac/telego"
 
@@ -607,6 +609,97 @@ func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 		calls[1].body["offset"] != float64(10) || calls[1].body["limit"] != float64(1) || calls[1].body["timeout"] != nil {
 		t.Errorf("Paired made the calls %+v; want a long poll of DUQ_TELEGRAM_POLL_TIMEOUT, then a confirming getUpdates from 10 for one update that does not wait", calls)
 	}
+}
+
+// failing answers the call number failed, counted from 1, as a server error of Telegram and every other call by answer.
+func failing(failed int, answer func(method string) (int, string)) func(string) (int, string) {
+	var mu sync.Mutex
+	asked := 0
+	return func(method string) (int, string) {
+		mu.Lock()
+		asked++
+		fails := asked == failed
+		mu.Unlock()
+		if fails {
+			return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
+		}
+		return answer(method)
+	}
+}
+
+func TestAFailedGetUpdatesOfThePairingIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	const code = "K7PQ2MXA"
+	for _, c := range []struct {
+		name string
+		// failed is the number of the getUpdates that fails, counted from 1.
+		failed int
+	}{
+		{name: "Pipeline_A_failed_poll_of_the_pairing_is_asked_again", failed: 1},
+		{name: "Pipeline_A_failed_confirmation_of_the_pairing_is_asked_again", failed: 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch, r := recording(t, failing(c.failed, updatesOf(t, privateMessage(9, sender, code, nil))))
+				started := time.Now()
+				peer, err := ch.Paired(t.Context(), code)
+				if want := (channel.Peer{ExternalID: "4242", Address: "4242", Name: "Owner"}); err != nil || peer != want {
+					t.Fatalf("Paired(%q) = %+v, %v; want %+v, nil", code, peer, err, want)
+				}
+				calls := r.Calls()
+				if len(calls) != 3 || !reflect.DeepEqual(calls[c.failed].body, calls[c.failed-1].body) || time.Since(started) == 0 {
+					t.Errorf("Paired made the calls %+v within %v; want three, the call %d made again as it was after a pause", calls, time.Since(started), c.failed)
+				}
+			})
+		})
+	}
+}
+
+func TestPipelineARejectedTokenEndsThePairing(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound} {
+		c, r := recording(t, rejected(status))
+		_, err := c.Paired(t.Context(), "K7PQ2MXA")
+		if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") {
+			t.Errorf("Paired answered with %d returned %v; want an error that starts with %q", status, err, "the credential of the channel telegram: ")
+		}
+		if calls := r.Calls(); len(calls) != 1 {
+			t.Errorf("Paired answered with %d made %d calls; want 1", status, len(calls))
+		}
+	}
+}
+
+func TestPipelineAFailedPollOfTheReceivingIsAskedAgainFromTheSameOffset(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		delivered := failing(1, updatesOf(t, privateMessage(9, sender, "hello", nil)))
+		var mu sync.Mutex
+		asked := 0
+		c, r := recording(t, func(method string) (int, string) {
+			mu.Lock()
+			defer mu.Unlock()
+			if asked++; asked == 3 {
+				cancel()
+			}
+			return delivered(method)
+		})
+		var texts []string
+		started := time.Now()
+		err := c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+			texts = append(texts, m.Text)
+			return nil
+		})
+		if !errors.Is(err, context.Canceled) || !slices.Equal(texts, []string{"hello"}) {
+			t.Fatalf("Receive = %v and handed over %q; want the error of its context and %q", err, texts, []string{"hello"})
+		}
+		calls := r.Calls()
+		if len(calls) != 3 || !reflect.DeepEqual(calls[1].body, calls[0].body) || time.Since(started) == 0 {
+			t.Errorf("Receive made the calls %+v within %v; want three, the failed poll made again as it was after a pause", calls, time.Since(started))
+		}
+	})
 }
 
 // markdownOf returns the Markdown of the rich message of each of calls.
