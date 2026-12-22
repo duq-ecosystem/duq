@@ -424,6 +424,37 @@ func TestASignInNobodyFinishedIsTold(t *testing.T) {
 	})
 }
 
+func TestPipelineASignInStoppedBeforeItsLinkAnswersTheRequestThatBeganIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
+		type answer struct {
+			text string
+			err  error
+		}
+		connected := make(chan answer, 1)
+		go func() {
+			text, err := f.manager.Connect(t.Context(), signing)
+			connected <- answer{text: text, err: err}
+		}()
+		synctest.Wait()
+
+		if got, err := f.manager.Remove(t.Context(), "srv-test"); err != nil || got != "srv.test is removed." {
+			t.Errorf("Remove(%q) = %q, %v; want %q, nil", "srv-test", got, err, "srv.test is removed.")
+		}
+
+		if got, want := <-connected, "srv.test did not sign in: its sign-in was stopped"; got.err != nil || got.text != want {
+			t.Errorf("Connect(%q) = %q, %v; want %q, nil", signing, got.text, got.err, want)
+		}
+		select {
+		case told := <-f.told:
+			t.Errorf("the owner was told %q; want nothing", told)
+		default:
+		}
+	})
+}
+
 func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

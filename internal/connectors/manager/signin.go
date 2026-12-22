@@ -217,7 +217,7 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 
 // signIn runs the sign-in p to the server of c within its bounds, then the end of f outside them, tells its end, and
 // releases its context ctx when it returns. A sign-in ended by forget or by the core's stop, which cancel ctx, tells
-// nothing.
+// the owner nothing, and a request that waits for its link that it was stopped.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	defer close(p.done)
 	defer p.stop()
@@ -228,7 +228,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 	}
 	m.signIns.end(c.Name, p)
 	if ctx.Err() != nil {
-		p.give("", "", nil)
+		p.give("", c.Title+" did not sign in: its sign-in was stopped", nil)
 		return
 	}
 	m.told(ctx, c, f, p, text, failed != "", err)
