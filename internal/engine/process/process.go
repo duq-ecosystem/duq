@@ -3,12 +3,13 @@
 package process
 
 import (
-	"bytes"
+	"bufio"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"syscall"
 )
@@ -42,9 +43,9 @@ func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, lo
 }
 
 // Start starts the runtime's cmd as the leader of a process group of its own, with pipes as its standard streams,
-// writes every line it writes to its standard error to log, and returns its process. When the runtime exits, what is
-// left of its group is killed, so that every pipe reaches its end; the wait of the process ends once standard error
-// has.
+// writes every line it writes to its standard error, of any length, to log, and returns its process. When the
+// runtime exits, what is left of its group is killed, so that every pipe reaches its end; the wait of the process
+// ends once standard error has.
 func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
@@ -68,10 +69,21 @@ func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	}
 	logged := make(chan error, 1)
 	go func() {
-		stderr := &lines{log: log}
-		_, err := io.Copy(stderr, stderrR)
-		stderr.flush()
-		logged <- errors.Join(err, stderrR.Close())
+		stderr := bufio.NewReader(stderrR)
+		for {
+			line, err := stderr.ReadString('\n')
+			if line != "" {
+				log.Info("engine stderr", "line", strings.TrimSuffix(line, "\n"))
+			}
+			if err != nil {
+				// The end of the stream, after a last line without a newline, is no error.
+				if errors.Is(err, io.EOF) {
+					err = nil
+				}
+				logged <- errors.Join(err, stderrR.Close())
+				return
+			}
+		}
 	}()
 	kill := func() error { return killGroup(cmd.Process.Pid) }
 	return New(stdin, stdoutR, kill, func() error {
@@ -86,33 +98,6 @@ func killGroup(pid int) error {
 		return err
 	}
 	return nil
-}
-
-// lines is the standard error of a runtime: it writes every line written to it, of any length, to its log.
-type lines struct {
-	log     *slog.Logger
-	partial []byte
-}
-
-// Write writes every line p completes to the log and keeps the rest.
-func (l *lines) Write(p []byte) (int, error) {
-	l.partial = append(l.partial, p...)
-	for {
-		line, rest, found := bytes.Cut(l.partial, []byte("\n"))
-		if !found {
-			return len(p), nil
-		}
-		l.log.Info("engine stderr", "line", string(line))
-		l.partial = rest
-	}
-}
-
-// flush writes the last line, one without a newline, to the log.
-func (l *lines) flush() {
-	if len(l.partial) > 0 {
-		l.log.Info("engine stderr", "line", string(l.partial))
-		l.partial = nil
-	}
 }
 
 // Running reports whether the process has not exited.

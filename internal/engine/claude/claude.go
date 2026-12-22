@@ -7,10 +7,12 @@ package claude
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
@@ -110,30 +112,26 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, err
 }
 
-// timed runs a call with the token within the time limit.
+// timed runs a call with the token within the time limit, with the tools of the offer, giving written what the model
+// writes. A session the CLI does not have is replaced once by a new session that is given the whole context: the
+// session is a cache of the context.
 func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (engine.Reply, error) {
 	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
-		return e.step(ctx, req, token, offer, written)
+		want := run{system: req.System, session: req.Session, tools: offer.URL != ""}
+		p, err := e.running(want, token, offer) //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
+		if err != nil {
+			return process.Answer{}, err
+		}
+		answer, err := e.call(ctx, p, transcript.Prompt(req, want.session == ""), written)
+		if !errors.Is(err, errSessionLost) {
+			return answer, err
+		}
+		want.session = ""
+		if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
+			return process.Answer{}, err
+		}
+		return e.call(ctx, p, transcript.Prompt(req, true), written)
 	})
-}
-
-// step runs a call with the tools of the offer, giving written what the model writes. A session the CLI does not have
-// is replaced once by a new session that is given the whole context: the session is a cache of the context.
-func (e *Engine) step(ctx context.Context, req engine.Request, token string, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
-	want := run{system: req.System, session: req.Session, tools: offer.URL != ""}
-	p, err := e.running(want, token, offer) //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
-	if err != nil {
-		return process.Answer{}, err
-	}
-	answer, err := e.call(ctx, p, transcript.Prompt(req, want.session == ""), written)
-	if !errors.Is(err, errSessionLost) {
-		return answer, err
-	}
-	want.session = ""
-	if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
-		return process.Answer{}, err
-	}
-	return e.call(ctx, p, transcript.Prompt(req, true), written)
 }
 
 // running returns the running process of want, or starts another with the token and the tools of the offer: in the
@@ -152,9 +150,14 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 }
 
 // call gives the texts to the process as one user message, gives written what the model writes, and returns the
-// answer the result of the CLI names.
+// answer the result of the CLI names. The process of a call whose context has ended is killed; an error of the kill is
+// logged.
 func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step.Written) (process.Answer, error) {
-	defer context.AfterFunc(ctx, func() { e.kill(p) })()
+	defer context.AfterFunc(ctx, func() {
+		if err := p.proc.Kill(); err != nil {
+			e.Config.Log.Error("engine kill", "error", err)
+		}
+	})()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
 	// failure is the error an assistant line named, and last the usage of the last model call.
@@ -176,13 +179,6 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step
 	}
 }
 
-// kill kills the process of a call whose context has ended; an error of the kill is logged.
-func (e *Engine) kill(p *cli) {
-	if err := p.proc.Kill(); err != nil {
-		e.Config.Log.Error("engine kill", "error", err)
-	}
-}
-
 // result returns the answer of the result line with the usage of the last model call, or the error the line or an
 // assistant line named. A refused token stops the process.
 func (e *Engine) result(p *cli, line outputLine, failure string, last *usage) (process.Answer, error) {
@@ -193,10 +189,22 @@ func (e *Engine) result(p *cli, line outputLine, failure string, last *usage) (p
 		return process.Answer{}, errors.Join(errTokenRefused, e.Stop())
 	case failure == "rate_limit":
 		return process.Answer{}, errLimit
+	case line.StopReason == "max_tokens":
+		return process.Answer{}, engine.ErrCutOff
+	case line.StopReason == "refusal":
+		return process.Answer{}, engine.ErrRefused
+	case line.IsError:
+		return process.Answer{}, fmt.Errorf("the Claude CLI failed: %s", line.failure())
+	case last == nil:
+		return process.Answer{}, engine.ErrNoUsage
 	}
-	answer, err := line.outcome(last)
-	if err == nil {
-		p.session = answer.Session
-	}
-	return answer, err
+	p.session = line.SessionID
+	return process.Answer{
+		Usage: dialog.Usage{
+			InputTokens:          last.InputTokens + last.CacheCreationInputTokens + last.CacheReadInputTokens,
+			OutputTokens:         last.OutputTokens,
+			CacheReadInputTokens: last.CacheReadInputTokens,
+		},
+		Session: line.SessionID,
+	}, nil
 }

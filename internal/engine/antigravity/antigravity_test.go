@@ -398,6 +398,7 @@ func TestARejectedToolIsLoggedByItsNameOnly(t *testing.T) {
 	}
 }
 
+// Pipeline: The agent file of the Antigravity CLI is written whole as before.
 func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *testing.T) {
 	t.Parallel()
 	a := &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
@@ -415,9 +416,11 @@ func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *t
 		}
 		files = append(files, file)
 	}
-	for _, file := range files {
-		if !strings.Contains(file, "mcpServers: []") || strings.Contains(file, "Authorization") {
-			t.Errorf("Step wrote the agent file\n%s\nwant one that names no MCP server and holds no Authorization", file)
+	for i, inherits := range []string{"true", "false"} {
+		file := "---\nname: \"duq\"\ndescription: \"Duq\"\nmainAgent: true\nsubagent: false\ninheritMcp: " + inherits +
+			"\ntools: []\nmcpServers: []\n---\n# Instructions\n" + conversation.System
+		if files[i] != file {
+			t.Errorf("Step wrote the agent file\n%s\nwant\n%s", files[i], file)
 		}
 	}
 	want := acp.Meta{"antigravity": json.RawMessage(`{"eagerMcpServers":["duq"]}`)}

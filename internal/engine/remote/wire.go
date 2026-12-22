@@ -70,7 +70,11 @@ func toReply(reply engine.Reply) *enginev2.Reply {
 func fromReply(r *enginev2.Reply) engine.Reply {
 	return engine.Reply{
 		Message: fromMessage(r.GetMessage()),
-		Usage:   fromUsage(r.GetUsage()),
+		Usage: dialog.Usage{
+			InputTokens:          r.GetUsage().GetInputTokens(),
+			OutputTokens:         r.GetUsage().GetOutputTokens(),
+			CacheReadInputTokens: r.GetUsage().GetCacheReadInputTokens(),
+		},
 		Session: r.GetSession(),
 	}
 }
@@ -97,12 +101,4 @@ func fromTools(ts []*enginev2.Tool) []tools.Tool {
 		})
 	}
 	return out
-}
-
-func fromUsage(u *enginev2.Usage) dialog.Usage {
-	return dialog.Usage{
-		InputTokens:          u.GetInputTokens(),
-		OutputTokens:         u.GetOutputTokens(),
-		CacheReadInputTokens: u.GetCacheReadInputTokens(),
-	}
 }

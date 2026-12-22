@@ -135,9 +135,6 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
 	defs := make([]toolDefinition, len(list))
 	for i, t := range list {
 		defs[i] = toolDefinition{

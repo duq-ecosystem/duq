@@ -11,8 +11,6 @@ import (
 	"uuid"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
-	"github.com/duq-ecosystem/duq/internal/dialog"
-	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
@@ -225,28 +223,6 @@ func (l outputLine) count(last *usage) *usage {
 		return &counted
 	}
 	return last
-}
-
-// outcome returns the answer of a result line with the usage of the last model call, or the error it names.
-func (l outputLine) outcome(u *usage) (process.Answer, error) {
-	switch {
-	case l.StopReason == "max_tokens":
-		return process.Answer{}, engine.ErrCutOff
-	case l.StopReason == "refusal":
-		return process.Answer{}, engine.ErrRefused
-	case l.IsError:
-		return process.Answer{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
-	case u == nil:
-		return process.Answer{}, engine.ErrNoUsage
-	}
-	return process.Answer{
-		Usage: dialog.Usage{
-			InputTokens:          u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
-			OutputTokens:         u.OutputTokens,
-			CacheReadInputTokens: u.CacheReadInputTokens,
-		},
-		Session: l.SessionID,
-	}, nil
 }
 
 // failure returns the text of a failed result: the result, or the first of its errors.

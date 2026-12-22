@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/store"
-	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
@@ -12,7 +11,7 @@ import (
 
 func TestTheStoreKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	enginetest.CredentialsContract(t, func(*testing.T) adapter.Credentials { return store.New(secretstest.New(), "example") })
+	enginetest.CredentialsContract(t, store.New(secretstest.New(), "example"))
 }
 
 func TestTheEngineCredentialsAreTheirRowOfTheStoreAndNoOther(t *testing.T) {

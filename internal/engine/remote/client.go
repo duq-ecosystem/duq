@@ -96,7 +96,7 @@ func receiveRun(
 				req.Watch(fromMessage(event.Watched))
 			}
 		case *enginev2.RunResponse_ToolCall:
-			if err := handleToolCall(ctx, stream, req.Tools, event.ToolCall); err != nil {
+			if err := runToolCall(ctx, stream, req.Tools, event.ToolCall); err != nil {
 				return engine.Reply{}, err
 			}
 		case *enginev2.RunResponse_Failure:
@@ -112,35 +112,24 @@ func receiveRun(
 	}
 }
 
-func handleToolCall(
+// runToolCall runs the served engine's tool call on the provider and sends its result; a call when no tool was
+// offered is an error.
+func runToolCall(
 	ctx context.Context,
 	stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse],
 	provider tools.Provider,
 	tc *enginev2.ToolCall,
 ) error {
-	result, err := runToolCall(ctx, provider, tc)
-	if err != nil {
-		return err
-	}
-	return sendRequest(ctx, stream, &enginev2.RunRequest{
-		Event: &enginev2.RunRequest_ToolResult{ToolResult: result},
-	})
-}
-
-// runToolCall runs the served engine's tool call on the provider; a call when no tool was offered is an error.
-func runToolCall(ctx context.Context, provider tools.Provider, tc *enginev2.ToolCall) (*enginev2.ToolResult, error) {
 	if provider == nil {
-		return nil, fmt.Errorf("remote: the engine called the tool %q in a call that offered no tool", tc.GetName())
+		return fmt.Errorf("remote: the engine called the tool %q in a call that offered no tool", tc.GetName())
 	}
 	res, err := provider.Call(ctx, tc.GetName(), json.RawMessage(tc.GetArguments()))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &enginev2.ToolResult{
-		Id:      tc.GetId(),
-		Content: res.Content,
-		IsError: res.IsError,
-	}, nil
+	return sendRequest(ctx, stream, &enginev2.RunRequest{Event: &enginev2.RunRequest_ToolResult{
+		ToolResult: &enginev2.ToolResult{Id: tc.GetId(), Content: res.Content, IsError: res.IsError},
+	}})
 }
 
 // reached returns engine.ErrUnreachable for an error whose gRPC status is Unavailable, and err otherwise.
