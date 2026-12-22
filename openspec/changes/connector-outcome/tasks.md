@@ -59,7 +59,7 @@ test pass. The decision named is the one of `design.md`; the lines are working G
 
 ## 5. Checks
 
-- [ ] 5.1 Build, linter, unit tests, govulncheck, gitleaks, the image, `test/integration`, `test/compose`,
+- [x] 5.1 Build, linter, unit tests, govulncheck, gitleaks, the image, `test/integration`, `test/compose`,
   `openspec validate --all --strict`; the count of working lines and of the linter's findings before and after,
   for the pull request
 
