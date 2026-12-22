@@ -646,6 +646,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
         process-double:
           list-mode: strict
           files:
