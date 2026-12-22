@@ -7,12 +7,6 @@ included. Every write that follows a read of a connector — its tools, their st
 its sign-in — SHALL be made for that identity and change nothing of a connector kept under its name since. An action
 whose connector is gone SHALL answer `No MCP server is connected as <name>.`; it is no error of the core.
 
-#### Scenario: Pipeline: A key given while its connector is removed is no key of the next
-- **GIVEN** a connector `srv` that waits for a key, and a store that removes it once it was read
-- **WHEN** the owner sends `/key srv abc`, and a server that asks for the same header is then connected as `srv`
-- **THEN** the first answer is `No MCP server is connected as srv.` without an error, and the second connector
-  waits for its key
-
 #### Scenario: Pipeline: A key given while its connector is replaced reaches no server of the other
 - **GIVEN** a connector `srv` at `https://one.test/mcp` that waits for a key, and a store that, once `srv` was
   read, removes it and keeps a connector `srv` at `https://two.test/mcp` that asks for the same header
@@ -39,6 +33,19 @@ whose connector is gone SHALL answer `No MCP server is connected as <name>.`; it
   and approves the card, removes the server, and connects it again
 - **THEN** Duq tells the connection with its tools, the answer holds what the server returned, Duq tells the
   removal, and the second connection asks for the key again
+
+### Requirement: A secret is kept only for a connector that is kept
+
+A key or a grant SHALL be written only for a connector the store keeps at the write: the write and the removal of a
+connector take one place, in which a write asks the store for its connector first, and a removal deletes the
+secrets, then the connector. A write for a connector that is gone SHALL write nothing and be answered as an action
+whose connector is gone. No secret SHALL be left for a connector that is not kept.
+
+#### Scenario: Pipeline: A key given while its connector is removed is no key of the next
+- **GIVEN** a connector `srv` that waits for a key, and a store that removes it once it was read
+- **WHEN** the owner sends `/key srv abc`, and a server that asks for the same header is then connected as `srv`
+- **THEN** the first answer is `No MCP server is connected as srv.` without an error, no secret was written, and
+  the second connector waits for its key
 
 ### Requirement: A name taken at another address is told by the write
 
@@ -105,7 +112,7 @@ values the owner gave, by the header's name. Nothing else is stored, and no colu
 
 #### Scenario: Pipeline: The store of connectors keeps its contract on Postgres
 - **GIVEN** the tables as the migrations leave them: `0002_connectors.sql`, the one that drops
-  `connectors.created_at`, `0005_connectors_sign_in.sql` and `0006_connectors_identified.sql`
+  `connectors.created_at`, `0005_connectors_sign_in.sql` and the migration 6
   ```sql
   CREATE TABLE connectors (
       name         text        PRIMARY KEY,
@@ -135,6 +142,13 @@ values the owner gave, by the header's name. Nothing else is stored, and no colu
 - **GIVEN** `context7` connected on production with its tools `free`
 - **WHEN** the stack is started again
 - **THEN** `/connectors` lists `context7` with its tools `free`
+
+#### Scenario: Pipeline: The secrets of the connectors kept before are sealed under their identities
+- **GIVEN** a database as it was before the migration 6, with a connector `srv`, its secrets `connector/srv` and
+  `oauth/srv`, and a secret `connector/gone` of no connector
+- **WHEN** the migrations are applied
+- **THEN** `srv` has an identity that is not its name, the store of secrets returns both values under the names of
+  that identity, and nothing under `connector/srv`, `oauth/srv` and `connector/gone`
 
 #### Scenario: The connectors kept before keep their keys and their sign-ins
 - **GIVEN** the production installation with a server connected by a key and a server the owner signed in to,

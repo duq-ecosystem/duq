@@ -84,12 +84,16 @@ func TestPipelineAKeyGivenWhileItsConnectorIsRemovedIsNoKeyOfTheNext(t *testing.
 		}
 	}}
 
-	got, err := f.built(t, removing, f.secrets, 200, 16384).Key(t.Context(), "srv", "abc")
+	var mu sync.Mutex
+	var written []string
+
+	got, err := f.built(t, removing, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 200, 16384).Key(t.Context(), "srv", "abc")
 	f.waiting(t, "", token)
 	next, nextErr := f.manager.Connect(t.Context(), "srv")
 
-	if err != nil || got != gone {
-		t.Errorf("Key(%q, %q) of a connector removed meanwhile = %q, %v; want %q, nil", "srv", "abc", got, err, gone)
+	if err != nil || got != gone || len(written) != 0 {
+		t.Errorf("Key(%q, %q) of a connector removed meanwhile = %q, %v, writing the secrets %q; want %q, nil, and no secret",
+			"srv", "abc", got, err, written, gone)
 	}
 	if want := "Srv needs a key: The token. The owner sends: /key srv <key>"; nextErr != nil || next != want {
 		t.Errorf("Connect(%q) of the next connector = %q, %v; want %q, nil", "srv", next, nextErr, want)
@@ -223,7 +227,10 @@ func TestPipelineASignInThatEndsAfterItsConnectorWasReplacedKeepsNothing(t *test
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+		var mu sync.Mutex
+		var written []string
+		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 200, 16384)
+		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 		f.replace(t, connectors.Connector{Name: "srv-test", Title: "Other", URL: "https://two.test/mcp", Transport: connectors.StreamableHTTP})
@@ -231,8 +238,8 @@ func TestPipelineASignInThatEndsAfterItsConnectorWasReplacedKeepsNothing(t *test
 		known := f.code()
 		f.noNotice(t)
 
-		if !known {
-			t.Errorf("Authorize(%q) = false; want the wait of the sign-in left under way", "1")
+		if !known || len(written) != 0 {
+			t.Errorf("Authorize(%q) = %t, and the sign-in wrote the secrets %q; want the wait left under way, and no secret", "1", known, written)
 		}
 		if c := f.kept(t, "srv-test"); c.Connected || c.SignIn != "" || len(f.states(t, "srv-test")) != 0 {
 			t.Errorf("the kept connector is %+v with the tools %v; want it not connected, without a link and a tool", c, f.states(t, "srv-test"))

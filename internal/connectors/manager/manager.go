@@ -74,7 +74,7 @@ func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
-		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
+		vault:     &vault{secrets: d.Keys, connectors: d.Store, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
 	}
 }
@@ -349,7 +349,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 			return nothingAsks, nil
 		}
 		keys[h.Name] = fill(h.Value, key)
-		if err := writeSecret(ctx, m.vault.secrets, secrets.Connector(c.ID), keys); err != nil {
+		if err := put(ctx, m.vault, c, secrets.Connector, keys); err != nil {
 			return "", err
 		}
 		return m.finish(ctx, c)
@@ -434,7 +434,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 			return notConnected(connector), nil
 		}
 		m.signIns.end(connector)
-		return c.Title + " is removed.", m.drop(ctx, c)
+		return c.Title + " is removed.", m.vault.remove(ctx, c)
 	})
 }
 
@@ -471,15 +471,6 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		return "No MCP server is connected.", nil
 	}
 	return strings.Join(lines, "\n"), nil
-}
-
-// drop deletes the keys and the sign-in of the connector c, then the connector and its tools; a connector removed
-// meanwhile is dropped.
-func (m *Manager) drop(ctx context.Context, c connectors.Connector) error {
-	if err := m.vault.forget(ctx, c); err != nil {
-		return err
-	}
-	return m.store.Remove(ctx, c)
 }
 
 // merged returns the tools of after to keep in place of present, each unchanged one with its present state, and the

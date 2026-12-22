@@ -59,3 +59,24 @@ func TestAKeyThatIsNot64HexadecimalDigitsIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestAValueSealedAgainOpensUnderItsNewNameAlone(t *testing.T) {
+	t.Parallel()
+	sealer := newSealer(t, testKey)
+	sealed := sealer.Seal("connector/srv", "abc-secret")
+
+	again, err := sealer.Reseal("connector/srv", "connector/other", sealed)
+
+	if err != nil {
+		t.Fatalf("Reseal(%q, %q) = _, %v; want nil", "connector/srv", "connector/other", err)
+	}
+	if value, err := sealer.Open("connector/other", again); err != nil || value != "abc-secret" {
+		t.Errorf("Open(%q) of the value sealed again = %q, %v; want %q, nil", "connector/other", value, err, "abc-secret")
+	}
+	if value, err := sealer.Open("connector/srv", again); err == nil {
+		t.Errorf("Open(%q) of the value sealed again = %q, nil; want an error", "connector/srv", value)
+	}
+	if again, err := sealer.Reseal("connector/another", "connector/other", sealed); err == nil {
+		t.Errorf("Reseal(%q, %q) of a value sealed under %q = %x, nil; want an error", "connector/another", "connector/other", "connector/srv", again)
+	}
+}

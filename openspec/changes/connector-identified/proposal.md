@@ -45,6 +45,7 @@ Where a key is kept is not changed: the table `secrets`, behind the port `secret
 - **A connector's secrets are named by its identity.** `secrets.Connector` and `secrets.OAuth` take the identity:
   the rows are `connector/<identity>` and `oauth/<identity>` of the table `secrets`. An identity is never given
   again, so no connector can read or write the secret of another, whatever its name.
+- **A secret is written only for a connector that is kept**, in the one place a removal takes (below).
 - **The list is one read.** `Store.List` returns every connector with its tools, in one statement.
 - **The port names a renewal with nothing kept**: `connectors.ErrSignedOut`.
 - **BREAKING** for the ports: `connectors.Store` (`Add`, `List`, `Remove`, `SetSignIn`), `connectors.ToolStore`
@@ -52,21 +53,23 @@ Where a key is kept is not changed: the table `secrets`, behind the port `secret
 - Removed: `unlessRemoved` and its eight calls; `Manager.tools`; the manager's private `errSignedOut`; the flag
   `kept` carried through the connection and the sign-in.
 
-## What is left when a removal and a write meet
+## No secret without its connector
 
-A removal ends the sign-in under way, deletes the two secrets of the connector's identity, then the row: calls over
-two ports, which no transaction spans. This is stated, not hidden.
+A connector's row and its secrets are kept behind two ports, which no transaction spans. Before this change a key
+given, or a grant kept, while its connector was removed stayed in `secrets` under the name, and the next connector of
+that name read and sent it. The origin is the write: a secret was written without the store being asked for its
+connector, and beside the removal.
 
-- **A failure between the calls** leaves the connector kept without its secrets: it waits for its key again, and
-  the next removal finishes. That is as today, and nothing is left without its connector.
-- **A write that lands after the deletion of the secrets** — a key given, or a grant kept, for a connector whose
-  removal is under way — leaves one sealed row in `secrets` under the identity of a connector that is gone. Nobody
-  reads it: the manager reads a secret only by the identity of a connector the store has just returned, and the
-  store never returns that identity again. It is sealed, it is sent to no server, and nothing lists it. It is not
-  removed either: a sweep would be a reconciliation, and a transaction over both tables would take a connector's
-  key out from behind the port `secrets`.
+- **A secret is written in one place, for a connector the store keeps then.** The vault has one place, which the
+  renewal of a grant and the deletion of the secrets already take. Every write of a key and of a grant takes it, and
+  asks the store for its connector there first. A write for a connector that is gone writes nothing and is answered as
+  any action whose connector is gone.
+- **A removal deletes the secrets, then the connector, in that place.** No write falls between them or after them.
+- **A removal that fails after the secrets** leaves the connector kept without them: it waits for its key again, and
+  the next removal finishes. That is as before. Nothing is ever left without its connector, so nothing is swept.
 
-Before this change the same write left a row under the name, which the next connector of that name read and sent.
+Asking the store first without the place does not do it: the removal can fall whole between the answer and the write.
+Nor does removing the row first: a failure after it would leave both secrets for good.
 
 ## What the owner observes differently
 
@@ -80,6 +83,7 @@ Before this change the same write left a row under the name, which the next conn
 - `/connectors` and the tools given to the model are one read: a connector removed in that moment is named in that
   one answer.
 - A sign-in that ends after its connector was removed tells nothing. Before: `Duq failed while signing in to …`.
+- A key given for a connector removed meanwhile is written nowhere, and its server is not asked.
 - Nothing else. The deployment asks for no key and no sign-in again.
 
 ## Capabilities
@@ -114,29 +118,35 @@ secret `connector/<name>`" or "`oauth/<name>`" means the secret of the connector
 
 ## What is stored
 
-- **`connectors.id`**, `text`, unique, not null, by default a random UUID as text. It exists because a name is
-  given again after a removal, and a write must say which connector it was begun for. The connectors kept before
-  this change get their name as their identity, so their secrets stay the rows they are, sealed under the names
-  they were sealed under. A UUID is never a connector's name (a name has at most 24 characters), so no later
-  connector gets such an identity.
-- The rows of `secrets` are the rows they were; a connector kept from now on has `connector/<its UUID>` and
-  `oauth/<its UUID>`. No row is moved, sealed again or deleted by the migration.
+- **`connectors.id`**, `text`, unique, not null, by default a random UUID as text: the identity of every connector,
+  those kept before this change included. It exists because a name is given again after a removal, and a write must
+  say which connector it was begun for.
+- The secrets of the connectors kept before are renamed by the migration from `connector/<name>` and `oauth/<name>` to
+  the names of their identities. A sealing is bound to the name of its row
+  (`internal/secrets/postgres/seal.go`, `Seal`: the name is the additional data of the AEAD), so SQL cannot rename it:
+  the migration is one of Go, given the sealer of `DUQ_STORE_KEY` by the composition root, and seals each again in its
+  transaction. A secret under `connector/` or `oauth/` that no connector has, which a removal before this change
+  could leave, is deleted by the migration: from here on none is left.
 - Nothing else: no table, no other column, no variable.
 
 ## What is deliberately absent
 
-- A lock, a place or a queue around a read and a write; a second read before a write; a retry.
-- A removal of the row a late write left in `secrets` (above), and a transaction over `connectors` and `secrets`.
+- A second place, a lock per name, a queue, a retry; a sweep of `secrets` against `connectors`; a transaction over
+  both tables; an undoing of a write.
+- A second form of the identity: no connector has its name as its identity.
 - A text of its own for "removed and connected again".
 - An identity in the arguments an approval card froze: that moment is the owner's own, not a call of a server.
 - What the audit asks of a key with white space (F83, the other two cases): the owner has not decided it.
 - `SignIns` held by the identity: its waits stay held by the name, in the process (the audit's source 5).
-- A change of the place a renewal takes, and of the removal's wait for it.
+- A way back to the version before: it reads a connector's secrets by its name.
 
 ## Impact
 
 Code: `internal/connectors` (the value and the ports), `internal/connectors/postgres`,
 `internal/connectors/connectorstest`, `internal/connectors/manager`, `internal/secrets` (the two names),
-`internal/migrations` (`0006_connectors_identified.sql`), `test/integration`.
+`internal/secrets/postgres` (`Sealer.Reseal`), `internal/migrations` (the migration 6, in Go, and `Up`, which takes
+the resealing), `cmd/duq` (gives it), `test/integration`.
+Libraries: goose's Go migrations (`goose.NewGoMigration`, `goose.WithGoMigrations`), of the version the module has.
 Configuration, dependencies, processes, tables: none. One column of `connectors`.
-Documents: `AGENTS.md` (the rows of `internal/connectors`, `internal/connectors/postgres`, `internal/secrets`).
+Documents: `AGENTS.md` (the rows of `internal/connectors`, `internal/connectors/postgres`, `internal/secrets`,
+`internal/migrations`).

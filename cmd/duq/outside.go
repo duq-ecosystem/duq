@@ -131,7 +131,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		connectors:     connected,
 		connectorTools: connected,
 		secrets:        secretspg.New(pool, sealer),
-		migrate:        func(ctx context.Context) error { return migrations.Up(ctx, pool) },
+		migrate:        func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
 		ping:           pool.Ping,
 		close:          pool.Close,
 	}, nil

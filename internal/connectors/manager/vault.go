@@ -15,7 +15,11 @@ type vault struct {
 	secrets secrets.Store
 	// client is the client Duq is known as in its sign-ins.
 	client connectors.ClientMetadata
-	// renewal is the one place a renewal of a grant, or the deletion of one, takes.
+	// connectors keeps the connectors whose secrets these are.
+	connectors connectors.Store
+	// renewal is the one place a secret of a connector is written in and a connector is removed in: a secret is
+	// written there only for a connector the store keeps then, and a removal deletes there the secrets, then the
+	// connector. So no secret is ever kept for a connector that is gone.
 	renewal chan struct{}
 }
 
@@ -86,7 +90,7 @@ type grants struct {
 }
 
 func (g grants) Keep(ctx context.Context, grant json.RawMessage) error {
-	return writeSecret(ctx, g.vault.secrets, secrets.OAuth(g.of.ID), grant)
+	return put(ctx, g.vault, *g.of, secrets.OAuth, grant)
 }
 
 func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
@@ -105,7 +109,25 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 	if err != nil {
 		return err
 	}
-	return g.Keep(ctx, renewed)
+	return writeSecret(ctx, g.vault.secrets, secrets.OAuth(g.of.ID), renewed)
+}
+
+// put keeps value as the secret of the connector c that name names by the identity of c, in the one place, where no
+// removal runs, and only when the store keeps c then; for a connector that is gone it writes nothing and returns
+// connectors.ErrNotFound.
+func put[T any](ctx context.Context, v *vault, c connectors.Connector, name func(id string) secrets.Name, value T) error {
+	if err := v.renewing(ctx); err != nil {
+		return err
+	}
+	defer func() { <-v.renewal }()
+	now, err := v.connectors.Get(ctx, c.Name)
+	if err == nil && now.ID != c.ID {
+		err = connectors.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return writeSecret(ctx, v.secrets, name(c.ID), value)
 }
 
 // renewing takes the one place of renewal, which its caller empties, or returns the error of ctx when ctx ends first.
@@ -137,15 +159,19 @@ func writeSecret[T any](ctx context.Context, store secrets.Store, name secrets.N
 	return store.Put(ctx, name, string(value))
 }
 
-// forget deletes the kept keys and sign-in of the connector c while it holds the one place of renewal. It comes
-// before the deletion of the connector's row: the secrets and the row are kept behind two ports, which no transaction
-// spans, and in this order a removal that fails leaves no secret without its connector.
-func (v *vault) forget(ctx context.Context, c connectors.Connector) error {
+// remove deletes the kept keys and sign-in of the connector c, then c with its tools, in the one place. The secrets
+// and the connector are kept behind two ports, which no transaction spans: in this order a removal that fails leaves
+// the connector without its secrets, which the next removal finishes, and never a secret without its connector. A
+// connector removed meanwhile is removed.
+func (v *vault) remove(ctx context.Context, c connectors.Connector) error {
 	if err := v.renewing(ctx); err != nil {
 		return err
 	}
 	defer func() { <-v.renewal }()
-	return errors.Join(v.secrets.Delete(ctx, secrets.Connector(c.ID)), v.secrets.Delete(ctx, secrets.OAuth(c.ID)))
+	if err := errors.Join(v.secrets.Delete(ctx, secrets.Connector(c.ID)), v.secrets.Delete(ctx, secrets.OAuth(c.ID))); err != nil {
+		return err
+	}
+	return v.connectors.Remove(ctx, c)
 }
 
 // waiting returns the first header of c asked of the owner that has no kept value in keys, and whether there is one.

@@ -150,7 +150,7 @@ func newPool(t *testing.T) *pgxpool.Pool {
 func migratedPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := newPool(t)
-	if err := migrations.Up(t.Context(), pool); err != nil {
+	if err := migrations.Up(t.Context(), pool, sealer(t).Reseal); err != nil {
 		t.Fatal(err)
 	}
 	return pool

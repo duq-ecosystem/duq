@@ -1,4 +1,5 @@
-// Package migrations holds the schema of the core's database as goose SQL migrations, embedded in the build.
+// Package migrations holds the schema of the core's database as goose migrations, embedded in the build: SQL, and
+// one of Go, which seals the secrets it renames again.
 package migrations
 
 import (
@@ -15,10 +16,11 @@ import (
 //go:embed *.sql
 var files embed.FS
 
-// Up applies, in order, every migration the database does not have yet.
-func Up(ctx context.Context, pool *pgxpool.Pool) error {
+// Up applies, in order, every migration the database does not have yet; reseal seals again the secrets one of them
+// renames.
+func Up(ctx context.Context, pool *pgxpool.Pool, reseal Reseal) error {
 	db := stdlib.OpenDBFromPool(pool)
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, files)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, files, goose.WithGoMigrations(identified(reseal)))
 	if err == nil {
 		_, err = provider.Up(ctx)
 	}

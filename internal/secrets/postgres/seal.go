@@ -48,6 +48,16 @@ func (s *Sealer) Seal(name, value string) []byte {
 	return s.aead.Seal(nonce, nonce, []byte(value), []byte(name))
 }
 
+// Reseal returns the value that sealed holds under the name from, sealed under the name to: a sealing opens under the
+// name it was made for alone, so a secret is renamed only by sealing it again.
+func (s *Sealer) Reseal(from, to string, sealed []byte) ([]byte, error) {
+	value, err := s.Open(from, sealed)
+	if err != nil {
+		return nil, err
+	}
+	return s.Seal(to, value), nil
+}
+
 // Open returns the value that sealed holds under name.
 func (s *Sealer) Open(name string, sealed []byte) (string, error) {
 	if len(sealed) < s.aead.NonceSize() {

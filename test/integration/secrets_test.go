@@ -15,14 +15,20 @@ import (
 // storeKey is the DUQ_STORE_KEY of these tests.
 var storeKey = strings.Repeat("0123456789abcdef", 4)
 
-// newSecrets returns the store of secrets on the database of pool.
-func newSecrets(t *testing.T, pool *pgxpool.Pool) *secretspg.Store {
+// sealer returns the sealer of storeKey.
+func sealer(t *testing.T) *secretspg.Sealer {
 	t.Helper()
 	sealer, err := secretspg.NewSealer("DUQ_STORE_KEY", storeKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return secretspg.New(pool, sealer)
+	return sealer
+}
+
+// newSecrets returns the store of secrets on the database of pool.
+func newSecrets(t *testing.T, pool *pgxpool.Pool) *secretspg.Store {
+	t.Helper()
+	return secretspg.New(pool, sealer(t))
 }
 
 func TestTheSecretsInPostgresKeepTheContract(t *testing.T) {
