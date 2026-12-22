@@ -37,7 +37,7 @@ The production server SHALL answer the owner by the engine the core calls: the m
 a runtime, and the runtime in the container of the service `engine` for an engine with one, signed in with
 `duq login`.
 
-#### Scenario: Pipeline: production answers through the core's engine
+#### Scenario: Production answers through the core's engine
 - **GIVEN** the deployment job of a commit is green and the engine is signed in
 - **WHEN** the owner writes `Reply with the single word: pong` to the bot in Telegram
 - **THEN** the owner's chat receives a message whose text contains `pong`

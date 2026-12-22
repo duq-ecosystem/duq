@@ -135,12 +135,6 @@ SHALL fail with `agent: no <field>` for an absent `Log`, `Engine`, `Gate`, `Tool
 - **WHEN** `agent.New` is called
 - **THEN** it fails each time with `agent: no ` followed by the name of the absent field
 
-#### Scenario: Pipeline: The parts of the agent are these fields
-- **WHEN** `cmd/duq` builds the application
-- **THEN** it fills `agent.Parts` and no other value of `internal/agent`: the log, the engine, the gate, the wrapping
-  of a turn's tools, the journal, the identity, the limits, the version, the default channel, the commands and the
-  channels
-
 ### Requirement: The application is started, run and told by three methods
 `Start` SHALL find the owner and read the journal; it fails with `no owner is
 paired; run the install command on the server` or `the owner has no account in the default channel <name>`.
