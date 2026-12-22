@@ -18,13 +18,13 @@ the adapter pass at once is a regression test of behaviour that works.
 
 ## 2. The suite on the adapter
 
-- [ ] 2.1 `Pipeline: The registered channel adapters keep the contract`: the platform's side of the Telegram
+- [x] 2.1 `Pipeline: The registered channel adapters keep the contract`: the platform's side of the Telegram
   package's tests and the one call of the suite; D-5. A case the adapter fails is a defect of the adapter or of the
   channel in memory: stop and report which
 
 ## 3. The repository
 
-- [ ] 3.1 `AGENTS.md`: the row of `internal/channel/channeltest` names the contract
+- [x] 3.1 `AGENTS.md`: the row of `internal/channel/channeltest` names the contract
 - [ ] 3.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`
 - [ ] 3.3 The description of the pull request gives the lines of test code added and the linter's findings before
   and after; the working code is unchanged
