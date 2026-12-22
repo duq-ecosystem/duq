@@ -421,3 +421,32 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 		}
 	})
 }
+
+func TestPipelineAConnectionThatFailsAgainEndsTheSignInUnderWay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
+		}
+		f.servers.Serve(signing, connectorstest.Server{Err: errors.New("boom")})
+
+		got, err := f.manager.Connect(t.Context(), signing)
+		known := f.code("1")
+		synctest.Wait()
+
+		if want := "srv.test did not connect: boom"; err != nil || got != want {
+			t.Errorf("the second Connect(%q) = %q, %v; want %q, nil", signing, got, err, want)
+		}
+		if known {
+			t.Errorf("Authorize(%q) after the failed connection = true; want the state unknown", "1")
+		}
+		if c, err := f.store.Get(t.Context(), "srv-test"); !errors.Is(err, connectors.ErrNotFound) {
+			t.Errorf("Get(%q) = %+v, %v; want %v", "srv-test", c, err, connectors.ErrNotFound)
+		}
+		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv-test", grant, err, secrets.ErrNotFound)
+		}
+	})
+}

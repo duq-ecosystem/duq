@@ -3,7 +3,7 @@
 Each task is one scenario of the delta: its test first, seen to fail for the reason expected, then only the code
 that makes it and every earlier test pass. The decision named is the one of `design.md`.
 
-- [ ] 1.1 `Pipeline: A connection that fails again ends the sign-in under way`; D-1: `drop` ends the sign-in, and
+- [x] 1.1 `Pipeline: A connection that fails again ends the sign-in under way`; D-1: `drop` ends the sign-in, and
   `Remove` loses its own call of `forget`
 - [ ] 1.2 `Pipeline: A renewal under way at a removal keeps no grant`; D-1 and D-9: `vault.forget` takes the one
   place of renewal, which replaces the map of places by connector
