@@ -22,24 +22,6 @@ type approvals struct {
 	ledger  *ledger
 }
 
-// turnRecorder collects the approvals requested during one model call.
-type turnRecorder struct {
-	pending []approval.Pending
-}
-
-func (r *turnRecorder) Record(p approval.Pending) {
-	r.pending = append(r.pending, p)
-}
-
-// ids returns the identifiers of the approvals of the turn seq, in order: <seq>-1, <seq>-2 and so on.
-func ids(seq int64) func() string {
-	var n int
-	return func() string {
-		n++
-		return fmt.Sprintf("%d-%d", seq, n)
-	}
-}
-
 // closeUnanswered closes every approval still undecided as unanswered by the turn t.
 func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
 	for _, ap := range r.ledger.pending() {
@@ -76,7 +58,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if err := r.ledger.append(ctx, t.seq, toolStarted.of(toolStartedData{ID: d.ID})); err != nil {
 		return err
 	}
-	res, err := r.execute(ctx, approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
+	res, err := r.execute(ctx, approval.Pending{Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
 	if err != nil && ctx.Err() != nil {
 		return err
 	}
@@ -97,12 +79,13 @@ func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, sta
 	return r.ledger.append(ctx, seq, approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: status}))
 }
 
-// requestEvents returns the approval.requested of the pending calls, addressed to the owner in the default channel.
-func (r *approvals) requestEvents(pending []approval.Pending) []record {
+// requestEvents returns the approval.requested of the pending calls of the turn seq, named by the turn and their
+// order, <seq>-1, <seq>-2 and so on, and addressed to the owner in the default channel.
+func (r *approvals) requestEvents(seq int64, pending []approval.Pending) []record {
 	records := make([]record, 0, len(pending))
-	for _, p := range pending {
+	for i, p := range pending {
 		records = append(records, approvalRequested.of(approvalRequestedData{
-			ID: p.ID, Tool: p.Tool, Description: p.Description, Arguments: p.Arguments,
+			ID: fmt.Sprintf("%d-%d", seq, i+1), Tool: p.Tool, Description: p.Description, Arguments: p.Arguments,
 			Channel: r.place.channel, Address: r.place.address,
 		}))
 	}

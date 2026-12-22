@@ -161,9 +161,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, limits: a.parts.Limits, channels: a.channels, ledger: a.ledger, approvals: ap,
-			tools: func(rec approval.Recorder, nextID func() string) tools.Provider {
-				return a.parts.Tools(a.parts.Gate.ForTurn(rec, nextID))
-			},
+			tools: func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
 		},
 	}
 	return nil

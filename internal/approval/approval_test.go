@@ -10,15 +10,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-// recorder records the approvals of a turn.
-type recorder struct {
-	recorded []Pending
-}
-
-func (r *recorder) Record(p Pending) {
-	r.recorded = append(r.recorded, p)
-}
-
 // gated returns the tools in memory, read_note free, delete_note with consequences and connect with consequences and
 // a card, and their gate.
 func gated() (*Gate, *toolstest.Memory) {
@@ -44,7 +35,7 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 	t.Parallel()
 	asked := tools.Result{Content: "Confirmation requested from the owner in the chat; the action has not run yet."}
 	pending := func(tool, description, arguments string) []Pending {
-		return []Pending{{ID: "1-1", Tool: tool, Description: description, Arguments: json.RawMessage(arguments)}}
+		return []Pending{{Tool: tool, Description: description, Arguments: json.RawMessage(arguments)}}
 	}
 	for _, c := range []struct {
 		name, tool, arguments string
@@ -58,8 +49,9 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 			called: []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)}},
 		},
 		{
-			name: "a_tool_with_consequences_never_bypasses_the_gate", tool: "delete_note", arguments: "{\n  \"path\": \"a.md\"\n}",
-			want: asked, recorded: pending("delete_note", "Delete a note", `{"path":"a.md"}`),
+			// Pipeline: A tool with consequences never bypasses the gate.
+			name: "Pipeline_A_call_with_consequences_is_recorded_frozen_and_its_provider_is_not_called", tool: "delete_note",
+			arguments: `{ "path" : "old.md" }`, want: asked, recorded: pending("delete_note", "Delete a note", `{"path":"old.md"}`),
 		},
 		{
 			name: "Pipeline_A_call_without_arguments_is_frozen_as_an_empty_object", tool: "delete_note", arguments: "",
@@ -85,30 +77,15 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			gate, mem := gated()
-			rec := &recorder{}
+			var recorded []Pending
 
-			got, err := gate.ForTurn(rec, func() string { return "1-1" }).Call(t.Context(), c.tool, json.RawMessage(c.arguments))
+			got, err := gate.ForTurn(func(p Pending) { recorded = append(recorded, p) }).Call(t.Context(), c.tool, json.RawMessage(c.arguments))
 
-			if err != nil || got != c.want || !reflect.DeepEqual(mem.Calls(), append([]toolstest.Call{}, c.called...)) || !reflect.DeepEqual(rec.recorded, c.recorded) {
+			if err != nil || got != c.want || !reflect.DeepEqual(mem.Calls(), append([]toolstest.Call{}, c.called...)) || !reflect.DeepEqual(recorded, c.recorded) {
 				t.Errorf("Call(%s, %s) = %+v, %v, called %+v and recorded %+v; want %+v, nil, called %+v and recorded %+v",
-					c.tool, c.arguments, got, err, mem.Calls(), rec.recorded, c.want, c.called, c.recorded)
+					c.tool, c.arguments, got, err, mem.Calls(), recorded, c.want, c.called, c.recorded)
 			}
 		})
-	}
-}
-
-func TestACallWithConsequencesIsRecordedFrozenAndItsProviderIsNotCalled(t *testing.T) {
-	t.Parallel()
-	gate, mem := gated()
-	rec := &recorder{}
-
-	got, err := gate.ForTurn(rec, func() string { return "7-1" }).Call(t.Context(), "delete_note", json.RawMessage(`{ "path" : "old.md" }`))
-
-	want := []Pending{{ID: "7-1", Tool: "delete_note", Description: "Delete a note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
-	confirmation := tools.Result{Content: "Confirmation requested from the owner in the chat; the action has not run yet."}
-	if err != nil || got != confirmation || !reflect.DeepEqual(rec.recorded, want) || len(mem.Calls()) != 0 {
-		t.Errorf("Call(delete_note) = %+v, %v, recorded %+v and called %+v; want %+v, nil, recorded %+v and no call",
-			got, err, rec.recorded, mem.Calls(), confirmation, want)
 	}
 }
 
@@ -116,7 +93,7 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 	t.Parallel()
 	gate, mem := gated()
 
-	got, err := gate.ExecuteApproved(t.Context(), Pending{ID: "1-1", Tool: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)})
+	got, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)})
 
 	wantResult := tools.Result{Content: `deleted {"path":"old.md"}`}
 	want := []toolstest.Call{{Name: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
@@ -130,6 +107,6 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(*testing.T) tools.Provider {
 		gate, _ := gated()
-		return gate.ForTurn(&recorder{}, func() string { return "1-1" })
+		return gate.ForTurn(func(Pending) {})
 	})
 }
