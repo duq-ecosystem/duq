@@ -116,10 +116,8 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, fail func(e
 			return Offer{}, err
 		}
 	}
-	offered := make([]*mcp.Tool, len(listed))
 	names := make([]string, len(listed))
 	for i, t := range listed {
-		offered[i] = &mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.Schema()}
 		names[i] = t.Name
 	}
 	b.mu.Lock()
@@ -128,8 +126,8 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, fail func(e
 	b.step = &step{provider: provider, fail: fail}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
-	for _, t := range offered {
-		b.server.AddTool(t, b.call(t.Name))
+	for _, t := range listed {
+		b.server.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.Schema()}, b.call(t.Name))
 	}
 	if len(listed) == 0 {
 		return Offer{}, nil

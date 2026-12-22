@@ -14,10 +14,8 @@ import (
 
 // Plain asks and answers in lines, for an installer without a terminal: the deployment and the tests.
 type Plain struct {
-	// answers reads the answers, line by line, one read at a time; read receives the line of the read under way.
+	// answers reads the answers, line by line.
 	answers *bufio.Reader
-	read    chan answer
-	reading bool
 	out     io.Writer
 	errOut  io.Writer
 }
@@ -30,7 +28,7 @@ type answer struct {
 
 // NewPlain returns the screen that reads the answers from in, prints to out, and gives a step out and errOut.
 func NewPlain(in io.Reader, out, errOut io.Writer) *Plain {
-	return &Plain{answers: bufio.NewReader(in), read: make(chan answer, 1), out: out, errOut: errOut}
+	return &Plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
 }
 
 // plainSignIn is the plain screen of a sign-in: its own Ask, Refused and Check.
@@ -139,23 +137,20 @@ func (p *Plain) Done(title, _ string) error {
 }
 
 // ask prints the prompt and returns the next line of the answers without the spaces around it. A cancelled ctx ends
-// the wait for the answer: a read of a terminal cannot be cancelled, so its line goes to the next question.
+// the wait for the answer and the installer with it: a read of a terminal cannot be cancelled.
 func (p *Plain) ask(ctx context.Context, prompt string) (string, error) {
 	if _, err := fmt.Fprint(p.out, prompt); err != nil {
 		return "", err
 	}
-	if !p.reading {
-		p.reading = true
-		go func() {
-			line, err := p.answers.ReadString('\n')
-			p.read <- answer{line, err}
-		}()
-	}
+	read := make(chan answer, 1)
+	go func() {
+		line, err := p.answers.ReadString('\n')
+		read <- answer{line, err}
+	}()
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case a := <-p.read:
-		p.reading = false
+	case a := <-read:
 		if errors.Is(a.err, io.EOF) && a.text == "" {
 			return "", fmt.Errorf("%w %q", install.ErrNoAnswer, strings.TrimSpace(prompt))
 		}
