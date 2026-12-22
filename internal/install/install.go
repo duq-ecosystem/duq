@@ -127,6 +127,11 @@ func configure(ctx context.Context, o Options) (configured, error) {
 		return configured{}, err
 	}
 	c := newConfiguration(existing, o.Env)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := refuseTakenProject(ctx, o, c.value(keyProjectName)); err != nil {
+			return configured{}, err
+		}
+	}
 	if err := find(ctx, o, c); err != nil {
 		return configured{}, err
 	}
