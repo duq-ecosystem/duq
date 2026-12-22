@@ -75,7 +75,7 @@ Nothing but the owner's press or the owner's next message SHALL close an approva
 #### Scenario: Pipeline: An agent is not built on a default channel without approvals
 - **GIVEN** parts whose default channel `plain` does not implement `channel.Approvals`
 - **WHEN** `agent.New` is called
-- **THEN** it fails with `the default channel plain does not support approvals`
+- **THEN** it fails with `agent: the default channel plain does not support approvals`
 
 #### Scenario: Pipeline: A gated tool turn records the request and delivers the card in the default channel
 - **GIVEN** an agent with two channels (`secondary` without approvals, and default channel `primary` implementing
