@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"path"
 	"path/filepath"
-	"strings"
+
+	"github.com/distribution/reference"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/programs"
@@ -35,11 +35,10 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	if err != nil {
 		return err
 	}
-	repository, _, tagged := strings.Cut(path.Base(env[keyImage]), ":")
-	if !tagged {
-		return fmt.Errorf("%s: does not end in :<tag>: %q", keyImage, env[keyImage])
+	image, err := CommitImage(env[keyImage], hash)
+	if err != nil {
+		return err
 	}
-	image := path.Join(path.Dir(env[keyImage]), repository) + ":" + hash
 	if err := o.Machine.Pull(ctx, image); err != nil {
 		return err
 	}
@@ -66,6 +65,24 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 		}
 	}
 	return nil
+}
+
+// CommitImage returns the image of the commit hash in the repository that image, a value of DUQ_IMAGE, names: the one
+// place that decides the form of DUQ_IMAGE. An image that is not a repository and a tag, and nothing more, is refused.
+func CommitImage(image, hash string) (string, error) {
+	parsed, err := reference.Parse(image)
+	if err != nil {
+		return "", fmt.Errorf("%s: %q: %w", keyImage, image, err)
+	}
+	tagged, ok := parsed.(reference.NamedTagged)
+	if _, pinned := parsed.(reference.Digested); !ok || pinned {
+		return "", fmt.Errorf("%s: does not end in :<tag>: %q", keyImage, image)
+	}
+	commit, err := reference.WithTag(reference.TrimNamed(tagged), hash)
+	if err != nil {
+		return "", fmt.Errorf("the commit %q: %w", hash, err)
+	}
+	return commit.String(), nil
 }
 
 // unattended asks the installation on the engine named engine what Duq keeps and returns nil when a run without a

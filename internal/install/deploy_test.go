@@ -90,3 +90,34 @@ func TestARunWithoutATerminalDoesNotAskAnEngineThatKeepsNoSignIn(t *testing.T) {
 		t.Errorf("Unattended over an engine that keeps no sign-in, without an owner = %v; want %q", err, want)
 	}
 }
+
+// Pipeline: The image of a commit is the repository of DUQ_IMAGE under the tag of the commit.
+func TestTheImageOfACommitIsTheRepositoryOfTheImageUnderTheTagOfTheCommit(t *testing.T) {
+	t.Parallel()
+	for image, want := range map[string]string{
+		"registry.example/owner/duq:latest": "registry.example/owner/duq:abc123",
+		"localhost:5000/duq:v1":             "localhost:5000/duq:abc123",
+		"duq:1":                             "duq:abc123",
+	} {
+		if got, err := install.CommitImage(image, "abc123"); err != nil || got != want {
+			t.Errorf("CommitImage(%q) = %q, %v; want %q", image, got, err, want)
+		}
+	}
+}
+
+// Pipeline: An image that is not a repository and a tag is refused.
+func TestAnImageThatIsNotARepositoryAndATagIsRefused(t *testing.T) {
+	t.Parallel()
+	digest := "@sha256:" + strings.Repeat("0123456789abcdef", 4)
+	for _, image := range []string{
+		"registry.example/owner/duq",
+		"localhost:5000/duq",
+		"registry.example/owner/duq" + digest,
+		"registry.example/owner/duq:1" + digest,
+	} {
+		want := `DUQ_IMAGE: does not end in :<tag>: "` + image + `"`
+		if got, err := install.CommitImage(image, "abc123"); err == nil || err.Error() != want {
+			t.Errorf("CommitImage(%q) = %q, %v; want the error %q", image, got, err, want)
+		}
+	}
+}

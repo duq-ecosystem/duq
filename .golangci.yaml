@@ -536,6 +536,7 @@ linters:
             - "**/internal/install/*.go"
           allow:
             - $gostd
+            - github.com/distribution/reference$
             - github.com/duq-ecosystem/duq/deploy$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/channel/adapter$

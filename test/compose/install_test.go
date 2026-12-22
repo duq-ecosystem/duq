@@ -27,6 +27,7 @@ import (
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	engineregistry "github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/screen/screentest"
 )
 
@@ -369,23 +370,20 @@ func freePort(t *testing.T) string {
 // docker build --build-arg REVISION=<hash> -t ghcr.io/duq-ecosystem/duq:<hash> .
 func builtImage(t *testing.T) string {
 	t.Helper()
-	var repository string
+	var example string
 	for _, line := range exampleEnv() {
 		if value, ok := strings.CutPrefix(line, "DUQ_IMAGE="); ok {
-			if i := strings.LastIndex(value, ":"); i >= 0 {
-				repository = value[:i]
-			}
+			example = value
 		}
-	}
-	if repository == "" {
-		t.Fatal(".env.example has no DUQ_IMAGE of the form <repository>:<tag>")
 	}
 	out, err := run(t, "git", "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatalf("git rev-parse HEAD: %v\n%s", err, out)
 	}
-	commit := strings.TrimSpace(out)
-	image := repository + ":" + commit
+	image, err := install.CommitImage(example, strings.TrimSpace(out))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out, err := run(t, "docker", "image", "inspect", image); err != nil {
 		t.Fatalf("the image %s is not built: %v\n%s", image, err, out)
 	}
