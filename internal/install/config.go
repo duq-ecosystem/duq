@@ -3,8 +3,6 @@ package install
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,17 +27,17 @@ const (
 	keyEngine       = "DUQ_ENGINE"
 	keyURL          = "DUQ_ENGINE_URL"
 	keyRuntime      = "DUQ_ENGINE_RUNTIME"
-	// keyProfiles names the Compose profiles of the stack, which the chosen engine and DUQ_PUBLIC_EDGE decide.
+	// keyProfiles names the Compose profiles of the stack, which the chosen engine decides.
 	keyProfiles = "COMPOSE_PROFILES"
-	// keyPublicURL names the public address of Duq, and keyPublicHost its host, which the installer derives.
-	keyPublicURL  = "DUQ_PUBLIC_URL"
-	keyPublicHost = "DUQ_PUBLIC_HOST"
-	// keyPublicEdge says whether Duq serves its public address itself, and keyPublicPort is the port on 127.0.0.1 a
-	// web server of the owner forwards it to.
-	keyPublicEdge = "DUQ_PUBLIC_EDGE"
-	keyPublicPort = "DUQ_PUBLIC_PORT"
 	// keyDefaultChannel names the channel the owner is paired and greeted in.
 	keyDefaultChannel = "DUQ_DEFAULT_CHANNEL"
+)
+
+// loopback is the address of the machine's loopback interface, and Local the start of an HTTP address on it, before
+// its port.
+const (
+	loopback = "127.0.0.1"
+	Local    = "http://" + loopback + ":" // NOSONAR: the loopback address of the core's own port on this host, which no TLS guards.
 )
 
 // configuration is what .env is resolved from: the existing .env, the environment, and what the installer found out
@@ -57,8 +55,7 @@ func newConfiguration(existing map[string]string, env func(string) (string, bool
 
 // current returns the value the installation has of key, by the order of preference: the environment first for
 // DUQ_IMAGE, so that a run upgrades, and for DUQ_ENGINE, so that a run switches the engine; then the existing .env, then
-// the environment. The existing .env of another engine gives no variable of the engine, and an empty public address
-// is not kept: it is asked for again.
+// the environment. The existing .env of another engine gives no variable of the engine.
 func (c configuration) current(key string) (string, bool) {
 	value, inEnv := c.env(key)
 	if inEnv && (key == keyImage || key == keyEngine) {
@@ -68,8 +65,6 @@ func (c configuration) current(key string) (string, bool) {
 	switch key {
 	case keyURL, keyRuntime:
 		ok = ok && c.value(keyEngine) == c.existing[keyEngine]
-	case keyPublicURL:
-		ok = ok && kept != ""
 	}
 	if ok {
 		return kept, true
@@ -89,25 +84,12 @@ func (c configuration) value(key string) string {
 }
 
 // text returns the text of .env: the lines of .env.example, each variable with its value. The variables the installer
-// derives are never kept: COMPOSE_PROFILES follows the placement of the engine and DUQ_PUBLIC_EDGE, DUQ_PUBLIC_HOST is
-// the host of DUQ_PUBLIC_URL, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT of the loopback interface, DUQ_PUBLIC_EDGE without
-// an address and DUQ_ENGINE_RUNTIME for an engine without one are those of .env.example, and DUQ_ENGINE_URL is the
-// engine's own without a current one.
-func (c configuration) text(adapter engineadapter.Adapter) (string, error) {
+// derives are never kept: COMPOSE_PROFILES follows the placement of the engine, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT
+// of the loopback interface, DUQ_ENGINE_RUNTIME for an engine without one is that of .env.example, and DUQ_ENGINE_URL
+// is the engine's own without a current one.
+func (c configuration) text(adapter engineadapter.Adapter) string {
 	place := placed(adapter)
-	address, edge := c.value(keyPublicURL), c.example[keyPublicEdge]
-	if address != "" {
-		edge = c.value(keyPublicEdge)
-	}
-	if edge != "true" && edge != "false" {
-		return "", fmt.Errorf("%s: not true or false: %q", keyPublicEdge, edge)
-	}
-	host, err := url.Parse(address)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", keyPublicURL, err)
-	}
-	derived := map[string]string{keyPublicEdge: edge, keyPublicHost: host.Host, keyProfiles: place.profiles(edge == "true"),
-		keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
+	derived := map[string]string{keyProfiles: place.profile, keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
 	if !place.runtime {
 		derived[keyRuntime] = c.example[keyRuntime]
 	}
@@ -127,7 +109,7 @@ func (c configuration) text(adapter engineadapter.Adapter) (string, error) {
 		}
 		out.WriteString(key + "=" + value + "\n")
 	}
-	return out.String(), nil
+	return out.String()
 }
 
 // random returns n random bytes in hexadecimal: the database password, the key of the store and the node's key.

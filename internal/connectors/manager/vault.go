@@ -106,9 +106,10 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 // errStore marks an error of the store of secrets: a failure of the core, never of a server.
 var errStore = errors.New("the store of secrets failed")
 
-// apart returns err as the failure of a server, or, when it holds an error of the store of secrets, as the core's.
+// apart returns err as the failure of a server, or, when it holds an error of the store of secrets or of the return of
+// a sign-in, as the core's.
 func apart(err error) (failed, core error) {
-	if errors.Is(err, errStore) {
+	if errors.Is(err, errStore) || errors.Is(err, connectors.ErrReturn) {
 		return nil, err
 	}
 	return err, nil

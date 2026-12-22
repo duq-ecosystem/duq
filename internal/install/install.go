@@ -13,7 +13,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strconv"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -146,10 +145,7 @@ func configure(ctx context.Context, o Options) (configured, error) {
 	if err := installRuntime(ctx, o, c, adapter); err != nil {
 		return configured{}, err
 	}
-	text, err := c.text(adapter)
-	if err != nil {
-		return configured{}, err
-	}
+	text := c.text(adapter)
 	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
 		return configured{}, err
 	}
@@ -218,7 +214,7 @@ func signInEngine(ctx context.Context, o Options, p placement, signedIn bool) er
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among
-// the channels that implement the pairing, for the engine, and for the public address, and generates the database
+// the channels that implement the pairing and for the engine, and generates the database
 // password, the key of the store and the node's key.
 func find(ctx context.Context, o Options, c configuration) error {
 	if _, ok := c.current(keyDefaultChannel); !ok {
@@ -241,13 +237,6 @@ func find(ctx context.Context, o Options, c configuration) error {
 			return err
 		}
 		c.found[keyEngine] = name
-	}
-	if _, ok := c.current(keyPublicURL); !ok {
-		address, edge, err := public(ctx, o.Screen, c.value(keyPublicPort))
-		if err != nil {
-			return err
-		}
-		c.found[keyPublicURL], c.found[keyPublicEdge] = address, strconv.FormatBool(edge)
 	}
 	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: o.StoreKeySize, keyNodeKey: nodes.KeyDigits / 2} {
 		if _, ok := c.current(key); !ok {

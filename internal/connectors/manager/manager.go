@@ -33,6 +33,7 @@ type Manager struct {
 	catalogue *catalogue
 	vault     *vault
 	signIns   *SignIns
+	ret       connectors.Return
 	config    Config
 	// notify gives the core a notice the model answers to the owner.
 	notify func(ctx context.Context, text string)
@@ -40,8 +41,8 @@ type Manager struct {
 
 // Config is how the manager connects the servers.
 type Config struct {
-	// PublicURL is the public address of Duq, empty for an installation without one.
-	PublicURL string
+	// HubURL is the address of the hub, whose client Duq is in every sign-in.
+	HubURL string
 	// SignInStart is the time a sign-in may take to give its link, and SignInTimeout the time it may take in all.
 	SignInStart, SignInTimeout time.Duration
 	// Tools is the most tools kept of a server, and Text the most bytes of a tool's description and of its schema.
@@ -60,8 +61,9 @@ type Dependencies struct {
 	Featured []Featured
 	// Keys is the store of secrets that keeps the servers' keys and sign-ins.
 	Keys secrets.Store
-	// SignIns signs in to the servers.
+	// SignIns signs in to the servers, and Return is where a sign-in takes what the authorization server sent.
 	SignIns *SignIns
+	Return  connectors.Return
 	// Notify gives the core the end of a sign-in whose link the owner was given, as a notice.
 	Notify func(ctx context.Context, text string)
 }
@@ -71,7 +73,7 @@ func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
-		vault:     newVault(d.Keys, connectors.ClientDocument(config.PublicURL)), signIns: d.SignIns, config: config,
+		vault:     newVault(d.Keys, connectors.ClientDocument(config.HubURL)), signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
 	}
 }
@@ -213,25 +215,12 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case err != nil:
 		return "", err
 	case errors.Is(failed, connectors.ErrUnauthorized):
-		return m.unauthorized(ctx, c, m.connecting(c))
+		return m.begin(ctx, c, m.connecting(c))
 	case failed != nil:
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
 	}
 	text, err := m.connected(ctx, c, definitions)
 	return text.plain(), err
-}
-
-// unauthorized answers a server of c that asks for a sign-in for f: it starts the sign-in, or says that Duq needs a
-// public address for one and undoes what f undoes.
-func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, f signInFor) (string, error) {
-	if m.config.PublicURL != "" {
-		return m.begin(ctx, c, f)
-	}
-	text := c.Title + " asks for a sign-in. Duq needs a public address for it: run the install command again and give one."
-	if f.failed == nil {
-		return text, nil
-	}
-	return text, f.failed(ctx)
 }
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of

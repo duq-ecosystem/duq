@@ -77,7 +77,7 @@ func TestTheCredentialIsHandedOnTheStandardInputAndWrittenNowhere(t *testing.T) 
 func TestTheCredentialIsAskedUntilTheChannelAcceptsIt(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	o, s := installer(t, installation(provider), nil, "\nxyz\nabc\n", &out)
+	o, s := installer(t, installation(provider), nil, "xyz\nabc\n", &out)
 	s.no = []string{"credential"}
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
@@ -146,7 +146,7 @@ func TestADialogueTheOwnerInterruptedEndsTheInstaller(t *testing.T) {
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
 	s.no, s.failed = []string{"pair"}, map[string]error{"dialogue pair": install.ErrDialogueInterrupted}
 	err := install.Run(t.Context(), o)
-	if !errors.Is(err, install.ErrDialogueInterrupted) || slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait" }) {
+	if !errors.Is(err, install.ErrDialogueInterrupted) || slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait --remove-orphans" }) {
 		t.Errorf("Run = %v after %v; want %v before the start", err, s.calls, install.ErrDialogueInterrupted)
 	}
 }
@@ -159,7 +159,7 @@ func TestAStatusThatIsNeitherYesNorNoEndsTheInstaller(t *testing.T) {
 		s.no, s.failed = []string{command}, map[string]error{"status " + command: failure}
 		err := install.Run(t.Context(), o)
 		if !errors.Is(err, failure) || slices.ContainsFunc(s.calls, func(c call) bool {
-			return c.args == "duq "+command && c.kind == "dialogue" || c.args == "up -d --wait"
+			return c.args == "duq "+command && c.kind == "dialogue" || c.args == "up -d --wait --remove-orphans"
 		}) {
 			t.Errorf("Run with a failing status of %s = %v after %v; want its error before its dialogue and the start",
 				command, err, s.calls)
@@ -201,7 +201,7 @@ func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *test
 		t.Fatalf("Run = %v; want nil", err)
 	}
 	removed := slices.Index(s.calls, call{kind: "compose", args: "--profile runtime rm --stop --force engine"})
-	started := slices.Index(s.calls, call{kind: "compose", args: "up -d --wait"})
+	started := slices.Index(s.calls, call{kind: "compose", args: "up -d --wait --remove-orphans"})
 	if removed < 0 || started < removed {
 		t.Errorf("Run ran %v; want the runtime's service removed before the start", s.calls)
 	}
@@ -264,6 +264,16 @@ func TestTheCopyOfTheNodesProgramWritesToItsStep(t *testing.T) {
 	}
 }
 
+// installed runs the installer on the installation existing with answers, and returns the variables it wrote, what it
+// printed, and its error.
+func installed(t *testing.T, existing map[string]string, answers string) (map[string]string, string, error) {
+	t.Helper()
+	var out strings.Builder
+	o, _ := installer(t, existing, nil, answers, &out)
+	err := install.Run(t.Context(), o)
+	return env(t, o.Dir), out.String(), err
+}
+
 func TestTheServersNodeDialsTheNodesPortOfTheCore(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(provider), "DUQ_NODES_PORT", "9191", "DUQ_NODE_CORE_ADDR", "127.0.0.1:9090")
@@ -292,8 +302,7 @@ func TestADefaultChannelThatCannotPairIsRefusedBeforeEnvIsWritten(t *testing.T) 
 // Pipeline: A configuration that fails a check replaces neither file.
 func TestAConfigurationThatFailsACheckReplacesNeitherFile(t *testing.T) {
 	t.Parallel()
-	o, s := installer(t, with(installation(provider), "DUQ_PUBLIC_URL", "https://duq.example", "DUQ_PUBLIC_EDGE", "maybe"), nil, "",
-		&strings.Builder{})
+	o, s := installer(t, with(installation(provider), "DUQ_ENGINE", "nothing"), nil, "", &strings.Builder{})
 	if err := os.WriteFile(filepath.Join(o.Dir, "compose.yaml"), []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -301,8 +310,8 @@ func TestAConfigurationThatFailsACheckReplacesNeitherFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := install.Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
-		t.Errorf("Run with DUQ_PUBLIC_EDGE=maybe = %v; want an error that names DUQ_PUBLIC_EDGE", err)
+	if err := install.Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "DUQ_ENGINE") {
+		t.Errorf("Run with DUQ_ENGINE=nothing = %v; want an error that names DUQ_ENGINE", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(o.Dir, "compose.yaml")); err != nil || string(got) != "old" {
 		t.Errorf("compose.yaml after Run holds %q (%v); want old", got, err)
@@ -321,8 +330,8 @@ func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
 		name, service, profiles string
 		start                   []string
 	}{
-		{name: provider, service: "duq", start: []string{"--profile runtime rm --stop --force engine", "up -d --wait"}},
-		{name: withRuntime, service: "engine", profiles: "runtime", start: []string{"up -d --wait"}},
+		{name: provider, service: "duq", start: []string{"--profile runtime rm --stop --force engine", "up -d --wait --remove-orphans"}},
+		{name: withRuntime, service: "engine", profiles: "runtime", start: []string{"up -d --wait --remove-orphans"}},
 	} {
 		o, s := installer(t, installation(engine.name), nil, "", &strings.Builder{})
 		if err := install.Run(t.Context(), o); err != nil {
@@ -343,5 +352,59 @@ func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
 		if !slices.Equal(start, engine.start) {
 			t.Errorf("Run on the engine %s started the stack by %q; want %q", engine.name, start, engine.start)
 		}
+	}
+}
+
+func TestTheInstallerAsksTheQuestionsOfTheFirstVersions(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	o, s := installer(t, nil, nil, "1\n1\nabc\n", &out)
+	s.no = []string{"credential", "login"}
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	printed := out.String()
+	channel, engine, token := strings.Index(printed, "Channel [1-1]: "), strings.Index(printed, "Engine [1-2]: "),
+		strings.Index(printed, "Chat token: ")
+	signIn := slices.Index(s.calls, call{kind: "dialogue", args: "duq login"})
+	if channel < 0 || engine < channel || token < engine || signIn < 0 {
+		t.Errorf("Run printed %q and ran %v; want Channel, Engine, the chat's token, then the engine's sign-in", printed, s.calls)
+	}
+	if strings.Contains(printed, "address") || strings.Contains(printed, "Forward") {
+		t.Errorf("Run printed %q; want no line of an address or of a forwarding", printed)
+	}
+}
+
+func TestTheVariablesOfThePublicAddressLeaveTheEnvFile(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	existing := installation(provider)
+	o, s := installer(t, existing, nil, "", &out)
+	file, err := os.OpenFile(filepath.Join(o.Dir, ".env"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("OpenFile(.env) = %v; want nil", err)
+	}
+	_, err = file.WriteString("DUQ_PUBLIC_URL=https://duq.example\nDUQ_PUBLIC_HOST=duq.example\nDUQ_PUBLIC_EDGE=true\nDUQ_PUBLIC_PORT=8081\n")
+	if err = errors.Join(err, file.Close()); err != nil {
+		t.Fatalf("appending to .env = %v; want nil", err)
+	}
+
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+
+	values := env(t, o.Dir)
+	for _, key := range []string{"DUQ_PUBLIC_URL", "DUQ_PUBLIC_HOST", "DUQ_PUBLIC_EDGE", "DUQ_PUBLIC_PORT"} {
+		if value, ok := values[key]; ok {
+			t.Errorf("%s after Run is %q; want it gone", key, value)
+		}
+	}
+	for key, value := range existing {
+		if key != "DUQ_NODE_CORE_ADDR" && values[key] != value {
+			t.Errorf("%s after Run is %q; want the kept %q", key, values[key], value)
+		}
+	}
+	if out.String() != "Duq is installed.\n" || !slices.Contains(s.calls, call{kind: "compose", args: "up -d --wait --remove-orphans"}) {
+		t.Errorf("Run printed %q and ran %v; want no question and up -d --wait --remove-orphans", out.String(), s.calls)
 	}
 }

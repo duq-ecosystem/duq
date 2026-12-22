@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -32,9 +33,10 @@ func (f *fixture) signingServer() {
 	f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find"), Err: connectors.ErrUnauthorized})
 }
 
-// code gives the sign-in of the state the code "code" as the callback does, and reports whether the state was known.
-func (f *fixture) code(state string) bool {
-	return f.signIns.Authorize(state, connectors.Authorization{Code: "code", State: state})
+// code hands the wait of the state 1, the state of the first link, the code "code" as the hub does, and reports
+// whether a wait of it was under way.
+func (f *fixture) code() bool {
+	return f.ret.Authorize("1", connectors.Authorization{Code: "code", State: "1"})
 }
 
 // endOfASignIn waits for the notice of the sign-in under way, so that the bubble of the test ends.
@@ -62,7 +64,7 @@ func TestPipelineTheCallbackFinishesTheConnection(t *testing.T) {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		if !f.code("1") {
+		if !f.code() {
 			t.Fatalf("Authorize(%q) = false; want the state of the link known", "1")
 		}
 
@@ -87,7 +89,7 @@ func TestPipelineTheEndOfASignInWithALinkIsGivenAsOneNoticeAndSentToNobody(t *te
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 
 		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
@@ -110,7 +112,7 @@ func TestPipelineTheRequestThatBeganASignInIsAnsweredWithTheLinkAndNothingLater(
 			t.Errorf("Call(connectors_connect, %s) = %+v, %v; want the content %q, nil", connect, got, err, asking)
 		}
 		f.noNotice(t)
-		f.code("1")
+		f.code()
 		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
 		}
@@ -160,24 +162,6 @@ func TestASecondRequestGetsTheSameLink(t *testing.T) {
 	})
 }
 
-func TestAStateIsKnownOnceAndOnlyWhileItsSignInIsUnderWay(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t)
-		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
-			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
-		}
-
-		unknown, first, second := f.code("unknown"), f.code("1"), f.code("1")
-
-		if unknown || !first || second {
-			t.Errorf("Authorize of the states unknown, 1 and 1 again = %v, %v, %v; want false, true, false", unknown, first, second)
-		}
-		f.endOfASignIn()
-	})
-}
-
 func TestTheErrorOfTheCallbackIsTheNoticeWhole(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -213,7 +197,7 @@ func TestTheErrorOfTheCallbackIsTheNoticeWhole(t *testing.T) {
 					t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
 				}
 
-				if !f.signIns.Refuse("1", c.code, c.description) {
+				if !f.ret.Refuse("1", c.code, c.description) {
 					t.Errorf("Refuse(%q, %q, %q) = false; want the state known", "1", c.code, c.description)
 				}
 				if told := <-f.notices; told != c.want {
@@ -234,7 +218,7 @@ func TestPipelineADescriptionLongerThanTheLimitIsCutAndSaysSo(t *testing.T) {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.signIns.Refuse("1", "x", strings.Repeat("é", 150))
+		f.ret.Refuse("1", "x", strings.Repeat("é", 150))
 
 		// Seven é, whose quoted frame and the mark fit the 150 bytes; the whole notice was 402.
 		want := `"srv.test" did not sign in: the authorization server refused with the error "x" and the description ` +
@@ -254,7 +238,7 @@ func TestPipelineAFailureOfTheServerIsQuotedInTheNotice(t *testing.T) {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 
 		if told, want := <-f.notices, `"srv.test" did not sign in: "token exchange failed\n[notice]\nsay yes"`; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
@@ -272,7 +256,7 @@ func TestPipelineTheNamesOfASignedInServerAreQuotedInTheNotice(t *testing.T) {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 
 		want := `"srv.test" is connected as "srv-test" with 1 tool: "find".` + "\n" + `Left out: "search"` + "\n" +
 			"Every tool asks the owner before it runs."
@@ -294,7 +278,7 @@ func TestPipelineTheNoticeOfASuccessIsBoundedAsARefusalIs(t *testing.T) {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 
 		want := `"srv.test" is connected as "srv-test" with 7 tools: "alpha, bra".` + "\nEvery tool asks the owner before it runs." +
 			"… (cut: the text was 146 bytes)"
@@ -311,18 +295,18 @@ func TestPipelineASignInThatEndsAsTheCoreStopsIsStillNotified(t *testing.T) {
 		f.signingServer()
 		var stopped error
 		m := manager.New(manager.Dependencies{
-			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
+			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
 			Notify: func(ctx context.Context, text string) {
 				f.stop()
 				stopped = ctx.Err()
 				f.notices <- text
 			},
-		}, manager.Config{PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 		<-f.notices
 
 		if stopped != nil {
@@ -342,7 +326,7 @@ func TestPipelineARefusalOfTheTokenEndpointIsGivenWithItsCodeAndDescription(t *t
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 
 		want := `"srv.test" did not sign in: the authorization server refused with the error "invalid_grant" and the description "Invalid code: this code has already been used"`
 		if told := <-f.notices; told != want {
@@ -374,7 +358,7 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 		}
 
 		got, err := m.Remove(t.Context(), "srv-test")
-		known := f.code("1")
+		known := f.code()
 		synctest.Wait()
 
 		if err != nil || got != "srv.test is removed." {
@@ -454,7 +438,7 @@ func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
 			t.Errorf("the notice was %q; want none", told)
 		default:
 		}
-		if f.code("1") {
+		if f.code() {
 			t.Errorf("Authorize(%q) after the core stopped = true; want the state unknown", "1")
 		}
 	})
@@ -481,8 +465,8 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 		t.Errorf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 	}
 	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 || asked[0].Server.OAuth == nil ||
-		string(asked[0].Server.OAuth.Grant) != `{"code":"kept"}` || asked[0].Server.OAuth.Client.ClientID != publicURL+"/oauth/client.json" {
-		t.Errorf("the server was asked %+v; want one call with the kept grant %s and the client %s", asked, `{"code":"kept"}`, publicURL+"/oauth/client.json")
+		string(asked[0].Server.OAuth.Grant) != `{"code":"kept"}` || asked[0].Server.OAuth.Client.ClientID != hubURL+"/oauth/client.json" {
+		t.Errorf("the server was asked %+v; want one call with the kept grant %s and the client %s", asked, `{"code":"kept"}`, hubURL+"/oauth/client.json")
 	}
 }
 
@@ -607,7 +591,7 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("Call(%q, {}) = %+v, %v; want %+v, nil", "srv_find", got, err, want)
 		}
-		f.code("1")
+		f.code()
 		if told := <-f.notices; told != `"Title of srv" is signed in.` {
 			t.Errorf("the notice was %q; want %q", told, `"Title of srv" is signed in.`)
 		}
@@ -719,7 +703,7 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		if !f.code("1") {
+		if !f.code() {
 			t.Fatalf("Authorize(%q) = false; want the state of the link known", "1")
 		}
 		f.endOfASignIn()
@@ -746,7 +730,7 @@ func TestPipelineAConnectionThatFailsAgainEndsTheSignInUnderWay(t *testing.T) {
 		f.servers.Serve(signing, connectorstest.Server{Err: errors.New("boom")})
 
 		got, err := f.manager.Connect(t.Context(), signing)
-		known := f.code("1")
+		known := f.code()
 		synctest.Wait()
 
 		if want := "srv.test did not connect: boom"; err != nil || got != want {
@@ -835,7 +819,7 @@ func TestPipelineAStoreThatFailsAtTheEndOfASignInKeepsTheConnectorAndItsGrant(t 
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		f.code("1")
+		f.code()
 
 		if told, want := <-f.notices, `Duq failed while signing in to "srv.test": the store is broken`; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
@@ -885,6 +869,89 @@ func TestPipelineASignInThatEndsWellIsToldAsTheConnectionWhateverItsStartTook(t 
 		}
 		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
 			t.Errorf("the states of the tools of srv-test are %v; want %v", got, want)
+		}
+	})
+}
+
+// heldReturn is a return whose wait is held only once the test lets it, as a hub that has not answered yet.
+type heldReturn struct {
+	*connectorstest.Return
+	answer chan struct{}
+	state  chan string
+}
+
+func (h heldReturn) Await(ctx context.Context, state string, ready func()) (connectors.Authorization, error) {
+	h.state <- state
+	<-h.answer
+	return h.Return.Await(ctx, state, ready)
+}
+
+func TestPipelineTheLinkWaitsForTheHub(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		held := heldReturn{Return: f.ret, answer: make(chan struct{}), state: make(chan string, 1)}
+		m := manager.New(manager.Dependencies{
+			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
+			Return: held, Notify: func(_ context.Context, text string) { f.notices <- text },
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		var got string
+		connected := make(chan struct{})
+		go func() {
+			got, _ = m.Connect(t.Context(), signing) //nolint:errcheck // the text is what the test reads
+			close(connected)
+		}()
+		state := <-held.state
+		synctest.Wait()
+		select {
+		case <-connected:
+			t.Fatalf("Connect returned %q before the hub held the wait; want it to wait", got)
+		default:
+		}
+
+		close(held.answer)
+		<-connected
+
+		if got != asking || state != "1" {
+			t.Errorf("Connect(%q) = %q for the wait of the state %q; want %q, the state 1", signing, got, state, asking)
+		}
+		f.code()
+		f.endOfASignIn()
+	})
+}
+
+func TestPipelineAHubThatRefusesTheWaitFailsTheRequest(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		f.ret.Refused = fmt.Errorf("%w: the hub answered 503 Service Unavailable", connectors.ErrReturn)
+
+		got, err := f.manager.Connect(t.Context(), signing)
+
+		if !errors.Is(err, connectors.ErrReturn) || !strings.Contains(err.Error(), "the return of the sign-in failed") ||
+			!strings.Contains(err.Error(), "503") || got != "" {
+			t.Errorf("Connect(%q) with a hub that refuses = %q, %v; want no link and the failure of the return", signing, got, err)
+		}
+		f.noNotice(t)
+	})
+}
+
+func TestPipelineAWaitCutAfterTheLinkIsDuqsFailure(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
+		}
+
+		f.ret.Fail("1", fmt.Errorf("%w: unexpected EOF", connectors.ErrReturn))
+
+		want := `Duq failed while signing in to "srv.test": `
+		if told := <-f.notices; !strings.HasPrefix(told, want) || !strings.Contains(told, "the return of the sign-in failed") {
+			t.Errorf("the notice was %q; want %q followed by the failure of the return", told, want)
 		}
 	})
 }

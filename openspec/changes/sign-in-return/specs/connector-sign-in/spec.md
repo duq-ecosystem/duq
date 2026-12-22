@@ -4,7 +4,8 @@
 
 Every installation SHALL sign in as the one client of the hub at `DUQ_HUB_URL`, whose redirect address is the hub's
 `/oauth/callback`, and SHALL take the outcome of its sign-in from the hub by a request it opens itself. An
-installation SHALL need no public address, no open port and no certificate to sign in to a server.
+installation SHALL need no public address, no open port and no certificate to sign in to a server. The hub is the
+project's site, a system outside this repository that the core calls, as it calls Telegram.
 
 #### Scenario: An installation the internet cannot reach signs in to a server
 - **GIVEN** the production installation on a machine that has no public address and no open port
@@ -33,6 +34,36 @@ link only after the hub answered 200. It SHALL then take the outcome from that o
   `{"state":"<state>","error":"access_denied"}`
 - **THEN** the first sign-in exchanges `c1`, and the second ends with the notice `"<title>" did not sign in: the
   authorization server refused with the error "access_denied"`
+
+### Requirement: What the core expects of the hub
+
+The core SHALL wait for the outcome of a sign-in by `POST <hub>/oauth/outcome` with the form field `state`
+(`application/x-www-form-urlencoded`), through the core's transport of the connectors. It SHALL expect 200 with the
+headers sent before the outcome, then one JSON object with `code`, `state` and `iss`, or `error` and
+`error_description`, as the authorization server sent them to the callback. Any other status SHALL fail the sign-in.
+
+#### Scenario: Pipeline: The client asks the hub's outcome with the state
+- **GIVEN** a client of the hub at `https://duq.example` and a hub that answers 409
+- **WHEN** `Await` is called with the `state` `s 1`
+- **THEN** the request is `POST https://duq.example/oauth/outcome` of `application/x-www-form-urlencoded` with the
+  body `state=s+1`, and `Await` returns an error that carries `connectors.ErrReturn`
+
+#### Scenario: Pipeline: The client takes the outcome once the hub holds the wait
+- **GIVEN** a hub that answers 200 at once and writes `{"code":"c1","state":"s1","iss":"https://as.test"}` only
+  after the wait is ready
+- **WHEN** `Await` is called with `s1`
+- **THEN** `ready` is called before the outcome is written, and `Await` returns the authorization of `c1`, `s1` and
+  `https://as.test`
+
+### Requirement: The statuses of the hub's refusals
+
+The core SHALL expect the hub to refuse a wait with 400 for an empty `state`, 409 for a `state` already awaited, and
+503 when the hub holds no more waits, and SHALL name the status in the failure.
+
+#### Scenario: Pipeline: A refused wait names the status
+- **GIVEN** a client of the hub and a hub that answers 503
+- **WHEN** `Await` is called
+- **THEN** it returns an error that carries `connectors.ErrReturn` and names `503`, and `ready` was not called
 
 ### Requirement: A failure of the hub is Duq's failure
 
@@ -80,6 +111,35 @@ error.
 - **GIVEN** `DUQ_CONNECTORS_BODY_LIMIT=64` and a wait whose body is an object of 100 bytes
 - **WHEN** `Await` reads it
 - **THEN** it returns an error that carries `connectors.ErrReturn`, and `ready` was called once
+
+### Requirement: A sign-in and its wait end in a bounded time
+
+A sign-in under way SHALL end `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds after it started, and when the core stops; its
+wait at the hub ends with it, since the wait is one request in the sign-in's context.
+
+#### Scenario: Pipeline: A sign-in nobody finished is told
+- **GIVEN** a sign-in under way at a connection
+- **WHEN** `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds pass without an outcome
+- **THEN** the notice is
+  `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
+- **AND** the connector is kept, not connected, `/connectors` shows it with `waits for a sign-in`, and its wait has
+  ended
+
+#### Scenario: Pipeline: A refusal of the service is told
+- **GIVEN** a sign-in under way at a connection, waiting at a return in memory
+- **WHEN** the return hands its `state` the error `access_denied`
+- **THEN** the notice is `"<title>" did not sign in: the authorization server refused with the error
+  "access_denied"`
+
+### Requirement: The client of the hub is one package
+
+`internal/connectors/hub` SHALL be the one place of the wire form of a wait at the hub; it SHALL import the standard
+library and `internal/connectors`, and only `cmd/duq` SHALL import it.
+
+#### Scenario: Pipeline: The import rule of the client of the hub holds
+- **WHEN** `golangci-lint run` checks the repository
+- **THEN** `internal/connectors/hub` has a strict rule that allows the standard library and `internal/connectors`
+  only, and the run is green
 
 ## MODIFIED Requirements
 
@@ -133,30 +193,6 @@ channel.
 - **WHEN** it is connected
 - **THEN** the text begins with `<title> did not sign in: `, and no connector is kept
 
-### Requirement: A sign-in link is good for a bounded time
-
-A sign-in under way SHALL end `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds after it started, and when the core stops; its
-wait at the hub ends with it. The hub's `GET /oauth/callback` SHALL act on a `state` once and only while its wait is
-under way. The page of a refusal SHALL repeat nothing the authorization server sent.
-
-#### Scenario: Pipeline: A sign-in nobody finished is told
-- **GIVEN** a sign-in under way at a connection
-- **WHEN** `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds pass without an outcome
-- **THEN** the notice is
-  `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
-- **AND** the connector is kept, not connected, `/connectors` shows it with `waits for a sign-in`, and its wait has
-  ended
-
-#### Scenario: Pipeline: An unknown state is refused
-- **WHEN** the hub's `GET /oauth/callback` is called with a `state` nobody waits for, or a second time with one
-- **THEN** the answer is 404 `This sign-in link is no longer good. Ask Duq to connect the server again.`
-
-#### Scenario: Pipeline: A refusal of the service is told
-- **GIVEN** a sign-in under way at a connection, waiting at a return in memory
-- **WHEN** the return hands its `state` the error `access_denied`
-- **THEN** the notice is `"<title>" did not sign in: the authorization server refused with the error
-  "access_denied"`
-
 ### Requirement: A sign-in is kept as one secret
 
 The client Duq is known as, its token endpoint, the token and the refresh token of a sign-in SHALL be kept as the
@@ -188,8 +224,8 @@ the secret.
 The capability SHALL be built of `internal/connectors` (the ports `Grants` and `Return`, the values of a sign-in, the
 two paths and `ClientDocument`), `internal/connectors/manager` (`signin.go`: the sign-ins under way; `vault.go`: the
 grant as a secret), `internal/connectors/mcp` (`oauth.go`: the SDK's handler, the form of a grant, its renewal) and
-`internal/hub` (the core's client of the hub). Only `internal/connectors/mcp` SHALL import `golang.org/x/oauth2` and
-the SDK's `auth`.
+`internal/connectors/hub` (the core's client of the hub). Only `internal/connectors/mcp` SHALL import
+`golang.org/x/oauth2` and the SDK's `auth`.
 
 #### Scenario: Pipeline: The import rules of the sign-in hold
 - **WHEN** `golangci-lint run` checks the repository
@@ -229,14 +265,21 @@ only the table of the sign-ins under way, which the SDK leaves to its caller, an
 
 ### Requirement: The core serves the public address on a port of its own
 
-**Reason**: The core has no public listener; the client document and the callback are the hub's (`hub`).
-**Migration**: `GET /oauth/client.json` and `GET /oauth/callback` are served by `duq-hub` at `DUQ_HUB_URL`;
+**Reason**: The core has no public listener; the client document and the callback are the project's hub's, outside
+this repository.
+**Migration**: `GET /oauth/client.json` and `GET /oauth/callback` are served by the hub at `DUQ_HUB_URL`;
 `DUQ_PUBLIC_ADDR` and `DUQ_PUBLIC_URL` are deleted.
 
 ### Requirement: Without a public address a sign-in is not started
 
 **Reason**: Every installation signs in through the hub; there is no installation without an address.
 **Migration**: None; a server that answers 401 always begins a sign-in.
+
+### Requirement: A sign-in link is good for a bounded time
+
+**Reason**: The callback that acts on a `state` once is the hub's, outside this repository; what remains of the
+installation is the end of a sign-in and of its wait.
+**Migration**: `A sign-in and its wait end in a bounded time`.
 
 ### Requirement: The sign-ins under way are one value of the manager
 

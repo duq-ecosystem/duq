@@ -60,3 +60,16 @@ func TestTheCoreServesNoOtherPath(t *testing.T) {
 		t.Errorf("GET /other = %d with X-Request-Id %q; want 404 with an identifier", rec.Code, rec.Header().Get("X-Request-Id"))
 	}
 }
+
+// Pipeline: The core has no route of a sign-in.
+func TestTheCoreHasNoRouteOfASignIn(t *testing.T) {
+	t.Parallel()
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nodestest.New())
+	for _, path := range []string{"/oauth/callback", "/oauth/client.json"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d; want 404", path, rec.Code)
+		}
+	}
+}

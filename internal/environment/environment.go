@@ -203,3 +203,16 @@ func (a *WebAddress) UnmarshalText(text []byte) error {
 	*a = WebAddress(text)
 	return nil
 }
+
+// Origin is a variable that must be https://<host> without a path, a query or a fragment.
+type Origin string
+
+// UnmarshalText reads the value of the variable, and refuses one that is not https://<host> without a path.
+func (o *Origin) UnmarshalText(text []byte) error {
+	u, err := url.Parse(string(text))
+	if err != nil || u.Host == "" || string(text) != "https://"+u.Host {
+		return fmt.Errorf("not https://<host> without a path: %q", text)
+	}
+	*o = Origin(text)
+	return nil
+}

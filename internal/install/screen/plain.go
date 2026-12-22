@@ -132,12 +132,6 @@ func (p *Plain) Wait(ctx context.Context, _ string, run func(ctx context.Context
 	return err
 }
 
-// Tell prints line as a line.
-func (p *Plain) Tell(line string) error {
-	_, err := fmt.Fprintln(p.out, line)
-	return err
-}
-
 // Done prints the title.
 func (p *Plain) Done(title, _ string) error {
 	_, err := fmt.Fprintln(p.out, title)

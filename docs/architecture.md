@@ -18,12 +18,13 @@ P-3, the message bus, is gone with the bus; the numbers of the others are kept, 
 P-1 to P-2 (SQL), to the Telegram Bot API (HTTPS, long polling), to the model provider (HTTPS) and
 to P-5 (gRPC, the call of a vendor's runtime). P-5 to its runtime (child process, the runtime's protocol), and the
 runtime to its vendor (HTTPS). P-4 to P-1 (gRPC, one stream that P-4 opens, with its key). P-4 and P-5 have no
-connection to P-2: P-5, and the service `edge`, are each on a network of their own with P-1. P-1 to the MCP servers the owner connected, to their
-authorization servers and to the MCP Registry (HTTPS), only at public addresses: the dialer of these connections
-refuses a loopback, private, link-local, unspecified or multicast address. The owner's browser and the authorization servers to P-1's public listener at
-`DUQ_PUBLIC_ADDR` (HTTPS at the public address `DUQ_PUBLIC_URL`, taken by the service `edge`, Caddy, or by the
-owner's own web server, and forwarded as HTTP to the public port on the loopback); it serves `GET /oauth/client.json`
-and `GET /oauth/callback` and nothing else. The stack has no message broker. Software outside this repository
+connection to P-2: P-5 is on a network of its own with P-1. P-1 to the MCP servers the owner connected, to their
+authorization servers, to the MCP Registry and to the project's hub at `DUQ_HUB_URL` (HTTPS), only at public
+addresses: the dialer of these connections refuses a loopback, private, link-local, unspecified or multicast address.
+The hub is the project's site, a system outside this repository, as the Telegram Bot API is: the owner's browser
+returns to it after a sign-in to an MCP server, the authorization servers fetch Duq's client document from it, and
+P-1 takes the outcome of its own sign-in from it by one request it holds open. Nothing connects to P-1 from outside
+the machine: its ports are on the loopback only. The stack has no message broker. Software outside this repository
 connects to Duq by MCP or by A2A.
 
 ## Rules
@@ -57,8 +58,8 @@ connects to Duq by MCP or by A2A.
   configuration, build adapters and hand them to the application, and hold no use case; where an engine's sign-in is
   kept is decided in one function of `cmd/duq`. `internal/install` and `internal/provision` are composition helpers of
   `cmd/duq`: the installer reaches the environment and the network only through its options, and `internal/provision`
-  holds the use cases of `duq credential`, `duq node` and `duq login`. `internal/publicaddress` is the
-  rule of a public address, which `cmd/duq` and `internal/install` share.
+  holds the use cases of `duq credential`, `duq node` and `duq login`. `internal/connectors/hub` is the client of
+  the project's hub, an adapter of the port `connectors.Return`.
 - **A-3** Imports, as the depguard rules of `.golangci.yaml` hold them; those rules are the one list of what each
   package imports, and no document repeats it. Every package under `internal/` and `cmd/` but `internal/gen`, the
   test doubles (`<port>test`, `processtest`, `screentest`) included, has a strict rule that allows exactly what it

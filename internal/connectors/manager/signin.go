@@ -16,23 +16,15 @@ type SignIns struct {
 	// running waits for the goroutine of every sign-in.
 	running sync.WaitGroup
 	mu      sync.Mutex
-	// states holds, by the state of its link, where the callback of a sign-in under way gives what it was sent.
-	states map[string]chan callback
 	// under holds the sign-in under way of a connector, by the connector's name.
 	under map[string]*signIn
-}
-
-// callback is what the authorization server sent to the redirect address: an authorization, or the error it gave.
-type callback struct {
-	authorization connectors.Authorization
-	err           error
 }
 
 // NewSignIns returns the sign-ins of the core that runs in run, each ended, telling nothing, when run ends or the
 // sign-ins are closed.
 func NewSignIns(run context.Context) *SignIns {
 	run, stop := context.WithCancel(run)
-	return &SignIns{run: run, stop: stop, states: map[string]chan callback{}, under: map[string]*signIn{}}
+	return &SignIns{run: run, stop: stop, under: map[string]*signIn{}}
 }
 
 // Close ends every sign-in under way and returns after the last ended.
@@ -52,8 +44,6 @@ type signIn struct {
 	link        string
 	answer      string
 	err         error
-	// states are the states of its links, guarded by the SignIns' mu.
-	states []string
 }
 
 // give sets the link, or the answer and the core's error, of the sign-in once.
@@ -74,22 +64,11 @@ func (s *signIn) linked() bool {
 	}
 }
 
-// fetch returns the fetch of the sign-in p: it keeps the state of the link, gives p the link, and waits for the
-// callback of the state or the end of ctx.
-func (s *SignIns) fetch(p *signIn) connectors.Fetch {
+// fetch returns the fetch of the sign-in p: it waits at the return for what the authorization server sends to the
+// state of the link, and gives p the link once the wait is held.
+func (m *Manager) fetch(p *signIn) connectors.Fetch {
 	return func(ctx context.Context, link, state string) (connectors.Authorization, error) {
-		got := make(chan callback, 1)
-		s.mu.Lock()
-		s.states[state] = got
-		p.states = append(p.states, state)
-		s.mu.Unlock()
-		p.give(link, "", nil)
-		select {
-		case c := <-got:
-			return c.authorization, c.err
-		case <-ctx.Done():
-			return connectors.Authorization{}, ctx.Err()
-		}
+		return m.ret.Await(ctx, state, func() { p.give(link, "", nil) })
 	}
 }
 
@@ -119,44 +98,13 @@ func (s *SignIns) forget(name string) {
 	}
 }
 
-// end forgets the sign-in p of the connector name and its states.
+// end forgets the sign-in p of the connector name.
 func (s *SignIns) end(name string, p *signIn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.under[name] == p {
 		delete(s.under, name)
 	}
-	for _, state := range p.states {
-		delete(s.states, state)
-	}
-}
-
-// take returns where the sign-in of the state gives what it was sent, once, and whether the state was known.
-func (s *SignIns) take(state string) (chan callback, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	got, ok := s.states[state]
-	delete(s.states, state)
-	return got, ok
-}
-
-// Authorize gives the sign-in of the state, once, the authorization, and reports whether the state was known.
-func (s *SignIns) Authorize(state string, a connectors.Authorization) bool {
-	got, ok := s.take(state)
-	if ok {
-		got <- callback{authorization: a}
-	}
-	return ok
-}
-
-// Refuse gives the sign-in of the state, once, the error code and the description the authorization server sent, and
-// reports whether the state was known.
-func (s *SignIns) Refuse(state, code, description string) bool {
-	got, ok := s.take(state)
-	if ok {
-		got <- callback{err: connectors.RefusalError{Code: code, Description: description}}
-	}
-	return ok
 }
 
 // signInFor is what a sign-in is for: the words that ask the owner to open its link, the end of a sign-in that
@@ -299,7 +247,7 @@ func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, p *signI
 		return nil, nil, err
 	}
 	s.OAuth = m.vault.oauth(c.Name, nil)
-	definitions, err = m.client.SignIn(ctx, s, m.signIns.fetch(p))
+	definitions, err = m.client.SignIn(ctx, s, m.fetch(p))
 	failed, err = apart(err)
 	return definitions, failed, err
 }

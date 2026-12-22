@@ -352,7 +352,7 @@ func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessa
 		return tools.Result{}, core
 	}
 	if errors.Is(err, connectors.ErrUnauthorized) {
-		text, err := m.unauthorized(ctx, connector, calling(connector))
+		text, err := m.begin(ctx, connector, calling(connector))
 		return tools.Result{Content: text, IsError: true}, err
 	}
 	if errors.Is(err, connectors.ErrTooLarge) {

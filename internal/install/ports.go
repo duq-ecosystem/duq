@@ -26,8 +26,6 @@ type Dialogue interface {
 	Choose(ctx context.Context, question string, options []Option) (string, error)
 	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it.
 	Ask(ctx context.Context, question Question, check Check) (string, error)
-	// Tell shows line as a line of its own.
-	Tell(line string) error
 	// Done shows that the installation is over: the title, and a note that is not empty where there is room for it.
 	Done(title, note string) error
 }

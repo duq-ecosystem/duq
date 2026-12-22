@@ -23,9 +23,7 @@ type service struct {
 }
 
 // Pipeline: The services beside the core become healthy on the real Docker Compose.
-// The runtime is the test's own executable file: the service engine mounts it, and nothing runs it. The profile edge
-// is left out: it publishes the ports 80 and 443 of the machine, which a runner does not keep free; the production
-// installation verifies it.
+// The runtime is the test's own executable file: the service engine mounts it, and nothing runs it.
 func TestTheServicesBesideTheCoreBecomeHealthy(t *testing.T) {
 	t.Parallel()
 	image := builtImage(t)
@@ -36,7 +34,7 @@ func TestTheServicesBesideTheCoreBecomeHealthy(t *testing.T) {
 	}
 	project := uniqueProject(t)
 	lines := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": project, "DUQ_IMAGE": image,
-		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t),
+		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t),
 		"DUQ_ENGINE": withRuntime(t), "DUQ_ENGINE_RUNTIME": runtime, "COMPOSE_PROFILES": "runtime"})
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)

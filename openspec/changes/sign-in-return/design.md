@@ -24,49 +24,30 @@ take what the browser brought to the site by a request it opens itself.
 ## Goals / Non-Goals
 
 **Goals:** one redirect address and one client document for every installation; an installation with no inbound
-connection at all; the code exchanged only by the installation that holds the verifier; the hub knows nothing of an
-installation beyond one wait under way.
+connection at all; the code exchanged only by the installation that holds the verifier.
 
-**Non-Goals:** anything of a hub of agents beyond the return of a sign-in; a deployment of the hub by the pipeline;
-servers that need a pre-registered client.
+**Non-Goals:** the hub itself (its server, configuration, stack and deployment), which is a separate service in a
+repository of its own (proposal, decision c); servers that need a pre-registered client.
 
 ## Decisions
 
-### D-1 The hub is a program of this repository, in the same image
+### D-1 The hub is an outside system; its client is `internal/connectors/hub`
 
-`cmd/duq-hub` is the composition root: `main` calls one function, `run`, given what it takes of the machine (the
-lookup of the environment, the function that listens, the standard output, the signal context), as `cmd/duq` and
-`cmd/duq-node` are built. `internal/hub` holds the hub's handler and the core's client of the hub, so that the wire
-form of the hub (paths, the form field, the JSON of an outcome) has one place, as `internal/tunnel` has the node's.
-The `Dockerfile` builds `./cmd/duq-hub` beside `./cmd/duq` and `./cmd/duq-node` and copies it to
-`/usr/local/bin/duq-hub`; the image's entrypoint stays `duq`, and the hub's stack names `duq-hub` as its entrypoint.
-One image keeps one pipeline, one scan and one version for all three programs. Alternative, an image of its own:
-a second build, push and digest for a program of one package; rejected.
+The hub is the project's site. This repository neither builds nor runs it, and the image a user downloads holds no
+program of it: the core calls it, as it calls Telegram. What the core needs of it is three addresses of
+`DUQ_HUB_URL`: `/oauth/client.json` (Duq's Client ID Metadata Document, which the authorization server fetches),
+`/oauth/callback` (the redirect address, where the browser returns) and `/oauth/outcome` (where the core waits). The
+first two are only named by the core, in the client document and in a registration; the third is the one the core
+requests (D-2).
 
-The hub serves plain HTTP on `DUQ_HUB_ADDR`; HTTPS, the certificate and the ports 80 and 443 of the site are the
-site's web server's (D-9). The hub derives nothing from a request's headers (`Host`, `X-Forwarded-*`): every address
-it writes is built from `DUQ_HUB_URL`. On SIGTERM or SIGINT the hub
-calls `http.Server.Close`: every wait under way ends at once, since a wait cannot outlive the process that holds it.
+`internal/connectors/hub` is the core's client of the hub: `Client`, `NewClient(transport, url, bodyLimit)`,
+implementing `connectors.Return`, and the wire form of a wait (`OutcomePath`, the form field, the JSON object of an
+outcome) in one place. It sits beside `internal/connectors/mcp` and `internal/connectors/registry`, the other clients
+of the connectors, imports the standard library and `internal/connectors`, and is imported only by `cmd/duq`.
+Alternative, a package that holds the client and the hub's server together: rejected by the owner, since the server
+is not this repository's.
 
-### D-2 What the hub serves
-
-Exactly three routes; any other answers 404.
-
-- `GET /oauth/client.json`: `connectors.ClientDocument(DUQ_HUB_URL)` as JSON (`application/json`), the same bytes for
-  every installation: `client_id` `<hub>/oauth/client.json`, `client_name` `Duq`, `redirect_uris`
-  `["<hub>/oauth/callback"]`, `grant_types` `["authorization_code","refresh_token"]`, `response_types` `["code"]`,
-  `token_endpoint_auth_method` `none`. The document is built once at start.
-- `POST /oauth/outcome`, the form field `state` (`application/x-www-form-urlencoded`, read by `Request.ParseForm`,
-  whose body bound is the standard library's): an installation waits for the outcome of the sign-in whose link
-  carries that `state` (D-3).
-- `GET /oauth/callback`: the redirect address. With a `state` some installation waits for, the hub hands the query's
-  `code`, `state`, `iss`, `error` and `error_description`, as they were sent, to that wait, forgets the wait, and
-  answers 200 `Signed in. Return to the chat with Duq.`, or 200 `Not signed in. Return to the chat with Duq.` when the
-  query has an `error`; it repeats nothing of the query. With any other `state`, 404
-  `This sign-in link is no longer good. Ask Duq to connect the server again.`. The pages are `text/plain` with
-  `X-Content-Type-Options: nosniff`, as the core's pages were; their texts move from `internal/api` to `internal/hub`.
-
-### D-3 One request per sign-in, its headers first
+### D-2 One request per sign-in, its headers first
 
 The core's `fetch` of a sign-in calls `Return.Await(ctx, state, ready)`; `hub.Client.Await`:
 
@@ -80,11 +61,12 @@ The core's `fetch` of a sign-in calls `Return.Await(ctx, state, ready)`; `hub.Cl
 5. returns the context's error when the context ended, and otherwise wraps `connectors.ErrReturn` around a failure
    of the transport or a body that ended without a whole object.
 
-The hub, on `POST /oauth/outcome` with a non-empty `state`: refuses 409 when a wait for the same `state` is under way,
-and 503 when `DUQ_HUB_WAITERS` waits are under way; otherwise it records the wait, writes the status 200 with
-`Content-Type: application/json`, flushes the headers (`http.Flusher`), and waits for the callback of that `state` or
-the end of the request's context. On the callback it writes the object and returns; on the end of the context it
-forgets the wait. An empty `state` is 400.
+What the core expects of the hub (`connector-sign-in`, `What the core expects of the hub`): on
+`POST /oauth/outcome` with a non-empty `state`, 409 when a wait for the same `state` is under way and 503 when the
+hub holds no more waits; otherwise the status 200 with `Content-Type: application/json` and the headers sent at
+once, then, on the callback of that `state`, one JSON object with `code`, `state` and `iss`, or `error` and
+`error_description`, as the authorization server sent them, each empty member left out. An empty `state` is 400. The
+end of the request ends the wait.
 
 Why the headers first: the link is given only after the hub holds the `state`, so a browser can never return before
 its wait exists, and the hub needs no store of an outcome nobody waits for.
@@ -98,16 +80,15 @@ long-held request `A-18` allows by its design being named here: the answer is th
 The bound of the time before a link (`DUQ_CONNECTORS_TIMEOUT`, `SignInStart`) covers the hub's headers: a hub that
 does not answer in it ends the sign-in as one that did not start in time, as today.
 
-### D-4 Who may take an outcome, and what an attacker gains
+### D-3 Who may take an outcome, and what an attacker gains
 
 - **The first wait for a `state` is the only one.** The `state` is known only to the installation until the link is
   given, and the link is given only after the hub answered the wait's headers; a second wait for a `state` under way
   is 409. Nobody but the installation can therefore wait for its outcome. No account, key or registration of an
   installation exists at the hub.
-- **The `state` is unguessable.** The SDK makes it by `crypto/rand.Text()`, 128 bits; the hub keeps its SHA-256 only
-  (D-5). Guessing a `state` under way gives the 404 page.
-- **What the hub sees:** the one-time authorization `code`, the `state`, the `iss`, or the service's error, for the
-  instant between the callback and the write of the waiting response. The `code` is bound to the PKCE challenge
+- **The `state` is unguessable.** The SDK makes it by `crypto/rand.Text()`, 128 bits.
+- **What the hub sees:** the one-time authorization `code`, the `state`, the `iss`, or the service's error, as it
+  passes from the callback to the waiting response. The `code` is bound to the PKCE challenge
   (RFC 7636 §4.2, S256); the verifier never leaves the installation and is sent only to the token endpoint, over TLS.
   An attacker who reads the hub's memory, or the code in the browser's history or a `Referer` (RFC 9700 §4.2, §4.3),
   cannot redeem the code (RFC 7636 §1; RFC 8252 §8.1; RFC 9700 §4.2.4), and a code of its own injected through the
@@ -117,20 +98,12 @@ does not answer in it ends the sign-in as one that did not start in time, as tod
 - **Mix-up** (RFC 9700 §4.4): one redirect address for all authorization servers, as one per installation was before;
   the SDK checks `iss` when the authorization server advertises RFC 9207, as before. Unchanged.
 
-### D-5 What the hub keeps
-
-`hub.waits`: a map from `sha256.Sum256([]byte(state))` to a channel of one outcome, guarded by a mutex, with its count
-bounded by `DUQ_HUB_WAITERS`. Keyed by the hash, a wait costs a fixed size whatever the length of the `state` sent.
-Nothing else: no database, no file, no table, no log of a query, a `code` or a `state` (the hub logs its start, its
-listening address and a failure to serve, by `log/slog` in JSON to the standard output, as the core does). A restart
-loses every wait: each waiting installation's body ends, `Await` returns `ErrReturn`, and the notice is Duq's failure.
-
-### D-6 The core's side
+### D-4 The core's side
 
 - `internal/connectors` gains the port `Return` with one method,
   `Await(ctx context.Context, state string, ready func()) (Authorization, error)`, and the error `ErrReturn`, whose
   text is `the return of the sign-in failed`. `ClientPath`, `CallbackPath` and `ClientDocument` stay there, with the
-  argument named for the hub's address; `internal/hub` adds `OutcomePath`.
+  argument named for the hub's address; `internal/connectors/hub` adds `OutcomePath`.
 - `manager.Dependencies` gains `Return`; `manager.Config.PublicURL` becomes `HubURL`, given to `ClientDocument`.
   `SignIns` loses `states`, `callback`, `take`, `Authorize`, `Refuse` and `signIn.states`; `end` forgets the sign-in
   of the connector only. The fetch of a sign-in, a method of the manager, is
@@ -140,32 +113,27 @@ loses every wait: each waiting installation's body ends, `Await` returns `ErrRet
   error of the request that began the sign-in. A context ended by the sign-in's time stays the server's side and is
   told as today (`signInEnd`).
 - `Manager.unauthorized` and its text are deleted: a server that answers 401 always begins a sign-in.
-- The removal of a connector cancels the sign-in's context, which ends the wait's request; the hub forgets the wait,
-  and a later callback is 404, as `A removed connector keeps no token` of `connector-hardening` states.
+- The removal of a connector cancels the sign-in's context, which ends the wait's request, as `A removed connector
+  keeps no token` of `connector-hardening` states.
 - `connectorstest` gains `Return`, the return in memory: `Await` records the `state`, calls `ready` and waits;
   `Authorize(state, a)` and `Refuse(state, code, description)` hand it an outcome once and report whether a wait of
-  that `state` was under way. The manager's tests use it where they called `SignIns.Authorize` and `Refuse`.
+  that `state` was under way; `Fail(state, err)` ends it with `err`, as a hub that cuts it, and the field `Refused`
+  ends every wait before it is held, as a hub that refuses it. The manager's tests use it where they called
+  `SignIns.Authorize` and `Refuse`.
 
-### D-7 Configuration
+### D-5 Configuration
 
 - The core: `DUQ_HUB_URL`, of the type `environment.Origin` (`https://<host>` without a path, a query or a fragment;
   the rule of `publicaddress.Valid`, moved), required and not empty, read in `ConnectorsConfig`. Deleted:
   `PublicConfig`, `publicURL`, `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_ADDR`, the third listener of `listen` and
   `addresses.public`.
-- `deploy/.env.example`: `DUQ_HUB_URL=https://duq.example` with the comment "Address of the project's hub, where the
+- `deploy/.env.example`: `DUQ_HUB_URL` set to the product's site with the comment "Address of the project's hub, where the
   owner's browser returns after a sign-in to an MCP server and where Duq takes its outcome.", and no `DUQ_PUBLIC_*`.
   `deploy/compose.yaml` passes `DUQ_HUB_URL: ${DUQ_HUB_URL:?}` to the core.
-- The hub (`cmd/duq-hub`): `DUQ_HUB_URL` (`environment.Origin`, its own address, which its document names),
-  `DUQ_HUB_ADDR` (the `host:port` it listens on), `DUQ_HUB_WAITERS` (`environment.Positive`),
-  `DUQ_HUB_HEADER_TIMEOUT` (`environment.Seconds`, `http.Server.ReadHeaderTimeout`). Each is required; none has a
-  default in code; a wrong one stops the hub with `duq-hub: <variable>: …` and the exit code 1.
-- `deploy/hub/.env.example`: `DUQ_IMAGE=ghcr.io/duq-ecosystem/duq:latest`, `DUQ_HUB_URL=https://duq.example`,
-  `DUQ_HUB_PORT=8082` (the port on `127.0.0.1` the site's web server forwards to), `DUQ_HUB_WAITERS=1000`,
-  `DUQ_HUB_HEADER_TIMEOUT=10`; `deploy/hub/compose.yaml` sets `DUQ_HUB_ADDR: ":8080"`.
 - `deploy/.env.example` holds `DUQ_HUB_URL` set to the product's site, the one place that address is
   written (the lead's decision a); every example of specs, tests and documents is `https://duq.example`.
 
-### D-8 Dynamic registration and pre-registered clients
+### D-6 Dynamic registration and pre-registered clients
 
 - **Client ID Metadata Document:** every installation presents the one `client_id` `<hub>/oauth/client.json`; the
   authorization server fetches it from the hub and checks `redirect_uri` against it (MCP authorization, "Client ID
@@ -179,20 +147,7 @@ loses every wait: each waiting installation's body ends, `Await` returns `ErrRet
   that possible later, but such a client's secret could not be given to open-source installations, and the SDK
   configuration Duq uses has no such client: unchanged, unsupported, and not part of this change.
 
-### D-9 The hub's stack
-
-`deploy/hub/compose.yaml`, not embedded and not used by the installer, runs one service, `hub`: the image
-`${DUQ_IMAGE:?}`, `entrypoint: ["/usr/local/bin/duq-hub"]`, the variables of D-7, the port
-`127.0.0.1:${DUQ_HUB_PORT:?}:8080`, `restart: unless-stopped`, the logging of the core's services. No web server, no
-certificate, no volume: the site's web server, which the project's operator runs, terminates HTTPS for
-`DUQ_HUB_URL` and forwards `/oauth/` of the site to `127.0.0.1:<DUQ_HUB_PORT>`. `deploy/hub/README.md` says so in one
-sentence, and that the forwarding must hold a request open at least `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds and pass
-the response's headers before its body (nginx: `proxy_read_timeout`, `proxy_buffering off`), or a wait is cut.
-
-The operator starts and upgrades it with `docker compose --file deploy/hub/compose.yaml --env-file <file> up -d
---wait`.
-
-### D-10 An upgrade removes the service `edge`
+### D-7 An upgrade removes the service `edge`
 
 `duq install` starts the stack today with `docker compose up -d --wait` (`internal/install/engine.go`); Docker Compose
 leaves running, and only warns about, a container of a service the new `compose.yaml` no longer names. An
@@ -202,15 +157,12 @@ code of migration is written.
 
 ## Structure
 
-Packages, what each imports, and who imports it; `.golangci.yaml` gains a strict rule for each new package and loses
+Packages, what each imports, and who imports it; `.golangci.yaml` gains a strict rule for the new package and loses
 the rule of `internal/publicaddress`:
 
-- `internal/hub` (new): the handler (`New(Config) http.Handler`, `Config{URL string; Waiters int}`), the waits, and
-  `Client` (`NewClient(transport http.RoundTripper, url string, bodyLimit int64)`) implementing `connectors.Return`;
-  `OutcomePath`. Imports the standard library and `internal/connectors`; imported only by `cmd/duq` and
-  `cmd/duq-hub`.
-- `cmd/duq-hub` (new): the composition root of the hub. Imports the standard library, `internal/hub` and
-  `internal/environment`.
+- `internal/connectors/hub` (new): `Client` (`NewClient(transport http.RoundTripper, url string, bodyLimit int64)`)
+  implementing `connectors.Return`; `OutcomePath`; the JSON object of an outcome. Imports the standard library and
+  `internal/connectors`; imported only by `cmd/duq`.
 - `internal/connectors`: `Return`, `ErrReturn`; `ClientDocument(hubURL)`. Standard library and `internal/tools`.
 - `internal/connectors/manager`: `Dependencies.Return`, `Config.HubURL`, the fetch through `Return`, `apart` with
   `ErrReturn`; `unauthorized` deleted; `SignIns` without states. Imports unchanged.
@@ -225,11 +177,10 @@ the rule of `internal/publicaddress`:
   `keyPublicPort` deleted from `config.go`; `placement.profiles` takes the engine only; `Dialogue.Tell` deleted from
   `ports.go`; `internal/publicaddress` no longer imported.
 - `internal/install/screen`: `Plain.Tell` and `Styled.Tell` deleted.
-- `Dockerfile`, `deploy/compose.yaml`, `deploy/.env.example`, `deploy/hub/` (D-1, D-7, D-9).
+- `deploy/compose.yaml`, `deploy/.env.example` (D-5, D-7).
 
-Libraries: the standard library only (`net/http`, `crypto/sha256`, `encoding/json`, `log/slog`). Read: the SDK's
-`auth/authorization_code.go` v1.9.1 in the module cache (`state`, verifier, `iss`); `net/http`'s `Flusher` and
-`Server.Close` (pkg.go.dev/net/http). Written by hand: the table of waits, which no library offers.
+Libraries: the standard library only (`net/http`, `encoding/json`, `io`). Read: the SDK's
+`auth/authorization_code.go` v1.9.1 in the module cache (`state`, verifier, `iss`).
 
 ## Sources
 
@@ -254,13 +205,11 @@ Libraries: the standard library only (`net/http`, `crypto/sha256`, `encoding/jso
 
 ## Risks / Trade-offs
 
-- [The hub is a single point every sign-in passes] → It holds only waits; its failure ends the sign-ins under way as
-  Duq's failure, told by the model; kept grants and their renewals never pass the hub.
-- [A wait cut by a proxy, the network or a restart] → The sign-in ends as Duq's failure; nothing retries; the owner
-  asks again. The site's web server must not cut a held request (D-9).
-- [Anybody can open waits up to `DUQ_HUB_WAITERS`] → The hub answers 503 beyond it and stays up; a rate limit is not
-  part of this change.
-- [The hub sees authorization codes] → Useless without the verifier (D-4); the hub writes none to a log.
+- [The hub is a single point every sign-in passes] → Its failure ends the sign-ins under way as Duq's failure, told by
+  the model; kept grants and their renewals never pass the hub.
+- [A wait cut by a proxy, the network or a restart of the hub] → The sign-in ends as Duq's failure; nothing retries;
+  the owner asks again.
+- [The hub sees authorization codes] → Useless without the verifier (D-3).
 - [The page says `Signed in` before the installation exchanged the code] → As before this change; the outcome of the
   exchange reaches the owner as the model's answer.
 - [A grant kept under the old address's client is refused at its renewal] → Duq asks for a sign-in again (decision e).
@@ -269,10 +218,9 @@ Libraries: the standard library only (`net/http`, `crypto/sha256`, `encoding/jso
 
 ## Migration Plan
 
-1. The operator runs the hub's stack on the site's machine with the image of the change's commit, forwards `/oauth/`
-   of the site to it, and checks `https://<the site>/oauth/client.json` from another machine.
-2. The change is merged; the pipeline deploys
-   production; the installer drops `DUQ_PUBLIC_*` from `.env` and adds `DUQ_HUB_URL`, and starts the stack with
-   `up -d --wait --remove-orphans` (D-10), which removes the container of `edge` an installation that served its
-   address itself still runs.
+1. The hub runs at the product's site, from its own repository, and `https://<the site>/oauth/client.json` answers
+   from another machine.
+2. The change is merged; the pipeline deploys production; the installer drops `DUQ_PUBLIC_*` from `.env` and adds
+   `DUQ_HUB_URL`, and starts the stack with `up -d --wait --remove-orphans` (D-7), which removes the container of
+   `edge` an installation that served its address itself still runs.
 3. Rollback: the previous release; its `.env` questions ask for the public address again.

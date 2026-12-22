@@ -17,6 +17,7 @@ import (
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
@@ -28,7 +29,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
-	"github.com/duq-ecosystem/duq/internal/publicaddress"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -73,31 +73,12 @@ type config struct {
 	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
 	EngineName
 	ConnectorsConfig
-	PublicConfig
-}
-
-// PublicConfig is the address the owner's browser reaches Duq at, https://<host> or empty, and the address the core
-// serves it on.
-type PublicConfig struct {
-	URL  publicURL `env:"DUQ_PUBLIC_URL,required"`
-	Addr string    `env:"DUQ_PUBLIC_ADDR,required,notEmpty"`
-}
-
-// publicURL is a public address, https://<host> without a path; the empty value is never read into it.
-type publicURL string
-
-// UnmarshalText reads the address, and refuses one that is not https://<host> without a path.
-func (u *publicURL) UnmarshalText(text []byte) error {
-	if !publicaddress.Valid(string(text)) {
-		return fmt.Errorf("not empty or https://<host> without a path: %q", text)
-	}
-	*u = publicURL(text)
-	return nil
 }
 
 // ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call of an
-// MCP server may take, the seconds a sign-in to one may take, and the bounds of what a server sends: the tools kept
-// of it, the bytes of a tool's description and schema, of a call's result, and of one response.
+// MCP server may take, the seconds a sign-in to one may take, the hub a sign-in returns through, and the bounds of what
+// a server or the hub sends: the tools kept of a server, the bytes of a tool's description and schema, of a call's
+// result, and of one response.
 type ConnectorsConfig struct {
 	RegistryURL   environment.WebAddress `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
 	SearchLimit   environment.Positive   `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
@@ -107,15 +88,14 @@ type ConnectorsConfig struct {
 	TextLimit     environment.Positive   `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
 	ResultLimit   environment.Positive   `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
 	BodyLimit     environment.Positive   `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
+	HubURL        environment.Origin     `env:"DUQ_HUB_URL,required,notEmpty"`
 }
 
 // manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns of Duq at the public address publicURL, that tells the shipped servers first,
-// reaches the servers and the registry through transport, gives the core the end of a sign-in by notify and logs to
-// log.
+// in keys, signed in to by signIns, each returning through the hub, that tells the shipped servers first, reaches the
+// servers, the registry and the hub through transport, gives the core the end of a sign-in by notify and logs to log.
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
-	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, notify func(ctx context.Context, text string),
-	log *slog.Logger,
+	transport http.RoundTripper, signIns *manager.SignIns, notify func(ctx context.Context, text string), log *slog.Logger,
 ) (*manager.Manager, error) {
 	timeout := c.Timeout.Duration()
 	servers, serversErr := mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log)
@@ -126,8 +106,9 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 	return manager.New(manager.Dependencies{
 		Store: store, ToolStore: toolStore, Servers: servers, Registry: catalogue,
 		Featured: featured(), Keys: keys, SignIns: signIns, Notify: notify,
+		Return: hub.NewClient(transport, string(c.HubURL), int64(c.BodyLimit)),
 	}, manager.Config{
-		PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
+		HubURL: string(c.HubURL), SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
 		Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
 	}), nil
 }
@@ -192,7 +173,7 @@ func (p program) core(ctx context.Context) error {
 			return err
 		}
 		defer s.signIns.Close()
-		return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
+		return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr}), s.engine.Close())
 	})
 }
 
@@ -232,9 +213,9 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: string(cfg.URL)}
+	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision}
 	s.signIns = manager.NewSignIns(ctx)
-	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.notify, log)
+	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, s.notify, log)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
 	}
@@ -277,13 +258,11 @@ type server struct {
 	agent *agent.Agent
 	// revision is the build revision the core reports.
 	revision string
-	// publicURL is the address the owner's browser reaches Duq at, or empty.
-	publicURL string
 }
 
-// addresses are where the core listens: for HTTP, for nodes, and for the public address.
+// addresses are where the core listens: for HTTP and for nodes.
 type addresses struct {
-	http, nodes, public string
+	http, nodes string
 }
 
 // run checks the channel, listens at the addresses through open, and serves until ctx ends or a part fails.
@@ -294,19 +273,18 @@ func (s *server) run(ctx context.Context, open func(ctx context.Context, addr st
 	if err := s.agent.Start(ctx); err != nil {
 		return err
 	}
-	listener, nodesListener, publicListener, err := listen(ctx, open, addrs)
+	listener, nodesListener, err := listen(ctx, open, addrs)
 	if err != nil {
 		return err
 	}
-	httpServer, publicServer, linkServer := s.servers(ctx)
+	httpServer, linkServer := s.servers(ctx)
 	s.log.Info("listening", "addr", listener.Addr().String())
 
 	work, stopWork := context.WithCancel(ctx)
 	defer stopWork()
-	// served receives the end of the HTTP server, of the public one and of the link of the nodes.
-	served := make(chan error, 3)
+	// served receives the end of the HTTP server and of the link of the nodes.
+	served := make(chan error, 2)
 	go func() { served <- httpServer.Serve(listener) }()
-	go func() { served <- publicServer.Serve(publicListener) }()
 	go func() { served <- linkServer.Serve(nodesListener) }()
 	agentStopped := make(chan error, 1)
 	go func() { agentStopped <- s.agent.Run(work) }()
@@ -322,15 +300,15 @@ func (s *server) run(ctx context.Context, open func(ctx context.Context, addr st
 	stopWork()
 	linkServer.Stop()
 	shutdown := context.WithoutCancel(ctx)
-	return errors.Join(failure, httpServer.Shutdown(shutdown), publicServer.Shutdown(shutdown))
+	return errors.Join(failure, httpServer.Shutdown(shutdown))
 }
 
-// servers returns the HTTP server of the health check and of the lookup of a node, the public one, whose requests
-// live in ctx, and the server of the link of the nodes.
-func (s *server) servers(ctx context.Context) (httpServer, publicServer *http.Server, linkServer *grpc.Server) {
+// servers returns the HTTP server of the health check and of the lookup of a node, whose requests live in ctx, and the
+// server of the link of the nodes.
+func (s *server) servers(ctx context.Context) (httpServer *http.Server, linkServer *grpc.Server) {
 	linkServer = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
 	linkServer.RegisterService(s.nodes.Service())
-	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns)), linkServer
+	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), linkServer
 }
 
 // notify gives Duq the text as a notice, and logs a notice the agent could not take: a sign-in that ends has nobody
@@ -343,20 +321,19 @@ func (s *server) notify(ctx context.Context, text string) {
 
 // httpServer returns the HTTP server of the routes, whose requests live in ctx.
 func (s *server) httpServer(ctx context.Context, routes http.Handler) *http.Server {
-	return &http.Server{ //nolint:gosec // G112: both ports are published on loopback only; the public requests are taken by the edge or the owner's web server in front of the public port.
+	return &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
 		Handler:     routes,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 }
 
-// listen listens through open at the addresses for HTTP, for nodes and for the public address. A failure names the
-// variable of its address and closes the listeners opened before it.
+// listen listens through open at the addresses for HTTP and for nodes. A failure names the variable of its address and
+// closes the listeners opened before it.
 func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses,
-) (listener, nodesListener, publicListener net.Listener, err error) {
+) (listener, nodesListener net.Listener, err error) {
 	var opened []net.Listener
 	for _, at := range []struct{ variable, addr string }{
 		{environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), addrs.http}, {environment.Name(func(c *config) *string { return &c.NodesAddr }), addrs.nodes},
-		{environment.Name(func(c *PublicConfig) *string { return &c.Addr }), addrs.public},
 	} {
 		l, err := open(ctx, at.addr)
 		if err != nil {
@@ -364,11 +341,11 @@ func listen(ctx context.Context, open func(ctx context.Context, addr string) (ne
 			for _, o := range opened {
 				err = errors.Join(err, o.Close())
 			}
-			return nil, nil, nil, err
+			return nil, nil, err
 		}
 		opened = append(opened, l)
 	}
-	return opened[0], opened[1], opened[2], nil
+	return opened[0], opened[1], nil
 }
 
 // notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.

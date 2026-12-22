@@ -331,12 +331,6 @@ func (s *Styled) spinner() spinner.Spinner {
 	}
 }
 
-// Tell shows line as a line of its own.
-func (s *Styled) Tell(line string) error {
-	_, err := fmt.Fprintln(s.lines, line)
-	return err
-}
-
 // Done shows a check mark with the title, and the note dim under it unless the note is empty.
 func (s *Styled) Done(title, note string) error {
 	if _, err := fmt.Fprintln(s.lines, mark(true, title)); err != nil || note == "" {

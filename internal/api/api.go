@@ -1,5 +1,5 @@
-// Package api is the inbound HTTP adapter of the core: the identifier of every request, the health check, the lookup
-// of a node and the routes of the public address.
+// Package api is the inbound HTTP adapter of the core: the identifier of every request, the health check and the lookup
+// of a node.
 package api
 
 import (

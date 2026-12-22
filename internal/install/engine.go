@@ -39,16 +39,6 @@ func placed(adapter engineadapter.Adapter) placement {
 	return placement{service: CoreService}
 }
 
-// profiles returns the Compose profiles of the stack, joined by a comma: the engine's, and edge when Duq serves its
-// public address itself.
-func (p placement) profiles(edge bool) string {
-	profiles := []string{p.profile}
-	if edge {
-		profiles = append(profiles, "edge")
-	}
-	return strings.Join(slices.DeleteFunc(profiles, func(s string) bool { return s == "" }), ",")
-}
-
 // start starts the stack of the installation on the engine of p. For an engine without a runtime it first removes the
 // runtime's service, which Docker Compose leaves running once its profile is not active.
 func start(ctx context.Context, stack Stack, p placement, stdout, stderr io.Writer) error {
@@ -58,7 +48,7 @@ func start(ctx context.Context, stack Stack, p placement, stdout, stderr io.Writ
 			return err
 		}
 	}
-	return stack.Compose(ctx, []string{"up", "-d", "--wait"}, stdout, stderr)
+	return stack.Compose(ctx, []string{"up", "-d", "--wait", "--remove-orphans"}, stdout, stderr)
 }
 
 // engineAdapter returns the engine adapter of engines named name; an unknown name is an error that names the engines.

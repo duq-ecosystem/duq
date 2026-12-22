@@ -37,7 +37,7 @@ func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 	if got := env(t, o.Dir); !maps.Equal(got, want) {
 		t.Errorf(".env after Switch is %v; want %v", got, want)
 	}
-	if len(s.calls) != 1 || s.calls[0].args != "up -d --wait" {
+	if len(s.calls) != 1 || s.calls[0].args != "up -d --wait --remove-orphans" {
 		t.Errorf("Switch ran %v; want the start of the stack alone", s.calls)
 	}
 }
@@ -92,26 +92,5 @@ func TestADirectoryWithoutAnInstallationIsRefused(t *testing.T) {
 	_, _, err := switched(t, nil, provider, false)
 	if err == nil || !strings.Contains(err.Error(), ".env") {
 		t.Errorf("Switch without an installation = %v; want an error that names .env", err)
-	}
-}
-
-func TestASwitchOfTheEngineKeepsTheEdge(t *testing.T) {
-	t.Parallel()
-	existing := with(installation(provider), "DUQ_PUBLIC_URL", "https://duq.example", "DUQ_PUBLIC_EDGE", "true",
-		"COMPOSE_PROFILES", "edge")
-	o, _, err := switched(t, existing, withRuntime, true)
-	if err != nil {
-		t.Fatalf("Switch(%q) = %v; want nil", withRuntime, err)
-	}
-	if got := env(t, o.Dir)["COMPOSE_PROFILES"]; got != "runtime,edge" {
-		t.Errorf("COMPOSE_PROFILES after Switch is %q; want %q", got, "runtime,edge")
-	}
-}
-
-func TestAChoiceThatIsNeitherTrueNorFalseStopsTheSwitch(t *testing.T) {
-	t.Parallel()
-	existing := with(installation(provider), "DUQ_PUBLIC_URL", "https://duq.example", "DUQ_PUBLIC_EDGE", "yes")
-	if _, _, err := switched(t, existing, withRuntime, true); err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
-		t.Errorf("Switch with DUQ_PUBLIC_EDGE=yes = %v; want an error that names DUQ_PUBLIC_EDGE", err)
 	}
 }
