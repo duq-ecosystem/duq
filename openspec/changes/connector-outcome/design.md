@@ -64,13 +64,13 @@ How an error of the authorization server travels, read in the module cache:
   `server.tell` becomes `server.notify`: it calls `Agent.Notify` and logs an error, since the goroutine of a
   sign-in has nobody to return it to.
 - **D-7 One value for the authorization server's error.** `internal/connectors` gains
-  `Refusal{Code, Description string}`, an error whose text is
+  `RefusalError{Code, Description string}`, an error whose text is
   `the authorization server refused with the error %q` and, with a description, ` and the description %q`. The
   quoted form keeps a line break or a bracket of the service's text inside the quotes, so that it cannot forge a
   line of the context. The manager's own type `refusal` is deleted. Two places make the value:
   - `SignIns.Refuse(state, code, description string) bool` gives the waiting `fetch`
-    `connectors.Refusal{code, description}`; it no longer returns a reason.
-  - `mcp.Client.SignIn` returns `connectors.Refusal{e.ErrorCode, e.ErrorDescription}` when the error of the
+    `connectors.RefusalError{code, description}`; it no longer returns a reason.
+  - `mcp.Client.SignIn` returns `connectors.RefusalError{e.ErrorCode, e.ErrorDescription}` when the error of the
     session holds an `*oauth2.RetrieveError` `e` whose `ErrorCode` is not empty (`errors.As`). An answer of the
     token endpoint without a code stays the error it is.
   `signInEnd` finds the value by `errors.As` in the branch it has for a refusal and returns
@@ -100,20 +100,20 @@ standard library, which every strict list allows:
   accepted by `received` and `start`. `context.go`: `noticeMark`, its line in `messageSeen`, the fourth argument
   of `system()`. `system.md`: the text of D-4. `turns.go`: the kind in the `switch` of `step`. `notice.go`:
   `Notify`. `command.go`: `send`, moved. `tell.go`: deleted. It imports what it imported, and `crypto/rand`.
-- `internal/connectors` — the ports. `ports.go`: the value `Refusal` and its text. Standard library only.
+- `internal/connectors` — the ports. `ports.go`: the value `RefusalError` and its text. Standard library only.
 - `internal/connectors/manager` — the application of the connectors. `manager.go`: `Dependencies.Notify`,
   `Manager.notify`. `signin.go`: `Refuse` with a description and one result, the type `refusal` deleted,
   `signInEnd` (D-7, D-9, D-10), `told` calling `notify`. It imports what it imported.
 - `internal/connectors/mcp` — the client of the servers, still the only importer of `golang.org/x/oauth2`.
-  `oauth.go`: `SignIn` returns the refusal of the token endpoint as `connectors.Refusal`.
+  `oauth.go`: `SignIn` returns the refusal of the token endpoint as `connectors.RefusalError`.
 - `internal/connectors/connectorstest` — the servers in memory end a sign-in with the error a test gives them,
-  so that the manager's tests give a `connectors.Refusal`; imported by tests only.
+  so that the manager's tests give a `connectors.RefusalError`; imported by tests only.
 - `internal/api` — the inbound HTTP adapter. `public.go`: the interface `SignIns` with
   `Refuse(state, code, description string) bool`; `callback` (D-8).
 - `cmd/duq` — the composition root. `core.go`: `server.notify` and the argument of `ConnectorsConfig.manager`.
 
 Ports: `agent.Agent` offers `New`, `Start`, `Run`, `Notify`. `api.SignIns` is `Authorize` and `Refuse` as above.
-`connectors.Servers.SignIn` promises `connectors.Refusal` for an answer of the token endpoint that names an error.
+`connectors.Servers.SignIn` promises `connectors.RefusalError` for an answer of the token endpoint that names an error.
 No interface gains a method.
 
 Stored: `input.received` with `"kind": "notice"` in the table `events`, with the keys every input has; no table,
@@ -138,7 +138,7 @@ pull request.
 | 1.3 the fourth argument of `system()` (and four lines of `system.md`) | 0 | 0 |
 | 1.4 the kind in the `switch` of `step` | 0 | 0 |
 | 1.5 `Tell` deleted, `send` moved | 0 | 9 |
-| 2.1 `connectors.Refusal`, its use in `mcp.Client.SignIn` | 13 | 0 |
+| 2.1 `connectors.RefusalError`, its use in `mcp.Client.SignIn` | 13 | 0 |
 | 2.2 `Refuse` with a description and one result, `refusal` deleted | 2 | 7 |
 | 2.3 the text of a link nobody used | 0 | 0 |
 | 2.4 the cut in `signInEnd` | 4 | 0 |

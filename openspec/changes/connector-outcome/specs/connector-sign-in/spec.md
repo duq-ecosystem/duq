@@ -43,7 +43,7 @@ did.
 ### Requirement: The authorization server's error reaches the model whole
 
 An error of the authorization server — the `error` and `error_description` of the callback's query, or of the
-answer of the token endpoint — SHALL end the sign-in as `connectors.Refusal` with that code and that description,
+answer of the token endpoint — SHALL end the sign-in as `connectors.RefusalError` with that code and that description,
 neither replaced nor left out, and the notice SHALL be
 `<title> did not sign in: the authorization server refused with the error "<code>" and the description
 "<description>"`, each in Go's quoted form; without a description, the text ends after the quoted code.
@@ -57,7 +57,7 @@ neither replaced nor left out, and the notice SHALL be
 
 #### Scenario: Pipeline: A refusal of the token endpoint is given with its code and description
 - **GIVEN** a sign-in under way whose link was given, to a server whose sign-in ends, once it has the
-  authorization, with the `connectors.Refusal` of the code `invalid_grant` and the description
+  authorization, with the `connectors.RefusalError` of the code `invalid_grant` and the description
   `Invalid code: this code has already been used`
 - **WHEN** the callback comes with its `state` and a code
 - **THEN** the notice is the same text as for that error of the callback
@@ -199,7 +199,7 @@ Neither SHALL be told as `<title> did not sign in`.
 its `state`, waits for what `fetch` returns, keeps the grant by `OAuth.Grants.Keep`, and returns the tools the
 server lists. The session SHALL be bounded by its context alone, not by the time of a call. An error of `fetch`
 SHALL end the sign-in with that error. An answer of the token endpoint that names an error SHALL end it with
-`connectors.Refusal` of that code and description. Over `sse` it SHALL return `ErrNoSignIn` before any request.
+`connectors.RefusalError` of that code and description. Over `sse` it SHALL return `ErrNoSignIn` before any request.
 
 #### Scenario: Pipeline: A sign-in is not bounded by the time of a call
 - **GIVEN** a client of the servers with the timeout of 30 seconds
@@ -218,7 +218,7 @@ SHALL end the sign-in with that error. An answer of the token endpoint that name
 #### Scenario: Pipeline: A token endpoint that names an error ends the sign-in as a refusal
 - **GIVEN** a token endpoint that answers 400 with `{"error":"invalid_grant","error_description":"used"}`
 - **WHEN** `fetch` returns an authorization
-- **THEN** `SignIn` returns an error for which `errors.As` finds a `connectors.Refusal` with the code
+- **THEN** `SignIn` returns an error for which `errors.As` finds a `connectors.RefusalError` with the code
   `invalid_grant` and the description `used`, and no grant is kept
 
 ### Requirement: The sign-ins under way are one value of the manager

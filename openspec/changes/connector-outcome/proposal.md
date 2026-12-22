@@ -23,7 +23,7 @@ Two defects stand behind the one message:
 - `Agent.Tell`, the one way the core sent the owner a text past the journal, is removed: its only caller was the
   end of a sign-in. `Agent.Notify` takes its place and appends the input.
 - The error of the authorization server reaches the model whole, its code and its description, from the
-  callback's query and from the answer of the token endpoint, as one value, `connectors.Refusal`. The callback no
+  callback's query and from the answer of the token endpoint, as one value, `connectors.RefusalError`. The callback no
   longer reduces a code. **BREAKING** for `The callback SHALL tell the owner only an error code of RFC 6749` of
   `connector-hardening`: what the service sent is no longer shown to the owner as the core's text at all; it is
   given to the model, quoted as the service's words.
@@ -79,7 +79,7 @@ Every other modified requirement is written from `openspec/specs/`. The code thi
 ## Impact
 
 Code: `internal/agent` (the kind, `Notify`, the mark, `system.md`; `tell.go` deleted), `internal/connectors`
-(`Refusal`), `internal/connectors/manager` (`signin.go`, `manager.go`), `internal/connectors/mcp` (`oauth.go`),
+(`RefusalError`), `internal/connectors/manager` (`signin.go`, `manager.go`), `internal/connectors/mcp` (`oauth.go`),
 `internal/connectors/connectorstest` (the servers in memory end a sign-in with a given error), `internal/api`
 (`public.go`), `cmd/duq/core.go`, `AGENTS.md` (the rows of `internal/agent`, `internal/connectors` and
 `internal/api`).
