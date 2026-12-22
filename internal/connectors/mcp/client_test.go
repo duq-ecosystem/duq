@@ -232,8 +232,9 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 					&sdk.TextContent{Text: "first"},
 					&sdk.ImageContent{Data: []byte("png"), MIMEType: "image/png"},
 					&sdk.AudioContent{Data: []byte("wav"), MIMEType: "audio/wav"},
-					&sdk.ResourceLink{URI: "file:///a", Name: "a"},
+					&sdk.ResourceLink{URI: "file:///a", Name: "a.txt", Description: "left out"},
 					&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///b", Text: "b"}},
+					&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///c", MIMEType: "image/png", Blob: []byte("png")}},
 					&sdk.TextContent{Text: "second"},
 				},
 				IsError: true,
@@ -245,7 +246,7 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	}, "z.1", json.RawMessage(`{"q":1}`)))
 
-	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link]\n[resource]\nsecond", IsError: true}
+	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link] file:///a a.txt\nb\n[resource] file:///c\nsecond", IsError: true}
 	if err != nil || got != want {
 		t.Errorf("Call(%q) = %+v, %v; want %+v, nil", "z.1", got, err, want)
 	}
@@ -273,11 +274,15 @@ func (r rewriting) Write(p []byte) (int, error) {
 // serving returns the handler, over the streamable HTTP transport with options, of a server whose one tool, named
 // tool, answers text.
 func serving(text string, options *sdk.StreamableHTTPOptions) http.Handler {
+	return answering(&sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, options)
+}
+
+// answering returns the handler, over the streamable HTTP transport with options, of a server whose one tool, named
+// tool, answers result.
+func answering(result *sdk.CallToolResult, options *sdk.StreamableHTTPOptions) http.Handler {
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
 	server.AddTool(&sdk.Tool{Name: "tool", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil
-		})
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) { return result, nil })
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, options)
 }
 
@@ -303,6 +308,54 @@ func TestAResultWithAContentOfSamplingIsAnError(t *testing.T) {
 
 	if want := "a tool's result holds a content of the type *mcp.ToolUseContent"; err == nil || err.Error() != want {
 		t.Errorf("Call(%q) = %+v, %v; want the error %q", "tool", got, err, want)
+	}
+}
+
+func TestTheModelReadsAResultWithStructuredContent(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		result sdk.CallToolResult
+		want   string
+	}{
+		{
+			name:   "pipeline_structured_content_alone_is_its_json",
+			result: sdk.CallToolResult{StructuredContent: json.RawMessage(`{"t": "<a>", "n": 1.50}`)},
+			want:   `{"n":1.50,"t":"<a>"}`,
+		},
+		{name: "pipeline_a_result_that_holds_nothing_is_the_empty_text"},
+		{
+			name: "pipeline_structured_content_beside_content_is_not_read",
+			result: sdk.CallToolResult{
+				Content:           []sdk.Content{&sdk.TextContent{Text: "one"}},
+				StructuredContent: json.RawMessage(`{"a": 1}`),
+			},
+			want: "one",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			handler := answering(&c.result, nil)
+
+			got, err := callTool(t, newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard))
+
+			if err != nil || got.Content != c.want {
+				t.Errorf("Call(%q) = %+v, %v; want the content %q, nil", "tool", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestPipelineAnEmbeddedResourceWithoutAResourceIsTheServersFailure(t *testing.T) {
+	t.Parallel()
+	handler := answering(&sdk.CallToolResult{Content: []sdk.Content{&sdk.EmbeddedResource{}}}, nil)
+	c := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
+
+	got, failed, err := c.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}, "tool", json.RawMessage(`{}`))
+
+	want := "a tool's result holds a resource without its contents"
+	if err != nil || failed.Kind != connectors.Answered || failed.Cause == nil || failed.Cause.Error() != want {
+		t.Errorf("Call(%q) = %+v, %+v, %v; want a failure of the kind answered with the cause %q, nil", "tool", got, failed, err, want)
 	}
 }
 
@@ -383,18 +436,30 @@ func TestPipelineAResponseOfExactlyTheBoundIsRead(t *testing.T) {
 
 func TestALongResultIsCut(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, text, want string }{
-		{name: "pipeline_a_long_result_is_cut", text: "0123456789abcdefghijklmno", want: "0123456789… (cut: the result was 25 bytes)"},
-		{name: "pipeline_a_result_is_cut_between_characters", text: "012345678éabc", want: "012345678… (cut: the result was 14 bytes)"},
+	text := func(text string) sdk.CallToolResult {
+		return sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}
+	}
+	for _, c := range []struct {
+		name   string
+		result sdk.CallToolResult
+		want   string
+	}{
+		{name: "pipeline_a_long_result_is_cut", result: text("0123456789abcdefghijklmno"), want: "0123456789… (cut: the result was 25 bytes)"},
+		{name: "pipeline_a_result_is_cut_between_characters", result: text("012345678éabc"), want: "012345678… (cut: the result was 14 bytes)"},
+		{
+			name:   "pipeline_a_long_result_of_structured_content_is_cut",
+			result: sdk.CallToolResult{StructuredContent: json.RawMessage(`{"a": "0123456789"}`)},
+			want:   `{"a":"0123… (cut: the result was 18 bytes)`,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			handler := serving(c.text, nil)
+			handler := answering(&c.result, nil)
 
 			got, err := callTool(t, newClient(t, handlerTransport{t: t, handler: handler}, 10, bodyLimit, discard))
 
 			if err != nil || got.Content != c.want {
-				t.Errorf("Call(%q) of a result of %q = %+v, %v; want the content %q, nil", "tool", c.text, got, err, c.want)
+				t.Errorf("Call(%q) = %+v, %v; want the content %q, nil", "tool", got, err, c.want)
 			}
 		})
 	}
