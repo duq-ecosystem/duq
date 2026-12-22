@@ -4,7 +4,11 @@ package adapter
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -60,4 +64,13 @@ type Texts struct {
 	Waiting string
 	// Written is the installer's closing line: where Duq has written to the owner.
 	Written string
+}
+
+// Named returns the adapter of adapters named name; an unknown name is an error that names the channels there are.
+func Named(adapters map[string]Adapter, name string) (Adapter, error) {
+	adapter, ok := adapters[name]
+	if !ok {
+		return Adapter{}, fmt.Errorf("unknown channel %q: one of %s", name, strings.Join(slices.Sorted(maps.Keys(adapters)), ", "))
+	}
+	return adapter, nil
 }

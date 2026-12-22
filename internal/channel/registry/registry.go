@@ -2,7 +2,6 @@
 package registry
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
@@ -18,9 +17,5 @@ func Adapters(transport http.RoundTripper) map[string]adapter.Adapter {
 
 // Get returns the adapter registered under name, its calls to the platform through transport.
 func Get(name string, transport http.RoundTripper) (adapter.Adapter, error) {
-	a, ok := Adapters(transport)[name]
-	if !ok {
-		return adapter.Adapter{}, fmt.Errorf("no channel adapter named %q", name)
-	}
-	return a, nil
+	return adapter.Named(Adapters(transport), name)
 }

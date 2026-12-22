@@ -4,11 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -47,9 +44,9 @@ func start(ctx context.Context, stack Stack, adapter engineadapter.Adapter, stdo
 // channelInstall returns the installation of the channel adapter of channels named name; an unknown name and a channel
 // that does not implement the pairing are errors.
 func channelInstall(channels map[string]channeladapter.Adapter, name string) (*channeladapter.Install, error) {
-	adapter, ok := channels[name]
-	if !ok {
-		return nil, fmt.Errorf("unknown channel %q: one of %s", name, strings.Join(slices.Sorted(maps.Keys(channels)), ", "))
+	adapter, err := channeladapter.Named(channels, name)
+	if err != nil {
+		return nil, err
 	}
 	if adapter.Install == nil {
 		return nil, fmt.Errorf("%s: %w", name, errNoPairing)
