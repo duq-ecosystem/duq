@@ -49,6 +49,20 @@ func Contract(t *testing.T, newStore func(t *testing.T) secrets.Store) {
 			}
 		})
 	}
+	t.Run("the_names_of_two_kinds_do_not_meet", func(t *testing.T) {
+		t.Parallel()
+		store := newStore(t)
+		connector, oauth := secrets.Connector("a"), secrets.OAuth("a")
+		put(t, store, connector, "headers")
+		put(t, store, oauth, "sign-in")
+		if value, err := store.Get(t.Context(), connector); value != "headers" || err != nil {
+			t.Errorf("Get(%q) = %q, %v; want %q, nil", connector, value, err, "headers")
+		}
+		remove(t, store, connector)
+		if value, err := store.Get(t.Context(), oauth); value != "sign-in" || err != nil {
+			t.Errorf("Get(%q) after the delete of %q = %q, %v; want %q, nil", oauth, connector, value, err, "sign-in")
+		}
+	})
 }
 
 func put(t *testing.T, store secrets.Store, name, value string) {
