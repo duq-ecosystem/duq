@@ -2,17 +2,21 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 )
 
 // answer is an http.RoundTripper that answers every request with the status and the body, and keeps the requests.
@@ -73,18 +77,6 @@ func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 	}
 }
 
-func TestAnAnswerOtherThan200IsAnErrorWithTheStatus(t *testing.T) {
-	t.Parallel()
-	var requests []*http.Request
-	client := New(answer{status: http.StatusBadRequest, body: `{"title":"Bad Request"}`, requests: &requests}, "https://registry.test", 7, time.Minute)
-
-	_, err := client.Search(t.Context(), "zz")
-
-	if err == nil || err.Error() != "the registry answered 400 Bad Request" {
-		t.Errorf("Search(%q) = %v; want the error %q", "zz", err, "the registry answered 400 Bad Request")
-	}
-}
-
 // silent is an http.RoundTripper that answers nothing until its request ends.
 type silent struct{}
 
@@ -106,35 +98,67 @@ func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 	})
 }
 
-func TestGetReadsTheLatestVersionOfTheServer(t *testing.T) {
-	t.Parallel()
-	var requests []*http.Request
-	body := entry("io.example/docs", "active", `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`)
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
-
-	got, err := client.Get(t.Context(), "io.example/docs")
-
-	want := connectors.Entry{
-		Name: "io.example/docs", Title: "Title of io.example/docs", Description: "About io.example/docs",
-		Remotes: []connectors.Remote{{Transport: "streamable-http", URL: "https://docs.example/mcp"}},
-	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "io.example/docs", got, err, want)
-	}
-	if len(requests) != 1 || requests[0].URL.String() != "https://registry.test/v0.1/servers/io.example%2Fdocs/versions/latest" {
-		t.Errorf("Get asked the registry %v; want one GET of the latest version", requests)
-	}
+// held is an http.RoundTripper that answers as the registry of r: a search with its entries whose name has the
+// words, a get with the entry of the name, or with the deleted entry of a name it does not hold, and every request
+// with the status 503 when r fails.
+type held struct {
+	t *testing.T
+	r connectorstest.Registry
 }
 
-func TestGetOfAServerThatIsNotActiveIsAnError(t *testing.T) {
-	t.Parallel()
-	var requests []*http.Request
-	body := entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`)
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
-
-	_, err := client.Get(t.Context(), "io.example/old")
-
-	if err == nil || err.Error() != "io.example/old is not an active server" {
-		t.Errorf("Get(%q) = %v; want the error %q", "io.example/old", err, "io.example/old is not an active server")
+func (h held) RoundTrip(req *http.Request) (*http.Response, error) {
+	if h.r.Err != nil {
+		return answer{status: http.StatusServiceUnavailable, requests: &[]*http.Request{}}.RoundTrip(req)
 	}
+	var body string
+	if name, got := strings.CutPrefix(req.URL.EscapedPath(), "/v0.1/servers/"); got {
+		name, err := url.PathUnescape(strings.TrimSuffix(name, "/versions/latest"))
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(h.r.Entries, func(e connectors.Entry) bool { return e.Name == name })
+		body = h.listed(connectors.Entry{Name: name}, "deleted")
+		if i >= 0 {
+			body = h.listed(h.r.Entries[i], "active")
+		}
+	} else {
+		var found []string
+		for _, e := range h.r.Entries {
+			if strings.Contains(e.Name, req.URL.Query().Get("search")) {
+				found = append(found, h.listed(e, "active"))
+			}
+		}
+		body = `{"servers":[` + strings.Join(found, ",") + `]}`
+	}
+	return answer{status: http.StatusOK, body: body, requests: &[]*http.Request{}}.RoundTrip(req)
+}
+
+// listed returns the entry e of the status as the registry's API answers it.
+func (h held) listed(e connectors.Entry, status string) string {
+	remotes := make([]map[string]any, 0, len(e.Remotes))
+	for _, r := range e.Remotes {
+		headers := make([]map[string]any, 0, len(r.Headers))
+		for _, header := range r.Headers {
+			headers = append(headers, map[string]any{
+				"name": header.Name, "description": header.Description, "value": header.Value, "isRequired": header.Required,
+			})
+		}
+		remotes = append(remotes, map[string]any{"type": r.Transport, "url": r.URL, "headers": headers})
+	}
+	body, err := json.Marshal(map[string]any{
+		"server": map[string]any{"name": e.Name, "title": e.Title, "description": e.Description, "remotes": remotes},
+		"_meta":  map[string]any{"io.modelcontextprotocol.registry/official": map[string]any{"status": status}},
+	})
+	if err != nil {
+		h.t.Error(err)
+	}
+	return string(body)
+}
+
+func TestTheClientKeepsTheContractOfTheRegistry(t *testing.T) {
+	t.Parallel()
+	connectorstest.RegistryContract(t, func(t *testing.T, r connectorstest.Registry) connectors.Registry {
+		t.Helper()
+		return New(held{t: t, r: r}, "https://registry.test", 7, time.Minute)
+	})
 }

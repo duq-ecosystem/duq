@@ -388,3 +388,56 @@ func (g *grants) Keep(_ context.Context, grant json.RawMessage) error {
 func (*grants) Renew(context.Context, func(json.RawMessage) (json.RawMessage, error)) error {
 	return errors.New("the contract of the servers renews no grant")
 }
+
+// RegistryContract runs the contract of the port connectors.Registry against the registry open returns for r, new for
+// each case: one that holds the entries of r as its active servers, and fails every request when r.Err is not nil.
+func RegistryContract(t *testing.T, open func(t *testing.T, r Registry) connectors.Registry) {
+	t.Helper()
+	docs := connectors.Entry{Name: "io.example/docs", Title: "Docs", Description: "About docs", Remotes: []connectors.Remote{
+		{Transport: connectors.StreamableHTTP, URL: "https://docs.test/mcp", Headers: []connectors.Header{
+			{Name: "Authorization", Description: "The token", Value: "Bearer {token}", Required: true},
+		}},
+	}}
+	weather := connectors.Entry{Name: "io.example/weather", Title: "Weather", Description: "About weather",
+		Remotes: []connectors.Remote{{Transport: connectors.SSE, URL: "https://weather.test/sse"}}}
+	held := Registry{Entries: []connectors.Entry{docs, weather}}
+	scenarios := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{name: "a_search_returns_the_entries_whose_name_has_the_words", run: func(t *testing.T) {
+			got, err := open(t, held).Search(t.Context(), "docs")
+
+			if want := []connectors.Entry{docs}; err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Search(%q) = %+v, %v; want %+v, nil", "docs", got, err, want)
+			}
+		}},
+		{name: "a_get_returns_the_entry_of_a_name", run: func(t *testing.T) {
+			got, err := open(t, held).Get(t.Context(), weather.Name)
+
+			if err != nil || !reflect.DeepEqual(got, weather) {
+				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", weather.Name, got, err, weather)
+			}
+		}},
+		{name: "a_get_of_a_name_the_registry_does_not_hold_is_an_error", run: func(t *testing.T) {
+			if got, err := open(t, held).Get(t.Context(), "io.example/missing"); err == nil {
+				t.Errorf("Get(%q) = %+v, nil; want an error", "io.example/missing", got)
+			}
+		}},
+		{name: "a_registry_that_fails_is_the_error_of_both_methods", run: func(t *testing.T) {
+			failing := held
+			failing.Err = errors.New("the registry is down")
+			r := open(t, failing)
+
+			_, searched := r.Search(t.Context(), "docs")
+			_, got := r.Get(t.Context(), docs.Name)
+
+			if searched == nil || got == nil {
+				t.Errorf("Search and Get of a registry that fails = %v and %v; want an error of both", searched, got)
+			}
+		}},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t) })
+	}
+}
