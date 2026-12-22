@@ -8,6 +8,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/said"
 )
 
 // The types of the events, kept in the append-only journal (A-6).
@@ -417,14 +418,18 @@ func (*state) part(t *turn, _ noData) error {
 // undelivered records the answer.undelivered of the turn t, which closes it as an answer does, and tells the model
 // how many messages of what the turn sent, its answer or the text of its failure, arrived and why the next did not.
 func (s *state) undelivered(t *turn, d undeliveredData) error {
-	s.tell(t, fmt.Sprintf("[undelivered: %d of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: %s]", t.parts, d.Error))
+	s.tell(t, said.Text{
+		said.Ours(fmt.Sprintf("[undelivered: %d of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: ", t.parts)),
+		said.Theirs(d.Error), said.Ours("]"),
+	})
 	return s.answered(t, noData{})
 }
 
-// tell puts the notice into the context as a user message of the turn t. It stands after the turn's assistant message,
-// so the next model call gives it to the engine session as it gives every message after the last assistant one.
-func (s *state) tell(t *turn, notice string) {
-	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice)})
+// tell puts the notice, framed, into the context as a user message of the turn t. It stands after the turn's assistant
+// message, so the next model call gives it to the engine session as it gives every message after the last assistant
+// one.
+func (s *state) tell(t *turn, notice said.Text) {
+	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice.Framed())})
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.
@@ -456,7 +461,10 @@ func (s *state) finish(t *turn, d finishedData) error {
 	s.session = ""
 	if t.started {
 		told, _ := t.text()
-		s.tell(t, fmt.Sprintf("[the turn of the message above failed before it produced an answer: %s. The core sends the owner %q instead of an answer; no answer is owed for that message]", t.failure, told))
+		s.tell(t, said.Text{
+			said.Ours("[the turn of the message above failed before it produced an answer: "), said.Theirs(t.failure),
+			said.Ours(". The core sends the owner "), said.Theirs(told), said.Ours(" instead of an answer; no answer is owed for that message]"),
+		})
 	}
 	return nil
 }
@@ -509,8 +517,10 @@ func (s *state) decided(t *turn, d approvalDecidedData) error {
 	case unanswered:
 		t.unanswered = append(t.unanswered, ap)
 	case unshown:
-		s.tell(t, fmt.Sprintf("[unshown approval for %s (%s): the confirmation prompt could not be shown to the owner: %s; the action did not run]",
-			ap.Tool, string(ap.Arguments), d.Error))
+		s.tell(t, said.Text{
+			said.Ours(fmt.Sprintf("[unshown approval for %s (%s): the confirmation prompt could not be shown to the owner: ", ap.Tool, string(ap.Arguments))),
+			said.Theirs(d.Error), said.Ours("; the action did not run]"),
+		})
 		t.owed = slices.DeleteFunc(t.owed, func(owed *openApproval) bool { return owed == ap })
 		s.closeIfComplete(t)
 	case approved, rejected:

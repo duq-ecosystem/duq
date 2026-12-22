@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/said"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -92,7 +93,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		if _, err := m.store.SetSignIn(ctx, c.Name, ""); err != nil {
 			return err
 		}
-		m.notify(ctx, said{theirs(c.Title), ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.")}.framed(m.config.Text))
+		m.notify(ctx, said.Text{said.Theirs(c.Title), said.Ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.")}.FramedWithin(m.config.Text))
 	}
 	return nil
 }
@@ -238,13 +239,13 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector, kept bool)
 		return c.Title + " did not connect: " + failed.Cause.Error(), nil
 	}
 	text, err := m.connected(ctx, c, kept, definitions)
-	return unlessRemoved(c.Name, text.plain(), err)
+	return unlessRemoved(c.Name, text.Plain(), err)
 }
 
 // connected keeps the connector c, unless it was kept, and the tools of the definitions of its server, each asking the
 // owner, which ends its sign-in, and returns the text of the connection, which names the tools without their
 // descriptions.
-func (m *Manager) connected(ctx context.Context, c connectors.Connector, kept bool, definitions []connectors.Definition) (said, error) {
+func (m *Manager) connected(ctx context.Context, c connectors.Connector, kept bool, definitions []connectors.Definition) (said.Text, error) {
 	chosen, left := m.choose(c, definitions)
 	names := make([]string, 0, len(chosen))
 	for _, t := range chosen {
@@ -259,14 +260,14 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, kept bo
 	}); err != nil {
 		return nil, err
 	}
-	text := said{
-		theirs(c.Title), ours(" is connected as "), theirs(c.Name), ours(" with " + toolCount(len(chosen)) + ": "),
-		theirs(strings.Join(names, ", ")), ours("."),
+	text := said.Text{
+		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(chosen)) + ": "),
+		said.Theirs(strings.Join(names, ", ")), said.Ours("."),
 	}
 	if len(left) > 0 {
-		text = append(text, ours("\nLeft out: "), theirs(strings.Join(left, ", ")))
+		text = append(text, said.Ours("\nLeft out: "), said.Theirs(strings.Join(left, ", ")))
 	}
-	return append(text, ours("\nEvery tool asks the owner before it runs.")), nil
+	return append(text, said.Ours("\nEvery tool asks the owner before it runs.")), nil
 }
 
 // definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.

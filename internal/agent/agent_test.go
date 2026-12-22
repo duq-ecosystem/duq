@@ -549,7 +549,7 @@ func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
 
 		want := []dialog.Message{
 			user("one"), assistant("after one"),
-			user("[undelivered: 0 of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: E]"), user("two"),
+			user("[undelivered: 0 of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: \"E\"]"), user("two"),
 		}
 		if got := eng.Requests(); len(got) != 1 || got[0].Session != "s1" || !reflect.DeepEqual(got[0].Messages, want) {
 			t.Errorf("the engine was asked %+v; want one request of %v in the session s1", got, want)
@@ -599,7 +599,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 		if len(ends) < 2 || !slices.Equal(ends[len(ends)-2:], []string{string(answerPart), string(answerUndelivered)}) {
 			t.Errorf("the turn of one holds %v; want it to end with %s, %s", ends, answerPart, answerUndelivered)
 		}
-		notice := "[undelivered: 1 of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: the platform refused the message: E]"
+		notice := "[undelivered: 1 of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: \"the platform refused the message: E\"]"
 		if requests := eng.Requests(); len(requests) != 2 || !slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
 			t.Errorf("the engine was asked %+v; want the call for two to hold %q", requests, notice)
 		}

@@ -3,10 +3,12 @@ package agent
 import (
 	_ "embed"
 	"fmt"
+	"html"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/said"
 )
 
 // The marks that precede the text of a message the model is given, the same in the system text that tells the model
@@ -60,20 +62,21 @@ func (t *turn) messageSeen() dialog.Message {
 }
 
 // approvalNotice returns the message of a turn of an approval as the model sees it: the notice of its decision and,
-// of an approved call, its outcome, or that it was cut off when it was started and has no outcome.
+// of an approved call, its outcome, the tool's words quoted, or that it was cut off when it was started and has no
+// outcome.
 func (t *turn) approvalNotice() dialog.Message {
 	d := t.decided
 	if t.status == rejected {
 		return dialog.TextMessage(dialog.User, fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments)))
 	}
-	outcome, content := "interrupted", "The core stopped while this call ran and its outcome was not recorded: the action may have run or not. It was not run again."
+	outcome, content := "interrupted", said.Ours("The core stopped while this call ran and its outcome was not recorded: the action may have run or not. It was not run again.")
 	if e := t.executed; e != nil {
-		outcome, content = "executed", e.Content
+		outcome, content = "executed", said.Theirs(e.Content)
 		if e.IsError {
 			outcome = "error"
 		}
 	}
-	return dialog.TextMessage(dialog.User, fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, content))
+	return dialog.TextMessage(dialog.User, said.Text{said.Ours(fmt.Sprintf("[approved tool %s (%s): %s]\n", d.Tool, string(d.Arguments), outcome)), content}.Framed())
 }
 
 // messages returns the messages of the context of the turns up to the one whose input.received has the seq through.
@@ -117,10 +120,11 @@ func (s *state) summarising(current int64, keep int) (engine.Request, int64, err
 	return engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}, through, nil
 }
 
-// summary returns the block of the conversation's summary given to the model before the messages; empty for none.
+// summary returns the block of the conversation's summary given to the model before the messages, the summary escaped
+// so that no text of it closes the block; empty for none.
 func summary(text string) string {
 	if text == "" {
 		return ""
 	}
-	return "<conversation_summary>\n" + text + "\n</conversation_summary>"
+	return "<conversation_summary>\n" + html.EscapeString(text) + "\n</conversation_summary>"
 }

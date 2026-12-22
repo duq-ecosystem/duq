@@ -72,8 +72,8 @@ connects to Duq by MCP or by A2A.
   test doubles (`<port>test`, `processtest`, `screentest`) included, has a strict rule that allows exactly what it
   imports; a package without one may import no package of this module. The rules follow these principles:
   - A port imports the standard library only; `internal/engine` also imports `internal/dialog` and `internal/tools`,
-    and `internal/connectors` `internal/tools`. The application imports the ports, `internal/dialog` and
-    `internal/approval`, never an adapter, and an adapter imports no application. A library is allowed only to the
+    and `internal/connectors` `internal/tools`. The application imports the ports, `internal/dialog`,
+    `internal/approval` and `internal/said`, never an adapter, and an adapter imports no application. A library is allowed only to the
     packages that speak it. An adapter is imported only by a composition root, by its port's registry or, when it is
     what several adapters of one port share, by those adapters. What an adapter declares (`internal/engine/adapter`,
     `internal/channel/adapter`) is imported only by the adapters and what they share, their registries,

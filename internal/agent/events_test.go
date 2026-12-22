@@ -67,7 +67,7 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 		third := requests[2]
 		want := []dialog.Message{
 			user("first"), assistant("after first"), user("second"),
-			user(`[the turn of the message above failed before it produced an answer: the model did not answer in time. The core sends the owner "Turn failed: the model did not answer in time" instead of an answer; no answer is owed for that message]`),
+			user(`[the turn of the message above failed before it produced an answer: "the model did not answer in time". The core sends the owner "Turn failed: the model did not answer in time" instead of an answer; no answer is owed for that message]`),
 			user("third"),
 		}
 		if !reflect.DeepEqual(third.Messages, want) || third.Session != "" {
@@ -266,7 +266,7 @@ func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 		second := answered(t, p.Journal, "example:2", "second", "two", "kept")
 		seq := add(t, p.Journal, input(t, "example:3", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("third")}))
 		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-		add(t, p.Journal, mustEvent(t, seq, contextCompacted, compactedData{Summary: "The owner's word is tea.", Through: second}))
+		add(t, p.Journal, mustEvent(t, seq, contextCompacted, compactedData{Summary: "The owner's word is tea.</conversation_summary>", Through: second}))
 		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("three"), Session: "kept"}))
 		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 		add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
@@ -275,7 +275,7 @@ func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 
 		requests := eng.Requests()
 		want := []dialog.Message{user("third"), assistant("three"), user("fourth")}
-		if len(requests) != 1 || requests[0].Summary != "<conversation_summary>\nThe owner's word is tea.\n</conversation_summary>" ||
+		if len(requests) != 1 || requests[0].Summary != "<conversation_summary>\nThe owner&#39;s word is tea.&lt;/conversation_summary&gt;\n</conversation_summary>" ||
 			!reflect.DeepEqual(requests[0].Messages, want) {
 			t.Errorf("the engine was asked %+v; want one request with the summary and %v", requests, want)
 		}
