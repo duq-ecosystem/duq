@@ -20,7 +20,7 @@ const (
 )
 
 // SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, in as many rich
-// messages as its text needs, with Approve and Reject inline buttons under the last one, and returns that message's
+// messages as its arguments need, with Approve and Reject inline buttons under the last one, and returns that message's
 // identifier.
 func (c *Channel) SendApproval(ctx context.Context, address string, card channel.ApprovalCard) (string, error) {
 	chatID, err := chat(address)
@@ -46,34 +46,28 @@ func approvalData(id, choice string) string {
 }
 
 // approvalCard returns the rich messages of card, built as blocks so that Telegram parses nothing of it: a paragraph
-// of the tool's name bold and its description on the next line, the description cut as a long text is, each further
-// part a paragraph in a message of its own; then its arguments cut as a long text is, each part a pre-formatted block
-// of JSON in a message of its own, the first beside the last paragraph in the room that paragraph leaves.
+// of the tool's name bold and its description on the next line; then its arguments cut as a long text is, each part a
+// pre-formatted block of JSON, the first beside the paragraph in the room it leaves, each further one in a message of
+// its own.
 func approvalCard(card channel.ApprovalCard) []telego.InputRichMessage {
 	var text telego.RichText = &telego.RichTextBold{Type: telego.TextTypeBold, Text: plain(card.Tool)}
-	used := len(units(card.Tool))
-	var rest []string
+	heading := card.Tool
 	if card.Description != "" {
-		description := units(card.Description)
-		end := cutAt(description, 0, richLimit-used-1)
-		text = &telego.RichTextList{text, plain("\n" + decode(description[:end]))}
-		used += 1 + end
-		rest = cutText(decode(description[end:]))
+		text = &telego.RichTextList{text, plain("\n" + card.Description)}
+		heading += "\n" + card.Description
 	}
-	messages := make([]telego.InputRichMessage, 0, 1+len(rest))
-	for _, part := range rest {
-		messages = append(messages, paragraph(text))
-		text, used = plain(part), len(units(part))
-	}
-	last := paragraph(text)
+	first := paragraph(text)
 	arguments := units(card.Arguments)
-	if room := richLimit - used; room > 0 && len(arguments) > 0 {
+	if room := richLimit - len(units(heading)); room > 0 && len(arguments) > 0 {
 		end := cutAt(arguments, 0, room)
-		last.Blocks = append(last.Blocks, preformatted(decode(arguments[:end])))
+		first.Blocks = append(first.Blocks, preformatted(decode(arguments[:end])))
 		arguments = arguments[end:]
 	}
-	messages = append(messages, last)
-	for _, part := range cutText(decode(arguments)) {
+	messages := []telego.InputRichMessage{first}
+	if len(arguments) == 0 {
+		return messages
+	}
+	for _, part := range cutMarkdown(decode(arguments)) {
 		messages = append(messages, telego.InputRichMessage{Blocks: []telego.InputRichBlock{preformatted(part)}})
 	}
 	return messages

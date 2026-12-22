@@ -18,21 +18,9 @@ func decode(u []uint16) string {
 	return string(utf16.Decode(u))
 }
 
-// cutText returns the parts of text of at most richLimit UTF-16 code units each, none for an empty text. A cut falls after
-// the last line break inside the limit; when there is none, at the limit, never inside a surrogate pair.
-func cutText(text string) []string {
-	u := units(text)
-	var parts []string
-	for start := 0; start < len(u); {
-		end := cutAt(u, start, richLimit)
-		parts = append(parts, decode(u[start:end]))
-		start = end
-	}
-	return parts
-}
-
-// cutMarkdown returns the parts of text, Markdown, cut as cutText cuts, one empty part for an empty text. A part that a
-// cut ends inside a fenced code block ends with a line of the fence, and the next part begins with the block's opening
+// cutMarkdown returns the parts of text, Markdown, of at most richLimit UTF-16 code units each, one empty part for an
+// empty text. A cut falls after the last line break inside the limit; when there is none, at the limit, never inside a
+// surrogate pair. A part that a cut ends inside a fenced code block ends with a line of the fence, and the next part begins with the block's opening
 // line, or with the fence alone when that line is longer than half of richLimit; the room for those lines is taken
 // from richLimit.
 func cutMarkdown(text string) []string {
