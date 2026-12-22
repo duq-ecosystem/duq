@@ -139,9 +139,16 @@ type outputLine struct {
 	Type string `json:"type"`
 	// Subtype is the kind of a system line.
 	Subtype string `json:"subtype"`
-	// Event is the model's event of a stream_event line.
+	// Event is the model's event of a stream_event line. A message_start event holds the input counts of its model
+	// call, a message_delta event its output count.
 	Event struct {
-		Type         string `json:"type"`
+		Type    string `json:"type"`
+		Message struct {
+			Usage *usage `json:"usage"`
+		} `json:"message"`
+		Usage *struct {
+			OutputTokens int64 `json:"output_tokens"`
+		} `json:"usage"`
 		ContentBlock struct {
 			Type string `json:"type"`
 		} `json:"content_block"`
@@ -152,26 +159,21 @@ type outputLine struct {
 		} `json:"delta"`
 	} `json:"event"`
 	// Error is the error of an assistant line.
-	Error   string `json:"error"`
-	Message struct {
-		Content []struct {
-			Type string `json:"type"`
-			Name string `json:"name"`
-		} `json:"content"`
-	} `json:"message"`
+	Error                string   `json:"error"`
 	IsError              bool     `json:"is_error"`
 	Result               string   `json:"result"`
 	Errors               []string `json:"errors"`
 	StopReason           string   `json:"stop_reason"`
 	SessionID            string   `json:"session_id"`
 	StartupFailureReason string   `json:"startup_failure_reason"`
-	// Usage is nil when the line reports no usage.
-	Usage *struct {
-		InputTokens              int64 `json:"input_tokens"`
-		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
-		OutputTokens             int64 `json:"output_tokens"`
-	} `json:"usage"`
+}
+
+// usage is the token counts of a model call.
+type usage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
 }
 
 // next reads the next line of the output; the end of the output is errNoResult.
@@ -210,8 +212,23 @@ func (l outputLine) write(written *step.Written) {
 	}
 }
 
-// outcome returns the answer of a result line, or the error it names.
-func (l outputLine) outcome() (process.Answer, error) {
+// count returns the usage of the last model call after the line, given last, the one before it, nil when none was
+// read: the counts of a message_start event, with the output count of a later message_delta event.
+func (l outputLine) count(last *usage) *usage {
+	switch {
+	case l.Type != "stream_event":
+	case l.Event.Message.Usage != nil:
+		return l.Event.Message.Usage
+	case l.Event.Usage != nil && last != nil:
+		counted := *last
+		counted.OutputTokens = l.Event.Usage.OutputTokens
+		return &counted
+	}
+	return last
+}
+
+// outcome returns the answer of a result line with the usage of the last model call, or the error it names.
+func (l outputLine) outcome(u *usage) (process.Answer, error) {
 	switch {
 	case l.StopReason == "max_tokens":
 		return process.Answer{}, engine.ErrCutOff
@@ -219,10 +236,9 @@ func (l outputLine) outcome() (process.Answer, error) {
 		return process.Answer{}, engine.ErrRefused
 	case l.IsError:
 		return process.Answer{}, fmt.Errorf("the Claude CLI failed: %s", l.failure())
-	case l.Usage == nil:
+	case u == nil:
 		return process.Answer{}, engine.ErrNoUsage
 	}
-	u := l.Usage
 	return process.Answer{
 		Usage: dialog.Usage{
 			InputTokens:          u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,

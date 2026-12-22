@@ -35,9 +35,7 @@ func serve(log *slog.Logger) *served {
 // connect connects a runtime to the tools of the offer.
 func (s *served) connect(t *testing.T, offer mcpbridge.Offer) *mcp.ClientSession {
 	t.Helper()
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "runtime"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{
-		Endpoint: offer.URL, HTTPClient: s.listener.Client(offer.Authorization), DisableStandaloneSSE: true, MaxRetries: -1,
-	}, nil)
+	session, err := s.listener.Connect(t.Context(), offer.URL, offer.Authorization)
 	if err != nil {
 		t.Fatalf("connecting the runtime to %s: %v", offer.URL, err)
 	}

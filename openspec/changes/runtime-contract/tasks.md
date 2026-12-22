@@ -71,12 +71,12 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 6. The Claude adapter
 
-- [ ] 6.1 Run `enginetest.Contract` in the adapter's tests over a process of `processtest` that plays a script; see
+- [x] 6.1 Run `enginetest.Contract` in the adapter's tests over a process of `processtest` that plays a script; see
       the cases of usage and of a tool that was not offered fail.
-- [ ] 6.2 `Pipeline: The Claude engine reports its last model call and not the result's sum` and `Pipeline: the
+- [x] 6.2 `Pipeline: The Claude engine reports its last model call and not the result's sum` and `Pipeline: the
       Claude CLI's cache reads become the cache count`: read the usage off `message_start` and `message_delta`.
-- [ ] 6.3 Delete the kill on a foreign `tool_use` and its error.
-- [ ] 6.4 Delete `environment_test.go` and the Claude tests the suite now holds.
+- [x] 6.3 Delete the kill on a foreign `tool_use` and its error.
+- [x] 6.4 Delete `environment_test.go` and the Claude tests the suite now holds.
 
 ## 7. The Antigravity adapter
 
@@ -100,7 +100,7 @@ the deleted code and is done when every test passes without it. Estimates of wor
 - [ ] 8.2 `Pipeline: Two tool calls never share an identifier`: `rand.Text()` in the bridge; the test of
       `bridge_test.go` that accepted any identifier asserts the real ones.
 - [ ] 8.3 Delete `objectSchema`.
-- [ ] 8.4 `processtest.Bridge.Connect`: the one MCP client of the tests; delete the two others (`Pipeline: The tools
+- [x] 8.4 `processtest.Bridge.Connect`: the one MCP client of the tests; delete the two others (`Pipeline: The tools
       of a step reach the runtime of a test through Step`).
 
 ## 9. The engine service

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -158,27 +157,21 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step
 	defer context.AfterFunc(ctx, func() { e.kill(p) })()
 	// A process that has no such session may exit before it reads its input: its result is still read.
 	sent := p.send(texts)
-	// failure is the error an assistant line named.
+	// failure is the error an assistant line named, and last the usage of the last model call.
 	var failure string
+	var last *usage
 	for {
 		line, err := p.next()
 		if err != nil {
 			return process.Answer{}, errors.Join(sent, err)
 		}
 		line.write(written)
-		if line.Type == "result" {
-			return e.result(p, line, failure)
-		}
-		if line.Type != "assistant" {
-			continue
-		}
-		if line.Error != "" {
+		last = line.count(last)
+		switch {
+		case line.Type == "result":
+			return e.result(p, line, failure, last)
+		case line.Type == "assistant" && line.Error != "":
 			failure = line.Error
-		}
-		for _, block := range line.Message.Content {
-			if block.Type == "tool_use" && (!p.tools || !strings.HasPrefix(block.Name, mcpbridge.ToolPrefix)) {
-				return process.Answer{}, errors.Join(engine.ErrToolRejected, e.Stop())
-			}
 		}
 	}
 }
@@ -190,9 +183,9 @@ func (e *Engine) kill(p *cli) {
 	}
 }
 
-// result returns the answer of the result line, or the error the line or an assistant line named. A refused token
-// stops the process.
-func (e *Engine) result(p *cli, line outputLine, failure string) (process.Answer, error) {
+// result returns the answer of the result line with the usage of the last model call, or the error the line or an
+// assistant line named. A refused token stops the process.
+func (e *Engine) result(p *cli, line outputLine, failure string, last *usage) (process.Answer, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
 		return process.Answer{}, errSessionLost
@@ -201,7 +194,7 @@ func (e *Engine) result(p *cli, line outputLine, failure string) (process.Answer
 	case failure == "rate_limit":
 		return process.Answer{}, errLimit
 	}
-	answer, err := line.outcome()
+	answer, err := line.outcome(last)
 	if err == nil {
 		p.session = answer.Session
 	}
