@@ -71,6 +71,10 @@ linters:
           msg: a program reads the environment in its main.go and gives it as a value
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
           msg: a program builds the real HTTP transport in its outside.go and gives it as a value
+        - pattern: ^net\.(Listen|ListenPacket|ListenTCP|ListenUDP|ListenUnix|ListenUnixgram|Dial|DialTimeout|DialTCP|DialUDP|DialUnix|ListenConfig\.(Listen|ListenPacket)|Dialer\.(Dial|DialContext))$
+          msg: a unit test opens no listener and no connection (A-14)
+        - pattern: ^httptest\.(NewServer|NewTLSServer|NewUnstartedServer)$
+          msg: a unit test opens no listener and no connection (A-14)
     depguard:
       rules:
         standard-library:
@@ -925,6 +929,10 @@ linters:
               desc: a container is started only in test/integration and test/compose (A-3)
             - pkg: os/exec
               desc: another program is started only in test/integration and test/compose (A-3)
+            - pkg: github.com/jackc/pgx
+              desc: a database is opened only in test/integration (A-14)
+            - pkg: database/sql$
+              desc: a database is opened only in test/integration (A-14)
     interfacebloat:
       max: 5
     cyclop:
@@ -978,6 +986,14 @@ linters:
         linters:
           - forbidigo
         text: code outside main returns an error
+      - path-except: _test\.go$
+        linters:
+          - forbidigo
+        text: a unit test opens no listener
+      - path: ^test/(integration|compose)/
+        linters:
+          - forbidigo
+        text: a unit test opens no listener
       - path: ^test/(integration|compose)/main_test\.go$
         linters:
           - forbidigo
