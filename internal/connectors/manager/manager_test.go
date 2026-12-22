@@ -49,6 +49,16 @@ type fixture struct {
 	stop context.CancelFunc
 }
 
+// provider returns the provider of the tools of the connectors m manages.
+func provider(t *testing.T, m *manager.Manager) *manager.Provider {
+	t.Helper()
+	p, err := manager.NewProvider(m)
+	if err != nil {
+		t.Fatalf("NewProvider() = _, %v; want nil", err)
+	}
+	return p
+}
+
 // newFixture returns the fixture of Duq at publicURL whose registry holds the entries.
 func newFixture(t *testing.T, entries ...connectors.Entry) *fixture {
 	t.Helper()
@@ -662,7 +672,7 @@ func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 func TestPipelineAnApprovedConnectionDoesNotBecomeAnotherConnector(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	p := manager.NewProvider(f.manager)
+	p := provider(t, f.manager)
 	_, frozen, _ := card(t, p, "connectors_connect", `{"server":"https://srv.test/mcp"}`)
 	f.keep(t, "srv-test", connectors.Free, "x")
 

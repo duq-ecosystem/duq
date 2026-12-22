@@ -4,6 +4,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -35,16 +36,31 @@ const searchText = "Find tools of the connected servers by words of what they do
 	"the description and the required arguments of each tool found. Read a tool's whole definition with " +
 	"tool_describe, and call it with tool_call."
 
-// Provider is the discovery of the deferred tools of inner within its limits.
-type Provider struct {
-	inner  tools.Provider
-	limits Limits
+// Discovery is the discovery of tools within its limits, with the input schemas of its three tools.
+type Discovery struct {
+	limits                                   Limits
+	searchSchema, describeSchema, callSchema json.RawMessage
 }
 
-// New returns the provider of the tools of inner that are not deferred and of the three tools that find, describe and
+// New returns the discovery of tools within limits, or why the input schemas of its tools cannot be built.
+func New(limits Limits) (Discovery, error) {
+	search, errSearch := toolschema.For[searchArguments](open)
+	describe, errDescribe := toolschema.For[describeArguments](open)
+	call, errCall := toolschema.For[callArguments](open)
+	return Discovery{limits: limits, searchSchema: search, describeSchema: describe, callSchema: call},
+		errors.Join(errSearch, errDescribe, errCall)
+}
+
+// Of returns the provider of the tools of inner that are not deferred and of the three tools that find, describe and
 // call the deferred ones.
-func New(inner tools.Provider, limits Limits) *Provider {
-	return &Provider{inner: inner, limits: limits}
+func (d Discovery) Of(inner tools.Provider) tools.Provider {
+	return &Provider{inner: inner, Discovery: d}
+}
+
+// Provider is the discovery of the deferred tools of inner.
+type Provider struct {
+	Discovery
+	inner tools.Provider
 }
 
 var _ tools.Provider = (*Provider)(nil)
@@ -64,17 +80,17 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 		tools.Tool{
 			Name:        toolSearch,
 			Description: searchText + "\nServers:\n" + p.listing(all),
-			InputSchema: toolschema.For[searchArguments](open),
+			InputSchema: p.searchSchema,
 		},
 		tools.Tool{
 			Name:        toolDescribe,
 			Description: "Return the whole description and input schema of a tool tool_search found.",
-			InputSchema: toolschema.For[describeArguments](open),
+			InputSchema: p.describeSchema,
 		},
 		tools.Tool{
 			Name:        toolCall,
 			Description: "Call a tool tool_search found by its name, with arguments that fit its input schema.",
-			InputSchema: toolschema.For[callArguments](open),
+			InputSchema: p.callSchema,
 		},
 	), nil
 }

@@ -16,6 +16,16 @@ import (
 
 var limits = discovery.Limits{Search: 5, Listing: 4096}
 
+// discover returns the provider of the discovery within limits over the tools of inner.
+func discover(t *testing.T, inner tools.Provider, limits discovery.Limits) tools.Provider {
+	t.Helper()
+	d, err := discovery.New(limits)
+	if err != nil {
+		t.Fatalf("New() = _, %v; want nil", err)
+	}
+	return d.Of(inner)
+}
+
 // names returns the names of the tools p lists.
 func names(t *testing.T, p tools.Provider) []string {
 	t.Helper()
@@ -36,7 +46,7 @@ func TestDiscoveryKeepsTheContract(t *testing.T) {
 		mem := toolstest.New()
 		mem.Add(tools.Tool{Name: "core"}, nil)
 		mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
-		return discovery.New(mem, limits)
+		return discover(t, mem, limits)
 	})
 }
 
@@ -47,7 +57,7 @@ func TestTheModelIsListedTheToolsOfTheCoreAndTheThreeToolsOfTheDiscovery(t *test
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
 	mem.Add(tools.Tool{Name: "b_y", Deferred: true, Group: "b"}, nil)
 
-	got := names(t, discovery.New(mem, limits))
+	got := names(t, discover(t, mem, limits))
 	if want := []string{"core", "tool_search", "tool_describe", "tool_call"}; !slices.Equal(got, want) {
 		t.Errorf("List() = %v; want %v", got, want)
 	}
@@ -58,7 +68,7 @@ func TestWithoutADeferredToolNothingIsAdded(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "core"}, nil)
 
-	got := names(t, discovery.New(mem, limits))
+	got := names(t, discover(t, mem, limits))
 	if want := []string{"core"}; !slices.Equal(got, want) {
 		t.Errorf("List() = %v; want %v", got, want)
 	}
@@ -72,7 +82,7 @@ func searchDescription(t *testing.T, listing int) string {
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
 	mem.Add(tools.Tool{Name: "a_y", Deferred: true, Group: "a"}, nil)
 	mem.Add(tools.Tool{Name: "b_z", Deferred: true, Group: "b"}, nil)
-	list, err := discovery.New(mem, discovery.Limits{Search: 5, Listing: listing}).List(t.Context())
+	list, err := discover(t, mem, discovery.Limits{Search: 5, Listing: listing}).List(t.Context())
 	if err != nil {
 		t.Fatalf("List() = _, %v; want nil", err)
 	}
@@ -110,7 +120,7 @@ func TestTheToolsOfTheDiscoveryAreListedWithTheirSchemas(t *testing.T) {
 			`"arguments":{"type":"object","description":"The tool's arguments"}},"required":["name"]}`,
 	}
 
-	list, err := discovery.New(mem, limits).List(t.Context())
+	list, err := discover(t, mem, limits).List(t.Context())
 
 	if err != nil || len(list) != len(want) {
 		t.Fatalf("List() = %d tools, %v; want %d, nil", len(list), err, len(want))
@@ -142,7 +152,7 @@ func TestAWordInTheNameCountsMoreThanOneInTheDescription(t *testing.T) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)}, nil)
 	mem.Add(tools.Tool{Name: "b_time", Description: "Tells the time", Deferred: true, Group: "b"}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_search", `{"query":"Page"}`)
+	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"Page"}`)
 	want := `{"tools":[{"name":"a_page","description":"Reads it","required":["id"]},` +
 		`{"name":"a_note","description":"Writes a page","required":["text"]}],"more":0}`
 	if res != (tools.Result{Content: want}) {
@@ -160,7 +170,7 @@ func TestAWordMatchesTheNameOfAnArgument(t *testing.T) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"title":{"type":"string"}}}`)}, nil)
 	mem.Add(tools.Tool{Name: "a_y", Deferred: true, Group: "a"}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_search", `{"query":"title"}`)
+	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"title"}`)
 	if want := `{"tools":[{"name":"a_x","description":"Does it","required":null}],"more":0}`; res != (tools.Result{Content: want}) {
 		t.Errorf("Call(tool_search, title) = %+v; want %s", res, want)
 	}
@@ -173,7 +183,7 @@ func TestASearchReturnsNoMoreThanTheLimit(t *testing.T) {
 		mem.Add(tools.Tool{Name: name, Deferred: true, Group: "a"}, nil)
 	}
 
-	res := call(t, discovery.New(mem, discovery.Limits{Search: 2, Listing: 4096}), "tool_search", `{"query":"page"}`)
+	res := call(t, discover(t, mem, discovery.Limits{Search: 2, Listing: 4096}), "tool_search", `{"query":"page"}`)
 	want := `{"tools":[{"name":"a_page_1","description":"","required":null},` +
 		`{"name":"a_page_2","description":"","required":null}],"more":1}`
 	if res != (tools.Result{Content: want}) {
@@ -185,7 +195,7 @@ func TestASearchThatFindsNothingAndAQueryWithoutAWordSaySo(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_x", Description: "Does it", Deferred: true, Group: "a"}, nil)
-	p := discovery.New(mem, limits)
+	p := discover(t, mem, limits)
 
 	nothing := tools.Result{Content: `{"tools":[],"more":0}`}
 	if res := call(t, p, "tool_search", `{"query":"zzz"}`); res != nothing {
@@ -202,7 +212,7 @@ func TestASearchCutsALongDescription(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_x", Description: strings.Repeat("é", 600), Deferred: true, Group: "a"}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_search", `{"query":"x"}`)
+	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"x"}`)
 	if want := `"description":"` + strings.Repeat("é", 500) + `"`; !strings.Contains(res.Content, want) {
 		t.Errorf("Call(tool_search, x) = %+v; want %s in it, the description cut at 500 characters", res, want)
 	}
@@ -215,7 +225,7 @@ func TestADescriptionIsTheKeptDefinition(t *testing.T) {
 	schema := `{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`
 	mem.Add(tools.Tool{Name: "a_x", Description: description, InputSchema: json.RawMessage(schema), Deferred: true, Group: "a"}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_describe", `{"name":"a_x"}`)
+	res := call(t, discover(t, mem, limits), "tool_describe", `{"name":"a_x"}`)
 	want := `{"name":"a_x","description":"` + description + `","input_schema":` + schema + `}`
 	if res != (tools.Result{Content: want}) {
 		t.Errorf("Call(tool_describe, a_x) = %+v; want %s", res, want)
@@ -231,7 +241,7 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, func(_ context.Context, arguments json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "ran with " + string(arguments)}, nil
 	})
-	p := discovery.New(mem, limits)
+	p := discover(t, mem, limits)
 
 	if res, want := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`), (tools.Result{Content: `ran with {"q":1}`}); res != want {
 		t.Errorf("Call(tool_call, a_x with {q: 1}) = %+v; want the tool's own result %+v", res, want)
@@ -261,7 +271,7 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_x", Description: "Does x", Consequences: true, Deferred: true, Group: "a"}, nil)
 	var pending recorded
-	p := discovery.New(approval.NewGate(mem).ForTurn(&pending, func() string { return "1-1" }), limits)
+	p := discover(t, approval.NewGate(mem).ForTurn(&pending, func() string { return "1-1" }), limits)
 
 	call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
 
@@ -277,7 +287,7 @@ func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":` +
 		`{"page":{"type":"object","properties":{"size":{"type":"integer","minimum":1}},"required":["size"]}},"required":["page"]}`)}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":{"page":{"size":0}}}`)
+	res := call(t, discover(t, mem, limits), "tool_call", `{"name":"a_x","arguments":{"page":{"size":0}}}`)
 	if !res.IsError || !strings.HasPrefix(res.Content, "a_x: ") {
 		t.Errorf("Call(tool_call, a_x with size 0) = %+v; want an error that begins with a_x: ", res)
 	}
@@ -291,7 +301,7 @@ func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "core"}, nil)
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
-	p := discovery.New(mem, limits)
+	p := discover(t, mem, limits)
 
 	if res, want := call(t, p, "tool_call", `{"name":"core","arguments":{}}`),
 		(tools.Result{Content: "No tool core. Find tools with tool_search.", IsError: true}); res != want {
@@ -312,7 +322,7 @@ func TestPipelineACallOfAToolWithAnUnreadableSchemaIsRefused(t *testing.T) {
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"$ref":"#/$defs/missing"}}}`)}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+	res := call(t, discover(t, mem, limits), "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
 
 	if !res.IsError || !strings.HasPrefix(res.Content, "the schema of a_x cannot be read: ") {
 		t.Errorf("Call(tool_call, a_x) = %+v; want an error that names the tool and the cause", res)
@@ -327,7 +337,7 @@ func TestPipelineASearchPassesAToolWithAnUnreadableSchema(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_bad", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_search", `{"query":"bad"}`)
+	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"bad"}`)
 
 	if want := `{"tools":[{"name":"a_bad","description":"","required":null}],"more":0}`; res != (tools.Result{Content: want}) {
 		t.Errorf("Call(tool_search, bad) = %+v; want %s", res, want)
@@ -339,7 +349,7 @@ func TestArgumentsThatAreNotJSONAreNamedAndCallNothing(t *testing.T) {
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
 
-	res := call(t, discovery.New(mem, limits), "tool_call", `{"name":"a_x","arguments":`)
+	res := call(t, discover(t, mem, limits), "tool_call", `{"name":"a_x","arguments":`)
 
 	if !res.IsError || !strings.HasPrefix(res.Content, "The arguments of tool_call are not JSON: ") {
 		t.Errorf("Call(tool_call, unfinished JSON) = %+v; want an error that says its arguments are not JSON", res)
