@@ -53,10 +53,7 @@ func (p program) installation(dir string) (install.Options, error) {
 	if err != nil {
 		return install.Options{}, err
 	}
-	display, err := screen.Measure(p.in, p.out, p.environ)
-	if err != nil {
-		return install.Options{}, err
-	}
+	display := screen.Measure(p.in, p.out, p.environ)
 	return install.Options{
 		Dir: dir, Env: p.env, Home: home,
 		Screen:       screen.For(display, p.in, p.out, p.err, p.environ),

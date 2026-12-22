@@ -202,7 +202,7 @@ func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
 
 	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
 
-	want := "srv.test is connected as srv-test with 1 tools: a.b.\nLeft out: a_b, " + long + "\nEvery tool asks the owner before it runs."
+	want := "srv.test is connected as srv-test with 1 tool: a.b.\nLeft out: a_b, " + long + "\nEvery tool asks the owner before it runs."
 	if err != nil || got != want {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
 	}
@@ -225,7 +225,7 @@ func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
 
 	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
 
-	if want := "srv.test is connected as srv-test with 1 tools: good.\nLeft out: bad\nEvery tool asks the owner before it runs."; err != nil || got != want {
+	if want := "srv.test is connected as srv-test with 1 tool: good.\nLeft out: bad\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
 	}
 	if tools, want := f.states(t, "srv-test"), map[string]connectors.State{"good": connectors.Asks}; !reflect.DeepEqual(tools, want) {
@@ -254,7 +254,7 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 
 	got, err := f.manager.Connect(t.Context(), "io.example.someone/context7")
 
-	if want := "Title of io.example.someone/context7 is connected as context7-io-example-some with 1 tools: a."; err != nil || !strings.HasPrefix(got, want) {
+	if want := "Title of io.example.someone/context7 is connected as context7-io-example-some with 1 tool: a."; err != nil || !strings.HasPrefix(got, want) {
 		t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", "io.example.someone/context7", got, err, want)
 	}
 	if c, err := f.store.Get(t.Context(), "context7"); !errors.Is(err, connectors.ErrNotFound) {
@@ -389,7 +389,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 
 	got, err := f.manager.Key(t.Context(), "srv", "abc")
 
-	if want := "Srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
+	if want := "Srv is connected as srv with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Key(%q, %q) = %q, %v; want %q, nil", "srv", "abc", got, err, want)
 	}
 	if secret, err := f.secrets.Get(t.Context(), secrets.Connector("srv")); err != nil || secret != `{"Authorization":"Bearer abc"}` {
@@ -428,7 +428,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 		t.Errorf("the first Key(%q, %q) = %q, %v; want %q, nil", "srv", "k", first, err, want)
 	}
 	second, err := f.manager.Key(t.Context(), "srv", "t")
-	if want := "Srv is connected as srv with 1 tools: find."; err != nil || !strings.HasPrefix(second, want) {
+	if want := "Srv is connected as srv with 1 tool: find."; err != nil || !strings.HasPrefix(second, want) {
 		t.Errorf("the second Key(%q, %q) = %q, %v; want the text to begin %q, nil", "srv", "t", second, err, want)
 	}
 
@@ -658,7 +658,7 @@ func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 
 	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
 
-	if want := "srv.test is connected as srv-test-mcp with 1 tools: find."; err != nil || !strings.HasPrefix(got, want) {
+	if want := "srv.test is connected as srv-test-mcp with 1 tool: find."; err != nil || !strings.HasPrefix(got, want) {
 		t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", "https://srv.test/mcp", got, err, want)
 	}
 	if kept, err := f.store.Get(t.Context(), "srv-test"); err != nil || kept.URL != "https://srv-test.test/mcp" {
@@ -790,7 +790,7 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 
 			got, err := f.manager.Connect(t.Context(), c.server)
 
-			if want := c.title + " is connected as " + c.want + " with 1 tools: a."; err != nil || !strings.HasPrefix(got, want) {
+			if want := c.title + " is connected as " + c.want + " with 1 tool: a."; err != nil || !strings.HasPrefix(got, want) {
 				t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", c.server, got, err, want)
 			}
 		})

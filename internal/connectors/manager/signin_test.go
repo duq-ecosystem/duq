@@ -66,7 +66,7 @@ func TestPipelineTheCallbackFinishesTheConnection(t *testing.T) {
 			t.Fatalf("Authorize(%q) = false; want the state of the link known", "1")
 		}
 
-		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tools: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
+		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
 		}
 		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
@@ -89,7 +89,7 @@ func TestPipelineTheEndOfASignInWithALinkIsGivenAsOneNoticeAndSentToNobody(t *te
 
 		f.code("1")
 
-		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tools: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
+		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
 		}
 		f.noNotice(t)
@@ -111,7 +111,7 @@ func TestPipelineTheRequestThatBeganASignInIsAnsweredWithTheLinkAndNothingLater(
 		}
 		f.noNotice(t)
 		f.code("1")
-		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tools: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
+		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
 		}
 		f.noNotice(t)
@@ -274,7 +274,7 @@ func TestPipelineTheNamesOfASignedInServerAreQuotedInTheNotice(t *testing.T) {
 
 		f.code("1")
 
-		want := `"srv.test" is connected as "srv-test" with 1 tools: "find".` + "\n" + `Left out: "search"` + "\n" +
+		want := `"srv.test" is connected as "srv-test" with 1 tool: "find".` + "\n" + `Left out: "search"` + "\n" +
 			"Every tool asks the owner before it runs."
 		if told := <-f.notices; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
@@ -880,7 +880,7 @@ func TestPipelineASignInThatEndsWellIsToldAsTheConnectionWhateverItsStartTook(t 
 
 		got, err := f.built(t, slowReplace{Store: f.store}, f.secrets, 200, 16384).Connect(t.Context(), signing)
 
-		if want := "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
+		if want := "srv.test is connected as srv-test with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
 			t.Errorf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, want)
 		}
 		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {

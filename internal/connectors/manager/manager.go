@@ -249,7 +249,7 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 		return nil, err
 	}
 	text := said{
-		theirs(c.Title), ours(" is connected as "), theirs(c.Name), ours(fmt.Sprintf(" with %d tools: ", len(kept))),
+		theirs(c.Title), ours(" is connected as "), theirs(c.Name), ours(" with " + toolCount(len(kept)) + ": "),
 		theirs(strings.Join(names, ", ")), ours("."),
 	}
 	if len(left) > 0 {

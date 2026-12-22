@@ -45,7 +45,7 @@ const linkID = "id=duq-link"
 const qrQuietZone = 2
 
 // linkRows is the number of rows of a link besides its QR code: the prompt, the link, the hint, and two rows of what
-// follows in the pairing, the only caller of Link: the empty line and the wait's line.
+// follows in Pair: the empty line and the wait's line.
 const linkRows = 5
 
 // paddleInterval is the time between two frames of the paddling duck.
@@ -56,7 +56,7 @@ type Styled struct {
 	in      io.Reader
 	out     io.Writer
 	environ []string
-	// display is the size and the colour profile of the terminal.
+	// display is the colour profile of the terminal.
 	display Display
 	// lines writes what is printed outside a program, in the colours the terminal shows.
 	lines io.Writer
@@ -67,7 +67,8 @@ func newStyled(d Display, in io.Reader, out io.Writer, environ []string) *Styled
 	return &Styled{in: in, out: out, environ: environ, display: d, lines: &colorprofile.Writer{Forward: out, Profile: d.Profile}}
 }
 
-// program returns the options of a program of the Charm stack on the terminal: its environment, size and colours.
+// program returns the options of a program of the Charm stack on the terminal: its environment, its first size where
+// the output is no terminal, and its colours.
 func (s *Styled) program() []tea.ProgramOption {
 	return []tea.ProgramOption{tea.WithEnvironment(s.environ), tea.WithWindowSize(s.display.Cols, s.display.Rows),
 		tea.WithColorProfile(s.display.Profile)}

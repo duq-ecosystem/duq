@@ -30,7 +30,7 @@ No package, port, table, secret, variable or library is added. One package chang
 | File | What changes | Decision |
 |---|---|---|
 | `text.go` | A function that returns a number of tools with its noun: `1 tool`, `<n> tools` | D-1 |
-| `manager.go` | `SetTools` writes its answer with that function | D-1 |
+| `manager.go` | `SetTools` writes its answer with that function, and so does the text of a connection | D-1 |
 | `provider.go` | `setToolsCard` reads the connector, for its title, and returns the line of D-2; the constant `setToolsText` stays the description of the tool and is no longer the card (written in place, it would make `NewProvider` longer than the linter's bound on a function) | D-2 |
 
 Imports: `strconv` of the standard library at most, which the package's rule allows. Ports: unchanged; the signature of `tools.Tool.Card` is unchanged. Stored:
@@ -40,7 +40,8 @@ nothing. Configuration: nothing. Libraries: none; by hand, the count with its no
 
 - **D-1 One function counts the tools with their noun.** `text.go`, beside `names` and `states`: it returns
   `1 tool` for one and `<n> tools` for every other number, zero included. `SetTools` answers
-  `<title>: <count> set to <state>.` with it. No other text of the package counts tools today.
+  `<title>: <count> set to <state>.` with it. The text of a connection, `<title> is connected as <name> with <n>
+  tools: …` (`Manager.connected`), counts the tools it kept by the same function.
 - **D-2 The card is a line about the call, not the tool's description.** `setToolsCard` checks the arguments as
   it does, then reads the connector by `Manager.known`, the function `SetTools` reads it by, and refuses with
   `No MCP server is connected as <name>.` when it is not kept, as the card refuses today through the error of the

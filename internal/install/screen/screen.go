@@ -27,21 +27,25 @@ func notEmpty(_ context.Context, answer string) (string, error) {
 	return "", nil
 }
 
-// Display is what a screen is drawn on: whether it is a terminal, and the size and the colour profile of one.
+// Display is what a screen is drawn on: whether it is a terminal, and the colour profile of one. A program of the
+// styled screen learns the size of a terminal from Bubble Tea's window-size messages alone: Bubble Tea reads the size
+// of a terminal when the program starts and at every change, and takes COLUMNS and LINES, or 80 by 24, for a
+// dimension the terminal reports as zero.
 type Display struct {
-	Terminal   bool
+	Terminal bool
+	// Cols and Rows are the size of the first window-size message where the output is no terminal, as a test's
+	// screen in memory; Measure leaves them zero, for Bubble Tea ignores them on a terminal.
 	Cols, Rows int
 	Profile    colorprofile.Profile
 }
 
-// Measure returns the display of in and out: a terminal when both are terminals, with the size of out and the colour
-// profile out and environ give it.
-func Measure(in, out *os.File, environ []string) (Display, error) {
+// Measure returns the display of in and out: a terminal when both are terminals, with the colour profile out and
+// environ give it.
+func Measure(in, out *os.File, environ []string) Display {
 	if !term.IsTerminal(int(in.Fd())) || !term.IsTerminal(int(out.Fd())) {
-		return Display{}, nil
+		return Display{}
 	}
-	cols, rows, err := term.GetSize(int(out.Fd()))
-	return Display{Terminal: true, Cols: cols, Rows: rows, Profile: colorprofile.Detect(out, environ)}, err
+	return Display{Terminal: true, Profile: colorprofile.Detect(out, environ)}
 }
 
 // For returns the installer's screen on in and out: the styled one, which runs with the environment environ, on a

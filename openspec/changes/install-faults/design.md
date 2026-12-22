@@ -49,7 +49,7 @@ No package, port, table, secret, variable or library is added.
 | Package | What changes | Decision |
 |---|---|---|
 | `internal/install` | One function, called where the installer has read the configuration of the install directory and found no `.env`: it reads the names of the machine's projects through `Stack.Compose` in a step of the screen and refuses a name that is taken. The function and the constant of the name of the variable `COMPOSE_PROJECT_NAME` are the file `project.go` | D-1 |
-| `internal/install/screen` | The screen of the pairing has one method, `Pair`, in place of `Link` and `Wait`: the styled one prints the prompt, the link and the hint, then runs the wait's program, whose view draws the QR code above the wait's line for the size of the last `tea.WindowSizeMsg`; the plain one prints the line of the link and waits as before | D-2 |
+| `internal/install/screen` | `Measure` reads no size. The screen of the pairing has one method, `Pair`, in place of `Link` and `Wait`: the styled one prints the prompt, the link and the hint, then runs the wait's program, whose view draws the QR code above the wait's line for the size of the last `tea.WindowSizeMsg`; the plain one prints the line of the link and waits as before | D-2 |
 | `cmd/duq` | `duq pair` calls `Pair` | D-2 |
 
 Imports: only of the standard library, which every rule of these packages allows: `internal/install` gains
@@ -76,8 +76,8 @@ which prints the names only (<https://docs.docker.com/reference/cli/docker/compo
   in `configure`), after the configuration is built of the environment and `.env.example`, and before the first
   question. There the installer runs one step of the screen, `Compose project`, which asks the stack for
   `ls --all --quiet`, splits its standard output into lines, and returns the error
-  `COMPOSE_PROJECT_NAME: the Compose project <name> already exists on this machine; run the install command with
-  COMPOSE_PROJECT_NAME set to another name` when one line is the name the configuration gives
+  `COMPOSE_PROJECT_NAME: the Compose project <name> already exists on this machine, and without its .env the keys
+  of its installation are lost; run the install command with COMPOSE_PROJECT_NAME set to another name` when one line is the name the configuration gives
   `COMPOSE_PROJECT_NAME`. The comparison is of whole names. A failure of the command is the step's failure, shown
   with what the command printed, as for every step.
 
@@ -105,7 +105,10 @@ which prints the names only (<https://docs.docker.com/reference/cli/docker/compo
   after the start is sized while the program waits for the owner, and the QR code is drawn then. A terminal the owner
   resizes during the wait has its QR code drawn or left out by its new size. The view of the ended wait keeps the
   QR code above the returned line; an interrupted wait keeps it and leaves no line. The plain screen prints the line
-  of the link and waits as before. Nothing reads the size of the terminal outside Bubble Tea for the QR code.
+  of the link and waits as before. `screen.Measure` no longer reads the size: on a terminal Bubble Tea ignores a
+  size given by `tea.WithWindowSize` and reads its own, so the read was dead there. `Display` keeps `Cols` and `Rows`
+  for an output that is no terminal, a test's screen in memory, where Bubble Tea sends them as the program's first
+  `tea.WindowSizeMsg`; `Measure` leaves them zero.
 
   *Rejected:* `COLUMNS` and `LINES` given to the dialogue's container and read by `Measure` when the terminal reports
   no size: a second source of the size, read once, and a size the owner changes before the pairing is not followed.
@@ -134,9 +137,11 @@ Tests: about 45 lines in `internal/install` (four cases over the stack in memory
 - A project whose containers were all removed and whose volumes remain is not listed, so a new installation under
   its name takes its volumes. Closing it needs a second reading, of the volumes, which this change does not name.
 - An install directory that holds a `.env` of another program is read as an installation, as today.
-- On a terminal that reports no size when the wait starts, Bubble Tea's first message carries its default size, 80
-  columns and 24 rows, until the terminal is sized: the QR code may be drawn or left out by that size for that
-  moment.
+- On a terminal that reports no size when the wait starts, Bubble Tea's first message carries `COLUMNS` and
+  `LINES`, or 80 columns and 24 rows, until the terminal is sized: the QR code may be drawn or left out by that
+  size for that moment.
+- Bubble Tea reads the size when a program starts and subscribes to `SIGWINCH` after: a resize between the two is
+  not followed until the next one; it is the library's, and this change does not work around it.
 - A vendor's CLI started in the first moments of the container may draw its first frame for a terminal without a
   size. Whether the Claude CLI or the Antigravity CLI does so could not be established from the code of this
   repository; Duq draws nothing of that screen, and the white space a wrapped token brings is removed where the

@@ -45,12 +45,14 @@ line of those files as they are today: the design names its places by what they 
 ## Impact
 
 Code: `internal/install` (one function and its call, where the configuration of the install directory is read),
-`internal/install/screen` (the pairing's screen: `Link` and `Wait` become one `Pair`, whose wait draws the QR code),
+`internal/install/screen` (the pairing's screen: `Link` and `Wait` become one `Pair`, whose wait draws the QR code;
+`Measure` reads no size),
 `cmd/duq` (`duq pair` calls `Pair`). Tests: `internal/install`, `internal/install/screen`, `test/compose`.
 
 Stored: nothing. No table, no secret, no file and no variable is added. `COMPOSE_PROJECT_NAME` stays the one
-place of the project's name, in `.env`, with its value of `deploy/.env.example`. The size of the terminal has one
-source, Bubble Tea's window-size message: no variable `COLUMNS` or `LINES` is given to a container or read by Duq.
+place of the project's name, in `.env`, with its value of `deploy/.env.example`. Duq reads no size of a terminal
+and gives no variable `COLUMNS` or `LINES` to a container: Bubble Tea reads the size and tells it to each program;
+for a dimension the terminal reports as zero it takes `COLUMNS` and `LINES` of the environment, or 80 by 24.
 
 Dependencies: none added, none removed.
 
