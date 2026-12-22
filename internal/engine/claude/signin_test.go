@@ -1,71 +1,69 @@
 package claude
 
 import (
+	"context"
 	"errors"
 	"os"
-	"strings"
+	"slices"
 	"testing"
 
-	"github.com/vito/midterm"
-
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
+	"github.com/duq-ecosystem/duq/internal/provision"
 )
 
-// drawn returns the rows of a screen of rows × cols on which written was drawn.
-func drawn(t *testing.T, written string, rows, cols int) [][]rune {
-	t.Helper()
-	screen := midterm.NewTerminal(rows, cols)
-	if _, err := screen.Write([]byte(written)); err != nil {
-		t.Fatalf("drawing on the screen: %v", err)
-	}
-	return screen.Content
-}
-
-func TestTheTokenIsReadOffTheScreenTheCLILeaves(t *testing.T) {
+func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
 	t.Parallel()
-	// What the CLI draws on a terminal 40 columns wide: an earlier frame, then over it the frame with the token
-	// broken into rows, the words of a sentence placed by column, and a cell it does not draw again.
-	frame := "\033[2GPaste code here if prompted >\r\n\033[1A\033[2K\033[1G" +
-		"\033[2GYour\033[7GOAuth\033[13Gtoken:\r\n\r\n" +
-		"\033[33msk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAA\033[39m\r\n" +
-		"\033[33mBBBBB\033[1CBB_CC-DD\033[39m\033[6GX\r\n\r\n" +
-		"\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n"
-	token, ok := printedToken(drawn(t, frame, 24, 40))
-	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBXBB_CC-DD"; !ok || token != want {
-		t.Errorf("printedToken(screen) = %q, %v; want %q, true", token, ok, want)
+	credentials := &enginetest.Credentials{}
+	e, commands := scripted(t, credentials, []string{result})
+	d := &enginetest.Dialogue{Answers: []string{"sk-pasted"}}
+
+	err := e.login(t.Context(), d)
+
+	token, kept, loadErr := credentials.Load(t.Context())
+	if err != nil || token != "sk-pasted" || !kept || loadErr != nil {
+		t.Errorf("login(ctx, d) = %v, then Load() = %q, %v, %v; want nil and the token kept", err, token, kept, loadErr)
+	}
+	if want := []string{"Token the Claude CLI printed above"}; !slices.Equal(d.Asked, want) {
+		t.Errorf("login asked %q; want %q", d.Asked, want)
+	}
+	if len(d.Checked) != 1 || len(*commands) != 1 || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN=sk-pasted") {
+		t.Errorf("login checked %v with the starts %q; want one check of one start with the token", d.Checked, *commands)
 	}
 }
 
-func TestTheOutputStopsReachingTheTerminalAtTheToken(t *testing.T) {
-	t.Parallel()
-	const shown = "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAA_BB-CC"
-	chunks := []string{
-		"\033[2J\033[HBrowser didn't open? Use the url below to sign in:\r\n\r\nhttps://claude.ai/oauth/authorize?code=true\r\n",
-		"\033[2J\033[H\033[33m" + shown + "\033[39m\r\n",
-		"\033[2GStore\033[8Gthis token securely.\033]0;claude\007\0337\033]8;;\033\\done\033[3",
-		"9m\r\n\033[?25h",
-	}
-	var out strings.Builder
-	screen := midterm.NewTerminal(24, 80)
-	w := &untilToken{out: &out, screen: screen}
-	for _, chunk := range chunks {
-		if n, err := w.Write([]byte(chunk)); err != nil || n != len(chunk) {
-			t.Fatalf("Write(%q) = %d, %v; want %d, nil", chunk, n, err, len(chunk))
-		}
-	}
-	want := chunks[0] + "\033[2J\033[H\033[33m\033[39m" + "\033[2G\033[8G\033]0;claude\007\0337\033]8;;\033\\\033[39m" + "\033[?25h"
-	if out.String() != want {
-		t.Errorf("Write passed the terminal %q; want %q", out.String(), want)
-	}
-	if got, ok := printedToken(screen.Content); !ok || got != shown {
-		t.Errorf("printedToken(screen) = %q, %v; want %q, true", got, ok, shown)
-	}
+// refusals is a screen of a sign-in that records the refusals it is shown.
+type refusals struct {
+	enginetest.Dialogue
+	shown []string
 }
 
-func TestNoTokenIsReadWhereTheCLIPrintedNone(t *testing.T) {
+func (r *refusals) Refused(_ context.Context, text string) error {
+	r.shown = append(r.shown, text)
+	return nil
+}
+
+func TestARefusedTokenIsShownAndAskedAgainWithoutTheCLIsSignIn(t *testing.T) {
 	t.Parallel()
-	if token, ok := printedToken([][]rune{[]rune(" Paste code here if prompted >"), {}}); ok {
-		t.Errorf("printedToken(screen without a token) = %q, true; want false", token)
+	credentials := &enginetest.Credentials{}
+	refused, _ := scripted(t, credentials,
+		[]string{`{"type":"assistant","error":"authentication_failed","message":{"content":[]}}`, `{"type":"result","is_error":true}`})
+	accepted, _ := scripted(t, credentials, []string{result})
+	attempts := []*Engine{refused, accepted}
+	s := &refusals{Dialogue: enginetest.Dialogue{Answers: []string{"sk-refused", "sk-accepted"}}}
+
+	err := provision.SignIn(t.Context(), s, func(ctx context.Context, d adapter.Dialogue) error {
+		e := attempts[0]
+		attempts = attempts[1:]
+		return e.login(ctx, d)
+	})
+
+	token, kept, loadErr := credentials.Load(t.Context())
+	if err != nil || token != "sk-accepted" || !kept || loadErr != nil {
+		t.Errorf("SignIn = %v, then Load() = %q, %v, %v; want nil and the second token kept", err, token, kept, loadErr)
+	}
+	if want := []string{"the Claude CLI refused the token"}; !slices.Equal(s.shown, want) {
+		t.Errorf("SignIn showed the refusals %q; want %q", s.shown, want)
 	}
 }
 
@@ -76,48 +74,11 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := adapter.Config{Place: adapter.Place{Command: "/nonexistent/claude", Dir: t.TempDir()}}
-	err = Login(t.Context(), cfg, nil, adapter.Terminal{In: in, Out: out, Err: out})
+	err = RuntimeSignIn(t.Context(), cfg, adapter.Terminal{In: in, Out: out, Err: out})
 	if closeErr := errors.Join(in.Close(), out.Close()); closeErr != nil {
 		t.Fatal(closeErr)
 	}
 	if !errors.Is(err, errNoTerminal) {
-		t.Errorf("Login(ctx, cfg, nil, pipes) = %v; want %v without starting the CLI", err, errNoTerminal)
-	}
-}
-
-func TestControlSequencesKeepTheirIntermediateBytesAndStrings(t *testing.T) {
-	t.Parallel()
-	output := "text\033(Bmore\033_Gi=31,a=q;AAAA\033\\tail\033Pq#0\033\\end\033#8"
-	sequences, cut := controlSequences([]byte(output))
-	want := "\033(B\033_Gi=31,a=q;AAAA\033\\\033Pq#0\033\\\033#8"
-	if string(sequences) != want || cut != nil {
-		t.Errorf("controlSequences(%q) = %q, %q; want %q, nil", output, sequences, cut, want)
-	}
-}
-
-func TestATokenBrokenInsideItsPrefixIsReadWhole(t *testing.T) {
-	t.Parallel()
-	// On a terminal 40 columns wide the CLI's line wraps the token after "sk-ant-oa".
-	frame := "\033[2GPaste code here if prompted >\r\n" +
-		"Your OAuth token (valid for 1 yr): sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC\r\n\r\n" +
-		"\033[2GStore\033[8Gthis\033[13Gtoken\033[19Gsecurely.\r\n"
-	token, ok := printedToken(drawn(t, frame, 24, 40))
-	if want := "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC"; !ok || token != want {
-		t.Errorf("printedToken(screen) = %q, %v; want %q, true", token, ok, want)
-	}
-}
-
-func TestATokenTheCLIClearsBeforeItExitsIsKept(t *testing.T) {
-	t.Parallel()
-	const shown = "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAA_BB-CC"
-	var out strings.Builder
-	w := &untilToken{out: &out, screen: midterm.NewTerminal(24, 80)}
-	for _, chunk := range []string{"\033[2J\033[H" + shown + "\r\nStore this token securely.\r\n", "\033[2J\033[Hdone\r\n"} {
-		if _, err := w.Write([]byte(chunk)); err != nil {
-			t.Fatalf("Write(%q) = %v; want nil", chunk, err)
-		}
-	}
-	if w.token != shown {
-		t.Errorf("after Write the token kept is %q; want %q", w.token, shown)
+		t.Errorf("RuntimeSignIn(ctx, cfg, pipes) = %v; want %v without starting the CLI", err, errNoTerminal)
 	}
 }

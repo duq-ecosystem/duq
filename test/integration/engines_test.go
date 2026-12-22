@@ -84,7 +84,7 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}
 	ended := make(chan error, 1)
 	go func() {
-		ended <- claude.Login(ctx, cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
+		ended <- claude.RuntimeSignIn(ctx, cfg, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
 	}()
 
 	shown := bufio.NewReader(owner)
@@ -93,7 +93,7 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	go io.Copy(io.Discard, shown) //nolint:errcheck // its only error is the read of the owner's side closed when the test ends
 	stop()
 	if err := <-ended; err == nil {
-		t.Error("claude.Login stopped at the CLI's link = nil; want an error")
+		t.Error("claude.RuntimeSignIn stopped at the CLI's link = nil; want an error")
 	}
 }
 
@@ -109,7 +109,7 @@ func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}
 	ended := make(chan error, 1)
 	go func() {
-		ended <- antigravity.Login(t.Context(), cfg, nil, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
+		ended <- antigravity.RuntimeSignIn(t.Context(), cfg, engineadapter.Terminal{In: terminal, Out: terminal, Err: terminal})
 	}()
 
 	shown := bufio.NewReader(owner)
@@ -120,7 +120,7 @@ func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	readUntil(t, shown, "Error: ")
 	go io.Copy(io.Discard, shown) //nolint:errcheck // its only error is the read of the owner's side closed when the test ends
 	if err := <-ended; err == nil {
-		t.Error("antigravity.Login with a made-up code = nil; want an error")
+		t.Error("antigravity.RuntimeSignIn with a made-up code = nil; want an error")
 	}
 	signedIn, err := antigravity.SignedIn(t.Context(), cfg)
 	if err != nil || signedIn {
@@ -130,10 +130,10 @@ func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	link := regexp.MustCompile(`https://\S+`).FindString(before)
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" || u.Host != "accounts.google.com" || u.Path != "/o/oauth2/auth" {
-		t.Fatalf("antigravity.Login showed the link %q (%v); want an address of https://accounts.google.com/o/oauth2/auth", link, err)
+		t.Fatalf("antigravity.RuntimeSignIn showed the link %q (%v); want an address of https://accounts.google.com/o/oauth2/auth", link, err)
 	}
 	redirect, err := url.Parse(u.Query().Get("redirect_uri"))
 	if err != nil || redirect.Host != "antigravity.google" {
-		t.Errorf("antigravity.Login showed the link %q whose redirect_uri is %v (%v); want one on antigravity.google", link, redirect, err)
+		t.Errorf("antigravity.RuntimeSignIn showed the link %q whose redirect_uri is %v (%v); want one on antigravity.google", link, redirect, err)
 	}
 }

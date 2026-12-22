@@ -95,7 +95,7 @@ func (*firstQuestion) Check(context.Context, func(context.Context) error) error 
 func signInQuestion(t *testing.T, name string) string {
 	t.Helper()
 	d := &firstQuestion{}
-	err := engineregistry.Adapters()[name].Login(t.Context(), engineadapter.Config{}, d, engineadapter.Terminal{})
+	err := engineregistry.Adapters()[name].Login(t.Context(), engineadapter.Config{}, d)
 	if !errors.Is(err, errAsked) {
 		t.Fatalf("Login of the engine %s = %v; want errAsked at its first question", name, err)
 	}

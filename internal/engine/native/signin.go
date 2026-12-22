@@ -47,9 +47,8 @@ const keyQuestion = "API key of the model provider"
 var errKeyRefused = errors.New("the provider refused this key")
 
 // Login asks the owner for the API key in the dialogue, checks it with GET <URL>/models, and keeps a key the provider
-// accepts, within the dialogue's check. A refused key ends the attempt with errKeyRefused as an adapter.RefusalError. The
-// provider has no sign-in of its own, so the owner's terminal is not used.
-func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, _ adapter.Terminal) error {
+// accepts, within the dialogue's check. A refused key ends the attempt with errKeyRefused as an adapter.RefusalError.
+func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
 	key, err := d.Ask(ctx, keyQuestion)
 	if err != nil {
 		return err
