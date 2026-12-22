@@ -53,13 +53,7 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	if err := o.Machine.Run(ctx, []string{keyImage + "=" + image}, o.Out, o.Err, program, programs.Install); err != nil {
 		return err
 	}
-	return deployed(ctx, o, hash)
-}
-
-// deployed verifies that the core and the node of the installation report the commit hash as their version.
-func deployed(ctx context.Context, o DeployOptions, hash string) error {
-	env, err := installed(o.Dir)
-	if err != nil {
+	if env, err = installed(o.Dir); err != nil {
 		return err
 	}
 	for _, path := range []string{programs.HealthPath, programs.NodePath(env[keyNodeName])} {

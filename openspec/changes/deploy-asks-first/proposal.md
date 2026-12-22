@@ -39,8 +39,7 @@ ends before the start leaves the new files beside the old stack; the next run go
 
 ## Impact
 
-Code: `internal/install` (`deploy.go`: `Unattended`, the verification of a deployment as a function of its own;
-`install.go`: `readStatuses` takes the stack and the writers), `cmd/duq/deploy.go` (the stack and the engine
+Code: `internal/install` (`deploy.go`: `Unattended` and its call in `Deploy`; `install.go`: `readStatuses` takes the stack and the writers), `cmd/duq/deploy.go` (the stack and the engine
 adapters of a deployment). Stored: nothing. Dependencies: none.
 
 Deliberately absent:

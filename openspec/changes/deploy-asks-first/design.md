@@ -18,8 +18,7 @@ owner fails a run without a terminal after the three files were replaced.
   statuses.
 - **D-3** `install.Deploy` calls it after the pull and before the copy of `duq`, with `DUQ_ENGINE` of the `.env` it
   read. After the pull, so that a commit without an image is refused by the pull as before (`Deployment takes a
-  commit of master only`); before the copy, the first thing a deployment replaces. The verification of the versions
-  moves into a function of its own, `deployed`, which keeps `Deploy` within the linter's bound.
+  commit of master only`); before the copy, the first thing a deployment replaces.
 - **D-4** `readStatuses(ctx, stack, service, stdout, stderr)` is the one reader of the statuses; `Run` calls it in its
   step `Database`.
 - **D-5** `DeployOptions` gains the stack and the engine adapters; `cmd/duq/deploy.go` gives it the stack of the
@@ -32,7 +31,7 @@ owner fails a run without a terminal after the three files were replaced.
 
 ## Structure
 
-`internal/install`: `deploy.go` (`Unattended`, `deployed`, two fields of `DeployOptions`), `install.go`
+`internal/install`: `deploy.go` (`Unattended`, its call in `Deploy`, two fields of `DeployOptions`), `install.go`
 (`readStatuses`, its call in `Run`). `cmd/duq/deploy.go` builds the options. No port, no package, no dependency, no
 variable and no stored value is added; the port `Stack` is used as it is.
 

@@ -30,6 +30,11 @@ changing nothing.
 - **WHEN** `install.Unattended` is asked
 - **THEN** it returns no error, and the status of `login` was asked in the service `duq`
 
+#### Scenario: Pipeline: A question that cannot be asked ends with its error
+- **GIVEN** a stack in memory whose status of `pair` is an error, and then an engine that is no adapter
+- **WHEN** `install.Unattended` is asked
+- **THEN** it returns that error, and for the engine an error that names it
+
 #### Scenario: Pipeline: A deployment that asked the installation first deploys its commit
 - **GIVEN** the production installation deployed by a `duq deploy` that asks the installation first
 - **WHEN** the merge queue pushes a commit `H` to `master`

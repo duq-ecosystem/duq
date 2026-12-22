@@ -5,7 +5,8 @@
   error, no status asked
 - [x] 1.3 D-2: `install.Unattended`
 - [x] 1.4 Test `Pipeline: An installation that needs nobody may be installed without a terminal`
-- [x] 1.5 D-3, D-5: `Deploy` calls it after the pull; `deployed`; the options in `cmd/duq/deploy.go`
+- [x] 1.5 Test `Pipeline: A question that cannot be asked ends with its error`
+- [x] 1.6 D-3, D-5: `Deploy` calls it after the pull; the options in `cmd/duq/deploy.go`
 
 ## 2. Checks
 

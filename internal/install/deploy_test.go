@@ -1,8 +1,10 @@
 package install_test
 
 import (
+	"errors"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/install"
@@ -49,5 +51,20 @@ func TestAnInstallationThatNeedsNobodyMayBeInstalledWithoutATerminal(t *testing.
 	}
 	if want := (call{kind: "status", args: "duq login"}); len(s.calls) != 3 || s.calls[2] != want {
 		t.Errorf("Unattended ran %v; want three statuses, the last %v", s.calls, want)
+	}
+}
+
+// Pipeline: A question that cannot be asked ends with its error.
+func TestAQuestionThatCannotBeAskedEndsWithItsError(t *testing.T) {
+	t.Parallel()
+	o, s := unattended(t, provider)
+	failure := errors.New("exit status 2")
+	s.failed = map[string]error{"status pair": failure}
+
+	if err := install.Unattended(t.Context(), o, provider); !errors.Is(err, failure) {
+		t.Errorf("Unattended with a failing status of pair = %v; want %v", err, failure)
+	}
+	if err := install.Unattended(t.Context(), o, "nothing"); err == nil || !strings.Contains(err.Error(), `unknown engine "nothing"`) {
+		t.Errorf("Unattended on an engine that is no adapter = %v; want an error that names it", err)
 	}
 }
