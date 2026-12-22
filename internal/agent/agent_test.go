@@ -404,22 +404,36 @@ func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 	})
 }
 
-func TestAnAnswerThatCannotBeSentStopsTheCore(t *testing.T) {
+func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		ch := channeltest.New("example")
+		ch, p := example(t)
+		logged := logs(&p)
+		p.Engine = replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		stop := running(t, p)
 		ch.Fail(errUnreachable)
-		p := parts(t, ch.Approvals())
-		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner}))
-		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, "answer")}))
-		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		say(t, ch, message("one", "one"))
+		ch.Fail(nil)
+		say(t, ch, message("two", "two"))
 
-		if err := running(t, p)(); !errors.Is(err, errUnreachable) {
-			t.Errorf("Run() = %v; want the failure of the send %v", err, errUnreachable)
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
 		}
-		if got := typesAfter(t, p.Journal, seq); len(got) == 0 || got[len(got)-1] != turnFinished {
-			t.Errorf("after Run() the journal holds %v after the input; want it to end with %s", got, turnFinished)
+		one := read(t, p.Journal)[greeting].Seq
+		var closed []string
+		for _, e := range read(t, p.Journal) {
+			if e.Turn == one && (e.Type == answerUndelivered || e.Type == answerDelivered) {
+				closed = append(closed, e.Type+" "+string(e.Data))
+			}
+		}
+		if want := []string{answerUndelivered + ` {"error":"no route to the platform"}`}; !slices.Equal(closed, want) {
+			t.Errorf("the turn of one was closed by %q; want %q", closed, want)
+		}
+		if got := logged(); strings.Count(got, `"level":"ERROR","msg":"answer not delivered"`) != 1 {
+			t.Errorf("the agent logged %s; want one error answer not delivered", got)
+		}
+		if got, want := ch.Calls(), []string{"send 4242: after one", "send 4242: after two"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
 }

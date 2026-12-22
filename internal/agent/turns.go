@@ -132,9 +132,9 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 
 // deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
 // answer.part records, appends an answer.part after each message that has a later one and its answer.delivered after
-// the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. An outcome that could not be sent is an
-// error and leaves the turn without answer.delivered, so that the next start of the core sends it again from the
-// journal.
+// the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. A message that
+// could not be sent while ctx lives closes the turn with answer.undelivered and its reason; a send cut short by the end
+// of ctx, or an answer.part the journal refused, is returned and leaves the turn to the next start.
 func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	ch, ok := tr.channels[t.input.Channel]
 	if !ok {
@@ -142,9 +142,18 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
-		part := func() error { return tr.ledger.append(ctx, t.seq, record{answerPart, noData{}}) }
-		if err := send(ctx, ch, t.input.Address, text, t.parts, part); err != nil {
-			return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
+		var refused error
+		part := func() error {
+			refused = tr.ledger.append(ctx, t.seq, record{answerPart, noData{}})
+			return refused
+		}
+		err := send(ctx, ch, t.input.Address, text, t.parts, part)
+		if err != nil && (refused != nil || ctx.Err() != nil) {
+			return err
+		}
+		if err != nil {
+			tr.log.Error("answer not delivered", "request_id", t.origin, "error", err)
+			return tr.ledger.append(ctx, t.seq, record{answerUndelivered, undeliveredData{Error: err.Error()}})
 		}
 		outcome, logged = answerDelivered, "answer delivered"
 	}
