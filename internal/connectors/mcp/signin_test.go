@@ -371,3 +371,20 @@ func TestPipelineARenewalTheStoreFailsIsTheCallsError(t *testing.T) {
 		t.Errorf("Call() with a renewal the store fails = %v; want an error that holds %v and is not %v", err, broken, connectors.ErrUnauthorized)
 	}
 }
+
+// Pipeline: A sign-in names a response past the bound as every method does.
+func TestASignInNamesAResponsePastTheBound(t *testing.T) {
+	t.Parallel()
+	c := newClient(t, handlerTransport{t: t, handler: serving("", &sdk.StreamableHTTPOptions{JSONResponse: true})}, resultLimit, 10, discard)
+
+	_, err := c.SignIn(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		func(context.Context, string, string) (connectors.Authorization, error) {
+			t.Error("the sign-in fetched a code; want none of a server that asks for none")
+			return connectors.Authorization{}, nil
+		})
+
+	want := "answered with more than 10 bytes: the answer is longer than Duq reads"
+	if !errors.Is(err, connectors.ErrTooLarge) || err.Error() != want {
+		t.Errorf("SignIn() = %v; want %v as %q", err, connectors.ErrTooLarge, want)
+	}
+}

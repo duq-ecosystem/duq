@@ -69,20 +69,15 @@ func list(out *[]connectors.Definition) func(context.Context, *sdk.ClientSession
 }
 
 // session opens a session with the server, within the client's timeout, runs work in it, and closes it. A server
-// that asks for a sign-in is refused at once; an error after a response with the status 401 is
-// connectors.ErrUnauthorized, and an error after a response longer than the client's bound is connectors.ErrTooLarge. The SDK's transport sends a request
-// without a token, which the server answers with 401, only for the authorization server's refusal invalid_grant to
-// renew the kept token, and fails the request at any other failure of the token endpoint.
+// that asks for a sign-in is refused at once, and an error after a response with the status 401 is
+// connectors.ErrUnauthorized. The SDK's transport sends a request without a token, which the server answers with 401,
+// only for the authorization server's refusal invalid_grant to renew the kept token, and fails the request at any
+// other failure of the token endpoint.
 func (c *Client) session(ctx context.Context, s connectors.Server, work func(context.Context, *sdk.ClientSession) error) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	rt, err := c.open(ctx, s, refuse, work)
-	switch {
-	case err != nil && rt.elsewhere.Load() != nil:
-		return *rt.elsewhere.Load()
-	case err != nil && rt.exceeded.Load():
-		return fmt.Errorf("answered with more than %d bytes: %w", c.body, connectors.ErrTooLarge)
-	case err != nil && rt.unauthorized.Load():
+	if err = rt.told(err); err != nil && rt.unauthorized.Load() {
 		return connectors.ErrUnauthorized
 	}
 	return err
@@ -147,6 +142,18 @@ type headers struct {
 	elsewhere    atomic.Pointer[error]
 	unauthorized atomic.Bool
 	exceeded     atomic.Bool
+}
+
+// told returns the error err of a session as what the server's answers make of it: the refusal of another address,
+// or connectors.ErrTooLarge with the bound after a response longer than it.
+func (h *headers) told(err error) error {
+	switch {
+	case err != nil && h.elsewhere.Load() != nil:
+		return *h.elsewhere.Load()
+	case err != nil && h.exceeded.Load():
+		return fmt.Errorf("answered with more than %d bytes: %w", h.body, connectors.ErrTooLarge)
+	}
+	return err
 }
 
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
