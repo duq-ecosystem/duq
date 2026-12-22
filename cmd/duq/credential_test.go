@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -83,6 +84,45 @@ func TestTheCredentialStatusOfACredentialThePlatformAcceptsIsZero(t *testing.T) 
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
 	if r != (ran{}) {
 		t.Errorf("duq credential --status of an accepted credential left %+v; want 0 and nothing printed", r)
+	}
+}
+
+func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T) {
+	t.Parallel()
+	store := secretstest.New()
+	checked := make(chan string, 1)
+	open := inMemory(identitytest.New(), store)
+	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
+		return channeladapter.Adapter{
+			New: func(_ func(string) (string, bool), credential string, _ *slog.Logger) (channeladapter.Checked, error) {
+				return nil, errors.New("built from " + credential)
+			},
+			Install: &channeladapter.Install{Credential: channeladapter.Credential{
+				Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
+					checked <- answer
+					return "", nil
+				},
+			}},
+		}, nil
+	}
+	env := coreEnvironment(t)
+	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{code: 1}) || len(checked) != 0 {
+		t.Errorf("duq credential --status without a credential left %+v and asked the platform %d times; want 1, "+
+			"nothing printed and no question", r, len(checked))
+	}
+	none := ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}
+	if r := runCoreWith(t, open, "rev", env); r != none {
+		t.Errorf("duq without a credential left %+v; want %+v", r, none)
+	}
+	if err := store.Put(t.Context(), secrets.Channel(channelName), "abc"); err != nil {
+		t.Fatal(err)
+	}
+	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{}) || len(checked) != 1 || <-checked != "abc" {
+		t.Errorf("duq credential --status with the credential abc left %+v; want 0, nothing printed and the platform "+
+			"asked about abc", r)
+	}
+	if r, built := runCoreWith(t, open, "rev", env), (ran{code: 1, stderr: "duq: built from abc\n"}); r != built {
+		t.Errorf("duq with the credential abc left %+v; want %+v, its channel built from it", r, built)
 	}
 }
 

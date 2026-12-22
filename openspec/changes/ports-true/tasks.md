@@ -41,7 +41,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 7. The channel's credential
 
-- [ ] 7.1 Test `Pipeline: The core and the status read the channel's credential by one function`, then `provision.Credential`, called by `CredentialAccepted` and by `defaultChannel` of `cmd/duq/channel.go` (D-7)
+- [x] 7.1 Test `Pipeline: The core and the status read the channel's credential by one function`, then `provision.Credential`, called by `CredentialAccepted` and by `defaultChannel` of `cmd/duq/channel.go` (D-7)
 
 ## 8. The node's side of the machine
 
