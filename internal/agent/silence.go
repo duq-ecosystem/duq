@@ -21,12 +21,12 @@ func held(answer string) bool {
 	return strings.HasPrefix(silence, written) || strings.TrimSpace(written) == silence
 }
 
-// shown returns the text the owner is sent for the model's answer, and whether anything is sent. An answer that is the
-// marker, in any letter case and with white space around it, sends nothing. Otherwise a first line that is the marker
-// is removed and the rest sent unchanged; failing that, a last line that is the marker is removed. Any other marker is
-// text.
+// shown returns the text the owner is sent for the model's answer, and whether anything is sent. An answer that is
+// empty, white space or the marker, in any letter case and with white space around it, sends nothing. Otherwise a
+// first line that is the marker is removed and the rest sent unchanged; failing that, a last line that is the marker
+// is removed. Any other marker is text.
 func shown(answer string) (string, bool) {
-	if strings.EqualFold(strings.TrimSpace(answer), silence) {
+	if trimmed := strings.TrimSpace(answer); trimmed == "" || strings.EqualFold(trimmed, silence) {
 		return "", false
 	}
 	if first, rest, ok := strings.Cut(answer, "\n"); ok && strings.EqualFold(first, silence) {

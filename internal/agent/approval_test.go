@@ -172,6 +172,35 @@ func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 	})
 }
 
+func TestPipelineAReplyOfToolCallsWithoutTextSendsOnlyTheCard(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Gate = approval.NewGate(deleteNote(tools.Result{}, nil))
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			arguments := json.RawMessage(`{"path":"old.md"}`)
+			if _, err := req.Tools.Call(ctx, "delete_note", arguments); err != nil {
+				return engine.Reply{}, err
+			}
+			call := dialog.Part{Type: dialog.ToolCall, ID: "call-1", Name: "delete_note", Arguments: arguments}
+			return engine.Reply{Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{call}}}, nil
+		})
+
+		serve(t, p, ch, message("7", "delete old.md"))
+
+		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		want := []string{inputReceived, turnStarted, modelReplied, approvalRequested, turnFinished, answerWithheld, approvalShown}
+		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
+			t.Errorf("the journal holds %v; want %v", got, want)
+		}
+		if got := data(t, p.Journal, turnFinished); got[len(got)-1] != "{}" {
+			t.Errorf("the turn finished with %s; want {}", got[len(got)-1])
+		}
+	})
+}
+
 func TestAGatedToolTurnWhoseEngineFailsRecordsNoApproval(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
