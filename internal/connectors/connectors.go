@@ -8,9 +8,6 @@ import (
 	"errors"
 )
 
-// ErrExists is the error of a connector whose name is taken.
-var ErrExists = errors.New("the connector exists")
-
 // ErrNotFound is the error of a connector the store does not hold.
 var ErrNotFound = errors.New("no such connector")
 
@@ -30,8 +27,10 @@ type Connector struct {
 	// Transport is StreamableHTTP or SSE.
 	Transport string   `json:"transport"`
 	Headers   []Header `json:"headers"`
-	// Connected reports whether the server's tools were read: a fact of the store alone, never read from JSON.
+	// Connected reports whether the server's tools were read, and SigningIn whether the link of a sign-in to the server
+	// was given and its outcome is not kept yet: facts of the store alone, never read from JSON.
 	Connected bool `json:"-"`
+	SigningIn bool `json:"-"`
 }
 
 // State is how a tool of a server runs.
@@ -63,7 +62,8 @@ type Tool struct {
 
 // Store keeps the connectors.
 type Store interface {
-	// Add keeps the connector, not connected; ErrExists when its name is taken.
+	// Add keeps the connector, not connected, with its sign-in begun or not as it is given, unless one of its name is
+	// kept, which stays as it is.
 	Add(ctx context.Context, c Connector) error
 	// Get returns the connector name, or ErrNotFound.
 	Get(ctx context.Context, name string) (Connector, error)
@@ -71,13 +71,15 @@ type Store interface {
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
+	// SetSigningIn keeps whether a sign-in to the connector name began; ErrNotFound when there is none.
+	SetSigningIn(ctx context.Context, name string, begun bool) error
 }
 
 // ToolStore keeps the tools of the connectors.
 type ToolStore interface {
 	// ReplaceTools gives replace the kept tools of the connector name, keeps the tools it returns in their place as
-	// they are, and marks the connector connected, at once: no other change of the connector's tools lands between
-	// the read and the write; ErrNotFound when there is none.
+	// they are, marks the connector connected and ends its sign-in, at once: no other change of the connector's tools
+	// lands between the read and the write; ErrNotFound when there is none.
 	ReplaceTools(ctx context.Context, name string, replace func(present []Tool) []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)

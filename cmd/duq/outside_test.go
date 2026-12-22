@@ -1,11 +1,17 @@
 package main
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 )
 
 func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
@@ -46,5 +52,37 @@ func TestPipelineAPublicAddressOnAnotherPortIsDialed(t *testing.T) {
 	// A dial of a public address would leave the test's process; the control the dialer runs is asked alone.
 	if err := public()("tcp4", "93.184.216.34:8443", nil); err != nil {
 		t.Errorf("public()(tcp4, 93.184.216.34:8443) = %v; want nil", err)
+	}
+}
+
+func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
+	t.Parallel()
+	open := listening(t)
+	kept, events := connectorstest.New(), journaltest.New()
+	begun := connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, SigningIn: true}
+	if err := kept.Add(t.Context(), begun); err != nil {
+		t.Fatal(err)
+	}
+	inMemory := open.database
+	open.database = func(ctx context.Context, dsn, key string) (database, error) {
+		db, err := inMemory(ctx, dsn, key)
+		db.connectors, db.connectorTools, db.journal = kept, kept, events
+		return db, err
+	}
+
+	runCoreWith(t, open, "rev", coreEnvironment(t))
+
+	if c, err := kept.Get(t.Context(), "srv"); err != nil || c.SigningIn {
+		t.Errorf("Get(%q) after the core ran = %+v, %v; want its sign-in not begun, nil", "srv", c, err)
+	}
+	held, err := events.Read(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `\"Srv\" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.`
+	if !slices.ContainsFunc(held, func(e journal.Event) bool {
+		return e.Type == "input.received" && strings.Contains(string(e.Data), want)
+	}) {
+		t.Errorf("the journal holds %+v; want an input.received with the notice %s", held, want)
 	}
 }
