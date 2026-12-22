@@ -71,6 +71,8 @@ linters:
           msg: a program reads the environment in its main.go and gives it as a value
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
           msg: a program builds the real HTTP transport in its outside.go and gives it as a value
+        - pattern: ^(net\.(Dial|DialIP|DialTCP|DialTimeout|DialUDP|DialUnix|Dialer|Listen|ListenConfig|ListenIP|ListenMulticastUDP|ListenPacket|ListenTCP|ListenUDP|ListenUnix|ListenUnixgram|FileConn|FileListener|FilePacketConn|Resolver|DefaultResolver|LookupAddr|LookupCNAME|LookupHost|LookupIP|LookupMX|LookupNS|LookupNetIP|LookupPort|LookupSRV|LookupTXT)|tls\.(Dial|DialWithDialer|Dialer|Listen)|http\.(Transport|Get|Head|Post|PostForm|ListenAndServe|ListenAndServeTLS|Server\.ListenAndServe|Server\.ListenAndServeTLS)|httptest\.(NewServer|NewTLSServer|NewUnstartedServer)|grpc\.(NewClient|Dial|DialContext)|pgxpool\.(New|NewWithConfig)|pgx\.(Connect|ConnectConfig)|smtp\.(Dial|SendMail)|rpc\.(Dial|DialHTTP|DialHTTPPath)|jsonrpc\.Dial|syscall\.(Socket|Connect))$
+          msg: a program opens a connection or a listener in its outside.go alone and gives it as a value
         - pattern: ^net\.(Listen|ListenPacket|ListenTCP|ListenUDP|ListenMulticastUDP|ListenUnix|ListenUnixgram|ListenIP|Dial|DialTimeout|DialTCP|DialUDP|DialUnix|DialIP|FileListener|FileConn|FilePacketConn|ListenConfig\.(Listen|ListenPacket)|Dialer\.(Dial|DialContext))$
           msg: a unit test opens no listener and no connection (A-14)
         - pattern: ^http\.(ListenAndServe|ListenAndServeTLS|Server\.(ListenAndServe|ListenAndServeTLS))$
@@ -1095,6 +1097,15 @@ linters:
         linters:
           - forbidigo
         text: http\.DefaultTransport
+      # The programs' outside.go, and the tests with their doubles, which the rule of A-14 holds.
+      - path: (^cmd/[^/]+/outside\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)
+        linters:
+          - forbidigo
+        text: in its outside\.go alone
+      # The field Transport of an http.Client literal, which forbidigo matches as http.Transport.
+      - linters:
+          - forbidigo
+        text: ^use of `Transport` forbidden because "a program opens a connection
       - path: ^test/(integration|compose)/
         linters:
           - forbidigo

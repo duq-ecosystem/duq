@@ -78,6 +78,10 @@ connects to Duq by MCP or by A2A.
     `internal/nodes/link`), by the node's application (`internal/node`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
+  - Outside tests, no file but a program's `outside.go` names what opens a connection or a listener (a dialer, a
+    listener, a resolver, `http.Transport`, a gRPC client, a pgx pool), as the forbidigo rules of `.golangci.yaml`
+    hold it; every other package takes them as values. An `http.Client` may wrap a transport it is given; a zero
+    `http.Client` uses `http.DefaultTransport` unnamed, which the linter cannot see, so review holds it.
   - Every rule holds for test files as well: what a package's tests import beyond its working code is named in its
     rule, a double is imported by test files only, and a package imported only by some is imported only by them in a
     test, but in `test/integration` and `test/compose`, which import anything. A unit test imports neither `os/exec`,

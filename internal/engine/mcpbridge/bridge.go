@@ -79,22 +79,24 @@ func New(log *slog.Logger, listen Listen) *Bridge {
 	return b
 }
 
-// Loopback serves handler on a listener of the loopback address.
-func Loopback(ctx context.Context, handler http.Handler) (string, func() error, error) {
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", nil, err
-	}
-	srv := &http.Server{Handler: handler} //nolint:gosec // G112: the listener is bound to loopback only.
-	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
-	return "http://" + ln.Addr().String() + "/mcp", func() error { // NOSONAR: loopback, no TLS inside the container
-		err := srv.Close()
-		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
-			err = errors.Join(err, serveErr)
+// Loopback returns the Listen that serves handler on a listener of the loopback address, opened by listen.
+func Loopback(listen func(ctx context.Context, addr string) (net.Listener, error)) Listen {
+	return func(ctx context.Context, handler http.Handler) (string, func() error, error) {
+		ln, err := listen(ctx, "127.0.0.1:0")
+		if err != nil {
+			return "", nil, err
 		}
-		return err
-	}, nil
+		srv := &http.Server{Handler: handler} //nolint:gosec // G112: the listener is bound to loopback only.
+		served := make(chan error, 1)
+		go func() { served <- srv.Serve(ln) }()
+		return "http://" + ln.Addr().String() + "/mcp", func() error { // NOSONAR: loopback, no TLS inside the container
+			err := srv.Close()
+			if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+				err = errors.Join(err, serveErr)
+			}
+			return err
+		}, nil
+	}
 }
 
 // Offer is where a runtime reaches the tools of a step.

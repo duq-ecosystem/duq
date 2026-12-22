@@ -88,7 +88,7 @@ type Engine struct {
 
 // New returns the engine. The CLI starts with the first call.
 func New(cfg adapter.Config) engine.Engine {
-	return newEngine(cfg, mcpbridge.Loopback)
+	return newEngine(cfg, mcpbridge.Loopback(cfg.Listen))
 }
 
 // newEngine returns the engine of the configuration whose bridge listen serves.

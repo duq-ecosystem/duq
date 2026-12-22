@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -35,6 +36,8 @@ type Config struct {
 	Credentials Credentials
 	// Place is where the runtime is, for an adapter that starts one.
 	Place Place
+	// Listen listens on TCP at an address, for an adapter that serves Duq's tools to its runtime.
+	Listen func(ctx context.Context, addr string) (net.Listener, error)
 	// Provider is the model provider, for an adapter that calls one.
 	Provider Provider
 }

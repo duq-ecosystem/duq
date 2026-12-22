@@ -8,7 +8,6 @@ import (
 	"log/slog"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 
@@ -134,11 +133,4 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (func(secrets.Sto
 		withSignIn.Credentials = credentials(adapter, name, engineCfg.Place.Dir, store)
 		return adapter.New(withSignIn), nil
 	}, nil
-}
-
-// dialEngine returns the connection to the engine port served at addr, without TLS: the Compose network is the
-// boundary. It connects on the first call.
-func (p program) dialEngine(addr string) (*grpc.ClientConn, error) {
-	return grpc.NewClient("passthrough:///"+addr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(p.open.engineDial))
 }

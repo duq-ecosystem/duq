@@ -10,6 +10,8 @@ import (
 
 	"code.dny.dev/ssrf"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
@@ -38,7 +40,8 @@ type outside struct {
 	channels func(name string, transport http.RoundTripper) (channeladapter.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
-	// listen listens on TCP at an address: the core's three, and the one duq engine serves the engine port at.
+	// listen listens on TCP at an address: the core's three, the one duq engine serves the engine port at, and the
+	// loopback one a runtime reaches Duq's tools at.
 	listen func(ctx context.Context, addr string) (net.Listener, error)
 	// engineDial connects to the address of a served engine port.
 	engineDial func(ctx context.Context, addr string) (net.Conn, error)
@@ -72,6 +75,13 @@ func realOutside() outside {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
 	}
+}
+
+// dialEngine returns the connection to the engine port served at addr, without TLS: the Compose network is the
+// boundary. It connects on the first call.
+func (p program) dialEngine(addr string) (*grpc.ClientConn, error) {
+	return grpc.NewClient("passthrough:///"+addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(p.open.engineDial))
 }
 
 // public returns the control of a dialer that refuses, on any port, an address of the IANA special-purpose
