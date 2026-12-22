@@ -36,6 +36,8 @@ var alphaKey = strings.Repeat("a1", 32)
 type core struct {
 	listener *bufconn.Listener
 	opened   chan time.Time
+	// end ends the server and every stream on it at once, as the end of the core's process does.
+	end func()
 }
 
 // newIdleCore returns a core whose listener nothing serves yet: a dial to it waits.
@@ -54,6 +56,7 @@ func (c *core) serve(t *testing.T, interceptor grpc.StreamServerInterceptor, des
 	server.RegisterService(desc, impl)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(c.listener) }()
+	c.end = server.Stop
 	t.Cleanup(func() {
 		server.Stop()
 		if err := <-served; err != nil {
@@ -121,6 +124,8 @@ type running struct {
 	out   lines
 	ready *readiness
 	ended chan error
+	// stop stops the node.
+	stop context.CancelFunc
 }
 
 // start runs the node alpha with key, switched as its installation and ready as its readiness, connected to c, and
@@ -137,10 +142,13 @@ func start(t *testing.T, c *core, key string, switched func(ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
 	ctx, stop := context.WithCancel(context.Background())
-	service := node.NewService(nodestest.Name(t, "alpha"), "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready.Ready)
-	go func() { r.ended <- node.Run(ctx, conn, service, parsed) }()
+	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1), stop: stop}
+	alpha := node.Node{
+		Name: nodestest.Name(t, "alpha"), Revision: "R", Log: slog.New(slog.NewJSONHandler(r.out, nil)),
+		SwitchEngine: switched, TellReady: ready.Ready,
+	}
+	go func() { r.ended <- node.Run(ctx, conn, alpha, parsed) }()
 	t.Cleanup(func() {
 		stop()
 		if err := <-r.ended; err != nil {
@@ -259,6 +267,72 @@ func TestASwitchThatFailsOnTheNodeIsARemoteErrorWithItsText(t *testing.T) {
 	var remote *nodes.RemoteError
 	if err := l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
 		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "boom")
+	}
+	n.line(t)
+	if line := n.line(t); line["msg"] != "engine not switched" || line["request_id"] != "0123" || line["engine"] != "two" || line["error"] != "boom" {
+		t.Errorf("the node logged %v; want msg engine not switched, request_id 0123, engine two and error boom", line)
+	}
+}
+
+// TestPipelineASwitchGoesOnWhenItsTunnelEnds asks over a tunnel the test is handed, where the link would wait for the
+// node's answer, and ends the core under the switch, as the switch itself does.
+func TestPipelineASwitchGoesOnWhenItsTunnelEnds(t *testing.T) {
+	t.Parallel()
+	c := newIdleCore()
+	tunnels := c.tunnels(t, nil)
+	started, finish := make(chan context.Context), make(chan struct{})
+	n := start(t, c, alphaKey, func(ctx context.Context, _ string) error {
+		started <- ctx
+		<-finish
+		return context.Cause(ctx)
+	}, &readiness{})
+	ch := <-tunnels
+	asked := make(chan error, 1)
+	go func() {
+		_, err := nodev1.NewNodeServiceClient(ch).SwitchEngine(t.Context(), &nodev1.SwitchEngineRequest{RequestId: "0123", Engine: "two"})
+		asked <- err
+	}()
+	switching := <-started
+	if line := n.line(t); line["msg"] != "engine switch request" {
+		t.Fatalf("the node logged %v; want msg engine switch request", line)
+	}
+	c.end()
+	if err := <-asked; err == nil {
+		t.Error("SwitchEngine of a core that ended = nil; want an error")
+	}
+	if line := n.line(t); line["msg"] != "disconnected" {
+		t.Fatalf("the node logged %v; want msg disconnected", line)
+	}
+	if err := context.Cause(switching); err != nil {
+		t.Errorf("the context of the switch ended with %v when its tunnel ended; want it to live as the node does", err)
+	}
+	close(finish)
+	if line := n.line(t); line["msg"] != "engine switched" || line["request_id"] != "0123" || line["engine"] != "two" {
+		t.Errorf("the node logged %v; want msg engine switched, request_id 0123 and engine two", line)
+	}
+}
+
+func TestPipelineANodeThatStopsEndsItsSwitch(t *testing.T) {
+	t.Parallel()
+	c := newIdleCore()
+	l := c.link(t)
+	started, ended := make(chan struct{}), make(chan error, 1)
+	n := start(t, c, alphaKey, func(ctx context.Context, _ string) error {
+		close(started)
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return ctx.Err()
+	}, &readiness{})
+	n.accepted(t)
+	asked := make(chan error, 1)
+	go func() { asked <- l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two") }()
+	<-started
+	n.stop()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("the context of the switch ended with %v when the node stopped; want %v", err, context.Canceled)
+	}
+	if err := <-asked; err == nil {
+		t.Error("SwitchEngine of a node that stopped = nil; want an error")
 	}
 }
 
