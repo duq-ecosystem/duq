@@ -113,8 +113,8 @@ func openMarks(answer string) []string {
 
 // lineMarks returns open, the marks open before line, after line, the last of the answer when last. A mark opens
 // before a character that is not white space, or at the end of the answer, and closes after one; inside a code span
-// only a backtick counts, and closes it; outside one a mark after a backslash is a character. A single * or _ is no
-// mark: it is also a bullet and a character of a name.
+// only a backtick counts, and closes it; outside one a mark after a backslash is a character. A single *, _ or $ is
+// no mark: it is also a bullet, a character of a name and the sign of a price.
 func lineMarks(line string, open []string, last bool) []string {
 	for i := 0; ; {
 		span := len(open) > 0 && open[len(open)-1] == "`"
@@ -160,7 +160,7 @@ func nextMark(line string, i int, span bool) (int, string) {
 // (https://core.telegram.org/bots/api#rich-markdown-style), only a backtick inside a code span; empty when it begins
 // with none.
 func markAt(s string, span bool) string {
-	for _, mark := range []string{"$$", "**", "__", "~~", "==", "||", "`", "$"} {
+	for _, mark := range []string{"$$", "**", "__", "~~", "==", "||", "`"} {
 		if (!span || mark == "`") && strings.HasPrefix(s, mark) {
 			return mark
 		}

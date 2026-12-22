@@ -219,7 +219,8 @@ func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
 	for _, c := range []struct{ name, answer, want string }{
 		{name: "bold", answer: "Here is **bold", want: "Here is **bold**"},
 		{name: "bold_over_a_line", answer: "**One\ntwo ", want: "**One  \ntwo**"},
-		{name: "a_formula", answer: "Then $x^2 +", want: "Then $x^2 +$"},
+		{name: "a_formula", answer: "Then $$x^2 +", want: "Then $$x^2 +$$"},
+		{name: "Pipeline_A_draft_that_names_a_price_gains_no_dollar_sign", answer: "It costs $5", want: "It costs $5"},
 		{name: "marks_in_their_order", answer: "~~struck **bold", want: "~~struck **bold**~~"},
 		{name: "a_mark_just_opened", answer: "Here is **", want: "Here is"},
 		{name: "closed_marks", answer: "**a** and $x$ and ~~b~~", want: "**a** and $x$ and ~~b~~"},
