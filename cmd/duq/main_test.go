@@ -82,8 +82,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONNECTORS_TEXT_LIMIT":     "16384",
 		"DUQ_CONNECTORS_RESULT_LIMIT":   "100000",
 		"DUQ_CONNECTORS_BODY_LIMIT":     "10485760",
-		"DUQ_PUBLIC_URL":                "",
-		"DUQ_PUBLIC_ADDR":               "127.0.0.1:0",
+		"DUQ_HUB_URL":                   "https://duq.example",
 	}
 }
 
@@ -301,10 +300,9 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_bound_of_a_calls_result_of_zero", named: "DUQ_CONNECTORS_RESULT_LIMIT", env: with(core, "DUQ_CONNECTORS_RESULT_LIMIT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_bound_of_a_response", named: "DUQ_CONNECTORS_BODY_LIMIT", env: without(core, "DUQ_CONNECTORS_BODY_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_bound_of_a_response_of_zero", named: "DUQ_CONNECTORS_BODY_LIMIT", env: with(core, "DUQ_CONNECTORS_BODY_LIMIT", "0"), open: closedOutside},
-		{name: "Core_refuses_to_start_without_the_public_address", named: "DUQ_PUBLIC_URL", env: without(core, "DUQ_PUBLIC_URL"), open: closedOutside},
-		{name: "Core_refuses_a_public_address_with_a_path", named: "DUQ_PUBLIC_URL", env: with(core, "DUQ_PUBLIC_URL", "https://duq.example/x"), open: closedOutside},
-		{name: "Core_refuses_a_public_address_that_is_not_HTTPS", named: "DUQ_PUBLIC_URL", env: with(core, "DUQ_PUBLIC_URL", "http://duq.example"), open: closedOutside},
-		{name: "Core_refuses_to_start_without_the_public_listeners_address", named: "DUQ_PUBLIC_ADDR", env: without(core, "DUQ_PUBLIC_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_hubs_address", named: "DUQ_HUB_URL", env: without(core, "DUQ_HUB_URL"), open: closedOutside},
+		{name: "Core_refuses_a_hubs_address_with_a_path", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "https://duq.example/x"), open: closedOutside},
+		{name: "Core_refuses_a_hubs_address_that_is_not_HTTPS", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "http://duq.example"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_engines_address", named: "DUQ_ENGINE_ADDR", env: without(core, "DUQ_ENGINE_ADDR"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_default_channel", named: "DUQ_DEFAULT_CHANNEL", env: without(core, "DUQ_DEFAULT_CHANNEL"), open: closedOutside},
 		{name: "A_missing_variable_of_the_default_channel_stops_the_core", named: "DUQ_EXAMPLE_ADDRESS", env: without(core, "DUQ_EXAMPLE_ADDRESS"), open: withKeptCredential},
@@ -323,10 +321,10 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 
 func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
 	t.Parallel()
-	env := with(with(with(coreEnvironment(t), "DUQ_PUBLIC_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_CONTEXT_LIMIT", "0")
+	env := with(with(with(coreEnvironment(t), "DUQ_HUB_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_CONTEXT_LIMIT", "0")
 	r := runCore(t, "rev", env)
 	want := ran{code: 1, stderr: `duq: DUQ_NODE_NAME: invalid node name DUQ_CONTEXT_LIMIT: not above zero: 0 ` +
-		`DUQ_PUBLIC_URL: not empty or https://<host> without a path: "http://duq.example"` + "\n"}
+		`DUQ_HUB_URL: not https://<host> without a path: "http://duq.example"` + "\n"}
 	if r != want {
 		t.Errorf("duq left %+v; want %+v", r, want)
 	}
@@ -383,15 +381,6 @@ func TestTheCoresLogIsLinesOfJSON(t *testing.T) {
 	}
 	if !listened {
 		t.Errorf("duq logged %q; want a line listening", r.stdout)
-	}
-}
-
-func TestAPublicAddressOfAnHTTPSHostIsTaken(t *testing.T) {
-	t.Parallel()
-	env := with(coreEnvironment(t), "DUQ_PUBLIC_URL", "https://duq.example")
-	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env)
-	if want := (ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}); r != want {
-		t.Errorf("duq with DUQ_PUBLIC_URL=https://duq.example left %+v; want %+v", r, want)
 	}
 }
 

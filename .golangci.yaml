@@ -223,7 +223,6 @@ linters:
             - "**/internal/api/*.go"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/felixge/httpsnoop$
@@ -510,6 +509,15 @@ linters:
             - golang.org/x/oauth2
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+        connectors-hub:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/hub/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/connectors/hub$
         connectors-registry:
           list-mode: strict
           files:
@@ -531,7 +539,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
-            - github.com/duq-ecosystem/duq/internal/publicaddress$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/install/screen$
@@ -565,12 +572,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/provision$
-        publicaddress:
-          list-mode: strict
-          files:
-            - "**/internal/publicaddress/*.go"
-          allow:
-            - $gostd
         programs:
           list-mode: strict
           files:
@@ -688,6 +689,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/channel/registry$
             - github.com/duq-ecosystem/duq/internal/command/enginecommand$
             - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/connectors/hub$
             - github.com/duq-ecosystem/duq/internal/connectors/manager$
             - github.com/duq-ecosystem/duq/internal/connectors/mcp$
             - github.com/duq-ecosystem/duq/internal/connectors/postgres$
@@ -707,7 +709,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/install/compose$
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - github.com/duq-ecosystem/duq/internal/provision$
-            - github.com/duq-ecosystem/duq/internal/publicaddress$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/journal/postgres$
             - github.com/duq-ecosystem/duq/internal/migrations$
@@ -848,6 +849,7 @@ linters:
             - "!**/internal/command/*.go"
             - "!**/internal/command/enginecommand/*.go"
             - "!**/internal/connectors/*.go"
+            - "!**/internal/connectors/hub/*.go"
             - "!**/internal/connectors/manager/*.go"
             - "!**/internal/connectors/mcp/*.go"
             - "!**/internal/connectors/postgres/*.go"
@@ -885,7 +887,6 @@ linters:
             - "!**/internal/tunnel/*.go"
             - "!**/internal/install/compose/*.go"
             - "!**/internal/provision/*.go"
-            - "!**/internal/publicaddress/*.go"
             - "!**/internal/programs/*.go"
             - "!**/internal/node/*.go"
             - "!**/internal/node/host/*.go"
@@ -933,6 +934,9 @@ linters:
         only-connectors-postgres:
           files: ["!**/internal/connectors/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres$, desc: *only}]
+        only-connectors-hub:
+          files: ["!**/internal/connectors/hub/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/hub$, desc: *only}]
         only-connectors-registry:
           files: ["!**/internal/connectors/registry/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/registry$, desc: *only}]

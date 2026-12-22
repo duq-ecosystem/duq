@@ -50,11 +50,7 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 			value, ok := env[key]
 			return value, ok
 		})
-		text, err := c.text(adapter)
-		if err != nil {
-			return err
-		}
-		if err := replace(filepath.Join(o.Dir, ".env"), text); err != nil {
+		if err := replace(filepath.Join(o.Dir, ".env"), c.text(adapter)); err != nil {
 			return err
 		}
 		if err := start(ctx, o.Stack, place, o.Out, o.Err); err != nil {

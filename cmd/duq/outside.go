@@ -40,7 +40,7 @@ type outside struct {
 	channels func(name string, transport http.RoundTripper) (channeladapter.Adapter, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
-	// listen listens on TCP at an address: the core's three, the one duq engine serves the engine port at, and the
+	// listen listens on TCP at an address: the core's two, the one duq engine serves the engine port at, and the
 	// loopback one a runtime reaches Duq's tools at.
 	listen func(ctx context.Context, addr string) (net.Listener, error)
 	// engineDial connects to the address of a served engine port.

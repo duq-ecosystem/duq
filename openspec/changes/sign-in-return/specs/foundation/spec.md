@@ -1,17 +1,5 @@
 ## MODIFIED Requirements
 
-### Requirement: Image is published from master
-After every check passes on a push to `master`, the pipeline SHALL push the image it built before the tests to
-`ghcr.io/duq-ecosystem/duq` under one tag, the full commit hash. The image SHALL contain the three programs,
-`/usr/local/bin/duq`, `/usr/local/bin/duq-node` and `/usr/local/bin/duq-hub`, built for `linux/amd64` with the
-commit hash.
-Nothing SHALL be pushed from a pull request or from a run with a failed check. Only a release SHALL move the tag
-`latest`.
-
-#### Scenario: Pipeline: push to master publishes the image
-- **WHEN** a commit with hash `H` is pushed to `master` and its checks pass
-- **THEN** `ghcr.io/duq-ecosystem/duq:H` can be pulled without credentials
-
 ### Requirement: Upstream images come from the project's registry
 Every image of Docker Hub that a build, the stack or the pipeline uses SHALL be named as its copy
 `ghcr.io/duq-ecosystem/mirror/<name on Docker Hub>:<tag>@sha256:<digest of the original>`. A push to a branch that
@@ -55,24 +43,6 @@ only once each service with a health check is healthy. The core's HTTP and node 
 - **THEN** the command exits with a non-zero code and its output names `DUQ_POSTGRES_PASSWORD`
 - **AND** no container of the project exists
 
-### Requirement: A program runs only the commands it has
-`duq` SHALL run the core without arguments, and otherwise the command its first argument names: `healthcheck`,
-`login`, `install`, `pair`, `credential`, `node`, `engine`, `switch` or `deploy`. `duq-node` SHALL run the node, or
-`install`. `duq-hub` SHALL run the hub and take no argument. Another first argument SHALL end the program with `<program>: unknown command: <argument>`, and an
-argument a command does not take with `<program>: unexpected argument: <argument>`, both with the exit code 1.
-
-#### Scenario: Unknown core subcommand
-- **WHEN** `duq frobnicate` is run
-- **THEN** the exit code is 1 and standard error is `duq: unknown command: frobnicate`
-
-#### Scenario: Unknown node subcommand
-- **WHEN** `duq-node frobnicate` is run
-- **THEN** the exit code is 1 and standard error is `duq-node: unknown command: frobnicate`
-
-#### Scenario: Extra argument after healthcheck
-- **WHEN** `duq healthcheck extra` is run
-- **THEN** the exit code is 1 and standard error is `duq: unexpected argument: extra`
-
 ### Requirement: The core reads where it listens and what it stores in
 The core SHALL read `DUQ_HTTP_ADDR` and `DUQ_NODES_ADDR`, each a `host:port` it listens on,
 refused when it cannot be listened on; `DUQ_POSTGRES_DSN`, a connection string of pgx, refused when it does not
@@ -100,5 +70,5 @@ third address.
 
 **Reason**: The core serves no callback: the browser returns to the hub, and a sign-in takes its outcome through
 `connectors.Return` (`connector-sign-in`).
-**Migration**: `api.SignIns`, `SignIns.Authorize` and `SignIns.Refuse` are deleted; the hub's `GET /oauth/callback`
-is specified by `hub`.
+**Migration**: `api.SignIns`, `SignIns.Authorize` and `SignIns.Refuse` are deleted; `GET /oauth/callback` is the
+project's hub's, outside this repository.

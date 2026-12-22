@@ -2,9 +2,10 @@
 
 ### Requirement: The callback of a sign-in is the hub's
 
-The redirect address of every installation SHALL be the hub's `GET /oauth/callback`, which hands the query to the
-installation's wait as it was sent and answers the browser by `hub`. The core SHALL serve no callback and hold no
-HTTP of a sign-in; the manager's sign-ins SHALL take the outcome through the port `connectors.Return` only.
+The redirect address of every installation SHALL be the project's hub's `GET /oauth/callback`, a system outside
+this repository, which hands the query to the installation's wait as it was sent. The core SHALL serve no callback
+and hold no HTTP of a sign-in; the manager's sign-ins SHALL take the outcome through the port `connectors.Return`
+only, which `internal/connectors/hub` implements over HTTP.
 
 #### Scenario: Pipeline: The core has no route of a sign-in
 - **WHEN** the handler `Core` is asked `GET /oauth/callback` and `GET /oauth/client.json`
@@ -40,8 +41,8 @@ the installation: a channel's credential, a node's key and the sign-in loop are 
 ### Requirement: The callback of a sign-in is the HTTP adapter's
 
 **Reason**: The browser returns to the hub; `internal/api` serves no callback.
-**Migration**: `The callback of a sign-in is the hub's`; the pages and the handing over of the error are specified by
-`hub`.
+**Migration**: `The callback of a sign-in is the hub's`; what the core expects of the hub is specified by
+`connector-sign-in`.
 
 ### Requirement: The installer is an application with ports
 

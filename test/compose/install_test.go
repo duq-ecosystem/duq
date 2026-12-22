@@ -153,17 +153,15 @@ func defaultCredential(t *testing.T) channeladapter.Credential {
 	return channeladapter.Credential{}
 }
 
-// installation returns an install directory whose .env names an engine without a runtime, a key of the store, a key of
-// the node and a public address served by the owner's web server, of image: the installer asks for the key in the
-// core's container, and asks nothing of the public address.
+// installation returns an install directory whose .env names an engine without a runtime, a key of the store and a key
+// of the node, of image: the installer asks for the key in the core's container.
 func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
 	lines := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
-		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_PUBLIC_PORT": freePort(t), "DUQ_ENGINE": withoutRuntime(t),
-		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key,
-		"DUQ_PUBLIC_URL": "https://duq.example"})
+		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_ENGINE": withoutRuntime(t),
+		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key})
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

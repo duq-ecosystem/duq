@@ -15,7 +15,7 @@ machine, and SHALL install the same way on a machine without a public address.
 #### Scenario: Pipeline: The installer asks the questions of the first versions
 - **GIVEN** an empty install directory and an installer on a plain screen in memory
 - **WHEN** it runs and every question is answered
-- **THEN** the questions asked were `Channel`, the channel's credential, `Engine` and the engine's sign-in, in this
+- **THEN** the questions asked were `Channel`, `Engine`, the channel's credential and the engine's sign-in, in this
   order, and the screen was told no line that holds `address` or `Forward`
 
 ### Requirement: The variables of the public address leave an installation

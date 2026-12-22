@@ -151,6 +151,7 @@ type checked struct {
 	Path    environment.AbsolutePath `env:"DUQ_PATH"`
 	Address environment.WebAddress   `env:"DUQ_ADDRESS"`
 	Wait    environment.Seconds      `env:"DUQ_WAIT"`
+	Origin  environment.Origin       `env:"DUQ_ORIGIN"`
 }
 
 func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
@@ -163,6 +164,9 @@ func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
 		{variable: "DUQ_ADDRESS", value: "registry", want: `DUQ_ADDRESS: not an absolute http or https address: "registry"`},
 		{variable: "DUQ_ADDRESS", value: "ftp://host", want: `DUQ_ADDRESS: not an absolute http or https address: "ftp://host"`},
 		{variable: "DUQ_WAIT", value: "0", want: "DUQ_WAIT: not above zero: 0"},
+		{variable: "DUQ_ORIGIN", value: "https://duq.example/x", want: `DUQ_ORIGIN: not https://<host> without a path: "https://duq.example/x"`},
+		{variable: "DUQ_ORIGIN", value: "http://duq.example", want: `DUQ_ORIGIN: not https://<host> without a path: "http://duq.example"`},
+		{variable: "DUQ_ORIGIN", value: "duq.example", want: `DUQ_ORIGIN: not https://<host> without a path: "duq.example"`},
 	} {
 		var cfg checked
 		if err := environment.Parse(lookup(map[string]string{c.variable: c.value}), &cfg); err == nil || err.Error() != c.want {
@@ -170,12 +174,15 @@ func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
 		}
 	}
 	var cfg checked
-	values := map[string]string{"DUQ_COUNT": "0", "DUQ_PATH": "/bin/x", "DUQ_ADDRESS": "https://host/v0", "DUQ_WAIT": "3"}
+	values := map[string]string{
+		"DUQ_COUNT": "0", "DUQ_PATH": "/bin/x", "DUQ_ADDRESS": "https://host/v0", "DUQ_WAIT": "3", "DUQ_ORIGIN": "https://duq.example",
+	}
 	if err := environment.Parse(lookup(values), &cfg); err != nil {
 		t.Fatalf("Parse(%v) = %v; want nil", values, err)
 	}
-	if cfg.Count != 0 || cfg.Path != "/bin/x" || cfg.Address != "https://host/v0" || cfg.Wait.Duration() != 3*time.Second {
-		t.Errorf("Parse(%v) read %+v; want {Count:0 Path:/bin/x Address:https://host/v0 Wait:3s}", values, cfg)
+	if cfg.Count != 0 || cfg.Path != "/bin/x" || cfg.Address != "https://host/v0" || cfg.Wait.Duration() != 3*time.Second ||
+		cfg.Origin != "https://duq.example" {
+		t.Errorf("Parse(%v) read %+v; want {Count:0 Path:/bin/x Address:https://host/v0 Wait:3s Origin:https://duq.example}", values, cfg)
 	}
 }
 

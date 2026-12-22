@@ -17,8 +17,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// publicURL is the public address of Duq in these tests.
-const publicURL = "https://duq.example"
+// hubURL is the address of the hub in these tests.
+const hubURL = "https://duq.example"
 
 // signInTimeout is the time a sign-in may take in these tests, and timeout the time it may take to give its link.
 const (
@@ -46,8 +46,9 @@ type fixture struct {
 	reach    connectors.Servers
 	registry *connectorstest.Registry
 	signIns  *manager.SignIns
-	public   string
-	notices  chan string
+	// ret is the return of the sign-ins, where a test hands a wait what the authorization server sent.
+	ret     *connectorstest.Return
+	notices chan string
 	// stop ends the context the sign-ins run in, as the core's stop does.
 	stop context.CancelFunc
 }
@@ -62,18 +63,12 @@ func provider(t *testing.T, m *manager.Manager) *manager.Provider {
 	return p
 }
 
-// newFixture returns the fixture of Duq at publicURL whose registry holds the entries.
+// newFixture returns the fixture of Duq of the hub at hubURL whose registry holds the entries.
 func newFixture(t *testing.T, entries ...connectors.Entry) *fixture {
-	t.Helper()
-	return newFixtureAt(t, publicURL, entries...)
-}
-
-// newFixtureAt returns the fixture of newFixture of Duq at the public address public.
-func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fixture {
 	t.Helper()
 	f := &fixture{
 		store: connectorstest.New(), secrets: secretstest.New(), servers: connectorstest.NewServers(),
-		registry: &connectorstest.Registry{Entries: entries}, public: public, notices: make(chan string, 1),
+		registry: &connectorstest.Registry{Entries: entries}, ret: connectorstest.NewReturn(), notices: make(chan string, 1),
 	}
 	run, stop := context.WithCancel(context.Background())
 	f.signIns, f.stop, f.reach = manager.NewSignIns(run), stop, f.servers
@@ -87,9 +82,9 @@ func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.
 	t.Helper()
 	return manager.New(manager.Dependencies{
 		Store: store, ToolStore: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
-		SignIns: f.signIns, Notify: func(_ context.Context, text string) { f.notices <- text },
+		SignIns: f.signIns, Return: f.ret, Notify: func(_ context.Context, text string) { f.notices <- text },
 	}, manager.Config{
-		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
+		HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
 	})
 }
 
@@ -321,24 +316,6 @@ func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 	}
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
-	}
-}
-
-func TestAnInstallationWithoutAPublicAddressSaysWhatItNeeds(t *testing.T) {
-	t.Parallel()
-	f := newFixtureAt(t, "")
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Err: connectors.ErrUnauthorized})
-
-	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
-
-	if want := "srv.test asks for a sign-in. Duq needs a public address for it: run the install command again and give one."; err != nil || got != want {
-		t.Errorf("Connect(%q) without a public address = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
-	}
-	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
-		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
-	}
-	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 {
-		t.Errorf("the server was asked %+v; want its tools only", asked)
 	}
 }
 

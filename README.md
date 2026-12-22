@@ -36,10 +36,6 @@ It installs the latest release of Duq into `/opt/duq` and asks only what it cann
 - which channel you talk to Duq in, chosen from a menu (today: `telegram`);
 - the token of your bot;
 - which engine Duq runs on, chosen from a menu with the arrow keys;
-- the public address of Duq, `https://<domain>`, which you may leave empty: Duq needs it to sign in to an MCP server
-  that asks for a sign-in in the browser, and the domain's DNS record must point to the machine. For an address it
-  asks whether Duq serves it itself: yes, and Duq takes the ports 80 and 443 and obtains the certificate; no, and it
-  prints what your own web server forwards to Duq. Without an address it asks again at the next run;
 - who you are: open the link it prints in Telegram; the person who does becomes Duq's owner.
   Anybody else who writes to the bot is told that Duq is private.
 
@@ -52,15 +48,17 @@ Duq runs on one of three engines:
   the token the CLI prints into the installer's question.
 - `native`: Duq's own engine, which calls a model by API (DeepSeek). The installer asks for the provider's API key.
 
-A CLI runs in a container of its own, `engine`, which has no access to Duq's database or keys. The bot's token and the
+A sign-in to an MCP server returns through the project's hub, which your installation asks for its outcome: the
+machine needs no public address, no open port and no domain. A CLI runs in a container of its own, `engine`, which
+has no access to Duq's database or keys. The bot's token and the
 provider's key are kept sealed in Duq's database; `.env` holds neither.
 
 Then it starts Duq and its node, and Duq writes to you in Telegram. Send a text message to your bot in a private
 chat; Duq answers it, the answer growing as it is written. A command you send, `/start` included, reaches Duq as a
 command, and Duq decides whether to answer it.
 
-Run the same command again to upgrade; it keeps your configuration in `/opt/duq/.env` and asks nothing, except the
-public address of an installation that has none. To switch an installation to another engine, name it in the command:
+Run the same command again to upgrade; it keeps your configuration in `/opt/duq/.env` and asks nothing. To switch an
+installation to another engine, name it in the command:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/duq-ecosystem/duq/master/scripts/install.sh | sudo DUQ_ENGINE=native sh

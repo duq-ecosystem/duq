@@ -1,0 +1,124 @@
+package hub_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/hub"
+)
+
+// roundTrip is a transport of the test.
+type roundTrip func(r *http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// answering returns a transport that answers 200 with a body the test writes into the pipe it returns.
+func answering() (http.RoundTripper, *io.PipeWriter) {
+	body, write := io.Pipe()
+	return roundTrip(func(r *http.Request) (*http.Response, error) {
+		context.AfterFunc(r.Context(), func() { write.CloseWithError(r.Context().Err()) })
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: body, Header: http.Header{}}, nil
+	}), write
+}
+
+func TestTheClientTakesTheOutcomeOfTheHubOnceItHoldsTheWait(t *testing.T) {
+	t.Parallel()
+	transport, write := answering()
+	c := hub.NewClient(transport, "https://duq.example", 1<<20)
+	ready := make(chan struct{})
+	go func() {
+		<-ready
+		io.WriteString(write, `{"code":"c1","state":"s1","iss":"https://as.test"}`) //nolint:errcheck,gosec // the test's pipe
+		write.Close()                                                               //nolint:errcheck,gosec // the test's pipe
+	}()
+	got, err := c.Await(t.Context(), "s1", func() { close(ready) })
+	if err != nil || got != (connectors.Authorization{Code: "c1", State: "s1", Iss: "https://as.test"}) {
+		t.Errorf("Await = %+v, %v; want the authorization of c1", got, err)
+	}
+}
+
+func TestTheClientGivesTheServicesRefusal(t *testing.T) {
+	t.Parallel()
+	transport, write := answering()
+	c := hub.NewClient(transport, "https://duq.example", 1<<20)
+	go func() {
+		io.WriteString(write, `{"state":"s1","error":"access_denied","error_description":"no"}`) //nolint:errcheck,gosec // the test's pipe
+		write.Close()                                                                            //nolint:errcheck,gosec // the test's pipe
+	}()
+	_, err := c.Await(t.Context(), "s1", func() {})
+	if !errors.Is(err, connectors.RefusalError{Code: "access_denied", Description: "no"}) {
+		t.Errorf("Await = %v; want the refusal access_denied", err)
+	}
+}
+
+func TestAHubThatRefusesTheWaitIsAFailureOfTheReturn(t *testing.T) {
+	t.Parallel()
+	c := hub.NewClient(roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable", Body: http.NoBody}, nil
+	}), "https://duq.example", 1<<20)
+	readied := false
+	_, err := c.Await(t.Context(), "s1", func() { readied = true })
+	if !errors.Is(err, connectors.ErrReturn) || !strings.Contains(err.Error(), "503") || readied {
+		t.Errorf("Await = %v, ready called %v; want ErrReturn naming 503, and no ready", err, readied)
+	}
+}
+
+func TestTheClientAsksTheHubsOutcomeWithTheState(t *testing.T) {
+	t.Parallel()
+	var asked *http.Request
+	var form string
+	c := hub.NewClient(roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = r
+		b, _ := io.ReadAll(r.Body) //nolint:errcheck // the test's body
+		form = string(b)
+		return &http.Response{StatusCode: http.StatusConflict, Status: "409 Conflict", Body: http.NoBody}, nil
+	}), "https://duq.example", 1<<20)
+	c.Await(t.Context(), "s 1", func() {}) //nolint:errcheck,gosec // the request is what the test reads
+	if asked.Method != http.MethodPost || asked.URL.String() != "https://duq.example/oauth/outcome" ||
+		asked.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || form != "state=s+1" {
+		t.Errorf("request = %s %s %q %q; want POST https://duq.example/oauth/outcome with the form state=s+1",
+			asked.Method, asked.URL, asked.Header.Get("Content-Type"), form)
+	}
+}
+
+func TestAWaitEndedByItsContextReturnsTheContextsError(t *testing.T) {
+	t.Parallel()
+	transport, _ := answering()
+	c := hub.NewClient(transport, "https://duq.example", 1<<20)
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err := c.Await(ctx, "s1", cancel)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, connectors.ErrReturn) {
+		t.Errorf("Await = %v; want the context's error, not ErrReturn", err)
+	}
+}
+
+func TestAnOutcomeLongerThanTheBoundIsAFailureOfTheReturn(t *testing.T) {
+	t.Parallel()
+	transport, write := answering()
+	c := hub.NewClient(transport, "https://duq.example", 64)
+	go func() {
+		io.WriteString(write, `{"code":"`+strings.Repeat("c", 80)+`","state":"s1"}`) //nolint:errcheck,gosec // the test's pipe
+		write.Close()                                                                //nolint:errcheck,gosec // the test's pipe
+	}()
+	readies := 0
+	_, err := c.Await(t.Context(), "s1", func() { readies++ })
+	if !errors.Is(err, connectors.ErrReturn) || readies != 1 {
+		t.Errorf("Await = %v, ready called %d times; want ErrReturn and one ready", err, readies)
+	}
+}
+
+func TestAWaitCutWithoutAnOutcomeIsAFailureOfTheReturn(t *testing.T) {
+	t.Parallel()
+	transport, write := answering()
+	c := hub.NewClient(transport, "https://duq.example", 1<<20)
+	write.Close() //nolint:errcheck,gosec // the test's pipe
+	_, err := c.Await(t.Context(), "s1", func() {})
+	if !errors.Is(err, connectors.ErrReturn) {
+		t.Errorf("Await = %v; want ErrReturn", err)
+	}
+}
