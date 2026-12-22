@@ -3,8 +3,6 @@ package manager
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -165,7 +163,7 @@ func (s *SignIns) Refuse(state, code, description string) bool {
 // succeeded with the definitions of the server's tools, and what a sign-in that failed undoes, nothing when nil.
 type signInFor struct {
 	asks   string
-	end    func(ctx context.Context, definitions []connectors.Definition) (string, error)
+	end    func(ctx context.Context, definitions []connectors.Definition) (said, error)
 	failed func(ctx context.Context) error
 }
 
@@ -173,7 +171,7 @@ type signInFor struct {
 func (m *Manager) connecting(c connectors.Connector) signInFor {
 	return signInFor{
 		asks: " asks for a sign-in. The owner opens: ",
-		end: func(ctx context.Context, definitions []connectors.Definition) (string, error) {
+		end: func(ctx context.Context, definitions []connectors.Definition) (said, error) {
 			return m.connected(ctx, c, definitions)
 		},
 		failed: func(ctx context.Context) error { return m.drop(ctx, c.Name) },
@@ -184,8 +182,8 @@ func (m *Manager) connecting(c connectors.Connector) signInFor {
 func calling(c connectors.Connector) signInFor {
 	return signInFor{
 		asks: " asks for a sign-in again. The owner opens: ",
-		end: func(context.Context, []connectors.Definition) (string, error) {
-			return c.Title + " is signed in.", nil
+		end: func(context.Context, []connectors.Definition) (said, error) {
+			return said{theirs(c.Title), ours(" is signed in.")}, nil
 		},
 	}
 }
@@ -216,7 +214,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 	defer p.stop()
 	definitions, failed, err := m.bounded(ctx, c, p)
 	text := failed
-	if failed == "" && err == nil {
+	if failed == nil && err == nil {
 		text, err = f.end(ctx, definitions)
 	}
 	m.signIns.end(c.Name, p)
@@ -224,13 +222,13 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 		p.give("", c.Title+" did not sign in: its sign-in was stopped", nil)
 		return
 	}
-	m.told(ctx, c, f, p, text, failed != "", err)
+	m.told(ctx, c, f, p, text, failed != nil, err)
 }
 
 // bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it when it gave no link
 // within the start, and returns the definitions of the server's tools, the text of the server's failure, or the core's
 // error.
-func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn) (definitions []connectors.Definition, failed string, err error) {
+func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn) (definitions []connectors.Definition, failed said, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
 	start, started := context.WithTimeout(signing, m.config.SignInStart)
@@ -242,57 +240,55 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn
 	})
 	definitions, signedOut, err := m.signedIn(signing, c, p)
 	if signedOut != nil {
-		return nil, bound(signInEnd(signing, c, p.linked(), signedOut), m.config.Text), err
+		return nil, signInEnd(signing, c, p.linked(), signedOut), err
 	}
-	return definitions, "", err
+	return definitions, nil, err
 }
 
-// told tells the end of the sign-in p to the server of c: as a notice when it gave a link, and otherwise to the
-// request that started it. The core's error err undoes nothing and is told as Duq's failure; text is told otherwise,
-// after what f undoes when the server failed, or the core's error of the undoing in its place.
-func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, failed bool, err error) {
+// told tells the end of the sign-in p to the server of c: as a notice when it gave a link, framed and in a context the
+// core's stop does not end, so that a kept sign-in is always told, and otherwise to the request that started it, as
+// it is. The core's error err undoes nothing and is told as Duq's failure; text is told otherwise, after what f undoes
+// when the server failed, or the core's error of the undoing in its place.
+func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text said, failed bool, err error) {
 	switch {
 	case err != nil && p.linked():
-		m.notify(ctx, "Duq failed while signing in to "+c.Title+": "+err.Error())
+		failure := said{ours("Duq failed while signing in to "), theirs(c.Title), ours(": " + err.Error())}
+		m.notify(context.WithoutCancel(ctx), failure.framed(m.config.Text))
 	case err != nil:
 		p.give("", "", err)
 	case p.linked():
-		m.notify(ctx, text)
+		m.notify(context.WithoutCancel(ctx), text.framed(m.config.Text))
 	case failed && f.failed != nil:
 		if err := f.failed(ctx); err != nil {
 			p.give("", "", err)
 			return
 		}
-		p.give("", text, nil)
+		p.give("", text.plain(), nil)
 	default:
-		p.give("", text, nil)
+		p.give("", text.plain(), nil)
 	}
 }
 
 // signInEnd returns the text of a sign-in to the server of c in signing that failed with failed, and gave a link
 // when linked.
-func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) string {
+func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) said {
+	text := said{theirs(c.Title)}
 	var refused connectors.RefusalError
 	switch {
 	case errors.As(failed, &refused):
-		return c.Title + " did not sign in: " + refused.Error()
-	case errors.Is(failed, connectors.ErrNoSignIn):
-		return c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
-	case signing.Err() != nil && !linked:
-		return c.Title + " did not sign in: its sign-in did not start in time"
-	case signing.Err() != nil:
-		return c.Title + " was not signed in to: the sign-in was not finished in time, and its link is no longer good."
-	}
-	return c.Title + " did not sign in: " + failed.Error()
-}
-
-// bound returns the text of a failed sign-in, which holds what the service sent, cut at the last whole character
-// within limit bytes and followed by the length of the whole when it is longer.
-func bound(text string, limit int) string {
-	if len(text) <= limit {
+		text = append(text, ours(" did not sign in: the authorization server refused with the error "), theirs(refused.Code))
+		if refused.Description != "" {
+			text = append(text, ours(" and the description "), theirs(refused.Description))
+		}
 		return text
+	case errors.Is(failed, connectors.ErrNoSignIn):
+		return append(text, ours(" asks for a sign-in over a transport Duq cannot sign in over."))
+	case signing.Err() != nil && !linked:
+		return append(text, ours(" did not sign in: its sign-in did not start in time"))
+	case signing.Err() != nil:
+		return append(text, ours(" was not signed in to: the sign-in was not finished in time, and its link is no longer good."))
 	}
-	return fmt.Sprintf("%s… (cut: the reason was %d bytes)", strings.ToValidUTF8(text[:limit], ""), len(text))
+	return append(text, ours(" did not sign in: "), theirs(failed.Error()))
 }
 
 // signedIn signs in to the server of c by p and returns the definitions of the server's tools, or the server's

@@ -223,7 +223,8 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case failed != nil:
 		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
 	}
-	return m.connected(ctx, c, definitions)
+	text, err := m.connected(ctx, c, definitions)
+	return text.plain(), err
 }
 
 // unauthorized answers a server of c that asks for a sign-in for f: it starts the sign-in, or says that Duq needs a
@@ -241,7 +242,7 @@ func (m *Manager) unauthorized(ctx context.Context, c connectors.Connector, f si
 
 // connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
 // the connection, which names the tools without their descriptions.
-func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (string, error) {
+func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said, error) {
 	kept, left := m.choose(c, definitions)
 	names := make([]string, 0, len(kept))
 	for _, t := range kept {
@@ -251,14 +252,16 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 		tools, _, _, _ := merged(present, kept)
 		return tools
 	}); err != nil {
-		return "", err
+		return nil, err
 	}
-	text := []string{fmt.Sprintf("%s is connected as %s with %d tools: %s.", c.Title, c.Name, len(kept), strings.Join(names, ", "))}
+	text := said{
+		theirs(c.Title), ours(" is connected as "), theirs(c.Name), ours(fmt.Sprintf(" with %d tools: ", len(kept))),
+		theirs(strings.Join(names, ", ")), ours("."),
+	}
 	if len(left) > 0 {
-		text = append(text, "Left out: "+strings.Join(left, ", "))
+		text = append(text, ours("\nLeft out: "), theirs(strings.Join(left, ", ")))
 	}
-	text = append(text, "Every tool asks the owner before it runs.")
-	return strings.Join(text, "\n"), nil
+	return append(text, ours("\nEvery tool asks the owner before it runs.")), nil
 }
 
 // definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
