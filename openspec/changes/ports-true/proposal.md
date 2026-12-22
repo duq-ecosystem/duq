@@ -178,8 +178,8 @@ requirement here is written from its latest text.
 
 What this change takes from the four and does not repeat:
 
-- `pipeline-trust`: `Every package has one strict import rule` with the rules `doubles` and `postgres-adapters`,
-  beside which the rules of this change stand; the package `internal/programs`; the
+- `pipeline-trust`: `Every package has one strict import rule` with a rule `<port>-double` for each double and
+  `<port>-postgres` for each adapter of Postgres (D-11a of `pipeline-trust`), beside which the rules of this change stand; the package `internal/programs`; the
   node's switch without an environment of its own; `pairing.OwnerByIdentifier`, `pairer` and `--external-id` gone;
   `program.withStore`; `Machine.CopyProgram` by the program's name; `A node switches the engine when the core asks`.
 - `connector-faults`: `The name of a secret is built by internal/secrets alone`; the vault that marks an error of

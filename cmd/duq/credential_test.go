@@ -10,6 +10,7 @@ import (
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -106,9 +107,9 @@ func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T)
 		}, nil
 	}
 	env := coreEnvironment(t)
-	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{code: 1}) || len(checked) != 0 {
-		t.Errorf("duq credential --status without a credential left %+v and asked the platform %d times; want 1, "+
-			"nothing printed and no question", r, len(checked))
+	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{code: programs.StatusNo}) || len(checked) != 0 {
+		t.Errorf("duq credential --status without a credential left %+v and asked the platform %d times; want %d, "+
+			"nothing printed and no question", r, len(checked), programs.StatusNo)
 	}
 	none := ran{code: 1, stderr: "duq: the channel " + channelName + " has no credential; run the install command on the server\n"}
 	if r := runCoreWith(t, open, "rev", env); r != none {
