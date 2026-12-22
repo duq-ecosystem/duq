@@ -65,9 +65,10 @@ Stored, each in the table `events`, no new table:
   end, and the model must be told with the reason.
 - The column `events.data` changes from `jsonb` to `json` by the migration `0003_events_json.sql`; the rows are kept.
 
-Configuration: `DUQ_TELEGRAM_CALL_TIMEOUT` in `deploy/.env.example`. Dependencies: none added, none removed. Code:
-`internal/agent`, `internal/channel` and its double, `internal/channel/telegram`, `internal/journal` with its double
-and its adapter of Postgres, `internal/identity/postgres`, `internal/migrations`, `deploy/.env.example`, `AGENTS.md`.
+Configuration: `DUQ_TELEGRAM_CALL_TIMEOUT` in `deploy/.env.example`, passed to the core by `deploy/compose.yaml`.
+Dependencies: none added, none removed. Code: `internal/agent`, `internal/channel` and its double,
+`internal/channel/telegram`, `internal/journal` with its double and its adapter of Postgres,
+`internal/identity/postgres`, `internal/migrations`, `deploy/.env.example`, `deploy/compose.yaml`, `AGENTS.md`.
 
 Built on requirements of open changes, which are archived first:
 

@@ -13,7 +13,7 @@ appends inside the path whose every error is written as the turn's failure; `rec
 | Package | What changes | Imports |
 |---|---|---|
 | `internal/channel` | `Channel.Send` posts one message of a text and reports whether a later one exists; the comments of `Inbound.ID`, `ApprovalCard.ID` state their contracts | unchanged |
-| `internal/channel/channeltest` | `Send` of the double, by message: a test names how many messages a text is; `Choices()`, which no test calls, goes | unchanged |
+| `internal/channel/channeltest` | `Send` of the double, by message: a test names how many messages a text is; `Choices()` stays, as a test of `internal/agent` calls it | unchanged |
 | `internal/channel/telegram` | `send.go`: `Send` by message. `telegram.go`: the caller bounds a call. `adapter.go`: the variable. `receive.go`: the identifier of an input; the acknowledgement logged. `draft.go`: the limit, the `$`. `approval.go`, `cut.go`: removals | unchanged |
 | `internal/agent` | `intake.go`, `command.go`: replies logged. `turns.go`: delivery by message, the undelivered answer, the compaction's append. `approval.go`: `tool.started`, the failed and the interrupted call, cards. `events.go`, `context.go`: the new events, their fold, the notices. `silence.go`: no text, nothing sent. `live.go`: the drafter | unchanged |
 | `internal/journal`, `journaltest`, `postgres` | `Event.Time` goes; the contract suite gains the case of `\u0000` | unchanged |
@@ -34,7 +34,8 @@ are declared in `internal/agent/events.go` beside the others. The migration is o
 (keys in its order, a space after a colon); the fold reads both.
 
 Configuration. `DUQ_TELEGRAM_CALL_TIMEOUT`, an `environment.Seconds`, read by the Telegram adapter with its other
-variables and by the installer's check of a token. Its lines in `deploy/.env.example`, after
+variables and by the installer's check of a token. `deploy/compose.yaml` passes it to the core as
+`${DUQ_TELEGRAM_CALL_TIMEOUT:?}`, as it does the adapter's other variables. Its lines in `deploy/.env.example`, after
 `DUQ_TELEGRAM_POLL_GRACE`:
 
 ```
@@ -92,11 +93,13 @@ escape "only for syntactic correctness", where `jsonb` "rejects \u0000"
 - **D-10 The identifier of an input.** `receive.go` sets `Inbound.ID` to `<chat id>/<message id>` for a message and
   `press/<callback query id>` for a press. An origin written before, `telegram:<update id>`, holds neither `/`, so
   no new origin equals an old one. The offset of the poll stays the update's.
-- **D-11 The acknowledgement.** `takeCallback` logs an error of `answerCallbackQuery` and returns nil; the test of
-  the description `query is too old` goes with the branch.
-- **D-12 The draft.** `richDraft` takes from the limit the answer, the two tags and the empty line, shortens the
-  paragraph to that room, and while the paragraph written with its entities is longer, shortens it again by the
-  excess. `markAt` loses `$`.
+- **D-11 The acknowledgement.** `takeCallback` logs an error of `answerCallbackQuery` and returns nil; the branch of
+  the description `query is too old` goes. Its test, a press acknowledged too late, stays: the spec delta keeps its
+  scenario `Pipeline: A press acknowledged too late is still taken`.
+- **D-12 The draft.** `richDraft` takes from the limit the answer, the two tags and the empty line. The paragraph
+  written with its entities is kept whole when it fits in that room; otherwise it is cut so that its escaped form fits:
+  its first whole characters, each written as it is with its entities, as many as fit beside a closing `…`, then the
+  `…`; nothing when not even the `…` fits. `markAt` loses `$`.
 
 ## Removals
 
@@ -117,7 +120,6 @@ Working lines, without comments and blank lines; an estimate, to be counted agai
 | `unshown` copying its slice | the turn's owed cards are a slice the fold shortens (D-6) | −2 |
 | the branch `query is too old` (D-11) | every failed acknowledgement is logged | −3 |
 | `approvals.prepare`'s `ledger.fail` (D-4) | a failed call is an outcome | −2 |
-| `channeltest.Choices` (a double) | no test calls it | −7 |
 
 Tests: the tests of `internal/dialog/dialog_test.go` that compare a constructor or a marshalled value with a copy of
 it go; the fixture of `internal/agent/events_test.go` that stores a part under `text` is written with `content`;

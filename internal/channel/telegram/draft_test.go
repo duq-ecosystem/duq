@@ -65,6 +65,16 @@ func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 	}
 }
 
+func TestPipelineAThoughtOfCharactersWrittenAsEntitiesStaysInsideTheLimit(t *testing.T) {
+	t.Parallel()
+	got := draftOf(t, channel.Draft{Thinking: strings.Repeat("&", richLimit)})
+	if len(units(got)) > richLimit || !strings.HasSuffix(got, "…</tg-thinking>") ||
+		strings.Count(got, "&") != strings.Count(got, "&amp;") || strings.Count(got, "&") == 0 {
+		t.Errorf("Draft of %d characters & sent %d units ending %q; want at most %d units of whole &amp; ending with …</tg-thinking>",
+			richLimit, len(units(got)), got[max(0, len(got)-20):], richLimit)
+	}
+}
+
 func TestPipelineTheThinkingIsLeftOutWhenTheAnswerFillsTheDraft(t *testing.T) {
 	t.Parallel()
 	answer := strings.Repeat("a", richLimit)
