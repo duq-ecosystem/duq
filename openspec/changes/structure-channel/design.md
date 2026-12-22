@@ -16,8 +16,8 @@ Ports: `channel.Channel`, `channel.Drafts`, `channel.Approvals`, `channel.Choice
 offers is in the delta of `channel-choice`); `install.Pairing`, the terminal of the pairing (delta of `link-buttons`).
 Stored: no table; the line `DUQ_DEFAULT_CHANNEL` of `.env` and the secret `channel/<adapter>`. Libraries: `telego`
 v1.14.0 and `backoff/v5` v5.0.3 in the Telegram adapter, `lipgloss` and `colorprofile` for the link; none is added.
-The Bot API's limit of a rich message, 32768 UTF-16 units, is a constant of the protocol in `telegram.go`, not
-configuration.
+The Bot API's limit of a rich message, 32768 UTF-16 units, is a constant of the protocol in `send.go`, beside the
+one `send`, not configuration.
 
 The files of `internal/channel/telegram`: `adapter.go`, `telegram.go`, `receive.go`, `pairing.go`, `send.go`,
 `cut.go`, `draft.go`, `approval.go`, `choice.go`.
@@ -86,14 +86,18 @@ Covered by no change in flight:
   `receive.go`, `pairing.go` and `send.go` as the delta names them; no function changes.
 - **G-6** The adapter's configuration is stated twice, `variables` and `Config` with `Limit`, joined by
   `readVariables`: the channel is built from the variables read, and `Config`, `Limit` and the copying go. The parse
-  of a button's data in `approval.go` is two `strings.Cut`.
+  of a button's data in `approval.go` is `strings.CutPrefix` of the prefix and `strings.Cut` of the rest.
 - **G-7** The tests of `internal/channel/telegram` have one table per function with
   rows in place of the tests that repeat a request's reading, and the tests of `New(Config{…})` led through the
   adapter's `New`.
 - **G-8** `.golangci.yaml`: the allow list of `internal/channel/telegram` loses `internal/dialog` and
   `internal/gen/`, which it does not import, and gains `internal/channel/adapter`; a strict rule
   for `internal/channel/adapter`, and `internal/channel` in the rule `port`, which also denies the packages of the machine
-  (`net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`); `internal/channel/channeltest`, a `<port>test`
-  package, has no rule (`A-3`); `internal/channel/registry` is refused outside
-  `cmd/duq`.
+  (`net`, `net/http`, `os`, `os/exec`, `database/sql`, `syscall`); `internal/channel/channeltest` has the strict
+  rule `channel-double`, the standard library and `internal/channel`; `internal/channel/registry` is refused outside
+  `cmd/duq`. Corrected after the code: the gap first said `channeltest` has no rule, and `A-3` later gave every test
+  double a strict rule of its own (commit `a639974`).
 - **G-9** The tests of the link in `internal/install/screen/link_test.go` lose the assertion helpers `checkHyperlink` and `checkNoButton` (`install-app` R-8 names them).
+
+Corrected after the code: the refusal of a `DUQ_DEFAULT_CHANNEL` that names no adapter is the registry's error,
+`no channel adapter named "<name>"`, as `structure-core` states it for `duq pair`; the delta first gave another text.
