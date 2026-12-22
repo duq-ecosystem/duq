@@ -7,4 +7,4 @@
 
 ## 2. Production
 
-- [ ] 2.1 Deploy and verify on the production installation the scenario `A node connects after the names moved`
+- [x] 2.1 Deploy and verify on the production installation the scenario `A node connects after the names moved`
