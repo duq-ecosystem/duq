@@ -21,10 +21,9 @@ command's environment with a copy of the same list, which shows nothing.
 
 ### Requirement: The core calls the runtime through the engine service
 A model call of an engine with a runtime SHALL be served by the service `engine` with the contract of a step
-unchanged (`engine-native`) but one: of what the model writes the service reports the latest message unsent so
-far, so the last reported message always arrives, in order with those that were sent; the reply carries the usage of its last
-model call, a failure of the served engine reaches the caller as an error of the same text and of no kind beside
-it, and a cancelled call is cancelled in the runtime.
+(`engine-native`): the last message the model reports always arrives, after those sent before it; the reply
+carries the usage of its last model call; a failure reaches the caller as an error of the same text and no kind;
+a cancelled call is cancelled in the runtime.
 
 #### Scenario: Pipeline: A step through the service keeps the engine's contract
 - **GIVEN** a client of the engine service joined by `bufconn` to a server of the engine in memory
