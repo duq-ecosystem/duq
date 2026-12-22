@@ -3,7 +3,7 @@
 - [x] 1.1 G-1: `adapter.Config` holds `Place` and `Provider`; `cmd/duq` fills each for its kind of adapter and reads
       `DUQ_ENGINE_COMMAND`, `DUQ_ENGINE_DIR` and `PATH` for an adapter with a runtime only; the test of
       `Pipeline: The native adapter is given no place of a runtime` first
-- [ ] 1.2 G-2: `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR` leave the core's service of `deploy/compose.yaml`; verified
+- [x] 1.2 G-2: `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR` leave the core's service of `deploy/compose.yaml`; verified
       by `test/compose` and by `The core's container holds no runtime` on the production installation
 - [x] 1.3 G-3: the tests of `enginecommand` become tables, naming every scenario whose test it touched
 - [x] 1.4 G-4: the tests of `native`, `remote` and `cmd/duq` use the doubles of `internal/engine/enginetest`; their
@@ -11,7 +11,7 @@
 - [x] 1.5 G-5: `allowsTool` allows an offered tool called by `call_mcp_tool` of the server `duq` or by its name
       behind `mcp__duq__`, `mcp_duq_` or `duq/`, and a rejected call is logged at warn as `tool rejected` by its name;
       no narrowing to one prefixed form
-- [ ] 1.6 G-6: every `Pipeline:` scenario added by this change is read against the tests on `master`; a scenario no
+- [x] 1.6 G-6: every `Pipeline:` scenario added by this change is read against the tests on `master`; a scenario no
       test shows gets its unit test beside the code
 
 ## 2. The archive
