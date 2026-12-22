@@ -25,12 +25,12 @@ type errorBody struct {
 // lookup returns the handler that asks the node of known named in the path of the request for its information.
 func lookup(known informer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("name")
-		if !nodes.ValidName(name) {
-			writeJSON(w, http.StatusBadRequest, errorBody{nodes.ErrInvalidName.Error()})
+		name, err := nodes.ParseName(r.PathValue("name"))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{err.Error()})
 			return
 		}
-		info, err := known.Info(r.Context(), name, requestID(w))
+		info, err := known.Info(r.Context(), name.String(), requestID(w))
 		var remote *nodes.RemoteError
 		switch {
 		case errors.Is(err, nodes.ErrNotConnected):

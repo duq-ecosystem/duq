@@ -8,7 +8,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 - [x] 1.1 Test `Pipeline: The check takes a name of the pattern and refuses any other` on `nodes.ParseName` and `Pipeline: A key of another form is no key` on `nodes.ParseKey`, then `Name`, `Key`, `ErrInvalidKey` and their methods in `internal/nodes` (D-1)
 - [x] 1.2 `cmd/duq`: `config.NodeName` is `nodes.Name`, the type `nodeName` goes; `node.go` parses the flag and then the line; `provision.NodeKey` takes the two values and `provision.ErrNodeKeyForm` goes. The tests of `Pipeline: The core keeps the hash of a node's key`, `Pipeline: A key of a wrong form is refused` and `Pipeline: A node name of a wrong form is refused` stay green with their texts unchanged
 - [x] 1.3 Test `Pipeline: A name and a key are read from a variable`, then `cmd/duq-node` reads `nodes.Name` and `nodes.Key` and its two checks go; `node.NewService` and `node.Run` take the values
-- [ ] 1.4 `link.Authenticate` and `api.lookup` parse (D-1); then remove `nodes.ValidName`, `nodes.ValidKey`, `nodes.KeyHash` and the exported `NamePattern`. The tests of `Pipeline: A tunnel under another key, an unknown name or an invalid name is refused` and `Pipeline: Lookup with an invalid name` stay green
+- [x] 1.4 `link.Authenticate` and `api.lookup` parse (D-1); then remove `nodes.ValidName`, `nodes.ValidKey`, `nodes.KeyHash` and the exported `NamePattern`. The tests of `Pipeline: A tunnel under another key, an unknown name or an invalid name is refused` and `Pipeline: Lookup with an invalid name` stay green
 
 ## 2. The port of the nodes
 

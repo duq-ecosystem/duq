@@ -65,8 +65,12 @@ func (c *core) serve(t *testing.T, interceptor grpc.StreamServerInterceptor, des
 // serves it, and returns it.
 func (c *core) link(t *testing.T) *link.Link {
 	t.Helper()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	store := secretstest.New()
-	if err := store.Put(t.Context(), secrets.Node("alpha"), nodes.KeyHash(alphaKey)); err != nil {
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
 		t.Fatal(err)
 	}
 	l := link.New(store)
