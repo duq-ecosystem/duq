@@ -168,9 +168,22 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 
 func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testing.T) {
 	t.Parallel()
+	summarisesBothEarlierTurns(t, 0)
+}
+
+// Pipeline: A compaction that keeps as many turns as came before summarises all of them.
+func TestACompactionThatKeepsAsManyTurnsAsCameBeforeSummarisesAllOfThem(t *testing.T) {
+	t.Parallel()
+	summarisesBothEarlierTurns(t, 2)
+}
+
+// summarisesBothEarlierTurns checks that the third turn of an agent that keeps the turns, whose context reaches the
+// limit with its second turn, summarises the two turns before it.
+func summarisesBothEarlierTurns(t *testing.T, keep int) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		p.Limits = Limits{Tokens: 100}
+		p.Limits = Limits{Tokens: 100, KeepTurns: keep}
 		eng := replying(func(text string) (string, dialog.Usage, error) {
 			switch text {
 			case compaction:

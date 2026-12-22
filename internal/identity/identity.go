@@ -26,7 +26,7 @@ type Account struct {
 // Identity keeps the users and their accounts.
 type Identity interface {
 	// Resolve returns the user of the account of the channel with the platform's identifier externalID, and whether
-	// there is one.
+	// there is one. A user it returns may be a person who is not the owner: only User.Owner tells the owner.
 	Resolve(ctx context.Context, channel, externalID string) (User, bool, error)
 	// Owner returns the owner, its accounts ordered by channel, and whether there is an owner.
 	Owner(ctx context.Context) (User, []Account, bool, error)
