@@ -13,17 +13,17 @@ tokens the runtime's input with its cache reads and writes added (`cache_creatio
 - **THEN** the call returns 1120 input tokens, 50 output tokens and 1000 input tokens read from the cache
 
 #### Scenario: Pipeline: the Antigravity runtime's cache reads become the cache count
-- **WHEN** the runtime's answer to a prompt reports the usage
+- **WHEN** the runtime's answer to a prompt of one model call reports the usage
   `{"inputTokens":1200,"outputTokens":50,"cachedReadTokens":1000,"cachedWriteTokens":100}`
 - **THEN** the call returns 2300 input tokens, 50 output tokens and 1000 input tokens read from the cache
 
 #### Scenario: Pipeline: the Antigravity runtime's input excludes its cache, and the call's input includes it
-- **WHEN** the runtime's answer to a prompt reports the usage
+- **WHEN** the runtime's answer to a prompt of one model call reports the usage
   `{"inputTokens":2146,"outputTokens":7,"cachedReadTokens":12924}`
 - **THEN** the call returns 15070 input tokens, 7 output tokens and 12924 input tokens read from the cache
 
 #### Scenario: Pipeline: an Antigravity usage without cache reads reports none
-- **WHEN** the runtime's answer to a prompt reports the usage `{"inputTokens":7,"outputTokens":3}`
+- **WHEN** the runtime's answer to a prompt of one model call reports the usage `{"inputTokens":7,"outputTokens":3}`
 - **THEN** the call returns 7 input tokens, 3 output tokens and no input tokens read from the cache
 
 #### Scenario: The second turn on the Claude engine reports its cache reads

@@ -44,6 +44,9 @@ type call struct {
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime writes
 	// what failed as one message chunk and ends the prompt without usage.
 	lastChunk string
+	// counted is the usage of the prompt's model calls so far, added together as the runtime reports it after each of
+	// them, and before is what it was before the last of them.
+	counted, before dialog.Usage
 }
 
 // Process returns the runtime's process.
@@ -206,10 +209,15 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 	case resp.Usage == nil:
 		return process.Answer{}, engine.ErrNoUsage
 	}
-	return process.Answer{Usage: usage(resp.Usage)}, nil
+	sum := usage(resp.Usage)
+	return process.Answer{Usage: dialog.Usage{
+		InputTokens:          sum.InputTokens - c.before.InputTokens,
+		OutputTokens:         sum.OutputTokens - c.before.OutputTokens,
+		CacheReadInputTokens: sum.CacheReadInputTokens - c.before.CacheReadInputTokens,
+	}}, nil
 }
 
-// usage returns the usage of a call: the runtime's input tokens leave out what it read from and wrote to its cache,
+// usage returns the usage the runtime reports: its input tokens leave out what it read from and wrote to its cache,
 // so the input is the three together; the cache count is its cache read tokens. A count it did not report is zero.
 func usage(u *acp.Usage) dialog.Usage {
 	got := dialog.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
@@ -223,7 +231,8 @@ func usage(u *acp.Usage) dialog.Usage {
 	return got
 }
 
-// SessionUpdate gives the call what the thought and text chunks of the running prompt write; every other update is
+// SessionUpdate gives the call what the thought and text chunks of the running prompt write and the usage the runtime
+// reports after each of its model calls, under _meta.antigravity.turnUsage of a usage update; every other update is
 // dropped.
 func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
 	rt.mu.Lock()
@@ -239,6 +248,14 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
 		c.lastChunk = u.AgentMessageChunk.Content.Text.Text
 		c.written.Text(c.lastChunk)
+	case u.UsageUpdate != nil && u.UsageUpdate.Meta["antigravity"] != nil:
+		var reported struct {
+			TurnUsage acp.Usage `json:"turnUsage"`
+		}
+		if err := u.UsageUpdate.Meta.Get("antigravity", &reported); err != nil {
+			return err
+		}
+		c.before, c.counted = c.counted, usage(&reported.TurnUsage)
 	}
 	return nil
 }

@@ -51,6 +51,8 @@ the adapter, and its client of the provider stays written by hand.
   runtime's request number, which repeats from step to step.
 - **Antigravity**: one form of a tool's name is allowed in place of four, and Duq's MCP server is given to the
   runtime in one place, the session request; the bridge's bearer value is no longer written into the agent file.
+  The runtime answers a prompt with the counts of all its model calls added together: the usage of the last one is
+  the answer's less what the runtime reported before that call.
 - **Deleted or made smaller**, each a task: `engine.ErrClosed` and its guard; the kinds of failure over gRPC;
   `offers_tools`; `objectSchema`; the error `adapter.New` never returns; a branch of the stream's merge that changes
   nothing; `dirCredentials`; `signInPlace` as one function; `completionResponse` as one struct; `remoteEngine`; the
