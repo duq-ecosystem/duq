@@ -8,7 +8,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// Servers is what Duq asks of the MCP servers the owner connected.
+// Servers is what Duq asks of the MCP servers the owner connected. Each method returns ErrUnauthorized for a server
+// that answered 401, an error that wraps ErrTooLarge for a response past the client's bound, and an error whose chain
+// holds the error the server's Grants returned.
 type Servers interface {
 	// Tools returns the tools the server lists, every page.
 	Tools(ctx context.Context, s Server) ([]Definition, error)
