@@ -13,13 +13,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 )
 
-// play plays the script in the prompt of the session: per model call, its thought and message chunks, and for each
-// of its tools a permission request of the tool's name behind mcp_duq_, then, when it is allowed, the call through
-// the server of the session request; the prompt ends with the usage of the last model call, unless the script has
-// none. The fake puts the last call's usage into the response itself: the suite's case of the usage of the last call
-// shows here only that the adapter passes on the response's usage, not that the runtime reports the last call
-// (fact 1.2 of the change, verified on production).
+// play plays the script in the prompt of the session as the runtime does: per model call, its thought and message
+// chunks, then a usage update that holds, under _meta.antigravity.turnUsage, the counts of the prompt's model calls so
+// far added together, and for each of its tools a permission request of the tool's name behind mcp_duq_, then, when
+// it is allowed, the call through the server of the session request; the prompt ends with the counts of all its model
+// calls added together, unless the script has none.
 func (a *acpAgent) play(ctx context.Context, session acp.SessionId) (acp.PromptResponse, error) {
+	sum := acp.Usage{CachedReadTokens: acp.Ptr[int64](0)}
 	for _, call := range a.script.Calls {
 		var updates []acp.SessionUpdate
 		if call.Reasoning != "" {
@@ -27,6 +27,16 @@ func (a *acpAgent) play(ctx context.Context, session acp.SessionId) (acp.PromptR
 		}
 		if call.Text != "" {
 			updates = append(updates, acp.UpdateAgentMessageText(call.Text))
+		}
+		if !a.script.NoUsage {
+			sum.InputTokens += call.Usage.InputTokens - call.Usage.CacheReadInputTokens
+			sum.OutputTokens += call.Usage.OutputTokens
+			*sum.CachedReadTokens += call.Usage.CacheReadInputTokens
+			meta, err := acp.NewMeta(map[string]any{"antigravity": map[string]acp.Usage{"turnUsage": sum}})
+			if err != nil {
+				return acp.PromptResponse{}, err
+			}
+			updates = append(updates, acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Meta: meta}})
 		}
 		for _, u := range updates {
 			if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: session, Update: u}); err != nil {
@@ -46,10 +56,7 @@ func (a *acpAgent) play(ctx context.Context, session acp.SessionId) (acp.PromptR
 	if a.script.NoUsage {
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
-	u := a.script.Last().Usage
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: &acp.Usage{
-		InputTokens: u.InputTokens - u.CacheReadInputTokens, OutputTokens: u.OutputTokens, CachedReadTokens: acp.Ptr(u.CacheReadInputTokens),
-	}}, nil
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: &sum}, nil
 }
 
 // ask asks the adapter's permission for a call of the tool named name, and reports whether it was allowed.

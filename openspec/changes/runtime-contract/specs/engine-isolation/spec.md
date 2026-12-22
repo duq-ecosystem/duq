@@ -97,6 +97,21 @@ of the prompt's last model call alone (`engine-native`).
   and sends the message chunk `Done.`
 - **THEN** the reply's text is `Done.`, and the last report holds the text `Done.`
 
+### Requirement: The Antigravity engine reports the usage of the prompt's last model call
+The runtime answers a prompt with the token counts of all its model calls added together, and after each model
+call it sends a usage update whose `_meta.antigravity.turnUsage` holds the counts so far. The adapter SHALL report
+as the usage of a step the counts of the prompt's answer less those of the usage update before the prompt's last
+one, each read as `prompt-cache` reads them, and SHALL NOT report the answer's counts for a prompt of several model
+calls.
+
+#### Scenario: Pipeline: The Antigravity engine reports its last model call and not the prompt's sum
+- **GIVEN** a prompt of the adapter in which the runtime's model calls the offered tool `read_note` and then answers
+  `Done.`
+- **WHEN** the runtime sends a usage update of the usage `{"inputTokens":50,"outputTokens":20,"cachedReadTokens":50}`
+  after the first model call and one of `{"inputTokens":90,"outputTokens":30,"cachedReadTokens":150}` after the
+  second, and answers the prompt with the second
+- **THEN** the reply's usage is 140 input tokens, 10 output tokens and 100 input tokens read from the cache
+
 ## MODIFIED Requirements
 
 ### Requirement: The client and the server of the remote engine

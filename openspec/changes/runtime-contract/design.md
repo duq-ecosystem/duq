@@ -84,7 +84,7 @@ shown the text.
 |---|---|---|---|
 | Tool not offered | The name is looked up in `Request.Tools.List`'s result of the step; a name that is absent, or any name without a provider, is answered to the model with the text of `tools.UnknownTool`, no part is recorded, the loop goes on | The CLI refuses it itself (`--tools ""`, `--strict-mcp-config`, `--allowedTools mcp__duq__*`; a `-p` run denies what would ask). The adapter's kill on a foreign `tool_use` is deleted | `reject_once`, as today; the `rejected` flag and its error are deleted |
 | Text | The text of the last completion, as today | The text is dropped at a `tool_use`, as today, now by `step.Written` | The text is dropped in `RequestPermission` (the runtime asks for every tool, `toolPermission: strict`) |
-| Usage | The last completion's, the sum is deleted | The last `message_start`'s input and cache counts and the last `message_delta`'s output count, read off the stream events the CLI already sends with `--include-partial-messages` | The prompt's usage, as today |
+| Usage | The last completion's, the sum is deleted | The last `message_start`'s input and cache counts and the last `message_delta`'s output count, read off the stream events the CLI already sends with `--include-partial-messages` | The prompt's usage less the usage the runtime reported before the prompt's last model call (fact 3) |
 | No usage | `engine.ErrNoUsage`, as today | `engine.ErrNoUsage` when the stream held no such event | `engine.ErrNoUsage`, wrapped with ` The Antigravity CLI said: <last chunk>` when a chunk came |
 | No text | Returned as a reply; the application decides (`internal/agent/turns.go`), the adapter's own `ErrNoText` is deleted | as today | as today |
 
@@ -163,9 +163,9 @@ Both rest on facts of the vendor's runtime that only production shows; see below
 
 ## Facts of production
 
-Three requirements rest on what a vendor's runtime does, which no document settles. Each is read on the production
-installation before the code of its task (`tasks.md`, section 1). When the fact differs, the delta is corrected and
-approved before the code; nothing is branched over.
+Four facts of what a vendor's runtime does, which no document settles, bear on the requirements. Each is read on
+the production installation before the code of its task (`tasks.md`, section 1). When the fact differs, the delta is
+corrected and approved before the code; nothing is branched over.
 
 1. **The form in which the Antigravity runtime names a tool of Duq's server.** Assumed: `mcp_duq_<tool>`. Read: the
    adapter already logs every rejected call as `tool rejected` with the name in the field `tool`. A build of the
@@ -176,10 +176,37 @@ approved before the code; nothing is branched over.
    the result's usage covers the whole turn and each `message_start` carries the input counts of its call, the
    output count arriving in `message_delta`. Read: the lines of one turn with a tool, captured from the CLI's
    standard output at debug.
-3. **Whether the usage the Antigravity runtime reports for a prompt is its last model call's.** ACP marks
-   `PromptResponse.usage` unstable and does not say. Read: `input_tokens` of `model.replied` of a turn with a tool
-   and of the next turn without one. If the first is the larger, the runtime sums; then stop and report, the delta's
-   rule cannot be kept by this adapter without another source (`UsageUpdate.used`).
+3. **Whether the usage the Antigravity runtime reports for a prompt is its last model call's.** It is not. Read on
+   production on 22.12.2026: a turn with a tool recorded `input_tokens` 88590 and the next turn without one 44565,
+   and so did every turn with a tool of that run. Read then off the ACP messages of the runtime 1.5.32, the version of
+   production, spoken to by hand in a session with one of its own tools:
+
+   | Message of the runtime | `used` | `turnUsage` or `usage`: input, output, cache reads |
+   |---|---|---|
+   | `usage_update` at the start of the prompt | 0 | none, and no `_meta` |
+   | `usage_update` after the first model call | 24381 | 23570, 811, 0 |
+   | `usage_update` after the second model call | 24474 | 26632, 866, 21357 |
+   | the answer to `session/prompt` | | 26632, 866, 21357 |
+
+   The runtime names the capability in its answer to `initialize`
+   (`agentCapabilities._meta.antigravity.turnUsage`). `turnUsage` starts again with every prompt and adds up the
+   prompt's model calls; the answer's usage is the last `turnUsage`. The difference of two neighbours is one model
+   call: the second above is 3062 input tokens, 21357 cache reads and 55 output tokens, 24474 together, which is the
+   `used` ACP defines as the tokens now in the context. A prompt of three model calls gave the same: 24821, 24927
+   and 24987 for `used`, each the difference of its `turnUsage` from the one before. So the adapter keeps the usage
+   of the latest usage update and of the one before it, and reports the answer's usage less the latter. `used` alone
+   is not taken: it is one number, and `Reply.Usage` holds the input, the output and the cache reads of the call. A
+   usage update whose `_meta.antigravity` does not decode is an error of its handler, which the ACP library logs.
+4. **What the Antigravity runtime does when it is ended during a prompt.** Read on production on 22.12.2026: the
+   runtime was ended by `SIGTERM` during a prompt, and the owner was told `the engine reported no usage.`, not
+   `the engine exited: <status>`. Read off the ACP messages of the runtime 1.5.32 ended the same way: it answers the
+   prompt `{"stopReason":"end_turn"}` without usage, and its process exits with the status 0 about a quarter of a
+   second later. When the answer arrives the runtime runs and its connection is open, so the adapter has an answer
+   without usage and no error of the connection, and nothing in the answer tells this prompt from one the runtime
+   ends and outlives. Telling them apart would take a wait for an exit that, for a runtime that stays, never comes;
+   no such wait is added, and the call stays what the requirement names it, a prompt without usage. A runtime that
+   is killed (`SIGKILL`) answers nothing: the connection ends, and the call fails with `the engine exited: signal:
+   killed`.
 
 ## Structure
 
@@ -231,7 +258,7 @@ No variable is added, removed or renamed.
 | `mcp.Server.AddTool`, the object schema it requires | `go doc github.com/modelcontextprotocol/go-sdk/mcp Server.AddTool` |
 | Buf's breaking rules and `ignore_only` | `buf.build/docs/breaking/rules`, `buf.build/docs/configuration/v2/buf-yaml` |
 | The Claude CLI's stream events and usage | `code.claude.com/docs/en/agent-sdk/cost-tracking`, `…/headless` |
-| ACP `session/request_permission`, `PromptResponse.usage` | `agentclientprotocol.com`; `go doc github.com/coder/acp-go-sdk PromptResponse` |
+| ACP `session/request_permission`, `PromptResponse.usage`, the session update `usage_update`, `_meta` | `agentclientprotocol.com`; `go doc github.com/coder/acp-go-sdk` of `PromptResponse`, `SessionUsageUpdate`, `Meta` |
 
 No dependency is added.
 
@@ -244,14 +271,14 @@ No dependency is added.
 | 4. The suite, `Script`, `Scripted` (test support, counted) | 0 | 0 |
 | 5. `native`: usage, unknown tool, one struct, no `ErrNoText`, the merge | 37 | 9 |
 | 6. `claude`: no kill, the usage of the stream | 17 | 10 |
-| 7. `antigravity`: the text, the failure, one prefix, the agent file | 31 | 7 |
+| 7. `antigravity`: the text, the failure, one prefix, the agent file, the usage of the last model call | 32 | 22 |
 | 8. `transcript`, the bridge | 20 | 4 |
 | 9. The engine service v2, the client, the server (generated code apart) | 60 | 6 |
 | 10. `adapter.New`, `login.go`, `ErrToolRejected` | 38 | 12 |
-| **Together** | **305** | **91** |
+| **Together** | **306** | **106** |
 
 `enginetest.Script`, `Scripted` and `Contract` are about 180 lines of test support in a package only tests import;
-the adapters' tests they replace are about 420 lines. The working code shrinks by about 210 lines, the tests by
+the adapters' tests they replace are about 420 lines. The working code shrinks by about 200 lines, the tests by
 about 240.
 
 ## Risks / Trade-offs
@@ -276,5 +303,5 @@ file is written again before every start. Rollback is the previous image.
 ## Open Questions
 
 Listed for the owner in the report of the change: the refusal of a tool in place of a failed step; the text of the
-Antigravity failure; the retirement of `duq.engine.v1`; the bound of a message stated and not configured; the three
+Antigravity failure; the retirement of `duq.engine.v1`; the bound of a message stated and not configured; the
 facts of production.

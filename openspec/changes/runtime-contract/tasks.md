@@ -10,19 +10,20 @@ the deleted code and is done when every test passes without it. Estimates of wor
       lines. Expected: a `stream_event` of `message_start` whose `message.usage` holds `input_tokens`,
       `cache_creation_input_tokens` and `cache_read_input_tokens`, and one of `message_delta` whose `usage` holds
       `output_tokens`. If either is absent, stop and report: task 6.2 has no source.
-- [ ] 1.2 Antigravity: on production on `antigravity` ask Duq to list the connected servers, then send `hello`, and
-      read `input_tokens` of the two `model.replied` events of the journal. Expected: the first is below the second.
-      If the first is the larger, the runtime sums a prompt's model calls: stop and report, the requirement `The
-      usage of a step is that of its last model call` cannot be kept by this adapter as designed.
+- [x] 1.2 Antigravity: on production on `antigravity` ask Duq to list the connected servers, then send `hello`, and
+      read `input_tokens` of the two `model.replied` events of the journal. Read on 22.12.2026: 88590, then 44565.
+      The runtime adds up a prompt's model calls; what it reports of each is fact 3 of `design.md`, and task 7.8
+      is its code.
 - [ ] 1.3 Native: the same two turns on `native` before the change; the first `input_tokens` is expected to be the
       larger (the sum this change removes). Record both numbers for 12.3.
 
-The facts of 1.1–1.3 are not yet observed on production; the code was written before them. Three code tasks rest on
-facts only production shows, and their tests show the adapter's logic against what a fake runtime is made to say, not
-the vendor's runtime: 6.2 (the Claude CLI's stream carries the usage of each model call, fact 1.1), 7.5 (the
-Antigravity runtime names a tool of Duq behind `mcp_duq_` and no other way) and 7.6 (the Antigravity runtime takes
-Duq's MCP server from the session request alone, the agent file naming none). Section 12 verifies them on production
-(12.3, 12.4, 12.8); a defect found there is fixed before the change is called done.
+The facts of 1.1 and 1.3 are not yet observed on production; the code was written before them. Four code tasks rest
+on facts only production shows, and their tests show the adapter's logic against what a fake runtime is made to say,
+not the vendor's runtime: 6.2 (the Claude CLI's stream carries the usage of each model call, fact 1.1), 7.5 (the
+Antigravity runtime names a tool of Duq behind `mcp_duq_` and no other way), 7.6 (the Antigravity runtime takes
+Duq's MCP server from the session request alone, the agent file naming none) and 7.8 (the Antigravity runtime sends
+a usage update after each model call, fact 3 of `design.md`). Section 12 verifies them on production (12.3, 12.4,
+12.8); a defect found there is fixed before the change is called done.
 
 ## 2. A runtime is a process group (`internal/engine/process`, `test/integration`)
 
@@ -100,6 +101,10 @@ Duq's MCP server from the session request alone, the agent file naming none). Se
 - [x] 7.6 `Pipeline: A session request names Duq's MCP server only when tools are offered`: the agent file names no
       MCP server.
 - [x] 7.7 Delete `environment_test.go` and the Antigravity tests the suite now holds.
+- [x] 7.8 `Pipeline: The Antigravity engine reports its last model call and not the prompt's sum`: the ACP agent of
+      the tests plays a script as the runtime does, a usage update after each model call and the sum in the
+      prompt's answer; see the suite's cases of several model calls fail on the sum; report the answer's usage less
+      the usage update before the last.
 
 ## 8. The history and the bridge
 
