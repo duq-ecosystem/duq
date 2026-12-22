@@ -20,11 +20,6 @@ type vault struct {
 	renewal chan struct{}
 }
 
-// newVault returns the vault of the store of secrets keys, whose sign-ins are made by Duq as the client.
-func newVault(keys secrets.Store, client connectors.ClientMetadata) *vault {
-	return &vault{secrets: keys, client: client, renewal: make(chan struct{}, 1)}
-}
-
 // keys returns the kept values of the headers the owner gave for the connector name, by the header's name.
 func (v *vault) keys(ctx context.Context, name string) (map[string]string, error) {
 	keys, err := readSecret[map[string]string](ctx, v.secrets, secrets.Connector(name))
