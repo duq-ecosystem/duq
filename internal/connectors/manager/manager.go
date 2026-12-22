@@ -253,7 +253,10 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	for _, t := range kept {
 		names = append(names, t.Name)
 	}
-	if err := m.toolStore.ReplaceTools(ctx, c.Name, keepStates(kept)); err != nil {
+	if err := m.toolStore.ReplaceTools(ctx, c.Name, func(present []connectors.Tool) []connectors.Tool {
+		tools, _, _, _ := merged(present, kept)
+		return tools
+	}); err != nil {
 		return "", err
 	}
 	text := []string{fmt.Sprintf("%s is connected as %s with %d tools: %s.", c.Title, c.Name, len(kept), strings.Join(names, ", "))}
@@ -383,8 +386,9 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	after, _ := m.choose(c, definitions)
 	var added, changed, gone []string
 	if err := m.toolStore.ReplaceTools(ctx, connector, func(present []connectors.Tool) []connectors.Tool {
-		added, changed, gone = compare(present, after)
-		return keepStates(after)(present)
+		var tools []connectors.Tool
+		tools, added, changed, gone = merged(present, after)
+		return tools
 	}); err != nil {
 		return "", err
 	}
@@ -456,17 +460,28 @@ func (m *Manager) drop(ctx context.Context, name string) error {
 	return m.store.Remove(ctx, name)
 }
 
-// keepStates returns the replacement of the kept tools by tools, in which a tool unchanged keeps its kept state.
-func keepStates(tools []connectors.Tool) func(present []connectors.Tool) []connectors.Tool {
-	return func(present []connectors.Tool) []connectors.Tool {
-		out := slices.Clone(tools)
-		for i, t := range out {
-			if j := slices.IndexFunc(present, func(p connectors.Tool) bool { return unchanged(t, p) }); j >= 0 {
-				out[i].State = present[j].State
-			}
+// merged returns the tools of after to keep in place of present, each unchanged one with its present state, and the
+// names of the tools of after that present has not, of those that changed, and of the tools of present that after
+// has not.
+func merged(present, after []connectors.Tool) (tools []connectors.Tool, added, changed, gone []string) {
+	tools = slices.Clone(after)
+	for i, t := range tools {
+		j := slices.IndexFunc(present, func(p connectors.Tool) bool { return p.Name == t.Name })
+		switch {
+		case j < 0:
+			added = append(added, t.Name)
+		case unchanged(t, present[j]):
+			tools[i].State = present[j].State
+		default:
+			changed = append(changed, t.Name)
 		}
-		return out
 	}
+	for _, p := range present {
+		if !slices.ContainsFunc(after, func(t connectors.Tool) bool { return t.Name == p.Name }) {
+			gone = append(gone, p.Name)
+		}
+	}
+	return tools, added, changed, gone
 }
 
 // unchanged reports whether the tools a and b have the same name, description and schema.

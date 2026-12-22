@@ -38,7 +38,7 @@ Each task removes code; the tests named stay green, and no new behaviour is adde
 
 - [x] 2.1 D-7: the registry is asked by `catalogue.search`; `needsKey` is deleted; the tests of the search stay
   green
-- [ ] 2.2 D-8: one pass replaces `compare` and `keepStates`;
+- [x] 2.2 D-8: one pass replaces `compare` and `keepStates`;
   `Pipeline: A refresh keeps the state of an unchanged tool by the manager's rule` and
   `Pipeline: A refresh keeps what did not change and asks for what did` stay green
 - [ ] 2.3 D-10: `registry.Limit` is deleted, and the core reads the limit as `environment.Positive`;
