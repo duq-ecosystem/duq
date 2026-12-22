@@ -140,7 +140,10 @@ objects, and `mcp.Server.AddTool` already requires it.
 
 `unprefixed` accepts one form, the tool's name behind `mcp_duq_`; the forms `mcp__duq__`, `duq/` and
 `call_mcp_tool` are deleted. The agent file no longer names the MCP server: every session request names it
-(`structure-engines`), and that is the place the runtime reads it from in a loaded session too.
+(`structure-engines`), and that is the place the runtime reads it from in a loaded session too. The agent file's
+`inheritMcp` stays `true` when the step offers tools and `false` when it offers none, with `mcpServers: []` always:
+an agent of the file uses only the MCP servers it inherits, and the server Duq offers is the one the session request
+names, so without `inheritMcp` the agent would be given no tool of Duq.
 
 Both rest on facts of the vendor's runtime that only production shows; see below.
 
@@ -195,7 +198,12 @@ approved before the code; nothing is branched over.
 | `proto/duq/engine/v2`, `internal/gen/duq/engine/v2` | The service; v1 deleted | — | `remote` |
 
 `.golangci.yaml` gains the depguard rule of `internal/engine/step` and loses `process` from the rule of `native`;
-`AGENTS.md` and `docs/architecture.md` gain the row of the package. No other rule changes.
+`AGENTS.md` and `docs/architecture.md` gain the row of the package. Two rules of test doubles grow, for the tests the
+change writes: the rule of `enginetest` (engine-double) gains `internal/tools` and `internal/tools/toolstest`, as
+`Scripted` runs the tools a step offers and `Contract` offers them through the recording provider; the rule of
+`processtest` (process-double) gains `github.com/modelcontextprotocol/go-sdk/mcp`, as `Bridge.Connect` is the one MCP
+client of the adapters' tests, through which the fake runtimes call the tools the bridge offers. No other rule
+changes.
 
 ### Ports
 
