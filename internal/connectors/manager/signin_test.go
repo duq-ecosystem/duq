@@ -570,3 +570,36 @@ func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.
 		}
 	})
 }
+
+// brokenReplace is the store of connectors in memory whose ReplaceTools fails.
+type brokenReplace struct {
+	*connectorstest.Store
+}
+
+func (brokenReplace) ReplaceTools(context.Context, string, func([]connectors.Tool) []connectors.Tool) error {
+	return errBroken
+}
+
+func TestPipelineAStoreThatFailsAtTheEndOfASignInKeepsTheConnectorAndItsGrant(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		m := f.built(t, brokenReplace{Store: f.store}, f.secrets, 200, 16384)
+		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
+		}
+
+		f.code("1")
+
+		if told, want := <-f.told, "Duq failed while signing in to srv.test: the store is broken"; told != want {
+			t.Errorf("the owner was told %q; want %q", told, want)
+		}
+		if c, err := f.store.Get(t.Context(), "srv-test"); err != nil || c.Connected {
+			t.Errorf("Get(%q) = %+v, %v; want the connector kept, not connected", "srv-test", c, err)
+		}
+		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
+			t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
+		}
+	})
+}

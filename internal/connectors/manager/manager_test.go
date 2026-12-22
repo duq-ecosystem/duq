@@ -79,12 +79,12 @@ func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fix
 	return f
 }
 
-// built returns a Manager of the fixture over the store of connectors store and the store of secrets keys, that keeps
+// built returns a Manager of the fixture over the stores of connectors store and the store of secrets keys, that keeps
 // at most tools tools of a server, each with a description and a schema of at most text bytes.
-func (f *fixture) built(t *testing.T, store connectors.Store, keys secrets.Store, tools, text int) *manager.Manager {
+func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.Store, tools, text int) *manager.Manager {
 	t.Helper()
 	m, err := manager.New(manager.Dependencies{
-		Store: store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Featured: shipped, Keys: keys,
+		Store: store, ToolStore: store, Servers: f.servers, Registry: f.registry, Featured: shipped, Keys: keys,
 		SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
 	}, manager.Config{
 		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
