@@ -61,11 +61,7 @@ func get[T any](ctx context.Context, c *Client, path string) (v T, err error) {
 	if resp.StatusCode != http.StatusOK {
 		return v, fmt.Errorf("the registry answered %s", resp.Status)
 	}
-	err = json.NewDecoder(http.MaxBytesReader(nil, resp.Body, c.body)).Decode(&v)
-	if long := (*http.MaxBytesError)(nil); errors.As(err, &long) {
-		var none T
-		return none, fmt.Errorf("the registry answered with more than %d bytes: %w", c.body, connectors.ErrTooLarge)
-	}
+	err = json.NewDecoder(connectors.Bounded(resp.Body, c.body)).Decode(&v)
 	return v, err
 }
 

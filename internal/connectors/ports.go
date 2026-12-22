@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -66,9 +67,35 @@ var ErrReturn = errors.New("the return of the sign-in failed")
 // ErrNoSignIn is the cause of the failure of a sign-in over a transport Duq does not sign in over.
 var ErrNoSignIn = errors.New("the transport of the server is not one Duq signs in over")
 
-// ErrTooLarge is in the cause of the failure of a server that answered with a response longer than the client's
-// bound, and in the error of a registry that did.
-var ErrTooLarge = errors.New("the answer is longer than Duq reads")
+// TooLargeError is the error of an answer from outside longer than the Limit bytes Duq reads of it: the cause of the
+// failure of a server that answered so, and in the error of a registry and of a return that did.
+type TooLargeError struct{ Limit int64 }
+
+func (e TooLargeError) Error() string {
+	return fmt.Sprintf("the answer is longer than the %d bytes Duq reads", e.Limit)
+}
+
+// Bounded returns the body of an answer from outside, read up to limit bytes: a read past them, and every read after
+// it, is a TooLargeError of the limit. Every client of the connectors reads a body through it.
+func Bounded(body io.ReadCloser, limit int64) io.ReadCloser {
+	return &bounded{Closer: body, read: io.LimitedReader{R: body, N: limit + 1}, limit: limit}
+}
+
+// bounded reads a body through an io.LimitedReader of one byte more than its limit: the body is past the limit once
+// that byte was read.
+type bounded struct {
+	io.Closer
+	read  io.LimitedReader
+	limit int64
+}
+
+func (b *bounded) Read(p []byte) (int, error) {
+	n, err := b.read.Read(p)
+	if b.read.N <= 0 {
+		return n, TooLargeError{Limit: b.limit}
+	}
+	return n, err
+}
 
 // RefusalError is the error an authorization server ended a sign-in with: its code and its description, as it sent
 // them.

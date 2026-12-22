@@ -390,8 +390,8 @@ func TestASignInNamesAResponsePastTheBound(t *testing.T) {
 			return connectors.Authorization{}, nil
 		})
 
-	want := "answered with more than 10 bytes: the answer is longer than Duq reads"
-	if err != nil || !errors.Is(failed.Cause, connectors.ErrTooLarge) || failed.Cause.Error() != want {
-		t.Errorf("SignIn() = %+v, %v; want a failure whose cause is %v as %q, nil", failed, err, connectors.ErrTooLarge, want)
+	want := connectors.TooLargeError{Limit: 10}
+	if err != nil || !errors.Is(failed.Cause, want) {
+		t.Errorf("SignIn() = %+v, %v; want a failure whose cause is %q, nil", failed, err, want)
 	}
 }

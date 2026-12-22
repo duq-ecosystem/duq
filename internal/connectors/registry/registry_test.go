@@ -85,15 +85,15 @@ func TestAnAnswerOfTheRegistryPastTheBoundFailsTheRequest(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
 	one := entry("io.example/docs", "active", `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`)
-	const want = "the registry answered with more than 100 bytes: the answer is longer than Duq reads"
+	want := connectors.TooLargeError{Limit: 100}
 
 	found, err := newClient(t, answer{status: http.StatusOK, body: `{"servers":[` + one + `]}`, requests: &requests}, 100).Search(t.Context(), "docs")
-	if len(found) != 0 || err == nil || err.Error() != want || !errors.Is(err, connectors.ErrTooLarge) {
+	if len(found) != 0 || !errors.Is(err, want) {
 		t.Errorf("Search() of an answer past the bound = %+v, %v; want no entry and %q", found, err, want)
 	}
 
 	got, err := newClient(t, answer{status: http.StatusOK, body: one, requests: &requests}, 100).Get(t.Context(), "io.example/docs")
-	if !reflect.DeepEqual(got, connectors.Entry{}) || err == nil || err.Error() != want || !errors.Is(err, connectors.ErrTooLarge) {
+	if !reflect.DeepEqual(got, connectors.Entry{}) || !errors.Is(err, want) {
 		t.Errorf("Get() of an answer past the bound = %+v, %v; want no entry and %q", got, err, want)
 	}
 }

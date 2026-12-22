@@ -367,9 +367,9 @@ func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 
 	_, failed, err := c.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}, "tool", json.RawMessage(`{}`))
 
-	want := "answered with more than 1000 bytes: the answer is longer than Duq reads"
-	if err != nil || failed.Kind != connectors.Answered || !errors.Is(failed.Cause, connectors.ErrTooLarge) || failed.Cause.Error() != want {
-		t.Errorf("Call() = %+v, %v; want a failure of the kind answered whose cause is %v as %q, nil", failed, err, connectors.ErrTooLarge, want)
+	want := "the answer is longer than the 1000 bytes Duq reads"
+	if err != nil || failed.Kind != connectors.Answered || !errors.Is(failed.Cause, connectors.TooLargeError{Limit: 1000}) || failed.Cause.Error() != want {
+		t.Errorf("Call() = %+v, %v; want a failure of the kind answered whose cause is %q, nil", failed, err, want)
 	}
 }
 
