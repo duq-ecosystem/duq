@@ -69,12 +69,13 @@ func play(t *testing.T, bridge *processtest.Bridge, args []string, script engine
 			lines = append(lines, event(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": call.Text}}))
 		}
 		for _, tc := range call.Tools {
-			name := mcpbridge.ToolPrefix + tc.Name
+			name := toolPrefix + tc.Name
 			lines = append(lines, event(map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "tool_use", "name": name}}),
 				map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": name}}}})
 			if slices.Contains(listed, tc.Name) {
 				if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.Name, Arguments: tc.Arguments}); err != nil {
-					t.Errorf("the CLI's call of %s failed: %v", tc.Name, err)
+					// The bridge has failed the step, which kills the CLI: it writes nothing more.
+					return marshalled(t, lines)
 				}
 			}
 		}

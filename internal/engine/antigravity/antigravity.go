@@ -116,8 +116,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		}
 		session, fresh, err := rt.open(ctx, req.Session)
 		if hasCode(err, authenticationRequired) {
-			// The runtime reads the sign-in when it starts, so the next step starts another one.
-			return process.Answer{}, errors.Join(engine.ErrSignedOut, e.Stop())
+			return process.Answer{}, engine.ErrSignedOut
 		}
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
