@@ -1,5 +1,5 @@
-// Command duq-node is the Duq node's composition root: its configuration, its connection to the core, what the node
-// does outside its process (the switch of the engine, the readiness notification), and its installer.
+// Command duq-node is the Duq node's composition root: its configuration, its connection to the core, and the wiring
+// of the node's application to its side of the machine, internal/node/host.
 package main
 
 import (
@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -59,5 +60,5 @@ func (p program) run(ctx context.Context, args []string) error {
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
-	return install(ctx, *envFile, *unitDir, p.err)
+	return host.InstallUnit(ctx, *envFile, *unitDir, p.err)
 }

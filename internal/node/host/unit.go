@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"context"
@@ -34,9 +34,9 @@ WantedBy=multi-user.target
 // unit is the name of the node's systemd unit.
 const unit = "duq-node"
 
-// install writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
+// InstallUnit writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
 // reloads systemd, enables the unit, and restarts it; each systemctl call writes its standard error to stderr.
-func install(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
+func InstallUnit(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
 	if envFile == "" {
 		return errors.New("--env-file is required")
 	}

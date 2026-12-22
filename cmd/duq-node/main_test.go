@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// nodeEnvironment is a valid configuration of the node named name.
-func nodeEnvironment(name string) map[string]string {
+// nodeEnvironment is a valid configuration of the node named alpha.
+func nodeEnvironment() map[string]string {
 	return map[string]string{
-		"DUQ_NODE_NAME": name, "DUQ_NODE_CORE_ADDR": "passthrough:///core", "DUQ_NODE_KEY": strings.Repeat("a1", 32),
+		"DUQ_NODE_NAME": "alpha", "DUQ_NODE_CORE_ADDR": "passthrough:///core", "DUQ_NODE_KEY": strings.Repeat("a1", 32),
 	}
 }
 
@@ -27,7 +27,7 @@ func runNode(t *testing.T, revision string, env map[string]string, args ...strin
 
 func TestNodeBuiltWithoutARevisionExits(t *testing.T) {
 	t.Parallel()
-	if code, stderr := runNode(t, "", nodeEnvironment("alpha")); code != 1 ||
+	if code, stderr := runNode(t, "", nodeEnvironment()); code != 1 ||
 		stderr != "duq-node: built without a revision\n" {
 		t.Errorf("duq-node built without a revision = %d, stderr %q; want 1 and the missing revision", code, stderr)
 	}
@@ -35,7 +35,7 @@ func TestNodeBuiltWithoutARevisionExits(t *testing.T) {
 
 func TestNodeRefusesAnUnknownSubcommand(t *testing.T) {
 	t.Parallel()
-	if code, stderr := runNode(t, "rev", nodeEnvironment("alpha"), "frobnicate"); code != 1 ||
+	if code, stderr := runNode(t, "rev", nodeEnvironment(), "frobnicate"); code != 1 ||
 		stderr != "duq-node: unknown command: frobnicate\n" {
 		t.Errorf("duq-node frobnicate = %d, stderr %q; want 1 and the unknown command", code, stderr)
 	}
@@ -43,7 +43,7 @@ func TestNodeRefusesAnUnknownSubcommand(t *testing.T) {
 
 func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 	t.Parallel()
-	env := nodeEnvironment("alpha")
+	env := nodeEnvironment()
 	delete(env, "DUQ_NODE_CORE_ADDR")
 	if code, stderr := runNode(t, "rev", env); code != 1 || !strings.Contains(stderr, "DUQ_NODE_CORE_ADDR") {
 		t.Errorf("duq-node without DUQ_NODE_CORE_ADDR = %d, stderr %q; want 1 and DUQ_NODE_CORE_ADDR named", code, stderr)
@@ -56,7 +56,7 @@ func TestANameAndAKeyAreReadFromAVariable(t *testing.T) {
 		{variable: "DUQ_NODE_NAME", value: "Alpha.1", stderr: "duq-node: DUQ_NODE_NAME: invalid node name\n"},
 		{variable: "DUQ_NODE_KEY", value: "abc", stderr: "duq-node: DUQ_NODE_KEY: the node's key is not 64 hexadecimal digits\n"},
 	} {
-		env := nodeEnvironment("alpha")
+		env := nodeEnvironment()
 		env[c.variable] = c.value
 		if code, stderr := runNode(t, "rev", env); code != 1 || stderr != c.stderr || strings.Contains(stderr, env["DUQ_NODE_KEY"]) {
 			t.Errorf("duq-node with %s=%s = %d, stderr %q; want 1 and %q", c.variable, c.value, code, stderr, c.stderr)

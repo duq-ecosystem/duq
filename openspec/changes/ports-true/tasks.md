@@ -45,8 +45,8 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 8. The node's side of the machine
 
-- [ ] 8.1 The strict rule `node-host`, the exclusion of `unnamed`, the lists of the rules `duq-node` and `node` (D-9, 2 to 4), with a probe for `Pipeline: The node's composition root starts no program` and `Pipeline: The node's application cannot import its side of the machine`
-- [ ] 8.2 Move `switch.go`, `ready.go` and `install.go` of `cmd/duq-node` to `internal/node/host` as `installation.go`, `readiness.go` and `unit.go`, exporting `Installation`, `Readiness` and `InstallUnit` (D-8). The tests of `duq-node install` stay in `cmd/duq-node` and stay green
+- [x] 8.1 The strict rule `node-host`, the exclusion of `unnamed`, the lists of the rules `duq-node` and `node` (D-9, 2 to 4), with a probe for `Pipeline: The node's composition root starts no program` and `Pipeline: The node's application cannot import its side of the machine`
+- [x] 8.2 Move `switch.go`, `ready.go` and `install.go` of `cmd/duq-node` to `internal/node/host` as `installation.go`, `readiness.go` and `unit.go`, exporting `Installation`, `Readiness` and `InstallUnit` (D-8). The tests of `duq-node install` stay in `cmd/duq-node` and stay green
 
 ## 9. The linter
 

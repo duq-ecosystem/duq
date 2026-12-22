@@ -546,13 +546,26 @@ linters:
             - "!$test"
           allow:
             - $gostd
-            - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/duq-ecosystem/duq/internal/node$
+            - github.com/duq-ecosystem/duq/internal/node/host$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/version$
             - google.golang.org/grpc
+          deny:
+            - pkg: os/exec$
+              desc: the node reaches the machine through internal/node/host (A-2)
+            - pkg: net$
+              desc: the node reaches the machine through internal/node/host (A-2)
+        node-host:
+          list-mode: strict
+          files:
+            - "**/internal/node/host/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
         node:
           list-mode: strict
           files:
@@ -569,6 +582,7 @@ linters:
             - sync/atomic$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
@@ -784,6 +798,7 @@ linters:
             - "!**/internal/publicaddress/*.go"
             - "!**/internal/programs/*.go"
             - "!**/internal/node/*.go"
+            - "!**/internal/node/host/*.go"
             - "!**/internal/engine/adapter/*.go"
             - "!**/internal/channel/adapter/*.go"
             - "!**/internal/version/*.go"
