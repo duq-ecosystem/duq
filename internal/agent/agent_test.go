@@ -456,8 +456,8 @@ func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
 			user("one"), assistant("after one"),
 			user("[undelivered answer: 0 of its messages reached the owner before the send failed: E]"), user("two"),
 		}
-		if got := eng.Requests(); len(got) != 1 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
-			t.Errorf("the engine was asked %+v; want one request of %v in a new session", got, want)
+		if got := eng.Requests(); len(got) != 1 || got[0].Session != "s1" || !reflect.DeepEqual(got[0].Messages, want) {
+			t.Errorf("the engine was asked %+v; want one request of %v in the session s1", got, want)
 		}
 	})
 }

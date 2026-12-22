@@ -377,11 +377,10 @@ func (s *state) undelivered(t *turn, d undeliveredData) error {
 	return s.answered(t, noData{})
 }
 
-// tell puts the notice into the context as a user message of the turn t, and ends the engine session: an adapter with a
-// session gives its runtime only the latest message, so a notice in an older place would not be read.
+// tell puts the notice into the context as a user message of the turn t. It stands after the turn's assistant message,
+// so the next model call gives it to the engine session as it gives every message after the last assistant one.
 func (s *state) tell(t *turn, notice string) {
 	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice)})
-	s.session = ""
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.
