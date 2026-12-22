@@ -13,7 +13,7 @@ import (
 // Featured is a server shipped with Duq, told first.
 type Featured struct {
 	connectors.Connector
-	Description string `json:"description"`
+	Description string
 }
 
 // catalogue is where a server is found: the list shipped with Duq and the registry.
@@ -25,26 +25,6 @@ type catalogue struct {
 // shipped reports whether the shipped list has a server of the name.
 func (c *catalogue) shipped(name string) bool {
 	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
-}
-
-// unshippable returns why the server f cannot be shipped after the servers before, or "": a name that is not the
-// name of a connector or is shipped before, no title or no description, an address or a transport Duq does not
-// connect.
-func unshippable(f Featured, before []Featured) string {
-	reason, at := address(f.URL)
-	switch {
-	case f.Name == "" || connectorName(f.Name) != f.Name:
-		return "has not the name of a connector"
-	case slices.ContainsFunc(before, func(b Featured) bool { return b.Name == f.Name }):
-		return "is shipped twice"
-	case f.Title == "" || f.Description == "":
-		return "has no title or no description"
-	case !at:
-		return "is not at an address Duq connects to: " + reason
-	case !connected(f.Transport):
-		return "has a transport Duq does not connect over: " + f.Transport
-	}
-	return ""
 }
 
 // connected reports whether Duq connects a server over the transport: StreamableHTTP or SSE.

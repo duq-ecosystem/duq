@@ -127,17 +127,13 @@ type ConnectorsConfig struct {
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
 	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, tell func(ctx context.Context, text string),
 	log *slog.Logger,
-) (*manager.Manager, error) {
-	shipped, err := featured()
-	if err != nil {
-		return nil, err
-	}
+) *manager.Manager {
 	timeout := c.Timeout.Duration()
 	return manager.New(manager.Dependencies{
 		Store: store, ToolStore: toolStore,
 		Servers:  mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
 		Registry: connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout),
-		Featured: shipped, Keys: keys, SignIns: signIns, Tell: tell,
+		Featured: featured(), Keys: keys, SignIns: signIns, Tell: tell,
 	}, manager.Config{
 		PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
 		Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
@@ -248,10 +244,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	}
 	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: string(cfg.URL)}
 	s.signIns = manager.NewSignIns(ctx)
-	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.tell, log)
-	if err != nil {
-		return nil, errors.Join(err, eng.Close())
-	}
+	connected := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.tell, log)
 	provider, err := manager.NewProvider(connected)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
