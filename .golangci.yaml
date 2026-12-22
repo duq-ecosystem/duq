@@ -619,6 +619,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/programs$
         node:
           list-mode: strict
           files:
@@ -671,35 +672,6 @@ linters:
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
-        doubles:
-          files:
-            - "!$test"
-            - "!**/test/**"
-            # A double, a part of the unit tests, may run on another double.
-            - "!**/internal/**/*test/*.go"
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/channel/channeltest$
-              desc: &double a double is imported by test files only (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/command/commandtest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/engine/enginetest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/engine/process/processtest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/install/screen/screentest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest$
-              desc: *double
-            - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest$
-              desc: *double
         duq:
           list-mode: strict
           files:
@@ -992,6 +964,39 @@ linters:
         only-node-host:
           files: ["!**/internal/node/host/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/node/host$, desc: *only}]
+        only-programs:
+          files: ["!**/internal/programs/*", "!**/internal/api/*", "!**/internal/install/*", "!**/internal/install/compose/*", "!**/internal/node/host/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/programs$, desc: *only}]
+        only-channel-channeltest:
+          files: ["!$test", "!**/test/**", "!**/internal/channel/channeltest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/channeltest$, desc: *only}]
+        only-command-commandtest:
+          files: ["!$test", "!**/test/**", "!**/internal/command/commandtest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/command/commandtest$, desc: *only}]
+        only-connectors-connectorstest:
+          files: ["!$test", "!**/test/**", "!**/internal/connectors/connectorstest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest$, desc: *only}]
+        only-engine-enginetest:
+          files: ["!$test", "!**/test/**", "!**/internal/engine/enginetest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/enginetest$, desc: *only}]
+        only-engine-process-processtest:
+          files: ["!$test", "!**/test/**", "!**/internal/engine/process/processtest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/process/processtest$, desc: *only}]
+        only-identity-identitytest:
+          files: ["!$test", "!**/test/**", "!**/internal/identity/identitytest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest$, desc: *only}]
+        only-journal-journaltest:
+          files: ["!$test", "!**/test/**", "!**/internal/journal/journaltest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest$, desc: *only}]
+        only-nodes-nodestest:
+          files: ["!$test", "!**/test/**", "!**/internal/nodes/nodestest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest$, desc: *only}]
+        only-secrets-secretstest:
+          files: ["!$test", "!**/test/**", "!**/internal/secrets/secretstest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest$, desc: *only}]
+        only-tools-toolstest:
+          files: ["!$test", "!**/test/**", "!**/internal/tools/toolstest/*", "!**/internal/engine/enginetest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest$, desc: *only}]
         only-tunnel:
           files: ["!**/internal/tunnel/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]

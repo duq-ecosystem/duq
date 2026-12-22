@@ -174,7 +174,7 @@ refusal names the variable. No other code SHALL check a name.
 `internal/node/host` SHALL hold what the node does outside its process: `Installation`, whose `Switch` runs
 `duq switch <engine>` beside the node's own program; `Readiness`, the socket of `NOTIFY_SOCKET`, whose `Ready` sends
 `READY=1`, nothing for an empty socket; and `InstallUnit`, the installer of the unit. It SHALL import the standard
-library and `internal/atomicfile`, and only `cmd/duq-node` SHALL import it.
+library, `internal/atomicfile` and `internal/programs`, and only `cmd/duq-node` SHALL import it.
 
 #### Scenario: Pipeline: The node's application cannot import its side of the machine
 - **WHEN** a file of `internal/node`, or a file outside `cmd/duq-node`, imports `internal/node/host`

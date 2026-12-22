@@ -225,8 +225,8 @@ Three files move from `cmd/duq-node` to the new package and export what `cmd/duq
 
 `cmd/duq-node/node.go` builds `node.NewService(cfg.Name, p.revision, log, host.Installation{},
 host.Readiness(cfg.NotifySocket))`; `main.go` calls `host.InstallUnit`. The tests of the refusals of
-`duq-node install` stay in `cmd/duq-node`, for they call the program's function. The unit tests of `host` hold the
-environment of the switch and the readiness under no service manager; `test/integration` holds the datagram
+`duq-node install` stay in `cmd/duq-node`, for they call the program's function. The unit test of `host` holds the
+readiness under no service manager; `test/integration` holds the datagram
 `READY=1` on a socket of the test and the error of a socket nobody listens on. Starting `systemctl` and `duq`
 only the production installation shows.
 
@@ -238,7 +238,8 @@ All in `.golangci.yaml`; every rule below is seen to refuse a probe file before 
 2. The rule `duq-node`: `allow` is `$gostd`, `internal/environment$`, `internal/node$`, `internal/node/host$`,
    `internal/nodes$`, `internal/programs$`, `internal/version$`, `google.golang.org/grpc`; `deny` is `os/exec` and
    `net$`, with `the node reaches the machine through internal/node/host (A-2)`.
-3. A strict rule `node-host` for `**/internal/node/host/*.go`: `$gostd` and `internal/atomicfile$`. Its directory
+3. A strict rule `node-host` for `**/internal/node/host/*.go`: `$gostd`, `internal/atomicfile$` and
+   `internal/programs$`, the name of the command `switch`. Its directory
    is added to the exclusions of `unnamed`.
 4. The rule `node` allows `internal/nodes$`.
 5. The rule `unit-tests` also denies `github.com/jackc/pgx` and `database/sql$`, with `a database is opened only in
@@ -273,11 +274,14 @@ All in `.golangci.yaml`; every rule below is seen to refuse a probe file before 
    a `net.Conn`, so the rule `node` keeps `!$test` and the strict rule `node-tests`, for
    `**/internal/node/*_test.go`, allows what `node` allows and what the tests import, `net` among it. The tests of
    the packages of a shared rule (`standard-library`, `port`, `tools`) are in their packages, so that the rule does
-   not let one of its packages import another. The rule `doubles`, for every file that is no test outside `test/`,
-   denies the eleven doubles with `a double is imported by test files only (A-3)`: a double in a strict rule's list
+   not let one of its packages import another. Each of the eleven doubles has its rule `only-<port>-<port>test`,
+   which denies it to every file that is no test outside `test/` and its own directory (and, for `toolstest`,
+   `internal/engine/enginetest`, which runs on it), one rule a row of `AGENTS.md`: a double in a strict rule's list
    is thus a test's import alone.
 10. The rule `only-install-screen-screentest` lets `internal/install/screen` and `test/` through, as the row of
     `screentest` says.
+11. The rule `only-programs` lets through the six importers of `internal/programs` its row names: `internal/api`,
+    `internal/install`, `internal/install/compose`, `internal/node/host`, `cmd/duq` and `cmd/duq-node`.
 
 ### D-10 The contract of the nodes port
 
@@ -349,7 +353,7 @@ library, the inner ones without `net`, `net/http`, `os`, `os/exec`, `database/sq
 | `internal/nodes/nodestest` | `Memory`, `Peer`, `Contract` | `internal/nodes` | tests |
 | `internal/tunnel` | The metadata of a tunnel | nothing | `internal/nodes/link`, `internal/node` |
 | `internal/node` | The node's application: `Service`, `Run`, the ports `Installation` and `Readiness` | `internal/nodes`, `internal/tunnel`, `internal/gen/duq/node/v1`, gRPC, `grpctunnel`, `backoff/v5` | `cmd/duq-node` |
-| `internal/node/host` (new) | The node's side of the machine: `Installation`, `Readiness`, `InstallUnit` | `internal/atomicfile` | `cmd/duq-node` |
+| `internal/node/host` (new) | The node's side of the machine: `Installation`, `Readiness`, `InstallUnit` | `internal/atomicfile`, `internal/programs` | `cmd/duq-node` |
 | `cmd/duq-node` | The node's composition root: `main.go`, `node.go` | `internal/environment`, `internal/node`, `internal/node/host`, `internal/nodes`, `internal/programs`, `internal/version`, gRPC | nothing |
 | `internal/api` | The inbound HTTP adapter; takes `nodes.Nodes` | `internal/connectors`, `internal/nodes`, `internal/programs`, `httpsnoop` | `cmd/duq` |
 | `internal/secrets` | The port `Store`; the value `Name` and its five functions | nothing | anyone |
