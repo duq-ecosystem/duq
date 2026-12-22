@@ -116,11 +116,6 @@ func (r *readiness) Ready(context.Context) error {
 	return r.failure
 }
 
-// installation is the switch of the engine of the node's installation.
-type installation func(ctx context.Context, engine string) error
-
-func (i installation) Switch(ctx context.Context, engine string) error { return i(ctx, engine) }
-
 // running is the node alpha of the revision R, run in a goroutine of the test.
 type running struct {
 	out   lines
@@ -130,7 +125,7 @@ type running struct {
 
 // start runs the node alpha with key, switched as its installation and ready as its readiness, connected to c, and
 // stops it when the test ends.
-func start(t *testing.T, c *core, key string, switched installation, ready *readiness) *running {
+func start(t *testing.T, c *core, key string, switched func(ctx context.Context, engine string) error, ready *readiness) *running {
 	t.Helper()
 	parsed, err := nodes.ParseKey(key)
 	if err != nil {
@@ -144,7 +139,7 @@ func start(t *testing.T, c *core, key string, switched installation, ready *read
 	}
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
 	ctx, stop := context.WithCancel(context.Background())
-	service := node.NewService(nodestest.Name(t, "alpha"), "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
+	service := node.NewService(nodestest.Name(t, "alpha"), "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready.Ready)
 	go func() { r.ended <- node.Run(ctx, conn, service, parsed) }()
 	t.Cleanup(func() {
 		stop()
