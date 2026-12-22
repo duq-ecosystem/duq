@@ -46,11 +46,12 @@ the question SHALL be asked as the line `<question>: ` until a line is not empty
 
 ### Requirement: The core greets in the configured default channel
 The core SHALL read `DUQ_DEFAULT_CHANNEL`, which `deploy/.env.example` sets to `telegram`, and SHALL refuse to
-start, with the status 1 and one error line naming the variable, when it is absent or names no channel the core runs.
+start, with the status 1 and one error line naming the variable, when it is absent or names no registered channel
+adapter.
 
 #### Scenario: Pipeline: The core refuses an unknown default channel
 - **WHEN** the core starts with `DUQ_DEFAULT_CHANNEL=nothing`
-- **THEN** it exits with the status 1 and `duq: DUQ_DEFAULT_CHANNEL: no channel named "nothing" is run by the core`
+- **THEN** it exits with the status 1 and `duq: DUQ_DEFAULT_CHANNEL: no channel adapter named "nothing"`
 
 ### Requirement: The setup dialogue in the channel is gone
 The database SHALL hold no table `sign_in_questions`, and `duq.signin.v1.Progress` SHALL be retired.
