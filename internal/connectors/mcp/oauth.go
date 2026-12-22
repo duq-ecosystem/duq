@@ -97,13 +97,24 @@ func (c *Client) handler(ctx context.Context, outside *seen, o *connectors.OAuth
 		},
 	}
 	if len(o.Grant) != 0 {
-		var g grant
-		if err := json.Unmarshal(o.Grant, &g); err != nil {
+		g, err := keptGrant(o.Grant)
+		if err != nil {
 			return nil, err
 		}
 		config.InitialTokenSource = source(ctx, context.WithValue(ctx, oauth2.HTTPClient, authClient), o, g)
 	}
 	return auth.NewAuthorizationCodeHandler(config)
+}
+
+// keptGrant returns the grant of the kept JSON raw, the one reader of a kept grant. A grant without a token is an
+// error of Duq's own: the store holds what no sign-in kept.
+func keptGrant(raw json.RawMessage) (grant, error) {
+	var g grant
+	err := json.Unmarshal(raw, &g)
+	if err == nil && g.Token == nil {
+		err = errors.New("the kept sign-in has no token")
+	}
+	return g, err
 }
 
 // raw returns the grant g as its JSON.
@@ -139,8 +150,8 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 	}
 	var theirs error
 	err := k.oauth.Grants.Renew(k.ctx, func(kept json.RawMessage) (json.RawMessage, error) {
-		var g grant
-		if err := json.Unmarshal(kept, &g); err != nil {
+		g, err := keptGrant(kept)
+		if err != nil {
 			return nil, err
 		}
 		if k.token = g.Token; k.token.Valid() {
