@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -157,7 +158,13 @@ func (a *acpAgent) call(ctx context.Context) error {
 // served returns an engine whose every start of the runtime connects it to a; it reports the number of starts.
 func served(t *testing.T, a *acpAgent) (*Engine, *int) {
 	t.Helper()
-	log := slog.New(slog.DiscardHandler)
+	return logged(t, a, slog.New(slog.DiscardHandler))
+}
+
+// logged returns an engine that logs to log and whose every start of the runtime connects it to a; it reports the
+// number of starts.
+func logged(t *testing.T, a *acpAgent, log *slog.Logger) (*Engine, *int) {
+	t.Helper()
 	a.bridge, a.dir = &processtest.Bridge{}, t.TempDir()
 	e := newEngine(adapter.Config{Model: "model", Timeout: time.Minute, Log: log, Place: adapter.Place{Command: "/runtime/agy", Dir: a.dir}}, a.bridge.Listen)
 	starts := 0
@@ -361,6 +368,26 @@ func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
 				t.Errorf("Step(req) returned the parts %+v and called the provider %d times; want the call of read_note, its response and one call", parts, len(provider.Calls()))
 			}
 		})
+	}
+}
+
+func TestARejectedToolIsLoggedByItsNameOnly(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	e, _ := logged(t, &acpAgent{asked: "mcp__other__read_note", input: `{"path":"a.md"}`, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}, log)
+	req := conversation
+	req.Tools = notes("Reads a note")
+	if _, err := e.Step(t.Context(), req); !errors.Is(err, engine.ErrToolRejected) {
+		t.Errorf("Step(req) = %v; want %v", err, engine.ErrToolRejected)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("the log %q is not one JSON record: %v", out.String(), err)
+	}
+	delete(got, slog.TimeKey)
+	if want := map[string]any{"level": "WARN", "msg": "tool rejected", "tool": "mcp__other__read_note"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after the runtime asked for a tool Duq did not offer the log was %v; want %v", got, want)
 	}
 }
 
