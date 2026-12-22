@@ -101,7 +101,7 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 			name: "the_greeted_version_is_read_by_the_kind",
 			before: func(t *testing.T, j journal.Journal) {
 				t.Helper()
-				answered(t, j, kindMessage, "version:9.9.9.9", "notice", "ok", "")
+				answered(t, j, "version:9.9.9.9", "notice", "ok", "")
 			},
 			asked: []string{""},
 		},

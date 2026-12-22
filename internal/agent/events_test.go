@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
+	"github.com/duq-ecosystem/duq/internal/journal"
 )
 
 // replying returns the engine that answers a message with the text reply returns for the text of the last message it
@@ -190,6 +192,53 @@ func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testi
 		}
 		if got := data(t, p.Journal, contextCompacted); len(got) != 1 || !strings.Contains(got[0], fmt.Sprintf(`"through":%d,`, second)) {
 			t.Errorf("the journal holds the compactions %s; want one through %d", got, second)
+		}
+	})
+}
+
+func TestPipelineTheMarkIsWrittenFromTheStoredNameAfterARestart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		_, p := example(t)
+		eng := enginetest.New(enginetest.Answer("ok"))
+		p.Engine = eng
+		help := `{"kind":"message","channel":"example","address":"4242","user":"","command":"help","message":{"role":"user","parts":[{"type":"text","content":"/help"}]}}`
+		add(t, p.Journal, journal.Event{Type: inputReceived, Origin: "example:1", Data: json.RawMessage(help)})
+
+		if err := running(t, p)(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if got, want := lastSeen(t, eng), "[command /help]\n/help"; got != want {
+			t.Errorf("the model was given %q; want %q", got, want)
+		}
+		if got := data(t, p.Journal, inputReceived); got[len(got)-1] != help {
+			t.Errorf("the journal stores the inputs %s; want the last still %s", got, help)
+		}
+	})
+}
+
+func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		p.Engine = eng
+		answered(t, p.Journal, "example:1", "first", "one", "kept")
+		second := answered(t, p.Journal, "example:2", "second", "two", "kept")
+		seq := add(t, p.Journal, input(t, "example:3", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("third")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, contextCompacted, compactedData{Summary: "The owner's word is tea.", Through: second}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("three"), Session: "kept"}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
+
+		talk(t, ch, p, "fourth")
+
+		requests := eng.Requests()
+		want := []dialog.Message{user("third"), assistant("three"), user("fourth")}
+		if len(requests) != 1 || requests[0].Summary != "<conversation_summary>\nThe owner's word is tea.\n</conversation_summary>" ||
+			!reflect.DeepEqual(requests[0].Messages, want) {
+			t.Errorf("the engine was asked %+v; want one request with the summary and %v", requests, want)
 		}
 	})
 }
