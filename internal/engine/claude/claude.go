@@ -84,8 +84,6 @@ func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 // Engine runs calls on the Claude Code CLI.
 type Engine struct {
 	*process.Kept[*cli]
-	// cfg is the configuration the sign-in reads, which Kept also holds.
-	cfg adapter.Config
 }
 
 // New returns the engine. The CLI starts with the first call.
@@ -95,7 +93,7 @@ func New(cfg adapter.Config) engine.Engine {
 
 // newEngine returns the engine of the configuration whose bridge listen serves.
 func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
-	return &Engine{Kept: process.NewKept[*cli](cfg, listen), cfg: cfg}
+	return &Engine{Kept: process.NewKept[*cli](cfg, listen)}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from

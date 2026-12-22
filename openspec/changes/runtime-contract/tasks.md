@@ -40,7 +40,7 @@ the deleted code and is done when every test passes without it. Estimates of wor
 - [x] 3.2 `Pipeline: The text so far is dropped at a tool call`: a test of `step.Written`; then `Written`.
 - [x] 3.3 Replace `progress` of `claude`, the collecting fields of the ACP client and `written` of `native` by
       `step.Written`; the adapters' tests pass unchanged.
-- [ ] 3.4 `Pipeline: A kept runtime is started again when it does not serve the step`: `NewKept` takes the
+- [x] 3.4 `Pipeline: A kept runtime is started again when it does not serve the step`: `NewKept` takes the
       configuration; delete the fields the two adapters repeat.
 - [x] 3.5 Delete `Kept.closed`, `engine.ErrClosed` and the tests of a step after `Close`.
 
