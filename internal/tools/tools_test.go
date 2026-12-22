@@ -1,9 +1,7 @@
-package tools_test
+package tools
 
 import (
 	"testing"
-
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 func TestTheArgumentsOfACallThatNamesNoneAreAnEmptyObject(t *testing.T) {
@@ -13,7 +11,7 @@ func TestTheArgumentsOfACallThatNamesNoneAreAnEmptyObject(t *testing.T) {
 		{raw: " \n", want: `{}`},
 		{raw: `{"path":"a"}`, want: `{"path":"a"}`},
 	} {
-		if got := tools.Arguments(c.raw); string(got) != c.want {
+		if got := Arguments(c.raw); string(got) != c.want {
 			t.Errorf("Arguments(%q) = %s; want %s", c.raw, got, c.want)
 		}
 	}

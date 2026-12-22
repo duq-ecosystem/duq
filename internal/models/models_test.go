@@ -1,9 +1,7 @@
-package models_test
+package models
 
 import (
 	"testing"
-
-	"github.com/duq-ecosystem/duq/internal/models"
 )
 
 func TestATableThatMissesAnAdapterStopsTheCore(t *testing.T) {
@@ -11,22 +9,22 @@ func TestATableThatMissesAnAdapterStopsTheCore(t *testing.T) {
 	full := map[string]string{"first": "model-a", "second": "model-b"}
 	tests := []struct {
 		name  string
-		table models.Table
+		table Table
 		want  string
 	}{
 		{
 			name:  "a_level_names_no_model_for_an_adapter",
-			table: models.Table{models.Default: {"first": "model-a"}, models.Cheap: full, models.Strong: full},
+			table: Table{Default: {"first": "model-a"}, Cheap: full, Strong: full},
 			want:  `models.json: the level "default" names no model for the engine adapter "second"`,
 		},
 		{
 			name:  "a_level_names_an_adapter_that_is_not_registered",
-			table: models.Table{models.Default: full, models.Cheap: {"first": "a", "second": "b", "third": "c"}, models.Strong: full},
+			table: Table{Default: full, Cheap: {"first": "a", "second": "b", "third": "c"}, Strong: full},
 			want:  `models.json: the level "cheap" names the engine adapter "third", which is not registered`,
 		},
 		{
 			name:  "a_level_is_absent",
-			table: models.Table{models.Default: full, models.Cheap: full},
+			table: Table{Default: full, Cheap: full},
 			want:  `models.json: the level "strong" names no model for the engine adapter "first"`,
 		},
 	}

@@ -25,21 +25,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
-
-// alpha returns the name of the node of the tests.
-func alpha(t *testing.T) nodes.Name {
-	t.Helper()
-	name, err := nodes.ParseName("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return name
-}
 
 // core is the core's server in the test's process: opened receives the time of every stream a node opens on it.
 type core struct {
@@ -153,7 +144,7 @@ func start(t *testing.T, c *core, key string, switched installation, ready *read
 	}
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
 	ctx, stop := context.WithCancel(context.Background())
-	service := node.NewService(alpha(t), "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
+	service := node.NewService(nodestest.Name(t, "alpha"), "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
 	go func() { r.ended <- node.Run(ctx, conn, service, parsed) }()
 	t.Cleanup(func() {
 		stop()
@@ -198,7 +189,7 @@ func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	l := c.link(t)
 	n := start(t, c, alphaKey, nil, &readiness{})
 	n.accepted(t)
-	if version, err := l.Version(t.Context(), alpha(t), "0123"); err != nil || version != "R" {
+	if version, err := l.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); err != nil || version != "R" {
 		t.Errorf("Version(%q, %q) = %q, %v; want %q, nil", "alpha", "0123", version, err, "R")
 	}
 	if line := n.line(t); line["msg"] != "info request" || line["request_id"] != "0123" {
@@ -253,7 +244,7 @@ func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
 		return nil
 	}, &readiness{})
 	n.accepted(t)
-	if err := l.SwitchEngine(t.Context(), alpha(t), "0123", "two"); err != nil {
+	if err := l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two"); err != nil {
 		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want nil", "alpha", "0123", "two", err)
 	}
 	if line := n.line(t); line["msg"] != "engine switch request" || line["request_id"] != "0123" || line["engine"] != "two" {
@@ -271,7 +262,7 @@ func TestASwitchThatFailsOnTheNodeIsARemoteErrorWithItsText(t *testing.T) {
 	n := start(t, c, alphaKey, func(context.Context, string) error { return errors.New("boom") }, &readiness{})
 	n.accepted(t)
 	var remote *nodes.RemoteError
-	if err := l.SwitchEngine(t.Context(), alpha(t), "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
+	if err := l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
 		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "boom")
 	}
 }

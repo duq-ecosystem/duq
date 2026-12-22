@@ -71,7 +71,9 @@ linters:
           msg: a program reads the environment in its main.go and gives it as a value
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
           msg: a program builds the real HTTP transport in its outside.go and gives it as a value
-        - pattern: ^net\.(Listen|ListenPacket|ListenTCP|ListenUDP|ListenUnix|ListenUnixgram|Dial|DialTimeout|DialTCP|DialUDP|DialUnix|ListenConfig\.(Listen|ListenPacket)|Dialer\.(Dial|DialContext))$
+        - pattern: ^net\.(Listen|ListenPacket|ListenTCP|ListenUDP|ListenMulticastUDP|ListenUnix|ListenUnixgram|ListenIP|Dial|DialTimeout|DialTCP|DialUDP|DialUnix|DialIP|FileListener|FileConn|FilePacketConn|ListenConfig\.(Listen|ListenPacket)|Dialer\.(Dial|DialContext))$
+          msg: a unit test opens no listener and no connection (A-14)
+        - pattern: ^http\.(ListenAndServe|ListenAndServeTLS|Server\.(ListenAndServe|ListenAndServeTLS))$
           msg: a unit test opens no listener and no connection (A-14)
         - pattern: ^httptest\.(NewServer|NewTLSServer|NewUnstartedServer)$
           msg: a unit test opens no listener and no connection (A-14)
@@ -85,7 +87,6 @@ linters:
             - "**/internal/models/*.go"
             - "**/internal/tunnel/*.go"
             - "**/internal/version/*.go"
-            - "!$test"
           allow:
             - $gostd
         port:
@@ -99,7 +100,6 @@ linters:
             - "**/internal/nodes/*.go"
             - "**/internal/secrets/*.go"
             - "**/internal/tools/*.go"
-            - "!$test"
           allow:
             - $gostd
           deny: &machine
@@ -119,62 +119,67 @@ linters:
           list-mode: strict
           files:
             - "**/internal/engine/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine$
           deny: *machine
         tools:
           list-mode: strict
           files:
             - "**/internal/approval/*.go"
             - "**/internal/connectors/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
         environment:
           list-mode: strict
           files:
             - "**/internal/environment/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/caarlos0/env/v11
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/environment$
         command-engine:
           list-mode: strict
           files:
             - "**/internal/command/enginecommand/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/command$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/command/enginecommand$
           deny: *machine
         engine-transcript:
           list-mode: strict
           files:
             - "**/internal/engine/transcript/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/transcript$
         engine-step:
           list-mode: strict
           files:
             - "**/internal/engine/step/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/step$
         engine-process:
           list-mode: strict
           files:
             - "**/internal/engine/process/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
@@ -183,61 +188,77 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/process$
+            - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
         credentials-store:
           list-mode: strict
           files:
             - "**/internal/credentials/store/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/secrets$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/credentials/store$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         credentials-file:
           list-mode: strict
           files:
             - "**/internal/credentials/file/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/credentials/file$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
         api:
           list-mode: strict
           files:
             - "**/internal/api/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/felixge/httpsnoop$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/api$
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
         pairing:
           list-mode: strict
           files:
             - "**/internal/pairing/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/identity$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/pairing$
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
+            - github.com/duq-ecosystem/duq/internal/identity/identitytest$
           deny: *machine
         discovery:
           list-mode: strict
           files:
             - "**/internal/discovery/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
             - github.com/google/jsonschema-go/jsonschema$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/discovery$
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
         engine-adapter:
           list-mode: strict
           files:
             - "**/internal/engine/adapter/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
@@ -245,7 +266,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/channel/adapter/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
@@ -253,7 +273,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/toolschema/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/google/jsonschema-go/jsonschema$
@@ -262,7 +281,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/agent/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/approval$
@@ -274,12 +292,18 @@ linters:
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/tools$
             - golang.org/x/sync/errgroup$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
+            - github.com/duq-ecosystem/duq/internal/command/commandtest$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/identity/identitytest$
+            - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
         engine-antigravity:
           list-mode: strict
           files:
             - "**/internal/engine/antigravity/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
@@ -292,11 +316,15 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/coder/acp-go-sdk
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+            - github.com/modelcontextprotocol/go-sdk/mcp$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
         engine-claude:
           list-mode: strict
           files:
             - "**/internal/engine/claude/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
@@ -312,22 +340,34 @@ linters:
             - github.com/muesli/cancelreader
             - github.com/vito/midterm
             - golang.org/x/term
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/provision$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+            - github.com/modelcontextprotocol/go-sdk/mcp$
+            - github.com/duq-ecosystem/duq/internal/install/screen$
+            - github.com/duq-ecosystem/duq/internal/install/screen/screentest$
+            - github.com/charmbracelet/colorprofile$
         engine-mcpbridge:
           list-mode: strict
           files:
             - "**/internal/engine/mcpbridge/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/modelcontextprotocol/go-sdk
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
+            - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
         engine-native:
           list-mode: strict
           files:
             - "**/internal/engine/native/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
@@ -335,11 +375,15 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/native$
+            - github.com/duq-ecosystem/duq/internal/provision$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
         engine-registry:
           list-mode: strict
           files:
             - "**/internal/engine/registry/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
@@ -350,7 +394,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/engine/remote/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
@@ -358,11 +401,13 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
             - github.com/duq-ecosystem/duq/internal/tools$
             - google.golang.org/grpc
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
         nodes-link:
           list-mode: strict
           files:
             - "**/internal/nodes/link/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
@@ -371,21 +416,24 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         secrets-postgres:
           list-mode: strict
           files:
             - "**/internal/secrets/postgres/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/jackc/pgx/v5
             - golang.org/x/crypto/chacha20poly1305
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/secrets/postgres$
         identity-postgres:
           list-mode: strict
           files:
             - "**/internal/identity/postgres/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/identity$
@@ -394,7 +442,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/journal/postgres/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/journal$
@@ -403,7 +450,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/connectors/postgres/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
@@ -412,7 +458,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/migrations/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/jackc/pgx/v5
@@ -421,7 +466,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/channel/telegram/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
@@ -433,7 +477,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/channel/registry/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
@@ -442,7 +485,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/connectors/manager/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/command$
@@ -451,12 +493,16 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
             - github.com/google/jsonschema-go/jsonschema$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/connectors/manager$
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
         connectors-mcp:
           list-mode: strict
           files:
             - "**/internal/connectors/mcp/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
@@ -464,19 +510,21 @@ linters:
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/modelcontextprotocol/go-sdk
             - golang.org/x/oauth2
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
         connectors-registry:
           list-mode: strict
           files:
             - "**/internal/connectors/registry/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
         install:
           list-mode: strict
           files:
             - "**/internal/install/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/deploy$
@@ -486,10 +534,12 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/publicaddress$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/install$
+            - github.com/duq-ecosystem/duq/internal/install/screen$
         install-outside:
           files:
             - "**/internal/install/*.go"
-            - "!$test"
           deny:
             - pkg: os/exec
               desc: the installer starts a program through its port Stack (A-3)
@@ -501,7 +551,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/install/compose/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
@@ -511,17 +560,17 @@ linters:
           list-mode: strict
           files:
             - "**/internal/provision/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/provision$
         publicaddress:
           list-mode: strict
           files:
             - "**/internal/publicaddress/*.go"
-            - "!$test"
           allow:
             - $gostd
         programs:
@@ -535,7 +584,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/install/screen/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/install$
@@ -546,11 +594,14 @@ linters:
             - github.com/charmbracelet/colorprofile
             - github.com/boombuler/barcode
             - golang.org/x/term
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/install/screen$
+            - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            - github.com/duq-ecosystem/duq/internal/install/screen/screentest$
         duq-node:
           list-mode: strict
           files:
             - "**/cmd/duq-node/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/environment$
@@ -569,7 +620,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/node/host/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
@@ -594,11 +644,70 @@ linters:
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
+        node-tests:
+          list-mode: strict
+          files:
+            - "**/internal/node/*_test.go"
+          allow:
+            # What the rule node allows, and what the tests join the node to the link with: net for the dialer of
+            # bufconn, the link, the store of the node's key, the name of nodestest and the standard library a test
+            # reads with.
+            - context$
+            - encoding/json$
+            - errors$
+            - fmt$
+            - log/slog$
+            - net$
+            - strings$
+            - sync$
+            - sync/atomic$
+            - testing$
+            - testing/synctest$
+            - time$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/node$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/nodes/link$
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+            - github.com/duq-ecosystem/duq/internal/tunnel$
+            - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
+            - github.com/cenkalti/backoff/v5$
+        doubles:
+          files:
+            - "!$test"
+            - "!**/test/**"
+            # A double, a part of the unit tests, may run on another double.
+            - "!**/internal/**/*test/*.go"
+          deny:
+            - pkg: github.com/duq-ecosystem/duq/internal/channel/channeltest$
+              desc: &double a double is imported by test files only (A-3)
+            - pkg: github.com/duq-ecosystem/duq/internal/command/commandtest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/enginetest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/engine/process/processtest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/identity/identitytest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/install/screen/screentest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/journal/journaltest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/nodes/nodestest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+              desc: *double
+            - pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest$
+              desc: *double
         duq:
           list-mode: strict
           files:
             - "**/cmd/duq/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/agent$
@@ -644,19 +753,25 @@ linters:
             - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
             - google.golang.org/grpc
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+            - github.com/duq-ecosystem/duq/internal/identity/identitytest$
+            - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         channel-double:
           list-mode: strict
           files:
             - "**/internal/channel/channeltest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
         command-double:
           list-mode: strict
           files:
             - "**/internal/command/commandtest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/command$
@@ -664,7 +779,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/connectors/connectorstest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
@@ -673,7 +787,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/engine/enginetest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
@@ -681,11 +794,12 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
         process-double:
           list-mode: strict
           files:
             - "**/internal/engine/process/processtest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine/process$
@@ -694,7 +808,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/identity/identitytest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/identity$
@@ -702,7 +815,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/install/screen/screentest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/vito/midterm$
@@ -710,7 +822,6 @@ linters:
           list-mode: strict
           files:
             - "**/internal/journal/journaltest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/journal$
@@ -718,31 +829,33 @@ linters:
           list-mode: strict
           files:
             - "**/internal/nodes/nodestest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/nodes$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
         secrets-double:
           list-mode: strict
           files:
             - "**/internal/secrets/secretstest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/secrets$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         tools-double:
           list-mode: strict
           files:
             - "**/internal/tools/toolstest/*.go"
-            - "!$test"
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
         unnamed:
           files:
             - "**/internal/**"
             - "**/cmd/**"
-            - "!$test"
             - "!**/internal/gen/**"
             - "!**/internal/channel/channeltest/*.go"
             - "!**/internal/command/commandtest/*.go"
@@ -908,17 +1021,20 @@ linters:
           files: ["!**/internal/engine/transcript/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/transcript$, desc: *only}]
         only-engine-process:
-          files: ["!**/internal/engine/process/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/processtest/*", "!**/test/**"]
+          files: ["!**/internal/engine/process/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/processtest/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/process$, desc: *only}]
         only-engine-step:
           files: ["!**/internal/engine/step/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/step$, desc: *only}]
         only-engine-mcpbridge:
-          files: ["!**/internal/engine/mcpbridge/*", "!**/internal/engine/process/*", "!**/internal/engine/process/processtest/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
+          files: ["!**/internal/engine/mcpbridge/*", "!**/internal/engine/process/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge$, desc: *only}]
         only-engine-adapter:
           files: ["!**/internal/engine/adapter/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/internal/engine/registry/*", "!**/internal/engine/enginetest/*", "!**/internal/credentials/file/*", "!**/internal/credentials/store/*", "!**/internal/install/*", "!**/internal/provision/*", "!**/cmd/duq/*", "!**/internal/install/screen/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/adapter$, desc: *only}]
+        only-install-screen-screentest:
+          files: ["!**/internal/install/screen/screentest/*", "!**/internal/install/screen/*", "!**/internal/engine/claude/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/install/screen/screentest$, desc: *only}]
         unit-tests:
           files:
             - $test
@@ -986,7 +1102,8 @@ linters:
         linters:
           - forbidigo
         text: code outside main returns an error
-      - path-except: _test\.go$
+      # The working code, but a double: a file of a directory <name>test is a part of the unit tests.
+      - path-except: (_test\.go|/[a-z]+test/[^/]+\.go)$
         linters:
           - forbidigo
         text: a unit test opens no listener

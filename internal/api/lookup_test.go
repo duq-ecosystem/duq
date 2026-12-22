@@ -13,19 +13,8 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/api"
-	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
-
-// name returns the node name text.
-func name(t *testing.T, text string) nodes.Name {
-	t.Helper()
-	parsed, err := nodes.ParseName(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return parsed
-}
 
 // lookUp serves GET /nodes/<name> by the core's routes on nodes in ctx and returns the response.
 func lookUp(ctx context.Context, known *nodestest.Memory, text string) *httptest.ResponseRecorder {
@@ -48,7 +37,7 @@ func body(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
 func TestLookupOfAConnectedNode(t *testing.T) {
 	t.Parallel()
 	known := nodestest.New()
-	known.Connect(name(t, "alpha"), nodestest.Peer{Version: "R"})
+	known.Connect(nodestest.Name(t, "alpha"), nodestest.Peer{Version: "R"})
 
 	rec := lookUp(t.Context(), known, "alpha")
 
@@ -57,7 +46,7 @@ func TestLookupOfAConnectedNode(t *testing.T) {
 		t.Errorf("GET /nodes/alpha = %d %v; want 200 %v", rec.Code, got, want)
 	}
 	id := rec.Header().Get("X-Request-Id")
-	if asked := known.Asked(name(t, "alpha")); id == "" || !slices.Equal(asked, []string{id}) {
+	if asked := known.Asked(nodestest.Name(t, "alpha")); id == "" || !slices.Equal(asked, []string{id}) {
 		t.Errorf("Asked(alpha) after GET /nodes/alpha = %v; want once with the response's X-Request-Id %q", asked, id)
 	}
 }
@@ -81,8 +70,8 @@ func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			known := nodestest.New()
-			known.Connect(name(t, "alpha"), nodestest.Peer{Version: "R"})
-			known.Connect(name(t, "gamma"), nodestest.Peer{Cause: "boom"})
+			known.Connect(nodestest.Name(t, "alpha"), nodestest.Peer{Version: "R"})
+			known.Connect(nodestest.Name(t, "gamma"), nodestest.Peer{Cause: "boom"})
 
 			rec := lookUp(c.ctx, known, c.node)
 

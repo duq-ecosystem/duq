@@ -23,10 +23,7 @@ type Peer struct {
 // connects a node of a name and returns leave, which takes it away and returns once the nodes no longer hold it.
 func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func(name nodes.Name, peer Peer) (leave func()))) {
 	t.Helper()
-	alpha, err := nodes.ParseName("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
+	alpha := Name(t, "alpha")
 	for name, run := range map[string]func(t *testing.T){
 		"a_name_without_a_node_is_not_connected": func(t *testing.T) {
 			n, _ := open(t)
@@ -66,6 +63,16 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 		},
 		"a_request_waiting_when_its_node_is_taken_away_fails_as_disconnected": func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { waitingRequests(t, open, alpha) })
+		},
+		"a_context_ended_before_the_call_to_a_name_without_a_node_is_its_error": func(t *testing.T) {
+			n, _ := open(t)
+			ended, cancel := context.WithCancel(t.Context())
+			cancel()
+			for call, ask := range requests(n, alpha) {
+				if _, err := ask(ended); !errors.Is(err, context.Canceled) {
+					t.Errorf("%s in an ended context returned %v; want %v", call, err, context.Canceled)
+				}
+			}
 		},
 		"a_context_ended_before_the_call_is_its_error": func(t *testing.T) {
 			n, connect := open(t)
@@ -123,8 +130,18 @@ func requests(n nodes.Nodes, name nodes.Name) map[string]func(ctx context.Contex
 	}
 }
 
-// remote reports whether err is a *nodes.RemoteError of the cause.
+// remote reports whether err is a *nodes.RemoteError of the cause whose text is the cause alone.
 func remote(err error, cause string) bool {
 	var r *nodes.RemoteError
-	return errors.As(err, &r) && r.Cause == cause
+	return errors.As(err, &r) && r.Cause == cause && err.Error() == cause
+}
+
+// Name returns the node name text, and ends the test when the text is none.
+func Name(t *testing.T, text string) nodes.Name {
+	t.Helper()
+	name, err := nodes.ParseName(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
 }

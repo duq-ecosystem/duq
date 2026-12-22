@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/jhump/grpctunnel"
@@ -73,7 +72,7 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 
 // Version asks the node name for the version it runs over its tunnel.
 func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (string, error) {
-	client, err := l.client(name)
+	client, err := l.client(ctx, name)
 	if err != nil {
 		return "", err
 	}
@@ -86,7 +85,7 @@ func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (
 
 // SwitchEngine asks the node name over its tunnel to switch the engine of its installation.
 func (l *Link) SwitchEngine(ctx context.Context, name nodes.Name, requestID, engine string) error {
-	client, err := l.client(name)
+	client, err := l.client(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -96,8 +95,12 @@ func (l *Link) SwitchEngine(ctx context.Context, name nodes.Name, requestID, eng
 	return nil
 }
 
-// client is the client of the service of the node name over its tunnel, or nodes.ErrNotConnected.
-func (l *Link) client(name nodes.Name) (nodev1.NodeServiceClient, error) {
+// client is the client of the service of the node name over its tunnel: the error of ctx when it has ended, then
+// nodes.ErrNotConnected when the name has no tunnel.
+func (l *Link) client(ctx context.Context, name nodes.Name) (nodev1.NodeServiceClient, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	tunnel := l.tunnels.KeyAsChannel(name.String())
 	if !tunnel.Ready() {
 		return nil, nodes.ErrNotConnected
@@ -114,7 +117,7 @@ func answered(ctx context.Context, err error) error {
 	}
 	s := status.Convert(err)
 	if s.Code() == codes.Canceled {
-		return fmt.Errorf("%w: %w", errDisconnected, err)
+		return errDisconnected
 	}
 	if s.Code() == codes.Unavailable {
 		return nodes.ErrNotConnected

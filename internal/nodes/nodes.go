@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 )
 
@@ -63,6 +64,19 @@ func (k *Key) UnmarshalText(text []byte) error {
 
 // Text returns the text of the key.
 func (k Key) Text() string { return k.text }
+
+// hidden is what a formatted string and a log record hold of a key.
+const hidden = "[node key]"
+
+// String is hidden, so that no formatted string holds the key's text: fmt prints it for %v, %s, %q, %x and %X, and
+// vet refuses any other verb of a key but %#v.
+func (k Key) String() string { return hidden }
+
+// GoString is hidden, for %#v.
+func (k Key) GoString() string { return hidden }
+
+// LogValue is hidden, so that no log record holds the key's text.
+func (k Key) LogValue() slog.Value { return slog.StringValue(hidden) }
 
 // Hash is what the store of secrets keeps of the key: the SHA-256 of its text, as lowercase hexadecimal digits.
 func (k Key) Hash() string {
