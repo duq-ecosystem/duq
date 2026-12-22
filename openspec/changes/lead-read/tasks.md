@@ -28,3 +28,9 @@
 - [x] 5.6 Each rule of `.golangci.yaml` once (D-11)
 - [x] 5.7 `A-2` of `docs/architecture.md`, the rows of `AGENTS.md`; build, vet, linter, unit, integration and stack
   tests, `openspec validate --all --strict`
+
+## 6. The input of an Antigravity call
+
+- [ ] 6.1 The test of `Pipeline: the Antigravity runtime's input excludes its cache, and the call's input includes it`,
+  seen to fail; `usage` of `internal/engine/antigravity` adds the cache reads and writes to the input, its comment and
+  the doc of `dialog.Usage` (D-12)

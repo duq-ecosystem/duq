@@ -78,6 +78,16 @@ from `ProgramDir + "/" + <program>`.
 same files, the package has no test file, and the allowance of both together was already `screen-double`'s
 `github.com/vito/midterm$`. The second `!**/internal/install/screen/screentest/*.go` of the rule `unnamed` is removed.
 
+**D-12. The input of an Antigravity call is its whole input.** On the production installation the real `agy acp`
+runtime ended prompts with `inputTokens` 2146 and `cachedReadTokens` 12924 (then 2866/15078, 2439/16955): its
+`inputTokens` does not hold what it read from its cache, though the ACP token-usage RFD defines it as including cached
+input, and the field comments of `github.com/coder/acp-go-sdk` v0.20.0 (`Usage`: "Total input tokens", "Total cache
+read tokens", "Total cache write tokens", "Sum of all token types") do not say. `dialog.Usage.InputTokens` is the size
+of the input a call sent, which the compaction's threshold reads, so `antigravity`'s `usage` stores `InputTokens` as
+`inputTokens + cachedReadTokens + cachedWriteTokens`, a missing count being zero, as `claude` adds its CLI's cache
+creation and cache read to its input; `CacheReadInputTokens` stays `cachedReadTokens`. `totalTokens` is not used: it
+holds the output. `native` is unchanged: its `prompt_tokens` already holds `prompt_tokens_details.cached_tokens`.
+
 **Not changed.** The installer's paths of the core (`/health` and `/nodes/` in `deploy.go`, `/oauth/` in
 `public.go`): their sources are `api.HealthPath`, the route `GET /nodes/{name}` of `internal/api` and the paths of
 the port `connectors`; the installer may import neither, and no package it and they may both import holds them. A
