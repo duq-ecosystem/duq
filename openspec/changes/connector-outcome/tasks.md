@@ -39,6 +39,12 @@ test pass. The decision named is the one of `design.md`; the lines are working G
   `Pipeline: A store that fails before a sign-in's link is the request's error`; D-6: `Dependencies.Notify`,
   `Manager.notify` (+0 −0)
 
+- [x] 2.6 `Pipeline: The names of a signed-in server are quoted in the notice`,
+  `Pipeline: A failure of the server is quoted in the notice`, `Pipeline: The notice of a success is bounded as a
+  refusal is`, `Pipeline: A sign-in that ends as the core stops is still notified`, and the restated
+  `Pipeline: A description longer than the limit is cut and says so`; D-6, D-7a, D-10: `said`, `framed`, `plain`,
+  the notice in `context.WithoutCancel` (+40 −10)
+
 ## 3. The callback
 
 - [x] 3.1 `Pipeline: The callback answers the browser as before`,

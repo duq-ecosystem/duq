@@ -62,7 +62,10 @@ How an error of the authorization server travels, read in the module cache:
   branches it called `tell` in and is otherwise unchanged: a sign-in without a link still answers the request that
   began it through `signIn.give`, and that answer is the tool's result or the command's reply. In `cmd/duq`,
   `server.tell` becomes `server.notify`: it calls `Agent.Notify` and logs an error, since the goroutine of a
-  sign-in has nobody to return it to.
+  sign-in has nobody to return it to. `told` gives the notice in `context.WithoutCancel` of the sign-in's context:
+  the core's stop between the sign-in's check of its context and the append would otherwise fail the append on a
+  cancelled context, and a sign-in whose grant and tools were kept would be told to nobody. The core closes its
+  database only after its sign-ins ended (`connector-faults` D-2), so the append has its journal.
 - **D-7 One value for the authorization server's error.** `internal/connectors` gains
   `RefusalError{Code, Description string}`, an error whose text is
   `the authorization server refused with the error %q` and, with a description, ` and the description %q`. The
@@ -73,23 +76,38 @@ How an error of the authorization server travels, read in the module cache:
   - `mcp.Client.SignIn` returns `connectors.RefusalError{e.ErrorCode, e.ErrorDescription}` when the error of the
     session holds an `*oauth2.RetrieveError` `e` whose `ErrorCode` is not empty (`errors.As`). An answer of the
     token endpoint without a code stays the error it is.
-  `signInEnd` finds the value by `errors.As` in the branch it has for a refusal and returns
-  `<title> did not sign in: ` and the value's text.
+  `signInEnd` finds the value by `errors.As` in the branch it has for a refusal.
+- **D-7a Every word from outside is quoted in a notice.** The text of the end of a sign-in is built in pieces, the
+  type `said` of `text.go`: Duq's own words (`ours`) and the words of a server, of the registry or of an
+  authorization server (`theirs`) — the title, the connector's name, the names of the tools kept and left out
+  (each list one piece), the code and the description of a refusal, the text of another failure of the server.
+  `said.framed` writes every piece of theirs with `strconv.Quote`, each in a frame of its own, so that no line
+  break, bracket or `[notice]` of theirs can pose as a line of Duq; `said.plain` writes them as they are. A notice
+  is `framed`; the answer of the request that began a sign-in (a tool's result, a command's reply) and the text of
+  a connection without a sign-in are `plain`, as before. `connected` and `signInEnd` return a `said`; the refusal's
+  notice is `"<title>" did not sign in: the authorization server refused with the error "<code>"` and, with a
+  description, ` and the description "<description>"`; `Duq failed while signing in to "<title>": <cause>` keeps
+  the core's cause unquoted, since it is the core's error.
 - **D-8 The callback passes and does not show.** `callback` reads `error` and `error_description` and calls
   `Refuse` with both; the list of the codes of RFC 6749 and its replacement are deleted with the import of
   `slices`. The page of a known state with an error is the fixed `Not signed in. Return to the chat with Duq.`:
   a text of the query is not written into an answer served at Duq's public address.
 - **D-9 The text of a link nobody used is a statement.** The branch of `signInEnd` for a sign-in whose time ran
   out after its link returns
-  `<title> was not signed in to: the sign-in was not finished in time, and its link is no longer good.`; the words
+  `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`; the words
   `Ask Duq to connect it again.` were written for the owner, and the reader is now Duq.
-- **D-10 The text of a failed sign-in is cut at the manager's bound.** `signInEnd` returns its text through one
-  cut: a text longer than `Config.Text` bytes becomes `strings.ToValidUTF8(text[:Config.Text], "")` followed by
-  `… (cut: the reason was <n> bytes)`, `<n>` the length of the whole text. Without it a description of the query
-  (as long as the HTTP server reads a request line) or a body of the token endpoint (`oauth2` reads one megabyte)
-  enters the journal and the context of every later call, past `DUQ_CONTEXT_LIMIT`, and the turn that fails on it
-  stays in the context. The cut is the manager's and not the client's: the refusal of the callback never passes
-  the client.
+- **D-10 A notice is cut at the manager's bound, before its words are quoted.** `said.framed(Config.Text)` keeps
+  a notice of at most `Config.Text` bytes, for a success as for a failure: when the framed whole is longer, it
+  keeps Duq's words whole, gives the pieces of theirs, in order, the room left after Duq's words, their quotes and
+  the mark `… (cut: the text was <n> bytes)`, `<n>` the length of the whole framed notice, and cuts each piece at
+  the last whole character whose quoted form fits, so the latest pieces are cut first, every frame stays closed and
+  no lone backslash ends a frame. Without it a description of the query (as long as the HTTP server reads a request
+  line), a body of the token endpoint (`oauth2` reads one megabyte) or the names of 200 tools enter the journal and
+  the context of every later call. The cut is the manager's and not the client's: the refusal of the callback never
+  passes the client. The cut of a call's result in `mcp` (`client.go`) is not shared: it cuts a text that is given
+  unquoted at a byte bound, while this one measures each character by its quoted form; the two packages share no
+  place but `internal/connectors`, which holds ports only. A bound smaller than Duq's own words and the mark leaves
+  every piece of theirs empty and the notice longer than the bound; the bound's default is 16384 bytes.
 
 ## Structure
 
@@ -102,8 +120,10 @@ standard library, which every strict list allows:
   `Notify`. `command.go`: `send`, moved. `tell.go`: deleted. It imports what it imported, and `crypto/rand`.
 - `internal/connectors` — the ports. `ports.go`: the value `RefusalError` and its text. Standard library only.
 - `internal/connectors/manager` — the application of the connectors. `manager.go`: `Dependencies.Notify`,
-  `Manager.notify`. `signin.go`: `Refuse` with a description and one result, the type `refusal` deleted,
-  `signInEnd` (D-7, D-9, D-10), `told` calling `notify`. It imports what it imported.
+  `Manager.notify`, `connected` returning a `said`. `signin.go`: `Refuse` with a description and one result, the
+  type `refusal` deleted, `signInEnd` (D-7, D-7a, D-9), `told` calling `notify` with the framed text in a context
+  the stop does not cancel. `text.go`: `said`, `ours`, `theirs`, `plain`, `framed` (D-7a, D-10). It imports what it
+  imported, and `strconv` and `unicode/utf8` of the standard library.
 - `internal/connectors/mcp` — the client of the servers, still the only importer of `golang.org/x/oauth2`.
   `oauth.go`: `SignIn` returns the refusal of the token endpoint as `connectors.RefusalError`.
 - `internal/connectors/connectorstest` — the servers in memory end a sign-in with the error a test gives them,
@@ -142,10 +162,11 @@ pull request.
 | 2.2 `Refuse` with a description and one result, `refusal` deleted | 2 | 7 |
 | 2.3 the text of a link nobody used | 0 | 0 |
 | 2.4 the cut in `signInEnd` | 4 | 0 |
+| 2.6 `said`, `framed`, `plain`, a sign-in's end in pieces, the notice in `WithoutCancel` | 40 | 10 |
 | 2.5 `Notify` in `Dependencies`, `notify` in `told` | 0 | 0 |
 | 3.1 `callback` without the list of codes, `SignIns.Refuse` | 1 | 9 |
 | 4.1 `server.notify` | 0 | 0 |
-| Total | 36 | 25 |
+| Total | 76 | 35 |
 
 Tests: `tell_test.go` (50 lines) is replaced by the tests of a notice; the manager's and the callback's tests
 change their expected texts; the tests of `mcp` gain the case of the token endpoint.
@@ -156,8 +177,10 @@ change their expected texts; the tests of `mcp` gain the case of the token endpo
   learns of it from `/connectors` or the next call. The same held for a text the channel could not send.
 - The model may answer a notice with `NO_REPLY`, and the owner then receives nothing. The system text says that
   the owner has not seen it; nothing forces an answer.
-- The code and the description are the service's text given to the model. They are quoted, bounded and named as
-  the service's words in the system text; a tool's result of the same server reaches the model the same way.
+- Every word of a server, the registry or an authorization server in a notice is the outside's text given to the
+  model: each is quoted in a frame of its own, the notice is bounded, and the system text names quoted words as a
+  service's. A tool's result of the same server reaches the model unquoted, as before this change, and so does the
+  answer of the request that began a sign-in.
 - A notice waits for the turns before it: an owner who writes while the callback comes is answered first.
 - A sign-in begun by the command `/connect` ends as a notice too; the model then tells of a sign-in whose
   beginning it did not see, with the title of the server in the text.

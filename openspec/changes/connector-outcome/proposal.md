@@ -30,10 +30,15 @@ Two defects stand behind the one message:
 - The page the browser gets after a refusal is `Not signed in. Return to the chat with Duq.` and repeats nothing
   the authorization server sent: Duq tells the reason in the chat.
 - The text of a link nobody used states what happened, for the model:
-  `<title> was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
-- The text of a failed sign-in is cut at `DUQ_CONNECTORS_TEXT_LIMIT` bytes, the bound a server's texts already
-  have: a description of the callback's query or a body of the token endpoint is otherwise as long as the service
-  makes it, and it now enters the context of every later model call.
+  `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
+- In a notice every word of a server, the registry or an authorization server (the title, the names of the tools,
+  a refusal's code and description, another failure's text) is quoted in Go's form, each in a frame of its own, so
+  that it cannot pose as a line of Duq.
+- A notice, of a success as of a failure, is cut at `DUQ_CONNECTORS_TEXT_LIMIT` bytes, the bound a server's texts
+  already have: their words are cut before they are quoted, so every frame stays closed. A description of the
+  callback's query, a body of the token endpoint or the names of a server's tools are otherwise as long as the
+  outside makes them, and they now enter the context of every later model call.
+- A notice is given in a context the core's stop does not end, so that a kept sign-in is always told.
 
 Unchanged: the request that began a sign-in is answered with the link, or with the end of a sign-in that ended
 before a link, as the result of the tool or the reply of the command; a tool's result already reaches the model.
@@ -94,7 +99,7 @@ Stored, in the table `events`, no new table and no migration:
   notice; a token, a code of the authorization and a `state` are not.
 - A sign-in under way stays in memory only, as before.
 
-Configuration: none added. `DUQ_CONNECTORS_TEXT_LIMIT` also bounds the text of a failed sign-in.
+Configuration: none added. `DUQ_CONNECTORS_TEXT_LIMIT` also bounds a notice of the end of a sign-in.
 
 Dependencies: none added, none removed.
 

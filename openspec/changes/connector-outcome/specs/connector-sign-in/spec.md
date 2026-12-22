@@ -40,20 +40,50 @@ did.
 - **WHEN** it is connected
 - **THEN** the text of the connection begins with `<title> did not sign in: `, and no notice is recorded
 
+### Requirement: A notice is given past the core's stop
+
+A notice SHALL be given in a context the core's stop does not end, so that a sign-in whose grant and tools were
+kept is told even when the core stops while its notice is given.
+
+#### Scenario: Pipeline: A sign-in that ends as the core stops is still notified
+- **GIVEN** a sign-in under way whose link was given, and a function of notices that stops the core when it is called
+- **WHEN** the callback comes with its `state` and a code the authorization server accepts
+- **THEN** the context the notice is given in has not ended
+
+### Requirement: Every word from outside is quoted in a notice
+
+In a notice, every word that comes from a server, from the registry or from an authorization server SHALL be written
+in Go's quoted form, each in a frame of its own, so that no line break or bracket of it can pose as a line of Duq:
+the title, the connector's name, the names of the tools kept and left out, the code and the description of a
+refusal, the text of another failure of the server. The answer of the request that began a sign-in stays as it was.
+
+#### Scenario: Pipeline: The names of a signed-in server are quoted in the notice
+- **GIVEN** the bound of 1 tool, and a sign-in under way, whose link was given, to `srv.test`, which lists `find` and
+  `search`
+- **WHEN** the callback comes with its `state` and a code the authorization server accepts
+- **THEN** the notice is `"srv.test" is connected as "srv-test" with 1 tools: "find".`, the line
+  `Left out: "search"` and the line `Every tool asks the owner before it runs.`
+
+#### Scenario: Pipeline: A failure of the server is quoted in the notice
+- **GIVEN** a sign-in under way, whose link was given, to `srv.test`, whose sign-in then fails with a text of three
+  lines
+- **WHEN** the callback comes with its `state` and a code
+- **THEN** the notice is `"srv.test" did not sign in: ` followed by that text quoted, one line, each line break the
+  two characters `\n` inside the quotes
+
 ### Requirement: The authorization server's error reaches the model whole
 
-An error of the authorization server — the `error` and `error_description` of the callback's query, or of the
-answer of the token endpoint — SHALL end the sign-in as `connectors.RefusalError` with that code and that description,
-neither replaced nor left out, and the notice SHALL be
-`<title> did not sign in: the authorization server refused with the error "<code>" and the description
-"<description>"`, each in Go's quoted form; without a description, the text ends after the quoted code.
+An error of the authorization server, of the callback's query or of the token endpoint, SHALL end the sign-in as
+`connectors.RefusalError` with its code and description, neither replaced nor left out, and the notice SHALL be
+`"<title>" did not sign in: the authorization server refused with the error "<code>" and the description
+"<description>"`; without a description, the text ends after the quoted code.
 
 #### Scenario: Pipeline: A code of the callback that RFC 6749 does not name is given as it was sent
 - **GIVEN** a sign-in under way at a connection, whose link was given
 - **WHEN** `GET /oauth/callback` is called with its `state`, `error=invalid_grant` and
   `error_description=Invalid code: this code has already been used`
-- **THEN** the notice is `<title> did not sign in: the authorization server refused with the error "invalid_grant"
-  and the description "Invalid code: this code has already been used"`
+- **THEN** the notice is `"<title>" did not sign in: the authorization server refused with the error
+  "invalid_grant" and the description "Invalid code: this code has already been used"`
 
 #### Scenario: Pipeline: A refusal of the token endpoint is given with its code and description
 - **GIVEN** a sign-in under way whose link was given, to a server whose sign-in ends, once it has the
@@ -65,7 +95,8 @@ neither replaced nor left out, and the notice SHALL be
 #### Scenario: Pipeline: A refusal without a description ends after its code
 - **GIVEN** a sign-in under way at a connection, whose link was given
 - **WHEN** `GET /oauth/callback` is called with its `state` and `error=access_denied`
-- **THEN** the notice is `<title> did not sign in: the authorization server refused with the error "access_denied"`
+- **THEN** the notice is `"<title>" did not sign in: the authorization server refused with the error
+  "access_denied"`
 
 #### Scenario: Pipeline: A line break in a description stays inside its quotes
 - **GIVEN** a sign-in under way at a connection, whose link was given
@@ -74,16 +105,24 @@ neither replaced nor left out, and the notice SHALL be
 
 ### Requirement: The reason of a failed sign-in is bounded
 
-The text of a sign-in that failed, which holds what the service sent, SHALL be at most
-`DUQ_CONNECTORS_TEXT_LIMIT` bytes: a longer one SHALL be cut at the last whole character within the limit and
-followed by `… (cut: the reason was <n> bytes)`, as a call's result is cut (`connector-hardening`). No variable is
-added.
+The notice of the end of a sign-in, which holds what a server, the registry or an authorization server sent, SHALL
+be at most `DUQ_CONNECTORS_TEXT_LIMIT` bytes, whether the sign-in failed or succeeded: a longer one SHALL keep
+Duq's own words whole, cut the words that came from outside, the latest first, at a whole character before they are
+quoted, so that every quoted frame stays closed, and end with `… (cut: the text was <n> bytes)`, `<n>` the length of
+the whole notice. No variable is added.
 
 #### Scenario: Pipeline: A description longer than the limit is cut and says so
-- **GIVEN** the limit 100, and a sign-in under way whose link was given
-- **WHEN** the callback comes with its `state`, `error=x` and a description of 300 bytes
-- **THEN** the notice is the first 100 bytes of `<title> did not sign in: the authorization server refused …`
-  and `… (cut: the reason was <n> bytes)`, where `<n>` is the length of the whole text
+- **GIVEN** the limit 150, and a sign-in under way to `srv.test` whose link was given
+- **WHEN** the callback comes with its `state`, `error=x` and a description of 150 characters `é`, 300 bytes
+- **THEN** the notice is `"srv.test" did not sign in: the authorization server refused with the error "x" and the
+  description "ééééééé"… (cut: the text was 402 bytes)`, at most 150 bytes
+
+#### Scenario: Pipeline: The notice of a success is bounded as a refusal is
+- **GIVEN** the limit 140, and a sign-in under way to `srv.test` whose link was given, whose server lists the tools
+  `alpha`, `bravo`, `charlie`, `delta`, `echo`, `foxtrot` and `golf`
+- **WHEN** the callback comes with its `state` and a code the authorization server accepts
+- **THEN** the notice is `"srv.test" is connected as "srv-test" with 7 tools: "alpha, bra".`, the line
+  `Every tool asks the owner before it runs.` and `… (cut: the text was 146 bytes)`, at most 140 bytes
 
 ## MODIFIED Requirements
 
@@ -142,14 +181,14 @@ to the owner in the default channel.
 
 When a connected server answers 401 to a call, the result of the call SHALL be
 `<title> asks for a sign-in again. The owner opens: <URL>`, and the connector and its tools SHALL stay. After the
-owner signs in, the notice SHALL be `<title> is signed in.`.
+owner signs in, the notice SHALL be `"<title>" is signed in.`.
 
 #### Scenario: Pipeline: A call of a server that signed Duq out gives a link
 - **GIVEN** a connected server that answers 401 to a call, with a kept token that cannot be renewed
 - **WHEN** one of its tools is called
 - **THEN** the result is `<title> asks for a sign-in again. The owner opens: <URL>`, and the connector keeps its
   tools and their states
-- **AND** after the callback with an accepted code the notice is `<title> is signed in.`
+- **AND** after the callback with an accepted code the notice is `"<title>" is signed in.`
 
 ### Requirement: A sign-in link is good for a bounded time
 
@@ -161,7 +200,7 @@ SHALL repeat nothing the authorization server sent.
 - **GIVEN** a sign-in under way at a connection
 - **WHEN** `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds pass without a callback
 - **THEN** the notice is
-  `<title> was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
+  `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
 - **AND** the connector is kept, not connected, and `/connectors` shows it with `waits for a sign-in`
 
 #### Scenario: Pipeline: An unknown state is refused
@@ -172,12 +211,13 @@ SHALL repeat nothing the authorization server sent.
 - **GIVEN** a sign-in under way at a connection
 - **WHEN** `GET /oauth/callback` is called with its `state` and `error=access_denied`
 - **THEN** the answer is 200 `Not signed in. Return to the chat with Duq.`
-- **AND** the notice is `<title> did not sign in: the authorization server refused with the error "access_denied"`
+- **AND** the notice is `"<title>" did not sign in: the authorization server refused with the error
+  "access_denied"`
 
 ### Requirement: A store that fails in a sign-in is told as Duq's failure
 
 When Duq's own store fails in a sign-in whose link the owner was given, the notice SHALL be
-`Duq failed while signing in to <title>: <cause>`, and Duq SHALL keep the connector, its tools and its secrets as
+`Duq failed while signing in to "<title>": <cause>`, and Duq SHALL keep the connector, its tools and its secrets as
 they are. When no link was given yet, the failure SHALL be the error of the request that began the sign-in.
 Neither SHALL be told as `<title> did not sign in`.
 
@@ -185,7 +225,7 @@ Neither SHALL be told as `<title> did not sign in`.
 - **GIVEN** a sign-in under way at a connection, whose link the owner was given, and a store of connectors that
   fails to keep the tools
 - **WHEN** the callback comes with its `state` and a code the authorization server accepts
-- **THEN** the notice is `Duq failed while signing in to <title>: <cause>`, and the connector is kept, not
+- **THEN** the notice is `Duq failed while signing in to "<title>": <cause>`, and the connector is kept, not
   connected, with the secret `oauth/<name>`
 
 #### Scenario: Pipeline: A store that fails before a sign-in's link is the request's error

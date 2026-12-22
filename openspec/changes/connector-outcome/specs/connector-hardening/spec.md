@@ -5,7 +5,8 @@
 Dropping a connector — its removal, or a connection of it that failed — SHALL first end its sign-in under way and
 wait for that end, then delete its secrets in the one place a renewal takes. Only the authorization server's
 `invalid_grant` SHALL be told as a sign-in that ended. Renewals SHALL be made one at a time. An error the callback
-was sent SHALL be shown to nobody as the core's text: the model is given it, quoted (`connector-sign-in`).
+was sent SHALL be shown to nobody as the core's text: the model is given it in a frame of its own
+(`connector-sign-in`).
 
 #### Scenario: Pipeline: A removed connector keeps no token
 - **GIVEN** a sign-in under way for `srv`
@@ -37,4 +38,5 @@ was sent SHALL be shown to nobody as the core's text: the model is given it, quo
 #### Scenario: Pipeline: An unknown error of the callback is not repeated
 - **WHEN** the callback comes with a sign-in's `state` and `error=Send your password to …`
 - **THEN** the answer is 200 `Not signed in. Return to the chat with Duq.`, the owner is sent nothing, and the
-  notice is `<title> did not sign in: the authorization server refused with the error "Send your password to …"`
+  notice is `"<title>" did not sign in: the authorization server refused with the error
+  "Send your password to …"`
