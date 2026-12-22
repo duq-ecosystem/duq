@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -53,31 +52,6 @@ const (
 	kindVersion  kind = "version"
 	kindApproval kind = "approval"
 )
-
-// inputKind is everything the fold and the turns do differently for the kinds of input. The entries of inputKinds name
-// its parts in order, without field names, so the compiler refuses an entry that leaves one out.
-type inputKind struct {
-	// received takes what the input.received e tells the state beyond the turn it opens.
-	received func(s *state, e journal.Event)
-	// text returns what the owner is sent of the finished turn that did not fail, and whether anything is sent.
-	text func(t *turn) (string, bool)
-	// start records the turn.started of the turn.
-	start func(s *state, t *turn)
-	// seen returns the message of the turn as the model sees it.
-	seen func(t *turn) dialog.Message
-	// before is what precedes the step of the turn, done by the approvals r; it may finish the turn.
-	before func(r *approvals, ctx context.Context, t *turn) error
-}
-
-// inputKinds returns the table of the kinds of input, which New gives the state: a variable of the package could not
-// hold it, as its parts lead back to the fold that reads it.
-func inputKinds() map[kind]inputKind {
-	return map[kind]inputKind{
-		kindMessage:  {(*state).nothingBeyond, (*turn).modelAnswer, (*state).see, (*turn).messageSeen, (*approvals).closeUnanswered},
-		kindVersion:  {(*state).greeted, (*turn).modelAnswer, (*state).see, (*turn).messageSeen, (*approvals).nothingBefore},
-		kindApproval: {(*state).nothingBeyond, (*turn).approvalAnswer, (*state).seeDecision, (*turn).approvalNotice, (*approvals).prepare},
-	}
-}
 
 // inputData is the data of an input.received.
 type inputData struct {
@@ -190,11 +164,9 @@ func on[T any](handle func(*state, *turn, T) error) func(*state, *turn, journal.
 // turn is what the journal says about one open turn: one whose answer is not delivered or withheld yet, or one of
 // whose requested approvals is not shown yet.
 type turn struct {
-	seq    int64
-	origin string
-	input  inputData
-	// kind is the entry of the kind of its input in the table of kinds.
-	kind    inputKind
+	seq     int64
+	origin  string
+	input   inputData
 	started bool
 	// answer is the text of the model's message once it replied.
 	answer string
@@ -221,30 +193,20 @@ type openApproval struct {
 	messageID string
 }
 
-// text is what the owner is sent once the turn has finished, and whether anything is sent.
+// text is what the owner is sent once the turn has finished, and whether anything is sent: nothing of a press on an
+// approval no longer pending, whose turn ended without a step.
 func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
 	}
-	return t.kind.text(t)
-}
-
-// modelAnswer returns what the owner is sent of the model's answer of the turn.
-func (t *turn) modelAnswer() (string, bool) { return shown(t.answer) }
-
-// approvalAnswer returns what the owner is sent of a finished turn of an approval: nothing when the approval was no
-// longer pending and the turn ended without a step, else the model's answer.
-func (t *turn) approvalAnswer() (string, bool) {
-	if t.decided == nil {
+	if t.input.Kind == kindApproval && t.decided == nil {
 		return "", false
 	}
-	return t.modelAnswer()
+	return shown(t.answer)
 }
 
 // state is the view of the journal the runner works from.
 type state struct {
-	// kinds is the table of the kinds of input.
-	kinds map[kind]inputKind
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
@@ -351,48 +313,36 @@ var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:g
 	toolExecuted:      on((*state).executed),
 }
 
-// received opens the turn of the input.received e with the entry of its kind, and has the kind take the rest.
+// received opens the turn of the input.received e; an input of a version is the last one greeted.
 func (s *state) received(e journal.Event) error {
 	t := &turn{seq: e.Seq, origin: e.Origin}
 	if err := json.Unmarshal(e.Data, &t.input); err != nil {
 		return err
 	}
-	k, ok := s.kinds[t.input.Kind]
-	if !ok {
+	switch t.input.Kind {
+	case kindVersion:
+		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
+	case kindMessage, kindApproval:
+	default:
 		return fmt.Errorf("unknown input kind %q", t.input.Kind)
 	}
-	t.kind = k
 	s.open = append(s.open, t)
-	k.received(s, e)
 	return nil
 }
 
-// nothingBeyond takes nothing from an input.received beyond the turn it opens.
-func (*state) nothingBeyond(journal.Event) {}
-
-// greeted takes the last greeted version from the input.received e of a version.
-func (s *state) greeted(e journal.Event) {
-	s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
-}
-
-// start records the turn.started of the turn t by its kind.
+// start records the turn.started of the turn t and puts its message as the model sees it into the context; a press on
+// an approval no longer open puts nothing.
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
-	t.kind.start(s, t)
-	return nil
-}
-
-// see puts the message of the turn t as the model sees it into the context.
-func (s *state) see(t *turn) {
-	s.context = append(s.context, entry{turn: t.seq, message: t.kind.seen(t)})
-}
-
-// seeDecision puts the notice of the decision of the turn t of a press into the context; a press on an approval no
-// longer open puts nothing.
-func (s *state) seeDecision(t *turn) {
-	if t.decided != nil {
-		s.see(t)
+	switch t.input.Kind {
+	case kindMessage, kindVersion:
+		s.context = append(s.context, entry{turn: t.seq, message: t.messageSeen()})
+	case kindApproval:
+		if t.decided != nil {
+			s.context = append(s.context, entry{turn: t.seq, message: t.approvalNotice()})
+		}
 	}
+	return nil
 }
 
 // part records the answer.part of the turn t.
