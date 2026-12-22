@@ -273,6 +273,35 @@ func TestPipelineTheStartOfAnApprovedCallIsRecordedBeforeTheProviderIsCalled(t *
 	})
 }
 
+// interrupted is what the model is told of the approved call of delete_note with {"path":"old.md"} that was cut off.
+const interrupted = "[approved tool delete_note ({\"path\":\"old.md\"}): interrupted]\n" +
+	"The core stopped while this call ran and its outcome was not recorded: the action may have run or not. It was not run again."
+
+func TestPipelineACallStartedBeforeAStopIsToldToTheModelAsInterrupted(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		mem := deleteNote(tools.Result{Content: "should not run"}, nil)
+		eng := enginetest.New(enginetest.Answer("Checked."))
+		p := approving(t, ch, mem, eng)
+		seq := add(t, p.Journal, input(t, "example:10", inputData{
+			Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
+		}))
+		add(t, p.Journal, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+		add(t, p.Journal, stored(seq, toolStarted, `{"id":"1-1"}`))
+
+		if err := running(t, p)(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if len(mem.Calls()) != 0 || len(eng.Requests()) != 1 || lastSeen(t, eng) != interrupted {
+			t.Errorf("delete_note was called %+v and the engine asked %+v; want no call and one request ending with %q", mem.Calls(), eng.Requests(), interrupted)
+		}
+		if got, want := ch.Calls(), []string{"send 4242: Checked."}; !slices.Equal(got, want) || len(data(t, p.Journal, toolExecuted)) != 0 {
+			t.Errorf("the channel was called %q and the journal holds %s; want %q and no %s", got, data(t, p.Journal, toolExecuted), want, toolExecuted)
+		}
+	})
+}
+
 func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
