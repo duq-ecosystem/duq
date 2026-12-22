@@ -23,6 +23,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
@@ -101,26 +102,26 @@ func (n *node) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*
 	return &nodev1.SwitchEngineResponse{}, nil
 }
 
-// tunnel is one tunnel a node opened: ended receives the end of its serving, close ends it from the node's side.
-type tunnel struct {
+// session is one tunnel a node opened: ended receives the end of its serving, close ends it from the node's side.
+type session struct {
 	ended <-chan error
 	close context.CancelFunc
 }
 
 // open serves n over a tunnel opened to c as the node name with key, until the test ends.
-func (c core) open(t *testing.T, name, key string, n *node) tunnel {
+func (c core) open(t *testing.T, name, key string, n *node) session {
 	t.Helper()
 	server := grpctunnel.NewReverseTunnelServer(c.stub)
 	nodev1.RegisterNodeServiceServer(server, n)
 	ctx, cancel := context.WithCancel(
-		metadata.AppendToOutgoingContext(t.Context(), nodes.NameHeader, name, nodes.KeyHeader, nodes.KeyScheme+key))
+		metadata.AppendToOutgoingContext(t.Context(), tunnel.NameHeader, name, tunnel.KeyHeader, tunnel.KeyScheme+key))
 	t.Cleanup(cancel)
 	ended := make(chan error, 1)
 	go func() {
 		_, err := server.Serve(ctx)
 		ended <- err
 	}()
-	return tunnel{ended: ended, close: cancel}
+	return session{ended: ended, close: cancel}
 }
 
 func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(t *testing.T) {

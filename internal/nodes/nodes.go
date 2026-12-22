@@ -29,15 +29,6 @@ func ValidKey(key string) bool {
 	return len(key) == KeyDigits && err == nil
 }
 
-// NameHeader is the metadata key of the name a node opens its tunnel with.
-const NameHeader = "duq-node-name"
-
-// KeyHeader is the metadata key of the key a node opens its tunnel with, given after KeyScheme.
-const KeyHeader = "authorization"
-
-// KeyScheme is the prefix of a node's key in KeyHeader.
-const KeyScheme = "Bearer "
-
 // KeyHash is what the store of secrets keeps of a node's key: the SHA-256 of its text, as lowercase hexadecimal
 // digits.
 func KeyHash(key string) string {

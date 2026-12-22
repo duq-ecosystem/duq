@@ -75,6 +75,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `internal/nodes` | The nodes port: what the core asks of a node; the one check of a node's name and of a key's form; what the store keeps of a node's key (`KeyHash`) | Changing what the core asks of a node |
 | `internal/nodes/nodestest` | The contract of the nodes port as one suite of tests, and the nodes in memory that pass it; imported by tests only | Testing code that uses the nodes, or changing the port |
 | `internal/nodes/link` | The nodes port over the stream a node opens; imported only by `cmd/duq` | Changing how the core reaches a node |
+| `internal/tunnel` | The metadata a node opens its tunnel with (`NameHeader`, `KeyHeader`, `KeyScheme`); imported only by `internal/nodes/link` and `internal/node` | Changing what a node presents when it opens its tunnel |
 | `internal/node` | The node's application: the service `NodeService` it serves to the core and the tunnel it opens to the core, opened again after each end; reaches nothing of the machine (`cmd/duq-node` does); imported only by `cmd/duq-node` | Working on what the node does |
 | `internal/tools` | The tools port (`A-17`) | Changing what a tool provider offers |
 | `internal/tools/toolstest` | The contract of the tools port and the recording provider in memory; imported by tests only | Testing code that uses tools, or changing the port |
