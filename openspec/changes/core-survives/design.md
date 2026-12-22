@@ -127,9 +127,10 @@ the builder of a pending approval that the tests of `internal/agent` repeat thre
 `Undelivered answer stops the core`, `Message of a stranger is not kept` and
 `Another failure of the acknowledgement leaves the update unconfirmed` go with their scenarios.
 
-Added, by decision: D-1 +6 −4; D-2 and D-3 +28 −8; D-4 +14 −4; D-5 +5; D-6 +12 −14; D-7 +3; D-8 +9; D-9 +5 −2;
-D-10 +4 −2; D-11 +2 −4; D-12 +5 −1; the migration +1. In all about 94 working lines added and 113 removed, the
-removals of the table included: the working code of the touched packages ends smaller than it began.
+Measured on the branch: the working lines of the touched packages go from 2441 to 2485, 44 more. The removals of
+the table took fewer lines than estimated, `channeltest.Choices` stays, and the cut of a thought by whole characters
+(D-12) and the test double's `Send` by message take more than estimated. The pull request states, per package, the
+requirement each remaining added block serves.
 
 ## Dropped
 
