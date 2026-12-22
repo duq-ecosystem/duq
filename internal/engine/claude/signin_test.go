@@ -70,7 +70,9 @@ func TestTheAnswersWhiteSpaceIsRemovedAndItsFormChecked(t *testing.T) {
 		err          error
 		starts       int
 	}{
-		{name: "token_broken_by_white_space", answer: token[:40] + " " + token[40:80] + "\r\n\t" + token[80:], starts: 1},
+		// Pipeline: A token pasted as two rows in bracketed paste is kept whole. The field's part, one answer of the two
+		// rows, is tested beside the field in internal/install/screen; the adapter's part is the answer the field returns.
+		{name: "token_broken_by_white_space", answer: token[:40] + "  " + token[40:80] + "\r\n\t" + token[80:], starts: 1},
 		{name: "cut_token", answer: token[:79], err: errTokenLength},
 		{name: "code_of_the_page", answer: strings.Repeat("c", 90) + "#state", err: errTokenPrefix},
 	} {
@@ -125,24 +127,6 @@ func attempts(t *testing.T, credentials adapter.Credentials, scripts ...[]string
 		all = append(all, *commands...)
 		return err
 	}, &all
-}
-
-// Pipeline: A token pasted as two rows in bracketed paste is kept whole. The field's part, one answer of the two
-// rows, is tested beside the field in internal/install/screen; the adapter's part is the answer the field returns.
-func TestATokenPastedAsTwoRowsInBracketedPasteIsKeptWhole(t *testing.T) {
-	t.Parallel()
-	credentials := &enginetest.Credentials{}
-	login, commands := attempts(t, credentials, []string{result})
-
-	err := login(t.Context(), &enginetest.Dialogue{Answers: []string{token[:80] + "  " + token[80:]}})
-
-	kept, ok, loadErr := credentials.Load(t.Context())
-	if err != nil || kept != token || !ok || loadErr != nil {
-		t.Errorf("login = %v, then Load() = %q, %v, %v; want nil and the whole token kept", err, kept, ok, loadErr)
-	}
-	if !slices.Equal(given(*commands), []string{token}) {
-		t.Errorf("login started the CLI with the tokens %q; want one start with the whole token", given(*commands))
-	}
 }
 
 // Pipeline: A token pasted as two rows without bracketed paste is never kept cut. The field's part, one answer for
