@@ -532,3 +532,41 @@ func TestPipelineAStoreThatFailsWhileAFailedConnectionIsUndoneIsTheRequestsError
 		}
 	})
 }
+
+// readsFailOnceAsked is the store of secrets in memory whose reads fail once the server at address was asked.
+type readsFailOnceAsked struct {
+	*secretstest.Memory
+	servers *connectorstest.Servers
+	address string
+}
+
+func (s readsFailOnceAsked) Get(ctx context.Context, name string) (string, error) {
+	if len(s.servers.Requests(s.address)) > 0 {
+		return "", errBroken
+	}
+	return s.Memory.Get(ctx, name)
+}
+
+func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		m := f.built(t, f.store, readsFailOnceAsked{Memory: f.secrets, servers: f.servers, address: signing}, 200, 16384)
+
+		got, err := m.Connect(t.Context(), signing)
+		synctest.Wait()
+
+		if !errors.Is(err, errBroken) || got != "" {
+			t.Errorf("Connect(%q) over secrets whose reads fail = %q, %v; want no text and %v", signing, got, err, errBroken)
+		}
+		select {
+		case told := <-f.told:
+			t.Errorf("the owner was told %q; want nothing", told)
+		default:
+		}
+		if c, err := f.store.Get(t.Context(), "srv-test"); err != nil {
+			t.Errorf("Get(%q) = %+v, %v; want the connector kept", "srv-test", c, err)
+		}
+	})
+}

@@ -223,18 +223,18 @@ var errLate = errors.New("its sign-in did not start in time")
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	defer close(p.done)
 	defer p.stop()
-	text, err := m.bounded(ctx, c, f, p)
+	text, failed, err := m.bounded(ctx, c, f, p)
 	m.signIns.end(c.Name, p)
 	if ctx.Err() != nil {
 		p.give("", "", nil)
 		return
 	}
-	m.told(ctx, f, p, text, err)
+	m.told(ctx, f, p, text, failed, err)
 }
 
 // bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it with errLate when it gave
-// no link within the start, and returns the text of its end and the error it ended with.
-func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (string, error) {
+// no link within the start, and returns the text of its end, the server's failure and the core's error.
+func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (text string, failed, err error) {
 	started, late := context.WithCancelCause(ctx)
 	defer late(nil)
 	starting, stop := context.WithTimeout(started, m.config.SignInStart)
@@ -246,19 +246,23 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInF
 	})
 	signing, cancel := context.WithTimeout(started, m.config.SignInTimeout)
 	defer cancel()
-	text, err := m.signedIn(signing, c, f, p)
-	return signInEnd(signing, c, p.linked(), text, err), err
+	text, failed, err = m.signedIn(signing, c, f, p)
+	return signInEnd(signing, c, p.linked(), text, errors.Join(failed, err)), failed, err
 }
 
 // told tells the owner text, the end of the sign-in p to the server of c, when it gave a link; otherwise it gives the
-// text to the request that started it, undoing what f undoes when the sign-in failed with err, or gives it the core's
-// error of the undoing.
-func (m *Manager) told(ctx context.Context, f signInFor, p *signIn, text string, err error) {
-	if p.linked() {
+// request that started it the core's error err, or the text, undoing what f undoes when the server failed, or the
+// core's error of the undoing.
+func (m *Manager) told(ctx context.Context, f signInFor, p *signIn, text string, failed, err error) {
+	switch {
+	case p.linked():
 		m.tell(ctx, text)
 		return
+	case err != nil:
+		p.give("", "", err)
+		return
 	}
-	if err != nil && f.failed != nil {
+	if failed != nil && f.failed != nil {
 		if err := f.failed(ctx); err != nil {
 			p.give("", "", err)
 			return
@@ -286,16 +290,17 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, tex
 	return text
 }
 
-// signedIn signs in to the server of c by p and returns the end of f.
-func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (string, error) {
+// signedIn signs in to the server of c by p and returns the end of f, or the server's failure, or the core's error.
+func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (text string, failed, err error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	s.OAuth = m.vault.oauth(c.Name, nil)
 	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
-	if err != nil {
-		return "", err
+	if failed, err = apart(err); failed != nil || err != nil {
+		return "", failed, err
 	}
-	return f.end(ctx, definitions)
+	text, err = f.end(ctx, definitions)
+	return text, nil, err
 }
