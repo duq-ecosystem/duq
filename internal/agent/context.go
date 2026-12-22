@@ -55,17 +55,20 @@ func (t *turn) messageSeen() dialog.Message {
 }
 
 // approvalNotice returns the message of a turn of an approval as the model sees it: the notice of its decision and,
-// of an approved call, its outcome.
+// of an approved call, its outcome, or that it was cut off when it was started and has no outcome.
 func (t *turn) approvalNotice() dialog.Message {
 	d := t.decided
 	if d.status == rejected {
 		return dialog.TextMessage(dialog.User, fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments)))
 	}
-	outcome := "executed"
-	if t.executed.IsError {
-		outcome = "error"
+	outcome, content := "interrupted", "The core stopped while this call ran and its outcome was not recorded: the action may have run or not. It was not run again."
+	if e := t.executed; e != nil {
+		outcome, content = "executed", e.Content
+		if e.IsError {
+			outcome = "error"
+		}
 	}
-	return dialog.TextMessage(dialog.User, fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, t.executed.Content))
+	return dialog.TextMessage(dialog.User, fmt.Sprintf("[approved tool %s (%s): %s]\n%s", d.Tool, string(d.Arguments), outcome, content))
 }
 
 // messages returns the messages of the context of the turns up to the one whose input.received has the seq through.
