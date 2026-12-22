@@ -11,8 +11,9 @@ and `more`, the number found and not returned.
 #### Scenario: Duq finds a tool of a connected server and uses it
 - **GIVEN** the production installation with a server of many tools connected
 - **WHEN** the owner asks Duq in Telegram for something only that server's tools can answer
-- **THEN** the model's replies in the journal hold a call of `tool_search`, then a call of `tool_call` that names a
-  tool of that server, and the owner receives the answer
+- **THEN** the model's replies in the journal hold a call of a discovery tool (`tool_search`, `tool_describe` or
+  `tool_call`) that names a tool of that server and is answered without an error result, a call of `tool_call` of
+  that tool, and the owner receives the answer
 
 #### Scenario: A model call no longer carries the servers' definitions
 - **GIVEN** the production installation on the engine `native` with the server of 64 tools connected
@@ -100,10 +101,12 @@ found tool's own name; an error the wrapped provider returns is returned as it i
 The capability SHALL store nothing: no table, no secret and nothing in memory between two calls. Every list and
 every search is made from what the wrapped provider lists at that call.
 
-#### Scenario: A search after a restart finds the same tools
-- **GIVEN** the production installation with a connected server whose tools are not `off`
-- **WHEN** the core is restarted, and the owner asks Duq for something only that server's tools can answer
-- **THEN** the model's reply in the journal holds a call of `tool_search` whose result names a tool of that server
+#### Scenario: The discovery after a restart answers for the same tools
+- **GIVEN** the production installation with a connected server whose tools are not `off`, and an answered question
+  of the owner whose turn holds a call of a discovery tool that names a tool of that server
+- **WHEN** the core is restarted, and the owner asks Duq the same question
+- **THEN** the model's replies in the journal hold a call of a discovery tool (`tool_search`, `tool_describe` or
+  `tool_call`) that names the same tool of that server, answered without an error result
 
 ### Requirement: The configuration of tool-discovery
 
