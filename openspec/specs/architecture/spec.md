@@ -587,15 +587,23 @@ connectors SHALL have at most five methods.
 ### Requirement: The callback of a sign-in is the HTTP adapter's
 
 The inbound HTTP adapter SHALL read the callback of a sign-in and answer the browser. The sign-ins SHALL hold no
-HTTP.
+HTTP. The adapter SHALL give the sign-ins the `error` and the `error_description` of the query as they were sent,
+and SHALL write neither into its answer.
 
 #### Scenario: Pipeline: The callback answers the browser as before
 
 - **WHEN** the public listener receives a callback with a known state and a code, with a known state and an error,
   and with an unknown state
-- **THEN** it answers 200 `Signed in. Return to the chat with Duq.`, 200 `Not signed in: the service refused: <code>.
-  Return to the chat with Duq.` with a code outside RFC 6749 §4.1.2.1 replaced by `invalid_request`, and 404
+- **THEN** it answers 200 `Signed in. Return to the chat with Duq.`, 200
+  `Not signed in. Return to the chat with Duq.` whatever the error and its description, and 404
   `This sign-in link is no longer good. Ask Duq to connect the server again.`
+
+#### Scenario: Pipeline: The callback gives the sign-ins the error and its description unchanged
+
+- **WHEN** the public listener receives a callback with a known state, `error=invalid_grant` and
+  `error_description=Invalid code: this code has already been used`
+- **THEN** the sign-ins are refused that state with the code `invalid_grant` and the description
+  `Invalid code: this code has already been used`
 
 #### Scenario: The owner manages and uses the connected servers as before
 
@@ -929,16 +937,6 @@ given it.
 - **WHEN** the installer writes a new `.env` and is given the size of the store's key
 - **THEN** `DUQ_STORE_KEY` is twice that many hexadecimal digits
 
-### Requirement: Every kind of an input has every part in its one entry
-
-The table of the kinds of an input SHALL hold, in the one entry of each kind, what precedes the step of a turn of
-that kind together with the kind's other parts; an entry that leaves out a part SHALL NOT build.
-
-#### Scenario: Pipeline: An entry of a kind that leaves out a part does not build
-
-- **WHEN** an entry of the table of the kinds of an input names fewer parts than an entry holds
-- **THEN** the core is not built
-
 ### Requirement: Production answers by the engine the core calls
 The production server SHALL answer the owner by the engine the core calls: the model provider for an engine without
 a runtime, and the runtime in the container of the service `engine` for an engine with one, signed in with
@@ -1067,8 +1065,8 @@ read from a prompt cache. Their JSON SHALL be the stored form of a message and S
 ### Requirement: The port journal
 `journal.Journal` SHALL have `Append`, which adds events in order, all or none, and returns `journal.ErrDuplicate`
 when the journal holds an event's `Origin`; and `Read`, which returns the events with `Seq` above a given one, in
-order. An `Event` SHALL hold its sequence, its time, its turn, its type, its origin and its JSON data; the journal
-assigns `Seq` and `Time`.
+order. An `Event` SHALL hold its sequence, its turn, its type, its origin and its JSON data, and no time: nothing
+reads one. The journal assigns `Seq`.
 
 #### Scenario: Pipeline: An append with a held origin adds none of its events
 - **GIVEN** a journal that holds an `input.received` with the origin `o`
@@ -1118,11 +1116,12 @@ SQLSTATE `23505` with `journal.ErrDuplicate`, and SHALL store a `Turn` of zero a
 The journal SHALL be the table `events`, the one store of the conversation: rows are appended, never changed, never
 deleted, and every other view of the conversation is derived from it. `seq` orders the events; `turn` names the
 `input.received` of a turn and is null on it; `origin` is set on an `input.received` only and is unique; `data` holds
-the event's JSON. The capability SHALL keep no secret.
+the event's JSON as the core wrote it, in a column of the type `json`. The capability SHALL keep no secret.
 
 #### Scenario: Pipeline: The migrations create the table events
 - **WHEN** the migrations are applied to an empty database
-- **THEN** the database holds the table this statement of `internal/migrations/0001_schema.sql` declares:
+- **THEN** the database holds the table that `internal/migrations/0001_schema.sql` declares and
+  `internal/migrations/0003_events_json.sql` changes:
 
 ```sql
 CREATE TABLE events (
@@ -1130,7 +1129,7 @@ CREATE TABLE events (
     turn       bigint      REFERENCES events (seq),
     type       text        NOT NULL,
     origin     text        UNIQUE,
-    data       jsonb       NOT NULL,
+    data       json        NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 ```

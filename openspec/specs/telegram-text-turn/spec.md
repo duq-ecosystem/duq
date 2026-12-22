@@ -36,15 +36,16 @@ the model's answer to that chat with `sendRichMessage`, as the blocks `formatted
 - **THEN** the owner's chat receives one rich message with the model's answer
 
 ### Requirement: Accepted updates are stored before they are confirmed
-The core SHALL append each accepted message to the journal, with the origin `telegram:<update id>`, and SHALL confirm
-the update to Telegram, by asking for the next offset, only after the journal has stored it. An update that Telegram
-delivers again SHALL NOT create a second turn.
+The core SHALL append each accepted message to the journal and SHALL confirm its update to Telegram, by asking for
+the next offset, only after the journal has stored it. The origin SHALL be `telegram:<chat id>/<message id>` for a
+message and `telegram:press/<callback query id>` for a press, never the update's identifier, which Telegram may
+give again after a week without updates. An update that Telegram delivers again SHALL NOT create a second turn.
 
 #### Scenario: Redelivered update is answered once
 - **GIVEN** a running core
 - **WHEN** Telegram delivers the same update, a text `hello` of the owner, in two `getUpdates` answers
 - **THEN** the owner receives exactly one answer, and the journal holds one `input.received` with the origin of that
-  update
+  message
 
 #### Scenario: Update received before a stop is answered after the start
 - **GIVEN** a running core whose engine is working on a turn of the owner's text `first`, and the owner's later text
@@ -52,6 +53,17 @@ delivers again SHALL NOT create a second turn.
 - **WHEN** the core is stopped and started again
 - **THEN** the owner receives the answer to `first` and then the answer to `hello`, each once, and no
   `Turn failed` message
+
+#### Scenario: Pipeline: Two messages that arrive under one update identifier are two inputs
+- **GIVEN** a Telegram channel whose polls deliver update `7` with message `41` of chat `5`, and later update `7`
+  again with message `42` of chat `5`
+- **WHEN** `Receive` takes both
+- **THEN** it hands over the identifiers `5/41` and `5/42`
+
+#### Scenario: A message is stored under its chat and its number
+- **GIVEN** the production installation
+- **WHEN** the owner sends `hello`, and the table `events` is read with `psql`
+- **THEN** the `origin` of its `input.received` is `telegram:<chat id>/<message id>`
 
 ### Requirement: Polling continues after a Telegram error
 When `getUpdates` fails with a network error or a status other than 401, the core SHALL stay up and call it again
@@ -61,32 +73,6 @@ with the same offset, with a growing pause between attempts made by the retry li
 - **GIVEN** a running core whose `getUpdates` call has failed with a network error or a server error of Telegram
 - **WHEN** the owner sends `hello`
 - **THEN** the owner receives the answer to `hello`
-
-### Requirement: Turns of a chat run one at a time, in order
-At most one turn SHALL be running at any moment. Inputs SHALL be given to the engine in the order the journal holds
-them, and their answers SHALL be sent in the same order. An answer that could not be sent SHALL end the core with
-`duq: <error>` and exit code 1, and the journal SHALL hold no `answer.delivered` of its turn; after the start that
-follows, the core SHALL send that answer, from the journal, before the next turn starts.
-
-#### Scenario: Second message waits for the first
-- **GIVEN** a running core
-- **WHEN** the owner sends a message whose answer takes the model a while, and then `second` before that answer
-  arrives
-- **THEN** the `turn.started` of `second` follows the `turn.finished` of the first message in the journal
-- **AND** the owner receives the answer to the first message and then the answer to `second`, in that order
-
-#### Scenario: Undelivered answer stops the core
-- **GIVEN** a journal with a finished turn of the owner's `one` without `answer.delivered`, and a channel whose sends
-  fail
-- **WHEN** the core delivers the answers of the journal
-- **THEN** it stops with the error of the send, and the journal still holds no `answer.delivered` of that turn
-
-#### Scenario: Unsent answer is sent before the next turn
-- **GIVEN** a running core whose send of the answer to the owner's `one` has failed
-- **WHEN** the core's container has restarted and the owner sends `two`
-- **THEN** the log of the stopped core ends with `duq: deliver the answer of telegram:<update id>: <error>`
-- **AND** the owner receives the answer to `one` and then the answer to `two`, in that order, and the journal holds
-  one `answer.delivered` of each
 
 ### Requirement: A failed turn tells the owner
 When the engine fails a turn, the core SHALL send `Turn failed: <cause>` to the chat, where the cause is the
@@ -157,9 +143,11 @@ When the core's `getMe` at start fails for a reason other than a rejected token,
   `duq: <error>` before it exits with code 1
 
 ### Requirement: A failed turn stays in the context as it was answered
-The context of every later model call SHALL hold, after the owner's message of a failed turn, the text the owner
-was sent for it, `Turn failed: <error>`, as a message of the assistant, so that the model sees that the turn failed and what the owner was told. The model call after a failed turn SHALL NOT continue the engine session
-of the calls before it: it starts a session from the context.
+The context of every later model call SHALL hold, after the owner's message of a failed turn, the core's note as a
+user message: `[the turn of the message above failed before it produced an answer: <error>. The core sends the owner
+"Turn failed: <error>" instead of an answer; no answer is owed for that message]`, and no `Turn failed: <error>` as a
+message of the assistant. The call after a failed turn SHALL NOT continue the engine session of the calls
+before it: it starts one from the context.
 
 #### Scenario: Message after a failed turn is answered
 - **GIVEN** a turn of the owner's message `write a long story` that failed with the engine's time limit
@@ -170,6 +158,21 @@ of the calls before it: it starts a session from the context.
 - **GIVEN** an engine with sessions, and a turn of the owner's message that failed with the engine's time limit
 - **WHEN** the owner sends the next message
 - **THEN** the `model.replied` of that turn names another session than the `model.replied` before the failed turn
+
+#### Scenario: Duq does not take a failed turn for an answer that was not delivered
+- **GIVEN** the production installation, whose owner received `Turn failed: ` for a message
+- **WHEN** the owner then asks Duq `What happened to my last message?`
+- **THEN** the answer says that the turn failed and why, and that the owner was shown `Turn failed: …` in place of an
+  answer; it does not say that an answer was written and then lost in delivery: that it failed to send, could not be
+  sent, or was sent and did not reach the owner
+
+#### Scenario: Pipeline: The context holds a failed turn as the core's note
+- **GIVEN** an engine that answers `first`, fails `second` with `the model did not answer in time`, and answers `third`
+- **WHEN** the owner sends the three messages
+- **THEN** the third model call is given, in a new session, `first`, its answer, `second`, the user message `[the turn
+  of the message above failed before it produced an answer: the model did not answer in time. The core sends the
+  owner "Turn failed: the model did not answer in time" instead of an answer; no answer is owed for that message]`,
+  and `third`
 
 ### Requirement: No error holds the bot token
 The text of an error of a call to Telegram, in the log, on standard error and in the journal, SHALL hold `<token>`
@@ -195,22 +198,6 @@ and the owner SHALL receive `Turn failed: the engine is not reachable.` and no t
 - **WHEN** a step is made
 - **THEN** it fails with the error `the engine is not reachable.`, which is the engine port's named error
 
-### Requirement: A press acknowledged too late is still taken
-A press on an approval button that Telegram no longer lets the bot acknowledge SHALL be handed to the core and its
-update SHALL be confirmed, as for any other press. Any other failure of the acknowledgement SHALL fail taking the
-update.
-
-#### Scenario: Pipeline: A press acknowledged too late is still taken
-- **GIVEN** a Telegram channel whose `answerCallbackQuery` is refused with `400` and the description
-  `Bad Request: query is too old and response timeout expired or query ID is invalid`
-- **WHEN** `Receive` takes update `55`, a private `callback_query` pressing `Approve` on `7-1`
-- **THEN** the press is handed to `accept` once, `Receive` does not fail, and the next poll asks from offset `56`
-
-#### Scenario: Pipeline: Another failure of the acknowledgement leaves the update unconfirmed
-- **GIVEN** a Telegram channel whose `answerCallbackQuery` is refused with `500`
-- **WHEN** it takes a private `callback_query` pressing `Approve` on `7-1`
-- **THEN** taking the update fails with the error of the acknowledgement, so that its offset is not confirmed
-
 ### Requirement: A long approval card is sent in parts
 An approval card SHALL be sent with `sendRichMessage` as blocks, so that nothing of it is parsed: the tool's name
 bold, its description under it, its arguments a pre-formatted block. A card whose arguments are longer than one rich
@@ -225,44 +212,6 @@ the identifier of that last message.
 - **THEN** it posts two rich messages, each of at most 32768 UTF-16 code units, whose texts joined are the whole card;
   the first has no buttons, the second has `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`); and it returns the
   identifier of the second message
-
-### Requirement: A private message is served when it is the owner's
-The core SHALL ignore updates other than private messages and private approval `callback_query` presses. Through
-`identity`, the owner's texts and approval presses SHALL be served (`callback_query` acknowledged after acceptance); a
-stranger's message SHALL get `This is a private assistant. It does not talk to strangers.` unstored, and a stranger's
-callback SHALL be ignored unstored.
-
-#### Scenario: Message of a stranger gets the stranger's reply
-- **WHEN** a user who is not the owner sends the text `hello` to the bot in a private chat, and then the owner sends
-  `second`
-- **THEN** the stranger receives `This is a private assistant. It does not talk to strangers.` and nothing else
-- **AND** the owner receives exactly one answer, to `second`, and the journal holds no `input.received` of `hello`
-
-#### Scenario: Pipeline: Message of a stranger is not kept
-- **GIVEN** a core whose owner is known in `telegram` as `4242`, and a Telegram channel whose sends fail
-- **WHEN** the channel hands over the text `hello` of the sender `41`
-- **THEN** handing it over fails with the error of sending the stranger's reply, and the journal holds nothing
-
-#### Scenario: Owner message in a group is ignored
-- **WHEN** the owner sends the text `hello` in a group chat, and then sends `second` in the private chat
-- **THEN** the group receives nothing, and the owner receives exactly one answer, to `second`
-
-#### Scenario: Owner photo gets the fixed reply
-- **WHEN** the owner sends a photo without text in the private chat
-- **THEN** the owner receives `Only text messages are supported.` and the journal holds no turn of it
-
-#### Scenario: Unsent fixed reply leaves the update unconfirmed
-- **GIVEN** a channel whose sends fail
-- **WHEN** it hands over the owner's message without text
-- **THEN** handing it over fails with the error of sending the fixed reply, so that the update is not confirmed
-
-#### Scenario: Pipeline: Telegram channel sends an approval card, receives the button callback and clears the buttons
-- **GIVEN** a Telegram channel talking to a round-tripper transport
-- **WHEN** `SendApproval` is called for approval `7-1`, `Receive` takes a private `callback_query` pressing `Approve` on
-  `7-1`, and `ResolveApproval` marks the message `approved`
-- **THEN** `SendApproval` posts a message with inline buttons `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`),
-  `Receive` hands an `Inbound` with `Approval: {ID: "7-1", Approved: true}` to `accept` and calls `answerCallbackQuery`
-  only after `accept` returns nil, and `ResolveApproval` edits the message removing the inline keyboard
 
 ### Requirement: A textless message is answered after the owner check
 
@@ -395,8 +344,8 @@ SHALL fail with `agent: no <field>` for an absent `Log`, `Engine`, `Gate`, `Tool
 `Start` SHALL find the owner and read the journal; it fails with `no owner is
 paired; run the install command on the server` or `the owner has no account in the default channel <name>`.
 `Run` SHALL serve until its context ends and return the first error of its parts.
-`Tell` SHALL send the owner the text in the default channel, past
-the journal; before `Start`, `agent: not started`.
+`Notify` SHALL tell the application a notice. The application SHALL offer no method that sends the owner a text
+past the journal: `Tell` is removed.
 
 #### Scenario: Pipeline: A core without an owner does not start
 - **GIVEN** an identity without an owner
@@ -405,8 +354,8 @@ the journal; before `Start`, `agent: not started`.
 
 #### Scenario: Pipeline: A text told before the start is refused
 - **GIVEN** an agent built by `agent.New` whose `Start` was not called
-- **WHEN** `Tell` is called with `hello`
-- **THEN** it fails with `agent: not started`, and the channel is sent nothing
+- **WHEN** `Notify` is called with `hello`
+- **THEN** it fails with `agent: not started`, the journal holds nothing, and the channel is sent nothing
 
 ### Requirement: Only the runner turns an ended context into a stop
 A part of `internal/agent` SHALL return the error of a port as it is. `Run` alone SHALL treat an error returned
@@ -422,13 +371,15 @@ context SHALL leave nothing of it in the journal. One method of the turns SHALL 
 ### Requirement: What telegram-text-turn stores
 The capability SHALL store the conversation in the table `events` and nowhere else: one row per event, appended,
 never changed or deleted; `turn` names the `seq` of the turn's `input.received`, and `origin`, unique, is
-`<channel>:<message id>` of an input. The table exists because the journal is the single source of truth of the
-conversation (`A-6`). The capability keeps no secret.
+`<channel>:<message id>` of an input. `data` is `json`, not `jsonb`: it keeps the text the core wrote, and `jsonb`
+refuses a text that holds the escape `\u0000`. The table exists because the journal is the single source of truth
+of the conversation (`A-6`). It keeps no secret.
 
 #### Scenario: Core creates the table of the journal
 - **GIVEN** an empty database
 - **WHEN** the core has started
-- **THEN** the database holds the table as the migration `0001_schema.sql` declares it:
+- **THEN** the database holds the table `events` as `0001_schema.sql` declares it and `0003_events_json.sql` changes
+  it:
 
 ```sql
 CREATE TABLE events (
@@ -436,10 +387,21 @@ CREATE TABLE events (
     turn       bigint      REFERENCES events (seq),
     type       text        NOT NULL,
     origin     text        UNIQUE,
-    data       jsonb       NOT NULL,
+    data       json        NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 ```
+
+#### Scenario: The journal of an existing installation keeps its rows as json
+- **GIVEN** the production installation, whose table `events` holds rows written while `data` was `jsonb`
+- **WHEN** the new version is deployed, and `\d events` and the latest rows are read with `psql`
+- **THEN** the column `data` has the type `json`, the count of rows is the count before the deployment, and the
+  owner's next message is answered
+
+#### Scenario: Pipeline: An event that holds the escape of the zero character is appended and read back
+- **GIVEN** the journal of Postgres
+- **WHEN** an event whose `data` is `{"content":"a\u0000b"}` is appended, and the journal is read
+- **THEN** the append succeeds, and the event read holds that `data`
 
 ### Requirement: The events of a turn have these stored forms
 An answered turn SHALL leave, in this order, `input.received`, `turn.started`, `model.replied`, `turn.finished`,
@@ -483,3 +445,162 @@ error. Written by hand, on purpose: the fold of the journal, which is the applic
 - **WHEN** `golangci-lint run` runs in the pipeline
 - **THEN** it passes, and a non-test file of `internal/agent` that imports a module other than this one and
   `golang.org/x/sync` fails it
+
+### Requirement: Turns run one at a time, and no send stops the core
+At most one turn SHALL be running at any moment. Inputs SHALL be given to the engine in the order the journal holds
+them, and their answers SHALL be sent in the same order. A finished turn whose answer was not sent when the core
+stopped SHALL be sent after the start that follows, from the journal, before the next turn starts. No failure of a
+send SHALL stop the core.
+
+#### Scenario: Second message waits for the first
+- **GIVEN** a running core
+- **WHEN** the owner sends a message whose answer takes the model a while, and then `second` before that answer
+  arrives
+- **THEN** the `turn.started` of `second` follows the `turn.finished` of the first message in the journal
+- **AND** the owner receives the answer to the first message and then the answer to `second`, in that order
+
+#### Scenario: Pipeline: An answer the journal holds unsent is sent at the start
+- **GIVEN** a journal with a finished turn of the owner's `one` without `answer.delivered`
+- **WHEN** the agent starts and runs, and the owner then sends `two`
+- **THEN** the channel is sent the answer to `one` and then the answer to `two`, and the journal holds one
+  `answer.delivered` of each
+
+### Requirement: Only the owner's private messages are served
+The core SHALL ignore updates other than private messages and private `callback_query` presses. Through `identity`,
+the owner's texts and presses SHALL be served; a stranger's message SHALL get
+`This is a private assistant. It does not talk to strangers.` unstored, and a stranger's press SHALL be ignored
+unstored.
+
+#### Scenario: Pipeline: Message of a stranger gets the stranger's reply
+- **GIVEN** a core whose owner is known in the channel in memory `example` as `4242`
+- **WHEN** the channel hands over the text `hello` of the sender `41`, and then the text `second` of the owner
+- **THEN** the channel is sent `This is a private assistant. It does not talk to strangers.` to `41`, then one answer
+  to `4242`, and nothing else
+- **AND** the journal holds one new `input.received`, the one of `second`
+
+#### Scenario: Owner message in a group is ignored
+- **WHEN** the owner sends the text `hello` in a group chat, and then sends `second` in the private chat
+- **THEN** the group receives nothing, and the owner receives exactly one answer, to `second`
+
+#### Scenario: Owner photo gets the fixed reply
+- **WHEN** the owner sends a photo without text in the private chat
+- **THEN** the owner receives `Only text messages are supported.` and the journal holds no turn of it
+
+#### Scenario: Pipeline: Telegram channel sends an approval card, receives the button callback and clears the buttons
+- **GIVEN** a Telegram channel talking to a round-tripper transport
+- **WHEN** `SendApproval` is called for approval `7-1`, `Receive` takes a private `callback_query` pressing `Approve` on
+  `7-1`, and `ResolveApproval` is called for the card's message
+- **THEN** `SendApproval` posts a message with inline buttons `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`),
+  `Receive` hands an `Inbound` whose `Press` is the `ApprovalPress` of `7-1`, approved, to `accept` and calls
+  `answerCallbackQuery` only after `accept` returns nil, and `ResolveApproval` edits the message removing the inline
+  keyboard
+
+### Requirement: A reply of the core that cannot be sent is logged
+A reply the core makes by itself, the stranger's, the fixed `Only text messages are supported.` or a command's,
+that cannot be sent SHALL be logged as the error `reply not sent` with the cause. Its message counts as handled:
+handing it over succeeds, its update is confirmed, nothing of it is stored, and the core keeps working.
+
+#### Scenario: Pipeline: A stranger's reply that cannot be sent is logged and the message is handled
+- **GIVEN** an agent whose owner is known in its channel as `4242`, and a channel whose sends fail with the error `E`
+- **WHEN** the channel hands over the text `hello` of the sender `41`
+- **THEN** handing it over returns nil, the log holds one error `reply not sent` with `E`, the journal holds
+  nothing, and `Run` has not returned
+
+#### Scenario: Pipeline: A fixed reply that cannot be sent is logged and the message is handled
+- **GIVEN** an agent and a channel whose sends fail with the error `E`
+- **WHEN** the channel hands over the owner's message without text
+- **THEN** handing it over returns nil, the log holds one error `reply not sent` with `E`, and the journal holds
+  nothing
+
+#### Scenario: Pipeline: A command's reply that cannot be sent is logged and the message is handled
+- **GIVEN** an agent with a command `engine` that replies, and a channel whose sends fail with the error `E`
+- **WHEN** the channel hands over the owner's `/engine`
+- **THEN** the command ran once, handing the message over returns nil, and the log holds one error `reply not sent`
+  with `E`
+
+### Requirement: A press is confirmed whatever its acknowledgement answers
+A press that the application accepted SHALL be confirmed to Telegram whatever `answerCallbackQuery` answers: the
+press is in the journal, and the acknowledgement only stops the button's spinner. A failed acknowledgement SHALL be
+logged as the error `telegram press not acknowledged`.
+
+#### Scenario: Pipeline: A press acknowledged too late is still taken
+- **GIVEN** a Telegram channel whose `answerCallbackQuery` is refused with `400` and the description
+  `Bad Request: query is too old and response timeout expired or query ID is invalid`
+- **WHEN** `Receive` takes update `55`, a private `callback_query` pressing `Approve` on `7-1`
+- **THEN** the press is handed to `accept` once, `Receive` does not fail, and the next poll asks from offset `56`
+
+#### Scenario: Pipeline: A press whose acknowledgement fails is confirmed and the failure logged
+- **GIVEN** a Telegram channel whose `answerCallbackQuery` is refused with `500`
+- **WHEN** `Receive` takes update `55`, a private `callback_query` pressing `Approve` on `7-1`
+- **THEN** `Receive` does not fail, the log holds one error `telegram press not acknowledged`, and the next poll asks
+  from offset `56`
+
+### Requirement: An answer that cannot be sent is told to the model
+When the send of a turn's outcome fails while the core runs, the core SHALL log the error `answer not delivered`
+and append `answer.undelivered` with the error's text, closing the turn. The next call SHALL carry, after that
+turn's messages and in the latest `model.replied`'s session, the user message `[undelivered: <k> of the messages of
+the answer above, or of the text sent instead of one, reached the owner before the send failed: <error>]`. A send cut
+short by the core's stop appends nothing.
+
+#### Scenario: Pipeline: An answer that cannot be sent closes its turn and the next turn runs
+- **GIVEN** an agent whose channel fails the send of the answer to the owner's `one` with the error `E`, and sends
+  after it succeed
+- **WHEN** the owner sends `one` and then `two`
+- **THEN** `Run` has not returned, the journal holds `answer.undelivered` with `{"error":"E"}` for the turn of `one`
+  and no `answer.delivered` of it, the log holds one error `answer not delivered`, and the owner is sent the answer
+  to `two`
+
+#### Scenario: Pipeline: The model is told of the answer that was not delivered
+- **GIVEN** a journal whose turn of `one` ends with `answer.undelivered` holding the error `E`, and whose latest
+  `model.replied` names the session `s1`
+- **WHEN** the owner sends `two`
+- **THEN** the engine is called with the session `s1` and messages that hold, after the assistant's answer to `one`,
+  the user message `[undelivered: 0 of the messages of the answer above, or of the text sent instead of one, reached
+  the owner before the send failed: E]` and then `two`
+
+#### Scenario: Pipeline: A send cut short by the stop leaves the turn to the next start
+- **GIVEN** an agent whose channel holds the send of an answer
+- **WHEN** the context of `Run` ends and the send returns the context's error
+- **THEN** `Run` returns nil, and the journal holds neither `answer.delivered` nor `answer.undelivered` of that turn
+
+### Requirement: A long answer is continued from the message that was not sent
+The core SHALL send an answer one message at a time and append `answer.part`, with the data `{}`, after each
+message that has a later one; `answer.delivered` follows the last. After a start, the core SHALL send an unfinished
+answer beginning with the message after the last `answer.part`, never with the first. Only the message that was on
+its way when the core stopped may arrive twice.
+
+#### Scenario: Pipeline: An answer of three messages is recorded message by message
+- **GIVEN** an agent whose channel shows the model's answer as three messages
+- **WHEN** the owner sends `one` and the answer is delivered
+- **THEN** the channel is sent the messages `0`, `1` and `2` of the answer once each, and the turn's journal ends
+  with `answer.part`, `answer.part`, `answer.delivered`
+
+#### Scenario: Pipeline: A start continues an answer from the message after the last recorded one
+- **GIVEN** a journal with a finished turn whose answer the channel shows as three messages, followed by one
+  `answer.part` and no `answer.delivered`
+- **WHEN** the agent starts and runs
+- **THEN** the channel is sent the messages `1` and `2` of the answer and not the message `0`, and the journal gains
+  `answer.part` and `answer.delivered`
+
+#### Scenario: Pipeline: A failed message of a long answer tells the model how many arrived
+- **GIVEN** an agent whose channel shows the answer as three messages and fails the send of the message `1` with the
+  error `E`
+- **WHEN** the owner sends `one` and then `two`
+- **THEN** the turn of `one` ends with `answer.part`, `answer.undelivered`, and the engine's call for `two` holds
+  `[undelivered: 1 of the messages of the answer above, or of the text sent instead of one, reached the owner before
+  the send failed: E]`
+
+#### Scenario: A long answer leaves one answer.part before its answer.delivered
+- **GIVEN** the production installation
+- **WHEN** the owner asks for forty lines of 1000 letters `a` each, and the answer arrives as two messages
+- **THEN** the turn's rows of the table `events` end with one `answer.part` whose `data` is `{}` and then
+  `answer.delivered`
+
+### Requirement: Notify appends a notice to the journal
+`Notify` SHALL append the text as an input of the kind `notice` (`input-types`) and return the journal's error;
+before `Start`, `agent: not started`.
+
+#### Scenario: Pipeline: A notice the journal refuses is the error of Notify
+- **GIVEN** a started agent whose journal fails every append with `E`
+- **WHEN** `Notify` is called with `hello`
+- **THEN** it returns `E`, and the channel is sent nothing

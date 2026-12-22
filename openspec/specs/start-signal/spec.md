@@ -7,16 +7,6 @@ reaches the model marked as a command, and the model chooses whether to answer i
 
 ## Requirements
 
-### Requirement: A stranger's start command gets the stranger's reply
-The owner check SHALL come before the command: anybody but the owner who sends `/start` SHALL receive
-`This is a private assistant. It does not talk to strangers.`, and nothing of the message SHALL be kept, as for any
-other text of a stranger.
-
-#### Scenario: A stranger's start gets the stranger's reply
-- **WHEN** a user who is not the owner presses Start in the bot's chat
-- **THEN** the user receives `This is a private assistant. It does not talk to strangers.` and nothing else, and the
-  table `events` holds no new row
-
 ### Requirement: Pairing by the start link is unchanged
 During the pairing, a private message `/start <code>` SHALL still make its sender the owner, as `owner-identity`
 states.
@@ -146,3 +136,14 @@ Nothing of it is written by hand in place of a library.
 - **GIVEN** the production installation, whose `.env` holds no variable that names a command
 - **WHEN** the owner sends `/start`
 - **THEN** the journal holds an `input.received` whose `command` is `start`
+
+### Requirement: A stranger's start command is answered as any text of a stranger
+The owner check SHALL come before the command: anybody but the owner who sends `/start` SHALL receive
+`This is a private assistant. It does not talk to strangers.`, and nothing of the message SHALL be kept, as for any
+other text of a stranger.
+
+#### Scenario: Pipeline: A stranger's start gets the stranger's reply
+- **GIVEN** a core whose owner is known in the channel in memory `example` as `4242`
+- **WHEN** the channel hands over the command `/start` of the sender `41`
+- **THEN** the channel is sent `This is a private assistant. It does not talk to strangers.` to `41` and nothing else,
+  and the journal holds no new event
