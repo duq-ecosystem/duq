@@ -17,6 +17,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -166,23 +167,27 @@ func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *tes
 	}
 }
 
-func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
+func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 	t.Parallel()
-	for _, transport := range []string{"streamable-http", "sse"} {
-		t.Run(transport, func(t *testing.T) {
-			t.Parallel()
-			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-			})
-			client := New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit, discard)
-
-			_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: transport})
-
-			if !errors.Is(err, connectors.ErrUnauthorized) {
-				t.Errorf("Tools() over %s = %v; want %v", transport, err, connectors.ErrUnauthorized)
+	connectorstest.ServersContract(t, func(t *testing.T, s connectorstest.Server) (connectors.Servers, connectors.Server) {
+		t.Helper()
+		listed := make([]*sdk.Tool, 0, len(s.Tools))
+		for _, d := range s.Tools {
+			listed = append(listed, &sdk.Tool{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema})
+		}
+		handler := protected(t, &authorization{}, true, listed...)
+		if s.Err == nil {
+			server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+			for _, tool := range listed {
+				server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: s.Result.Content}}, IsError: s.Result.IsError}, nil
+				})
 			}
-		})
-	}
+			handler = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+		}
+		return New(handlerTransport{t: t, handler: handler}, timeout, resultLimit, bodyLimit, discard),
+			connectors.Server{URL: "https://server.test/mcp", Transport: connectors.StreamableHTTP}
+	})
 }
 
 func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {

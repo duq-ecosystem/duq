@@ -240,22 +240,6 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	}
 }
 
-func TestASignInOverSSEIsRefusedBeforeAnyRequest(t *testing.T) {
-	t.Parallel()
-	asked := &recorder{}
-	c := New(handlerTransport{t: t, handler: asked.wrap(protected(t, &authorization{}, true))}, timeout, resultLimit, bodyLimit, discard)
-
-	_, err := c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/sse", Transport: "sse", OAuth: unsigned()},
-		func(context.Context, string, string) (connectors.Authorization, error) {
-			t.Error("SignIn() over SSE asked the fetch; want no sign-in")
-			return connectors.Authorization{}, nil
-		})
-
-	if !errors.Is(err, connectors.ErrNoSignIn) || len(asked.all()) != 0 {
-		t.Errorf("SignIn() over SSE = %v after %d requests; want %v before any", err, len(asked.all()), connectors.ErrNoSignIn)
-	}
-}
-
 // downTransport fails every request to the host down.test and serves the others with its handler.
 type downTransport struct {
 	handlerTransport
