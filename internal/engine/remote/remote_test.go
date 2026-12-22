@@ -113,6 +113,7 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 	}
 }
 
+// Pipeline: A step through the service keeps the engine's contract: the second of two reported messages arrives last.
 func TestTheLastReportedMessageAlwaysArrives(t *testing.T) {
 	t.Parallel()
 	thinking := dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{{Type: dialog.Reasoning, Content: "thinking"}}}
@@ -530,6 +531,14 @@ func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 	if err := <-called; status.Code(err) != codes.InvalidArgument {
 		t.Errorf("Call(ping) in the served engine = %v; want the code InvalidArgument", err)
 	}
+	for {
+		if _, err := stream.Recv(); err != nil {
+			if status.Code(err) != codes.InvalidArgument {
+				t.Errorf("Recv() = %v; want the stream ended with the code InvalidArgument", err)
+			}
+			return
+		}
+	}
 }
 
 // Pipeline: Tool calls of one step that run at once get their own results.
@@ -589,20 +598,6 @@ func TestAStepThroughTheServiceKeepsTheEnginesContract(t *testing.T) {
 		t.Helper()
 		return client(t, enginetest.Scripted(script))
 	})
-	two := []dialog.Message{dialog.TextMessage(dialog.Assistant, "Hel"), dialog.TextMessage(dialog.Assistant, "Hello")}
-	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
-		for _, m := range two {
-			req.Watch(m)
-		}
-		return engine.Reply{Message: two[1]}, nil
-	}))
-	var watched []dialog.Message
-	if _, err := c.Step(t.Context(), engine.Request{Watch: func(m dialog.Message) { watched = append(watched, m) }}); err != nil {
-		t.Fatalf("Step(req) = %v; want nil", err)
-	}
-	if !reflect.DeepEqual(watched, two) && !reflect.DeepEqual(watched, two[1:]) {
-		t.Errorf("Step(req) reported %+v; want %+v in order", watched, two)
-	}
 }
 
 // Pipeline: Closing the remote client closes its connection.

@@ -21,7 +21,8 @@ command's environment with a copy of the same list, which shows nothing.
 
 ### Requirement: The core calls the runtime through the engine service
 A model call of an engine with a runtime SHALL be served by the service `engine` with the contract of a step
-unchanged (`engine-native`): what the model writes is reported in order, the reply carries the usage of its last
+unchanged (`engine-native`) but one: of what the model writes the service reports the latest message unsent so
+far, so the last reported message always arrives, in order with those that were sent; the reply carries the usage of its last
 model call, a failure of the served engine reaches the caller as an error of the same text and of no kind beside
 it, and a cancelled call is cancelled in the runtime.
 
@@ -29,7 +30,7 @@ it, and a cancelled call is cancelled in the runtime.
 - **GIVEN** a client of the engine service joined by `bufconn` to a server of the engine in memory
 - **WHEN** `enginetest.Contract` runs on the client, and a step of an engine that reports two messages runs with a
   watcher
-- **THEN** every case of the suite passes, and the watcher receives the two messages in order
+- **THEN** every case of the suite passes, and the watcher receives the second message last
 
 #### Scenario: Pipeline: A failure of the served engine keeps its text
 - **GIVEN** an engine served over gRPC whose step fails with each sentence the engine port names, and with an error
