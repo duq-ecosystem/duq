@@ -19,14 +19,14 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 2. A runtime is a process group (`internal/engine/process`, `test/integration`)
 
-- [ ] 2.1 `Pipeline: Killing a runtime ends its output though a child held it`: an integration test in
+- [x] 2.1 `Pipeline: Killing a runtime ends its output though a child held it`: an integration test in
       `test/integration/process_test.go`; then `Setpgid` in `process.Start` and the group's kill in `Kill`.
-- [ ] 2.2 `Pipeline: A runtime that exits by itself leaves no child`: an integration test; then the group's kill
+- [x] 2.2 `Pipeline: A runtime that exits by itself leaves no child`: an integration test; then the group's kill
       after `cmd.Wait` in the goroutine that waits.
-- [ ] 2.3 `Pipeline: Stop returns though a child holds standard error`: rewrite
+- [x] 2.3 `Pipeline: Stop returns though a child holds standard error`: rewrite
       `TestStopReturnsThoughAChildHoldsStandardError` to require that the child is gone and both lines are logged;
       then `Stop` waits for standard error's end.
-- [ ] 2.4 Delete `drain`, the type `output` and its read deadline; `Pipeline: A runtime's last line of standard error
+- [x] 2.4 Delete `drain`, the type `output` and its read deadline; `Pipeline: A runtime's last line of standard error
       is logged though it exited before Stop` and `Pipeline: An exit nobody asked for is logged and an asked one is
       not` pass unchanged.
 

@@ -3,12 +3,12 @@ package integration
 import (
 	"bufio"
 	"context"
+	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/engine/process"
@@ -33,28 +33,68 @@ func (h stderrLines) WithAttrs([]slog.Attr) slog.Handler { return h }
 
 func (h stderrLines) WithGroup(string) slog.Handler { return h }
 
-// Pipeline: Stop returns though a child of the runtime holds its standard error, with every line the runtime wrote
-// logged and nothing after it.
-func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
-	t.Parallel()
-	lines := make(stderrLines, 4)
-	p, err := process.Start(exec.CommandContext(t.Context(), "sh", "-c", `sleep 30 & echo $!; printf 'first\nlast words' >&2; exec cat`), slog.New(lines))
+// started starts the runtime cmd, which writes a line to its standard output once it has started a child that never
+// exits by itself and holds the runtime's standard streams, and returns its process with its standard output past the
+// line.
+func started(t *testing.T, cmd *exec.Cmd, log *slog.Logger) (*process.Process, *bufio.Reader) {
+	t.Helper()
+	p, err := process.Start(cmd, log)
 	if err != nil {
 		t.Fatalf("process.Start = _, %v; want nil", err)
 	}
-	said, err := bufio.NewReader(p.Stdout).ReadString('\n')
+	out := bufio.NewReader(p.Stdout)
+	if _, err := out.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	return p, out
+}
+
+// Pipeline: Killing a runtime ends its output though a child held it.
+func TestKillingARuntimeEndsItsOutputThoughAChildHeldIt(t *testing.T) {
+	t.Parallel()
+	p, out := started(t, exec.CommandContext(t.Context(), "sh", "-c", "sleep 1001 & echo started; exec cat"), slog.New(slog.DiscardHandler))
+	if err := p.Kill(); err != nil {
+		t.Fatalf("Kill() = %v; want nil", err)
+	}
+	if _, err := io.ReadAll(out); err != nil {
+		t.Errorf("reading the standard output of the killed runtime to its end = %v; want nil", err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Errorf("Stop() = %v; want nil", err)
+	}
+}
+
+// Pipeline: A runtime that exits by itself leaves no child.
+func TestARuntimeThatExitsByItselfLeavesNoChild(t *testing.T) {
+	t.Parallel()
+	p, out := started(t, exec.CommandContext(t.Context(), "sh", "-c", "sleep 1001 & echo started"), slog.New(slog.DiscardHandler))
+	if err := p.Err(); err != nil || p.Running() {
+		t.Fatalf("Err() = %v and Running() = %v; want nil and false", err, p.Running())
+	}
+	if _, err := io.ReadAll(out); err != nil {
+		t.Errorf("reading the standard output of the exited runtime to its end = %v; want nil", err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Errorf("Stop() = %v; want nil", err)
+	}
+}
+
+// Pipeline: Stop returns though a child holds standard error: the child is gone, and every line the runtime wrote is
+// logged and nothing after it.
+func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
+	t.Parallel()
+	held, holder, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := strconv.Atoi(strings.TrimSpace(said))
-	if err != nil {
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", `sleep 1001 & echo started; printf 'first\nlast words' >&2; exec cat`)
+	// The child holds the write end of a pipe of the test, which reads to its end once every holder is dead.
+	cmd.ExtraFiles = []*os.File{holder}
+	lines := make(stderrLines, 4)
+	p, _ := started(t, cmd, slog.New(lines))
+	if err := holder.Close(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := syscall.Kill(child, syscall.SIGKILL); err != nil {
-			t.Error(err)
-		}
-	})
 	if line := <-lines; line != "first" {
 		t.Errorf("the first line process.Start logged = %q; want %q", line, "first")
 	}
@@ -63,8 +103,11 @@ func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
 		t.Fatalf("Stop() = %v; want nil", err)
 	}
 
-	if err := syscall.Kill(child, 0); err != nil {
-		t.Errorf("kill(child, 0) after Stop = %v; want nil: the child holding standard error ended before Stop returned", err)
+	if _, err := io.ReadAll(held); err != nil {
+		t.Errorf("reading the pipe the child held to its end = %v; want nil", err)
+	}
+	if err := held.Close(); err != nil {
+		t.Error(err)
 	}
 	close(lines)
 	var later []string
