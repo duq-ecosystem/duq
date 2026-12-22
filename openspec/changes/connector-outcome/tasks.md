@@ -4,18 +4,18 @@ test pass. The decision named is the one of `design.md`; the lines are working G
 
 ## 1. The notice in the agent
 
-- [ ] 1.1 `Pipeline: A notice is appended as an input of the owner in the default channel`,
+- [x] 1.1 `Pipeline: A notice is appended as an input of the owner in the default channel`,
   `Pipeline: Two notices of one text are two inputs`; D-1, D-2: `Notify` in `notice.go`, `kindNotice`,
   `noticeOrigin`, the kind accepted by `received` (+11 −0)
-- [ ] 1.2 `Pipeline: The context holds a notice under its mark`; D-4: `noticeMark`, its line in `messageSeen`, the
+- [x] 1.2 `Pipeline: The context holds a notice under its mark`; D-4: `noticeMark`, its line in `messageSeen`, the
   kind in `start` (+5 −0)
-- [ ] 1.3 `Pipeline: The system text names the notice's mark`; D-4: the text in `system.md`, the fourth argument of
+- [x] 1.3 `Pipeline: The system text names the notice's mark`; D-4: the text in `system.md`, the fourth argument of
   `system()` (+0 −0)
-- [ ] 1.4 `Pipeline: The model's answer to a notice is what the owner receives`,
+- [x] 1.4 `Pipeline: The model's answer to a notice is what the owner receives`,
   `Pipeline: A notice leaves a pending approval pending`, `Pipeline: A notice whose model call fails is a failed
   turn`, `Pipeline: A notice appended before a stop is answered once after the start`; D-3: the kind in the
   `switch` of `step` (+0 −0)
-- [ ] 1.5 `Pipeline: A text told before the start is refused`, `Pipeline: A notice the journal refuses is the error
+- [x] 1.5 `Pipeline: A text told before the start is refused`, `Pipeline: A notice the journal refuses is the error
   of Notify`; D-5: `Tell`, `tell.go` and `tell_test.go` deleted, `send` moved into `command.go` (+0 −9)
 
 ## 2. The end of a sign-in in the connectors

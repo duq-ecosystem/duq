@@ -55,3 +55,12 @@ func sendReply(ctx context.Context, ch channel.Channel, address, name string, r 
 	}
 	return send(ctx, ch, address, r.Text+"\n"+r.Plain)
 }
+
+// send sends text, which no journal records, to the address through ch one message at a time.
+func send(ctx context.Context, ch channel.Channel, address, text string) error {
+	for part := 0; ; part++ {
+		if more, err := ch.Send(ctx, address, text, part); err != nil || !more {
+			return err
+		}
+	}
+}
