@@ -39,18 +39,23 @@ const (
 	toolExecuted = "tool.executed"
 )
 
-// versionOrigin begins the origin of the input of a version, followed by the version.
-const versionOrigin = "version:"
+// The beginnings of the origins of the core's own inputs: of a version, followed by the version, and of a notice,
+// followed by a random text.
+const (
+	versionOrigin = "version:"
+	noticeOrigin  = "notice:"
+)
 
 // kind is what an input is.
 type kind string
 
-// The kinds of input: a person's message through a channel, the core's own notice that it came up on a version, and
-// the owner's press on an approval card.
+// The kinds of input: a person's message through a channel, the core's own notice that it came up on a version, the
+// owner's press on an approval card, and the core's notice of what happened outside a turn.
 const (
 	kindMessage  kind = "message"
 	kindVersion  kind = "version"
 	kindApproval kind = "approval"
+	kindNotice   kind = "notice"
 )
 
 // inputData is the data of an input.received.
@@ -322,7 +327,7 @@ func (s *state) received(e journal.Event) error {
 	switch t.input.Kind {
 	case kindVersion:
 		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
-	case kindMessage, kindApproval:
+	case kindMessage, kindApproval, kindNotice:
 	default:
 		return fmt.Errorf("unknown input kind %q", t.input.Kind)
 	}
@@ -335,7 +340,7 @@ func (s *state) received(e journal.Event) error {
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	switch t.input.Kind {
-	case kindMessage, kindVersion:
+	case kindMessage, kindVersion, kindNotice:
 		s.context = append(s.context, entry{turn: t.seq, message: t.messageSeen()})
 	case kindApproval:
 		if t.decided != nil {

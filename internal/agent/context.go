@@ -9,11 +9,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// The marks that precede the text of an owner's message the model is given, the same in the system text that tells
-// the model about them: the command of the messenger it was sent as, and an approval it left unanswered.
+// The marks that precede the text of a message the model is given, the same in the system text that tells the model
+// about them: the command of the messenger an owner's message was sent as, an approval it left unanswered, and the
+// core's notice.
 const (
 	commandMark    = "command /"
 	unansweredMark = "unanswered approval for"
+	noticeMark     = "notice"
 )
 
 // systemText is the system text of Duq with the places of the silence marker and the marks.
@@ -23,7 +25,7 @@ var systemText string
 
 // system returns the system text of Duq, given to the model in every call.
 func system() string {
-	return fmt.Sprintf(systemText, silence, commandMark, unansweredMark)
+	return fmt.Sprintf(systemText, silence, commandMark, unansweredMark, noticeMark)
 }
 
 // compaction is the instruction that has the model summarise the conversation before it.
@@ -37,10 +39,10 @@ type entry struct {
 	message dialog.Message
 }
 
-// messageSeen returns the message of a turn of a message or a version as the model sees it: preceded by the notice of
-// every approval it left unanswered and by the mark of its command.
+// messageSeen returns the message of a turn of a message, a version or a notice as the model sees it: preceded by the
+// notice of every approval it left unanswered, by the mark of its command, and by the mark of a notice.
 func (t *turn) messageSeen() dialog.Message {
-	if len(t.unanswered) == 0 && t.input.Command == "" {
+	if len(t.unanswered) == 0 && t.input.Command == "" && t.input.Kind != kindNotice {
 		return t.input.Message
 	}
 	var b strings.Builder
@@ -49,6 +51,9 @@ func (t *turn) messageSeen() dialog.Message {
 	}
 	if t.input.Command != "" {
 		fmt.Fprintf(&b, "[%s%s]\n", commandMark, t.input.Command)
+	}
+	if t.input.Kind == kindNotice {
+		fmt.Fprintf(&b, "[%s]\n", noticeMark)
 	}
 	b.WriteString(t.input.Message.Text())
 	return dialog.TextMessage(t.input.Message.Role, b.String())

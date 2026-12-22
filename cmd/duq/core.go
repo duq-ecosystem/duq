@@ -244,7 +244,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	}
 	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: string(cfg.URL)}
 	s.signIns = manager.NewSignIns(ctx)
-	connected := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.tell, log)
+	connected := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.notify, log)
 	provider, err := manager.NewProvider(connected)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
@@ -280,7 +280,7 @@ type server struct {
 	nodes *link.Link
 	// signIns are the sign-ins to the servers of the connectors.
 	signIns *manager.SignIns
-	// agent is Duq, which run starts. It is built with the sign-ins, whose tell reaches the owner through it.
+	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
 	// revision is the build revision the core reports.
 	revision string
@@ -340,11 +340,11 @@ func (s *server) servers(ctx context.Context) (httpServer, publicServer *http.Se
 	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), s.httpServer(ctx, api.Public(s.log, s.publicURL, s.signIns)), linkServer
 }
 
-// tell sends the owner the text in the default channel, and logs a text it could not send: a sign-in that ends
-// has nobody else to tell.
-func (s *server) tell(ctx context.Context, text string) {
-	if err := s.agent.Tell(ctx, text); err != nil {
-		s.log.Error("tell the owner", "error", err)
+// notify gives Duq the text as a notice, and logs a notice the agent could not take: a sign-in that ends has nobody
+// to return the error to.
+func (s *server) notify(ctx context.Context, text string) {
+	if err := s.agent.Notify(ctx, text); err != nil {
+		s.log.Error("notify Duq", "error", err)
 	}
 }
 

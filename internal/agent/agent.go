@@ -23,7 +23,7 @@ import (
 // errNoOwner stops the start of a core whose database has no owner.
 var errNoOwner = errors.New("no owner is paired; run the install command on the server")
 
-// errNotStarted is the error of Run and Tell called before Start has returned.
+// errNotStarted is the error of Run and Notify called before Start has returned.
 var errNotStarted = errors.New("agent: not started")
 
 // Limits bound the context of a model call.
