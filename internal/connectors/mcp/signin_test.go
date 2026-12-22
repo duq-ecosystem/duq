@@ -240,6 +240,33 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	}
 }
 
+func TestPipelineATokenEndpointThatNamesAnErrorEndsTheSignInAsARefusal(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.Handle("/", protected(t, &authorization{}, true))
+	mux.HandleFunc("auth.test/token", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		if _, err := w.Write([]byte(`{"error":"invalid_grant","error_description":"used"}`)); err != nil {
+			t.Error(err)
+		}
+	})
+	c := New(handlerTransport{t: t, handler: mux}, timeout, resultLimit, bodyLimit, discard)
+	kept := &grants{}
+
+	_, err := c.SignIn(t.Context(), connectors.Server{
+		URL: "https://server.test/mcp", Transport: "streamable-http",
+		OAuth: &connectors.OAuth{Client: client, Grants: kept},
+	}, func(_ context.Context, _, state string) (connectors.Authorization, error) {
+		return connectors.Authorization{Code: "code", State: state}, nil
+	})
+
+	var refused connectors.RefusalError
+	if want := (connectors.RefusalError{Code: "invalid_grant", Description: "used"}); !errors.As(err, &refused) || refused != want || len(kept.kept) != 0 {
+		t.Errorf("SignIn() = %v and kept %s; want an error that holds %+v and no grant", err, kept.kept, want)
+	}
+}
+
 // downTransport fails every request to the host down.test and serves the others with its handler.
 type downTransport struct {
 	handlerTransport

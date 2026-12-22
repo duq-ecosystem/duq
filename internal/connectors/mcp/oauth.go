@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"sync"
@@ -24,10 +25,15 @@ type grant struct {
 }
 
 // SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and returns
-// the tools the server lists. The session is bounded by ctx alone.
+// the tools the server lists. The session is bounded by ctx alone. An answer of the token endpoint that names an error
+// is connectors.RefusalError of its code and description.
 func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
 	var out []connectors.Definition
-	if _, err := c.open(ctx, s, fetch, list(&out)); err != nil {
+	_, err := c.open(ctx, s, fetch, list(&out))
+	if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok && refused.ErrorCode != "" {
+		return nil, connectors.RefusalError{Code: refused.ErrorCode, Description: refused.ErrorDescription}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return out, nil
