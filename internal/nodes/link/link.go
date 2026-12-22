@@ -119,14 +119,14 @@ func answered(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	switch code := status.Code(err); {
-	case code == codes.Canceled:
+	s := status.Convert(err)
+	if s.Code() == codes.Canceled {
 		return fmt.Errorf("%w: %w", errDisconnected, err)
-	case code == codes.Unavailable:
-		return nodes.ErrNotConnected
-	default:
-		return &nodes.RemoteError{Cause: status.Convert(err).Message()}
 	}
+	if s.Code() == codes.Unavailable {
+		return nodes.ErrNotConnected
+	}
+	return &nodes.RemoteError{Cause: s.Message()}
 }
 
 // Authenticate is the stream interceptor of the server the nodes open their tunnels on. The name must be a
