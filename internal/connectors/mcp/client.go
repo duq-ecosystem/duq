@@ -87,8 +87,8 @@ func (c *Client) session(ctx context.Context, s connectors.Server, work func(con
 // closes it. It returns the transport of the session, which notes what the server answered, and the error of work; a
 // failed close is logged with the host of the server.
 func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors.Fetch, work func(context.Context, *sdk.ClientSession) error) (*headers, error) {
-	rt := &headers{base: c.transport, values: s.Headers, body: c.body}
 	u, err := url.Parse(s.URL)
+	rt := &headers{base: c.transport, values: s.Headers, body: c.body, origin: u}
 	if err != nil {
 		return rt, err
 	}
@@ -134,17 +134,22 @@ func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuth
 	}
 }
 
-// headers is an http.RoundTripper that sets the server's headers on every request, notes a response with the
-// status 401, and fails a read of a response past body bytes, noting it as exceeded.
+// headers is an http.RoundTripper that sets the server's headers on every request to the scheme and host of the
+// server's address, origin, and makes no request to another; it notes a response with the status 401, and fails a
+// read of a response past body bytes, noting it as exceeded.
 type headers struct {
 	base         http.RoundTripper
 	values       map[string]string
+	origin       *url.URL
 	body         int64
 	unauthorized atomic.Bool
 	exceeded     atomic.Bool
 }
 
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != h.origin.Scheme || req.URL.Host != h.origin.Host {
+		return nil, fmt.Errorf("the server sent Duq to another address: %s", req.URL.Host)
+	}
 	req = req.Clone(req.Context())
 	for name, value := range h.values {
 		req.Header.Set(name, value)
