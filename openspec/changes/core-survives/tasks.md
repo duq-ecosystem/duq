@@ -44,7 +44,7 @@ is carried over unchanged already has its test.
 - [x] 5.2 `Pipeline: A call started before a stop is told to the model as interrupted`
 - [x] 5.3 `Pipeline: A later call still sees the interrupted call`
 - [x] 5.4 `Pipeline: A journal written before tool.started is read as it is`
-- [ ] 5.5 `Pipeline: An approved call whose provider fails is told to the model as an error`; remove the test of the approved call told as a failed turn
+- [x] 5.5 `Pipeline: An approved call whose provider fails is told to the model as an error`; remove the test of the approved call told as a failed turn
 - [ ] 5.6 `Pipeline: A card that cannot be edited is closed by the owner's next message` (D-6); the approvals hold the default channel's `channel.Approvals`: remove `approvals.cards`, `Agent.cards` and their errors
 - [ ] 5.7 `Pipeline: A card that cannot be sent is closed as unshown and told to the model`; the fold shortens the cards a turn owes: remove `unshown`'s copy and `decidedApproval`
 
