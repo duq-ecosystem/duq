@@ -146,7 +146,7 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 				p.Limits = Limits{Tokens: c.limit}
 				seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("hi")}))
 				add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-				add(t, p.Journal, stored(seq, modelReplied, `{"message":{"role":"assistant","parts":[{"type":"text","text":"hello"}]},"usage":{"input_tokens":7,"output_tokens":3},"session":"kept"}`))
+				add(t, p.Journal, stored(seq, modelReplied, `{"message":{"role":"assistant","parts":[{"type":"text","content":"hello"}]},"usage":{"input_tokens":7,"output_tokens":3},"session":"kept"}`))
 				add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 				add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
 				eng := replying(func(string) (string, dialog.Usage, error) { return "ok", dialog.Usage{}, nil })

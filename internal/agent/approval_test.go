@@ -64,6 +64,17 @@ func asked(t *testing.T, j journal.Journal, id, arguments, shown string) {
 	}
 }
 
+// approvedPress appends to the journal, as it is stored, the owner's press approving the approval 1-1 and its
+// decision, and returns the seq of the turn of the press.
+func approvedPress(t *testing.T, j journal.Journal) int64 {
+	t.Helper()
+	seq := add(t, j, input(t, "example:10", inputData{
+		Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
+	}))
+	add(t, j, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+	return seq
+}
+
 // press is the owner's press id on the approval.
 func press(id, approvalID string, approved bool) channel.Inbound {
 	return channel.Inbound{ID: id, Sender: owner, Address: owner, Press: channel.ApprovalPress{ID: approvalID, Approved: approved}}
@@ -233,10 +244,7 @@ func TestPipelineARestartAfterToolExecutionDoesNotRunTheToolTwice(t *testing.T) 
 		mem := deleteNote(tools.Result{Content: "should not run"}, nil)
 		eng := enginetest.New(enginetest.Answer("All set."))
 		p := approving(t, ch, mem, eng)
-		seq := add(t, p.Journal, input(t, "example:10", inputData{
-			Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
-		}))
-		add(t, p.Journal, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+		seq := approvedPress(t, p.Journal)
 		add(t, p.Journal, stored(seq, toolStarted, `{"id":"1-1"}`))
 		add(t, p.Journal, stored(seq, toolExecuted, `{"id":"1-1","tool":"delete_note","content":"already deleted","is_error":false}`))
 
@@ -285,10 +293,7 @@ func TestPipelineACallStartedBeforeAStopIsToldToTheModelAsInterrupted(t *testing
 		mem := deleteNote(tools.Result{Content: "should not run"}, nil)
 		eng := enginetest.New(enginetest.Answer("Checked."))
 		p := approving(t, ch, mem, eng)
-		seq := add(t, p.Journal, input(t, "example:10", inputData{
-			Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
-		}))
-		add(t, p.Journal, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+		seq := approvedPress(t, p.Journal)
 		add(t, p.Journal, stored(seq, toolStarted, `{"id":"1-1"}`))
 
 		if err := running(t, p)(); err != nil {
@@ -329,10 +334,7 @@ func TestALaterCallSeesTheOutcomeOfAnAnsweredApprovalAsTheJournalHoldsIt(t *test
 				ch := channeltest.New("example")
 				eng := enginetest.New(enginetest.Answer("ok"))
 				p := approving(t, ch, deleteNote(tools.Result{}, nil), eng)
-				seq := add(t, p.Journal, input(t, "example:10", inputData{
-					Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
-				}))
-				add(t, p.Journal, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+				seq := approvedPress(t, p.Journal)
 				for _, e := range c.call {
 					e.Turn = seq
 					add(t, p.Journal, e)
