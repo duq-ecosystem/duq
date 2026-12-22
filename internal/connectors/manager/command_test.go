@@ -64,11 +64,22 @@ func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 
 	usage := run(t, f.manager, "connectors", "a b c d")
 	key := run(t, f.manager, "key", "a")
+	f.waiting(t, "", token)
 
 	if lines := strings.Split(usage, "\n"); len(lines) != 5 || !strings.HasPrefix(lines[0], "/connectors — ") {
 		t.Errorf("/connectors a b c d replied %q; want the usage of its five forms, the first line beginning /connectors — ", usage)
 	}
 	if key != "/key <name> <key> — give a server the key it waits for" {
 		t.Errorf("/key a replied %q; want %q", key, "/key <name> <key> — give a server the key it waits for")
+	}
+	// A key is one word: one of several words, or broken by a line break, is a form /key does not know, and nothing
+	// of it is kept.
+	for _, words := range []string{"srv abc def", "srv abc\ndef"} {
+		if got := run(t, f.manager, "key", words); got != key {
+			t.Errorf("/key %s replied %q; want the usage %q", words, got, key)
+		}
+	}
+	if secret, err := f.secrets.Get(t.Context(), f.key(t, "srv")); err == nil {
+		t.Errorf("Get(%q) of the secrets = %q, nil; want no key kept", "connector/srv", secret)
 	}
 }

@@ -171,7 +171,7 @@ func TestPipelineADefinitionWhoseSchemaCannotBeReadIsLeftOut(t *testing.T) {
 	if want := "srv.test is connected as srv-test with 1 tool: good.\nLeft out: bad\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
 	}
-	if want := "srv.test: new none; changed none; gone none."; refreshErr != nil || refreshed != want {
+	if want := "srv.test: new none; changed none; gone none.\nLeft out: bad"; refreshErr != nil || refreshed != want {
 		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv-test", refreshed, refreshErr, want)
 	}
 	if tools, want := f.states(t, "srv-test"), map[string]connectors.State{"good": connectors.Asks}; !reflect.DeepEqual(tools, want) {

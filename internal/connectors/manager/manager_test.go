@@ -581,6 +581,58 @@ func TestARefreshKeepsWhatDidNotChangeAndAsksForWhatDid(t *testing.T) {
 	}
 }
 
+// Pipeline: A refresh of a connector that is not connected asks its server nothing.
+func TestARefreshOfAConnectorThatIsNotConnectedAsksItsServerNothing(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		headers []connectors.Header
+		signIn  string
+		want    string
+	}{
+		{name: "a_key", headers: []connectors.Header{token}, want: "Srv is not refreshed: waits for a key."},
+		{name: "a_sign_in", signIn: "https://as.test/authorize", want: "Srv is not refreshed: waits for a sign-in."},
+		{name: "nothing", want: "Srv is not refreshed: not connected."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("x")})
+			f.waiting(t, "", c.headers...)
+			if c.signIn != "" {
+				if _, err := f.store.SetSignIn(t.Context(), f.kept(t, "srv"), c.signIn); err != nil {
+					t.Fatalf("SetSignIn(%q) = %v; want nil", c.signIn, err)
+				}
+			}
+
+			got, err := f.manager.Refresh(t.Context(), "srv")
+
+			if err != nil || got != c.want {
+				t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", got, err, c.want)
+			}
+			if asked, kept := f.servers.Requests("https://srv.test/mcp"), f.states(t, "srv"); len(asked) != 0 || len(kept) != 0 || f.kept(t, "srv").Connected {
+				t.Errorf("after the refresh the server was asked %+v and srv keeps the tools %v; want no request, no tool and srv not connected", asked, kept)
+			}
+		})
+	}
+}
+
+// Pipeline: A refresh names the tools it left out.
+func TestARefreshNamesTheToolsItLeftOut(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Free, "x", "y")
+	tools := definitions("x", "y")
+	tools[1].Description = strings.Repeat("d", 16385)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: tools})
+
+	got, err := f.manager.Refresh(t.Context(), "srv")
+
+	if want := "Title of srv: new none; changed none; gone y.\nLeft out: y"; err != nil || got != want {
+		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", got, err, want)
+	}
+}
+
 func TestARefreshOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
