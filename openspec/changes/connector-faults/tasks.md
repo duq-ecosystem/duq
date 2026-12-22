@@ -65,7 +65,7 @@ Each task removes code; the tests named stay green, and no new behaviour is adde
 - [x] 3.1 `AGENTS.md`: the row of `cmd/duq` names `featured.go` as the shipped list and no `featured.json`; the
   row of `internal/connectors/manager` no longer says that `New` refuses a shipped server; the row of
   `internal/connectors/connectorstest` names the contracts of the servers and of the registry
-- [ ] 3.2 Build, linter, `go test -short -race -count=1 ./...`, the integration tests, govulncheck,
+- [x] 3.2 Build, linter, `go test -short -race -count=1 ./...`, the integration tests, govulncheck,
   `openspec validate --all --strict`; the count of working lines and of the linter's violations before and
   after, for the pull request
 
