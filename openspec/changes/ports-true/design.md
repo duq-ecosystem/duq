@@ -225,8 +225,10 @@ Three files move from `cmd/duq-node` to the new package and export what `cmd/duq
 
 `cmd/duq-node/node.go` builds `node.NewService(cfg.Name, p.revision, log, host.Installation{},
 host.Readiness(cfg.NotifySocket))`; `main.go` calls `host.InstallUnit`. The tests of the refusals of
-`duq-node install` stay in `cmd/duq-node`, for they call the program's function. `host` has no unit test of its own:
-everything past the refusals starts `systemctl` or `duq`, which only the production installation shows.
+`duq-node install` stay in `cmd/duq-node`, for they call the program's function. The unit tests of `host` hold the
+environment of the switch and the readiness under no service manager; `test/integration` holds the datagram
+`READY=1` on a socket of the test and the error of a socket nobody listens on. Starting `systemctl` and `duq`
+only the production installation shows.
 
 ### D-9 The linter
 
@@ -292,7 +294,7 @@ type Peer struct {
 func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func(name nodes.Name, peer Peer) (leave func())))
 ```
 
-The cases are the seven of the scenario `Pipeline: The link and the nodes in memory keep one contract`, each with
+The cases are the eight of the scenario `Pipeline: The link and the nodes in memory keep one contract`, each with
 one outcome; a `*RemoteError` is checked by its cause and by its whole text, which is the cause alone. `Name(t,
 text)` of `nodestest` is the one helper of a test that parses a name or ends the test; the tests of the contract, of
 the lookup, of the link, of the node and of `test/integration` use it. For the nodes

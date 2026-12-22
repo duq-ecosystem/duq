@@ -92,7 +92,7 @@ away, and the context's error for an ended context. The request identifier is on
   and switches; a node that fails with `boom` is a `*RemoteError` of that text for each method; a node taken away is
   `ErrNotConnected`; a request waiting when its node is taken away is a `*RemoteError` of the cause
   `node disconnected`, whose text is that cause alone; and a context ended before the call is the context's error,
-  for a name with a node and for a name without one
+  for a name with a node and for a name without one, as is a context that ends while its request waits
 
 ### Requirement: The ports Installation and Readiness of the node
 
