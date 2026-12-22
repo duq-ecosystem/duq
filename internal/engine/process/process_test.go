@@ -54,3 +54,22 @@ func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 		t.Errorf("the log holds %q; want the line engine exited with exit status 2", written.String())
 	}
 }
+
+func TestAProcessThatExitedIsSignalledNoMore(t *testing.T) {
+	t.Parallel()
+	log, _ := logTo()
+	kills := 0
+	p := exiting(nil, func() error { kills++; return nil }, log)
+	if err := p.Err(); err != nil {
+		t.Fatalf("Err() = %v; want nil", err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Errorf("Kill() after the exit = %v; want nil", err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Errorf("Stop() after the exit = %v; want nil", err)
+	}
+	if kills != 0 {
+		t.Errorf("Kill() and Stop() after the exit signalled the runtime %d times; want 0", kills)
+	}
+}
