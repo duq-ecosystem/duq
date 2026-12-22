@@ -271,3 +271,34 @@ func TestADefaultChannelThatCannotPairIsRefusedBeforeEnvIsWritten(t *testing.T) 
 		}
 	}
 }
+
+func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []struct {
+		name, service, profiles string
+		start                   []string
+	}{
+		{name: provider, service: "duq", start: []string{"--profile runtime rm --stop --force engine", "up -d --wait"}},
+		{name: withRuntime, service: "engine", profiles: "runtime", start: []string{"up -d --wait"}},
+	} {
+		o, s := installer(t, installation(engine.name), nil, "", &strings.Builder{})
+		if err := install.Run(t.Context(), o); err != nil {
+			t.Fatalf("Run on the engine %s = %v; want nil", engine.name, err)
+		}
+		if !slices.Contains(s.calls, call{kind: "status", args: engine.service + " login"}) {
+			t.Errorf("Run on the engine %s ran %v; want the status of login in the service %s", engine.name, s.calls, engine.service)
+		}
+		if profiles := env(t, o.Dir)["COMPOSE_PROFILES"]; profiles != engine.profiles {
+			t.Errorf("COMPOSE_PROFILES after Run on the engine %s is %q; want %q", engine.name, profiles, engine.profiles)
+		}
+		var start []string
+		for _, c := range s.calls {
+			if c.kind == "compose" && !strings.HasPrefix(c.args, "cp ") {
+				start = append(start, c.args)
+			}
+		}
+		if !slices.Equal(start, engine.start) {
+			t.Errorf("Run on the engine %s started the stack by %q; want %q", engine.name, start, engine.start)
+		}
+	}
+}
