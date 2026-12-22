@@ -625,6 +625,9 @@ func TestPipelineASignInNobodyFinishedIsTold(t *testing.T) {
 		if got, err := f.manager.List(t.Context()); err != nil || got != "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in" {
 			t.Errorf("List() = %q, %v; want %q, nil", got, err, "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in")
 		}
+		if f.code() {
+			t.Errorf("Authorize(%q) after the sign-in's time = true; want its wait ended", "1")
+		}
 	})
 }
 
@@ -952,6 +955,27 @@ func TestPipelineAWaitCutAfterTheLinkIsDuqsFailure(t *testing.T) {
 		want := `Duq failed while signing in to "srv.test": `
 		if told := <-f.notices; !strings.HasPrefix(told, want) || !strings.Contains(told, "the return of the sign-in failed") {
 			t.Errorf("the notice was %q; want %q followed by the failure of the return", told, want)
+		}
+		if asked := f.ret.Awaited(); asked != 1 {
+			t.Errorf("the hub was asked %d waits; want 1", asked)
+		}
+	})
+}
+
+func TestPipelineTheOutcomeOfTheHubEndsTheSignIn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
+		}
+
+		f.ret.Authorize("1", connectors.Authorization{Code: "c1", State: "1"})
+		<-f.notices
+
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); err != nil || grant != `{"code":"c1"}` {
+			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant of the exchanged code c1", "oauth/srv-test", grant, err)
 		}
 	})
 }

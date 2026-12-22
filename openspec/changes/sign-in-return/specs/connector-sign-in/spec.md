@@ -67,9 +67,21 @@ The core SHALL expect the hub to refuse a wait with 400 for an empty `state`, 40
 
 ### Requirement: A failure of the hub is Duq's failure
 
-When the hub refuses a wait, cannot be reached, or ends a wait without an outcome, the sign-in SHALL end as Duq's
-failure: with a link given, the notice `Duq failed while signing in to "<title>": <cause>`, the cause naming the
-return of the sign-in; before a link, the error of the request that began it. Nothing SHALL retry the wait.
+When the hub refuses a wait, redirects it, cannot be reached, ends it without an outcome, or answers an outcome of
+another `state` or with neither a `code` nor an `error`, the sign-in SHALL end as Duq's failure: with a link given,
+the notice `Duq failed while signing in to "<title>": <cause>`, the cause naming the return of the sign-in; before a
+link, the error of the request that began it. Nothing SHALL retry or follow the wait.
+
+#### Scenario: Pipeline: A redirect of the hub is not followed
+- **GIVEN** a hub that answers the wait 301, 307 or 308 with a `Location`
+- **WHEN** `Await` is called
+- **THEN** it returns an error that carries `connectors.ErrReturn` and names the status, `ready` was not called, and
+  one request was made
+
+#### Scenario: Pipeline: An outcome that is no outcome of the state is Duq's failure
+- **GIVEN** a wait for the `state` `s1` answered 200
+- **WHEN** its body is `{}`, `null`, `{"state":"s1"}` or `{"code":"c1","state":"s2"}`
+- **THEN** `Await` returns an error that carries `connectors.ErrReturn`, and no authorization
 
 #### Scenario: Pipeline: A hub that refuses the wait fails the request
 - **GIVEN** a hub that answers the wait 503

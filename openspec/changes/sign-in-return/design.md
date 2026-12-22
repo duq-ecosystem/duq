@@ -131,7 +131,9 @@ does not answer in it ends the sign-in as one that did not start in time, as tod
   owner's browser returns after a sign-in to an MCP server and where Duq takes its outcome.", and no `DUQ_PUBLIC_*`.
   `deploy/compose.yaml` passes `DUQ_HUB_URL: ${DUQ_HUB_URL:?}` to the core.
 - `deploy/.env.example` holds `DUQ_HUB_URL` set to the product's site, the one place that address is
-  written (the lead's decision a); every example of specs, tests and documents is `https://duq.example`.
+  written (the lead's decision a); every example of specs, tests and documents is `https://duq.example`. The rule of
+  `AGENTS.md` that no file holds a real hostname names this value as its one exception: the one value every
+  installation takes as it is.
 
 ### D-6 Dynamic registration and pre-registered clients
 

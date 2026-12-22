@@ -15,6 +15,7 @@ type Return struct {
 	Refused error
 	mu      sync.Mutex
 	waits   map[string]chan returned
+	awaited int
 }
 
 // returned is what a wait is handed: an authorization, or the error it ends with.
@@ -38,6 +39,7 @@ func (r *Return) Await(ctx context.Context, state string, ready func()) (connect
 	}
 	got := make(chan returned, 1)
 	r.mu.Lock()
+	r.awaited++
 	if _, ok := r.waits[state]; ok {
 		r.mu.Unlock()
 		return connectors.Authorization{}, errors.New("a wait of the state is under way")
@@ -56,6 +58,13 @@ func (r *Return) Await(ctx context.Context, state string, ready func()) (connect
 		r.mu.Unlock()
 		return connectors.Authorization{}, ctx.Err()
 	}
+}
+
+// Awaited returns how many waits were asked.
+func (r *Return) Awaited() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.awaited
 }
 
 // Authorize hands the wait of the state, once, the authorization, and reports whether a wait of it was under way.
