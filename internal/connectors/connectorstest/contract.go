@@ -1,15 +1,19 @@
-// Package connectorstest holds the contract of the store of connectors as one suite of tests, and the store in memory
-// that passes it; and the servers (Servers, Server, Request) and the registry (Registry) in memory that a test
-// prepares to answer for the outside. It is imported by tests only.
+// Package connectorstest holds the contracts of the store of connectors, of the servers and of the registry, each as
+// one suite of tests, and the store, the servers (Servers, Server, Request) and the registry (Registry) in memory that
+// pass them, which a test prepares to answer for the outside. It is imported by tests only.
 package connectorstest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Stores is a store of the connectors and of their tools.
@@ -258,4 +262,129 @@ func setState(t *testing.T, s Stores, name string, st connectors.State, tools ..
 	if err := s.SetState(t.Context(), name, tools, st); err != nil {
 		t.Fatalf("SetState(%q, %v, %v) = %v; want nil", name, tools, st, err)
 	}
+}
+
+// ServersContract runs the contract of the port connectors.Servers against what open returns, new for each case: the
+// servers, and where the server that serves s is reached. Of s, the contract sets the tools, the result of a call,
+// and the error connectors.ErrUnauthorized of a server that asks for a sign-in.
+func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors.Servers, connectors.Server)) {
+	t.Helper()
+	listed := []connectors.Definition{
+		{Name: "a", Description: "Does a", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "b", Description: "Does b", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	}
+	signing := Server{Tools: listed, Err: connectors.ErrUnauthorized}
+	scenarios := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{name: "the_tools_a_server_lists_are_returned", run: func(t *testing.T) {
+			servers, at := open(t, Server{Tools: listed})
+
+			got, err := servers.Tools(t.Context(), at)
+
+			if err != nil || !reflect.DeepEqual(got, listed) {
+				t.Errorf("Tools() = %+v, %v; want %+v, nil", got, err, listed)
+			}
+		}},
+		{name: "a_call_returns_the_servers_result", run: func(t *testing.T) {
+			servers, at := open(t, Server{Tools: listed, Result: tools.Result{Content: "found"}})
+
+			got, err := servers.Call(t.Context(), at, "b", json.RawMessage(`{"q":"w"}`))
+
+			if err != nil || got != (tools.Result{Content: "found"}) {
+				t.Errorf("Call(b) = %+v, %v; want the result found, nil", got, err)
+			}
+		}},
+		{name: "a_server_that_answers_401_is_unauthorized", run: func(t *testing.T) {
+			servers, at := open(t, signing)
+
+			if _, err := servers.Tools(t.Context(), at); !errors.Is(err, connectors.ErrUnauthorized) {
+				t.Errorf("Tools() of a server that answers 401 = %v; want %v", err, connectors.ErrUnauthorized)
+			}
+		}},
+		{name: "a_sign_in_over_sse_is_no_sign_in", run: func(t *testing.T) {
+			servers, at := open(t, signing)
+			at.Transport, at.OAuth = connectors.SSE, unsigned(&grants{})
+
+			_, err := servers.SignIn(t.Context(), at, func(context.Context, string, string) (connectors.Authorization, error) {
+				t.Error("SignIn() over SSE asked the fetch; want no sign-in")
+				return connectors.Authorization{}, nil
+			})
+
+			if !errors.Is(err, connectors.ErrNoSignIn) {
+				t.Errorf("SignIn() over SSE = %v; want %v", err, connectors.ErrNoSignIn)
+			}
+		}},
+		{name: "a_sign_in_gives_fetch_a_link_with_its_state_keeps_the_grant_and_returns_the_tools", run: func(t *testing.T) {
+			servers, at := open(t, signing)
+			kept := &grants{}
+			at.OAuth = unsigned(kept)
+			var link, given string
+
+			got, err := servers.SignIn(t.Context(), at, func(_ context.Context, l, state string) (connectors.Authorization, error) {
+				link, given = l, state
+				return connectors.Authorization{Code: "code", State: state}, nil
+			})
+
+			if err != nil || !reflect.DeepEqual(got, listed) {
+				t.Errorf("SignIn() = %+v, %v; want %+v, nil", got, err, listed)
+			}
+			if u, err := url.Parse(link); err != nil || given == "" || u.Query().Get("state") != given {
+				t.Errorf("SignIn() gave the fetch the link %q and the state %q; want a link with its state", link, given)
+			}
+			if len(kept.kept) != 1 {
+				t.Errorf("SignIn() kept the grants %s; want one", kept.kept)
+			}
+		}},
+		{name: "the_error_of_a_keep_that_fails_is_in_the_error_of_the_sign_in", run: func(t *testing.T) {
+			servers, at := open(t, signing)
+			broken := errors.New("the store is broken")
+			at.OAuth = unsigned(&grants{failed: broken})
+
+			_, err := servers.SignIn(t.Context(), at, func(_ context.Context, _, state string) (connectors.Authorization, error) {
+				return connectors.Authorization{Code: "code", State: state}, nil
+			})
+
+			if !errors.Is(err, broken) {
+				t.Errorf("SignIn() whose Keep fails = %v; want an error that holds %v", err, broken)
+			}
+		}},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t) })
+	}
+}
+
+// unsigned returns the OAuth of a server Duq has not signed in to, whose grants are g.
+func unsigned(g *grants) *connectors.OAuth {
+	return &connectors.OAuth{
+		Client: connectors.ClientMetadata{
+			ClientID: "https://duq.test/oauth/client.json", ClientName: "Duq", RedirectURIs: []string{"https://duq.test/oauth/callback"},
+			GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}, TokenEndpointAuthMethod: "none",
+		},
+		Grants: g,
+	}
+}
+
+// grants are the grants of a server of the contract, kept in memory, or refused with failed when it is not nil.
+type grants struct {
+	mu     sync.Mutex
+	kept   []json.RawMessage
+	failed error
+}
+
+func (g *grants) Keep(_ context.Context, grant json.RawMessage) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.failed != nil {
+		return g.failed
+	}
+	g.kept = append(g.kept, grant)
+	return nil
+}
+
+// Renew is not asked by the contract, which signs in with no kept grant.
+func (*grants) Renew(context.Context, func(json.RawMessage) (json.RawMessage, error)) error {
+	return errors.New("the contract of the servers renews no grant")
 }
