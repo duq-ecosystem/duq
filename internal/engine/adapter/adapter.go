@@ -4,11 +4,15 @@ package adapter
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -124,4 +128,13 @@ type Adapter struct {
 	Runtime bool
 	// Setup is what the installer needs.
 	Setup Setup
+}
+
+// Named returns the adapter of adapters named name; an unknown name is an error that names the engines there are.
+func Named(adapters map[string]Adapter, name string) (Adapter, error) {
+	adapter, ok := adapters[name]
+	if !ok {
+		return Adapter{}, fmt.Errorf("unknown engine %q: one of %s", name, strings.Join(slices.Sorted(maps.Keys(adapters)), ", "))
+	}
+	return adapter, nil
 }

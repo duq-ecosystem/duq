@@ -74,7 +74,7 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 // its owner is an error that names what for: an installation without a terminal would replace the files of the
 // directory and then fail at the question.
 func unattended(ctx context.Context, o DeployOptions, engine string) error {
-	adapter, err := engineAdapter(o.Engines, engine)
+	adapter, err := engineadapter.Named(o.Engines, engine)
 	if err != nil {
 		return err
 	}

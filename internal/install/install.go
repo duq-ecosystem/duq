@@ -144,7 +144,7 @@ func configure(ctx context.Context, o Options) (configured, error) {
 	if err != nil {
 		return configured{}, fmt.Errorf("%s: %w", keyDefaultChannel, err)
 	}
-	adapter, err := engineAdapter(o.Engines, c.value(keyEngine))
+	adapter, err := engineadapter.Named(o.Engines, c.value(keyEngine))
 	if err != nil {
 		return configured{}, fmt.Errorf("%s: %w", keyEngine, err)
 	}

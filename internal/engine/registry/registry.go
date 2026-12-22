@@ -2,7 +2,6 @@
 package registry
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 
@@ -22,13 +21,7 @@ func Adapters() map[string]adapter.Adapter {
 }
 
 // Get returns the adapter registered under name.
-func Get(name string) (adapter.Adapter, error) {
-	a, ok := Adapters()[name]
-	if !ok {
-		return adapter.Adapter{}, fmt.Errorf("no engine adapter named %q", name)
-	}
-	return a, nil
-}
+func Get(name string) (adapter.Adapter, error) { return adapter.Named(Adapters(), name) }
 
 // Names returns the names of the registered adapters, sorted.
 func Names() []string {

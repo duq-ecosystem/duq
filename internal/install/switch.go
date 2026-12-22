@@ -27,7 +27,7 @@ type SwitchOptions struct {
 // already names the engine is left as it is. It asks nothing; a check that fails ends it before .env is written, and a
 // stack that does not start ends it after: the switch run again starts the stack.
 func Switch(ctx context.Context, o SwitchOptions, name string) error {
-	adapter, err := engineAdapter(o.Engines, name)
+	adapter, err := engineadapter.Named(o.Engines, name)
 	if err != nil {
 		return err
 	}

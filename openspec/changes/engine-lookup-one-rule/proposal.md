@@ -13,18 +13,12 @@ and `duq switch`, and without them by the core and `duq login`, where the owner 
 `ports-true` named the duplicate and left it "for a change after those are archived", because the two texts are
 pinned by scenarios.
 
-## Open question for the project owner
+## The decision
 
-**One text for an unknown engine, in every program, or the two texts as they are?**
-
-This change is written with the first answer, by recommendation: the one text is the installer's,
+One text for an unknown engine, in every program: the installer's,
 `unknown engine "<name>": one of <the names, sorted>`, since it is the one that tells what to write instead. The
-core then ends with `duq: DUQ_ENGINE: unknown engine "nothing": one of antigravity, claude, native`.
-
-With the second answer the duplicate stays as it is, since one lookup cannot answer in two texts, and this change is
-closed.
-
-No code is written before the answer.
+core then ends with `duq: DUQ_ENGINE: unknown engine "nothing": one of antigravity, claude, native`. One rule is one
+function, and one function answers in one text.
 
 ## What Changes
 
@@ -68,8 +62,8 @@ Dependencies: none added, none removed.
 Deliberately absent:
 
 - No change of the channel adapters: `registry.Get` of `internal/channel/registry` (`no channel adapter named "x"`)
-  and `install.channelInstall` (`unknown channel "x": one of …`) are the same duplicate, and `channel-process`
-  rewrites how a channel is found; it is not touched here.
+  and `install.channelInstall` (`unknown channel "x": one of …`) are the same duplicate in other packages, with
+  another type; it is the change `channel-lookup-one-rule`.
 - No change of what `/engine <name>` answers in the chat: the node's switch already answers `unknown engine "gpt"`
   (`engine-command`).
 - No variable, no list of the engines kept anywhere but the registry's map.
