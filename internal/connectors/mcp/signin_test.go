@@ -336,3 +336,27 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 		t.Errorf("Tools() with an unreachable token endpoint = %v; want the error %q of the token endpoint, not %v", err, "unreachable", connectors.ErrUnauthorized)
 	}
 }
+
+// failingGrants are grants whose renewal fails with err, as a store that fails does.
+type failingGrants struct{ err error }
+
+func (failingGrants) Keep(context.Context, json.RawMessage) error { return nil }
+
+func (g failingGrants) Renew(context.Context, func(json.RawMessage) (json.RawMessage, error)) error {
+	return g.err
+}
+
+func TestPipelineARenewalTheStoreFailsIsTheCallsError(t *testing.T) {
+	t.Parallel()
+	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})},
+		timeout, resultLimit, bodyLimit, discard)
+	broken := errors.New("the store is broken")
+	oauth := expired("https://auth.test/token")
+	oauth.Grants = failingGrants{err: broken}
+
+	_, err := c.Call(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}, "c", json.RawMessage(`{}`))
+
+	if !errors.Is(err, broken) || errors.Is(err, connectors.ErrUnauthorized) {
+		t.Errorf("Call() with a renewal the store fails = %v; want an error that holds %v and is not %v", err, broken, connectors.ErrUnauthorized)
+	}
+}
