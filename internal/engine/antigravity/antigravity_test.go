@@ -206,6 +206,38 @@ var conversation = engine.Request{System: "System text.", Messages: []dialog.Mes
 	dialog.TextMessage(dialog.User, "hi"), dialog.TextMessage(dialog.Assistant, "hello"), dialog.TextMessage(dialog.User, "next"),
 }}
 
+func TestTheInputOfACallHoldsWhatTheRuntimeReadAndWroteOfItsCache(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		reported acp.Usage
+		want     dialog.Usage
+	}{
+		{
+			name:     "read_and_written",
+			reported: acp.Usage{InputTokens: 1200, OutputTokens: 50, CachedReadTokens: acp.Ptr[int64](1000), CachedWriteTokens: acp.Ptr[int64](100)},
+			want:     dialog.Usage{InputTokens: 2300, OutputTokens: 50, CacheReadInputTokens: 1000},
+		},
+		{
+			name:     "read",
+			reported: acp.Usage{InputTokens: 2146, OutputTokens: 7, CachedReadTokens: acp.Ptr[int64](12924)},
+			want:     dialog.Usage{InputTokens: 15070, OutputTokens: 7, CacheReadInputTokens: 12924},
+		},
+		{
+			name:     "no_cache",
+			reported: acp.Usage{InputTokens: 7, OutputTokens: 3},
+			want:     dialog.Usage{InputTokens: 7, OutputTokens: 3},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := usage(&c.reported); got != c.want {
+				t.Fatalf("usage = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 	t.Parallel()
 	answered := acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}
@@ -220,7 +252,7 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 	}{
 		{
 			name: "answer", agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentThoughtText("Plan"), acp.UpdateAgentMessageText("Hello")}, response: answered},
-			want: engine.Reply{Message: engine.Message(true, "Plan", "Hello"), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+			want: engine.Reply{Message: engine.Message(true, "Plan", "Hello"), Usage: dialog.Usage{InputTokens: 2200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
 		},
 		{
 			name:  "no_usage",
@@ -229,7 +261,7 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 		},
 		{
 			name: "no_text_the_application_decides_on", agent: &acpAgent{response: answered},
-			want: engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+			want: engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 2200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
 		},
 		{name: "cut_off", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, err: engine.ErrCutOff},
 		{name: "refused", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, err: engine.ErrRefused},

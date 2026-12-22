@@ -73,8 +73,9 @@ func (m Message) HasToolParts() bool {
 	return slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Type == ToolCall || p.Type == ToolResponse })
 }
 
-// Usage is the token counts a model call reports. CacheReadInputTokens is the input tokens the runtime reported as
-// read from its prompt cache, zero when it reported none; it is never added to InputTokens.
+// Usage is the token counts a model call reports. InputTokens is the whole input the call sent, what the runtime read
+// from and wrote to its prompt cache included. CacheReadInputTokens is the part of it the runtime reported as read
+// from its prompt cache, zero when it reported none; it is never above InputTokens and never added to it again.
 type Usage struct {
 	InputTokens          int64 `json:"input_tokens"`
 	OutputTokens         int64 `json:"output_tokens"`
