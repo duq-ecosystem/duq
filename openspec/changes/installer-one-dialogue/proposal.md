@@ -62,5 +62,5 @@ Nothing. No table, no column, no secret, no variable.
 ## Impact
 
 Code: `internal/install` (`ports.go`, `install.go`), `internal/install/compose` (`compose.go`),
-`cmd/duq/install.go`.
+`cmd/duq/install.go`. Tests: `test/compose/status_test.go`, the dialogue of the stack on the real Docker Compose.
 Configuration: none. Dependencies: none. Migrations: none.
