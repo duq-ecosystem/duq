@@ -77,7 +77,6 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_ENGINE_DIR":                t.TempDir(),
 		"DUQ_ENGINE_TIMEOUT":            "600",
 		"DUQ_ENGINE_ADDR":               "engine.invalid:9091",
-		"DUQ_CONTEXT_LIMIT":             "150000",
 		"DUQ_CONTEXT_KEEP_TURNS":        "10",
 		"DUQ_TOOLS_SEARCH_LIMIT":        "5",
 		"DUQ_TOOLS_LISTING_LIMIT":       "4096",
@@ -306,9 +305,6 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Pipeline_A_node_name_outside_the_pattern_stops_the_core", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "My.Node"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_store_key", named: "DUQ_STORE_KEY", env: without(core, "DUQ_STORE_KEY"), open: closedOutside},
 		{name: "Pipeline_Store_key_of_a_wrong_form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
-		{name: "Core_refuses_to_start_without_the_context_limit", named: "DUQ_CONTEXT_LIMIT", env: without(core, "DUQ_CONTEXT_LIMIT"), open: closedOutside},
-		{name: "Core_refuses_a_context_limit_of_zero", named: "DUQ_CONTEXT_LIMIT", env: with(core, "DUQ_CONTEXT_LIMIT", "0"), open: closedOutside},
-		{name: "Pipeline_A_context_limit_that_is_not_a_number_stops_the_core", named: "DUQ_CONTEXT_LIMIT", env: with(core, "DUQ_CONTEXT_LIMIT", "many"), open: closedOutside},
 		{name: "Pipeline_A_count_of_kept_turns_below_zero_stops_the_core", named: "DUQ_CONTEXT_KEEP_TURNS: below zero: -1", env: with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_search_limit", named: "DUQ_TOOLS_SEARCH_LIMIT", env: without(core, "DUQ_TOOLS_SEARCH_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_search_limit_of_zero", named: "DUQ_TOOLS_SEARCH_LIMIT", env: with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), open: closedOutside},
@@ -354,9 +350,9 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 
 func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
 	t.Parallel()
-	env := with(with(with(coreEnvironment(t), "DUQ_HUB_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_CONTEXT_LIMIT", "0")
+	env := with(with(with(coreEnvironment(t), "DUQ_HUB_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_TOOLS_SEARCH_LIMIT", "0")
 	r := runCore(t, "rev", env)
-	want := ran{code: 1, stderr: `duq: DUQ_NODE_NAME: invalid node name DUQ_CONTEXT_LIMIT: not above zero: 0 ` +
+	want := ran{code: 1, stderr: `duq: DUQ_NODE_NAME: invalid node name DUQ_TOOLS_SEARCH_LIMIT: not above zero: 0 ` +
 		`DUQ_HUB_URL: not https://<host> without a path: "http://duq.example"` + "\n"}
 	if r != want {
 		t.Errorf("duq left %+v; want %+v", r, want)

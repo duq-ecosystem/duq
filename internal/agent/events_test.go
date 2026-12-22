@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -107,63 +106,42 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 	})
 }
 
-func TestTheContextIsCompactedWhenTheTokensOfTheLatestCallReachTheLimit(t *testing.T) {
+// Pipeline: the journal keeps the cache count of a call. Pipeline: The usage is stored under its three names.
+func TestTheJournalKeepsTheCacheCountOfACallApartFromItsInputCount(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name  string
-		limit int64
-		calls int
-	}{
-		{name: "the_limit_reached", limit: 1250, calls: 3},
-		{name: "Pipeline_The_cache_count_does_not_change_the_size_of_the_context", limit: 1251, calls: 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				ch, p := example(t)
-				p.Limits = Limits{Tokens: c.limit}
-				eng := replying(func(string) (string, dialog.Usage, error) {
-					return "hello", dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, nil
-				})
-				p.Engine = eng
-
-				talk(t, ch, p, "hi", "again")
-
-				if got := eng.Requests(); len(got) != c.calls {
-					t.Errorf("the engine was asked %d times at the limit %d; want %d", len(got), c.limit, c.calls)
-				}
-			})
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Engine = replying(func(string) (string, dialog.Usage, error) {
+			return "hello", dialog.Usage{InputTokens: 1200, OutputTokens: 50, CacheReadInputTokens: 1000}, nil
 		})
-	}
+
+		talk(t, ch, p, "hi")
+
+		want := `"usage":{"input_tokens":1200,"output_tokens":50,"cache_read_input_tokens":1000}`
+		if got := data(t, p.Journal, modelReplied); len(got) != 1 || !strings.Contains(got[0], want) {
+			t.Errorf("the journal holds the model.replied %s; want one with %s", got, want)
+		}
+	})
 }
 
 func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		limit int64
-		calls int
-	}{{limit: 10, calls: 2}, {limit: 11, calls: 1}} {
-		t.Run(strconv.FormatInt(c.limit, 10), func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				ch, p := example(t)
-				p.Limits = Limits{Tokens: c.limit}
-				seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("hi")}))
-				add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-				add(t, p.Journal, stored(seq, modelReplied, `{"message":{"role":"assistant","parts":[{"type":"text","content":"hello"}]},"usage":{"input_tokens":7,"output_tokens":3},"session":"kept"}`))
-				add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
-				add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
-				eng := replying(func(string) (string, dialog.Usage, error) { return "ok", dialog.Usage{}, nil })
-				p.Engine = eng
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("hi")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, stored(seq, modelReplied, `{"message":{"role":"assistant","parts":[{"type":"text","content":"hello"}]},"usage":{"input_tokens":7,"output_tokens":3},"session":"kept"}`))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
+		eng := replying(func(string) (string, dialog.Usage, error) { return "ok", dialog.Usage{}, nil })
+		p.Engine = eng
 
-				talk(t, ch, p, "again")
+		talk(t, ch, p, "again")
 
-				if got := eng.Requests(); len(got) != c.calls {
-					t.Errorf("the engine was asked %d times at the limit %d; want %d", len(got), c.limit, c.calls)
-				}
-			})
-		})
-	}
+		if got := eng.Requests(); len(got) != 1 || got[0].Session != "kept" {
+			t.Errorf("the engine was asked %+v; want one request in the session kept", got)
+		}
+	})
 }
 
 func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testing.T) {
@@ -177,22 +155,14 @@ func TestACompactionThatKeepsAsManyTurnsAsCameBeforeSummarisesAllOfThem(t *testi
 	summarisesBothEarlierTurns(t, 2)
 }
 
-// summarisesBothEarlierTurns checks that the third turn of an agent that keeps the turns, whose context reaches the
-// limit with its second turn, summarises the two turns before it.
+// summarisesBothEarlierTurns checks that the third turn of an agent that keeps the turns, whose context one request
+// of the engine does not carry with its third message, summarises the two turns before it.
 func summarisesBothEarlierTurns(t *testing.T, keep int) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		p.Limits = Limits{Tokens: 100, KeepTurns: keep}
-		eng := replying(func(text string) (string, dialog.Usage, error) {
-			switch text {
-			case compaction:
-				return "summary", dialog.Usage{}, nil
-			case "second":
-				return "after second", dialog.Usage{InputTokens: 100}, nil
-			}
-			return "after " + text, dialog.Usage{}, nil
-		})
+		p.Fits, p.KeepTurns = holds(4), keep
+		eng := summarising()
 		p.Engine = eng
 
 		talk(t, ch, p, "first", "second", "third")
@@ -230,7 +200,7 @@ func TestPipelineAJournalThatRefusesTheSummaryStopsTheCore(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		p.Limits = Limits{Tokens: 0}
+		p.Fits = holds(2)
 		p.Engine = replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
 		answered(t, p.Journal, "example:1", "first", "one", "kept")
 		refused := errors.New("E")
@@ -300,16 +270,8 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Drafts())
-		p.Limits = Limits{Tokens: 100, KeepTurns: 1}
-		eng := replying(func(text string) (string, dialog.Usage, error) {
-			switch text {
-			case compaction:
-				return "summary", dialog.Usage{}, nil
-			case "third":
-				return "after third", dialog.Usage{InputTokens: 100}, nil
-			}
-			return "after " + text, dialog.Usage{}, nil
-		})
+		p.Fits, p.KeepTurns = holds(6), 1
+		eng := summarising()
 		p.Engine = eng
 		serve(t, p, ch, channel.Inbound{ID: "1", Sender: owner, Address: owner, Text: "/help", Command: "help"},
 			message("second", "second"), message("third", "third"), message("fourth", "fourth"))

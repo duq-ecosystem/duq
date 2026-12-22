@@ -20,8 +20,11 @@ type turns struct {
 	log    *slog.Logger
 	engine engine.Engine
 	// tools returns the tools of one turn, whose calls with consequences record is given as pending approvals.
-	tools     func(record func(approval.Pending)) tools.Provider
-	limits    Limits
+	tools func(record func(approval.Pending)) tools.Provider
+	// fits reports whether the context of a request is within what one request of the engine carries.
+	fits func(engine.Request) bool
+	// keepTurns is the number of latest turns a compaction leaves word for word.
+	keepTurns int
 	channels  map[string]channel.Channel
 	ledger    *ledger
 	approvals *approvals
@@ -53,9 +56,9 @@ func (tr *turns) advance(ctx context.Context) error {
 }
 
 // step closes the approvals a message leaves unanswered or readies the turn t of a press, then, unless that finished
-// the turn, starts the turn, compacts its context when it has reached the limit and appends the summary, has the model
-// answer it in one call, and appends the events of its answer; a call that fails fails the turn, and a summary the
-// journal refuses is returned. While the calls run, a channel with drafts shows the turn's draft, whose id is the
+// the turn, starts the turn, compacts its context until one request of the engine carries it, has the model answer it
+// in one call, and appends the events of its answer; a call that fails fails the turn, and a summary the journal
+// refuses is returned. While the calls run, a channel with drafts shows the turn's draft, whose id is the
 // turn's seq. A call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the
 // turn again.
 func (tr *turns) step(ctx context.Context, t *turn) error {
@@ -79,21 +82,35 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		live := startDrafter(ctx, drafts, t.input.Address, t.seq)
 		watch, stopDrafts = live.watch, live.close
 	}
-	records, err := tr.compact(ctx, t)
-	if len(records) > 0 {
-		if err := tr.ledger.append(ctx, t.seq, records...); err != nil {
-			stopDrafts()
-			return err
-		}
+	failure, err := tr.fit(ctx, t)
+	if err != nil {
+		stopDrafts()
+		return err
 	}
-	if err == nil {
-		records, err = tr.answer(ctx, t, watch)
+	var records []record
+	if failure == nil {
+		records, failure = tr.answer(ctx, t, watch)
 	}
 	stopDrafts()
-	if err != nil {
-		return tr.ledger.fail(ctx, t.seq, err)
+	if failure != nil {
+		return tr.ledger.fail(ctx, t.seq, failure)
 	}
 	return tr.ledger.append(ctx, t.seq, records...)
+}
+
+// fit compacts the context of the turn t, in the call, until one request of the engine carries it, and appends each
+// summary: failure is what fails the turn, a compaction that failed, and err the journal's refusal of a summary.
+func (tr *turns) fit(call context.Context, t *turn) (failure, err error) {
+	for !tr.fits(tr.ledger.request(t.seq)) {
+		summary, failure := tr.compact(call, t)
+		if failure != nil {
+			return failure, nil
+		}
+		if err := tr.ledger.append(call, t.seq, summary); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
 // answer has the model answer the turn t in the call, and returns the events of the answer: the model's reply, the
@@ -121,22 +138,19 @@ func (tr *turns) call(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, err
 }
 
-// compact returns, when the context has reached the limit, the context.compacted of the summary the model makes in
-// the call of the context before the turn t, keeping its latest Limits.KeepTurns turns; none below the limit.
-func (tr *turns) compact(call context.Context, t *turn) ([]record, error) {
-	if !tr.ledger.full(tr.limits.Tokens) {
-		return nil, nil
-	}
-	req, through, err := tr.ledger.summarising(t.seq, tr.limits.KeepTurns)
+// compact returns the context.compacted of the summary the model makes, in the call, of the oldest turns of the
+// context before the turn t that one request of the engine carries, keeping its latest keepTurns turns.
+func (tr *turns) compact(call context.Context, t *turn) (record, error) {
+	req, through, err := tr.ledger.summarising(t.seq, tr.keepTurns, tr.fits)
 	if err != nil {
-		return nil, err
+		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
 	reply, err := tr.call(call, req)
 	if err != nil {
-		return nil, fmt.Errorf("context compaction failed: %w", err)
+		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
 	tr.log.Info("context compacted", "request_id", t.origin)
-	return []record{contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage})}, nil
+	return contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}), nil
 }
 
 // deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent or its send

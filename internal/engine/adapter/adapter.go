@@ -150,6 +150,10 @@ type Setup struct {
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) engine.Engine
+	// Fits reports whether the context of the request is within what one request of the adapter carries, a request
+	// that builds a new session included: the adapter's own bound, counted in what it sends. The context is compacted
+	// by it and by nothing else.
+	Fits func(engine.Request) bool
 	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before the attempts of Login; nil
 	// for an adapter whose runtime has none.
 	RuntimeSignIn func(ctx context.Context, cfg Config, t Terminal) error
