@@ -38,15 +38,22 @@ func (ChoicePress) press() {}
 type Channel interface {
 	// Name is the channel's name in origins, inputs and accounts.
 	Name() string
-	// Receive hands every inbound message to accept until ctx ends. A message is confirmed to the platform only
-	// after accept returned nil; an error of accept ends Receive with that error.
+	// Receive hands every inbound message to accept until ctx ends, and then returns the error of ctx. A message is
+	// confirmed to the platform only after accept returned nil; an error of accept ends Receive with that error.
 	Receive(ctx context.Context, accept func(context.Context, Inbound) error) error
 	// Send posts to the address the message numbered part, from zero, of the messages the platform shows text as, and
 	// reports whether text has a message after it. text is Markdown (CommonMark with GitHub's tables, strikethrough,
 	// task lists and bare links); the adapter shows its formatting as the platform can, never as the characters of its
-	// marks. A part that is not a message of text is an error that names the part and the count, and nothing is posted.
+	// marks. Its error names one of two outcomes. An error that is ErrRefused is a message refused for good: the
+	// platform answered that it will not take it, the address is none of its addresses, or part is not a message of
+	// text, which names the part and the count; nothing was posted, and the same send would be refused again. Any
+	// other error is a message that did not arrive: the platform did not answer, cannot take it now, or ctx ended; the
+	// same send may arrive later, and the message may have been posted.
 	Send(ctx context.Context, address, text string, part int) (more bool, err error)
 }
+
+// ErrRefused is the error of a message its platform refused for good.
+var ErrRefused = errors.New("the platform refused the message")
 
 // Draft is an answer while it is written: the model's thinking so far and its text so far.
 type Draft struct {
@@ -59,12 +66,10 @@ type Draft struct {
 // Drafts shows answers at an address while they are written.
 type Drafts interface {
 	// Draft shows d as the draft id at the address, in place of the last draft of that id; a message sent to the
-	// address ends it. It returns ErrDraftLater, having shown nothing, when the platform's limits allow no draft now.
-	Draft(ctx context.Context, address string, id int64, d Draft) error
+	// address ends it. A draft is a convenience and has no outcome: one the platform does not show, whatever the
+	// reason, is the adapter's to log, and the answer is sent all the same.
+	Draft(ctx context.Context, address string, id int64, d Draft)
 }
-
-// ErrDraftLater is the outcome of a draft the platform's limits do not allow now; a later one may be shown.
-var ErrDraftLater = errors.New("the platform allows no draft now")
 
 // ApprovalCard is a confirmation prompt for a tool call awaiting the owner's decision.
 type ApprovalCard struct {

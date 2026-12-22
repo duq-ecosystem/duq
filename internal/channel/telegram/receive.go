@@ -29,13 +29,14 @@ func private(m *telego.Message) bool {
 	return m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate
 }
 
-// Receive receives updates by long polling until ctx ends, and hands every private message and private approval or
-// choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after
+// Receive receives updates by long polling until ctx ends, when it returns the error of ctx, and hands every private
+// message and private approval or choice callback query to accept. An update is confirmed to Telegram, by the offset
+// of the next call, only after
 // accept returned nil. A failed call is repeated with the same offset after a growing pause; a call whose token
 // Telegram rejects ends Receive with an error.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
-	for {
+	for ctx.Err() == nil {
 		updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
 			updates, err := c.poll(ctx, offset, "message", "callback_query")
 			if rejectsToken(err) {
@@ -47,9 +48,6 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 			backoff.WithMaxElapsedTime(0),
 			backoff.WithNotify(func(err error, _ time.Duration) { c.log.Warn("telegram poll failed", "error", err) }),
 		)
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // the context ended: the core is stopping.
-		}
 		if err != nil {
 			return err
 		}
@@ -60,6 +58,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 			offset = u.UpdateID + 1
 		}
 	}
+	return ctx.Err()
 }
 
 // take acts on one update: a private approval or choice callback query or a message in a private chat, with its text or

@@ -2,14 +2,13 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"html"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/mymmrac/telego"
 
@@ -19,21 +18,19 @@ import (
 var _ channel.Drafts = (*Channel)(nil)
 
 // Draft shows d in the private chat whose decimal identifier is address as the draft id: one rich draft of the latest
-// paragraph of the thinking in Telegram's thinking element, followed by the answer as the first message of the final
-// answer would show it; Telegram's "Thinking…" placeholder while there is nothing to show. A draft the published
-// limits of the chat or the retry_after of an earlier 429 do not allow now is ErrDraftLater without a call; a draft
-// Telegram refuses with a 429 is ErrDraftLater.
-func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) error {
+// paragraph of the thinking in Telegram's thinking element, followed by the answer as far as it is written;
+// Telegram's "Thinking…" placeholder while there is nothing to show. A draft the published limits of the chat or the
+// retry_after of an earlier 429 do not allow now is skipped without a call. A draft has no outcome: one Telegram
+// answers with a 429 holds the drafts of the chat, and one that fails otherwise is logged, but one its caller ended.
+func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) {
 	chatID, err := chat(address)
-	if err != nil {
-		return err
-	}
-	if !c.pace.allow(chatID, time.Now()) {
-		return channel.ErrDraftLater
-	}
-	if text := richDraft(d); text == "" {
+	switch text := richDraft(d); {
+	case err != nil:
+	case !c.pace.allow(chatID, time.Now()):
+		return
+	case text == "":
 		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{ChatID: chatID, DraftID: int(id)})
-	} else {
+	default:
 		err = c.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
 			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: text},
 		})
@@ -41,9 +38,9 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	if wait, ok := retryAfter(err); ok {
 		c.pace.hold(chatID, time.Now().Add(wait))
 		c.log.Warn("telegram draft held", "retry_after", wait)
-		return channel.ErrDraftLater
+	} else if err != nil && !errors.Is(err, context.Canceled) {
+		c.log.Error("telegram draft not shown", "error", err)
 	}
-	return err
 }
 
 // The tags of Telegram's thinking element.
@@ -53,11 +50,11 @@ const (
 )
 
 // richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
-// of the thinking, its &, <, >, ' and " written as entities, then the first message of the answer so far with its open
-// marks closed, the cut made after the closing so that the marks count in the limit; nothing when there is nothing to
-// show. The paragraph is cut so that the whole draft, the tags and the empty line counted, fits in one rich message.
+// of the thinking, its &, <, >, ' and " written as entities, then the first message of the answer as far as it is
+// written; nothing when there is nothing to show. The paragraph is cut so that the whole draft, the tags and the empty
+// line counted, fits in one rich message.
 func richDraft(d channel.Draft) string {
-	answer := cutMarkdown(closeMarks(hardBreaks(d.Text)))[0]
+	answer := cutMarkdown(hardBreaks(asWritten(d.Text)))[0]
 	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
 	thinking := escapedWithin(thinkingParagraph(d.Thinking), room)
 	if thinking == "" && strings.TrimSpace(answer) == "" {
@@ -73,117 +70,27 @@ func richDraft(d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-// closeMarks returns answer, the Markdown of a draft, as Telegram can draw it while it is written: without the white
-// space it ends with and its last lines that only open blocks, and with the marks its last paragraph opened and has
-// not closed closed at its end, the latest first: Telegram refuses a block that holds nothing, and shows an open mark
-// as its characters, or an open formula as an empty place. A mark that ends the answer is left out instead. Inside a
-// fenced code block no mark and no line is changed.
-func closeMarks(answer string) string {
-	text := withoutOpeners(answer)
-	for _, mark := range slices.Backward(openMarks(answer)) {
-		if opened, ok := strings.CutSuffix(text, mark); ok {
-			text = withoutOpeners(opened)
-		} else {
-			text += mark
-		}
-	}
-	return text
-}
+// marks matches a character that may write a mark of Markdown, the ASCII punctuation: a backslash before one makes it
+// the character it is (https://spec.commonmark.org/0.31.2/#backslash-escapes).
+var marks = regexp.MustCompile(`[[:punct:]]`)
 
-// blockOpeners matches a line made only of the block openers of Telegram's rich Markdown
-// (https://core.telegram.org/bots/api#rich-markdown-style), nested in any order, with white space: the marker of a
-// list item, with a task box, a heading's #, a quotation's >, and last an opening code fence with its language.
-var blockOpeners = regexp.MustCompile(`^(?:[ \t]*(?:(?:[-*+]|[0-9]{1,9}\.)(?:[ \t]+\[[ xX]\])?(?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>))*[ \t]*(?:` +
-	fence + "[^`" + `\s]*)?$`)
-
-// withoutOpeners returns text without the white space it ends with and, outside a fenced code block, without its
-// last lines that only open blocks.
-func withoutOpeners(text string) string {
-	text = strings.TrimRightFunc(text, unicode.IsSpace)
-	for text != "" {
-		cut := strings.LastIndex(text, "\n") + 1
-		if strings.Count("\n"+text[:cut], "\n"+fence)%2 == 1 || !blockOpeners.MatchString(text[cut:]) {
-			return text
-		}
-		text = strings.TrimRightFunc(text[:cut], unicode.IsSpace)
-	}
-	return text
-}
-
-// openMarks returns the marks the last paragraph of answer opened and has not closed, in the order they were opened;
-// none when answer ends inside a fenced code block.
-func openMarks(answer string) []string {
-	var open []string
-	inside := false
+// asWritten returns answer, the Markdown of an answer that is still written, as Telegram is certain to draw it: the
+// blocks it has finished, those before the last empty line that is outside a fenced code block and has a line after
+// it, as they are, and the block being written as its characters, every mark of it escaped and no line of it
+// indented. Nothing unfinished reaches Telegram's parser, so no construct of Markdown has a rule of its own here.
+func asWritten(answer string) string {
 	lines := strings.Split(answer, "\n")
-	for n, line := range lines {
-		switch {
-		case strings.HasPrefix(line, fence):
-			inside, open = !inside, nil
-		case inside || strings.TrimSpace(line) == "":
-			open = nil
-		default:
-			open = lineMarks(line, open, n == len(lines)-1)
+	var code fences
+	finished := 0
+	for i, line := range lines[:len(lines)-1] {
+		if !code.take(line) && strings.TrimSpace(line) == "" {
+			finished = i + 1
 		}
 	}
-	return open
-}
-
-// lineMarks returns open, the marks open before line, after line, the last of the answer when last. A mark opens
-// before a character that is not white space, or at the end of the answer, and closes after one; inside a code span
-// only a backtick counts, and closes it; outside one a mark after a backslash is a character. A single *, _ or $ is
-// no mark: it is also a bullet, a character of a name and the sign of a price.
-func lineMarks(line string, open []string, last bool) []string {
-	for i := 0; ; {
-		span := len(open) > 0 && open[len(open)-1] == "`"
-		at, mark := nextMark(line, i, span)
-		if mark == "" {
-			return open
-		}
-		after := at + len(mark)
-		closes := span || (at > 0 && line[at-1] != ' ')
-		if j := slices.Index(open, mark); j >= 0 && closes {
-			open = open[:j]
-		} else if !span && opens(line, after, last) {
-			open = append(open, mark)
-		}
-		i = after
+	for i, line := range lines[finished:] {
+		lines[finished+i] = marks.ReplaceAllString(strings.TrimLeft(line, " \t"), `\$0`)
 	}
-}
-
-// opens reports whether a mark of line that ends at after opens a run: before a character that is not white space,
-// or at the end of the answer, line being its last when last.
-func opens(line string, after int, last bool) bool {
-	if after == len(line) {
-		return last
-	}
-	return line[after] != ' '
-}
-
-// nextMark returns where the first mark of line from i is, and the mark; no mark when line has none from i.
-func nextMark(line string, i int, span bool) (int, string) {
-	for ; i < len(line); i++ {
-		if line[i] == '\\' && !span {
-			i++
-			continue
-		}
-		if mark := markAt(line[i:], span); mark != "" {
-			return i, mark
-		}
-	}
-	return len(line), ""
-}
-
-// markAt returns the mark of Telegram's Markdown that opens and closes a run inside a paragraph which s begins with
-// (https://core.telegram.org/bots/api#rich-markdown-style), only a backtick inside a code span; empty when it begins
-// with none.
-func markAt(s string, span bool) string {
-	for _, mark := range []string{"$$", "**", "__", "~~", "==", "||", "`"} {
-		if (!span || mark == "`") && strings.HasPrefix(s, mark) {
-			return mark
-		}
-	}
-	return ""
+	return strings.Join(lines, "\n")
 }
 
 // thinkingParagraph returns the latest paragraph of the reasoning that has words, paragraphs being separated by an

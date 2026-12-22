@@ -2,11 +2,29 @@ package telegram
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf16"
 )
 
 // fence opens and closes a fenced code block of Markdown at the start of a line.
 const fence = "```"
+
+// fences reads the fenced code blocks of a Markdown text line by line. It is the one reader of a fence: the cut, the
+// line breaks and a draft ask it.
+type fences struct {
+	// inside is whether the lines taken end inside a block, and opening the line that opened it.
+	inside  bool
+	opening string
+}
+
+// take takes the next line and reports whether it is a line of a fenced code block: a fence, or a line between two.
+func (f *fences) take(line string) bool {
+	if !strings.HasPrefix(line, fence) {
+		return f.inside
+	}
+	f.inside, f.opening = !f.inside, line
+	return true
+}
 
 // units returns s in UTF-16 code units, the units Telegram measures a text in.
 func units(s string) []uint16 {
@@ -80,22 +98,15 @@ func whole(units []uint16, end int) int {
 	return end
 }
 
-// openBlock returns the opening line of the fenced code block that the units before end are inside, and whether they
-// are: whether an odd number of the lines that begin before end begin with the fence.
-func openBlock(units []uint16, end int) (opening []uint16, inside bool) {
-	for start := range end {
-		if start > 0 && units[start-1] != '\n' {
-			continue
-		}
-		if decode(units[start:min(start+len(fence), len(units))]) != fence {
-			continue
-		}
-		inside = !inside
-		stop := len(units)
-		if i := slices.Index(units[start:], '\n'); i >= 0 {
-			stop = start + i
-		}
-		opening = units[start:stop]
+// openBlock returns the opening line of the fenced code block that the lines of u which begin before end end inside,
+// and whether they end inside one.
+func openBlock(u []uint16, end int) (opening []uint16, inside bool) {
+	for end > 0 && end < len(u) && u[end-1] != '\n' {
+		end++
 	}
-	return opening, inside
+	var f fences
+	for line := range strings.SplitSeq(decode(u[:end]), "\n") {
+		f.take(line)
+	}
+	return units(f.opening), f.inside
 }

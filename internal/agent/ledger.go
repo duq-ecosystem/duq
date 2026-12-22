@@ -55,12 +55,9 @@ func (l *ledger) put(ctx context.Context, origin string, data inputData) error {
 	return nil
 }
 
-// fail appends the turn.finished of the turn seq that failed with err. A failure once ctx has ended is the core's
-// stop and not the turn's: fail appends nothing and returns err, so that the next start runs the turn again.
+// fail appends the turn.finished of the turn seq that failed with err. A step the core's stop cut short has ended
+// ctx, in which the journal appends nothing: the next start runs the turn again.
 func (l *ledger) fail(ctx context.Context, seq int64, err error) error {
-	if ctx.Err() != nil {
-		return err
-	}
 	return l.append(ctx, seq, turnFinished.of(finishedData{Error: err.Error()}))
 }
 

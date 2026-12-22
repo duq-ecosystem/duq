@@ -36,8 +36,11 @@ const owner = "4242"
 // greeting is the seq of the last event of the greeting of the version current in the journal of parts.
 const greeting = 3
 
-// errUnreachable is the failure of a channel that cannot reach its platform.
+// errUnreachable is the failure of a channel that cannot reach its platform: what it sends does not arrive.
 var errUnreachable = errors.New("no route to the platform")
+
+// errNoChat is the failure of a channel whose platform refuses a message for good.
+var errNoChat = fmt.Errorf("%w: no such chat", channel.ErrRefused)
 
 // current is the version of the agents of these tests.
 var current = Version{Name: "1.2.3.4", Notes: func(string) ([]Note, error) {
@@ -404,7 +407,22 @@ func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 	})
 }
 
-func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *testing.T) {
+// answerEnds returns the events that close the answer of the turn of the owner's first message after the greeting:
+// each answer.delivered and answer.undelivered with its data.
+func answerEnds(t *testing.T, j journal.Journal) []string {
+	t.Helper()
+	one := read(t, j)[greeting].Seq
+	var closed []string
+	for _, e := range read(t, j) {
+		if e.Turn == one && (e.Type == string(answerUndelivered) || e.Type == string(answerDelivered)) {
+			closed = append(closed, e.Type+" "+string(e.Data))
+		}
+	}
+	return closed
+}
+
+// Pipeline: An answer that did not arrive is sent again before the next turn.
+func TestPipelineAnAnswerThatDidNotArriveIsSentAgainBeforeTheNextTurn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
@@ -413,20 +431,90 @@ func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *test
 		stop := running(t, p)
 		ch.Fail(errUnreachable)
 		say(t, ch, message("one", "one"))
+
+		if got := answerEnds(t, p.Journal); len(got) != 0 {
+			t.Errorf("the answer that did not arrive was closed by %q; want the turn left open", got)
+		}
+		if got := logged(); strings.Count(got, `"level":"WARN","msg":"answer did not arrive"`) != 1 || !strings.Contains(got, errUnreachable.Error()) {
+			t.Errorf("the agent logged %s; want one warning answer did not arrive with %v", got, errUnreachable)
+		}
 		ch.Fail(nil)
 		say(t, ch, message("two", "two"))
 
 		if err := stop(); err != nil {
 			t.Errorf("Run() = %v; want nil", err)
 		}
-		one := read(t, p.Journal)[greeting].Seq
-		var closed []string
-		for _, e := range read(t, p.Journal) {
-			if e.Turn == one && (e.Type == string(answerUndelivered) || e.Type == string(answerDelivered)) {
-				closed = append(closed, e.Type+" "+string(e.Data))
-			}
+		if got, want := answerEnds(t, p.Journal), []string{string(answerDelivered) + " {}"}; !slices.Equal(got, want) {
+			t.Errorf("the turn of one was closed by %q; want %q", got, want)
 		}
-		if want := []string{string(answerUndelivered) + ` {"error":"no route to the platform"}`}; !slices.Equal(closed, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after one", "send 4242: after one", "send 4242: after two"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+	})
+}
+
+// Pipeline: A message of a long answer that did not arrive is the one sent again.
+func TestPipelineAMessageOfALongAnswerThatDidNotArriveIsTheOneSentAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		ch.Messages("after one", 3)
+		failing := &failingPart{cards: ch, text: "after one", part: 1, err: errors.New("E")}
+		p := parts(t, failing)
+		p.Engine = replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		stop := running(t, p)
+		say(t, ch, message("one", "one"))
+		failing.err = nil
+		say(t, ch, message("two", "two"))
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		want := []string{"send 4242 0: after one", "send 4242 1: after one", "send 4242 2: after one", "send 4242: after two"}
+		if got := ch.Calls(); !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+	})
+}
+
+// Pipeline: An error that is not the stop is the error of Run after the stop too.
+func TestPipelineAnErrorThatIsNotTheStopIsTheErrorOfRunAfterTheStopToo(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		j := &failingJournal{Journal: p.Journal}
+		p.Journal = j
+		p.Engine = enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+			<-ctx.Done()
+			j.failing.Store(true)
+			return engine.Reply{}, ctx.Err()
+		})
+		stop := running(t, p)
+		say(t, ch, message("7", "hello"))
+
+		if err := stop(); !errors.Is(err, errJournal) {
+			t.Errorf("Run() stopped while its journal fails = %v; want %v", err, errJournal)
+		}
+	})
+}
+
+func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		logged := logs(&p)
+		p.Engine = replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		stop := running(t, p)
+		ch.Fail(errNoChat)
+		say(t, ch, message("one", "one"))
+		ch.Fail(nil)
+		say(t, ch, message("two", "two"))
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		want := []string{string(answerUndelivered) + ` {"error":"the platform refused the message: no such chat"}`}
+		if closed := answerEnds(t, p.Journal); !slices.Equal(closed, want) {
 			t.Errorf("the turn of one was closed by %q; want %q", closed, want)
 		}
 		if got := logged(); strings.Count(got, `"level":"ERROR","msg":"answer not delivered"`) != 1 {
@@ -468,7 +556,7 @@ type cards interface {
 	channel.Approvals
 }
 
-// failingPart is a channel whose send of the message part of the text fails with err, unrecorded.
+// failingPart is a channel whose send of the message part of the text fails with err, unrecorded, while err is set.
 type failingPart struct {
 	cards
 	text string
@@ -476,8 +564,8 @@ type failingPart struct {
 	err  error
 }
 
-func (c failingPart) Send(ctx context.Context, address, text string, part int) (bool, error) {
-	if text == c.text && part == c.part {
+func (c *failingPart) Send(ctx context.Context, address, text string, part int) (bool, error) {
+	if text == c.text && part == c.part && c.err != nil {
 		return false, c.err
 	}
 	return c.cards.Send(ctx, address, text, part)
@@ -488,7 +576,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		ch.Messages("after one", 3)
-		p := parts(t, failingPart{cards: ch, text: "after one", part: 1, err: errors.New("E")})
+		p := parts(t, &failingPart{cards: ch, text: "after one", part: 1, err: fmt.Errorf("%w: E", channel.ErrRefused)})
 		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
 		p.Engine = eng
 
@@ -504,7 +592,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 		if len(ends) < 2 || !slices.Equal(ends[len(ends)-2:], []string{string(answerPart), string(answerUndelivered)}) {
 			t.Errorf("the turn of one holds %v; want it to end with %s, %s", ends, answerPart, answerUndelivered)
 		}
-		notice := "[undelivered: 1 of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: E]"
+		notice := "[undelivered: 1 of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: the platform refused the message: E]"
 		if requests := eng.Requests(); len(requests) != 2 || !slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
 			t.Errorf("the engine was asked %+v; want the call for two to hold %q", requests, notice)
 		}

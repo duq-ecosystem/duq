@@ -35,7 +35,6 @@ func TestPipelineAnAddressThatIsNotAChatIdentifierIsRefusedWithoutACall(t *testi
 		{name: "resolve_approval_of_a_message_that_is_not_a_number", named: "bad", call: func(c *Channel) error {
 			return c.ResolveApproval(t.Context(), "4242", "bad")
 		}},
-		{name: "Draft", named: "abc", call: func(c *Channel) error { return c.Draft(t.Context(), "abc", 7, channel.Draft{Text: "Hi"}) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -72,12 +71,48 @@ func TestAPartOutsideTheTextIsAnErrorWithoutACall(t *testing.T) {
 	t.Parallel()
 	for _, part := range []int{-1, 1} {
 		c, r := recording(t, sentMessages())
-		if _, err := c.Send(t.Context(), "4242", "Hi", part); err == nil || err.Error() != fmt.Sprintf("part %d is not a message of a text of 1", part) {
-			t.Errorf("Send of the part %d of a text of one message = %v; want the error naming the part and the count", part, err)
+		want := fmt.Sprintf("the platform refused the message: part %d is not a message of a text of 1", part)
+		if _, err := c.Send(t.Context(), "4242", "Hi", part); !errors.Is(err, channel.ErrRefused) || err.Error() != want {
+			t.Errorf("Send of the part %d of a text of one message = %v; want %s", part, err, want)
 		}
 		if calls := r.Calls(); len(calls) != 0 {
 			t.Errorf("Send of the part %d made the calls %+v; want none", part, calls)
 		}
+	}
+}
+
+// Pipeline: A send Telegram will never take is refused for good, and any other failed send did not arrive.
+func TestPipelineASendTelegramWillNeverTakeIsRefusedForGoodAndAnyOtherFailedSendDidNotArrive(t *testing.T) {
+	t.Parallel()
+	answered := func(status int, description string) func(*testing.T) *Channel {
+		return func(t *testing.T) *Channel {
+			t.Helper()
+			c, _ := recording(t, func(string) (int, string) {
+				return status, fmt.Sprintf(`{"ok":false,"error_code":%d,"description":%q,"parameters":{"retry_after":3}}`, status, description)
+			})
+			return c
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		channel func(*testing.T) *Channel
+		address string
+		refused bool
+	}{
+		{name: "a_message_Telegram_cannot_parse", channel: answered(http.StatusBadRequest, "Bad Request: can't parse"), address: "4242", refused: true},
+		{name: "a_chat_that_blocked_the_bot", channel: answered(http.StatusForbidden, "Forbidden: bot was blocked by the user"), address: "4242", refused: true},
+		{name: "an_address_that_is_not_a_chat", channel: unreachable, address: "abc", refused: true},
+		{name: "too_many_requests", channel: answered(http.StatusTooManyRequests, "Too Many Requests: retry after 3"), address: "4242"},
+		{name: "a_failure_of_Telegram", channel: answered(http.StatusBadGateway, "Bad Gateway"), address: "4242"},
+		{name: "a_Telegram_that_cannot_be_reached", channel: unreachable, address: "4242"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := c.channel(t).Send(t.Context(), c.address, "Hi", 0)
+			if err == nil || errors.Is(err, channel.ErrRefused) != c.refused {
+				t.Errorf("Send = %v; want an error that is %v: %t", err, channel.ErrRefused, c.refused)
+			}
+		})
 	}
 }
 
@@ -155,8 +190,8 @@ func TestPipelineALongPollIsNotCutAtTheBoundOfACall(t *testing.T) {
 			cancel()
 			return nil
 		})
-		if err != nil || len(texts) != 1 || texts[0] != "hello" {
-			t.Errorf("Receive = %v and handed over %q; want nil and Telegram's answer %q", err, texts, "hello")
+		if !errors.Is(err, context.Canceled) || len(texts) != 1 || texts[0] != "hello" {
+			t.Errorf("Receive = %v and handed over %q; want the error of its context and Telegram's answer %q", err, texts, "hello")
 		}
 	})
 }

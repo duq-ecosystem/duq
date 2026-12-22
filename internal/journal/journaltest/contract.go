@@ -3,6 +3,7 @@
 package journaltest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -73,6 +74,16 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 			events, err := j.Read(t.Context(), 0)
 			if err != nil || len(events) != 1 || !sameJSON(t, events[0].Data, zero.Data) {
 				t.Errorf("Read(0) = %+v, %v; want the one event holding %s", events, err, zero.Data)
+			}
+		}},
+		{name: "Pipeline_An_append_in_an_ended_context_appends_nothing_and_returns_the_contexts_error", run: func(t *testing.T, j journal.Journal) {
+			ended, end := context.WithCancel(t.Context())
+			end()
+			if err := j.Append(ended, received("a")); !errors.Is(err, context.Canceled) {
+				t.Errorf("Append in an ended context = %v; want %v", err, context.Canceled)
+			}
+			if kept, err := j.Read(t.Context(), 0); err != nil || len(kept) != 0 {
+				t.Errorf("Read(0) = %+v, %v; want no event, nil", kept, err)
 			}
 		}},
 	}
