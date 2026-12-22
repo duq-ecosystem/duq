@@ -28,5 +28,5 @@ no longer needs them for an engine.
   registry, and its tests could no longer give it engines of their own. *Rejected:* the two lookups kept, with one
   text copied into both: the rule would still be written twice.
 
-- **D-2 One text (the open question of the proposal).** The installer's text is kept, the registry's goes. The
+- **D-2 One text.** The installer's text is kept, the registry's goes. The
   three scenarios that pin `no engine adapter named "nothing"` take the one text.

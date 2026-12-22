@@ -467,7 +467,7 @@ func TestAnArgumentAfterACommandWithoutArgumentsIsRefused(t *testing.T) {
 func TestTheLoginStatusOfAnUnknownEngineIsAnError(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login", "--status")
-	if want := (ran{code: 2, stderr: "duq: DUQ_ENGINE: no engine adapter named \"nothing\"\n"}); r != want {
+	if want := (ran{code: 2, stderr: "duq: DUQ_ENGINE: unknown engine \"nothing\": one of antigravity, claude, native\n"}); r != want {
 		t.Errorf("duq login --status left %+v; want %+v", r, want)
 	}
 }
@@ -476,7 +476,7 @@ func TestTheLoginStatusOfAnUnknownEngineIsAnError(t *testing.T) {
 func TestTheSignInOfAnUnknownEngineIsRefused(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login")
-	if want := (ran{code: 1, stderr: "duq: DUQ_ENGINE: no engine adapter named \"nothing\"\n"}); r != want {
+	if want := (ran{code: 1, stderr: "duq: DUQ_ENGINE: unknown engine \"nothing\": one of antigravity, claude, native\n"}); r != want {
 		t.Errorf("duq login with DUQ_ENGINE=nothing left %+v; want %+v", r, want)
 	}
 }

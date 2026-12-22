@@ -44,16 +44,6 @@ func start(ctx context.Context, stack Stack, adapter engineadapter.Adapter, stdo
 	return stack.Compose(ctx, []string{"up", "-d", "--wait", "--remove-orphans"}, stdout, stderr)
 }
 
-// engineAdapter returns the engine adapter of engines named name; an unknown name is an error that names the engines.
-func engineAdapter(engines map[string]engineadapter.Adapter, name string) (engineadapter.Adapter, error) {
-	adapter, ok := engines[name]
-	if !ok {
-		return engineadapter.Adapter{}, fmt.Errorf("unknown engine %q: one of %s", name,
-			strings.Join(slices.Sorted(maps.Keys(engines)), ", "))
-	}
-	return adapter, nil
-}
-
 // channelInstall returns the installation of the channel adapter of channels named name; an unknown name and a channel
 // that does not implement the pairing are errors.
 func channelInstall(channels map[string]channeladapter.Adapter, name string) (*channeladapter.Install, error) {
