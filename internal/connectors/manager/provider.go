@@ -10,7 +10,6 @@ import (
 	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
-	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/toolschema"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -237,8 +236,15 @@ type serverTool struct {
 	Tool      connectors.Tool
 }
 
-// kept returns every kept tool that is not off of every connector, by the connector's name and the tool's position. A
-// connector removed while they are read has none.
+// unreadable reports whether schema is no JSON Schema Duq resolves: a tool with such a schema is neither kept nor
+// given to the model.
+func unreadable(schema json.RawMessage) bool {
+	_, err := toolschema.Check(schema, nil)
+	return err != nil
+}
+
+// kept returns every kept tool that is not off and whose schema Duq reads, of every connector, by the connector's name
+// and the tool's position. A connector removed while they are read has none.
 func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -251,7 +257,7 @@ func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 			return nil, err
 		}
 		for _, t := range kept {
-			if t.State != connectors.Off {
+			if t.State != connectors.Off && !unreadable(t.InputSchema) {
 				out = append(out, serverTool{Connector: c, Tool: t})
 			}
 		}
@@ -351,8 +357,8 @@ func (p *Provider) removeCard(ctx context.Context, arguments json.RawMessage) (s
 }
 
 // call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
-// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and so is a sign-in removed while
-// the call renewed it; any other error is the core's.
+// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and so is the manager's own
+// errSignedOut, which the port returns in the chain of its error; any other error is the core's.
 func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	kept, err := m.kept(ctx)
 	if err != nil {
@@ -368,10 +374,9 @@ func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessa
 		return tools.Result{}, err
 	}
 	res, failed, err := m.client.Call(ctx, server, tool.Name, arguments)
-	if errors.Is(err, secrets.ErrNotFound) {
-		failed, err = connectors.Failure{Kind: connectors.Unreachable, Cause: err}, nil
-	}
 	switch {
+	case errors.Is(err, errSignedOut):
+		return tools.Result{Content: connector.Title + " did not answer: " + errSignedOut.Error(), IsError: true}, nil
 	case err != nil:
 		return tools.Result{}, err
 	case failed.Kind == connectors.Refused:

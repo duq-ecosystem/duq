@@ -143,3 +143,69 @@ its sign-in was stopped`. A connection that fails SHALL NOT stop a sign-in under
 - **WHEN** it is connected again, and the connector is removed before `DUQ_CONNECTORS_TIMEOUT` passes
 - **THEN** the connection is answered `<title> did not sign in: its sign-in was stopped`, and the owner is told
   nothing else of the sign-in
+
+### Requirement: A sign-in and its wait end in a bounded time
+
+A sign-in under way SHALL end `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds after it started, and when the core stops; its
+wait at the hub ends with it, since the wait is one request in the sign-in's context. A connector whose sign-in
+ended without connecting it waits for no sign-in: its link is no longer kept.
+
+#### Scenario: Pipeline: A sign-in nobody finished is told
+- **GIVEN** a sign-in under way at a connection
+- **WHEN** `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds pass without an outcome
+- **THEN** the notice is
+  `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
+- **AND** the connector is kept, not connected, `/connectors` shows it with `not connected`, and its wait has ended
+
+#### Scenario: Pipeline: A refusal of the service is told
+- **GIVEN** a sign-in under way at a connection, waiting at a return in memory
+- **WHEN** the return hands its `state` the error `access_denied`
+- **THEN** the notice is `"<title>" did not sign in: the authorization server refused with the error
+  "access_denied"`
+
+### Requirement: A sign-in the core's end cut short is ended when the core starts
+
+A sign-in whose link was given and which the core's end cut short, a stop or a kill, SHALL be ended when the core
+next starts: for every connector the store holds a link of a sign-in for, the core SHALL keep that there is none and
+give the notice
+`"<title>" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.`.
+A core that stops SHALL write and tell nothing of a sign-in under way, and a sign-in stopped before its link SHALL
+give no notice.
+
+#### Scenario: Duq tells its owner that a restart ended a sign-in
+- **GIVEN** the production installation
+- **WHEN** the owner asks Duq to connect an MCP server that asks for OAuth, approves the card, does not open the
+  link, and `docker compose restart duq` is run
+- **THEN** once the core is healthy the owner receives in Telegram one message written by Duq, in the owner's
+  language, that says the link is no longer good
+- **AND** when the owner then asks Duq for the link again, Duq gives a link whose `state` is not the first one's, and
+  signing in through it connects the server
+
+#### Scenario: Duq tells its owner that a kill ended a sign-in
+- **GIVEN** the production installation
+- **WHEN** the owner asks Duq to connect an MCP server that asks for OAuth, approves the card, does not open the
+  link, and the core's container is killed (`docker kill`) and started again
+- **THEN** once the core is healthy the owner receives in Telegram one message written by Duq, in the owner's
+  language, that says the link is no longer good, and `/connectors` shows the server with `not connected`
+
+#### Scenario: Pipeline: A sign-in left begun is ended and told when the core starts
+- **GIVEN** a store that holds the connector `srv`, titled `Srv`, not connected, with the link of a sign-in, the
+  connected connector `old` with one, and the connector `key` with none
+- **WHEN** the manager is started
+- **THEN** the notices are
+  `"Title of old" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.`
+  and the same for `"Srv"`, and no other
+- **AND** the store holds `srv` not connected and `old` connected with its tools, neither with a link, and a second
+  start gives no notice
+
+#### Scenario: Pipeline: The core's stop leaves a sign-in begun and tells nothing
+- **GIVEN** a sign-in under way at a connection, whose link was given
+- **WHEN** the context of the core's run ends
+- **THEN** no notice is given, the wait at the return has ended, and the store holds the connector, not connected,
+  with the link of its sign-in
+
+#### Scenario: Pipeline: A sign-in the core's stop ends before its link gives no notice
+- **GIVEN** a server that answers 401 and then nothing
+- **WHEN** it is connected, and the context of the core's run ends before `DUQ_CONNECTORS_TIMEOUT` passes
+- **THEN** the connection is answered `<title> did not sign in: its sign-in was stopped`, no notice is given, and no
+  connector is kept

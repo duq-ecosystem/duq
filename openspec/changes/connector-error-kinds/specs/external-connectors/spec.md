@@ -170,3 +170,24 @@ both.
 - **WHEN** the owner sends `/key srv abc`
 - **THEN** the text begins with `<title> did not connect: `, and the connector `srv` and the secret `connector/srv`,
   which holds the key, are kept
+
+### Requirement: The list tells what every connector waits for
+
+`connectors_list` SHALL answer `No MCP server is connected.` when none is kept, and otherwise, by the connectors'
+names, a line `<name> — <title>, <address>`, each followed by a line `  <tool>: <state>` for every kept tool in the
+server's order. The line of a connector that is not connected SHALL end by what is kept of it: `, waits for a key`
+when a header asked of the owner has no kept value, else `, waits for a sign-in` when the link of a sign-in is kept,
+else `, not connected`.
+
+#### Scenario: Pipeline: The list names every connector with its tools and states
+- **GIVEN** the connector `a` with the tools `x` (`free`) and `y` (`off`), and the connector `b` that waits for a key
+- **WHEN** `connectors_list` is called
+- **THEN** its text is `a — <title>, <address>`, `  x: free`, `  y: off` and `b — <title>, <address>, waits for a key`,
+  one per line
+
+#### Scenario: Pipeline: The list claims a sign-in only while its link is kept
+- **GIVEN** the kept connector `srv`, titled `Srv`, that asks no key, whose connection ended with
+  `Srv did not connect: ` and a cause because its server cannot be reached
+- **WHEN** the connectors are listed, and again once the store holds the link of a sign-in for `srv`
+- **THEN** the lists are `srv — Srv, https://srv.test/mcp, not connected` and
+  `srv — Srv, https://srv.test/mcp, waits for a sign-in`

@@ -674,8 +674,8 @@ func TestPipelineASignInNobodyFinishedIsTold(t *testing.T) {
 		if waited := time.Since(start); waited != signInTimeout {
 			t.Errorf("the notice came after %v; want %v", waited, signInTimeout)
 		}
-		if got, err := f.manager.List(t.Context()); err != nil || got != "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in" {
-			t.Errorf("List() = %q, %v; want %q, nil", got, err, "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in")
+		if got, err := f.manager.List(t.Context()); err != nil || got != "srv-test — srv.test, https://srv.test/mcp, not connected" {
+			t.Errorf("List() = %q, %v; want %q, nil", got, err, "srv-test — srv.test, https://srv.test/mcp, not connected")
 		}
 		if f.code() {
 			t.Errorf("Authorize(%q) after the sign-in's time = true; want its wait ended", "1")

@@ -16,7 +16,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	"github.com/duq-ecosystem/duq/internal/toolschema"
 )
 
 // placeholder matches the {variable} of the declared value of a header.
@@ -291,9 +290,8 @@ func (m *Manager) choose(c connectors.Connector, definitions []connectors.Defini
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
 		text := d.Name + d.Description + string(d.InputSchema)
-		_, unreadable := toolschema.Check(d.InputSchema, nil)
 		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
-			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || unreadable != nil || len(kept) == m.config.Tools {
+			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || unreadable(d.InputSchema) || len(kept) == m.config.Tools {
 			left = append(left, d.Name)
 			continue
 		}
@@ -410,7 +408,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 }
 
 // List returns every connector with its tools and their states, and what a connector that is not connected waits
-// for: a key, or a sign-in.
+// for by what is kept of it: a key, the sign-in whose link is kept, or nothing.
 func (m *Manager) List(ctx context.Context) (string, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -434,8 +432,10 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		switch {
 		case waits:
 			line += ", waits for a key"
-		case !c.Connected:
+		case !c.Connected && c.SignIn != "":
 			line += ", waits for a sign-in"
+		case !c.Connected:
+			line += ", not connected"
 		}
 		lines = append(lines, line)
 		for _, t := range tools {
