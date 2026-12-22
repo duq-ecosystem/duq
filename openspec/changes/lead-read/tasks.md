@@ -1,6 +1,7 @@
 ## 1. The reader of the configuration
 
 - [x] 1.1 The test of `Pipeline: A variable the reader cannot reach refuses its struct`, seen to fail; D-1
+- [x] 1.2 The test of `Pipeline: A variable of a nested struct that does not parse is named`, seen to fail; `fieldOf` (D-1)
 
 ## 2. The connectors' manager
 

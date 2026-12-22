@@ -11,6 +11,12 @@ unexported field tagged `env`, or an unexported struct field that holds such a f
 - **WHEN** a configuration struct holding an unexported struct field whose field is tagged `env` is read
 - **THEN** the reader ends with an error that names the unexported field, and reads nothing
 
+#### Scenario: Pipeline: A variable of a nested struct that does not parse is named
+
+- **WHEN** a configuration struct holding an exported, named (not embedded) struct field whose variable has a value
+  that does not parse is read
+- **THEN** the reader ends with an error that starts with the name of that variable
+
 ### Requirement: A function of the connectors' manager and of the installer has one duty and one result
 
 `Manager.connector` SHALL return one resolution of a server and an error; `manager.New` SHALL take one value of its
