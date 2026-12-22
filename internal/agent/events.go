@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -46,7 +47,8 @@ const (
 	kindApproval kind = "approval"
 )
 
-// inputKind is everything the fold does differently for the kinds of input.
+// inputKind is everything the fold and the turns do differently for the kinds of input. The entries of inputKinds name
+// its parts in order, without field names, so the compiler refuses an entry that leaves one out.
 type inputKind struct {
 	// received takes what the input.received e tells the state beyond the turn it opens.
 	received func(s *state, e journal.Event)
@@ -56,13 +58,18 @@ type inputKind struct {
 	start func(s *state, t *turn)
 	// seen returns the message of the turn as the model sees it.
 	seen func(t *turn) dialog.Message
+	// before is what precedes the step of the turn, done by the approvals r; it may finish the turn.
+	before func(r *approvals, ctx context.Context, t *turn) error
 }
 
-// kinds is the table of the kinds of input.
-var kinds = map[kind]inputKind{ //nolint:gochecknoglobals // the table of the fold: a map cannot be a constant.
-	kindMessage:  {received: (*state).nothingBeyond, text: (*turn).modelAnswer, start: (*state).see, seen: (*turn).messageSeen},
-	kindVersion:  {received: (*state).greeted, text: (*turn).modelAnswer, start: (*state).see, seen: (*turn).messageSeen},
-	kindApproval: {received: (*state).nothingBeyond, text: (*turn).approvalAnswer, start: (*state).seeDecision, seen: (*turn).approvalNotice},
+// inputKinds returns the table of the kinds of input, which New gives the state: a variable of the package could not
+// hold it, as its parts lead back to the fold that reads it.
+func inputKinds() map[kind]inputKind {
+	return map[kind]inputKind{
+		kindMessage:  {(*state).nothingBeyond, (*turn).modelAnswer, (*state).see, (*turn).messageSeen, (*approvals).closeUnanswered},
+		kindVersion:  {(*state).greeted, (*turn).modelAnswer, (*state).see, (*turn).messageSeen, (*approvals).nothingBefore},
+		kindApproval: {(*state).nothingBeyond, (*turn).approvalAnswer, (*state).seeDecision, (*turn).approvalNotice, (*approvals).prepare},
+	}
 }
 
 // inputData is the data of an input.received.
@@ -220,6 +227,8 @@ func (t *turn) unshown() []*openApproval {
 
 // state is the view of the journal the runner works from.
 type state struct {
+	// kinds is the table of the kinds of input.
+	kinds map[kind]inputKind
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
@@ -329,7 +338,7 @@ func (s *state) received(e journal.Event) error {
 	if err := json.Unmarshal(e.Data, &t.input); err != nil {
 		return err
 	}
-	k, ok := kinds[t.input.Kind]
+	k, ok := s.kinds[t.input.Kind]
 	if !ok {
 		return fmt.Errorf("unknown input kind %q", t.input.Kind)
 	}

@@ -116,7 +116,8 @@ func New(p Parts) (*Agent, error) {
 	}
 	a := &Agent{
 		parts: p, channels: map[string]channel.Channel{}, cards: map[string]channel.Approvals{},
-		commands: map[string]command.Command{}, ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
+		commands: map[string]command.Command{},
+		ledger:   &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{kinds: inputKinds()}},
 	}
 	for _, ch := range p.Channels {
 		a.channels[ch.Name()] = ch
@@ -169,9 +170,6 @@ func (a *Agent) Start(ctx context.Context) error {
 			log: a.parts.Log, engine: a.parts.Engine, limits: a.parts.Limits, channels: a.channels, ledger: a.ledger, approvals: ap,
 			tools: func(rec approval.Recorder, nextID func() string) tools.Provider {
 				return a.parts.Tools(a.parts.Gate.ForTurn(rec, nextID))
-			},
-			before: map[kind]func(context.Context, *turn) error{
-				kindMessage: ap.closeUnanswered, kindVersion: nothingBefore, kindApproval: ap.prepare,
 			},
 		},
 	}
