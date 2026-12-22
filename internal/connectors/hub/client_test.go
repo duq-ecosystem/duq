@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -139,7 +140,7 @@ func TestARedirectOfTheHubIsAFailureOfTheReturn(t *testing.T) {
 			}), "https://duq.example", 1<<20)
 			readied := false
 			_, err := c.Await(t.Context(), "s1", func() { readied = true })
-			if !errors.Is(err, connectors.ErrReturn) || !strings.Contains(err.Error(), fmt.Sprint(status)) || readied || requests != 1 {
+			if !errors.Is(err, connectors.ErrReturn) || !strings.Contains(err.Error(), strconv.Itoa(status)) || readied || requests != 1 {
 				t.Errorf("Await = %v, ready called %v, %d requests; want ErrReturn naming %d, no ready, one request",
 					err, readied, requests, status)
 			}
