@@ -5,7 +5,6 @@ package provision
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
@@ -15,9 +14,6 @@ import (
 
 // ErrEmptyCredential is the error of a credential that is empty.
 var ErrEmptyCredential = errors.New("the credential is empty")
-
-// ErrNodeKeyForm is the error of a node's key that is not nodes.KeyDigits hexadecimal digits.
-var ErrNodeKeyForm = fmt.Errorf("the node's key is not %d hexadecimal digits", nodes.KeyDigits)
 
 // CredentialAccepted reports whether store keeps a credential of the channel named name and check, the channel's
 // check with its platform, accepts it.
@@ -43,16 +39,9 @@ func KeepCredential(ctx context.Context, store secrets.Store, name, credential s
 	return store.Put(ctx, secrets.Channel(name), credential)
 }
 
-// NodeKey keeps in store the hash of key, the key of the node name; a name outside the node name pattern and a key
-// that is not nodes.KeyDigits hexadecimal digits are refused.
-func NodeKey(ctx context.Context, store secrets.Store, name, key string) error {
-	switch {
-	case !nodes.ValidName(name):
-		return nodes.ErrInvalidName
-	case !nodes.ValidKey(key):
-		return ErrNodeKeyForm
-	}
-	return store.Put(ctx, secrets.Node(name), nodes.KeyHash(key))
+// NodeKey keeps in store the hash of key, the key of the node name.
+func NodeKey(ctx context.Context, store secrets.Store, name nodes.Name, key nodes.Key) error {
+	return store.Put(ctx, secrets.Node(name.String()), key.Hash())
 }
 
 // Screen is Duq's screen of an engine's sign-in: the dialogue of each attempt and the refusal of the one before.
