@@ -109,10 +109,10 @@ library, `internal/engine`, `adapter`, `step`, `mcpbridge`, `internal/dialog` an
 
 ### Requirement: The interface process.Runtime and the frame Kept
 `process.Runtime` SHALL be a comparable runtime that gives its `Process`. `Kept`, built by `NewKept` with the
-adapter's configuration and the listener of its bridge, SHALL hold that configuration, the function that starts a
-command, which is `process.Start`, and the bridge, and SHALL offer `Run`, which runs one step with the bridge's
-offer of the step's tools; `Running`, the kept runtime when it serves the step, else a new one started in its place;
-`Stop`; and `Close`. No step runs after `Close`, and `Kept` guards none.
+adapter's configuration and its bridge's listener, SHALL hold that configuration, the function that starts a
+command (`process.Start`) and the bridge, and SHALL offer `Run`, one step with the bridge's offer of the
+step's tools; `Running`, the kept runtime when it serves the step, else a new one started in its place; `Stop`; and
+`Close`. No step runs after `Close`, and `Kept` guards none.
 
 #### Scenario: Pipeline: A kept runtime is started again when it does not serve the step
 - **GIVEN** a kept runtime of the doubles of `processtest`
@@ -164,10 +164,10 @@ wrote is logged, the last one without a newline too, and nothing is logged after
 - **THEN** the log holds `last words` every time
 
 ### Requirement: The package internal/engine/transcript is the text of a history
-`internal/engine/transcript` SHALL hold the one function `Prompt`: of a request and whether the session is fresh,
-one text per message after the last assistant message, preceded in a fresh session by the summary and by
-`<conversation_history>` of the earlier messages with their tool parts. Every text and attribute the history takes
-from a message SHALL be escaped by `html.EscapeString`. It SHALL import the standard library, `internal/engine` and
+`internal/engine/transcript` SHALL hold one function, `Prompt`: of a request and whether the session is fresh, one
+text per message after the last assistant message, preceded in a fresh session by the summary and
+`<conversation_history>` of the earlier ones with their tool parts. `html.EscapeString` SHALL escape every text
+and attribute the history takes from a message. It SHALL import the standard library, `internal/engine` and
 `internal/dialog`; only `claude` and `antigravity` SHALL import it.
 
 #### Scenario: Pipeline: A fresh session is given the history and a kept one only the new messages
