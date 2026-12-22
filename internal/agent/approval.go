@@ -56,7 +56,7 @@ func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
 
 // prepare readies the turn t of a press for its step: it decides, once, the approval the press answers as the press
 // says, ends the turn without a step, in one append, when that approval is no longer open, and runs the approved call
-// once and appends its outcome; a call that fails fails the turn.
+// once, its tool.started appended before and its outcome after; a call that fails fails the turn.
 func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if t.decided == nil {
 		ap := r.ledger.approval(t.input.ApprovalID)
@@ -74,6 +74,9 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	d := t.decided
 	if d.status != approved || t.executed != nil {
 		return nil
+	}
+	if err := r.ledger.append(ctx, t.seq, record{toolStarted, toolStartedData{ID: d.ID}}); err != nil {
+		return err
 	}
 	res, err := r.execute(ctx, approval.Pending{ID: d.ID, Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
 	if err != nil {

@@ -236,6 +236,7 @@ func TestPipelineARestartAfterToolExecutionDoesNotRunTheToolTwice(t *testing.T) 
 			Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
 		}))
 		add(t, p.Journal, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+		add(t, p.Journal, stored(seq, toolStarted, `{"id":"1-1"}`))
 		add(t, p.Journal, stored(seq, toolExecuted, `{"id":"1-1","tool":"delete_note","content":"already deleted","is_error":false}`))
 
 		if err := running(t, p)(); err != nil {
@@ -246,6 +247,28 @@ func TestPipelineARestartAfterToolExecutionDoesNotRunTheToolTwice(t *testing.T) 
 		}
 		if got, want := lastSeen(t, eng), "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nalready deleted"; got != want {
 			t.Errorf("the model was given %q; want %q", got, want)
+		}
+	})
+}
+
+func TestPipelineTheStartOfAnApprovedCallIsRecordedBeforeTheProviderIsCalled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		var seen []journal.Event
+		mem := toolstest.New()
+		p := approving(t, ch, mem, enginetest.New(enginetest.Answer("ok")))
+		mem.Add(tools.Tool{Name: "delete_note", Consequences: true, InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+				events, err := p.Journal.Read(ctx, 0)
+				seen = events
+				return tools.Result{Content: "removed"}, err
+			})
+
+		serve(t, p, ch, press("10", "1-1", true))
+
+		if len(seen) == 0 || seen[len(seen)-1].Type != toolStarted || string(seen[len(seen)-1].Data) != `{"id":"1-1"}` {
+			t.Errorf("the provider read a journal of %d events ending with %+v; want it to end with %s holding {\"id\":\"1-1\"}", len(seen), seen[len(seen)-1:], toolStarted)
 		}
 	})
 }
@@ -363,7 +386,7 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			answer:   "send 4242: ok",
 			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nremoved old.md",
 			stored: []string{
-				pressed(true), `{"id":"1-1","status":"approved"}`,
+				pressed(true), `{"id":"1-1","status":"approved"}`, `{"id":"1-1"}`,
 				`{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`, `{}`,
 			},
 		},
@@ -380,7 +403,7 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			answer:   "send 4242: ok",
 			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): error]\nnot found",
 			stored: []string{
-				pressed(true), `{"id":"1-1","status":"approved"}`,
+				pressed(true), `{"id":"1-1","status":"approved"}`, `{"id":"1-1"}`,
 				`{"id":"1-1","tool":"delete_note","content":"not found","is_error":true}`, `{}`,
 			},
 		},
@@ -389,7 +412,7 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			approved: true,
 			err:      errors.New("disk offline"),
 			answer:   "send 4242: Turn failed: disk offline",
-			stored:   []string{pressed(true), `{"id":"1-1","status":"approved"}`, `{"error":"disk offline"}`},
+			stored:   []string{pressed(true), `{"id":"1-1","status":"approved"}`, `{"id":"1-1"}`, `{"error":"disk offline"}`},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -411,8 +434,9 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 					t.Errorf("the engine was given %+v; want the last message %q", steps, c.seen)
 				}
 				inputs, finished := data(t, p.Journal, inputReceived), data(t, p.Journal, turnFinished)
-				if got := slices.Concat(inputs[len(inputs)-1:], data(t, p.Journal, approvalDecided), data(t, p.Journal, toolExecuted), finished[len(finished)-1:]); !slices.Equal(got, c.stored) {
-					t.Errorf("the journal stores the press, its decision, its call and its end as %s; want %s", got, c.stored)
+				if got := slices.Concat(inputs[len(inputs)-1:], data(t, p.Journal, approvalDecided), data(t, p.Journal, toolStarted),
+					data(t, p.Journal, toolExecuted), finished[len(finished)-1:]); !slices.Equal(got, c.stored) {
+					t.Errorf("the journal stores the press, its decision, the start and the outcome of its call and its end as %s; want %s", got, c.stored)
 				}
 			})
 		})

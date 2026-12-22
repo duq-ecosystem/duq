@@ -35,7 +35,9 @@ const (
 	approvalRequested = "approval.requested"
 	approvalShown     = "approval.shown"
 	approvalDecided   = "approval.decided"
-	toolExecuted      = "tool.executed"
+	// toolStarted precedes the run of an approved call: without its tool.executed after it, the call was cut off.
+	toolStarted  = "tool.started"
+	toolExecuted = "tool.executed"
 )
 
 // versionOrigin begins the origin of the input of a version, followed by the version.
@@ -151,6 +153,11 @@ type approvalDecidedData struct {
 	Status decision `json:"status"`
 }
 
+// toolStartedData is the data of a tool.started event.
+type toolStartedData struct {
+	ID string `json:"id"`
+}
+
 // toolExecutedData is the data of a tool.executed event.
 type toolExecutedData struct {
 	ID      string `json:"id"`
@@ -191,10 +198,12 @@ type turn struct {
 	failure  string
 	finished bool
 	// parts is the count of the messages of its answer that were sent and have a later one.
-	parts      int
-	answered   bool
-	requested  []*openApproval
-	decided    *decidedApproval
+	parts     int
+	answered  bool
+	requested []*openApproval
+	decided   *decidedApproval
+	// called is whether its approved call was started.
+	called     bool
 	executed   *toolExecutedData
 	unanswered []openApproval
 }
@@ -343,6 +352,7 @@ var turnEvents = map[string]func(*state, *turn, journal.Event) error{ //nolint:g
 	approvalRequested: on((*state).requested),
 	approvalShown:     on((*state).cardShown),
 	approvalDecided:   on((*state).decided),
+	toolStarted:       on((*state).called),
 	toolExecuted:      on((*state).executed),
 }
 
@@ -494,6 +504,12 @@ func (s *state) decided(t *turn, d approvalDecidedData) error {
 		return nil
 	}
 	t.decided = &decidedApproval{approvalRequestedData: ap.approvalRequestedData, status: d.Status}
+	return nil
+}
+
+// called records the tool.started of the turn t.
+func (*state) called(t *turn, _ toolStartedData) error {
+	t.called = true
 	return nil
 }
 

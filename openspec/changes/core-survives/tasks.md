@@ -40,7 +40,7 @@ is carried over unchanged already has its test.
 
 ## 5. Approvals
 
-- [ ] 5.1 `Pipeline: The start of an approved call is recorded before the provider is called`: `tool.started` (D-4); `Pipeline: Pressing Approve executes the frozen arguments and answers` and `Pipeline: A restart after tool execution does not run the tool twice` with the event
+- [x] 5.1 `Pipeline: The start of an approved call is recorded before the provider is called`: `tool.started` (D-4); `Pipeline: Pressing Approve executes the frozen arguments and answers` and `Pipeline: A restart after tool execution does not run the tool twice` with the event
 - [ ] 5.2 `Pipeline: A call started before a stop is told to the model as interrupted`
 - [ ] 5.3 `Pipeline: A later call still sees the interrupted call`
 - [ ] 5.4 `Pipeline: A journal written before tool.started is read as it is`
