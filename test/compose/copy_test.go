@@ -60,11 +60,19 @@ func TestACopyInterruptedWhileItsContainerIsCreatedLeavesNoContainer(t *testing.
 				t.Error(err)
 			}
 		}()
+		// The daemon answers 404 for an image it has not: docker pulls it and asks again, so the answer is the client's.
+		if resp.StatusCode != http.StatusCreated {
+			w.WriteHeader(resp.StatusCode)
+			if _, err := io.Copy(w, resp.Body); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		var container struct {
 			ID string `json:"Id"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&container); err != nil || container.ID == "" {
-			t.Errorf("the daemon answered docker create with the status %d and no container: %v", resp.StatusCode, err)
+			t.Errorf("the daemon answered docker create with no container: %v", err)
 			return
 		}
 		created <- container.ID

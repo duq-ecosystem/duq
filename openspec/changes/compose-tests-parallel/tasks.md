@@ -1,6 +1,8 @@
 ## 1. The tests
 
 - [x] 1.1 D-1: `t.Parallel()` in the five tests, the suppressions removed
+- [x] 1.2 D-2: the copy test passes without the image on the machine; seen failing in the merge queue with
+  `the daemon answered docker create with the status 404 and no container`
 
 ## 2. Checks
 
