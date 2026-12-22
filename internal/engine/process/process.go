@@ -131,10 +131,15 @@ func (p *Process) Err() error {
 	return p.err
 }
 
-// Kill kills the process.
+// Kill kills the process; once the wait has returned it signals nothing, as the process's identifier may be another's.
 func (p *Process) Kill() error {
 	p.asked.Store(true)
-	return p.kill()
+	select {
+	case <-p.exited:
+		return nil
+	default:
+		return p.kill()
+	}
 }
 
 // Stop kills the process, waits until it has exited, also when the kill failed, and closes its output.

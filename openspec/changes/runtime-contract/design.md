@@ -27,7 +27,9 @@ of a new group whose id is the child's pid, and every process the runtime starts
 group is already gone, is not an error. The goroutine that waits for the command calls the same kill after
 `cmd.Wait` returns, so a runtime that exits by itself leaves no child either, then waits for the copy of standard
 error to reach its end, then closes `exited`. `Stop` is: kill the group, wait for `exited`, close the read end of
-standard output.
+standard output. Once `exited` is closed, `Kill` and `Stop` signal nothing: the runtime's pid may be another
+process's by then (the standard library's `os.ErrProcessDone` guards the same), and `ESRCH` would not show it. The
+one kill after the exit is the waiting goroutine's own, right after `cmd.Wait`.
 
 With every holder of the pipes dead, the pipes reach their end by themselves. What goes: `drain`, the type `output`
 with its read deadline, and the branch of `Stop` that gave up on standard error. The two `os.Pipe` pairs stay:
