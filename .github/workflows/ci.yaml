@@ -42,8 +42,7 @@ jobs:
       - name: Names
         run: |
           echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
-          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
-          echo "PRODUCT=${image%:*}" >> "$GITHUB_ENV"
+          echo "PRODUCT=$(.github/ci/product)" >> "$GITHUB_ENV"
 
       - name: Message contract
         shell: in-environment {0}
@@ -189,8 +188,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(cat internal/version/VERSION)
-          image=$(sed -n 's/^DUQ_IMAGE=//p' deploy/.env.example)
-          image=${image%:*}
+          image=$(.github/ci/product)
           status=0
           git ls-remote --exit-code --tags origin "refs/tags/$version" || status=$?
           if [ "$status" -eq 0 ]; then

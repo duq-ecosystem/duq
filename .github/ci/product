@@ -1,0 +1,6 @@
+#!/bin/sh
+# Prints the repository of the product image: DUQ_IMAGE of deploy/.env.example without its tag. The one place of the
+# pipeline that reads it; every job names an image of the product by this.
+set -eu
+image=$(sed -n 's/^DUQ_IMAGE=//p' "$GITHUB_WORKSPACE/deploy/.env.example")
+echo "${image%:*}"
