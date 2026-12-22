@@ -9,7 +9,8 @@ import (
 
 // Inbound is one message to Duq.
 type Inbound struct {
-	// ID is the platform's identifier of the message, unique within the channel.
+	// ID is the platform's own identifier of the message or of the press, unique within the channel for good, never a
+	// number of its delivery, which a platform may give again.
 	ID string
 	// Sender is the platform's identifier of the person who sent it.
 	Sender string
@@ -67,6 +68,7 @@ var ErrDraftLater = errors.New("the platform allows no draft now")
 
 // ApprovalCard is a confirmation prompt for a tool call awaiting the owner's decision.
 type ApprovalCard struct {
+	// ID is the approval's identifier. It holds no ':'; an adapter may rely on it.
 	ID          string
 	Tool        string
 	Description string
