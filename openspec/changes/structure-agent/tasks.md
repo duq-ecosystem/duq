@@ -15,7 +15,7 @@ does; it is ticked here when `master` has the stated shape.
 - [x] 1.10 G-10: `enginecommand.New` returns `*Command` and keeps a copy of the names
 - [x] 1.11 G-11: `internal/command/commandtest` exists with its rule of the linter
 - [x] 1.12 G-12: the ledger builds the events of a step from their typed data in one place
-- [ ] 1.13 G-13: the tests of `internal/agent`, `internal/approval` and `enginecommand` run the code through what it offers
+- [x] 1.13 G-13: the tests of `internal/agent`, `internal/approval` and `enginecommand` run the code through what it offers
 - [x] 1.14 G-14: the rows of `AGENTS.md` for `internal/agent`, `internal/approval` and `internal/command` name the files and functions of the spec
 
 ## 2. Archive
