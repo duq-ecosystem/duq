@@ -25,18 +25,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
-// Installation is the installation of Duq the node belongs to.
-type Installation interface {
-	// Switch switches the engine of the installation to engine.
-	Switch(ctx context.Context, engine string) error
-}
-
-// Readiness is the service manager the node runs under.
-type Readiness interface {
-	// Ready tells the service manager that the node is ready.
-	Ready(ctx context.Context) error
-}
-
 // ErrRefused is the end of a node whose name or key the core does not accept.
 var ErrRefused = errors.New("the core refused the node's key")
 
@@ -47,11 +35,13 @@ var errClosed = errors.New("the core closed the tunnel")
 type Service struct {
 	nodev1.UnimplementedNodeServiceServer
 
-	name         nodes.Name
-	revision     string
-	log          *slog.Logger
-	installation Installation
-	readiness    Readiness
+	name     nodes.Name
+	revision string
+	log      *slog.Logger
+	// switchEngine switches the engine of the installation of Duq the node belongs to.
+	switchEngine func(ctx context.Context, engine string) error
+	// tellReady tells the service manager the node runs under that the node is ready.
+	tellReady func(ctx context.Context) error
 
 	// ready sends the readiness once, at the first accepted tunnel.
 	ready sync.Once
@@ -61,15 +51,19 @@ type Service struct {
 	stop context.CancelCauseFunc
 }
 
-// NewService returns the service of the node name of the build revision, which logs to log.
-func NewService(name nodes.Name, revision string, log *slog.Logger, installation Installation, readiness Readiness) *Service {
-	return &Service{name: name, revision: revision, log: log, installation: installation, readiness: readiness}
+// NewService returns the service of the node name of the build revision, which logs to log, switches the engine of
+// its installation by switchEngine and tells its service manager that it is ready by tellReady.
+func NewService(
+	name nodes.Name, revision string, log *slog.Logger, switchEngine func(ctx context.Context, engine string) error,
+	tellReady func(ctx context.Context) error,
+) *Service {
+	return &Service{name: name, revision: revision, log: log, switchEngine: switchEngine, tellReady: tellReady}
 }
 
 // Accepted sends the readiness at the first accepted tunnel and logs ready; a failed readiness stops the node.
 func (s *Service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
 	var err error
-	s.ready.Do(func() { err = s.readiness.Ready(ctx) })
+	s.ready.Do(func() { err = s.tellReady(ctx) })
 	if err != nil {
 		err = fmt.Errorf("readiness notification: %w", err)
 		s.stop(err)
@@ -89,7 +83,7 @@ func (s *Service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoRe
 // SwitchEngine switches the engine of the node's installation; its failure is the switch's.
 func (s *Service) SwitchEngine(ctx context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
 	s.log.Info("engine switch request", "request_id", r.GetRequestId(), "engine", r.GetEngine())
-	if err := s.installation.Switch(ctx, r.GetEngine()); err != nil {
+	if err := s.switchEngine(ctx, r.GetEngine()); err != nil {
 		return nil, err
 	}
 	return &nodev1.SwitchEngineResponse{}, nil
