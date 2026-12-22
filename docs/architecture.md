@@ -78,8 +78,9 @@ connects to Duq by MCP or by A2A.
     `internal/nodes/link`), by the node's application (`internal/node`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
-  - Every rule holds for test files as well: a package imported only by some is imported only by them in a test, but
-    in `test/integration` and `test/compose`, which import anything. A unit test imports neither `os/exec`,
+  - Every rule holds for test files as well: what a package's tests import beyond its working code is named in its
+    rule, a double is imported by test files only, and a package imported only by some is imported only by them in a
+    test, but in `test/integration` and `test/compose`, which import anything. A unit test imports neither `os/exec`,
     `testcontainers-go`, `github.com/jackc/pgx` nor `database/sql`, and opens no listener and no connection. The
     tests of a composition root call the function its `main` calls, given the ports in memory and the transports of
     the test.

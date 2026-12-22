@@ -1,13 +1,14 @@
-package nodes_test
+package nodes
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
-
-	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 func TestTheCheckTakesANameOfThePatternAndRefusesAnyOther(t *testing.T) {
@@ -19,12 +20,12 @@ func TestTheCheckTakesANameOfThePatternAndRefusesAnyOther(t *testing.T) {
 		"Server":      false,
 		"a--b":        false,
 	} {
-		name, err := nodes.ParseName(text)
+		name, err := ParseName(text)
 		switch {
 		case valid && (err != nil || name.String() != text):
 			t.Errorf("ParseName(%q) = %q, %v; want %q, nil", text, name, err, text)
-		case !valid && !errors.Is(err, nodes.ErrInvalidName):
-			t.Errorf("ParseName(%q) = %q, %v; want %v", text, name, err, nodes.ErrInvalidName)
+		case !valid && !errors.Is(err, ErrInvalidName):
+			t.Errorf("ParseName(%q) = %q, %v; want %v", text, name, err, ErrInvalidName)
 		}
 	}
 }
@@ -32,16 +33,37 @@ func TestTheCheckTakesANameOfThePatternAndRefusesAnyOther(t *testing.T) {
 func TestAKeyOfAnotherFormIsNoKey(t *testing.T) {
 	t.Parallel()
 	text := strings.Repeat("0123456789abcdef", 4)
-	key, err := nodes.ParseKey(text)
+	key, err := ParseKey(text)
 	sum := sha256.Sum256([]byte(text))
 	if err != nil || key.Text() != text || key.Hash() != hex.EncodeToString(sum[:]) {
 		t.Errorf("ParseKey(%q) = a key of the text %q and the hash %q, %v; want the text, its SHA-256 and nil",
 			text, key.Text(), key.Hash(), err)
 	}
-	for _, other := range []string{"abc", strings.Repeat("g", nodes.KeyDigits), ""} {
-		if _, err := nodes.ParseKey(other); !errors.Is(err, nodes.ErrInvalidKey) ||
+	for _, other := range []string{"abc", strings.Repeat("g", KeyDigits), ""} {
+		if _, err := ParseKey(other); !errors.Is(err, ErrInvalidKey) ||
 			err.Error() != "the node's key is not 64 hexadecimal digits" {
-			t.Errorf("ParseKey(%q) = %v; want %v", other, err, nodes.ErrInvalidKey)
+			t.Errorf("ParseKey(%q) = %v; want %v", other, err, ErrInvalidKey)
+		}
+	}
+}
+
+func TestAKeyIsNeitherFormattedNorLogged(t *testing.T) {
+	t.Parallel()
+	text := strings.Repeat("0123456789abcdef", 4)
+	key, err := ParseKey(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := struct{ Key Key }{Key: key}
+	var logged bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("key", "key", key, "held", held)
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("key", "key", key, "held", held)
+	for _, out := range []string{
+		fmt.Sprint(key), fmt.Sprintf("%v %+v %#v %s %q %x %X", key, key, key, key, key, key, key),
+		fmt.Sprintf("%v %+v %#v", held, held, held), logged.String(),
+	} {
+		if strings.Contains(out, text) || strings.Contains(strings.ToLower(out), hex.EncodeToString([]byte(text))) {
+			t.Errorf("the key's text is in %q", out)
 		}
 	}
 }

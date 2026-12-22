@@ -18,22 +18,13 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
-
-// named returns the node name text.
-func named(t *testing.T, text string) nodes.Name {
-	t.Helper()
-	name, err := nodes.ParseName(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return name
-}
 
 // core is the link served as the core serves it, on a store that holds the hash of alphaKey under node/alpha, and the
 // stub a node opens its tunnel with.
@@ -70,7 +61,8 @@ func newCore(t *testing.T, closed func(grpctunnel.TunnelChannel)) core {
 			t.Error(err)
 		}
 		server.Stop()
-		if err := <-served; err != nil {
+		// A server stopped before its Serve began returns ErrServerStopped from it.
+		if err := <-served; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 			t.Error(err)
 		}
 	})
@@ -128,8 +120,8 @@ func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(
 		// asked is the name the link is then asked for: the zero name for a text that is none.
 		asked nodes.Name
 	}{
-		{name: "alpha", key: strings.Repeat("0", 64), asked: named(t, "alpha")},
-		{name: "beta", key: alphaKey, asked: named(t, "beta")},
+		{name: "alpha", key: strings.Repeat("0", 64), asked: nodestest.Name(t, "alpha")},
+		{name: "beta", key: alphaKey, asked: nodestest.Name(t, "beta")},
 		{name: "Alpha.1", key: alphaKey},
 	} {
 		if err := <-c.open(t, opened.name, opened.key, n).ended; status.Code(err) != codes.Unauthenticated {
@@ -155,7 +147,7 @@ func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	if err := <-opened.ended; err != nil {
 		t.Errorf("the first tunnel ends with %v; want nil, its close", err)
 	}
-	if version, err := c.link.Version(t.Context(), named(t, "alpha"), "0123"); err != nil || version != "R2" {
+	if version, err := c.link.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); err != nil || version != "R2" {
 		t.Errorf("Version(%q, %q) = %q, %v; want the version %q of the second node, nil", "alpha", "0123", version, err, "R2")
 	}
 }
@@ -166,13 +158,13 @@ func TestACallTheNodeDoesNotServeIsTheNodesAnswerNotADisconnect(t *testing.T) {
 	n := newNode("R")
 	c.open(t, "alpha", alphaKey, n)
 	<-n.accepted
-	err := c.link.SwitchEngine(t.Context(), named(t, "alpha"), "0123", "two")
+	err := c.link.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two")
 	var remote *nodes.RemoteError
 	if !errors.As(err, &remote) || !strings.Contains(remote.Cause, "not implemented") || remote.Cause == "node disconnected" {
 		t.Errorf("SwitchEngine(%q, %q, %q) of a node that does not serve it = %v; want a *nodes.RemoteError whose text "+
 			"holds %q", "alpha", "0123", "two", err, "not implemented")
 	}
-	if version, err := c.link.Version(t.Context(), named(t, "alpha"), "0123"); err != nil || version != "R" {
+	if version, err := c.link.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); err != nil || version != "R" {
 		t.Errorf("Version(%q, %q) after it = %q, %v; want %q, nil", "alpha", "0123", version, err, "R")
 	}
 }

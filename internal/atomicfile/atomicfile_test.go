@@ -1,12 +1,10 @@
-package atomicfile_test
+package atomicfile
 
 import (
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/duq-ecosystem/duq/internal/atomicfile"
 )
 
 // Pipeline: A replaced file is whole or untouched.
@@ -18,7 +16,7 @@ func TestWriteReplacesTheFileWholeWithItsModeAndLeavesNoOther(t *testing.T) {
 		if err := os.WriteFile(path, []byte("an older and longer content"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := atomicfile.Write(path, []byte("new"), mode); err != nil {
+		if err := Write(path, []byte("new"), mode); err != nil {
 			t.Fatalf("Write(%s, new, %v) = %v; want nil", path, mode, err)
 		}
 		data, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test's own directory.
@@ -43,7 +41,7 @@ func TestAWriteThatFailsLeavesTheFileAndNoOther(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicfile.Write(path, []byte("new"), 0o600); err == nil {
+	if err := Write(path, []byte("new"), 0o600); err == nil {
 		t.Error("Write(a directory, new, 0600) = nil; want an error")
 	}
 	entries, err := os.ReadDir(dir)

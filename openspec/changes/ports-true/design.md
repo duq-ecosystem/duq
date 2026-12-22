@@ -61,6 +61,9 @@ func ParseKey(text string) (Key, error)          // ErrInvalidKey
 func (k *Key) UnmarshalText(text []byte) error   // ParseKey
 func (k Key) Text() string
 func (k Key) Hash() string                        // lowercase hexadecimal SHA-256 of the text
+func (k Key) String() string                      // "[node key]"
+func (k Key) GoString() string                    // "[node key]"
+func (k Key) LogValue() slog.Value                // "[node key]"
 ```
 
 `ErrInvalidKey` is `fmt.Errorf("the node's key is not %d hexadecimal digits", KeyDigits)`, the text
@@ -69,8 +72,11 @@ makes a key of that length. `ValidName`, `ValidKey`, `KeyHash`, the exported `Na
 `provision.ErrNodeKeyForm` go; the pattern's text is the argument of the one `regexp.MustCompile`.
 
 A struct with an unexported field, not `type Name string`: a named string is built by any conversion and by any
-untyped constant, so the rule would again be held by nobody. `Key` has `Text`, not `String`, so that no formatting
-verb prints a key by accident of an interface. The zero `Name` and the zero `Key` hold the empty text; no parser
+untyped constant, so the rule would again be held by nobody. The key's text is read by `Text` alone: `String` and
+`GoString` are `[node key]`, which `fmt` prints for `%v`, `%+v`, `%#v`, `%s`, `%q`, `%x` and `%X`, of a key and of a
+struct that holds one (vet refuses any other verb of a key), and `LogValue` is `[node key]`, the key in a log record.
+The test `TestAKeyIsNeitherFormattedNorLogged` formats a key and a struct holding it by those verbs and logs both by
+the JSON and the text handler of `log/slog`, and finds the text nowhere. The zero `Name` and the zero `Key` hold the empty text; no parser
 returns them without an error, and the port asked for the zero name answers `ErrNotConnected` as for any name
 without a node.
 
@@ -107,12 +113,23 @@ version}`. The closure of `cmd/duq` given to `enginecommand.New` calls `s.nodes.
 requestID, engine)`; `server.nodes` stays `*link.Link`, because the root also registers its service and its
 interceptor.
 
+The answers of the port, in this order: the context's error when the context has ended before the call, whether
+the name has a node or not; `ErrNotConnected` for a name the nodes do not hold; the version or nil of a node that
+answered; a `*RemoteError` of the node's text for a node that failed; and the `*RemoteError` of the text
+`node disconnected` alone for a request whose node went away while it waited. A node goes away in two steps on the
+link: its tunnel ends, then the library's handler drops it from its lists. Between the two a call finds the ended
+tunnel and answers `node disconnected`, and after the second `ErrNotConnected`; the port allows either in that
+window, and promises `ErrNotConnected` only once the nodes no longer hold the node. The contract asserts that alone:
+its `leave` returns once the nodes no longer hold the node (D-10), and each case has one outcome.
+
 ### D-3 The link
 
-`answered(ctx, err)` returns, in this order:
+`client(ctx, name)` returns `ctx.Err()` when the context has ended, before it asks the handler for the name's
+tunnel, then `nodes.ErrNotConnected` when the name has none. `answered(ctx, err)` returns, in this order:
 
 1. `ctx.Err()` when the context has ended;
-2. for `codes.Canceled`, the tunnel's end: `fmt.Errorf("%w: %w", errDisconnected, err)`, as today;
+2. for `codes.Canceled`, the tunnel's end: `errDisconnected`, the `*nodes.RemoteError` of the text
+   `node disconnected` alone; the text of the gRPC status is not part of the port's error;
 3. for `codes.Unavailable`, no tunnel at the call: `nodes.ErrNotConnected`;
 4. for every other status: `&nodes.RemoteError{Cause: status.Convert(err).Message()}`.
 
@@ -124,7 +141,7 @@ owner in `Engine not switched: <text>` and the lookup in `node error: <text>`.
 `Accepted` as today. The fields `mu` and `kept` and the import of `sync` go. The affinity key of the handler and the
 key of `KeyAsChannel` are both the name's text, a `string`: the handler compares keys as `any`, so the two must be
 one type. `AffinityKey` returns `value(ch.Context(), tunnel.NameHeader)`, which `Authenticate` has parsed before the
-tunnel reached the handler, and `client(name nodes.Name)` asks `KeyAsChannel(name.String())`.
+tunnel reached the handler, and `client` asks `KeyAsChannel(name.String())`.
 
 `value(ctx context.Context, key string) string` returns the first value of `metadata.ValueFromIncomingContext(ctx,
 key)`, or the empty text; `name` and `first` go, and `Authenticate` reads the metadata once a header.
@@ -224,13 +241,17 @@ All in `.golangci.yaml`; every rule below is seen to refuse a probe file before 
 4. The rule `node` allows `internal/nodes$`.
 5. The rule `unit-tests` also denies `github.com/jackc/pgx` and `database/sql$`, with `a database is opened only in
    test/integration (A-14)`.
-6. `forbidigo`, which already analyses types, gains two patterns with the message `a unit test opens no listener
-   and no connection (A-14)`:
-   `^net\.(Listen|ListenPacket|ListenTCP|ListenUDP|ListenUnix|ListenUnixgram|Dial|DialTimeout|DialTCP|DialUDP|DialUnix)$`
-   with `^net\.(ListenConfig\.(Listen|ListenPacket)|Dialer\.(Dial|DialContext))$` as one alternation, and
+6. `forbidigo`, which already analyses types, gains three patterns with the message `a unit test opens no listener
+   and no connection (A-14)`: every function of `net` that listens, dials or makes a connection of a file
+   (`Listen`, `ListenPacket`, `ListenTCP`, `ListenUDP`, `ListenMulticastUDP`, `ListenUnix`, `ListenUnixgram`,
+   `ListenIP`, `Dial`, `DialTimeout`, `DialTCP`, `DialUDP`, `DialUnix`, `DialIP`, `FileListener`, `FileConn`,
+   `FilePacketConn`) with `ListenConfig.Listen`, `ListenConfig.ListenPacket`, `Dialer.Dial` and
+   `Dialer.DialContext` as one alternation; `http.ListenAndServe`, `http.ListenAndServeTLS`,
+   `http.Server.ListenAndServe` and `http.Server.ListenAndServeTLS`; and
    `^httptest\.(NewServer|NewTLSServer|NewUnstartedServer)$`. Two exclusions let the working code and the two
-   integration packages through: `path-except: _test\.go$` and `path: ^test/(integration|compose)/`, each for
-   `forbidigo` and the text `a unit test opens no listener`.
+   integration packages through: `path-except: (_test\.go|/[a-z]+test/[^/]+\.go)$`, the working code but the files
+   of a double, which are a part of the unit tests, and `path: ^test/(integration|compose)/`, each for `forbidigo`
+   and the text `a unit test opens no listener`.
 7. One rule `only-<package>` a row of the table "Who imports what" below, in the block style of the file:
 
    ```yaml
@@ -243,6 +264,18 @@ All in `.golangci.yaml`; every rule below is seen to refuse a probe file before 
    imported only by the packages its row of AGENTS.md names, in tests too (A-3)`.
 8. The rule `application-tests` is deleted: every package below a port that is no double has its `only-` rule, and
    none lets `internal/agent` through.
+9. The strict rules hold for test files: no rule but `node` has `!$test` in its `files`. What a package's tests
+   import beyond its working code is listed in its rule after the comment `Its tests also import`: the package
+   itself, for a test of the package `<name>_test`, the doubles it runs on, and the packages its row of `AGENTS.md`
+   names for its tests. The tests of `internal/node` join the node to the link over `bufconn`, whose dialer returns
+   a `net.Conn`, so the rule `node` keeps `!$test` and the strict rule `node-tests`, for
+   `**/internal/node/*_test.go`, allows what `node` allows and what the tests import, `net` among it. The tests of
+   the packages of a shared rule (`standard-library`, `port`, `tools`) are in their packages, so that the rule does
+   not let one of its packages import another. The rule `doubles`, for every file that is no test outside `test/`,
+   denies the eleven doubles with `a double is imported by test files only (A-3)`: a double in a strict rule's list
+   is thus a test's import alone.
+10. The rule `only-install-screen-screentest` lets `internal/install/screen` and `test/` through, as the row of
+    `screentest` says.
 
 ### D-10 The contract of the nodes port
 
@@ -259,11 +292,15 @@ type Peer struct {
 func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func(name nodes.Name, peer Peer) (leave func())))
 ```
 
-The cases are the six of the scenario `Pipeline: The link and the nodes in memory keep one contract`. For the nodes
+The cases are the seven of the scenario `Pipeline: The link and the nodes in memory keep one contract`, each with
+one outcome; a `*RemoteError` is checked by its cause and by its whole text, which is the cause alone. `Name(t,
+text)` of `nodestest` is the one helper of a test that parses a name or ends the test; the tests of the contract, of
+the lookup, of the link, of the node and of `test/integration` use it. For the nodes
 in memory `connect` is `Memory.Connect(name, peer)`, which replaces `Hold` and `Fail`; a waiting request blocks on a
 channel `leave` closes. For the link the test `TestLinkKeepsTheContract`, in the package `link`, builds the link by
 `newLink` (D-3) and serves it over `bufconn`; `connect` opens the tunnel of a `NodeService` of the test that answers
-by the `Peer`, and returns once the node is told `Accepted`; `leave` closes the tunnel from the node's side and waits
+by the `Peer`, and returns once the node is told `Accepted`; a peer that waits waits for the end of the test, so
+that it answers nothing of its own before its tunnel ends; `leave` closes the tunnel from the node's side and waits
 for the call of `closed`, the handler's option `OnReverseTunnelClose`. The handler calls that option before it drops
 the tunnel from its own lists, so `closed` calls the channel's `Close`, which drops it at once: `leave` returns once
 the link no longer holds the node. No sleep. `Memory.Asked` stays, for the test of the lookup reads it;
@@ -279,9 +316,10 @@ tunnel ends`) are deleted there.
   machine is implemented in `internal/node/host`, which `cmd/duq-node` alone imports"); `internal/provision` as "the
   use cases of `duq credential`, `duq node` and `duq login`", in place of "keeps what the core's commands keep";
   "a package that takes a port takes the port's interface and declares no copy of it".
-- `A-3`: "Every rule holds for test files as well: a package imported only by some is imported only by them in a
-  test, but in `test/integration` and `test/compose`, which import anything" in place of "Test files may import
-  anything"; `internal/pairing`, `internal/command/enginecommand` and `internal/toolschema` in the list of what
+- `A-3`: "Every rule holds for test files as well: what a package's tests import beyond its working code is named
+  in its rule, a double is imported by test files only, and a package imported only by some is imported only by
+  them in a test, but in `test/integration` and `test/compose`, which import anything" in place of "Test files may
+  import anything"; `internal/pairing`, `internal/command/enginecommand` and `internal/toolschema` in the list of what
   reaches nothing of the machine; "The tests of a composition root call the function its `main` calls, given the
   ports in memory and the transports of the test" in place of "build it of the real adapters, as the program does";
   a unit test opens no listener, dials nothing and imports no database driver.
@@ -344,10 +382,11 @@ italics is there for its tests alone, by a scenario's demand.
 | `internal/engine/transcript` | `internal/engine/claude`, `internal/engine/antigravity` |
 | `internal/engine/process` | `internal/engine/claude`, `internal/engine/antigravity`, `internal/engine/process/processtest` |
 | `internal/engine/step` | `internal/engine/native`, `internal/engine/claude`, `internal/engine/antigravity`, `internal/engine/process` |
-| `internal/engine/mcpbridge` | `internal/engine/process`, `internal/engine/process/processtest`, `internal/engine/claude`, `internal/engine/antigravity` |
+| `internal/engine/mcpbridge` | `internal/engine/process`, `internal/engine/claude`, `internal/engine/antigravity` |
 | `internal/engine/adapter` | the three engine adapters, `internal/engine/process`, `internal/engine/registry`, `internal/engine/enginetest`, `internal/credentials/file`, `internal/credentials/store`, `internal/install`, `internal/provision`, `cmd/duq`, *`internal/install/screen`* |
+| `internal/install/screen/screentest` | *`internal/install/screen`*, *`internal/engine/claude`* |
 
-Thirty-five rules. A test found to import against a row that this table does not name is not let through by the
+Thirty-six rules. A test found to import against a row that this table does not name is not let through by the
 implementer: it is reported, and the owner decides between the test and the row.
 
 ### Ports

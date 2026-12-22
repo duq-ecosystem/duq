@@ -12,10 +12,13 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 2. The port of the nodes
 
-- [x] 2.1 `nodestest.Contract` with `Peer` and the six cases of `Pipeline: The link and the nodes in memory keep one contract` (D-10), seen to fail on the nodes in memory; then `Memory.Connect` in place of `Hold` and `Fail`
+- [x] 2.1 `nodestest.Contract` with `Peer` and the cases of `Pipeline: The link and the nodes in memory keep one contract` (D-10), seen to fail on the nodes in memory; then `Memory.Connect` in place of `Hold` and `Fail`
 - [x] 2.2 `nodes.Nodes` with `Version` in place of `Info`; `nodes.Info` goes; `link.Version`; the closure of `cmd/duq` given to `enginecommand.New` (D-2). The contract runs on the link with nodes joined over `bufconn`; the cases of `link_test.go` it now holds are deleted
 - [x] 2.3 `api.Core` takes `nodes.Nodes`, `informer` goes; the body's name is the name asked. The four tests of `The core looks up a connected node` stay green, and `Pipeline: The consumers of the ports run on the ports in memory` is read off them
 - [x] 2.4 Delete `TestMemoryRecordsTheRequestIdentifiersOfInformationAndSwitches`
+- [x] 2.5 The contract case of a context ended before the call to a name without a node, and the whole text of a disconnect, seen to fail on the link; then `client` checks the context first and `answered` returns `errDisconnected` alone (D-2, D-3)
+- [x] 2.6 Test `TestAKeyIsNeitherFormattedNorLogged`, then `Key.String`, `Key.GoString` and `Key.LogValue` (D-1)
+- [x] 2.7 `nodestest.Name`, the one helper of a test that parses a name, in place of the four of the contract, the lookup, the link and the node
 
 ## 3. The link
 
@@ -54,6 +57,9 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 - [x] 9.2 The thirty-five rules `only-<package>` of the table "Who imports what" of `design.md`; probes for `Pipeline: A test that imports a package of the composition root alone fails the linter`; the run without probes is `Pipeline: The tests named in a row still import what the row names`. A test that imports against a row the table does not name: stop and report
 - [x] 9.3 Delete the rule `application-tests`; a probe shows that a test of `internal/agent` that imports `internal/channel/telegram` still fails
 - [x] 9.4 `unit-tests` denies `github.com/jackc/pgx` and `database/sql`; the two `forbidigo` patterns and their two exclusions; a probe for `Pipeline: A unit test that listens, dials or opens a database fails the linter`, each call and import in turn
+- [x] 9.5 The strict rules hold for test files: `!$test` goes from every rule but `node`, whose tests have the rule `node-tests`; what only a package's tests import is listed in its rule under `Its tests also import`; the rule `doubles` refuses a double in a file that is no test; the tests of `internal/atomicfile`, `internal/models`, `internal/version`, `internal/dialog`, `internal/nodes`, `internal/secrets`, `internal/tools` and `internal/approval`, whose rules are shared, are in their packages. Probes: a test of `internal/agent` that imports `processtest` or `screentest`, a test of `internal/node` that imports `os`, a file of `internal/api` that imports `nodestest` (D-9, 9 and 10)
+- [x] 9.6 `forbidigo` also refuses `net.ListenIP`, `net.ListenMulticastUDP`, `net.DialIP`, `net.FileListener`, `net.FileConn`, `net.FilePacketConn`, `http.ListenAndServe`, `http.ListenAndServeTLS` and the two of `http.Server`, and in the files of a double; a probe in `internal/nodes/nodestest` (D-9, 6)
+- [x] 9.7 The rows of `AGENTS.md` of `internal/models`, `internal/identity/postgres`, `internal/journal/postgres`, `internal/command/enginecommand`, `internal/channel/registry`, `internal/engine/registry` and `internal/engine/remote` name their one importer, and the rule `only-install-screen-screentest` holds the row of `screentest`, which names the tests of `internal/engine/claude` that `master` brought; `only-engine-process` no longer lets `internal/engine/native` through, nor `only-engine-mcpbridge` `processtest`
 
 ## 10. Documents and checks
 
