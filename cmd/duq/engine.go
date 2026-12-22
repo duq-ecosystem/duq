@@ -99,59 +99,41 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// coreEngine is the engine that the core calls: for an adapter with a runtime, the client of the engine port served
-// at remote; otherwise local, the adapter, which runs in this process, built with the store of secrets.
-type coreEngine struct {
-	remote string
-	local  func(store secrets.Store) engine.Engine
-}
-
-// open builds the engine, giving a local one the store of secrets.
-func (e coreEngine) open(p program, store secrets.Store) (engine.Engine, error) {
-	if e.local == nil {
-		return p.newRemoteEngine(e.remote)
-	}
-	return e.local(store), nil
-}
-
-// readCoreEngine reads from the environment the engine named name that the core calls: for an adapter with a runtime,
-// the address of its engine port, without DUQ_ENGINE_COMMAND and DUQ_ENGINE_DIR; otherwise the adapter's
-// configuration.
-func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, error) {
+// readCoreEngine reads from the environment the engine named name that the core calls, and returns what builds it
+// with the store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR,
+// whose Close closes its connection, made on the first call, without DUQ_ENGINE_COMMAND and DUQ_ENGINE_DIR;
+// otherwise the adapter, which runs in this process.
+func (p program) readCoreEngine(name string, log *slog.Logger) (func(secrets.Store) (engine.Engine, error), error) {
 	adapter, err := engineAdapter(name)
 	if err != nil {
-		return coreEngine{}, err
+		return nil, err
 	}
 	if adapter.Runtime {
 		var cfg remoteConfig
 		if err := environment.Parse(p.env, &cfg); err != nil {
-			return coreEngine{}, err
+			return nil, err
 		}
-		return coreEngine{remote: cfg.EngineAddr}, nil
+		return func(secrets.Store) (engine.Engine, error) {
+			conn, err := p.dialEngine(cfg.EngineAddr)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) any { return &c.EngineAddr }), err)
+			}
+			return remote.NewClient(conn), nil
+		}, nil
 	}
 	var cfg RuntimeConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
-		return coreEngine{}, err
+		return nil, err
 	}
 	engineCfg, err := p.engineConfig(name, cfg, adapter, log)
 	if err != nil {
-		return coreEngine{}, err
+		return nil, err
 	}
-	return coreEngine{local: func(store secrets.Store) engine.Engine {
+	return func(store secrets.Store) (engine.Engine, error) {
 		withSignIn := engineCfg
 		withSignIn.Credentials = credentials(adapter, name, engineCfg.Place.Dir, store)
-		return adapter.New(withSignIn)
-	}}, nil
-}
-
-// newRemoteEngine returns the client of the engine port served at addr, whose Close closes its connection. The
-// connection is made on the first call.
-func (p program) newRemoteEngine(addr string) (engine.Engine, error) {
-	conn, err := p.dialEngine(addr)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) any { return &c.EngineAddr }), err)
-	}
-	return remote.NewClient(conn), nil
+		return adapter.New(withSignIn), nil
+	}, nil
 }
 
 // dialEngine returns the connection to the engine port served at addr, without TLS: the Compose network is the

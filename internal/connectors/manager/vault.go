@@ -103,11 +103,6 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 	return g.Keep(ctx, renewed)
 }
 
-// setKeys keeps the values of the headers the owner gave for the connector name, by the header's name.
-func (v *vault) setKeys(ctx context.Context, name string, keys map[string]string) error {
-	return writeSecret(ctx, v.secrets, secrets.Connector(name), keys)
-}
-
 // errStore marks an error of the store of secrets: a failure of the core, never of a server.
 var errStore = errors.New("the store of secrets failed")
 

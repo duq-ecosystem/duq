@@ -70,7 +70,7 @@ type Dependencies struct {
 func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
-		catalogue: &catalogue{registry: d.Registry, featured: d.Featured},
+		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
 		vault:     newVault(d.Keys, connectors.ClientDocument(config.PublicURL)), signIns: d.SignIns, config: config,
 		notify: d.Notify,
 	}
@@ -138,18 +138,12 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 	if !errors.Is(err, connectors.ErrNotFound) {
 		return resolution{connector: c, kept: err == nil}, err
 	}
-	resolved, unknown, err := m.catalogue.resolve(ctx, server, func(name, at string) (bool, error) {
-		kept, err := m.store.Get(ctx, name)
-		if errors.Is(err, connectors.ErrNotFound) {
-			return false, nil
-		}
-		return err == nil && kept.URL != at, err
-	})
+	resolved, unknown, err := m.catalogue.resolve(ctx, server)
 	switch {
 	case err != nil:
 		return resolution{connector: c}, err
 	case unknown != nil:
-		return resolution{connector: c, refused: server + " did not connect: " + unknown.Error()}, nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
+		return resolution{connector: c, refused: server + " did not connect: " + unknown.Error()}, nil //nolint:nilerr // a server Duq cannot resolve is told with its cause (external-connectors).
 	}
 	if reason, ok := address(resolved.URL); !ok {
 		return resolution{connector: c, refused: server + " is not an address Duq connects to: " + reason}, nil
@@ -314,7 +308,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 		return nothingAsks, nil
 	}
 	keys[h.Name] = fill(h.Value, key)
-	if err := m.vault.setKeys(ctx, name, keys); err != nil {
+	if err := writeSecret(ctx, m.vault.secrets, secrets.Connector(name), keys); err != nil {
 		return "", err
 	}
 	return m.finish(ctx, c)
