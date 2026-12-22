@@ -421,30 +421,6 @@ func TestPipelineTheCoresStopWaitsForASignInUnderWay(t *testing.T) {
 	})
 }
 
-func TestPipelineASignInTheCoresStopEndsIsGivenAsANotice(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t)
-		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
-			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
-		}
-
-		f.stop()
-		told := <-f.notices
-
-		if want := `"srv.test"` + " was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good."; told != want {
-			t.Errorf("the notice was %q; want %q", told, want)
-		}
-		if f.code() {
-			t.Errorf("Authorize(%q) after the core stopped = true; want its wait ended", "1")
-		}
-		if c, err := f.store.Get(t.Context(), "srv-test"); err != nil || c.Connected {
-			t.Errorf("Get(%q) of the store = %+v, %v; want the connector kept, not connected", "srv-test", c, err)
-		}
-	})
-}
-
 func TestPipelineASignInTheCoresStopEndsBeforeItsLinkGivesNoNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -463,6 +439,9 @@ func TestPipelineASignInTheCoresStopEndsBeforeItsLinkGivesNoNotice(t *testing.T)
 			t.Errorf("Connect(%q) = %q; want %q", signing, got, want)
 		}
 		f.noNotice(t)
+		if c, err := f.store.Get(t.Context(), "srv-test"); !errors.Is(err, connectors.ErrNotFound) {
+			t.Errorf("Get(%q) = %+v, %v; want %v", "srv-test", c, err, connectors.ErrNotFound)
+		}
 	})
 }
 
@@ -709,6 +688,7 @@ func TestPipelineASignInStoppedBeforeItsLinkAnswersTheRequestThatBeganIt(t *test
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
+		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
 		type answer struct {
 			text string
 			err  error
@@ -829,6 +809,7 @@ func TestPipelineAStoreThatFailsWhileAFailedConnectionIsUndoneIsTheRequestsError
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
 
 		got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Connect(t.Context(), signing)
 
@@ -870,8 +851,8 @@ func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.
 			t.Errorf("the notice was %q; want none", told)
 		default:
 		}
-		if c, err := f.store.Get(t.Context(), "srv-test"); err != nil {
-			t.Errorf("Get(%q) = %+v, %v; want the connector kept", "srv-test", c, err)
+		if c, err := f.store.Get(t.Context(), "srv-test"); !errors.Is(err, connectors.ErrNotFound) {
+			t.Errorf("Get(%q) = %+v, %v; want %v", "srv-test", c, err, connectors.ErrNotFound)
 		}
 	})
 }
@@ -956,7 +937,7 @@ type heldReturn struct {
 	state  chan string
 }
 
-func (h heldReturn) Await(ctx context.Context, state string, ready func()) (connectors.Authorization, error) {
+func (h heldReturn) Await(ctx context.Context, state string, ready func() error) (connectors.Authorization, error) {
 	h.state <- state
 	<-h.answer
 	return h.Return.Await(ctx, state, ready)

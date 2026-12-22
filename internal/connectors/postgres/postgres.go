@@ -13,7 +13,7 @@ import (
 )
 
 // selectConnector reads the columns of a connectors.Connector by the names of its fields.
-const selectConnector = `SELECT name, title, url, transport, headers, connected_at IS NOT NULL AS connected FROM connectors`
+const selectConnector = `SELECT name, title, url, transport, headers, connected_at IS NOT NULL AS connected, signing_in FROM connectors`
 
 // selectTools reads the columns of the connectors.Tool values of the connector $1 by the names of their fields.
 const selectTools = `SELECT position, name, description, input_schema, state FROM connector_tools WHERE connector = $1`
@@ -33,21 +33,15 @@ func New(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
-// Add keeps the connector, not connected, or returns connectors.ErrExists when its name is taken.
+// Add keeps the connector, not connected, with its sign-in begun or not as it is given, unless one of its name is kept.
 func (s *Store) Add(ctx context.Context, c connectors.Connector) error {
 	headers, err := json.Marshal(c.Headers)
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO connectors (name, title, url, transport, headers)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (name) DO NOTHING`, c.Name, c.Title, c.URL, c.Transport, headers)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return connectors.ErrExists
-	}
-	return nil
+	_, err = s.pool.Exec(ctx, `INSERT INTO connectors (name, title, url, transport, headers, signing_in)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO NOTHING`, c.Name, c.Title, c.URL, c.Transport, headers, c.SigningIn)
+	return err
 }
 
 // Get returns the connector name, or connectors.ErrNotFound.
@@ -78,11 +72,17 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	return affected(tag.RowsAffected(), err)
 }
 
-// ReplaceTools gives replace the tools of the connector name and keeps those it returns, and marks it connected, in
-// one transaction that holds the connector's row locked, as SetState does.
+// SetSigningIn keeps whether a sign-in to the connector name began.
+func (s *Store) SetSigningIn(ctx context.Context, name string, begun bool) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE connectors SET signing_in = $2 WHERE name = $1`, name, begun)
+	return affected(tag.RowsAffected(), err)
+}
+
+// ReplaceTools gives replace the tools of the connector name and keeps those it returns, marks it connected and ends
+// its sign-in, in one transaction that holds the connector's row locked, as SetState does.
 func (s *Store) ReplaceTools(ctx context.Context, name string, replace func(present []connectors.Tool) []connectors.Tool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now() WHERE name = $1`, name)
+		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now(), signing_in = false WHERE name = $1`, name)
 		if err := affected(tag.RowsAffected(), err); err != nil {
 			return err
 		}

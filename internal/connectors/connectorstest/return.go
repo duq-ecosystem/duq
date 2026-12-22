@@ -31,9 +31,9 @@ func NewReturn() *Return {
 	return &Return{waits: map[string]chan returned{}}
 }
 
-// Await holds the wait of the state, calls ready, and returns what Authorize, Refuse or Fail hand it, or the error of
-// ctx when ctx ends first; the wait is then forgotten.
-func (r *Return) Await(ctx context.Context, state string, ready func()) (connectors.Authorization, error) {
+// Await holds the wait of the state, calls ready, and returns the error of ready or what Authorize, Refuse or Fail hand
+// it, or the error of ctx when ctx ends first; the wait is then forgotten.
+func (r *Return) Await(ctx context.Context, state string, ready func() error) (connectors.Authorization, error) {
 	if r.Refused != nil {
 		return connectors.Authorization{}, r.Refused
 	}
@@ -46,18 +46,20 @@ func (r *Return) Await(ctx context.Context, state string, ready func()) (connect
 	}
 	r.waits[state] = got
 	r.mu.Unlock()
-	ready()
-	select {
-	case g := <-got:
-		return g.authorization, g.err
-	case <-ctx.Done():
-		r.mu.Lock()
-		if r.waits[state] == got {
-			delete(r.waits, state)
+	g := returned{err: ready()}
+	if g.err == nil {
+		select {
+		case g = <-got:
+		case <-ctx.Done():
+			g.err = ctx.Err()
 		}
-		r.mu.Unlock()
-		return connectors.Authorization{}, ctx.Err()
 	}
+	r.mu.Lock()
+	if r.waits[state] == got {
+		delete(r.waits, state)
+	}
+	r.mu.Unlock()
+	return g.authorization, g.err
 }
 
 // Awaited returns how many waits were asked.

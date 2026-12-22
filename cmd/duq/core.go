@@ -197,6 +197,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 		HubURL: string(cfg.HubURL), SignInStart: timeout, SignInTimeout: cfg.SignInTimeout.Duration(),
 		Tools: int(cfg.ToolsLimit), Text: int(cfg.TextLimit),
 	})
+	s.connectors = connected
 	provider, providerErr := manager.NewProvider(connected)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	if err := errors.Join(serversErr, catalogueErr, providerErr, discoverErr); err != nil {
@@ -227,8 +228,9 @@ type server struct {
 	engine engine.Engine
 	// nodes serves the streams of the nodes and asks the nodes through them.
 	nodes *link.Link
-	// signIns are the sign-ins to the servers of the connectors.
-	signIns *manager.SignIns
+	// signIns are the sign-ins to the servers of the connectors, and connectors their manager, which run starts.
+	signIns    *manager.SignIns
+	connectors *manager.Manager
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
 	// revision is the build revision the core reports.
@@ -240,12 +242,16 @@ type addresses struct {
 	http, nodes string
 }
 
-// run checks the channel, listens at the addresses through open, and serves until ctx ends or a part fails.
+// run checks the channel, starts the agent, ends the sign-ins a core before it left begun, listens at the addresses
+// through open, and serves until ctx ends or a part fails.
 func (s *server) run(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
 	}
 	if err := s.agent.Start(ctx); err != nil {
+		return err
+	}
+	if err := s.connectors.Start(ctx); err != nil {
 		return err
 	}
 	listener, nodesListener, err := listen(ctx, open, addrs)

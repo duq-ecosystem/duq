@@ -78,6 +78,25 @@ func New(d Dependencies, config Config) *Manager {
 	}
 }
 
+// Start ends every sign-in the store holds as begun, which a core that ended left so: it keeps that the sign-in ended,
+// then gives its notice. It is called once, before the core serves.
+func (m *Manager) Start(ctx context.Context) error {
+	list, err := m.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		if !c.SigningIn {
+			continue
+		}
+		if err := m.store.SetSigningIn(ctx, c.Name, false); err != nil {
+			return err
+		}
+		m.notify(ctx, said{theirs(c.Title), ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.")}.framed(m.config.Text))
+	}
+	return nil
+}
+
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
 // whose name has it.
 func (m *Manager) Search(ctx context.Context, query string) (string, error) {
@@ -154,24 +173,37 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 	return resolution{connector: resolved}, nil
 }
 
-// connect keeps the resolved connector c, not connected, and connects it. When one of its name is kept, it goes on
-// with that one at the same address, and at another address says so.
+// connect connects the resolved connector c, which is not kept yet. When one of its name is kept, it goes on with that
+// one at the same address, and at another address says so.
 func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, error) {
-	err := m.store.Add(ctx, c)
-	if !errors.Is(err, connectors.ErrExists) {
-		if err != nil {
-			return "", err
-		}
-		return m.finish(ctx, c)
-	}
 	kept, err := m.store.Get(ctx, c.Name)
 	switch {
+	case errors.Is(err, connectors.ErrNotFound):
+		return m.finish(ctx, c, false)
 	case err != nil:
 		return "", err
 	case kept.URL != c.URL:
 		return c.Name + " is connected at another address: " + kept.URL + ".", nil
 	}
-	return m.finish(ctx, kept)
+	return m.finish(ctx, kept, true)
+}
+
+// keep keeps the connector c, not connected, unless it was kept when its connection began; one a connection at the
+// same time kept stays as that one kept it.
+func (m *Manager) keep(ctx context.Context, c connectors.Connector, kept bool) error {
+	if kept {
+		return nil
+	}
+	return m.store.Add(ctx, c)
+}
+
+// unkeep drops the connector c, whose connection failed, when it was kept before and is not connected: one that was
+// not kept was never written.
+func (m *Manager) unkeep(ctx context.Context, c connectors.Connector, kept bool) error {
+	if kept && !c.Connected {
+		return m.drop(ctx, c.Name)
+	}
+	return nil
 }
 
 // address reports whether raw is an address Duq connects to: one of https with a host, without user information, a
@@ -191,9 +223,9 @@ func address(raw string) (reason string, ok bool) {
 	return "", true
 }
 
-// finish says that the kept connector c is connected, or asks for the key of its first header that waits for one, or
-// reads the tools of c and keeps them, each asking the owner.
-func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, error) {
+// finish says that the connector c, kept or not, is connected, or keeps it and asks for the key of its first header that
+// waits for one, or reads the tools of c and keeps them with it, each asking the owner.
+func (m *Manager) finish(ctx context.Context, c connectors.Connector, kept bool) (string, error) {
 	if c.Connected {
 		return c.Title + " is already connected.", nil
 	}
@@ -203,37 +235,41 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	}
 	if h, ok := waiting(c, keys); ok {
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
-			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
+			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), m.keep(ctx, c, kept)
 	}
 	definitions, failed, err := m.definitions(ctx, c)
 	switch {
 	case err != nil:
 		return "", err
 	case errors.Is(failed, connectors.ErrUnauthorized):
-		return m.begin(ctx, c, m.connecting(c))
+		return m.begin(ctx, c, kept)
 	case failed != nil:
-		return c.Title + " did not connect: " + failed.Error(), m.drop(ctx, c.Name)
+		return c.Title + " did not connect: " + failed.Error(), m.unkeep(ctx, c, kept)
 	}
-	text, err := m.connected(ctx, c, definitions)
+	text, err := m.connected(ctx, c, kept, definitions)
 	return unlessRemoved(c.Name, text.plain(), err)
 }
 
-// connected keeps the tools of the definitions of the server of c, each asking the owner, and returns the text of
-// the connection, which names the tools without their descriptions.
-func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said, error) {
-	kept, left := m.choose(c, definitions)
-	names := make([]string, 0, len(kept))
-	for _, t := range kept {
+// connected keeps the connector c, unless it was kept, and the tools of the definitions of its server, each asking the
+// owner, which ends its sign-in, and returns the text of the connection, which names the tools without their
+// descriptions.
+func (m *Manager) connected(ctx context.Context, c connectors.Connector, kept bool, definitions []connectors.Definition) (said, error) {
+	chosen, left := m.choose(c, definitions)
+	names := make([]string, 0, len(chosen))
+	for _, t := range chosen {
 		names = append(names, t.Name)
 	}
+	if err := m.keep(ctx, c, kept); err != nil {
+		return nil, err
+	}
 	if err := m.toolStore.ReplaceTools(ctx, c.Name, func(present []connectors.Tool) []connectors.Tool {
-		tools, _, _, _ := merged(present, kept)
+		tools, _, _, _ := merged(present, chosen)
 		return tools
 	}); err != nil {
 		return nil, err
 	}
 	text := said{
-		theirs(c.Title), ours(" is connected as "), theirs(c.Name), ours(" with " + toolCount(len(kept)) + ": "),
+		theirs(c.Title), ours(" is connected as "), theirs(c.Name), ours(" with " + toolCount(len(chosen)) + ": "),
 		theirs(strings.Join(names, ", ")), ours("."),
 	}
 	if len(left) > 0 {
@@ -295,7 +331,7 @@ func (m *Manager) Key(ctx context.Context, name, key string) (string, error) {
 	if err := writeSecret(ctx, m.vault.secrets, secrets.Connector(name), keys); err != nil {
 		return "", err
 	}
-	return m.finish(ctx, c)
+	return m.finish(ctx, c, true)
 }
 
 // fill returns the declared value of a header asked of the owner with its placeholder replaced by key, or key when
@@ -446,8 +482,8 @@ func (m *Manager) tools(ctx context.Context, name string) (kept []connectors.Too
 	return kept, err == nil, err
 }
 
-// drop ends the sign-in under way of the connector name and waits for its end, deletes its secret and its sign-in,
-// then the connector and its tools; a connector removed meanwhile is dropped.
+// drop stops the exchange of the sign-in under way of the connector name and waits for its end, deletes its secret and
+// its sign-in, then the connector and its tools; a connector removed meanwhile is dropped.
 func (m *Manager) drop(ctx context.Context, name string) error {
 	m.signIns.forget(name)
 	if err := m.vault.forget(ctx, name); err != nil {
