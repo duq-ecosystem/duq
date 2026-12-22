@@ -18,13 +18,13 @@ func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
 	var out strings.Builder
 	o, _ := installer(t, nil, map[string]string{"DUQ_ENGINE": provider, credential: "abc"}, "1\n\n", &out)
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if !strings.HasPrefix(out.String(), "1) chat\nChannel [1-1]: ") {
-		t.Errorf("printed %q, want the menu of chat alone", out.String())
+		t.Errorf("Run printed %q; want the menu of chat alone, beginning %q", out.String(), "1) chat\nChannel [1-1]: ")
 	}
 	if got := env(t, o.Dir)["DUQ_DEFAULT_CHANNEL"]; got != chat {
-		t.Errorf("DUQ_DEFAULT_CHANNEL is %q, want %q", got, chat)
+		t.Errorf("DUQ_DEFAULT_CHANNEL after Run is %q; want %q", got, chat)
 	}
 }
 
@@ -32,19 +32,19 @@ func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 	t.Parallel()
 	o, _ := installer(t, nil, map[string]string{"DUQ_ENGINE": provider, "DUQ_DEFAULT_CHANNEL": chat}, "\n", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	first := env(t, o.Dir)
 	for key, digits := range map[string]string{"DUQ_POSTGRES_PASSWORD": "32", "DUQ_STORE_KEY": "64", "DUQ_NODE_KEY": "64"} {
 		if !regexp.MustCompile(`^[0-9a-f]{` + digits + `}$`).MatchString(first[key]) {
-			t.Errorf("%s is %q, want %s hexadecimal digits", key, first[key], digits)
+			t.Errorf("%s after Run is %q; want %s hexadecimal digits", key, first[key], digits)
 		}
 	}
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if second := env(t, o.Dir); second["DUQ_STORE_KEY"] != first["DUQ_STORE_KEY"] || second["DUQ_NODE_KEY"] != first["DUQ_NODE_KEY"] {
-		t.Errorf("the second run wrote the keys %q and %q, want the first %q and %q", second["DUQ_STORE_KEY"],
+		t.Errorf("the second Run wrote the keys %q and %q; want the first %q and %q", second["DUQ_STORE_KEY"],
 			second["DUQ_NODE_KEY"], first["DUQ_STORE_KEY"], first["DUQ_NODE_KEY"])
 	}
 }
@@ -54,21 +54,21 @@ func TestTheCredentialIsHandedOnTheStandardInputAndWrittenNowhere(t *testing.T) 
 	o, s := installer(t, installation(provider), map[string]string{credential: "xyz-secret"}, "", &strings.Builder{})
 	s.no = []string{"credential"}
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	handed := slices.Index(s.calls, call{kind: "core", args: "credential", stdin: "xyz-secret"})
 	for _, c := range s.calls {
 		if strings.Contains(c.args, "xyz-secret") {
-			t.Errorf("the command %q names the credential", c.args)
+			t.Errorf("Run ran the command %q, which names the credential; want no command naming it", c.args)
 		}
 	}
 	for key, value := range env(t, o.Dir) {
 		if key == credential || value == "xyz-secret" {
-			t.Errorf(".env holds the credential as %s", key)
+			t.Errorf(".env after Run holds the credential as %s; want it nowhere", key)
 		}
 	}
 	if handed < 0 {
-		t.Errorf("the credential was not handed to duq credential on its standard input: %v", s.calls)
+		t.Errorf("Run ran %v; want duq credential given the credential on its standard input", s.calls)
 	}
 }
 
@@ -78,13 +78,13 @@ func TestTheCredentialIsAskedUntilTheChannelAcceptsIt(t *testing.T) {
 	o, s := installer(t, installation(provider), nil, "\nxyz\nabc\n", &out)
 	s.no = []string{"credential"}
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if !slices.Contains(s.calls, call{kind: "core", args: "credential", stdin: "abc"}) {
-		t.Errorf("the accepted answer was not handed to duq credential: %v", s.calls)
+		t.Errorf("Run ran %v; want duq credential given the accepted answer abc", s.calls)
 	}
 	if strings.Count(out.String(), "Chat token: ") != 2 || strings.Count(out.String(), "refused") != 1 {
-		t.Errorf("printed %q, want the question twice and the refusal once", out.String())
+		t.Errorf("Run printed %q; want the question twice and the refusal once", out.String())
 	}
 }
 
@@ -93,10 +93,10 @@ func TestAKeptCredentialIsNotAsked(t *testing.T) {
 	var out strings.Builder
 	o, s := installer(t, installation(provider), nil, "", &out)
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if strings.Contains(out.String(), "Chat token") || slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "credential" }) {
-		t.Errorf("printed %q and ran %v; want no question and no credential handed", out.String(), s.calls)
+		t.Errorf("Run printed %q and ran %v; want no question and no credential handed", out.String(), s.calls)
 	}
 }
 
@@ -105,10 +105,10 @@ func TestTheNodesKeyIsGivenOnTheStandardInput(t *testing.T) {
 	existing := installation(provider)
 	o, s := installer(t, existing, nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if !slices.Contains(s.calls, call{kind: "core", args: "node --name server", stdin: existing["DUQ_NODE_KEY"]}) {
-		t.Errorf("the node's key was not given to duq node on its standard input: %v", s.calls)
+		t.Errorf("Run ran %v; want duq node --name server given the node's key on its standard input", s.calls)
 	}
 }
 
@@ -118,13 +118,13 @@ func TestAnInstallationWithoutAnOwnerPairsOneAndClosesWithTheChannelsLine(t *tes
 	o, s := installer(t, installation(provider), nil, "", &out)
 	s.no = []string{"pair"}
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if !slices.Contains(s.calls, call{kind: "dialogue", args: "duq pair"}) {
-		t.Errorf("the owner was not paired: %v", s.calls)
+		t.Errorf("Run ran %v; want the dialogue duq pair", s.calls)
 	}
 	if !strings.HasSuffix(out.String(), "Duq is installed.\n") {
-		t.Errorf("printed %q, want the closing line last", out.String())
+		t.Errorf("Run printed %q; want the closing line %q last", out.String(), "Duq is installed.\n")
 	}
 }
 
@@ -132,10 +132,10 @@ func TestAPairedInstallationPairsNoOne(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if slices.Contains(s.calls, call{kind: "dialogue", args: "duq pair"}) {
-		t.Errorf("a paired installation was paired again: %v", s.calls)
+		t.Errorf("Run of a paired installation ran %v; want no dialogue duq pair", s.calls)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestADialogueTheOwnerInterruptedEndsTheInstaller(t *testing.T) {
 	s.no, s.failed = []string{"pair"}, map[string]error{"dialogue pair": install.ErrDialogueInterrupted}
 	err := install.Run(t.Context(), o)
 	if !errors.Is(err, install.ErrDialogueInterrupted) || slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait" }) {
-		t.Errorf("the installer ended with %v after %v, want ErrDialogueInterrupted before the start", err, s.calls)
+		t.Errorf("Run = %v after %v; want %v before the start", err, s.calls, install.ErrDialogueInterrupted)
 	}
 }
 
@@ -159,7 +159,7 @@ func TestAStatusThatIsNeitherYesNorNoEndsTheInstaller(t *testing.T) {
 		if !errors.Is(err, failure) || slices.ContainsFunc(s.calls, func(c call) bool {
 			return c.args == "duq "+command && c.kind == "dialogue" || c.args == "up -d --wait"
 		}) {
-			t.Errorf("on the status of %s the installer ended with %v after %v, want its error before its dialogue and the start",
+			t.Errorf("Run with a failing status of %s = %v after %v; want its error before its dialogue and the start",
 				command, err, s.calls)
 		}
 	}
@@ -170,10 +170,10 @@ func TestTheImageOfTheEnvironmentReplacesTheImageOfTheInstallation(t *testing.T)
 	existing := with(installation(provider), "DUQ_IMAGE", "registry.example/duq:1")
 	o, _ := installer(t, existing, map[string]string{"DUQ_IMAGE": "registry.example/duq:2", "DUQ_HTTP_PORT": "9999"}, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if got := env(t, o.Dir); got["DUQ_IMAGE"] != "registry.example/duq:2" || got["DUQ_HTTP_PORT"] != existing["DUQ_HTTP_PORT"] {
-		t.Errorf("DUQ_IMAGE is %q and DUQ_HTTP_PORT %q, want the environment's image and the kept port %q",
+		t.Errorf("DUQ_IMAGE after Run is %q and DUQ_HTTP_PORT %q; want the environment's image and the kept port %q",
 			got["DUQ_IMAGE"], got["DUQ_HTTP_PORT"], existing["DUQ_HTTP_PORT"])
 	}
 }
@@ -184,10 +184,10 @@ func TestTheEngineIsSignedInInTheServiceThatRunsIt(t *testing.T) {
 		o, s := installer(t, installation(name), nil, "", &strings.Builder{})
 		s.no = []string{"login"}
 		if err := install.Run(t.Context(), o); err != nil {
-			t.Fatal(err)
+			t.Fatalf("Run = %v; want nil", err)
 		}
 		if !slices.Contains(s.calls, call{kind: "dialogue", args: service + " login"}) {
-			t.Errorf("the engine %s was not signed in in the service %s: %v", name, service, s.calls)
+			t.Errorf("Run on the engine %s ran %v; want the dialogue %s login", name, s.calls, service)
 		}
 	}
 }
@@ -196,12 +196,12 @@ func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *test
 	t.Parallel()
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	removed := slices.Index(s.calls, call{kind: "compose", args: "--profile runtime rm --stop --force engine"})
 	started := slices.Index(s.calls, call{kind: "compose", args: "up -d --wait"})
 	if removed < 0 || started < removed {
-		t.Errorf("the commands are %v, want the runtime's service removed before the start", s.calls)
+		t.Errorf("Run ran %v; want the runtime's service removed before the start", s.calls)
 	}
 }
 
@@ -209,12 +209,12 @@ func TestTheRuntimeOfAnEngineIsInstalledWhereItIsMissing(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(withRuntime), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	values := env(t, o.Dir)
 	if values["DUQ_ENGINE_RUNTIME"] != s.runtimePath || values["COMPOSE_PROFILES"] != "runtime" ||
 		!slices.Contains(s.calls, call{kind: "shell", args: "install the runtime", stdin: "HOME=" + o.Home}) {
-		t.Errorf("DUQ_ENGINE_RUNTIME is %q, COMPOSE_PROFILES %q after %v; want the installed %q and runtime",
+		t.Errorf("DUQ_ENGINE_RUNTIME after Run is %q, COMPOSE_PROFILES %q after %v; want the installed %q and runtime",
 			values["DUQ_ENGINE_RUNTIME"], values["COMPOSE_PROFILES"], s.calls, s.runtimePath)
 	}
 }
@@ -223,12 +223,12 @@ func TestAnEngineWithoutARuntimeHasNone(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, with(installation(provider), "COMPOSE_PROFILES", "stale"), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	values := env(t, o.Dir)
 	if values["DUQ_ENGINE_RUNTIME"] != "/dev/null" || values["COMPOSE_PROFILES"] != "" ||
 		slices.ContainsFunc(s.calls, func(c call) bool { return c.kind == "shell" }) {
-		t.Errorf("DUQ_ENGINE_RUNTIME is %q, COMPOSE_PROFILES %q after %v; want /dev/null, none and no installation",
+		t.Errorf("DUQ_ENGINE_RUNTIME after Run is %q, COMPOSE_PROFILES %q after %v; want /dev/null, none and no installation",
 			values["DUQ_ENGINE_RUNTIME"], values["COMPOSE_PROFILES"], s.calls)
 	}
 }
@@ -237,13 +237,13 @@ func TestTheNodeIsInstalledFromTheCoresImage(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	node := o.Dir + "/duq-node"
 	copied := slices.Index(s.calls, call{kind: "compose", args: "cp duq:/usr/local/bin/duq-node " + node})
 	installed := slices.Index(s.calls, call{kind: "program", args: node + " install --env-file " + o.Dir + "/.env"})
 	if copied < 0 || installed < copied {
-		t.Errorf("the commands are %v, want the node copied out of the core, then installed", s.calls)
+		t.Errorf("Run ran %v; want the node copied out of the core, then installed", s.calls)
 	}
 }
 
@@ -252,10 +252,10 @@ func TestTheServersNodeDialsTheNodesPortOfTheCore(t *testing.T) {
 	existing := with(installation(provider), "DUQ_NODES_PORT", "9191", "DUQ_NODE_CORE_ADDR", "127.0.0.1:9090")
 	values, _, err := installed(t, existing, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if values["DUQ_NODE_CORE_ADDR"] != "127.0.0.1:9191" {
-		t.Errorf("DUQ_NODE_CORE_ADDR is %q, want 127.0.0.1:9191", values["DUQ_NODE_CORE_ADDR"])
+		t.Errorf("DUQ_NODE_CORE_ADDR after Run is %q; want %q", values["DUQ_NODE_CORE_ADDR"], "127.0.0.1:9191")
 	}
 }
 
@@ -264,10 +264,10 @@ func TestADefaultChannelThatCannotPairIsRefusedBeforeEnvIsWritten(t *testing.T) 
 	for _, name := range []string{"mute", "unknown"} {
 		o, _ := installer(t, nil, map[string]string{"DUQ_ENGINE": provider, "DUQ_DEFAULT_CHANNEL": name}, "\n", &strings.Builder{})
 		if err := install.Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "DUQ_DEFAULT_CHANNEL") {
-			t.Errorf("Run on %s returned %v, want an error that names DUQ_DEFAULT_CHANNEL", name, err)
+			t.Errorf("Run on the channel %s = %v; want an error that names DUQ_DEFAULT_CHANNEL", name, err)
 		}
 		if _, err := os.Stat(filepath.Join(o.Dir, ".env")); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("on %s .env: %v, want it not written", name, err)
+			t.Errorf("Stat of .env after Run on the channel %s = %v; want %v", name, err, fs.ErrNotExist)
 		}
 	}
 }
