@@ -66,8 +66,6 @@ services:
       DUQ_CONNECTORS_BODY_LIMIT: ${DUQ_CONNECTORS_BODY_LIMIT:?}
       DUQ_PUBLIC_URL: ${DUQ_PUBLIC_URL?}
       DUQ_PUBLIC_ADDR: ":8081"
-      DUQ_ENGINE_COMMAND: &runtime /opt/duq/engine/runtime
-      DUQ_ENGINE_DIR: &engine-dir /var/lib/duq/engine
       DUQ_ENGINE_ADDR: engine:9091
     networks:
       - default
@@ -95,8 +93,8 @@ services:
     profiles: ["runtime"]
     environment:
       DUQ_ENGINE: ${DUQ_ENGINE:?}
-      DUQ_ENGINE_COMMAND: *runtime
-      DUQ_ENGINE_DIR: *engine-dir
+      DUQ_ENGINE_COMMAND: &runtime /opt/duq/engine/runtime
+      DUQ_ENGINE_DIR: &engine-dir /var/lib/duq/engine
       DUQ_ENGINE_TIMEOUT: ${DUQ_ENGINE_TIMEOUT:?}
       DUQ_ENGINE_GRPC_ADDR: ":9091"
     networks:
