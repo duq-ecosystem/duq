@@ -12,11 +12,10 @@ held. The port SHALL know nothing of the sealing.
 - **THEN** the read returns `secrets.ErrNotFound`, and another name of the store reads as before
 
 ### Requirement: The name of a secret is made in one place
-A secret SHALL be named by a `secrets.Name`, a value whose text `<kind>/<name>` only the functions of
-`internal/secrets` build: `Channel`, `Engine`, `Node`, `Connector` and `OAuth`, for the kinds `channel`, `engine`,
-`node`, `connector` and `oauth`. `Name.String` returns the text, which an adapter of the store keeps as it is. No
-other code SHALL build a name: a text is no `Name`, and the store takes nothing else. The zero `Name` has the empty
-text, which no function builds; the store gives it no meaning of its own.
+A secret SHALL be named by a `secrets.Name`, whose text `<kind>/<name>` only `Channel`, `Engine`, `Node`,
+`Connector` and `OAuth` of `internal/secrets` build, for the kinds of their names in lower case. `Name.String`
+returns the text, which an adapter of the store keeps as it is. No other code SHALL build a name, and the store
+SHALL take nothing else. The zero `Name`, of the empty text, has no meaning of its own.
 
 #### Scenario: Pipeline: The credential of the default channel is kept under the name of its kind
 - **WHEN** `duq credential` is called through the program's function with `abc` on its standard input
