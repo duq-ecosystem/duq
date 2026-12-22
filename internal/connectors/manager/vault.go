@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -107,23 +108,39 @@ func (v *vault) setKeys(ctx context.Context, name string, keys map[string]string
 	return writeSecret(ctx, v.secrets, secrets.Connector(name), keys)
 }
 
-// readSecret returns the secret name of the store as the JSON value it holds.
+// errStore marks an error of the store of secrets: a failure of the core, never of a server.
+var errStore = errors.New("the store of secrets failed")
+
+// apart returns err as the failure of a server, or, when it holds an error of the store of secrets, as the core's.
+func apart(err error) (failed, core error) {
+	if errors.Is(err, errStore) {
+		return nil, err
+	}
+	return err, nil
+}
+
+// readSecret returns the secret name of the store as the JSON value it holds; an error of the store is marked by
+// errStore.
 func readSecret[T any](ctx context.Context, store secrets.Store, name string) (T, error) {
 	var v T
 	value, err := store.Get(ctx, name)
 	if err != nil {
-		return v, err
+		return v, fmt.Errorf("%w: %w", errStore, err)
 	}
 	return v, json.Unmarshal([]byte(value), &v)
 }
 
-// writeSecret keeps v as the JSON value of the secret name of the store.
+// writeSecret keeps v as the JSON value of the secret name of the store; an error of the store is marked by
+// errStore.
 func writeSecret[T any](ctx context.Context, store secrets.Store, name string, v T) error {
 	value, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return store.Put(ctx, name, string(value))
+	if err := store.Put(ctx, name, string(value)); err != nil {
+		return fmt.Errorf("%w: %w", errStore, err)
+	}
+	return nil
 }
 
 // forget deletes the kept keys and sign-in of the connector name while it holds the one place of renewal.

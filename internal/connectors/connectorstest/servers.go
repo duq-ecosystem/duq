@@ -20,6 +20,9 @@ type Server struct {
 	Result tools.Result
 	// Err fails every request but a sign-in.
 	Err error
+	// Renews renews the grant of the server's OAuth, as it was kept, at every request but a sign-in, and fails the
+	// request with the renewal's error.
+	Renews bool
 	// SignInErr ends a sign-in before its link; a sign-in of a server with Stalls waits for the end of its context
 	// instead.
 	SignInErr error
@@ -74,12 +77,23 @@ func (s *Servers) request(r Request) (Server, error) {
 	return server, nil
 }
 
-// Tools returns the tools of the server, or its error.
-func (s *Servers) Tools(_ context.Context, srv connectors.Server) ([]connectors.Definition, error) {
-	server, err := s.request(Request{Server: srv})
-	if err == nil {
-		err = server.Err
+// answer keeps the request r and returns the server at its address, or the error of the server or of its renewal.
+func (s *Servers) answer(ctx context.Context, r Request) (Server, error) {
+	server, err := s.request(r)
+	switch {
+	case err != nil:
+		return Server{}, err
+	case server.Err != nil:
+		return Server{}, server.Err
+	case server.Renews:
+		return server, r.Server.OAuth.Grants.Renew(ctx, func(kept json.RawMessage) (json.RawMessage, error) { return kept, nil })
 	}
+	return server, nil
+}
+
+// Tools returns the tools of the server, or its error.
+func (s *Servers) Tools(ctx context.Context, srv connectors.Server) ([]connectors.Definition, error) {
+	server, err := s.answer(ctx, Request{Server: srv})
 	if err != nil {
 		return nil, err
 	}
@@ -87,11 +101,8 @@ func (s *Servers) Tools(_ context.Context, srv connectors.Server) ([]connectors.
 }
 
 // Call returns the result of the server, or its error.
-func (s *Servers) Call(_ context.Context, srv connectors.Server, tool string, arguments json.RawMessage) (tools.Result, error) {
-	server, err := s.request(Request{Server: srv, Tool: tool, Arguments: arguments})
-	if err == nil {
-		err = server.Err
-	}
+func (s *Servers) Call(ctx context.Context, srv connectors.Server, tool string, arguments json.RawMessage) (tools.Result, error) {
+	server, err := s.answer(ctx, Request{Server: srv, Tool: tool, Arguments: arguments})
 	if err != nil {
 		return tools.Result{}, err
 	}

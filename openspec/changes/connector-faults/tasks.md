@@ -13,7 +13,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   its call in `cmd/duq/core.go`
 - [x] 1.5 `Pipeline: A renewal the store fails is the call's error`, against the client of the servers; D-3: the
   promise of the port (a regression test: it may pass at once)
-- [ ] 1.6 `Pipeline: A store that fails while a call renews its token is the call's error`; D-3: the mark in
+- [x] 1.6 `Pipeline: A store that fails while a call renews its token is the call's error`; D-3: the mark in
   `readSecret` and `writeSecret`, `apart`, its call in `call`; the server in memory renews its grant at a request
 - [ ] 1.7 `Pipeline: A store that fails while the tools are read keeps the connector`; D-3: `apart` in
   `definitions`

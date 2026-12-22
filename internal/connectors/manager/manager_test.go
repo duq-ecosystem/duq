@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // publicURL is the public address of Duq in these tests.
@@ -719,10 +720,17 @@ func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
 	}
 }
 
-// brokenSecrets is the store of secrets in memory whose Get or Delete fails.
+// brokenSecrets is the store of secrets in memory whose Get, Put or Delete fails.
 type brokenSecrets struct {
 	*secretstest.Memory
-	get, del bool
+	get, put, del bool
+}
+
+func (s brokenSecrets) Put(ctx context.Context, name, value string) error {
+	if s.put {
+		return errBroken
+	}
+	return s.Memory.Put(ctx, name, value)
 }
 
 func (s brokenSecrets) Get(ctx context.Context, name string) (string, error) {
@@ -790,5 +798,27 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 				t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", c.server, got, err, want)
 			}
 		})
+	}
+}
+
+func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Result: tools.Result{Content: "found"}})
+	f.keep(t, "srv", connectors.Free, "find")
+	if err := f.secrets.Put(t.Context(), "oauth/srv", `{"n":1}`); err != nil {
+		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
+	}
+
+	got, err := provider(t, f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 200, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+
+	if !errors.Is(err, errBroken) || got != (tools.Result{}) {
+		t.Errorf("Call(%q) over secrets whose Put fails = %+v, %v; want no result and %v", "srv_find", got, err, errBroken)
+	}
+	if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the states of the tools of srv are %v; want %v", got, want)
+	}
+	if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || grant != `{"n":1}` {
+		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
 	}
 }
