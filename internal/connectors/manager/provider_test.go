@@ -367,6 +367,23 @@ func TestTheCardOfSettingTheToolsOfAServerThatIsNotConnectedRefuses(t *testing.T
 	}
 }
 
+// Pipeline: The card of a removal names the server and its address.
+func TestTheCardOfARemovalNamesTheServerAndItsAddress(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a")
+	p := provider(t, f.manager)
+
+	text, frozen, refused := card(t, p, "connectors_remove", `{"connector":"srv"}`)
+
+	if want := "Remove Title of srv — https://srv.test/mcp"; text != want || string(frozen) != `{"connector":"srv"}` || refused != "" {
+		t.Errorf("the card of connectors_remove = %q with the arguments %s, refused %q; want %q with the arguments as sent", text, frozen, refused, want)
+	}
+	if _, _, refused := card(t, p, "connectors_remove", `{"connector":"absent"}`); refused != "No MCP server is connected as absent." {
+		t.Errorf("the card of connectors_remove of absent refused %q; want %q", refused, "No MCP server is connected as absent.")
+	}
+}
+
 func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, first, want string }{

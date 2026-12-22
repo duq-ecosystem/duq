@@ -29,6 +29,11 @@ const (
 const asksFirst = " Every tool of a connected server asks the owner before each call until the owner says it may run " +
 	"freely. A key is never taken from the conversation: the owner sends /key <connector> <key> to Duq."
 
+// searchText is the description of connectors_search.
+const searchText = "Search the MCP servers Duq can connect: the servers shipped with Duq that are not connected " +
+	"yet, then the servers of the official MCP Registry whose name has the query. An empty query lists " +
+	"the shipped servers only." + asksFirst
+
 // setToolsText is the description of connectors_set_tools.
 const setToolsText = "Set how tools of a connected server run: asks (each call waits for the owner's confirmation), " +
 	"free (runs at once) or off (not given to the model). The owner confirms it first." + asksFirst
@@ -61,10 +66,8 @@ func NewProvider(manager *Manager) (*Provider, error) {
 	p := &Provider{manager: manager}
 	p.managing = []managing{
 		manage(tools.Tool{
-			Name: toolSearch,
-			Description: "Search the MCP servers Duq can connect: the servers shipped with Duq that are not connected " +
-				"yet, then the servers of the official MCP Registry whose name has the query. An empty query lists " +
-				"the shipped servers only." + asksFirst,
+			Name:        toolSearch,
+			Description: searchText,
 			InputSchema: search,
 		}, func(ctx context.Context, a searchArguments) (string, error) { return manager.Search(ctx, a.Query) }),
 		manage(tools.Tool{
@@ -105,6 +108,7 @@ func NewProvider(manager *Manager) (*Provider, error) {
 			Description:  "Remove a connected server with its tools and its key. The owner confirms it first." + asksFirst,
 			InputSchema:  connector,
 			Consequences: true,
+			Card:         p.removeCard,
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Remove(ctx, a.Connector)
 		}),
@@ -327,6 +331,19 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	args.Tools = named
 	frozen, err := json.Marshal(args)
 	return "Set " + toolCount(len(named)) + " of " + c.Title + " to " + args.State, frozen, "", err
+}
+
+// removeCard returns the line of the server the call removes as the card, with the arguments as they are.
+func (p *Provider) removeCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
+	args, wrong, err := decode[connectorArguments](p.managed(toolRemove), arguments)
+	if err != nil || wrong != "" {
+		return "", nil, wrong, err
+	}
+	c, told, err := p.manager.known(ctx, args.Connector, notConnected(args.Connector))
+	if told != "" || err != nil {
+		return "", nil, told, err
+	}
+	return "Remove " + c.Title + " — " + c.URL, arguments, "", nil
 }
 
 // call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
