@@ -196,6 +196,41 @@ func TestPipelineACompactionWithZeroKeptTurnsSummarisesEveryEarlierTurn(t *testi
 	})
 }
 
+// summaryRefused is a journal in memory whose append of a context.compacted fails with err.
+type summaryRefused struct {
+	journal.Journal
+	err error
+}
+
+func (j summaryRefused) Append(ctx context.Context, events ...journal.Event) error {
+	if slices.ContainsFunc(events, func(e journal.Event) bool { return e.Type == contextCompacted }) {
+		return j.err
+	}
+	return j.Journal.Append(ctx, events...)
+}
+
+func TestPipelineAJournalThatRefusesTheSummaryStopsTheCore(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Limits = Limits{Tokens: 0}
+		p.Engine = replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		answered(t, p.Journal, "example:1", "first", "one", "kept")
+		refused := errors.New("E")
+		p.Journal = summaryRefused{Journal: p.Journal, err: refused}
+		stop := running(t, p)
+
+		say(t, ch, message("hello", "hello"))
+
+		if err := stop(); !errors.Is(err, refused) {
+			t.Errorf("Run() = %v; want %v", err, refused)
+		}
+		if got := typesAfter(t, p.Journal, greeting); slices.Contains(got[5:], turnFinished) {
+			t.Errorf("the journal holds %v; want no turn.finished of hello", got)
+		}
+	})
+}
+
 func TestPipelineTheMarkIsWrittenFromTheStoredNameAfterARestart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
