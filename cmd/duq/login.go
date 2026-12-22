@@ -31,7 +31,8 @@ func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
 
 // login runs the sign-in of the configured engine's runtime, with what the core's engine later runs with, on the
 // terminal of the process: a runtime's own sign-in once on its own screen there, then attempts of Duq's questions and
-// checks on Duq's screen of a sign-in until one is not refused. Ctrl-C in a question of the sign-in ends it as an interrupt does.
+// checks on Duq's screen of a sign-in until one is not refused. Ctrl-C in a question of the sign-in ends it as an
+// interrupt does.
 func (p program) login(ctx context.Context) error {
 	adapter, engineCfg, closeDatabase, err := p.configuredEngine(ctx)
 	if err != nil {

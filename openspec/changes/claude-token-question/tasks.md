@@ -8,7 +8,7 @@
 
 ## 2. Checks
 
-- [ ] 2.1 Build, vet, linter, unit tests, govulncheck, the image, `test/integration`, `test/compose`,
+- [x] 2.1 Build, vet, linter, unit tests, govulncheck, the image, `test/integration`, `test/compose`,
   `openspec validate --all --strict`; the count of lines before and after
 
 ## 3. Production
