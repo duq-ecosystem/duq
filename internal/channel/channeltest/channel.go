@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -19,9 +20,11 @@ type Channel struct {
 	mu     sync.Mutex
 	calls  []string
 	cards  int
-	err    error
-	hold   chan struct{}
-	peers  map[string]channel.Peer
+	// arrivals are how many arrivals Deliver named.
+	arrivals int
+	err      error
+	hold     chan struct{}
+	peers    map[string]channel.Peer
 	// messages are how many messages Send shows a text as, by the text; one for a text not named.
 	messages map[string]int
 }
@@ -122,9 +125,25 @@ func (c *Channel) Drafts() channel.Channel {
 
 // Hand hands the message m to the running Receive and returns what its callback returned.
 func (c *Channel) Hand(m channel.Inbound) error {
+	return <-c.hand(m)
+}
+
+// hand hands the message m to the running Receive and returns the place of what its callback returns.
+func (c *Channel) hand(m channel.Inbound) <-chan error {
 	accepted := make(chan error, 1)
 	c.handed <- handed{message: m, accepted: accepted}
-	return <-accepted
+	return accepted
+}
+
+// Deliver hands arrival to the running Receive under the number of the arrival, from 1, as its identifier, waits for
+// its callback, and returns the arrival as handed.
+func (c *Channel) Deliver(arrival channel.Inbound) channel.Inbound {
+	c.mu.Lock()
+	c.arrivals++
+	arrival.ID = strconv.Itoa(c.arrivals)
+	c.mu.Unlock()
+	<-c.hand(arrival)
+	return arrival
 }
 
 // Fail makes every later call to the platform fail with err; nil makes them succeed again. A send that fails with an
