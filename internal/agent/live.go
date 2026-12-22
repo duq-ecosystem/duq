@@ -52,18 +52,19 @@ type drafter struct {
 	latest  atomic.Pointer[dialog.Message]
 	// changed holds at most one signal: there is a report the last draft did not show.
 	changed chan struct{}
-	stop    chan struct{}
+	cancel  context.CancelCauseFunc
 	done    chan struct{}
 }
 
 // startDrafter starts showing the draft id at the address through drafts, beginning with the empty draft of a turn
-// that has written nothing yet. A draft that fails ends the drafter and cancels call with the failure as the cause.
+// that has written nothing yet, until call ends. A draft that fails ends the drafter and cancels call with the failure
+// as the cause.
 func startDrafter(call context.Context, cancel context.CancelCauseFunc, drafts channel.Drafts, address string, id int64) *drafter {
 	d := &drafter{
 		drafts: drafts, address: address, id: id,
-		changed: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
+		changed: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}),
 	}
-	d.watch(dialog.Message{})
+	d.latest.Store(&dialog.Message{})
 	go func() {
 		defer close(d.done)
 		if err := d.run(call); err != nil {
@@ -73,25 +74,20 @@ func startDrafter(call context.Context, cancel context.CancelCauseFunc, drafts c
 	return d
 }
 
-// run shows the latest message on every signal until the stop or a failed draft, whose error it returns; once the call
-// has ended, cancelling it with that error changes nothing. A draft the channel's limits hold is not a failure: the
-// next signal tries again.
+// run shows the latest message, then again on every signal, until the end of call or a failed draft, whose error it
+// returns; once the call has ended, cancelling it with that error changes nothing. A draft the channel's limits hold
+// is not a failure: the next signal tries again.
 func (d *drafter) run(call context.Context) error {
-	for {
-		select {
-		case <-d.stop:
-			return nil
-		case <-d.changed:
-		}
-		select {
-		case <-d.stop:
-			return nil
-		default:
-		}
+	for call.Err() == nil {
 		if err := d.drafts.Draft(call, d.address, d.id, draftOf(*d.latest.Load())); err != nil && !errors.Is(err, channel.ErrDraftLater) {
 			return err
 		}
+		select {
+		case <-call.Done():
+		case <-d.changed:
+		}
 	}
+	return nil
 }
 
 // watch takes the model's message as it stands and signals the drafter; it never blocks.
@@ -103,9 +99,9 @@ func (d *drafter) watch(m dialog.Message) {
 	}
 }
 
-// close stops the drafter and waits until it has stopped: a draft call on its way completes, and none starts after.
-// It is called once.
+// close ends the model call, which stops the drafter, and waits until it has stopped: a draft call on its way is cut
+// short, and none starts after.
 func (d *drafter) close() {
-	close(d.stop)
+	d.cancel(nil)
 	<-d.done
 }
