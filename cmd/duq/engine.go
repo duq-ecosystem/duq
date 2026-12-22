@@ -18,14 +18,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// serveConfig is what duq engine reads besides where the runtime is: the engine adapter and the address it serves the
-// engine port at.
-type serveConfig struct {
-	NamedRuntimeConfig
-	EngineAddrConfig
-}
-
-// EngineAddrConfig is the address duq engine serves the engine port at: all its health check reads.
+// EngineAddrConfig is the address duq engine serves the engine port at: all it reads besides its engine, and all its
+// health check reads.
 type EngineAddrConfig struct {
 	GRPCAddr string `env:"DUQ_ENGINE_GRPC_ADDR,required,notEmpty"`
 }
@@ -44,18 +38,18 @@ func (p program) engine(ctx context.Context, args []string) error {
 // its server; then it stops at once, cancelling a running step, and closes the engine only after the step's handler
 // has returned. It returns what first ended its serving, and nil for a signal.
 func (p program) serveEngine(ctx context.Context) (err error) {
-	var cfg serveConfig
+	var cfg EngineAddrConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
-	adapter, err := engineAdapter(cfg.Engine)
+	e, err := p.readEngine()
 	if err != nil {
 		return err
 	}
-	if !adapter.Runtime {
-		return fmt.Errorf("%s: the engine %s has no runtime", environment.Name(func(c *EngineName) *string { return &c.Engine }), cfg.Engine)
+	if !e.adapter.Runtime {
+		return fmt.Errorf("%s: the engine %s has no runtime", environment.Name(func(c *EngineName) *string { return &c.Engine }), e.name)
 	}
-	engineCfg, err := p.engineConfig(cfg.Engine, cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.out, nil)))
+	engineCfg, err := p.engineConfig(e, slog.New(slog.NewJSONHandler(p.out, nil)))
 	if err != nil {
 		return err
 	}
@@ -63,8 +57,8 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err)
 	}
-	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, nil)
-	eng := adapter.New(engineCfg)
+	engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, nil)
+	eng := e.adapter.New(engineCfg)
 	defer func() { err = errors.Join(err, eng.Close()) }()
 	server := grpc.NewServer(grpc.WaitForHandlers(true))
 	enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
@@ -102,21 +96,21 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// readCoreEngine reads from the environment the engine named name that the core calls, and returns what builds it
-// with the store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR,
-// whose Close closes its connection, made on the first call, without DUQ_ENGINE_COMMAND and DUQ_ENGINE_DIR;
-// otherwise the adapter, which runs in this process.
-func (p program) readCoreEngine(name string, log *slog.Logger) (func(secrets.Store) (engine.Engine, error), error) {
-	adapter, err := engineAdapter(name)
+// readCoreEngine reads from the environment the engine the core calls, and returns its name and what builds it with
+// the store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
+// Close closes its connection, made on the first call, with nothing read of the runtime's configuration; otherwise
+// the adapter, which runs in this process.
+func (p program) readCoreEngine(log *slog.Logger) (string, func(secrets.Store) (engine.Engine, error), error) {
+	e, err := p.readEngine()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	if adapter.Runtime {
+	if e.adapter.Runtime {
 		var cfg remoteConfig
 		if err := environment.Parse(p.env, &cfg); err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		return func(secrets.Store) (engine.Engine, error) {
+		return e.name, func(secrets.Store) (engine.Engine, error) {
 			conn, err := p.dialEngine(cfg.EngineAddr)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr }), err)
@@ -124,17 +118,12 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (func(secrets.Sto
 			return remote.NewClient(conn), nil
 		}, nil
 	}
-	var cfg RuntimeConfig
-	if err := environment.Parse(p.env, &cfg); err != nil {
-		return nil, err
-	}
-	engineCfg, err := p.engineConfig(name, cfg, adapter, log)
+	engineCfg, err := p.engineConfig(e, log)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	return func(store secrets.Store) (engine.Engine, error) {
-		withSignIn := engineCfg
-		withSignIn.Credentials = credentials(adapter, name, engineCfg.Place.Dir, store)
-		return adapter.New(withSignIn), nil
+	return e.name, func(store secrets.Store) (engine.Engine, error) {
+		engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, store)
+		return e.adapter.New(engineCfg), nil
 	}, nil
 }

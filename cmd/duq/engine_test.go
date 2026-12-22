@@ -105,7 +105,7 @@ func TestEveryEngineIsConfiguredWithTheModelTheTableNamesForTheLevelDefault(t *t
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg, err := p.engineConfig(name, RuntimeConfig{}, adapter, slog.New(slog.DiscardHandler))
+		cfg, err := p.engineConfig(namedEngine{name: name, adapter: adapter}, slog.New(slog.DiscardHandler))
 		if want := table[models.Default][name]; err != nil || cfg.Model != want {
 			t.Errorf("the configuration of the engine %s names the model %q, %v; want %q, nil", name, cfg.Model, err, want)
 		}

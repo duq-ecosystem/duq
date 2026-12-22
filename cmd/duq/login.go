@@ -92,26 +92,22 @@ func (p program) signedIn(ctx context.Context) (bool, error) {
 // of its sign-in, and the function that closes the core's database. When that place is the store of secrets, the
 // database is opened and its migrations applied, as the core does at its start.
 func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, engineadapter.Config, func(), error) {
-	var cfg NamedRuntimeConfig
-	if err := environment.Parse(p.env, &cfg); err != nil {
-		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
-	}
-	adapter, err := engineAdapter(cfg.Engine)
+	e, err := p.readEngine()
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	engineCfg, err := p.engineConfig(cfg.Engine, cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.err, nil)))
+	engineCfg, err := p.engineConfig(e, slog.New(slog.NewJSONHandler(p.err, nil)))
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
 	db := database{close: func() {}}
-	if keptInStore(adapter) {
+	if keptInStore(e.adapter) {
 		if db, err = p.openStore(ctx); err != nil {
 			return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 		}
 	}
-	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, db.secrets)
-	return adapter, engineCfg, db.close, nil
+	engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, db.secrets)
+	return e.adapter, engineCfg, db.close, nil
 }
 
 // runtimeError names the variable of the runtime's place in the error of a runtime: DUQ_ENGINE_COMMAND when its

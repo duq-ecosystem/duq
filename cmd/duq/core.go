@@ -32,31 +32,27 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// RuntimeConfig is the seconds a step may take: what every engine reads besides its name.
-type RuntimeConfig struct {
-	EngineTimeout environment.Seconds `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
-}
-
-// NamedRuntimeConfig is RuntimeConfig with the name of the engine adapter: what a command that runs the engine
-// reads.
-type NamedRuntimeConfig struct {
-	EngineName
-	RuntimeConfig
-}
-
-// ProviderPlace is the address of the model provider: what only an adapter without a runtime, which calls one, reads.
-type ProviderPlace struct {
-	EngineURL environment.WebAddress `env:"DUQ_ENGINE_URL,required,notEmpty"`
-}
-
 // EngineName names the engine adapter.
 type EngineName struct {
 	Engine string `env:"DUQ_ENGINE,required,notEmpty"`
 }
 
-// RuntimePlace is where the runtime of an adapter with one is, and the PATH it is started with: what only such an
-// adapter reads.
+// StepLimit is the seconds a step may take: what the program that runs an engine reads of it, whatever its adapter.
+type StepLimit struct {
+	EngineTimeout environment.Seconds `env:"DUQ_ENGINE_TIMEOUT,required,notEmpty"`
+}
+
+// ProviderPlace is StepLimit with the address of the model provider: what an adapter without a runtime, which calls
+// one, is configured from.
+type ProviderPlace struct {
+	StepLimit
+	EngineURL environment.WebAddress `env:"DUQ_ENGINE_URL,required,notEmpty"`
+}
+
+// RuntimePlace is StepLimit with where the runtime is and the PATH it is started with: what an adapter with a
+// runtime is configured from.
 type RuntimePlace struct {
+	StepLimit
 	EngineCommand environment.AbsolutePath `env:"DUQ_ENGINE_COMMAND,required,notEmpty"`
 	EngineDir     environment.AbsolutePath `env:"DUQ_ENGINE_DIR,required,notEmpty"`
 	Path          string                   `env:"PATH"`
@@ -70,7 +66,6 @@ type config struct {
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
 	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
-	EngineName
 	ConnectorsConfig
 }
 
@@ -90,19 +85,29 @@ type ConnectorsConfig struct {
 	HubURL        environment.Origin     `env:"DUQ_HUB_URL,required,notEmpty"`
 }
 
-// engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
-func engineAdapter(name string) (engineadapter.Adapter, error) {
-	adapter, err := registry.Get(name)
-	if err != nil {
-		return engineadapter.Adapter{}, fmt.Errorf("%s: %w", environment.Name(func(c *EngineName) *string { return &c.Engine }), err)
-	}
-	return adapter, nil
+// namedEngine is the engine the environment names: the name of DUQ_ENGINE and the adapter registered under it.
+type namedEngine struct {
+	name    string
+	adapter engineadapter.Adapter
 }
 
-// engineConfig returns the configuration the engine adapter named name, adapter, gets with cfg, with the model of the
-// level default; for an adapter with a runtime, it reads where the runtime is, and for one without, where its model
-// provider is. Where its sign-in is kept is not set here.
-func (p program) engineConfig(name string, cfg RuntimeConfig, adapter engineadapter.Adapter, log *slog.Logger) (engineadapter.Config, error) {
+// readEngine reads which engine the environment names; an unknown name is an error that names DUQ_ENGINE.
+func (p program) readEngine() (namedEngine, error) {
+	var cfg EngineName
+	if err := environment.Parse(p.env, &cfg); err != nil {
+		return namedEngine{}, err
+	}
+	adapter, err := registry.Get(cfg.Engine)
+	if err != nil {
+		return namedEngine{}, fmt.Errorf("%s: %w", environment.Name(func(c *EngineName) *string { return &c.Engine }), err)
+	}
+	return namedEngine{name: cfg.Engine, adapter: adapter}, nil
+}
+
+// engineConfig reads the configuration the engine e gets in the program that runs its adapter, logging to log: the
+// model of the level default, the seconds of a step and, for an adapter with a runtime, where the runtime is, for one
+// without, where its model provider is. Where its sign-in is kept is not set here: it is the caller's.
+func (p program) engineConfig(e namedEngine, log *slog.Logger) (engineadapter.Config, error) {
 	table, err := models.Load()
 	if err != nil {
 		return engineadapter.Config{}, err
@@ -110,14 +115,13 @@ func (p program) engineConfig(name string, cfg RuntimeConfig, adapter engineadap
 	if err := table.Check(registry.Names()); err != nil {
 		return engineadapter.Config{}, err
 	}
-	engineCfg := engineadapter.Config{
-		Model: table[models.Default][name], Log: log, Timeout: cfg.EngineTimeout.Duration(),
-	}
-	if !adapter.Runtime {
+	engineCfg := engineadapter.Config{Model: table[models.Default][e.name], Log: log}
+	if !e.adapter.Runtime {
 		var provider ProviderPlace
 		if err := environment.Parse(p.env, &provider); err != nil {
 			return engineadapter.Config{}, err
 		}
+		engineCfg.Timeout = provider.EngineTimeout.Duration()
 		engineCfg.Provider = engineadapter.Provider{URL: string(provider.EngineURL), Transport: p.open.transport}
 		return engineCfg, nil
 	}
@@ -125,6 +129,7 @@ func (p program) engineConfig(name string, cfg RuntimeConfig, adapter engineadap
 	if err := environment.Parse(p.env, &place); err != nil {
 		return engineadapter.Config{}, err
 	}
+	engineCfg.Timeout = place.EngineTimeout.Duration()
 	engineCfg.Place = engineadapter.Place{Command: string(place.EngineCommand), Dir: string(place.EngineDir), Path: place.Path}
 	engineCfg.Listen = p.open.listen
 	return engineCfg, nil
@@ -142,17 +147,18 @@ func (p program) core(ctx context.Context) error {
 }
 
 // setup is the core's configuration, read from the environment and checked before anything outside the process is
-// opened: its variables, the engine, the default channel's name and the channel adapters by name, and what the
-// connectors and the discovery of tools are built from without the store.
+// opened: its variables, the engine's name and what builds it, the default channel's name and the channel adapters by
+// name, and what the connectors and the discovery of tools are built from without the store.
 type setup struct {
 	config
-	engine    func(secrets.Store) (engine.Engine, error)
-	channel   string
-	channels  map[string]channeladapter.Adapter
-	servers   *mcp.Client
-	catalogue *connectorsregistry.Client
-	hub       *hub.Client
-	discover  discovery.Discovery
+	engineName string
+	engine     func(secrets.Store) (engine.Engine, error)
+	channel    string
+	channels   map[string]channeladapter.Adapter
+	servers    *mcp.Client
+	catalogue  *connectorsregistry.Client
+	hub        *hub.Client
+	discover   discovery.Discovery
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.
@@ -161,7 +167,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	eng, err := p.readCoreEngine(cfg.Engine, log)
+	engineName, eng, err := p.readCoreEngine(log)
 	if err != nil {
 		return setup{}, err
 	}
@@ -174,7 +180,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	return setup{
-		config: cfg, engine: eng, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
+		config: cfg, engineName: engineName, engine: eng, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
 		hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }
@@ -211,7 +217,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err := s.build(cfg, db, channels, eng); err != nil {
 		return err
 	}
-	return s.run(work, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr})
+	return s.run(work, p.open.listen, cfg.HTTPAddr, cfg.NodesAddr)
 }
 
 // ended returns what ended ctx, its cause, and nil when the cause is the stop: the error context.Canceled, by what
@@ -237,7 +243,7 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 	if err != nil {
 		return err
 	}
-	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
+	engineCommand := enginecommand.New(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
@@ -266,22 +272,17 @@ type server struct {
 	end context.CancelCauseFunc
 }
 
-// addresses are where the core listens: for HTTP and for nodes.
-type addresses struct {
-	http, nodes string
-}
-
-// run starts the agent, ends the sign-ins a core before it left under way, listens at the addresses through open,
-// and serves in work: the end of a server ends work with its error, and run returns when the agent, which work
-// ends, has returned.
-func (s *server) run(work context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
+// run starts the agent, ends the sign-ins a core before it left under way, listens through open at the addresses
+// for HTTP and for nodes, and serves in work: the end of a server ends work with its error, and run returns when the
+// agent, which work ends, has returned.
+func (s *server) run(work context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nodesAddr string) error {
 	if err := s.agent.Start(work); err != nil {
 		return err
 	}
 	if err := s.connectors.Start(work); err != nil {
 		return err
 	}
-	listener, nodesListener, err := listen(work, open, addrs)
+	listener, nodesListener, err := listen(work, open, httpAddr, nodesAddr)
 	if err != nil {
 		return err
 	}
@@ -301,12 +302,12 @@ func (s *server) notify(ctx context.Context, text string) {
 
 // listen listens through open at the addresses for HTTP and for nodes. A failure names the variable of its address,
 // and the one of the second closes the first.
-func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses,
+func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nodesAddr string,
 ) (listener, nodesListener net.Listener, err error) {
-	if listener, err = open(ctx, addrs.http); err != nil {
+	if listener, err = open(ctx, httpAddr); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), err)
 	}
-	if nodesListener, err = open(ctx, addrs.nodes); err != nil {
+	if nodesListener, err = open(ctx, nodesAddr); err != nil {
 		err = fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.NodesAddr }), err)
 		return nil, nil, errors.Join(err, listener.Close())
 	}
