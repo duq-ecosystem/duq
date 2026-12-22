@@ -3,8 +3,7 @@
 Two places write by hand what a library already in `go.mod` gives: the input schemas of the managing tools of the
 connectors and of the discovery's three tools are JSON strings written beside the structs their arguments are read
 into, so the two can drift apart; and the identifier of a request wraps `http.ResponseWriter` in a type of its own,
-which hides the writer's other interfaces (`http.Flusher` among them). `AGENTS.md` also says the Telegram adapter
-turns Markdown into blocks by goldmark in `markdown.go`: neither is in the code.
+which hides the writer's other interfaces (`http.Flusher` among them).
 
 ## What Changes
 
@@ -12,7 +11,7 @@ turns Markdown into blocks by goldmark in `markdown.go`: neither is in the code.
   built from the struct of its arguments by `jsonschema.For`; the schema the model is listed stays the same.
 - The identifier of a request wraps the response writer by `httpsnoop.Wrap`, which keeps the writer's other
   interfaces; the `http request` line and the failed-write line stay as they are.
-- The row of `internal/channel/telegram` in `AGENTS.md` states what the adapter does with Markdown.
+- The row of `internal/toolschema` in `AGENTS.md` names `For`.
 
 ## Capabilities
 
