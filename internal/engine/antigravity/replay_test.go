@@ -199,10 +199,11 @@ func sameJSON(a, b json.RawMessage) bool {
 	return json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil && reflect.DeepEqual(left, right)
 }
 
-// history is the block of the earlier messages of conversation, and next the block of its last message.
+// whole is the block a fresh session is given of conversation: its earlier messages, an empty line and its last
+// message; next is the block a kept session is given: its last message.
 var (
-	history = acp.TextBlock("<conversation_history>\n<message role=\"user\">hi</message>\n<message role=\"assistant\">hello</message>\n</conversation_history>")
-	next    = acp.TextBlock("next")
+	whole = acp.TextBlock("<conversation_history>\n<message role=\"user\">hi</message>\n<message role=\"assistant\">hello</message>\n</conversation_history>\n\nnext")
+	next  = acp.TextBlock("next")
 )
 
 // Pipeline: A recorded answer of the Antigravity runtime is the reply.
@@ -223,7 +224,7 @@ func TestARecordedPromptOfTheRuntimeIsAnswered(t *testing.T) {
 		prompt             []acp.ContentBlock
 	}{
 		{
-			recording: "answer", prompt: []acp.ContentBlock{history, next},
+			recording: "answer", prompt: []acp.ContentBlock{whole},
 			want: engine.Reply{Message: engine.Message(false, "", "ready"), Usage: dialog.Usage{InputTokens: 48804, OutputTokens: 57}, Session: "d65dcf9f-fb00-4872-ad00-f3e7d6359d40"},
 		},
 		{
@@ -234,7 +235,7 @@ func TestARecordedPromptOfTheRuntimeIsAnswered(t *testing.T) {
 			},
 		},
 		{
-			recording: "lost", session: "d65dcf9f-fb00-4872-ad00-f3e7d6359d40", prompt: []acp.ContentBlock{history, next},
+			recording: "lost", session: "d65dcf9f-fb00-4872-ad00-f3e7d6359d40", prompt: []acp.ContentBlock{whole},
 			want: engine.Reply{
 				Message: engine.Message(true, "Ambiguity in the prompt creates two distinct interpretations: repeating the previous word or outputting the literal term specified. "+
 					"Comparing structural patterns across the interaction history clarifies that the instruction targets the specific token requested previously. "+

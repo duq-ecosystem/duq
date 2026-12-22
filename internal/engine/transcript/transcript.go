@@ -10,11 +10,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// Prompt returns the texts an engine with sessions gives its runtime for the request: one text per message after the
-// last assistant message, preceded, in a fresh session, that is one that holds none of the earlier messages, by a
-// summary block when there is a summary and a history block of the earlier messages when there are any. Every text and
-// attribute of the history is escaped, so that no message closes its element.
-func Prompt(req engine.Request, fresh bool) []string {
+// Prompt returns the text an engine with sessions gives its runtime for the request: the texts of the messages after
+// the last assistant message, preceded, in a fresh session, that is one that holds none of the earlier messages, by a
+// summary block when there is a summary and a history block of the earlier messages when there are any, each apart
+// from the next by an empty line: a runtime reads the texts of one prompt as one text. Every text and attribute of the
+// history is escaped, so that no message closes its element.
+func Prompt(req engine.Request, fresh bool) string {
 	messages := req.Messages
 	tail := len(messages)
 	for tail > 0 && messages[tail-1].Role != dialog.Assistant {
@@ -36,7 +37,7 @@ func Prompt(req engine.Request, fresh bool) []string {
 	for _, m := range messages[tail:] {
 		out = append(out, m.Text())
 	}
-	return out
+	return strings.Join(out, "\n\n")
 }
 
 // formatHistoryMessage returns the text of a message of the history: its text parts, and its tool parts each on a
