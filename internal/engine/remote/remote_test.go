@@ -175,7 +175,6 @@ func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
 		{name: "timeout", named: engine.ErrTimeout},
 		{name: "no_usage", named: engine.ErrNoUsage},
 		{name: "tool_rejected", named: engine.ErrToolRejected},
-		{name: "closed", named: engine.ErrClosed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

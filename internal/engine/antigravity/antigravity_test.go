@@ -168,7 +168,7 @@ func logged(t *testing.T, a *acpAgent, log *slog.Logger) (*Engine, *int) {
 	a.bridge, a.dir = &processtest.Bridge{}, t.TempDir()
 	e := newEngine(adapter.Config{Model: "model", Timeout: time.Minute, Log: log, Place: adapter.Place{Command: "/runtime/agy", Dir: a.dir}}, a.bridge.Listen)
 	starts := 0
-	e.spawn = processtest.Spawn(func([]string, []string) *process.Process {
+	e.Start = processtest.Spawn(func([]string, []string) *process.Process {
 		starts++
 		input, toAgent := io.Pipe()
 		proc, out := processtest.Awaiting(log, toAgent)

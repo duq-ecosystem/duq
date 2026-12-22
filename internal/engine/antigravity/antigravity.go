@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,9 +86,6 @@ func Adapter() adapter.Adapter {
 // Engine runs calls on the Antigravity CLI.
 type Engine struct {
 	*process.Kept[*runtime]
-	cfg adapter.Config
-	// spawn starts the runtime's command: process.Start, or in a test the test's process.
-	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
 // New returns the engine. The runtime starts with the first call.
@@ -99,7 +95,7 @@ func New(cfg adapter.Config) (engine.Engine, error) {
 
 // newEngine returns the engine of the configuration whose bridge listen serves.
 func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
-	return &Engine{Kept: process.NewKept[*runtime](cfg, mcpbridge.New(cfg.Log, listen)), cfg: cfg, spawn: process.Start}
+	return &Engine{Kept: process.NewKept[*runtime](cfg, listen)}
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
@@ -164,7 +160,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.O
 // started with another system text, MCP bridge address or offered tools.
 func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
 	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer) }, func() (*runtime, error) {
-		if err := writeFiles(e.cfg.Place.Dir, system, offer.URL, offer.Authorization); err != nil {
+		if err := writeFiles(e.Config.Place.Dir, system, offer.URL, offer.Authorization); err != nil {
 			return nil, err
 		}
 		return e.start(ctx, system, offer)

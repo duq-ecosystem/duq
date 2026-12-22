@@ -7,7 +7,6 @@ package claude
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,9 +85,6 @@ func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 // Engine runs calls on the Claude Code CLI.
 type Engine struct {
 	*process.Kept[*cli]
-	cfg adapter.Config
-	// spawn starts a command of the CLI: process.Start, or in a test the test's process.
-	spawn func(*exec.Cmd, *slog.Logger) (*process.Process, error)
 }
 
 // New returns the engine. The CLI starts with the first call.
@@ -98,7 +94,7 @@ func New(cfg adapter.Config) (engine.Engine, error) {
 
 // newEngine returns the engine of the configuration whose bridge listen serves.
 func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
-	return &Engine{Kept: process.NewKept[*cli](cfg, mcpbridge.New(cfg.Log, listen)), cfg: cfg, spawn: process.Start}
+	return &Engine{Kept: process.NewKept[*cli](cfg, listen)}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
@@ -110,7 +106,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 	reply, err := e.timed(ctx, req, token)
 	if errors.Is(err, errTokenRefused) {
-		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.cfg.Credentials.Remove(ctx))
+		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.Config.Credentials.Remove(ctx))
 	}
 	return reply, err
 }
@@ -149,7 +145,7 @@ func (e *Engine) running(want run, token string, offer mcpbridge.Offer) (*cli, e
 
 // token returns the kept token; without one the engine is signed out.
 func (e *Engine) token(ctx context.Context) (string, error) {
-	token, ok, err := e.cfg.Credentials.Load(ctx)
+	token, ok, err := e.Config.Credentials.Load(ctx)
 	if err == nil && !ok {
 		err = engine.ErrSignedOut
 	}
@@ -190,7 +186,7 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step
 // kill kills the process of a call whose context has ended; an error of the kill is logged.
 func (e *Engine) kill(p *cli) {
 	if err := p.proc.Kill(); err != nil {
-		e.cfg.Log.Error("engine kill", "error", err)
+		e.Config.Log.Error("engine kill", "error", err)
 	}
 }
 

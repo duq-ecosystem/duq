@@ -50,8 +50,8 @@ func scripted(t *testing.T, credentials adapter.Credentials, scripts ...[]string
 		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
 	}, (&processtest.Bridge{}).Listen)
 	var commands []started
-	e.spawn = processtest.Spawn(func(args, env []string) *process.Process {
-		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
+	e.Start = processtest.Spawn(func(args, env []string) *process.Process {
+		proc, out := processtest.Awaiting(e.Config.Log, io.Discard)
 		go writeLines(out, scripts[len(commands)])
 		commands = append(commands, started{args, env})
 		return proc
@@ -226,9 +226,9 @@ func offering(t *testing.T, used string) (*Engine, *toolstest.Memory, *[][]strin
 		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
 	}, bridge.Listen)
 	var starts [][]string
-	e.spawn = processtest.Spawn(func(args, _ []string) *process.Process {
+	e.Start = processtest.Spawn(func(args, _ []string) *process.Process {
 		starts = append(starts, args)
-		proc, out := processtest.Awaiting(e.cfg.Log, io.Discard)
+		proc, out := processtest.Awaiting(e.Config.Log, io.Discard)
 		go func() {
 			lines := []string{result}
 			if i := slices.Index(args, "--mcp-config"); i >= 0 {
@@ -299,7 +299,7 @@ func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T
 		t.Fatalf("Step(hello) = %v; want nil", err)
 	}
 
-	path := filepath.Join(e.cfg.Place.Dir, "claude", "mcp.json")
+	path := filepath.Join(e.Config.Place.Dir, "claude", "mcp.json")
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("Stat(%q): %v", path, err)

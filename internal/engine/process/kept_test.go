@@ -40,7 +40,7 @@ func runningFor(k *process.Kept[*runtime], key string) (*runtime, error) {
 
 // kept returns the frame of cfg whose bridge listens in the test's process.
 func kept(cfg adapter.Config) *process.Kept[*runtime] {
-	return process.NewKept[*runtime](cfg, mcpbridge.New(cfg.Log, (&processtest.Bridge{}).Listen))
+	return process.NewKept[*runtime](cfg, (&processtest.Bridge{}).Listen)
 }
 
 func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
@@ -54,14 +54,6 @@ func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 	}
 	if err := k.Close(); err != nil || other.proc.Running() {
 		t.Errorf("Close() = %v and the runtime running %v; want nil and stopped", err, other.proc.Running())
-	}
-	ran := false
-	_, err := k.Run(t.Context(), engine.Request{Tools: toolstest.New()}, func(context.Context, mcpbridge.Offer, *step.Written) (process.Answer, error) {
-		ran = true
-		return process.Answer{}, nil
-	})
-	if !errors.Is(err, engine.ErrClosed) || ran {
-		t.Errorf("Run after Close() = %v and ran the step %v; want %v before the step", err, ran, engine.ErrClosed)
 	}
 }
 

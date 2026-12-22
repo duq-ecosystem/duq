@@ -41,7 +41,7 @@ func (p *cli) Process() *process.Process { return p.proc }
 // start starts the process with the token for r: in the session of r when it names one, else in a new session, with
 // the MCP configuration of the offer when r offers tools.
 func (e *Engine) start(token string, r run, offer mcpbridge.Offer) (*cli, error) {
-	cfg := e.cfg
+	cfg := e.Config
 	fresh := r.session == ""
 	if fresh {
 		r.session = uuid.NewV4().String()
@@ -54,7 +54,7 @@ func (e *Engine) start(token string, r run, offer mcpbridge.Offer) (*cli, error)
 	if err != nil {
 		return nil, err
 	}
-	proc, err := e.spawn(cmd, cfg.Log)
+	proc, err := e.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
