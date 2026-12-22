@@ -49,20 +49,20 @@ func (c *Command) Resume(ctx context.Context, call command.Call) error {
 	return nil
 }
 
-// switchEngine switches to the engine at the request of the call, and tells how it went.
+// switchEngine asks for the switch to the engine, whichever it is, at the request of the call, and tells how it went.
+// A switch that left the core running left the installation on the engine: the core runs on it, or its stack was not
+// started again.
 func (c *Command) switchEngine(ctx context.Context, call command.Call, engine string) error {
-	if engine == c.current {
-		tell(ctx, call, "Engine: "+engine)
-		return nil
-	}
 	tell(ctx, call, "Switching the engine to "+engine+".")
-	why := "the stack was not started again."
+	answer := c.menu()
 	if err := c.switchTo(ctx, call.ID, engine); err != nil {
-		why = err.Error()
+		answer = command.Reply{Text: "Engine not switched: " + err.Error()}
+	} else if engine != c.current {
+		answer = command.Reply{Text: "Engine not switched: the stack was not started again."}
 	}
 	if ctx.Err() == nil {
 		// Otherwise the core is stopping, as the switch stops it: the core that starts on the engine resumes the call.
-		tell(ctx, call, "Engine not switched: "+why)
+		call.Reply(ctx, answer)
 	}
 	return nil
 }

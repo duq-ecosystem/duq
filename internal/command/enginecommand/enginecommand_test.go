@@ -45,9 +45,21 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 			}},
 		},
 		{
-			name:  "the_engine_the_core_runs_on_is_answered_without_the_node",
+			name:  "Pipeline_The_engine_the_core_runs_on_is_asked_of_the_node",
 			words: []string{"three"},
-			want:  texts("Engine: three"),
+			want: []command.Reply{{Text: "Switching the engine to three."}, {
+				Text:    "Engine: three",
+				Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
+				Plain:   "Switch: /engine one, /engine two",
+			}},
+			asked: []string{"example:7 three"},
+		},
+		{
+			name:  "Pipeline_A_switch_to_the_engine_the_core_runs_on_that_fails_is_told",
+			words: []string{"three"},
+			err:   errors.New("boom"),
+			want:  texts("Switching the engine to three.", "Engine not switched: boom"),
+			asked: []string{"example:7 three"},
 		},
 		{
 			name:  "Pipeline_The_nodes_error_of_a_switch_is_told_to_the_owner",

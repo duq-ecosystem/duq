@@ -31,75 +31,77 @@ var ErrRefused = errors.New("the core refused the node's key")
 // errClosed is the end of a tunnel the core closed.
 var errClosed = errors.New("the core closed the tunnel")
 
-// Service is what the node answers and does at the core's request.
-type Service struct {
+// Node is what a node is built from.
+type Node struct {
+	Name nodes.Name
+	// Revision is the build revision of the node's program.
+	Revision string
+	Log      *slog.Logger
+	// SwitchEngine switches the engine of the installation of Duq the node belongs to.
+	SwitchEngine func(ctx context.Context, engine string) error
+	// TellReady tells the service manager the node runs under that the node is ready.
+	TellReady func(ctx context.Context) error
+}
+
+// service is what the node answers and does at the core's request, for as long as the node runs.
+type service struct {
 	nodev1.UnimplementedNodeServiceServer
 
-	name     nodes.Name
-	revision string
-	log      *slog.Logger
-	// switchEngine switches the engine of the installation of Duq the node belongs to.
-	switchEngine func(ctx context.Context, engine string) error
-	// tellReady tells the service manager the node runs under that the node is ready.
-	tellReady func(ctx context.Context) error
-
+	node Node
+	// switchEngine switches the engine in the context of the node's Run, which outlives the request that asks.
+	switchEngine func(engine string) error
+	// stop ends the context of the node's Run with its cause.
+	stop context.CancelCauseFunc
 	// ready sends the readiness once, at the first accepted tunnel.
 	ready sync.Once
 	// accepted is set when the core accepts a tunnel, and cleared by Run when the tunnel ends.
 	accepted atomic.Bool
-	// stop ends the context of the node's Run with its cause; Run sets it before it opens a tunnel.
-	stop context.CancelCauseFunc
-}
-
-// NewService returns the service of the node name of the build revision, which logs to log, switches the engine of
-// its installation by switchEngine and tells its service manager that it is ready by tellReady.
-func NewService(
-	name nodes.Name, revision string, log *slog.Logger, switchEngine func(ctx context.Context, engine string) error,
-	tellReady func(ctx context.Context) error,
-) *Service {
-	return &Service{name: name, revision: revision, log: log, switchEngine: switchEngine, tellReady: tellReady}
 }
 
 // Accepted sends the readiness at the first accepted tunnel and logs ready; a failed readiness stops the node.
-func (s *Service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
+func (s *service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
 	var err error
-	s.ready.Do(func() { err = s.tellReady(ctx) })
+	s.ready.Do(func() { err = s.node.TellReady(ctx) })
 	if err != nil {
 		err = fmt.Errorf("readiness notification: %w", err)
 		s.stop(err)
 		return nil, err
 	}
 	s.accepted.Store(true)
-	s.log.Info("ready", "name", s.name.String())
+	s.node.Log.Info("ready", "name", s.node.Name.String())
 	return &nodev1.AcceptedResponse{}, nil
 }
 
 // Info answers with the node's name and build revision.
-func (s *Service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
-	s.log.Info("info request", "request_id", r.GetRequestId())
-	return &nodev1.InfoResponse{Name: s.name.String(), Version: s.revision}, nil
+func (s *service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
+	s.node.Log.Info("info request", "request_id", r.GetRequestId())
+	return &nodev1.InfoResponse{Name: s.node.Name.String(), Version: s.node.Revision}, nil
 }
 
-// SwitchEngine switches the engine of the node's installation; its failure is the switch's.
-func (s *Service) SwitchEngine(ctx context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
-	s.log.Info("engine switch request", "request_id", r.GetRequestId(), "engine", r.GetEngine())
-	if err := s.switchEngine(ctx, r.GetEngine()); err != nil {
+// SwitchEngine switches the engine of the node's installation for as long as the node runs, whatever becomes of the
+// request: the switch ends the core that asks, and its tunnel with it. It logs how the switch ended, which a core
+// that ended is not answered; the failure of the switch is the answer's.
+func (s *service) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
+	s.node.Log.Info("engine switch request", "request_id", r.GetRequestId(), "engine", r.GetEngine())
+	if err := s.switchEngine(r.GetEngine()); err != nil {
+		s.node.Log.Error("engine not switched", "request_id", r.GetRequestId(), "engine", r.GetEngine(), "error", err)
 		return nil, err
 	}
+	s.node.Log.Info("engine switched", "request_id", r.GetRequestId(), "engine", r.GetEngine())
 	return &nodev1.SwitchEngineResponse{}, nil
 }
 
-// Run serves service over a reverse tunnel opened to the core on conn with the node's name and key, until ctx ends,
+// Run serves the node n over a reverse tunnel opened to the core on conn with the node's name and key, until ctx ends,
 // and opens it again after the pause of gRPC's connection backoff, backoff.DefaultConfig, counted again from its first
 // after an accepted tunnel. It returns ErrRefused when the core refuses the key, the failure of the readiness, and nil
 // when ctx is canceled.
-func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, key nodes.Key) error {
+func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.Key) error {
 	ctx, stop := context.WithCancelCause(
-		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, service.name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text()))
+		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, n.Name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text()))
 	defer stop(nil)
-	service.stop = stop
+	served := &service{node: n, switchEngine: func(engine string) error { return n.SwitchEngine(ctx, engine) }, stop: stop}
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
-	nodev1.RegisterNodeServiceServer(server, service)
+	nodev1.RegisterNodeServiceServer(server, served)
 	cfg := grpcbackoff.DefaultConfig
 	pauses := &backoff.ExponentialBackOff{
 		InitialInterval: cfg.BaseDelay, RandomizationFactor: cfg.Jitter, Multiplier: cfg.Multiplier, MaxInterval: cfg.MaxDelay,
@@ -109,7 +111,7 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, k
 		if status.Code(err) == codes.Unauthenticated {
 			return started, backoff.Permanent(ErrRefused)
 		}
-		if service.accepted.Swap(false) {
+		if served.accepted.Swap(false) {
 			pauses.Reset()
 		}
 		if err == nil {
@@ -117,7 +119,7 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, k
 		}
 		return started, err
 	}, backoff.WithBackOff(pauses), backoff.WithMaxElapsedTime(0),
-		backoff.WithNotify(func(err error, _ time.Duration) { service.log.Info("disconnected", "error", err) }))
+		backoff.WithNotify(func(err error, _ time.Duration) { n.Log.Info("disconnected", "error", err) }))
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}
