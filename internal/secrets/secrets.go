@@ -10,27 +10,33 @@ import (
 // ErrNotFound is the error of a secret the store does not hold.
 var ErrNotFound = errors.New("no such secret")
 
+// Name is the name of a secret, <kind>/<name>. Only Channel, Engine, Node, Connector and OAuth build one.
+type Name struct{ text string }
+
+// String returns the text of the name, <kind>/<name>.
+func (n Name) String() string { return n.text }
+
 // Channel is the name of the credential of the channel adapter.
-func Channel(adapter string) string { return "channel/" + adapter }
+func Channel(adapter string) Name { return Name{text: "channel/" + adapter} }
 
 // Engine is the name of the sign-in of the engine adapter without a runtime.
-func Engine(adapter string) string { return "engine/" + adapter }
+func Engine(adapter string) Name { return Name{text: "engine/" + adapter} }
 
 // Node is the name of the hash of the key of the node name.
-func Node(name string) string { return "node/" + name }
+func Node(name string) Name { return Name{text: "node/" + name} }
 
 // Connector is the name of the values of the secret headers of the connector name.
-func Connector(name string) string { return "connector/" + name }
+func Connector(name string) Name { return Name{text: "connector/" + name} }
 
 // OAuth is the name of the sign-in to the connector name.
-func OAuth(name string) string { return "oauth/" + name }
+func OAuth(name string) Name { return Name{text: "oauth/" + name} }
 
 // Store keeps the secrets.
 type Store interface {
 	// Get returns the value of the secret name, or ErrNotFound when the store does not hold it.
-	Get(ctx context.Context, name string) (string, error)
+	Get(ctx context.Context, name Name) (string, error)
 	// Put keeps value as the secret name, replacing an older one.
-	Put(ctx context.Context, name, value string) error
+	Put(ctx context.Context, name Name, value string) error
 	// Delete removes the secret name; it is no error when the store does not hold it.
-	Delete(ctx context.Context, name string) error
+	Delete(ctx context.Context, name Name) error
 }

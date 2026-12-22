@@ -72,7 +72,7 @@ func TestPipelineTheCallbackFinishesTheConnection(t *testing.T) {
 		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
 			t.Errorf("the states of the tools of srv-test are %v; want %v", got, want)
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); err != nil || grant != `{"code":"code"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant %q of the sign-in, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
 		}
 	})
@@ -388,7 +388,7 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 			t.Errorf("the notice was %q; want none", told)
 		default:
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv-test", grant, err, secrets.ErrNotFound)
 		}
 		if removals.Load() != 1 {
@@ -463,7 +463,7 @@ func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
 // grant keeps the sign-in g of the connector srv.
 func (f *fixture) grant(t *testing.T, g string) {
 	t.Helper()
-	if err := f.secrets.Put(t.Context(), "oauth/srv", g); err != nil {
+	if err := f.secrets.Put(t.Context(), secrets.OAuth("srv"), g); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 }
@@ -506,7 +506,7 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 	if err != nil || given != `{"n":1}` {
 		t.Errorf("Renew = %v and gave %s; want nil and %s", err, given, `{"n":1}`)
 	}
-	if kept, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || kept != `{"n":2}` {
+	if kept, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || kept != `{"n":2}` {
 		t.Errorf("Get(%q) of the secrets = %s, %v; want %s, nil", "oauth/srv", kept, err, `{"n":2}`)
 	}
 }
@@ -547,7 +547,7 @@ func TestPipelineARenewalUnderWayAtARemovalKeepsNoGrant(t *testing.T) {
 		if err := errors.Join(<-renewed, <-removed); err != nil {
 			t.Errorf("Renew and Remove(%q) = %v; want nil", "srv", err)
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); !errors.Is(err, secrets.ErrNotFound) {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv", grant, err, secrets.ErrNotFound)
 		}
 	})
@@ -614,7 +614,7 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
 			t.Errorf("after the sign-in the states of the tools of srv are %v; want %v", got, want)
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || grant != `{"code":"code"}` {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv")); err != nil || grant != `{"code":"code"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want the new grant %q, nil", "oauth/srv", grant, err, `{"code":"code"}`)
 		}
 	})
@@ -700,9 +700,9 @@ type namedPut struct {
 	names *[]string
 }
 
-func (s namedPut) Put(ctx context.Context, name, value string) error {
+func (s namedPut) Put(ctx context.Context, name secrets.Name, value string) error {
 	s.mu.Lock()
-	*s.names = append(*s.names, name)
+	*s.names = append(*s.names, name.String())
 	s.mu.Unlock()
 	return s.Memory.Put(ctx, name, value)
 }
@@ -729,7 +729,7 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 		if want := []string{"oauth/srv-test"}; !reflect.DeepEqual(names, want) {
 			t.Errorf("the sign-in wrote the secrets %q; want %q", names, want)
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); err != nil || grant != `{"code":"code"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant %q of the sign-in, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
 		}
 	})
@@ -758,7 +758,7 @@ func TestPipelineAConnectionThatFailsAgainEndsTheSignInUnderWay(t *testing.T) {
 		if c, err := f.store.Get(t.Context(), "srv-test"); !errors.Is(err, connectors.ErrNotFound) {
 			t.Errorf("Get(%q) = %+v, %v; want %v", "srv-test", c, err, connectors.ErrNotFound)
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv-test", grant, err, secrets.ErrNotFound)
 		}
 	})
@@ -785,7 +785,7 @@ type readsFailOnceAsked struct {
 	address string
 }
 
-func (s readsFailOnceAsked) Get(ctx context.Context, name string) (string, error) {
+func (s readsFailOnceAsked) Get(ctx context.Context, name secrets.Name) (string, error) {
 	if len(s.servers.Requests(s.address)) > 0 {
 		return "", errBroken
 	}
@@ -843,7 +843,7 @@ func TestPipelineAStoreThatFailsAtTheEndOfASignInKeepsTheConnectorAndItsGrant(t 
 		if c, err := f.store.Get(t.Context(), "srv-test"); err != nil || c.Connected {
 			t.Errorf("Get(%q) = %+v, %v; want the connector kept, not connected", "srv-test", c, err)
 		}
-		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
+		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); err != nil || grant != `{"code":"code"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
 		}
 	})

@@ -11,18 +11,18 @@ import (
 // Memory is a store of secrets in memory.
 type Memory struct {
 	mu     sync.Mutex
-	values map[string]string
+	values map[secrets.Name]string
 }
 
 var _ secrets.Store = (*Memory)(nil)
 
 // New returns an empty store.
 func New() *Memory {
-	return &Memory{values: map[string]string{}}
+	return &Memory{values: map[secrets.Name]string{}}
 }
 
 // Get returns the value of the secret name, or secrets.ErrNotFound.
-func (m *Memory) Get(_ context.Context, name string) (string, error) {
+func (m *Memory) Get(_ context.Context, name secrets.Name) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	value, ok := m.values[name]
@@ -33,7 +33,7 @@ func (m *Memory) Get(_ context.Context, name string) (string, error) {
 }
 
 // Put keeps value as the secret name.
-func (m *Memory) Put(_ context.Context, name, value string) error {
+func (m *Memory) Put(_ context.Context, name secrets.Name, value string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.values[name] = value
@@ -41,7 +41,7 @@ func (m *Memory) Put(_ context.Context, name, value string) error {
 }
 
 // Delete removes the secret name.
-func (m *Memory) Delete(_ context.Context, name string) error {
+func (m *Memory) Delete(_ context.Context, name secrets.Name) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.values, name)
