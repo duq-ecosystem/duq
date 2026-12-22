@@ -219,13 +219,17 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 	return process.Answer{Reasoning: c.thought.String(), Text: c.text.String(), Usage: usage(resp.Usage)}, nil
 }
 
-// usage returns the usage of a call as the runtime reported it: the cache count is its cache read tokens, zero when it
-// reported none. The protocol does not say whether the input tokens include them, so both are passed on as reported.
+// usage returns the usage of a call: the runtime's input tokens leave out what it read from and wrote to its cache,
+// so the input is the three together; the cache count is its cache read tokens. A count it did not report is zero.
 func usage(u *acp.Usage) dialog.Usage {
 	got := dialog.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
 	if u.CachedReadTokens != nil {
 		got.CacheReadInputTokens = *u.CachedReadTokens
 	}
+	if u.CachedWriteTokens != nil {
+		got.InputTokens += *u.CachedWriteTokens
+	}
+	got.InputTokens += got.CacheReadInputTokens
 	return got
 }
 
