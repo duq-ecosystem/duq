@@ -491,11 +491,15 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			},
 		},
 		{
-			name:     "Pipeline_An_approved_call_whose_provider_fails_is_told_as_a_failed_turn",
+			name:     "Pipeline_An_approved_call_whose_provider_fails_is_told_to_the_model_as_an_error",
 			approved: true,
-			err:      errors.New("disk offline"),
-			answer:   "send 4242: Turn failed: disk offline",
-			stored:   []string{pressed(true), `{"id":"1-1","status":"approved"}`, `{"id":"1-1"}`, `{"error":"disk offline"}`},
+			err:      errors.New("E"),
+			answer:   "send 4242: ok",
+			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): error]\nE",
+			stored: []string{
+				pressed(true), `{"id":"1-1","status":"approved"}`, `{"id":"1-1"}`,
+				`{"id":"1-1","tool":"delete_note","content":"E","is_error":true}`, `{}`,
+			},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
