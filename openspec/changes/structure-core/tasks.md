@@ -5,7 +5,7 @@
 
 ## 2. Gaps the code must close
 
-- [ ] 2.1 G-1: bring `cmd/duq` to the files of `design.md`, after `reading-1`, `reading-rest`,
+- [x] 2.1 G-1: bring `cmd/duq` to the files of `design.md`, after `reading-1`, `reading-rest`,
   `install-app`, `edge-faults` and `small-wheels` are on `master`
 - [x] 2.2 G-2: the environment of a program has one form, the `KEY=value` lines, read through
   `environment.Lookup` on `env.ToMap`; `program.env` as a field and `environment.variables` are deleted; `Parse`
