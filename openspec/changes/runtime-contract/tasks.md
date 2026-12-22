@@ -58,16 +58,16 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 5. The native adapter
 
-- [ ] 5.1 Run `enginetest.Contract` in `native_test.go` over an `http.RoundTripper` that plays a script; see the
+- [x] 5.1 Run `enginetest.Contract` in `native_test.go` over an `http.RoundTripper` that plays a script; see the
       cases of usage and of a tool that was not offered fail.
-- [ ] 5.2 The usage of the last completion: delete `total` and `addUsage`.
-- [ ] 5.3 `Pipeline: The native engine tells the model the tool is unknown`: answer the model with
+- [x] 5.2 The usage of the last completion: delete `total` and `addUsage`.
+- [x] 5.3 `Pipeline: The native engine tells the model the tool is unknown`: answer the model with
       `tools.UnknownTool`, record no part; delete the use of `engine.ErrToolRejected`.
-- [ ] 5.4 `Pipeline: A native answer of stop without text is a reply`: delete the adapter's own `engine.ErrNoText`.
-- [ ] 5.5 `Pipeline: A native stream without a finish reason ended early`.
-- [ ] 5.6 One struct of the stream's chunk in place of `completionResponse`, `choice` and the merged struct; delete
+- [x] 5.4 `Pipeline: A native answer of stop without text is a reply`: delete the adapter's own `engine.ErrNoText`.
+- [x] 5.5 `Pipeline: A native stream without a finish reason ended early`.
+- [x] 5.6 One struct of the stream's chunk in place of `completionResponse`, `choice` and the merged struct; delete
       the branch that copies `Type`.
-- [ ] 5.7 Delete the native tests the suite now holds.
+- [x] 5.7 Delete the native tests the suite now holds.
 
 ## 6. The Claude adapter
 

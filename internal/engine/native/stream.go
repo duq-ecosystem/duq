@@ -11,70 +11,76 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/step"
 )
 
-// errStreamEnded is the error of a stream that ends before the provider has said it is done.
+// errStreamEnded is the error of a stream that ends before the provider has said it is done, or that names no finish
+// reason.
 var errStreamEnded = errors.New("the model provider's stream ended early.")
 
-// readStream reads the provider's server-sent events up to data: [DONE] into the response they make up together, and
-// gives written the reasoning and the text of every chunk. A data: line carries one chunk; every other line is
-// ignored.
-func readStream(body io.Reader, written *step.Written) (completionResponse, error) {
-	var resp completionResponse
-	var content, reasoning strings.Builder
+// readStream reads the provider's server-sent events up to data: [DONE] into the message of one choice they make up
+// together, and gives written the reasoning and the text of every chunk. A data: line carries one chunk; every other
+// line is ignored.
+func readStream(body io.Reader, written *step.Written) (chunk, error) {
+	var got chunk
 	lines := bufio.NewReader(body)
 	for {
 		data, err := nextData(lines)
 		switch {
 		case err != nil:
-			return completionResponse{}, err
+			return chunk{}, err
+		case data == "[DONE]" && (len(got.Choices) == 0 || got.Choices[0].FinishReason == ""):
+			return chunk{}, errStreamEnded
 		case data == "[DONE]":
-			return resp, nil
+			return got, nil
 		}
 		var c chunk
 		if err := json.Unmarshal([]byte(data), &c); err != nil {
-			return completionResponse{}, fmt.Errorf("the model provider sent %q: %w", data, err)
+			return chunk{}, fmt.Errorf("the model provider sent %q: %w", data, err)
 		}
-		if c.Usage != nil {
-			resp.Usage = c.Usage
-		}
-		if len(c.Choices) == 0 {
-			continue
-		}
-		if len(resp.Choices) == 0 {
-			resp.Choices = make([]choice, 1)
-		}
-		got, delta := &resp.Choices[0], c.Choices[0].Delta
-		content.WriteString(delta.Content)
-		reasoning.WriteString(delta.ReasoningContent)
-		got.Message.Content, got.Message.ReasoningContent = content.String(), reasoning.String()
-		if err := mergeToolCalls(&got.Message.ToolCalls, delta.ToolCalls); err != nil {
-			return completionResponse{}, err
-		}
-		if c.Choices[0].FinishReason != "" {
-			got.FinishReason = c.Choices[0].FinishReason
-		}
-		if delta.ReasoningContent != "" {
-			written.Reasoning(delta.ReasoningContent)
-		}
-		if delta.Content != "" {
-			written.Text(delta.Content)
+		if err := got.add(c, written); err != nil {
+			return chunk{}, err
 		}
 	}
 }
 
-func mergeToolCalls(dst *[]toolCall, deltas []toolCallDelta) error {
+// add adds the usage and the piece of the first choice the chunk c carries to the message m, and gives written the
+// piece's reasoning and text.
+func (m *chunk) add(c chunk, written *step.Written) error {
+	if c.Usage != nil {
+		m.Usage = c.Usage
+	}
+	if len(c.Choices) == 0 {
+		return nil
+	}
+	piece := c.Choices[0]
+	if len(m.Choices) == 0 {
+		m.Choices = c.Choices[:1:1]
+		m.Choices[0].Delta = delta{}
+	}
+	into := &m.Choices[0]
+	into.Delta.Content += piece.Delta.Content
+	into.Delta.ReasoningContent += piece.Delta.ReasoningContent
+	if piece.FinishReason != "" {
+		into.FinishReason = piece.FinishReason
+	}
+	if piece.Delta.ReasoningContent != "" {
+		written.Reasoning(piece.Delta.ReasoningContent)
+	}
+	if piece.Delta.Content != "" {
+		written.Text(piece.Delta.Content)
+	}
+	return mergeToolCalls(&into.Delta.ToolCalls, piece.Delta.ToolCalls)
+}
+
+func mergeToolCalls(dst *[]toolCallDelta, deltas []toolCallDelta) error {
 	for _, d := range deltas {
 		if d.Index < 0 {
 			return fmt.Errorf("the model provider sent negative tool call index %d", d.Index)
 		}
 		for len(*dst) <= d.Index {
-			*dst = append(*dst, toolCall{Type: "function"})
+			*dst = append(*dst, toolCallDelta{toolCall: toolCall{Type: "function"}, Index: len(*dst)})
 		}
 		tc := &(*dst)[d.Index]
 		if d.ID != "" {
 			tc.ID = d.ID
-		}
-		if d.Type != "" {
-			tc.Type = d.Type
 		}
 		tc.Function.Name += d.Function.Name
 		tc.Function.Arguments += d.Function.Arguments
