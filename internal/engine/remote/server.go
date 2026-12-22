@@ -23,11 +23,13 @@ type Server struct {
 	enginev2.UnimplementedEngineServiceServer
 
 	engine engine.Engine
+	// running is the one place a step of the engine takes: a step the core cancelled ends here after it ended there.
+	running chan struct{}
 }
 
 // NewServer returns the server of e.
 func NewServer(e engine.Engine) *Server {
-	return &Server{engine: e}
+	return &Server{engine: e, running: make(chan struct{}, 1)}
 }
 
 // Run runs one step of the served engine over a bidirectional stream, forwarding tool listings and tool calls. The
@@ -76,7 +78,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		req.Tools = &remoteTools{list: listed, stream: rs}
 	}
 	go rs.receive()
-	reply, err := s.engine.Step(stream.Context(), req)
+	reply, err := s.step(stream.Context(), req)
 	// Step calls Watch no more once it has returned.
 	close(watched)
 	<-sent
@@ -91,6 +93,17 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		return rs.recvErr
 	}
 	return err
+}
+
+// step gives the engine the request once the step before has ended, or returns the error of ctx when ctx ends first.
+func (s *Server) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	select {
+	case s.running <- struct{}{}:
+	case <-ctx.Done():
+		return engine.Reply{}, ctx.Err()
+	}
+	defer func() { <-s.running }()
+	return s.engine.Step(ctx, req)
 }
 
 type runStream struct {

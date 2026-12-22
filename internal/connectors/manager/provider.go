@@ -236,7 +236,8 @@ type serverTool struct {
 	Tool      connectors.Tool
 }
 
-// kept returns every kept tool that is not off of every connector, by the connector's name and the tool's position.
+// kept returns every kept tool that is not off of every connector, by the connector's name and the tool's position. A
+// connector removed while they are read has none.
 func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -244,7 +245,7 @@ func (m *Manager) kept(ctx context.Context) ([]serverTool, error) {
 	}
 	var out []serverTool
 	for _, c := range list {
-		kept, err := m.toolStore.Tools(ctx, c.Name)
+		kept, _, err := m.tools(ctx, c.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -327,7 +328,8 @@ func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) 
 	}
 	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
 	if err != nil {
-		return "", nil, "", err
+		removed, err := unlessRemoved(args.Connector, "", err)
+		return "", nil, removed, err
 	}
 	args.Tools = named
 	frozen, err := json.Marshal(args)

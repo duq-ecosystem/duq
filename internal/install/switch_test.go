@@ -1,8 +1,10 @@
 package install_test
 
 import (
+	"errors"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,14 +58,34 @@ func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	}
 }
 
-func TestASwitchToTheEngineOfTheInstallationChangesNothing(t *testing.T) {
+func TestASwitchToTheEngineOfTheInstallationStartsTheStackAlone(t *testing.T) {
 	t.Parallel()
-	o, s, err := switched(t, installation(provider), provider, false)
-	if err != nil || len(s.calls) != 0 {
-		t.Errorf("Switch to the engine of the installation = %v after %v; want nil and nothing run", err, s.calls)
+	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
+	o, s, err := switched(t, existing, withRuntime, false)
+	if err != nil || len(s.calls) != 1 || s.calls[0].args != "up -d --wait --remove-orphans" {
+		t.Errorf("Switch to the engine of the installation = %v after %v; want nil after the start of the stack alone", err, s.calls)
 	}
-	if got := env(t, o.Dir); !maps.Equal(got, installation(provider)) {
+	if got := env(t, o.Dir); !maps.Equal(got, existing) {
 		t.Errorf(".env after Switch is %v; want it unchanged", got)
+	}
+}
+
+func TestASwitchWhoseStackDidNotStartGoesOnWhenItIsRunAgain(t *testing.T) {
+	t.Parallel()
+	o, s := installer(t, installation(withRuntime), nil, "", io.Discard)
+	boom := errors.New("boom")
+	s.failed = map[string]error{"compose up": boom}
+	for range 2 {
+		s.calls = nil
+		var out strings.Builder
+		err := install.Switch(t.Context(), install.SwitchOptions{
+			Dir: o.Dir, Out: &out, Err: io.Discard, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+		}, provider)
+		started := slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait --remove-orphans" })
+		if !errors.Is(err, boom) || !started || out.String() != "" {
+			t.Errorf("Switch(%q) = %v after %v and printed %q; want %v after the start of the stack, and nothing printed",
+				provider, err, s.calls, out.String(), boom)
+		}
 	}
 }
 

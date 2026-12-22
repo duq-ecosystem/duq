@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -207,6 +208,53 @@ func TestCancelledStepIsCancelledInTheServedEngine(t *testing.T) {
 		t.Errorf("Step(req) after cancel() = %v; want %v", err, context.Canceled)
 	}
 	<-cancelled
+}
+
+// Pipeline: A step waits for the end of a cancelled one.
+func TestAStepWaitsForTheEndOfACancelledOne(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		steps, release := make(chan string, 2), make(chan struct{})
+		c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			steps <- req.System
+			if req.System == "cancelled" {
+				<-ctx.Done()
+				<-release
+				return engine.Reply{}, ctx.Err()
+			}
+			return engine.Reply{Session: req.System}, nil
+		}))
+		ctx, cancel := context.WithCancel(t.Context())
+		first := make(chan error, 1)
+		go func() {
+			_, err := c.Step(ctx, engine.Request{System: "cancelled"})
+			first <- err
+		}()
+		if got := <-steps; got != "cancelled" {
+			t.Fatalf("the engine was given the step %q; want %q", got, "cancelled")
+		}
+		cancel()
+		if err := <-first; !errors.Is(err, context.Canceled) {
+			t.Errorf("Step(cancelled) = %v; want %v", err, context.Canceled)
+		}
+		next := make(chan error, 1)
+		var got engine.Reply
+		go func() {
+			var err error
+			got, err = c.Step(t.Context(), engine.Request{System: "next"})
+			next <- err
+		}()
+
+		synctest.Wait()
+		if len(steps) != 0 {
+			t.Error("the engine was given the next step before the cancelled one ended; want it to wait")
+		}
+		close(release)
+
+		if err := <-next; err != nil || got.Session != "next" {
+			t.Errorf("Step(next) = %+v, %v; want the reply of the session %q, nil", got, err, "next")
+		}
+	})
 }
 
 func TestUnavailableIsTheUnreachableEngine(t *testing.T) {

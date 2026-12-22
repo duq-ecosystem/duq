@@ -599,6 +599,57 @@ func TestPipelineTwoRenewalsOfOneServerRunOneAtATime(t *testing.T) {
 	})
 }
 
+func TestPipelineARenewalThatWaitsEndsWithItsRequest(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
+		f.keep(t, "srv", connectors.Free, "find")
+		f.grant(t, `{"token":"t1"}`)
+		if got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+			t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
+		}
+		grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
+		first, release := make(chan error, 1), make(chan struct{})
+		go func() {
+			first <- grants.Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
+				<-release
+				return kept, nil
+			})
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		second, given := make(chan error, 1), make(chan json.RawMessage, 1)
+		go func() {
+			second <- grants.Renew(ctx, func(kept json.RawMessage) (json.RawMessage, error) {
+				given <- kept
+				return kept, nil
+			})
+		}()
+
+		<-ctx.Done()
+		synctest.Wait()
+
+		select {
+		case err := <-second:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Renew = %v once its request ended; want %v", err, context.DeadlineExceeded)
+			}
+		default:
+			t.Error("Renew still waits once its request ended; want it to end")
+		}
+		close(release)
+		if err := <-first; err != nil {
+			t.Errorf("the renewal under way = %v; want nil", err)
+		}
+		synctest.Wait()
+		if len(given) != 0 {
+			t.Errorf("the second Renew was given the grant %s; want none", <-given)
+		}
+	})
+}
+
 func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
