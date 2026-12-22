@@ -186,6 +186,7 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 		{name: "start_with_text", text: "/start hello", entities: commandEntity(0, 6), want: "start", words: []string{"hello"}},
 		{name: "start_with_a_deep_link_parameter", text: "/start K7PQ2MXA", entities: commandEntity(0, 6), want: "start", words: []string{"K7PQ2MXA"}},
 		{name: "another_command", text: "/help", entities: commandEntity(0, 5), want: "help"},
+		{name: "engine_with_the_bots_username_and_a_word", text: "/engine@duq_bot native", entities: commandEntity(0, 15), want: "engine", words: []string{"native"}},
 		{name: "start_without_an_entity", text: "/start"},
 		{name: "slash_without_an_entity", text: "/notacommand"},
 		{name: "command_not_at_offset_0", text: "hi /start", entities: commandEntity(3, 6)},
@@ -466,109 +467,82 @@ func receive(t *testing.T, refusal error, answer func(method string) (int, strin
 	return r
 }
 
+// press is the update 55, the owner's press on a button whose callback data is data, in the private chat.
+func press(data string) telego.Update {
+	return telego.Update{UpdateID: 55, CallbackQuery: &telego.CallbackQuery{
+		ID:      "cq-" + data,
+		From:    telego.User{ID: sender},
+		Data:    data,
+		Message: &telego.Message{MessageID: 99, Date: 1, Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate}},
+	}}
+}
+
 func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
-	t.Parallel()
-	r := receive(t, nil, nil, press(55, "ap:7-1:1"))
-	want := []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}
-	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
-		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", r.err, r.accepted, want)
-	}
-	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
-		t.Errorf("Receive's order is %v; want %v", r.events, want)
-	}
-	if len(r.calls) < 2 {
-		t.Fatalf("Receive made the calls %+v; want getUpdates and answerCallbackQuery first", r.calls)
-	}
-	if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
-		t.Errorf("Receive's getUpdates asked for allowed_updates %v; want %v", got, want)
-	}
-	if got := r.calls[1].body["callback_query_id"]; got != "cq-ap:7-1:1" {
-		t.Errorf("Receive's answerCallbackQuery named callback_query_id %v; want %q", got, "cq-ap:7-1:1")
-	}
-	if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(56) {
-		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 56)
-	}
-}
-
-func TestReceiveTakesAPressAcknowledgedTooLate(t *testing.T) {
-	t.Parallel()
-	r := receive(t, nil, func(string) (int, string) {
-		return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}`
-	}, press(55, "ap:7-1:1"))
-	if r.err != nil || len(r.accepted) != 1 {
-		t.Errorf("Receive returned %v and accept was called %d times; want nil and 1", r.err, len(r.accepted))
-	}
-	if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(56) {
-		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 56)
-	}
-}
-
-func TestARejectPressIsHandedAsNotApproved(t *testing.T) {
-	t.Parallel()
-	r := receive(t, nil, nil, press(56, "ap:7-2:0"))
-	want := []channel.Inbound{{ID: "56", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}
-	if r.err != nil || !reflect.DeepEqual(r.accepted, want) {
-		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", r.err, r.accepted, want)
-	}
-	if want := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}; !reflect.DeepEqual(r.events, want) {
-		t.Errorf("Receive's order is %v; want %v", r.events, want)
-	}
-	if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(57) {
-		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 57)
-	}
-}
-
-func TestAPressTheCoreDidNotAcceptIsNotAcknowledged(t *testing.T) {
-	t.Parallel()
-	boom := errors.New("journal down")
-	r := receive(t, boom, nil, press(56, "ap:7-2:0"))
-	if !errors.Is(r.err, boom) {
-		t.Errorf("Receive returned %v; want %v", r.err, boom)
-	}
-	if want := []string{"getUpdates", "accept"}; !reflect.DeepEqual(r.events, want) {
-		t.Errorf("Receive's order is %v; want %v: neither acknowledged nor confirmed", r.events, want)
-	}
-}
-
-func TestReceiveIgnoresInvalidOrNonPrivateCallbackQueries(t *testing.T) {
 	t.Parallel()
 	privateMsg := &telego.Message{MessageID: 100, Date: 1, Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate}}
 	groupMsg := &telego.Message{MessageID: 101, Date: 1, Chat: telego.Chat{ID: -100, Type: telego.ChatTypeGroup}}
-	for _, tc := range []struct {
-		name string
-		cq   *telego.CallbackQuery
+	tooOld := func(string) (int, string) {
+		return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}`
+	}
+	failed := func(string) (int, string) {
+		return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
+	}
+	ignored := func(cq *telego.CallbackQuery) telego.Update { return telego.Update{UpdateID: 55, CallbackQuery: cq} }
+	handed := []string{"getUpdates", "accept", "answerCallbackQuery", "getUpdates"}
+	passed := []string{"getUpdates", "getUpdates"}
+	for _, c := range []struct {
+		name    string
+		update  telego.Update
+		refusal error
+		// answer answers every call but getUpdates; nil answers as Telegram acknowledges a press.
+		answer   func(method string) (int, string)
+		accepted []channel.Inbound
+		events   []string
+		// ended is what the error of Receive holds; empty for a run that ends with the context.
+		ended string
 	}{
-		{name: "group_chat", cq: &telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}},
-		{name: "missing_message", cq: &telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}},
-		{name: "missing_sender", cq: &telego.CallbackQuery{ID: "3", Message: privateMsg, Data: "ap:7-1:1"}},
-		{name: "unknown_prefix", cq: &telego.CallbackQuery{ID: "4", From: telego.User{ID: sender}, Message: privateMsg, Data: "other:7-1:1"}},
-		{name: "missing_choice", cq: &telego.CallbackQuery{ID: "5", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1"}},
-		{name: "invalid_choice", cq: &telego.CallbackQuery{ID: "6", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1:2"}},
-		{name: "empty_id", cq: &telego.CallbackQuery{ID: "7", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap::1"}},
+		{name: "approve", update: press("ap:7-1:1"), events: handed,
+			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+		{name: "reject", update: press("ap:7-2:0"), events: handed,
+			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}},
+		{name: "choice", update: press("ch:engine:claude"), events: handed,
+			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}},
+		{name: "acknowledged_too_late", update: press("ap:7-1:1"), answer: tooOld, events: handed,
+			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+		{name: "not_accepted", update: press("ap:7-2:0"), refusal: errors.New("journal down"), events: []string{"getUpdates", "accept"},
+			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}, ended: "journal down"},
+		{name: "another_error_of_the_acknowledgement", update: press("ap:7-1:1"), answer: failed,
+			events: []string{"getUpdates", "accept", "answerCallbackQuery"}, ended: "answerCallbackQuery",
+			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+		{name: "group_chat", update: ignored(&telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}), events: passed},
+		{name: "missing_message", update: ignored(&telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}), events: passed},
+		{name: "missing_sender", update: ignored(&telego.CallbackQuery{ID: "3", Message: privateMsg, Data: "ap:7-1:1"}), events: passed},
+		{name: "unknown_prefix", update: ignored(&telego.CallbackQuery{ID: "4", From: telego.User{ID: sender}, Message: privateMsg, Data: "other:7-1:1"}), events: passed},
+		{name: "missing_choice", update: ignored(&telego.CallbackQuery{ID: "5", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1"}), events: passed},
+		{name: "invalid_choice", update: ignored(&telego.CallbackQuery{ID: "6", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap:7-1:2"}), events: passed},
+		{name: "empty_id", update: ignored(&telego.CallbackQuery{ID: "7", From: telego.User{ID: sender}, Message: privateMsg, Data: "ap::1"}), events: passed},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r := receive(t, nil, nil, telego.Update{UpdateID: 70, CallbackQuery: tc.cq})
-			if want := []string{"getUpdates", "getUpdates"}; r.err != nil || !reflect.DeepEqual(r.events, want) {
-				t.Errorf("Receive returned %v after %v; want nil after %v", r.err, r.events, want)
+			r := receive(t, c.refusal, c.answer, c.update)
+			if c.ended == "" && r.err != nil || c.ended != "" && (r.err == nil || !strings.Contains(r.err.Error(), c.ended)) {
+				t.Errorf("Receive returned %v; want an error that holds %q, or nil for none", r.err, c.ended)
 			}
-			if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(71) {
-				t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 71)
+			if !reflect.DeepEqual(r.accepted, c.accepted) || !reflect.DeepEqual(r.events, c.events) {
+				t.Errorf("Receive gave accept %+v in the order %v; want %+v in the order %v", r.accepted, r.events, c.accepted, c.events)
+			}
+			if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
+				t.Errorf("Receive's getUpdates asked for allowed_updates %v; want %v", got, want)
+			}
+			for _, call := range r.calls {
+				if call.method == "answerCallbackQuery" && call.body["callback_query_id"] != c.update.CallbackQuery.ID {
+					t.Errorf("Receive's answerCallbackQuery named callback_query_id %v; want %q", call.body["callback_query_id"], c.update.CallbackQuery.ID)
+				}
+			}
+			if last := r.calls[len(r.calls)-1]; c.ended == "" && (last.method != "getUpdates" || last.body["offset"] != float64(56)) {
+				t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 56)
 			}
 		})
-	}
-}
-
-func TestReceiveEndsOnAnotherErrorOfTheAcknowledgement(t *testing.T) {
-	t.Parallel()
-	r := receive(t, nil, func(string) (int, string) {
-		return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
-	}, press(57, "ap:7-1:1"))
-	if r.err == nil || !strings.Contains(r.err.Error(), "answerCallbackQuery") {
-		t.Errorf("Receive returned %v; want the error of answerCallbackQuery", r.err)
-	}
-	if want := []string{"getUpdates", "accept", "answerCallbackQuery"}; !reflect.DeepEqual(r.events, want) {
-		t.Errorf("Receive's order is %v; want %v: the press not confirmed", r.events, want)
 	}
 }
 
