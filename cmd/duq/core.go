@@ -30,7 +30,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/publicaddress"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -145,10 +144,10 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 	})
 }
 
-// discover gives the model the tools of a turn through the discovery of tools with the limits the configuration
-// names.
-func (c config) discover(turn tools.Provider) tools.Provider {
-	return discovery.New(turn, discovery.Limits{Search: int(c.ToolsSearch), Listing: int(c.ToolsListing)})
+// discovery returns the discovery of tools, which gives the model the tools of a turn, with the limits the
+// configuration names.
+func (c config) discovery() (discovery.Discovery, error) {
+	return discovery.New(discovery.Limits{Search: int(c.ToolsSearch), Listing: int(c.ToolsListing)})
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
@@ -252,11 +251,19 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())
 	}
+	provider, err := manager.NewProvider(connected)
+	if err != nil {
+		return nil, errors.Join(err, eng.Close())
+	}
+	discover, err := cfg.discovery()
+	if err != nil {
+		return nil, errors.Join(err, eng.Close())
+	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, string(cfg.NodeName), requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: log, Engine: eng, Gate: approval.NewGate(manager.NewProvider(connected)), Tools: cfg.discover,
+		Log: log, Engine: eng, Gate: approval.NewGate(provider), Tools: discover.Of,
 		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: int(cfg.ContextKeepTurns)},
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: ch.Name(), Commands: append(connected.Commands(), engineCommand), Channels: []channel.Channel{ch},

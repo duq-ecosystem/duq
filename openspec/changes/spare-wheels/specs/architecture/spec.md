@@ -12,6 +12,11 @@ structs of their arguments by `jsonschema-go`, and the identifier of a request S
 - **THEN** each input schema has the properties, types, descriptions, required properties, `minLength`, `enum` and
   `additionalProperties` it has today, given as literal text in the test
 
+#### Scenario: Pipeline: A managing tool called with arguments that are not JSON says so
+
+- **WHEN** `connectors_remove` is called with `{"connector":`
+- **THEN** the call is answered with an error result that says the arguments are not JSON, and nothing is removed
+
 #### Scenario: Pipeline: A handler flushes through the identifier of its request
 
 - **WHEN** a handler behind the identifier of its request answers 202 and flushes

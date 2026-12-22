@@ -13,7 +13,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -215,7 +214,7 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"code":"kept"}`)
 
-	got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+	got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 	if err != nil {
 		t.Errorf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
@@ -245,7 +244,7 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 	f.grant(t, `{"token":"t1"}`)
 	puts := &atomic.Int32{}
 	m := f.built(t, f.store, countedPut{Memory: f.secrets, puts: puts}, 200, 16384)
-	if got, err := manager.NewProvider(m).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+	if got, err := provider(t, m).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
 		t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 	}
 	grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
@@ -279,7 +278,7 @@ func TestPipelineTwoRenewalsOfOneServerRunOneAtATime(t *testing.T) {
 		f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, `{"token":"t1"}`)
-		if got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+		if got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
 			t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 		}
 		grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
@@ -320,7 +319,7 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, `{"code":"old"}`)
 
-		got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+		got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 		want := tools.Result{Content: "Title of srv asks for a sign-in again. The owner opens: " + signing + "/authorize?state=1", IsError: true}
 		if err != nil || got != want {

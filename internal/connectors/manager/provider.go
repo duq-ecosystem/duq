@@ -48,8 +48,16 @@ type Provider struct {
 
 var _ tools.Provider = (*Provider)(nil)
 
-// NewProvider returns the provider of the tools of the connectors manager manages.
-func NewProvider(manager *Manager) *Provider {
+// NewProvider returns the provider of the tools of the connectors manager manages, or why their schemas cannot be built.
+func NewProvider(manager *Manager) (*Provider, error) {
+	search, errSearch := toolschema.For[searchArguments]()
+	list, errList := toolschema.For[noArguments]()
+	connect, errConnect := toolschema.For[connectArguments](named("server"))
+	setTools, errSetTools := toolschema.For[setToolsArguments](named("connector"), aState)
+	connector, errConnector := toolschema.For[connectorArguments](named("connector"))
+	if err := errors.Join(errSearch, errList, errConnect, errSetTools, errConnector); err != nil {
+		return nil, err
+	}
 	p := &Provider{manager: manager}
 	p.managing = []managing{
 		manage(tools.Tool{
@@ -57,18 +65,18 @@ func NewProvider(manager *Manager) *Provider {
 			Description: "Search the MCP servers Duq can connect: the servers shipped with Duq that are not connected " +
 				"yet, then the servers of the official MCP Registry whose name has the query. An empty query lists " +
 				"the shipped servers only." + asksFirst,
-			InputSchema: toolschema.For[searchArguments](),
+			InputSchema: search,
 		}, func(ctx context.Context, a searchArguments) (string, error) { return manager.Search(ctx, a.Query) }),
 		manage(tools.Tool{
 			Name:        toolList,
 			Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
-			InputSchema: toolschema.For[noArguments](),
+			InputSchema: list,
 		}, func(ctx context.Context, _ noArguments) (string, error) { return manager.List(ctx) }),
 		{tools.Tool{
 			Name: toolConnect,
 			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
 				"confirms it first." + asksFirst,
-			InputSchema:  toolschema.For[connectArguments](named("server")),
+			InputSchema:  connect,
 			Consequences: true,
 			Card:         p.connectCard,
 		}, func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
@@ -78,7 +86,7 @@ func NewProvider(manager *Manager) *Provider {
 		manage(tools.Tool{
 			Name:         toolSetTools,
 			Description:  setToolsText,
-			InputSchema:  toolschema.For[setToolsArguments](named("connector"), aState),
+			InputSchema:  setTools,
 			Consequences: true,
 			Card:         p.setToolsCard,
 		}, func(ctx context.Context, a setToolsArguments) (string, error) {
@@ -88,20 +96,20 @@ func NewProvider(manager *Manager) *Provider {
 			Name: toolRefresh,
 			Description: "Read the tools of a connected server again and tell what is new, changed and gone. A new or " +
 				"changed tool asks the owner again." + asksFirst,
-			InputSchema: toolschema.For[connectorArguments](named("connector")),
+			InputSchema: connector,
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Refresh(ctx, a.Connector)
 		}),
 		manage(tools.Tool{
 			Name:         toolRemove,
 			Description:  "Remove a connected server with its tools and its key. The owner confirms it first." + asksFirst,
-			InputSchema:  toolschema.For[connectorArguments](named("connector")),
+			InputSchema:  connector,
 			Consequences: true,
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Remove(ctx, a.Connector)
 		}),
 	}
-	return p
+	return p, nil
 }
 
 // named returns the edit of a schema whose property is a name, which is not empty.

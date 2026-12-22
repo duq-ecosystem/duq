@@ -1,6 +1,6 @@
 ## Structure
 
-- `internal/toolschema` gains `For[T](edits ...func(*jsonschema.Schema)) json.RawMessage`: `jsonschema.For[T]` of
+- `internal/toolschema` gains `For[T](edits ...func(*jsonschema.Schema)) (json.RawMessage, error)`: `jsonschema.For[T]` of
   `github.com/google/jsonschema-go/jsonschema` v0.4.3, with `ForOptions.TypeSchemas` mapping `[]string` to an array
   of strings and `json.RawMessage` to an object, then each edit, marshalled. Read in the module cache:
   `jsonschema/infer.go` (`For`, `ForOptions`, the `jsonschema` tag as the description, a field without `omitempty`
@@ -20,11 +20,13 @@
   the states of a tool as the `enum` of `state`, and, for the discovery's tools, no `additionalProperties` (their
   schemas never had it). `connectors_list` loses its empty `"properties":{}`: `For` leaves an object without fields
   without it, and both name no property.
-- **D-2** `For` fails only for a type JSON Schema has no type for (a function, a channel, a map not keyed by
-  strings) or a cycle, and `Marshal` of a schema only for its `Extra`: the arguments are fixed structs of strings,
-  so `toolschema.For` drops both errors with the reason given, as `setToolsSchema` did for `Marshal`, and the
-  tests of the listed schemas show every schema built. The provider of the manager is built without an error, and
-  `panic` is forbidden outside `main`.
+- **D-2** No error is dropped. `toolschema.For` returns the error of `jsonschema.For` and of `json.Marshal`.
+  `manager.NewProvider` builds the five schemas first and returns `(*Provider, error)`, their errors joined.
+  `discovery.New(limits)` builds the three schemas once and returns `(Discovery, error)`; `Discovery.Of(inner)`
+  gives the provider of a turn, so `agent.Parts.Tools` takes `Of`. `cmd/duq` builds both at start and ends with
+  their error. `toolschema.Check` no longer drops the error of `json.Unmarshal` of the arguments: arguments that are
+  not JSON are the reason `the arguments are not JSON: <error>`. The `//nolint:errcheck` of the dropped errors in
+  these files are deleted, and so is `setToolsSchema` with its dropped `Marshal` error.
 - **D-3** `discovery.Provider.Call` reads the arguments of `tool_describe` and `tool_call` into the one struct of
   `tool_call`; `search` reads its own struct of `tool_search`.
 - **D-4** `withRequestID` wraps the writer by `httpsnoop.Wrap` with hooks of `WriteHeader`, `Write`, `Flush` and
