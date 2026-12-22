@@ -10,6 +10,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -44,20 +45,20 @@ func NewKept[R Runtime](cfg adapter.Config, bridge *mcpbridge.Bridge) *Kept[R] {
 	return &Kept[R]{timeout: cfg.Timeout, bridge: bridge}
 }
 
-// Run runs step within the timeout, with the tools of provider offered to the runtime, and returns the reply of its
+// Run runs run within the timeout, with the tools of provider offered to the runtime, and returns the reply of its
 // answer with the tool parts its calls recorded. A step that fails once the time limit or ctx has ended stops the
 // runtime, so that the next step starts another; an error the provider returned fails the step. A closed engine runs
 // no step.
-func (k *Kept[R]) Run(ctx context.Context, provider tools.Provider, step func(context.Context, mcpbridge.Offer) (Answer, error)) (engine.Reply, error) {
+func (k *Kept[R]) Run(ctx context.Context, provider tools.Provider, run func(context.Context, mcpbridge.Offer) (Answer, error)) (engine.Reply, error) {
 	if k.closed {
 		return engine.Reply{}, engine.ErrClosed
 	}
-	return Timed(ctx, k.timeout, func(ctx context.Context) (engine.Reply, error) {
+	return step.Timed(ctx, k.timeout, func(ctx context.Context) (engine.Reply, error) {
 		offer, err := k.bridge.Offer(ctx, provider)
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		answer, err := step(ctx, offer)
+		answer, err := run(ctx, offer)
 		parts, failed := k.bridge.Taken()
 		if err := errors.Join(failed, err); err != nil {
 			return engine.Reply{}, err

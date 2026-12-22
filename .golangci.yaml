@@ -156,6 +156,15 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
+        engine-step:
+          list-mode: strict
+          files:
+            - "**/internal/engine/step/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
         engine-process:
           list-mode: strict
           files:
@@ -165,6 +174,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -270,6 +280,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
+            - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/coder/acp-go-sdk
@@ -286,6 +297,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process$
+            - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/charmbracelet/x/ansi
             - github.com/creack/pty
@@ -313,7 +325,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
-            - github.com/duq-ecosystem/duq/internal/engine/process$
+            - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/tools$
         engine-registry:
           list-mode: strict
@@ -733,6 +745,7 @@ linters:
             - "!**/internal/engine/process/*.go"
             - "!**/internal/engine/registry/*.go"
             - "!**/internal/engine/remote/*.go"
+            - "!**/internal/engine/step/*.go"
             - "!**/internal/engine/transcript/*.go"
             - "!**/internal/environment/*.go"
             - "!**/internal/identity/*.go"
