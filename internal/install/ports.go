@@ -12,28 +12,18 @@ var ErrInterrupted = errors.New("interrupted")
 // ErrNoAnswer is returned by a question of a plain screen whose input ended before an answer.
 var ErrNoAnswer = errors.New("no answer to the question")
 
-// Screen is the terminal of the installer: its dialogue and its steps.
+// Screen is what the installer shows, asks and runs its steps on.
 type Screen interface {
-	Dialogue
-	Steps
-}
-
-// Dialogue is what the installer shows and asks.
-type Dialogue interface {
 	// Header shows what is being installed.
 	Header() error
 	// Choose asks the question until one of options is chosen, and returns its name.
 	Choose(ctx context.Context, question string, options []Option) (string, error)
 	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it.
 	Ask(ctx context.Context, question Question, check Check) (string, error)
-	// Done shows that the installation is over: the title, and a note that is not empty where there is room for it.
-	Done(title, note string) error
-}
-
-// Steps is what the installer runs on its terminal.
-type Steps interface {
 	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
+	// Done shows that the installation is over: the title, and a note that is not empty where there is room for it.
+	Done(title, note string) error
 }
 
 // Option is one answer of a choice.
@@ -66,9 +56,10 @@ type Stack interface {
 	// command. The flag is programs.StatusFlag, which asks a fact Duq keeps, or programs.AcceptedFlag, which asks a
 	// system outside Duq.
 	Status(ctx context.Context, service, command, flag string, stdout, stderr io.Writer) (bool, error)
-	// Dialogue runs duq <command> in a new container of the service on the installer's terminal; the exit status
-	// programs.StatusInterrupted, of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
-	Dialogue(ctx context.Context, service, command string) error
+	// Dialogue runs duq <command> in a new container of the service on the installer's input and output, a terminal
+	// when terminal; the exit status programs.StatusInterrupted, of a command the owner stopped with Ctrl-C, is
+	// ErrDialogueInterrupted.
+	Dialogue(ctx context.Context, terminal bool, service, command string) error
 }
 
 // Machine is the host's programs, Docker's images and the installed core.
