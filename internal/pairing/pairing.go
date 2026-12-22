@@ -24,14 +24,9 @@ func Code() string {
 	return base32.NewEncoding(codeAlphabet).WithPadding(base32.NoPadding).EncodeToString(b)
 }
 
-// Owners is what the pairing asks of the identity.
-type Owners interface {
-	PairOwner(ctx context.Context, account identity.Account) error
-}
-
 // Owner waits for the person who sends code in the channel named name, whose pairing is ch, makes that person the
 // owner in ids and returns the person.
-func Owner(ctx context.Context, ids Owners, ch channel.Pairing, name, code string) (channel.Peer, error) {
+func Owner(ctx context.Context, ids identity.Identity, ch channel.Pairing, name, code string) (channel.Peer, error) {
 	peer, err := ch.Paired(ctx, code)
 	if err != nil {
 		return channel.Peer{}, err
