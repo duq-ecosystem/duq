@@ -77,7 +77,8 @@ type Parts struct {
 type Agent struct {
 	parts    Parts
 	channels map[string]channel.Channel
-	cards    map[string]channel.Approvals
+	// cards are the approval cards of the default channel.
+	cards    channel.Approvals
 	commands map[string]command.Command
 	ledger   *ledger
 	// started holds the parts that know the owner; nil until Start has returned.
@@ -115,20 +116,17 @@ func New(p Parts) (*Agent, error) {
 		}
 	}
 	a := &Agent{
-		parts: p, channels: map[string]channel.Channel{}, cards: map[string]channel.Approvals{},
-		commands: map[string]command.Command{},
-		ledger:   &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{kinds: inputKinds()}},
+		parts: p, channels: map[string]channel.Channel{}, commands: map[string]command.Command{},
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{kinds: inputKinds()}},
 	}
 	for _, ch := range p.Channels {
 		a.channels[ch.Name()] = ch
-		if cards, ok := ch.(channel.Approvals); ok {
-			a.cards[ch.Name()] = cards
-		}
 	}
-	if _, ok := a.channels[p.DefaultChannel]; !ok {
+	defaultChannel, ok := a.channels[p.DefaultChannel]
+	if !ok {
 		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
 	}
-	if _, ok := a.cards[p.DefaultChannel]; !ok {
+	if a.cards, ok = defaultChannel.(channel.Approvals); !ok {
 		return nil, fmt.Errorf("the default channel %s does not support approvals", p.DefaultChannel)
 	}
 	for _, c := range p.Commands {
@@ -161,7 +159,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		return err
 	}
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
-	ap := &approvals{log: a.parts.Log, channels: a.cards, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger}
+	ap := &approvals{log: a.parts.Log, cards: a.cards, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger}
 	a.started = &startedParts{
 		place:   at,
 		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},
