@@ -400,7 +400,7 @@ func TestTheCoreAndThePairingRefuseAnUnknownDefaultChannel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"), args...)
-			if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: no channel adapter named \"nothing\"\n"}); r != want {
+			if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: unknown channel \"nothing\": one of telegram\n"}); r != want {
 				t.Errorf("duq %q with DUQ_DEFAULT_CHANNEL=nothing left %+v; want %+v", args, r, want)
 			}
 		})
