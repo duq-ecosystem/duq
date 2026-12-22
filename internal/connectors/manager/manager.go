@@ -62,7 +62,8 @@ type Dependencies struct {
 	Featured []Featured
 	// Keys is the store of secrets that keeps the servers' keys and sign-ins.
 	Keys secrets.Store
-	// SignIns signs in to the servers, and Return is where a sign-in takes what the authorization server sent.
+	// SignIns holds the waits of the sign-ins under way, and Return is where a sign-in takes what the authorization
+	// server sent.
 	SignIns *SignIns
 	Return  connectors.Return
 	// Notify gives the core the end of a sign-in whose link the owner was given, as a notice.
@@ -275,29 +276,51 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 // owner, which ends its sign-in, and returns the text of the connection, which names the tools without their
 // descriptions, or that its name is connected at another address.
 func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said.Text, error) {
-	chosen, left := m.choose(c, definitions)
-	names := make([]string, 0, len(chosen))
-	for _, t := range chosen {
-		names = append(names, t.Name)
-	}
 	c, told, err := m.keep(ctx, c)
 	if told != nil || err != nil {
 		return told, err
 	}
-	if err := m.toolStore.ReplaceTools(ctx, c, func(present []connectors.Tool) []connectors.Tool {
-		tools, _, _, _ := merged(present, chosen)
-		return tools
-	}); err != nil {
+	k, err := m.keepTools(ctx, c, definitions)
+	if err != nil {
 		return nil, err
 	}
-	text := said.Text{
-		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(chosen)) + ": "),
+	names := make([]string, 0, len(k.tools))
+	for _, t := range k.tools {
+		names = append(names, t.Name)
+	}
+	return slices.Concat(said.Text{
+		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(k.tools)) + ": "),
 		said.Theirs(strings.Join(names, ", ")), said.Ours("."),
+	}, leftOut(k.left), said.Text{said.Ours("\nEvery tool asks the owner before it runs.")}), nil
+}
+
+// keptTools is what keeping the tools of a server did: the tools chosen of its definitions, the names of those the
+// connector had not, of those that changed and of those it has no more, and the names left out.
+type keptTools struct {
+	tools                      []connectors.Tool
+	added, changed, gone, left []string
+}
+
+// keepTools keeps, as the tools of the kept connector c, those chosen of the definitions of its server, an unchanged
+// one with its state and any other asking the owner. A connection and a refresh both end here, so neither can lose
+// what was left out.
+func (m *Manager) keepTools(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (keptTools, error) {
+	var k keptTools
+	k.tools, k.left = m.choose(c, definitions)
+	err := m.toolStore.ReplaceTools(ctx, c, func(present []connectors.Tool) []connectors.Tool {
+		var tools []connectors.Tool
+		tools, k.added, k.changed, k.gone = merged(present, k.tools)
+		return tools
+	})
+	return k, err
+}
+
+// leftOut returns the line of the names of the tools left out, or nothing when there is none.
+func leftOut(left []string) said.Text {
+	if len(left) == 0 {
+		return nil
 	}
-	if len(left) > 0 {
-		text = append(text, said.Ours("\nLeft out: "), said.Theirs(strings.Join(left, ", ")))
-	}
-	return append(text, said.Ours("\nEvery tool asks the owner before it runs.")), nil
+	return said.Text{said.Ours("\nLeft out: "), said.Theirs(strings.Join(left, ", "))}
 }
 
 // definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
@@ -402,11 +425,19 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	})
 }
 
-// Refresh reads the tools of the connector again: an unchanged tool keeps its state, a new or changed one asks.
+// Refresh reads the tools of the connected connector again: an unchanged tool keeps its state, a new or changed one
+// asks. One that is not connected is told with what it waits for, and its server is asked nothing.
 func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
 	return m.on(ctx, connector, func(c connectors.Connector, found bool) (string, error) {
 		if !found {
 			return notConnected(connector), nil
+		}
+		keys, err := m.vault.keys(ctx, c)
+		if err != nil {
+			return "", err
+		}
+		if state := pending(c, keys); state != "" {
+			return c.Title + " is not refreshed: " + state + ".", nil
 		}
 		definitions, failed, err := m.definitions(ctx, c)
 		switch {
@@ -415,14 +446,8 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 		case failed.Kind != 0:
 			return c.Title + " did not answer: " + failed.Cause.Error(), nil
 		}
-		after, _ := m.choose(c, definitions)
-		var added, changed, gone []string
-		err = m.toolStore.ReplaceTools(ctx, c, func(present []connectors.Tool) []connectors.Tool {
-			var tools []connectors.Tool
-			tools, added, changed, gone = merged(present, after)
-			return tools
-		})
-		return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), err
+		k, err := m.keepTools(ctx, c, definitions)
+		return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(k.added), names(k.changed), names(k.gone)) + leftOut(k.left).Plain(), err
 	})
 }
 
@@ -453,14 +478,8 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 			return "", err
 		}
 		line := c.Name + " — " + c.Title + ", " + c.URL
-		_, waits := waiting(c, keys)
-		switch {
-		case waits:
-			line += ", waits for a key"
-		case !c.Connected && c.SignIn != "":
-			line += ", waits for a sign-in"
-		case !c.Connected:
-			line += ", not connected"
+		if state := pending(c, keys); state != "" {
+			line += ", " + state
 		}
 		lines = append(lines, line)
 		for _, t := range l.Tools {
@@ -471,6 +490,21 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		return "No MCP server is connected.", nil
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// pending returns what the connector c, whose kept keys are keys, waits for: a key, the sign-in whose link is kept,
+// or nothing though it is not connected; and nothing for a connected one.
+func pending(c connectors.Connector, keys map[string]string) string {
+	_, waits := waiting(c, keys)
+	switch {
+	case waits:
+		return "waits for a key"
+	case !c.Connected && c.SignIn != "":
+		return "waits for a sign-in"
+	case !c.Connected:
+		return "not connected"
+	}
+	return ""
 }
 
 // merged returns the tools of after to keep in place of present, each unchanged one with its present state, and the
