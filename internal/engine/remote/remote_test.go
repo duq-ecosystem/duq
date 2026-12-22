@@ -471,7 +471,7 @@ func TestToolCallsAreAnsweredWhileMessagesAreReported(t *testing.T) {
 			want := fmt.Sprintf(`{"i":%d}`, i)
 			if res.Content != want {
 				wg.Wait()
-				return engine.Reply{}, fmt.Errorf("got %q, want %q", res.Content, want)
+				return engine.Reply{}, fmt.Errorf("got %q; want %q", res.Content, want)
 			}
 		}
 		wg.Wait()

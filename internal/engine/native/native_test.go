@@ -561,7 +561,7 @@ func TestSignedInIsWhetherTheProviderAcceptsTheKeptKey(t *testing.T) {
 	}{
 		{name: "accepted", status: http.StatusOK, kept: enginetest.Kept("sk-test"), signedIn: true, asked: 1},
 		{name: "refused", status: http.StatusUnauthorized, kept: enginetest.Kept("sk-test"), asked: 1},
-		{name: "no key", kept: &enginetest.Credentials{}},
+		{name: "no_key", kept: &enginetest.Credentials{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

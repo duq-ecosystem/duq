@@ -447,6 +447,6 @@ func TestASessionRequestNamesDuqsServerOnlyWhenToolsAreOffered(t *testing.T) {
 		want = append(want, servers)
 	}
 	if !reflect.DeepEqual(a.servers, want) {
-		t.Fatalf("the session requests named the MCP servers %+v, want %+v", a.servers, want)
+		t.Fatalf("the session requests named the MCP servers %+v; want %+v", a.servers, want)
 	}
 }
