@@ -97,7 +97,7 @@ type startedParts struct {
 }
 
 // New returns the agent of the parts. It fails with an error that names what is wrong when a part is absent, the
-// default channel is not one of the channels or cannot show approvals, or two commands have one name.
+// default channel is not one of the channels or cannot show approvals, or two channels or two commands have one name.
 func New(p Parts) (*Agent, error) {
 	for _, part := range []struct {
 		name   string
@@ -111,26 +111,36 @@ func New(p Parts) (*Agent, error) {
 		}
 	}
 	a := &Agent{
-		parts: p, channels: map[string]channel.Channel{}, commands: map[string]command.Command{},
+		parts:  p,
 		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), calls: map[string][]string{}},
 	}
-	for _, ch := range p.Channels {
-		a.channels[ch.Name()] = ch
+	var err error
+	if a.channels, err = byName("channels", p.Channels); err != nil {
+		return nil, err
 	}
 	defaultChannel, ok := a.channels[p.DefaultChannel]
 	if !ok {
 		return nil, fmt.Errorf("agent: the default channel %q is not one of its channels", p.DefaultChannel)
 	}
 	if a.cards, ok = defaultChannel.(channel.Approvals); !ok {
-		return nil, fmt.Errorf("the default channel %s does not support approvals", p.DefaultChannel)
+		return nil, fmt.Errorf("agent: the default channel %s does not support approvals", p.DefaultChannel)
 	}
-	for _, c := range p.Commands {
-		if _, ok := a.commands[c.Name()]; ok {
-			return nil, fmt.Errorf("agent: two commands named %q", c.Name())
-		}
-		a.commands[c.Name()] = c
+	if a.commands, err = byName("commands", p.Commands); err != nil {
+		return nil, err
 	}
 	return a, nil
+}
+
+// byName returns the parts of one kind by their names; two of one name are an error that names it.
+func byName[P interface{ Name() string }](kind string, parts []P) (map[string]P, error) {
+	named := make(map[string]P, len(parts))
+	for _, part := range parts {
+		if _, ok := named[part.Name()]; ok {
+			return nil, fmt.Errorf("agent: two %s named %q", kind, part.Name())
+		}
+		named[part.Name()] = part
+	}
+	return named, nil
 }
 
 // Start finds the owner and the address of the owner's account in the default channel, gives that place to the parts,

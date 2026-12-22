@@ -268,13 +268,20 @@ func TestNewRefusesWhatTheAgentCannotRunOn(t *testing.T) {
 		},
 		{
 			name: "Pipeline_An_agent_is_not_built_on_a_default_channel_without_approvals",
-			want: "the default channel plain does not support approvals",
+			want: "agent: the default channel plain does not support approvals",
 			change: func(p *Parts) {
 				p.DefaultChannel, p.Channels = "plain", []channel.Channel{channeltest.New("plain").Plain()}
 			},
 		},
 		{
-			name: "two_commands_of_one_name",
+			name: "Pipeline_Two_channels_of_one_name_are_refused",
+			want: `agent: two channels named "example"`,
+			change: func(p *Parts) {
+				p.Channels = append(p.Channels, channeltest.New("example").Approvals())
+			},
+		},
+		{
+			name: "Pipeline_Two_commands_of_one_name_are_refused",
 			want: `agent: two commands named "probe"`,
 			change: func(p *Parts) {
 				p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil), commandtest.New("probe", command.Reply{}, nil)}
