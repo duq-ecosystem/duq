@@ -79,6 +79,12 @@ type styledSignIn struct {
 	*Styled
 }
 
+// Steps shows the heading in the accent colour and the numbered steps under it, a line each.
+func (s styledSignIn) Steps(steps []string) error {
+	_, err := fmt.Fprint(s.lines, numbered(lipgloss.NewStyle().Bold(true).Foreground(accent).Render(stepsHeading), steps))
+	return err
+}
+
 // Refused shows the text after a cross, on a line of its own.
 func (s styledSignIn) Refused(_ context.Context, text string) error {
 	_, err := fmt.Fprintln(s.lines, mark(false, text))

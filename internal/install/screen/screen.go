@@ -4,8 +4,10 @@ package screen
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/charmbracelet/colorprofile"
 	"golang.org/x/term"
@@ -18,6 +20,23 @@ const (
 	checking = "Checking the answer"
 	signedIn = "Signed in"
 )
+
+// stepsHeading is the line above the steps of a runtime's sign-in: the same for every engine.
+const stepsHeading = "The steps of this sign-in:"
+
+// numbered returns the heading, the steps under it, each on a line after its number, and an empty line; nothing when
+// there are no steps.
+func numbered(heading string, steps []string) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	var text strings.Builder
+	text.WriteString(heading + "\n")
+	for n, step := range steps {
+		fmt.Fprintf(&text, "%d. %s\n", n+1, step)
+	}
+	return text.String() + "\n"
+}
 
 // notEmpty refuses an empty answer: a sign-in has nothing to do with one.
 func notEmpty(_ context.Context, answer string) (string, error) {
@@ -77,6 +96,9 @@ func ForSignIn(d Display, in io.Reader, out io.Writer, environ []string) interfa
 	Refused(ctx context.Context, text string) error
 	// Check runs run while it shows that the answer is being checked, then shows the outcome; it returns run's error.
 	Check(ctx context.Context, run func(ctx context.Context) error) error
+	// Steps shows, before a runtime's own sign-in, what its screen asks of the owner: the steps numbered under a
+	// heading, then an empty line; nothing when there are no steps.
+	Steps(steps []string) error
 } {
 	if d.Terminal {
 		return styledSignIn{newStyled(d, in, out, environ)}

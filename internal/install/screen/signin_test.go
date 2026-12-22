@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ const signInQuestion = "Secret of the test"
 
 // signIn is Duq's screen of a sign-in.
 type signIn interface {
+	Steps(steps []string) error
 	Ask(ctx context.Context, question string) (string, error)
 	Refused(ctx context.Context, text string) error
 	Check(ctx context.Context, run func(ctx context.Context) error) error
@@ -181,4 +183,47 @@ func TestAFailedCheckShowsACrossAndReturnsItsError(t *testing.T) {
 		t.Errorf("Check(ctx, run) = %v; want %v", err, failed)
 	}
 	d.WaitFor(t, "✗ Checking the answer")
+}
+
+// Pipeline: The styled screen shows the steps of a sign-in numbered under their heading.
+func TestTheStepsOfASignInAreNumberedRowsUnderTheirHeading(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	if err := d.signIn().Steps([]string{"Open the link.", "Copy the secret."}); err != nil {
+		t.Fatalf("Steps(steps) = %v; want nil", err)
+	}
+	if _, err := io.WriteString(d, "next\n"); err != nil {
+		t.Fatalf("writing a line after the steps: %v", err)
+	}
+	heading := d.rowOf("The steps of this sign-in:")
+	rows := []int{d.rowOf("1. Open the link."), d.rowOf("2. Copy the secret."), d.rowOf("next")}
+	if heading < 0 || !slices.Equal(rows, []int{heading + 1, heading + 2, heading + 4}) {
+		t.Errorf("Steps drew the heading at the row %d and the rest at %v; want the two steps under it, an empty row and the next line:\n%s",
+			heading, rows, d.Text())
+	}
+}
+
+// Pipeline: The plain screen prints the steps of a sign-in as lines.
+func TestThePlainStepsOfASignInAreLines(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	if err := plainSignIn("", &out).Steps([]string{"Open the link.", "Copy the secret."}); err != nil {
+		t.Fatalf("Steps(steps) = %v; want nil", err)
+	}
+	if got, want := out.String(), "The steps of this sign-in:\n1. Open the link.\n2. Copy the secret.\n\n"; got != want {
+		t.Errorf("Steps printed %q; want %q", got, want)
+	}
+}
+
+// Pipeline: A sign-in without steps shows nothing.
+func TestASignInWithoutStepsShowsNothing(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	var out strings.Builder
+	if err := errors.Join(d.signIn().Steps(nil), plainSignIn("", &out).Steps(nil)); err != nil {
+		t.Fatalf("Steps(nil) = %v; want nil", err)
+	}
+	if d.Text() != "" || out.String() != "" {
+		t.Errorf("Steps(nil) drew %q and printed %q; want nothing", d.Text(), out.String())
+	}
 }

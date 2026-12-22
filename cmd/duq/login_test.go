@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,6 +118,34 @@ func TestTheSignInStatusOfARuntimeNamesTheVariableOfAMissingExecutable(t *testin
 			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_COMMAND: ") || strings.Count(r.stderr, "\n") != 1 ||
 				!strings.HasSuffix(r.stderr, "\n") {
 				t.Errorf("duq login --status of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_COMMAND: ", name, r)
+			}
+		})
+	}
+}
+
+// Pipeline: The steps of a runtime's sign-in are shown before it runs. Each adapter that declares steps is signed in
+// without a terminal and with a runtime that does not exist, so that its sign-in fails before it shows anything.
+func TestTheStepsOfARuntimesSignInAreShownBeforeItRuns(t *testing.T) {
+	t.Parallel()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(adapter.RuntimeSignInSteps) == 0 {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var want strings.Builder
+			want.WriteString("The steps of this sign-in:\n")
+			for n, step := range adapter.RuntimeSignInSteps {
+				fmt.Fprintf(&want, "%d. %s\n", n+1, step)
+			}
+			want.WriteString("\n")
+			r := runCore(t, "rev", runtimeEnvironment(t, name), "login")
+			if r.code != 1 || r.stdout != want.String() {
+				t.Errorf("duq login of %s left %+v; want 1 and the standard output %q", name, r, want.String())
 			}
 		})
 	}

@@ -108,6 +108,9 @@ type Adapter struct {
 	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before the attempts of Login; nil
 	// for an adapter whose runtime has none.
 	RuntimeSignIn func(ctx context.Context, cfg Config, t Terminal) error
+	// RuntimeSignInSteps tells the owner, in order, what the screen of RuntimeSignIn asks of them and what follows it.
+	// Duq's screen of a sign-in shows the steps before RuntimeSignIn runs, and nothing when there are none.
+	RuntimeSignInSteps []string
 	// Login runs one attempt of what Duq itself asks and checks in the dialogue d. An attempt whose key or token was
 	// refused ends with a RefusalError.
 	Login func(ctx context.Context, cfg Config, d Dialogue) error

@@ -14,7 +14,7 @@ import (
 )
 
 // claudeQuestion is the question of the Claude token, which the paste tests answer.
-const claudeQuestion = "Token the Claude CLI printed above"
+const claudeQuestion = "Paste the token the Claude CLI printed above"
 
 // token is a token of the form the Claude CLI's sign-in prints, 109 characters long.
 const token = "sk-ant-oat01-" + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC"
