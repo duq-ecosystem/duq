@@ -7,10 +7,11 @@ A key the model provider refuses is shown and asked again on the spot, without e
 ## Requirements
 
 ### Requirement: A refused attempt is shown and a new one starts
-When the provider refuses the key of a sign-in attempt of the engine `native`, `duq login` SHALL show the refusal's
-text on a line of its own, after a cross on a terminal, and SHALL ask the question again through the same screen,
-with no limit on attempts and no time limit. Ctrl-C SHALL end it with `duq: interrupted`. A code a runtime's own
-sign-in refuses SHALL be the runtime's to show and ask again on its screen; Duq SHALL start no attempt for it.
+When the provider refuses the key of an attempt of the engine `native`, or the Claude CLI refuses the token of an
+attempt of the engine `claude`, `duq login` SHALL show the refusal's text on a line of its own and SHALL ask again
+through the same screen, with no limit on attempts or time, without running a runtime's own sign-in again. Ctrl-C
+SHALL end it with `duq: interrupted`. A code a runtime's own sign-in refuses SHALL be the runtime's to show and ask
+again on its screen.
 
 #### Scenario: Pipeline: A refused attempt is shown and a new one starts
 - **GIVEN** a sign-in whose first two attempts are refused with `the provider refused this key`
