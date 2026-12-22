@@ -37,27 +37,24 @@ func (i *Identity) Resolve(ctx context.Context, channel, externalID string) (ide
 	return user, true, nil
 }
 
-// Owner returns the owner, its accounts ordered by channel, and whether there is an owner.
+// Owner returns the owner, its accounts ordered by channel, and whether there is an owner, in one query: an owner
+// without accounts is one row whose account columns are null.
 func (i *Identity) Owner(ctx context.Context) (identity.User, []identity.Account, bool, error) {
+	rows, err := i.pool.Query(ctx, `SELECT u.id::text, a.channel, a.external_id, a.address FROM users u
+		LEFT JOIN channel_accounts a ON a.user_id = u.id WHERE u.owner ORDER BY a.channel`)
+	if err != nil {
+		return identity.User{}, nil, false, err
+	}
 	owner := identity.User{Owner: true}
-	err := i.pool.QueryRow(ctx, `SELECT id::text FROM users WHERE owner`).Scan(&owner.ID)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return identity.User{}, nil, false, nil
-	case err != nil:
-		return identity.User{}, nil, false, err
-	}
-	rows, err := i.pool.Query(ctx, `SELECT channel, external_id, address FROM channel_accounts
-		WHERE user_id = $1 ORDER BY channel`, owner.ID)
-	if err != nil {
-		return identity.User{}, nil, false, err
-	}
-	accounts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (identity.Account, error) {
-		var a identity.Account
-		err := row.Scan(&a.Channel, &a.ExternalID, &a.Address)
-		return a, err
+	var accounts []identity.Account
+	var channel, externalID, address *string
+	_, err = pgx.ForEachRow(rows, []any{&owner.ID, &channel, &externalID, &address}, func() error {
+		if channel != nil {
+			accounts = append(accounts, identity.Account{Channel: *channel, ExternalID: *externalID, Address: *address})
+		}
+		return nil
 	})
-	if err != nil {
+	if err != nil || owner.ID == "" {
 		return identity.User{}, nil, false, err
 	}
 	return owner, accounts, true, nil
