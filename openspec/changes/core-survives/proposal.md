@@ -86,5 +86,4 @@ Every other modified requirement is written from `openspec/specs/`.
 Deliberately absent: no retry of a failed send, by a timer, a count or the next input; no queue of unsent answers;
 no event that closes an interrupted call (the absence of `tool.executed` after `tool.started` is the fact); no
 continuation of a card sent in part; no classification of Telegram's errors by their text; no time bound of the long
-poll other than the one it has; no check that an open turn's channel is still run (the core runs one channel, the
-default one); no change of the column `created_at`, which stays for a person who reads the table.
+poll other than the one it has; no change of the column `created_at`, which stays for a person who reads the table.
