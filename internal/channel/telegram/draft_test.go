@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -221,6 +223,76 @@ func TestPipelineADraftWithItsMarksClosedFitsInOneMessage(t *testing.T) {
 	answer := "**" + strings.Repeat("a", richLimit-2)
 	if got := draftOf(t, channel.Draft{Text: answer}); len(units(got)) > richLimit {
 		t.Errorf("Draft of an answer of %d units with an open mark sent %d units; want at most %d", richLimit, len(units(got)), richLimit)
+	}
+}
+
+// Pipeline: A list item that has only its marker is left out of the draft.
+func TestPipelineAListItemThatHasOnlyItsMarkerIsLeftOutOfTheDraft(t *testing.T) {
+	t.Parallel()
+	if got := draftOf(t, channel.Draft{Text: "1. **Apple**\n2. **"}); got != "1. **Apple**" {
+		t.Errorf("Draft of a list whose second item has only its marker sent %q; want %q", got, "1. **Apple**")
+	}
+}
+
+// Pipeline: A draft of a marker alone is the thinking.
+func TestPipelineADraftOfAMarkerAloneIsTheThinking(t *testing.T) {
+	t.Parallel()
+	if got, want := draftOf(t, channel.Draft{Thinking: "Plan", Text: "- "}), "<tg-thinking>Plan</tg-thinking>"; got != want {
+		t.Errorf("Draft of the thinking and a marker alone sent %q; want %q", got, want)
+	}
+	c, r := recording(t, func(string) (int, string) { return http.StatusOK, acknowledged })
+	if err := c.Draft(t.Context(), "42", 7, channel.Draft{Text: "1."}); err != nil {
+		t.Fatalf("Draft of a marker alone = %v; want nil", err)
+	}
+	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "sendMessageDraft" {
+		t.Errorf("Draft of a marker alone made the calls %+v; want the placeholder of sendMessageDraft", calls)
+	}
+}
+
+// openersOnly reports whether line is a line of a code fence, or each of its words is a block opener of Telegram's
+// rich Markdown: a bullet, a number and a dot, a task box, one to six #, or a >.
+func openersOnly(line string) bool {
+	if strings.HasPrefix(line, fence) {
+		return true
+	}
+	for _, word := range strings.Fields(strings.NewReplacer(">", " > ", "[ ]", "[x]").Replace(line)) {
+		number, dotted := strings.CutSuffix(word, ".")
+		_, err := strconv.Atoi(number)
+		heading := strings.Trim(word, "#") == "" && len(word) <= 6
+		if !slices.Contains([]string{"-", "*", "+", ">", "[x]"}, word) && !heading && (!dotted || err != nil) {
+			return false
+		}
+	}
+	return true
+}
+
+// Pipeline: No prefix of an answer drafts a block of only its openers.
+func TestPipelineNoPrefixOfAnAnswerDraftsABlockOfOnlyItsOpeners(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{
+		"1. **Apple**\n2. **Mango**\n3. **Fig**",
+		"- **Apple**\n- *Mango*\n+ Fig\n* Pear",
+		"- [ ] buy\n- [x] sold",
+		"# Fruits\n\n## Sweet\nApple",
+		">Apple\n>\n>Mango",
+		"```go\nfmt.Println(1)\n```\n\nDone",
+		"1. Fruits\n   - Apple\n   - > Mango\n> - Fig",
+	} {
+		for end := 1; end <= len(answer); end++ {
+			prefix := answer[:end]
+			got := draftOf(t, channel.Draft{Thinking: "Plan", Text: prefix})
+			lines := strings.Split(strings.TrimPrefix(got, "<tg-thinking>Plan</tg-thinking>"), "\n")
+			fences := 0
+			for _, line := range lines[:len(lines)-1] {
+				if strings.HasPrefix(line, fence) {
+					fences++
+				}
+			}
+			last := lines[len(lines)-1]
+			if last != "" && openersOnly(last) && fences%2 == 0 {
+				t.Errorf("Draft of %q sent %q, whose last line opens a block and holds nothing; want that line left out", prefix, got)
+			}
+		}
 	}
 }
 

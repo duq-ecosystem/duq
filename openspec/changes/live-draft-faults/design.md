@@ -37,59 +37,73 @@ Each ends in a list item that has its marker and no text. Telegram's Rich Markdo
 Flavored Markdown where possible" (https://core.telegram.org/bots/api#rich-markdown-style), where such a line is an
 empty list item; a line of `#` alone is an empty heading and `>` alone an empty quotation. The draft that ends so is
 refused with `RICH_MESSAGE_EMPTY`, and the first refused draft fails the turn. The Bot API names no rule of an empty
-block; the refusal of an empty list item is verified by the scenario `A list is shown while it is written` on the
+block; the refusal of an empty list item is verified by the scenario `A long list is shown while it is written` on the
 production installation (task 3.1).
 
 **Why no draft of runs 2 and 3 showed an item.** No defect of the code was found. The text of the answer, three
 short lines, was streamed within the last fraction of a turn of 0.8 s; the drafter sends one draft at a time, each
 showing the latest report (`The drafter shows the latest report, one call at a time`), and Telegram animates the
 change of a draft. The reasoning in the draft is the thinking block `live-answer` states. The scenario's message
-asks for an answer too short to be watched on an engine this fast; its message is the owner's to change.
+asked for an answer too short to be watched on an engine this fast; it becomes a list of 15 items.
 
 ## Structure
 
 No package, port, table, secret, variable or library is added. One file of working code changes,
 `internal/channel/telegram/draft.go`:
 
-| Function | What changes | Decision |
+| Name | What changes | Decision |
 |---|---|---|
-| `richDraft` | The answer passes through `closeMarks`, then the new function of D-1, then `cutMarkdown` | D-1 |
-| new, beside `closeMarks` | Leaves out the last line of the answer when it is only block markers | D-1 |
+| `closeMarks` | Leaves out the lines of D-1 where it trimmed the white space the answer ends with, before closing the marks and after leaving out a mark that ends the answer; it no longer returns an answer without open marks as it is | D-1 |
+| `blockOpeners`, new | The regular expression of a line made only of block openers | D-1 |
+| `withoutOpeners`, new | The white space the text ends with, and its last lines of openers outside a fenced code block, left out | D-1 |
 
-Imports: `regexp` of the standard library. The application (`internal/agent`) is unchanged: it knows nothing of a
-platform's Markdown (`live-answer is built of these packages`).
+`richDraft` is unchanged: its check `thinking == "" && strings.TrimSpace(answer) == ""` chooses the placeholder when
+nothing is left. Imports: `regexp` of the standard library. The application (`internal/agent`) is unchanged: it
+knows nothing of a platform's Markdown (`live-answer is built of these packages`).
 
 ## Decisions
 
-- **D-1 A last line that is only the marker of a block is left out of the draft.** After `closeMarks`, when the
-  answer does not end inside a fenced code block and its last line, the white space at its ends aside, is made only
-  of the markers of a list item (`-`, `*`, `+`, a number of digits followed by `.` or `)`), of a heading (one to six
-  `#`) or of a quotation (`>`), each followed by white space or the end of the line, that line is left out with the
-  line break and the white space before it. What remains is drawn as today: `richDraft` returns the thinking element
-  alone, or nothing, and nothing is the `sendMessageDraft` placeholder. The line comes back in the next draft once
-  the model has written its first character of text. The markers are matched by one regular expression of the
-  standard library, as the silence marker is (`internal/agent/silence.go`).
+- **D-1 The last lines that only open blocks are left out of the draft, in the pass that leaves out an ending
+  mark.** The openers are the forms of the Bot API's "Rich Markdown style"
+  (https://core.telegram.org/bots/api#rich-markdown-style), read on `core.telegram.org/bots/api/rich-messages.md`:
+
+  | Opener | Documented as |
+  |---|---|
+  | `-`, `*`, `+` | `- unordered list item`, `* unordered list item`, `+ unordered list item` |
+  | a number and `.` | `1. ordered list item` |
+  | a task box after a list marker | `- [ ] task list item`, `- [x] completed task list item` |
+  | one to six `#` | `# Heading 1` … `###### Heading 6` |
+  | `>`, with or without a space after it | `>Block quotation started` |
+  | an opening fence and its language, last on the line | the fence of `python`, and of `math` |
+
+  Nesting is GitHub Flavored Markdown's, with which the rich Markdown is "compatible … where possible": openers
+  follow one another on a line in any order, indented by white space (`> - `, `1. > `, `   - `). A list marker and a
+  heading's `#` are followed by white space or the end of the line, so that `**`, `#tag` and `-1` are text.
+
+  `closeMarks` trims the white space the answer ends with; it now calls `withoutOpeners` there, which trims it, then,
+  while the last line is not inside a fenced code block (an odd number of lines before it begin with the fence) and
+  matches `blockOpeners`, leaves that line out with the white space before it. The marks are closed after that, and a
+  mark that ends the answer is left out by the same call, so that `1. **` becomes nothing. `openMarks` still reads
+  the answer as it came: a dropped line holds no inline mark. A line of the fence that closes a block is inside it,
+  and is kept.
 
   *Rejected:* skipping a draft Telegram refuses with `RICH_MESSAGE_EMPTY`, or retrying it: a guard over the defect,
   forbidden by `AGENTS.md`; the refused draft is the one the code made wrong. *Rejected:* the fix in
   `internal/agent` (`draftOf`): what is an empty block is Telegram's Markdown, which the application does not know.
   *Rejected:* the fix in the native adapter: it reports the reasoning as reasoning and the text as text, as stated;
-  the same draft is made from a list streamed by any engine.
+  the same draft is made from a list streamed by any engine. *Rejected:* a second function after `closeMarks`: the
+  ending mark and the ending opener are left out in turn (`1. **`), so one pass serves both.
 
-## Estimate of working lines
+## Working lines
 
-Lines of working Go without comments and blanks; the count before and after goes into the pull request.
-
-| Decision | Added | Removed |
-|---|---|---|
-| D-1 the expression, the function, its call in `richDraft` | 10 | 1 |
-
-Tests: one table test in `draft_test.go` of the drafts of `Pipeline: A list item that has only its marker is left
-out of the draft` and `Pipeline: A draft of a marker alone is the thinking`, about 25 lines.
+Lines of `internal/channel/telegram/draft.go` without comments and blanks: 226 before, 236 after (+10: the
+expression, `withoutOpeners`, its import; `closeMarks` loses its early return and its two trims). Tests of
+`draft_test.go`: 228 before, 291 after; the cases of `closeMarks` are unchanged and pass.
 
 ## Risks
 
-- A line `---` under a paragraph is a rule or a heading's underline, not a list; it is made of `-` markers and is left
-  out of the draft until the next line is written. The final message is unchanged.
-- A line that is a marker alone inside the answer, not its last line, is the model's text and is drawn as written,
+- A line `---` or `***` under a paragraph is a rule or a heading's underline in GitHub Flavored Markdown; it is made
+  of list markers and is left out of the draft until the next line is written. The final message is unchanged.
+- A line that is openers alone inside the answer, not its last line, is the model's text and is drawn as written,
   in the draft and in the final message.
+- A draft now ends without the white space the answer ends with; Telegram draws no trailing white space.
