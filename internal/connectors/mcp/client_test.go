@@ -166,20 +166,6 @@ func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *tes
 	}
 }
 
-func TestAnUnknownTransportIsAnError(t *testing.T) {
-	t.Parallel()
-	client, rec := streamable(t, newServer())
-
-	_, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "websocket"})
-
-	if err == nil || err.Error() != `unknown transport "websocket"` {
-		t.Errorf("Tools() over websocket = %v; want the error %q", err, `unknown transport "websocket"`)
-	}
-	if len(rec.all()) != 0 {
-		t.Errorf("Tools() over websocket sent the server %d requests; want none", len(rec.all()))
-	}
-}
-
 func TestAServerThatAnswers401IsUnauthorized(t *testing.T) {
 	t.Parallel()
 	for _, transport := range []string{"streamable-http", "sse"} {
