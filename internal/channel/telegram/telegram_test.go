@@ -290,12 +290,6 @@ func validVariables() map[string]string {
 // no bot.
 var credential = "2:" + strings.Repeat("b", 35)
 
-// newFrom returns the error of building the channel through the adapter from the variables vars and the credential.
-func newFrom(vars map[string]string) error {
-	_, err := newThrough(vars, unreachableTransport{})
-	return err
-}
-
 // newThrough builds the channel through the adapter from the variables vars and the credential, its calls going
 // through transport.
 func newThrough(vars map[string]string, transport http.RoundTripper) (adapter.Checked, error) {
@@ -321,62 +315,54 @@ func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 	}
 }
 
-func TestTheAdapterNamesAnEmptyVariable(t *testing.T) {
+// integers are the variables of the adapter that hold an integer above zero.
+var integers = []string{
+	"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT",
+	"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
+}
+
+func TestTheAdapterBuildsItsChannelWithoutACallOrNamesWhatItRefuses(t *testing.T) {
 	t.Parallel()
+	type row struct {
+		name       string
+		key, value string
+		credential string
+		// refused is what the error holds; empty for a channel built.
+		refused string
+	}
+	rows := []row{
+		{name: "valid", credential: credential},
+		{name: "a_url_that_does_not_parse", key: "DUQ_TELEGRAM_API_URL", value: "://", credential: credential, refused: "DUQ_TELEGRAM_API_URL: "},
+		{name: "a_credential_not_of_a_tokens_form", credential: "abc", refused: "the credential of the channel telegram: "},
+	}
 	for key := range validVariables() {
-		t.Run(key, func(t *testing.T) {
+		rows = append(rows, row{name: key + "_empty", key: key, credential: credential, refused: `"` + key + `"`})
+	}
+	for _, key := range integers {
+		rows = append(rows,
+			row{name: key + "_malformed", key: key, value: "soon", credential: credential, refused: key + ": "},
+			row{name: key + "_zero", key: key, value: "0", credential: credential, refused: key + ": "})
+	}
+	for _, c := range rows {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			vars := validVariables()
-			vars[key] = ""
-			err := newFrom(vars)
-			if err == nil || !strings.Contains(err.Error(), key) {
-				t.Errorf("Adapter.New with %s empty = %v; want an error that names %s", key, err, key)
+			if c.key != "" {
+				vars[c.key] = c.value
+			}
+			r := &recorder{answer: sentMessages()}
+			ch, err := Adapter(r).New(lookupOf(vars), c.credential, slog.New(slog.DiscardHandler))
+			if c.refused == "" && (err != nil || ch == nil) {
+				t.Errorf("Adapter.New = %v, %v; want a channel and nil", ch, err)
+			}
+			if c.refused != "" && (ch != nil || err == nil || !strings.Contains(err.Error(), c.refused) || errors.Is(err, errRefused)) {
+				t.Errorf("Adapter.New with %s=%q and the credential %q = %v, %v; want no channel and an error that holds %q and is not %v",
+					c.key, c.value, c.credential, ch, err, c.refused, errRefused)
+			}
+			if calls := r.Calls(); len(calls) != 0 {
+				t.Errorf("Adapter.New made the calls %+v; want none", calls)
 			}
 		})
-	}
-}
-
-func TestTheAdapterNamesAMalformedVariable(t *testing.T) {
-	t.Parallel()
-	for _, key := range []string{
-		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT",
-		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
-	} {
-		t.Run(key, func(t *testing.T) {
-			t.Parallel()
-			vars := validVariables()
-			vars[key] = "soon"
-			err := newFrom(vars)
-			if err == nil || !strings.HasPrefix(err.Error(), key+": ") {
-				t.Errorf("Adapter.New with %s malformed = %v; want an error that starts with %q", key, err, key+": ")
-			}
-		})
-	}
-}
-
-func TestTheAdapterRefusesANumberNotAboveZero(t *testing.T) {
-	t.Parallel()
-	for _, key := range []string{
-		"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT", "DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS",
-		"DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
-	} {
-		t.Run(key, func(t *testing.T) {
-			t.Parallel()
-			vars := validVariables()
-			vars[key] = "0"
-			err := newFrom(vars)
-			if err == nil || !strings.Contains(err.Error(), key) {
-				t.Errorf("Adapter.New with %s zero = %v; want an error that names %s", key, err, key)
-			}
-		})
-	}
-}
-
-func TestACredentialNotOfATokensFormIsNamedAsTheChannelsCredentialWithoutARefusal(t *testing.T) {
-	t.Parallel()
-	_, err := Adapter(unreachableTransport{}).New(lookupOf(validVariables()), "abc", slog.New(slog.DiscardHandler))
-	if err == nil || !strings.HasPrefix(err.Error(), "the credential of the channel telegram: ") || errors.Is(err, errRefused) {
-		t.Errorf("Adapter.New with the credential %q = %v; want an error that starts with %q and is not %v", "abc", err, "the credential of the channel telegram: ", errRefused)
 	}
 }
 

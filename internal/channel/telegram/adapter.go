@@ -45,7 +45,11 @@ func Adapter(transport http.RoundTripper) adapter.Adapter {
 			if err := environment.Parse(lookup, &v); err != nil {
 				return nil, err
 			}
-			return newChannel(v, credential, transport, log)
+			c, err := newChannel(v, credential, transport, log)
+			if err != nil {
+				return nil, err
+			}
+			return c, nil
 		},
 		Install: &adapter.Install{
 			Description: "Telegram bot, a token from @BotFather",
