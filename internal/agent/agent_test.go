@@ -438,6 +438,30 @@ func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *test
 	})
 }
 
+func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := enginetest.New(enginetest.Answer("ok"))
+		p.Engine = eng
+		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("one")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("after one"), Session: "s1"}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		add(t, p.Journal, stored(seq, answerUndelivered, `{"error":"E"}`))
+
+		serve(t, p, ch, message("two", "two"))
+
+		want := []dialog.Message{
+			user("one"), assistant("after one"),
+			user("[undelivered answer: 0 of its messages reached the owner before the send failed: E]"), user("two"),
+		}
+		if got := eng.Requests(); len(got) != 1 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
+			t.Errorf("the engine was asked %+v; want one request of %v in a new session", got, want)
+		}
+	})
+}
+
 func TestPipelineAnAnswerOfThreeMessagesIsRecordedMessageByMessage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

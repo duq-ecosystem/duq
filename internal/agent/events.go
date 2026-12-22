@@ -396,9 +396,18 @@ func (*state) part(t *turn, _ noData) error {
 	return nil
 }
 
-// undelivered records the answer.undelivered of the turn t, which closes it as an answer does.
-func (s *state) undelivered(t *turn, _ undeliveredData) error {
+// undelivered records the answer.undelivered of the turn t, which closes it as an answer does, and tells the model
+// how many of its messages arrived and why the next did not.
+func (s *state) undelivered(t *turn, d undeliveredData) error {
+	s.tell(t, fmt.Sprintf("[undelivered answer: %d of its messages reached the owner before the send failed: %s]", t.parts, d.Error))
 	return s.answered(t, noData{})
+}
+
+// tell puts the notice into the context as a user message of the turn t, and ends the engine session: an adapter with a
+// session gives its runtime only the latest message, so a notice in an older place would not be read.
+func (s *state) tell(t *turn, notice string) {
+	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice)})
+	s.session = ""
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.
