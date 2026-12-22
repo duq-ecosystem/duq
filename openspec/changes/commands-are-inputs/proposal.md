@@ -165,9 +165,9 @@ Lines of working code, without blank and comment lines, on `master` and after th
 | File | Before | After |
 |---|---|---|
 | `internal/agent/ledger.go` | 98 | 73 |
-| `internal/agent/events.go` | 384 | 358 |
+| `internal/agent/events.go` | 395 | 369 |
 | `internal/agent/command.go` | 62 | 57 |
-| `internal/agent/turns.go` | 155 | 157 |
+| `internal/agent/turns.go` | 157 | 159 |
 | `internal/agent/intake.go` | 62 | 70 |
 | `internal/agent/agent.go` | 170 | 170 |
 | `internal/command/command.go` | 23 | 23 |
@@ -176,9 +176,9 @@ Lines of working code, without blank and comment lines, on `master` and after th
 | `internal/connectors/manager/command.go` | 66 | 108 |
 | `internal/connectors/manager/manager.go` | 404 | 384 |
 
-`internal/agent` 931 to 885; `internal/command` with its packages 120 to 111; `internal/connectors/manager` 470 to
+`internal/agent` 944 to 898; `internal/command` with its packages 120 to 111; `internal/connectors/manager` 470 to
 492: the one action `Key` is now the two halves of the command `key`, the keeping and the run, with the type that
-offers `Keeper`. The sum is 1521 to 1488.
+offers `Keeper`. The sum is 1534 to 1501.
 
 ## Impact
 
