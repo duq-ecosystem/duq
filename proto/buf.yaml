@@ -10,3 +10,5 @@ breaking:
     FILE_NO_DELETE:
       - duq/node/v1/link.proto
       - duq/node/v1/info.proto
+      # Retired: the engine service of failure kinds and offers_tools; its failure is its text (duq.engine.v2).
+      - duq/engine/v1/engine.proto

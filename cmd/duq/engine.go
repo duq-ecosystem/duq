@@ -15,7 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
 	"github.com/duq-ecosystem/duq/internal/environment"
-	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
+	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -69,7 +69,7 @@ func (p program) serveEngine(ctx context.Context) error {
 		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) any { return &c.GRPCAddr }), err), eng.Close())
 	}
 	server := grpc.NewServer(grpc.WaitForHandlers(true))
-	enginev1.RegisterEngineServiceServer(server, remote.NewServer(eng))
+	enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
 	stop := context.AfterFunc(ctx, server.Stop)
 	defer stop()
@@ -147,21 +147,14 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, erro
 	}}, nil
 }
 
-// remoteEngine is the client of the engine port served at an address; Close closes its connection.
-type remoteEngine struct {
-	*remote.Client
-	conn *grpc.ClientConn
-}
-
-func (e remoteEngine) Close() error { return e.conn.Close() }
-
-// newRemoteEngine returns the client of the engine port served at addr. The connection is made on the first call.
+// newRemoteEngine returns the client of the engine port served at addr, whose Close closes its connection. The
+// connection is made on the first call.
 func (p program) newRemoteEngine(addr string) (engine.Engine, error) {
 	conn, err := p.dialEngine(addr)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) any { return &c.EngineAddr }), err)
 	}
-	return remoteEngine{Client: remote.NewClient(conn), conn: conn}, nil
+	return remote.NewClient(conn), nil
 }
 
 // dialEngine returns the connection to the engine port served at addr, without TLS: the Compose network is the

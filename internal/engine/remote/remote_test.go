@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
@@ -21,7 +22,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
-	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
+	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -33,11 +34,11 @@ func client(t *testing.T, e engine.Engine) *Client {
 }
 
 // serve serves the engine service server on a listener of the test's process until the test ends.
-func serve(t *testing.T, server enginev1.EngineServiceServer) *bufconn.Listener {
+func serve(t *testing.T, server enginev2.EngineServiceServer, options ...grpc.ServerOption) *bufconn.Listener {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, server)
+	srv := grpc.NewServer(options...)
+	enginev2.RegisterEngineServiceServer(srv, server)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(lis) }()
 	t.Cleanup(func() {
@@ -161,53 +162,27 @@ func TestStepWithoutWatchIgnoresWhatTheEngineReports(t *testing.T) {
 	}
 }
 
-// Pipeline: Every error of the port crosses the engine service.
-func TestNamedErrorKeepsItsNameAndText(t *testing.T) {
+// Pipeline: A failure of the served engine keeps its text.
+func TestAFailureOfTheServedEngineKeepsItsText(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name  string
-		named error
-	}{
-		{name: "signed_out", named: engine.ErrSignedOut},
-		{name: "no_text", named: engine.ErrNoText},
-		{name: "cut_off", named: engine.ErrCutOff},
-		{name: "refused", named: engine.ErrRefused},
-		{name: "timeout", named: engine.ErrTimeout},
-		{name: "no_usage", named: engine.ErrNoUsage},
-		{name: "tool_rejected", named: engine.ErrToolRejected},
+	for _, failed := range []error{
+		engine.ErrSignedOut, engine.ErrNoText, engine.ErrCutOff, engine.ErrRefused, engine.ErrTimeout, engine.ErrNoUsage,
+		engine.ErrUnreachable, fmt.Errorf("%w The runtime said: quota exceeded", engine.ErrNoUsage),
+		errors.New("example: the runtime exited with status 2"),
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(failed.Error(), func(t *testing.T) {
 			t.Parallel()
-			named := c.named
-			failed := fmt.Errorf("example: %w", named)
 			c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
 				return engine.Reply{}, failed
 			}))
-
-			_, err := c.Step(t.Context(), engine.Request{})
-			if !errors.Is(err, named) {
-				t.Errorf("Step(req) = %v; want an error that is %v", err, named)
-			}
-			if err == nil || err.Error() != failed.Error() {
+			if _, err := c.Step(t.Context(), engine.Request{}); err == nil || err.Error() != failed.Error() {
 				t.Errorf("Step(req) = %v; want the text %q", err, failed.Error())
 			}
 		})
 	}
 }
 
-func TestAnotherErrorKeepsItsText(t *testing.T) {
-	t.Parallel()
-	failed := errors.New("example: the runtime exited with status 2")
-	c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
-		return engine.Reply{}, failed
-	}))
-
-	_, err := c.Step(t.Context(), engine.Request{})
-	if err == nil || err.Error() != failed.Error() {
-		t.Errorf("Step(req) = %v; want the text %q", err, failed.Error())
-	}
-}
-
+// Pipeline: A cancelled step is cancelled in the served engine.
 func TestCancelledStepIsCancelledInTheServedEngine(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{})
@@ -237,7 +212,7 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	t.Parallel()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev1.RegisterEngineServiceServer(srv, NewServer(enginetest.New(nil)))
+	enginev2.RegisterEngineServiceServer(srv, NewServer(enginetest.New(nil)))
 	srv.Stop()
 	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
 		t.Fatalf("Serve(lis) of a stopped server = %v; want %v", err, grpc.ErrServerStopped)
@@ -349,16 +324,16 @@ func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 
 // toolCallServer starts every Run with the tool call call and serves it until the client ends it.
 type toolCallServer struct {
-	enginev1.UnimplementedEngineServiceServer
-	call *enginev1.ToolCall
+	enginev2.UnimplementedEngineServiceServer
+	call *enginev2.ToolCall
 }
 
-func (s toolCallServer) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]) error {
+func (s toolCallServer) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) error {
 	if _, err := stream.Recv(); err != nil {
 		return err
 	}
-	if err := stream.Send(&enginev1.RunResponse{
-		Event: &enginev1.RunResponse_ToolCall{ToolCall: s.call},
+	if err := stream.Send(&enginev2.RunResponse{
+		Event: &enginev2.RunResponse_ToolCall{ToolCall: s.call},
 	}); err != nil {
 		return err
 	}
@@ -370,7 +345,7 @@ func (s toolCallServer) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest,
 func TestAToolCallWithNoToolOfferedEndsTheCall(t *testing.T) {
 	t.Parallel()
 	c := NewClient(connect(t, serve(t, toolCallServer{
-		call: &enginev1.ToolCall{Id: "tc-1", Name: "ping", Arguments: []byte(`{}`)},
+		call: &enginev2.ToolCall{Id: "tc-1", Name: "ping", Arguments: []byte(`{}`)},
 	})))
 
 	_, err := c.Step(t.Context(), engine.Request{})
@@ -516,7 +491,8 @@ func TestWatchDoesNotBlockTheServedEngine(t *testing.T) {
 	}
 }
 
-func TestAProviderOfNoToolIsOfferedToTheServedEngine(t *testing.T) {
+// Pipeline: A provider that lists no tool offers none to the served engine.
+func TestAProviderThatListsNoToolOffersNoneToTheServedEngine(t *testing.T) {
 	t.Parallel()
 	offered := make(chan bool, 1)
 	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
@@ -526,8 +502,8 @@ func TestAProviderOfNoToolIsOfferedToTheServedEngine(t *testing.T) {
 	if _, err := c.Step(t.Context(), engine.Request{Tools: toolstest.New()}); err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	if !<-offered {
-		t.Error("Step(req) offered the served engine no provider; want the provider of no tool")
+	if <-offered {
+		t.Error("Step(req) offered the served engine a provider; want none")
 	}
 }
 
@@ -539,13 +515,13 @@ func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 		called <- err
 		return engine.Reply{}, err
 	})))
-	stream, err := enginev1.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
+	stream, err := enginev2.NewEngineServiceClient(connect(t, lis)).Run(t.Context())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	for _, event := range []*enginev1.RunRequest{
-		{Event: &enginev1.RunRequest_Start{Start: &enginev1.RunStart{OffersTools: true}}},
-		{Event: &enginev1.RunRequest_ToolResult{ToolResult: &enginev1.ToolResult{Id: "9"}}},
+	for _, event := range []*enginev2.RunRequest{
+		{Event: &enginev2.RunRequest_Start{Start: &enginev2.RunStart{Tools: []*enginev2.Tool{{Name: "ping"}}}}},
+		{Event: &enginev2.RunRequest_ToolResult{ToolResult: &enginev2.ToolResult{Id: "9"}}},
 	} {
 		if err := stream.Send(event); err != nil {
 			t.Fatalf("Send(%v): %v", event, err)
@@ -585,6 +561,93 @@ func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
 		reply, err := c.Step(t.Context(), engine.Request{Tools: provider})
 		if got := reply.Message.Text(); err != nil || got != "of first,of second" {
 			t.Errorf("Step(req) = %q, %v; want %q, nil", got, err, "of first,of second")
+		}
+	}
+}
+
+// Pipeline: A tool result above gRPC's bound fails the step by name.
+func TestAToolResultAboveGRPCsBoundFailsTheStepByName(t *testing.T) {
+	t.Parallel()
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: strings.Repeat("a", 5<<20)}, nil
+	})
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		_, err := req.Tools.Call(ctx, "read_note", json.RawMessage(`{}`))
+		return engine.Reply{}, err
+	}))
+	_, err := c.Step(t.Context(), engine.Request{Tools: provider})
+	if err == nil || !strings.Contains(err.Error(), "larger than max") || !strings.Contains(err.Error(), "4194304") {
+		t.Errorf("Step(req) with a result of 5 MiB = %v; want an error that names the size larger than max 4194304", err)
+	}
+}
+
+// Pipeline: A step through the service keeps the engine's contract.
+func TestAStepThroughTheServiceKeepsTheEnginesContract(t *testing.T) {
+	t.Parallel()
+	enginetest.Contract(t, func(t *testing.T, script enginetest.Script) engine.Engine {
+		t.Helper()
+		return client(t, enginetest.Scripted(script))
+	})
+	two := []dialog.Message{dialog.TextMessage(dialog.Assistant, "Hel"), dialog.TextMessage(dialog.Assistant, "Hello")}
+	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		for _, m := range two {
+			req.Watch(m)
+		}
+		return engine.Reply{Message: two[1]}, nil
+	}))
+	var watched []dialog.Message
+	if _, err := c.Step(t.Context(), engine.Request{Watch: func(m dialog.Message) { watched = append(watched, m) }}); err != nil {
+		t.Fatalf("Step(req) = %v; want nil", err)
+	}
+	if !reflect.DeepEqual(watched, two) && !reflect.DeepEqual(watched, two[1:]) {
+		t.Errorf("Step(req) reported %+v; want %+v in order", watched, two)
+	}
+}
+
+// Pipeline: Closing the remote client closes its connection.
+func TestClosingTheRemoteClientClosesItsConnection(t *testing.T) {
+	t.Parallel()
+	conn, err := grpc.NewClient("passthrough:///engine", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("grpc.NewClient: %v", err)
+	}
+	if err := NewClient(conn).Close(); err != nil || conn.GetState() != connectivity.Shutdown {
+		t.Errorf("Close() = %v and left the connection %v; want nil and %v", err, conn.GetState(), connectivity.Shutdown)
+	}
+}
+
+// reading is a server stream that records whether a receive has ended the stream's reading.
+type reading struct {
+	grpc.ServerStream
+	ended atomic.Bool
+}
+
+func (r *reading) RecvMsg(m any) error {
+	err := r.ServerStream.RecvMsg(m)
+	if err != nil {
+		r.ended.Store(true)
+	}
+	return err
+}
+
+// Pipeline: The handler of a step returns after its reader.
+func TestTheHandlerOfAStepReturnsAfterItsReader(t *testing.T) {
+	t.Parallel()
+	for _, failed := range []error{nil, errors.New("the runtime failed")} {
+		returned := make(chan bool, 1)
+		interceptor := func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			r := &reading{ServerStream: ss}
+			err := handler(srv, r)
+			returned <- r.ended.Load()
+			return err
+		}
+		lis := serve(t, NewServer(enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+			return engine.Reply{}, failed
+		})), grpc.StreamInterceptor(interceptor))
+		_, err := NewClient(connect(t, lis)).Step(t.Context(), engine.Request{})
+		if (err != nil) != (failed != nil) || !<-returned {
+			t.Errorf("Step(req) of a step that fails with %v = %v, or the handler returned before its reader ended; want the step's outcome, after the reader", failed, err)
 		}
 	}
 }

@@ -347,7 +347,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
-            - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
             - github.com/duq-ecosystem/duq/internal/tools$
             - google.golang.org/grpc
         nodes-link:
@@ -589,7 +589,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/engine/remote$
             - github.com/duq-ecosystem/duq/internal/environment$
-            - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/identity/postgres$
             - github.com/duq-ecosystem/duq/internal/install$

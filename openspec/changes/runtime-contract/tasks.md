@@ -105,15 +105,15 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 9. The engine service
 
-- [ ] 9.1 `proto/duq/engine/v2/engine.proto`; delete the v1 file and name it under `FILE_NO_DELETE` of
+- [x] 9.1 `proto/duq/engine/v2/engine.proto`; delete the v1 file and name it under `FILE_NO_DELETE` of
       `proto/buf.yaml`; `buf generate` (`Pipeline: The retired package of the engine service passes the message
       contract`).
-- [ ] 9.2 `Pipeline: A failure of the served engine keeps its text`: delete the table of kinds and `failureError`.
-- [ ] 9.3 `Pipeline: A provider that lists no tool offers none to the served engine`.
-- [ ] 9.4 `Pipeline: The handler of a step returns after its reader`.
-- [ ] 9.5 `Pipeline: Closing the remote client closes its connection`: delete `remoteEngine` of `cmd/duq/engine.go`.
-- [ ] 9.6 `Pipeline: A tool result above gRPC's bound fails the step by name`: a test only; no code.
-- [ ] 9.7 `Pipeline: A step through the service keeps the engine's contract`: run `enginetest.Contract` over
+- [x] 9.2 `Pipeline: A failure of the served engine keeps its text`: delete the table of kinds and `failureError`.
+- [x] 9.3 `Pipeline: A provider that lists no tool offers none to the served engine`.
+- [x] 9.4 `Pipeline: The handler of a step returns after its reader`.
+- [x] 9.5 `Pipeline: Closing the remote client closes its connection`: delete `remoteEngine` of `cmd/duq/engine.go`.
+- [x] 9.6 `Pipeline: A tool result above gRPC's bound fails the step by name`: a test only; no code.
+- [x] 9.7 `Pipeline: A step through the service keeps the engine's contract`: run `enginetest.Contract` over
       `bufconn`; `Pipeline: A cancelled step is cancelled in the served engine`, `Pipeline: A tool result nobody
       waits for ends the step`, `Pipeline: A tool call with no tool offered ends the call` and `Pipeline: Remote
       engine forwards tool listings and tool calls over gRPC` pass.
