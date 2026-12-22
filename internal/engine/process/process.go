@@ -1,10 +1,9 @@
-// Package process is what the engine adapters share to run a runtime: a step bounded by its timeout, a started
-// runtime with its standard streams, and the runtime kept between steps.
+// Package process is what the engine adapters of a vendor's runtime share: a started runtime with its standard
+// streams, and the runtime kept between steps.
 package process
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,31 +11,7 @@ import (
 	"os/exec"
 	"sync/atomic"
 	"syscall"
-	"time"
-
-	"github.com/duq-ecosystem/duq/internal/engine"
 )
-
-// Timed runs step within timeout. A step that fails once the time limit or ctx has ended returns engine.ErrTimeout,
-// or the error of ctx when ctx ended first, joined with the error of stop, when it is set, which stops what the step
-// left running.
-func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
-	limited, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	out, err := step(limited)
-	if err == nil || limited.Err() == nil {
-		return out, err
-	}
-	err = ctx.Err()
-	if err == nil {
-		err = engine.ErrTimeout
-	}
-	if stop != nil {
-		err = errors.Join(err, stop())
-	}
-	var none T
-	return none, err
-}
 
 // Process is a started runtime: its standard input and output, and how it is killed and waited for.
 type Process struct {

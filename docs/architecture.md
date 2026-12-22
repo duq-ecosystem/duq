@@ -44,7 +44,8 @@ connects to Duq by MCP or by A2A.
   share of its protocol lies in a package of its own that they alone import (`internal/tunnel`, the metadata a node
   opens its tunnel with).
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
-  one port share lies in a package below the port that only those adapters import (`internal/engine/process`); an
+  one port share lies in a package below the port that only those adapters import (`internal/engine/step`,
+  `internal/engine/process`); an
   adapter of a store that a port declares lies below the name of what it stores (`internal/secrets/postgres`
   implements `secrets.Store`, `internal/credentials/file` and `internal/credentials/store` implement the keeper of an
   engine's sign-in that `internal/engine/adapter` declares); `internal/api` is the inbound HTTP adapter of the core,

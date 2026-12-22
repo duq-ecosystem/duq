@@ -9,12 +9,12 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
-	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 )
 
 // checkKey asks the provider for its models with the key, within the time limit; it is how a key is checked.
 func checkKey(ctx context.Context, cfg adapter.Config, key string) error {
-	_, err := process.Timed(ctx, cfg.Timeout, func(ctx context.Context) (struct{}, error) {
+	_, err := step.Timed(ctx, cfg.Timeout, func(ctx context.Context) (struct{}, error) {
 		var list struct{}
 		return list, do(ctx, &http.Client{Transport: cfg.Provider.Transport}, request{method: http.MethodGet, url: cfg.Provider.URL + "/models", key: key, body: http.NoBody}, func(body io.Reader) error {
 			return json.NewDecoder(body).Decode(&list)

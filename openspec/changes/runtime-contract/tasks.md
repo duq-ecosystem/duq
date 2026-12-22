@@ -32,7 +32,7 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 3. `internal/engine/step` and `Kept`
 
-- [ ] 3.1 Move `Timed` to the new package `internal/engine/step` with its tests (`Pipeline: A step that outlasts its
+- [x] 3.1 Move `Timed` to the new package `internal/engine/step` with its tests (`Pipeline: A step that outlasts its
       time limit is the timeout`, `Pipeline: A step that fails after its context ended returns the context's
       error`); add its depguard rule, take `process` out of the rule of `native`, add the row of `AGENTS.md` and of
       `docs/architecture.md` (`Pipeline: What every adapter shares of a step is imported by the adapters only`,
