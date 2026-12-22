@@ -330,7 +330,7 @@ tunnel ends`) are deleted there.
 `internal/nodes` (the values `Name` and `Key` in place of the check and the hash), `internal/nodes/nodestest`,
 `internal/nodes/link`, `internal/node`, `internal/secrets` (`Name`), `internal/approval` (no `agent.Gate`; the tests
 of `internal/discovery`), `internal/agent` (no port `Gate`), `internal/pairing`, `internal/provision` (the tests of
-the two adapters), `internal/engine/adapter` (the tests of `internal/install/screen`), `internal/engine/mcpbridge`
+`internal/engine/native`), `internal/engine/adapter` (the tests of `internal/install/screen`), `internal/engine/mcpbridge`
 (`processtest`), `internal/install/compose` (the ports `Stack` and `Machine`), `.golangci.yaml`.
 
 ## Structure
@@ -354,7 +354,7 @@ library, the inner ones without `net`, `net/http`, `os`, `os/exec`, `database/sq
 | `internal/approval` | The gate; `Pending`, `Recorder` | `internal/tools` | `cmd/duq`, `internal/agent`; the tests of `internal/discovery` |
 | `internal/agent` | The application; holds `*approval.Gate` | as before | `cmd/duq` |
 | `internal/pairing` | `Code`, `Owner` | `internal/channel`, `internal/identity` | `cmd/duq` |
-| `internal/provision` | `Credential`, `CredentialAccepted`, `KeepCredential`, `NodeKey`, `SignIn`, `Screen` | `internal/engine/adapter`, `internal/nodes`, `internal/secrets` | `cmd/duq`; the tests of `internal/engine/native` and `internal/engine/claude` |
+| `internal/provision` | `Credential`, `CredentialAccepted`, `KeepCredential`, `NodeKey`, `SignIn`, `Screen` | `internal/engine/adapter`, `internal/nodes`, `internal/secrets` | `cmd/duq`; the tests of `internal/engine/native` |
 | `internal/install` | The installer; the ports `Screen`, `Stack`, `Machine` | as before | `cmd/duq`, `internal/install/compose`, `internal/install/screen` |
 | `internal/install/compose` | `Stack` and `Machine` on Docker Compose and the host | `internal/atomicfile`, `internal/install`, `internal/programs` | `cmd/duq` |
 
@@ -371,7 +371,7 @@ italics is there for its tests alone, by a scenario's demand.
 | `internal/credentials/file`, `internal/credentials/store` | `cmd/duq` |
 | `internal/identity/postgres`, `internal/journal/postgres`, `internal/secrets/postgres` | `cmd/duq` |
 | `internal/approval` | `cmd/duq`, `internal/agent`, *`internal/discovery`* |
-| `internal/provision` | `cmd/duq`, *`internal/engine/native`*, *`internal/engine/claude`* |
+| `internal/provision` | `cmd/duq`, *`internal/engine/native`* |
 | `internal/nodes/link` | `cmd/duq`, *`internal/node`* |
 | `internal/node`, `internal/node/host` | `cmd/duq-node` |
 | `internal/tunnel` | `internal/nodes/link`, `internal/node` |
@@ -384,7 +384,7 @@ italics is there for its tests alone, by a scenario's demand.
 | `internal/engine/step` | `internal/engine/native`, `internal/engine/claude`, `internal/engine/antigravity`, `internal/engine/process` |
 | `internal/engine/mcpbridge` | `internal/engine/process`, `internal/engine/claude`, `internal/engine/antigravity` |
 | `internal/engine/adapter` | the three engine adapters, `internal/engine/process`, `internal/engine/registry`, `internal/engine/enginetest`, `internal/credentials/file`, `internal/credentials/store`, `internal/install`, `internal/provision`, `cmd/duq`, *`internal/install/screen`* |
-| `internal/install/screen/screentest` | *`internal/install/screen`*, *`internal/engine/claude`* |
+| `internal/install/screen/screentest` | *`internal/install/screen`* |
 
 Thirty-six rules. A test found to import against a row that this table does not name is not let through by the
 implementer: it is reported, and the owner decides between the test and the row.

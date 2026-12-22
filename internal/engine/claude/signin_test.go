@@ -3,19 +3,14 @@ package claude
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/colorprofile"
-
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
-	"github.com/duq-ecosystem/duq/internal/install/screen"
-	"github.com/duq-ecosystem/duq/internal/install/screen/screentest"
-	"github.com/duq-ecosystem/duq/internal/provision"
 )
 
 func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
@@ -38,37 +33,29 @@ func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
 	}
 }
 
-// refusals is a screen of a sign-in that records the refusals it is shown.
-type refusals struct {
-	enginetest.Dialogue
-	shown []string
-}
-
-func (r *refusals) Refused(_ context.Context, text string) error {
-	r.shown = append(r.shown, text)
-	return nil
-}
-
+// Pipeline: A refused token is shown and asked again without the CLI's sign-in. What is shown and asked again is
+// provision.SignIn's loop (signin-retry); the adapter's part is the refusal of the first attempt, whose text is what
+// the loop shows, and the second attempt's keeping of the token.
 func TestARefusedTokenIsShownAndAskedAgainWithoutTheCLIsSignIn(t *testing.T) {
 	t.Parallel()
 	credentials := &enginetest.Credentials{}
-	refused, _ := scripted(t, credentials, refusedToken)
-	accepted, _ := scripted(t, credentials, []string{result})
-	attempts := []*Engine{refused, accepted}
-	s := &refusals{Dialogue: enginetest.Dialogue{Answers: []string{token[:100], token}}}
+	login, commands := attempts(t, credentials, refusedToken, []string{result})
 
-	err := provision.SignIn(t.Context(), s, func(ctx context.Context, d adapter.Dialogue) error {
-		e := attempts[0]
-		attempts = attempts[1:]
-		return e.login(ctx, d)
-	})
+	refused := login(t.Context(), &enginetest.Dialogue{Answers: []string{token[:100]}})
 
+	if refusal := (adapter.RefusalError{}); !errors.As(refused, &refusal) || refused.Error() != "the Claude CLI refused the token" {
+		t.Errorf("the first attempt = %v; want a refusal %q", refused, "the Claude CLI refused the token")
+	}
+	if kept, ok, err := credentials.Load(t.Context()); ok || err != nil {
+		t.Errorf("Load() after the refusal = %q, %v, %v; want nothing kept", kept, ok, err)
+	}
+	err := login(t.Context(), &enginetest.Dialogue{Answers: []string{token}})
 	kept, ok, loadErr := credentials.Load(t.Context())
 	if err != nil || kept != token || !ok || loadErr != nil {
-		t.Errorf("SignIn = %v, then Load() = %q, %v, %v; want nil and the second token kept", err, kept, ok, loadErr)
+		t.Errorf("the second attempt = %v, then Load() = %q, %v, %v; want nil and the second token kept", err, kept, ok, loadErr)
 	}
-	if want := []string{"the Claude CLI refused the token"}; !slices.Equal(s.shown, want) {
-		t.Errorf("SignIn showed the refusals %q; want %q", s.shown, want)
+	if len(*commands) != 2 {
+		t.Errorf("the two attempts started the CLI %d times; want one step each, no sign-in of the CLI", len(*commands))
 	}
 }
 
@@ -104,6 +91,9 @@ func TestTheAnswersWhiteSpaceIsRemovedAndItsFormChecked(t *testing.T) {
 			if len(*commands) != c.starts {
 				t.Errorf("login started the CLI %d times; want %d", len(*commands), c.starts)
 			}
+			if c.err == nil && !slices.Equal(given(*commands), []string{token}) {
+				t.Errorf("login started the CLI with the tokens %q; want %q", given(*commands), token)
+			}
 		})
 	}
 }
@@ -111,42 +101,18 @@ func TestTheAnswersWhiteSpaceIsRemovedAndItsFormChecked(t *testing.T) {
 // refusedToken is the output of a step of the CLI that refuses its token.
 var refusedToken = []string{`{"type":"assistant","error":"authentication_failed","message":{"content":[]}}`, `{"type":"result","is_error":true}`}
 
-// field is Duq's styled sign-in field on a terminal of 30 rows, drawn on a screen, and the keyboard that types into it.
-type field struct {
-	*screentest.Screen
-	signIn   provision.Screen
-	keyboard *os.File
-}
-
-// newField returns the sign-in field on a terminal of cols columns. Its keys come through a pipe of the system, as a
-// terminal's do, so that a field which has ended stops reading them and the next field reads what is typed next.
-func newField(t *testing.T, cols int) *field {
-	t.Helper()
-	keys, keyboard, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := errors.Join(keyboard.Close(), keys.Close()); err != nil {
-			t.Errorf("closing the keyboard: %v", err)
+// given returns the tokens the commands were started with, in order.
+func given(commands []started) []string {
+	var tokens []string
+	for _, command := range commands {
+		for _, v := range command.env {
+			if value, found := strings.CutPrefix(v, "CLAUDE_CODE_OAUTH_TOKEN="); found {
+				tokens = append(tokens, value)
+			}
 		}
-	})
-	drawn := screentest.New(30, cols)
-	display := screen.Display{Terminal: true, Cols: cols, Rows: 30, Profile: colorprofile.ANSI256}
-	return &field{Screen: drawn, keyboard: keyboard,
-		signIn: screen.ForSignIn(display, keys, drawn, []string{"TERM=xterm-256color"})}
-}
-
-// typeKeys types keys into the field.
-func (f *field) typeKeys(t *testing.T, keys string) {
-	t.Helper()
-	if _, err := io.WriteString(f.keyboard, keys); err != nil {
-		t.Fatalf("typing %q: %v", keys, err)
 	}
+	return tokens
 }
-
-// pasted returns text as a terminal in bracketed paste mode sends it pasted.
-func pasted(text string) string { return "\x1b[200~" + text + "\x1b[201~" }
 
 // attempts returns the attempts of a sign-in, each on an engine of its own as Login builds one, whose n-th start of the
 // CLI over all of them runs the n-th script, and the commands they started.
@@ -161,36 +127,33 @@ func attempts(t *testing.T, credentials adapter.Credentials, scripts ...[]string
 	}, &all
 }
 
-// Pipeline: A token pasted as two rows in bracketed paste is kept whole.
+// Pipeline: A token pasted as two rows in bracketed paste is kept whole. The field's part, one answer of the two
+// rows, is tested beside the field in internal/install/screen; the adapter's part is the answer the field returns.
 func TestATokenPastedAsTwoRowsInBracketedPasteIsKeptWhole(t *testing.T) {
 	t.Parallel()
 	credentials := &enginetest.Credentials{}
 	login, commands := attempts(t, credentials, []string{result})
-	f := newField(t, 80)
-	signedIn := make(chan error, 1)
-	go func() { signedIn <- provision.SignIn(t.Context(), f.signIn, login) }()
 
-	f.WaitFor(t, tokenQuestion)
-	f.typeKeys(t, pasted(token[:80]+"\r\n"+token[80:]))
-	f.typeKeys(t, "\r")
+	err := login(t.Context(), &enginetest.Dialogue{Answers: []string{token[:80] + "  " + token[80:]}})
 
-	err := <-signedIn
 	kept, ok, loadErr := credentials.Load(t.Context())
 	if err != nil || kept != token || !ok || loadErr != nil {
-		t.Errorf("SignIn = %v, then Load() = %q, %v, %v; want nil and the whole token kept", err, kept, ok, loadErr)
+		t.Errorf("login = %v, then Load() = %q, %v, %v; want nil and the whole token kept", err, kept, ok, loadErr)
 	}
-	if len(*commands) != 1 || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN="+token) {
-		t.Errorf("SignIn started the CLI with %q; want one start with the whole token", *commands)
+	if !slices.Equal(given(*commands), []string{token}) {
+		t.Errorf("login started the CLI with the tokens %q; want one start with the whole token", given(*commands))
 	}
 }
 
-// Pipeline: A token pasted as two rows without bracketed paste is never kept cut.
+// Pipeline: A token pasted as two rows without bracketed paste is never kept cut. The field's part, one answer for
+// each row typed with Enter, is tested beside the field in internal/install/screen; the adapter's part is the
+// answers the field returns: the first row, the second row, then the whole token.
 func TestATokenPastedAsTwoRowsWithoutBracketedPasteIsNeverKeptCut(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
 		cols int
-		// scripts are what the CLI answers each start with; refusals are what the field shows, in order.
+		// scripts are what the CLI answers each start with; refusals are the attempts' refusals, in order.
 		scripts  [][]string
 		refusals []string
 		tokens   []string
@@ -210,32 +173,26 @@ func TestATokenPastedAsTwoRowsWithoutBracketedPasteIsNeverKeptCut(t *testing.T) 
 			t.Parallel()
 			credentials := &enginetest.Credentials{}
 			login, commands := attempts(t, credentials, c.scripts...)
-			f := newField(t, c.cols)
-			signedIn := make(chan error, 1)
-			go func() { signedIn <- provision.SignIn(t.Context(), f.signIn, login) }()
 
-			f.WaitFor(t, tokenQuestion)
-			f.typeKeys(t, token[:c.cols]+"\r")
-			f.WaitFor(t, "✗ "+c.refusals[0])
-			f.typeKeys(t, token[c.cols:]+"\r")
-			f.WaitFor(t, "✗ "+c.refusals[1])
-			f.typeKeys(t, pasted(token)+"\r")
+			var refusals []string
+			for _, row := range []string{token[:c.cols], token[c.cols:]} {
+				err := login(t.Context(), &enginetest.Dialogue{Answers: []string{row}})
+				if refusal := (adapter.RefusalError{}); !errors.As(err, &refusal) {
+					t.Fatalf("login(%q) = %v; want a refusal", row, err)
+				}
+				refusals = append(refusals, err.Error())
+			}
+			err := login(t.Context(), &enginetest.Dialogue{Answers: []string{token}})
 
-			err := <-signedIn
 			kept, ok, loadErr := credentials.Load(t.Context())
 			if err != nil || kept != token || !ok || loadErr != nil {
-				t.Errorf("SignIn = %v, then Load() = %q, %v, %v; want nil and the whole token kept", err, kept, ok, loadErr)
+				t.Errorf("login = %v, then Load() = %q, %v, %v; want nil and the whole token kept", err, kept, ok, loadErr)
 			}
-			var tokens []string
-			for _, command := range *commands {
-				for _, v := range command.env {
-					if value, found := strings.CutPrefix(v, "CLAUDE_CODE_OAUTH_TOKEN="); found {
-						tokens = append(tokens, value)
-					}
-				}
+			if !slices.Equal(refusals, c.refusals) {
+				t.Errorf("the rows were refused with %q; want %q", refusals, c.refusals)
 			}
-			if !slices.Equal(tokens, c.tokens) {
-				t.Errorf("SignIn started the CLI with the tokens %q; want %q", tokens, c.tokens)
+			if !slices.Equal(given(*commands), c.tokens) {
+				t.Errorf("the attempts started the CLI with the tokens %q; want %q", given(*commands), c.tokens)
 			}
 		})
 	}
@@ -243,7 +200,11 @@ func TestATokenPastedAsTwoRowsWithoutBracketedPasteIsNeverKeptCut(t *testing.T) 
 
 func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 	t.Parallel()
-	in, out, err := os.Pipe()
+	in, err := os.Create(filepath.Join(t.TempDir(), "in"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +214,6 @@ func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 		t.Fatal(closeErr)
 	}
 	if !errors.Is(err, errNoTerminal) {
-		t.Errorf("RuntimeSignIn(ctx, cfg, pipes) = %v; want %v without starting the CLI", err, errNoTerminal)
+		t.Errorf("RuntimeSignIn(ctx, cfg, files) = %v; want %v without starting the CLI", err, errNoTerminal)
 	}
 }

@@ -341,15 +341,11 @@ linters:
             - github.com/vito/midterm
             - golang.org/x/term
             # Its tests also import:
-            - github.com/duq-ecosystem/duq/internal/provision$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
             - github.com/modelcontextprotocol/go-sdk/mcp$
-            - github.com/duq-ecosystem/duq/internal/install/screen$
-            - github.com/duq-ecosystem/duq/internal/install/screen/screentest$
-            - github.com/charmbracelet/colorprofile$
         engine-mcpbridge:
           list-mode: strict
           files:
@@ -985,7 +981,7 @@ linters:
           files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
         only-provision:
-          files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/test/**"]
+          files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/internal/engine/native/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/provision$, desc: *only}]
         only-nodes-link:
           files: ["!**/internal/nodes/link/*", "!**/cmd/duq/*", "!**/internal/node/*", "!**/test/**"]
@@ -1033,7 +1029,7 @@ linters:
           files: ["!**/internal/engine/adapter/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/internal/engine/registry/*", "!**/internal/engine/enginetest/*", "!**/internal/credentials/file/*", "!**/internal/credentials/store/*", "!**/internal/install/*", "!**/internal/provision/*", "!**/cmd/duq/*", "!**/internal/install/screen/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/adapter$, desc: *only}]
         only-install-screen-screentest:
-          files: ["!**/internal/install/screen/screentest/*", "!**/internal/install/screen/*", "!**/internal/engine/claude/*", "!**/test/**"]
+          files: ["!**/internal/install/screen/screentest/*", "!**/internal/install/screen/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/install/screen/screentest$, desc: *only}]
         unit-tests:
           files:
