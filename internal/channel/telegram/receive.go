@@ -90,7 +90,7 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 // the press is in the journal and the acknowledgement only stops the button's spinner. All other callback queries are
 // ignored.
 func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
-	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
+	if cq.Message == nil || cq.Message.GetChat().Type != telego.ChatTypePrivate {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}

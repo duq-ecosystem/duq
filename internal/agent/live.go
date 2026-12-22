@@ -37,7 +37,7 @@ func draftOf(m dialog.Message) channel.Draft {
 	}
 	d.Thinking = thinking.String()
 	answer := m.Text()
-	if text, sent := shown(answer); sent && !held(answer) && strings.TrimSpace(text) != "" {
+	if text, sent := shown(answer); sent && !held(answer) {
 		d.Text = text
 	}
 	return d

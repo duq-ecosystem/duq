@@ -84,6 +84,9 @@ func (k Key) Hash() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// ErrDisconnected is the error of a request whose node went away before it answered.
+var ErrDisconnected = &RemoteError{Cause: "node disconnected"}
+
 // ErrNotConnected is the error of a name with no connected node.
 var ErrNotConnected = errors.New("node not connected")
 

@@ -35,27 +35,29 @@ func (c *Command) Run(ctx context.Context, call command.Call) error {
 	if len(call.Words) == 1 {
 		return c.switchEngine(ctx, call, call.Words[0])
 	}
-	return call.Reply(ctx, c.menu())
+	call.Reply(ctx, c.menu())
+	return nil
 }
 
 // switchEngine switches to the engine at the request of the call, and tells how it went.
 func (c *Command) switchEngine(ctx context.Context, call command.Call, engine string) error {
 	if engine == c.current {
-		return tell(ctx, call, "Engine: "+engine)
+		tell(ctx, call, "Engine: "+engine)
+		return nil
 	}
-	if err := tell(ctx, call, "Switching the engine to "+engine+"."); err != nil {
-		return err
-	}
+	tell(ctx, call, "Switching the engine to "+engine+".")
 	err := c.switchTo(ctx, call.ID, engine)
 	if ctx.Err() != nil {
 		// The core is stopping, as the switch stops it: the message stays unconfirmed, and the platform delivers it
 		// again to the core that starts on the engine.
 		return ctx.Err()
 	}
+	why := "the stack was not started again."
 	if err != nil {
-		return tell(ctx, call, "Engine not switched: "+err.Error())
+		why = err.Error()
 	}
-	return tell(ctx, call, "Engine not switched: the stack was not started again.")
+	tell(ctx, call, "Engine not switched: "+why)
+	return nil
 }
 
 // menu is the engine the core runs on, with a choice for every other engine, and the command of every other engine
@@ -74,6 +76,6 @@ func (c *Command) menu() command.Reply {
 }
 
 // tell replies the text to the call.
-func tell(ctx context.Context, call command.Call, text string) error {
-	return call.Reply(ctx, command.Reply{Text: text})
+func tell(ctx context.Context, call command.Call, text string) {
+	call.Reply(ctx, command.Reply{Text: text})
 }

@@ -40,7 +40,8 @@ func (c *Command) Run(ctx context.Context, call command.Call) error {
 	if c.err != nil {
 		return c.err
 	}
-	return call.Reply(ctx, c.reply)
+	call.Reply(ctx, c.reply)
+	return nil
 }
 
 // Calls returns every call, in order.
