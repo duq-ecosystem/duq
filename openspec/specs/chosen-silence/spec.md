@@ -7,28 +7,6 @@ sends the owner nothing, and the journal records the silent turn.
 
 ## Requirements
 
-### Requirement: Every input reaches the model, which may choose silence
-Every input of the owner SHALL reach the model, every command of the messenger included, marked as `start-signal`
-states. The system text of Duq SHALL tell the model that a message preceded by `[command /<name>]` was sent as a
-command of the messenger, that when an input needs no answer it may reply with exactly `NO_REPLY` and nothing else,
-that its owner then gets no message, and that the choice is its own for every input.
-
-#### Scenario: A bare command reaches the model
-- **GIVEN** a running core
-- **WHEN** the owner sends `/stop`
-- **THEN** the journal holds an `input.received` whose message text is `/stop`, followed by the `turn.started` and the
-  `model.replied` of its turn
-
-#### Scenario: The system text names the marker
-- **WHEN** the core makes a model call of a turn
-- **THEN** the system text of the call contains `NO_REPLY` and says that a reply of exactly it sends the owner no
-  message
-
-#### Scenario: The system text names the command's mark
-- **WHEN** the core makes a model call of a turn
-- **THEN** the system text of the call contains `[command /` and says that such a message was sent as a command of the
-  messenger
-
 ### Requirement: An answer that is the marker sends nothing
 When the model's whole answer, with its surrounding white space removed, is `NO_REPLY` in any letter case, the core
 SHALL send nothing to the channel and SHALL close the turn with `answer.withheld`, and SHALL continue with the next
@@ -108,3 +86,57 @@ the model wrote it, and a silent turn SHALL keep the engine session as an answer
 - **WHEN** the core assembles the context of the next turn
 - **THEN** the context holds the user message `ok` followed by the assistant message `NO_REPLY`, and the engine session
   of that `model.replied` is kept
+
+### Requirement: Every input reaches the model, which may answer with the marker
+Every input of the owner SHALL reach the model, a command of the messenger included, marked as `start-signal`
+states; only the core's own commands do not. The system text of Duq, `internal/agent/system.md`, SHALL be given
+whole in every model call with the marker written into it from the one constant, and SHALL tell the model that a
+reply of exactly `NO_REPLY` sends its owner no message and that the choice is its own for every input.
+
+#### Scenario: A bare command reaches the model
+- **GIVEN** a running core
+- **WHEN** the owner sends `/stop`
+- **THEN** the journal holds an `input.received` whose message text is `/stop`, followed by the `turn.started` and the
+  `model.replied` of its turn
+
+### Requirement: chosen-silence is built of these packages
+The capability SHALL be built in `internal/agent` alone: `silence.go`, which holds the marker and its rule;
+`system.md`, the system text with the marker's place; and the delivery of `turns.go`, which closes a silent turn
+with `answer.withheld` in place of a send. `live.go` asks the same rule what a draft may show. No other package
+SHALL name the marker.
+
+#### Scenario: Pipeline: A silent turn of a press is closed as a silent answer is
+- **GIVEN** an agent whose owner presses `Approve` on an approval that is not open
+- **WHEN** the turn of the press is delivered
+- **THEN** the channel is sent nothing and the turn ends with `answer.withheld`, by the same rule as an answer
+  `NO_REPLY`
+
+### Requirement: The marker and its rule are in one file
+`silence.go` SHALL declare the constant `silence = "NO_REPLY"`, the one place of the marker, and two functions:
+`shown`, what the owner is sent for an answer and whether anything is, and `held`, whether an answer being written may still be the marker alone. The rule is OpenClaw's
+`NO_REPLY`; no other code compares a text with the marker.
+
+#### Scenario: Pipeline: The rule of the marker by rows
+- **WHEN** `shown` is given ` no_reply ` with a line break, `NO_REPLY` then a line break and `Done.`, `Here it is.`
+  then two line breaks and `no_reply`, `I could reply NO_REPLY here.`, and `NO_REPLY.`
+- **THEN** it returns nothing sent; `Done.`; `Here it is.`; and the last two unchanged
+
+### Requirement: What chosen-silence stores
+The capability SHALL store one row `answer.withheld` of the table `events`, which `telegram-text-turn` states, with
+the `data` `{}`, in place of `answer.delivered`, and no table of its own: the row closes the turn, so that a restart
+does not run or deliver it again. It keeps no secret.
+
+#### Scenario: Pipeline: A silent turn is closed after a restart
+- **GIVEN** a journal with a turn of the owner's `ok` that ends with `answer.withheld`
+- **WHEN** the agent starts and runs
+- **THEN** the engine is not called and the channel is sent nothing
+
+### Requirement: chosen-silence reads no variable and uses no library
+The capability SHALL read no variable: the marker is a constant of the code, not configuration, because the system
+text and the rule must name the same word. It SHALL use the standard library only, `regexp`, `strings` and `unicode`; the rule
+is written by hand, twenty lines, since no library holds it.
+
+#### Scenario: The marker works on an installation without a variable of it
+- **GIVEN** the production installation, whose `.env` holds no variable that names the marker
+- **WHEN** the owner sends `Reply with exactly NO_REPLY and nothing else.`
+- **THEN** the owner receives no message, and the journal ends that turn with `answer.withheld`
