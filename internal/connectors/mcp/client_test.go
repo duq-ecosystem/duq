@@ -113,6 +113,59 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	}
 }
 
+func TestPipelineAnSSEServerThatNamesAnEndpointAtAnotherOriginIsNotFollowed(t *testing.T) {
+	t.Parallel()
+	asked := &recorder{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("srv.test/sse", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, err := w.Write([]byte("event: endpoint\ndata: https://other.test/messages\n\n")); err != nil {
+			t.Error(err)
+		}
+		<-req.Context().Done()
+	})
+	mux.Handle("other.test/", asked.wrap(http.NotFoundHandler()))
+	client := New(handlerTransport{t: t, handler: mux}, timeout, resultLimit, bodyLimit, discard)
+
+	_, err := client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}})
+
+	if err == nil || !strings.Contains(err.Error(), "the server sent Duq to another address: other.test") {
+		t.Errorf("Tools() over SSE = %v; want the error %q", err, "the server sent Duq to another address: other.test")
+	}
+	if len(asked.all()) != 0 {
+		t.Errorf("other.test was sent %d requests; want none", len(asked.all()))
+	}
+}
+
+func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *testing.T) {
+	t.Parallel()
+	server := newServer(&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)})
+	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	messages := &recorder{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("srv.test/sse", func(w http.ResponseWriter, req *http.Request) {
+		req.URL.Path = "/messages"
+		handler.ServeHTTP(w, req)
+	})
+	mux.Handle("srv.test/messages", messages.wrap(handler))
+	client := New(handlerTransport{t: t, handler: mux}, timeout, resultLimit, bodyLimit, discard)
+
+	got, err := client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}})
+
+	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Tools() over SSE = %s, %v; want %s, nil", got, err, want)
+	}
+	if len(messages.all()) == 0 {
+		t.Errorf("srv.test/messages was sent no request; want the session's messages")
+	}
+	for _, h := range messages.all() {
+		if h.Get("X-Key") != "k" {
+			t.Errorf("srv.test/messages was sent a request with the headers %v; want X-Key: k", h)
+		}
+	}
+}
+
 func TestAnUnknownTransportIsAnError(t *testing.T) {
 	t.Parallel()
 	client, rec := streamable(t, newServer())
