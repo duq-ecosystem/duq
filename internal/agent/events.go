@@ -221,7 +221,7 @@ func (t *turn) text() (string, bool) {
 	if t.input.Kind == kindApproval && t.decided == nil {
 		return "", false
 	}
-	return shown(t.answer)
+	return visible(t.answer, false)
 }
 
 // state is the view of the journal the runner works from.
