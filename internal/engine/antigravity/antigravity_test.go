@@ -145,9 +145,7 @@ func (a *acpAgent) call(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "runtime"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint: url, HTTPClient: a.bridge.Client(authorization), DisableStandaloneSSE: true, MaxRetries: -1,
-	}, nil)
+	session, err := a.bridge.Connect(ctx, url, authorization)
 	if err != nil {
 		return err
 	}

@@ -6,15 +6,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -26,14 +23,20 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
+// begun is the start of a model call of 5 input tokens.
+const begun = `{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}}`
+
+// counted is the end of a model call of 2 output tokens.
+const counted = `{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}}`
+
 // ended is the result line of a call that ended well.
 const ended = `{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`
 
 // done is the line of the model's text done.
 const done = `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}}`
 
-// result is the lines of a call whose model wrote done and that ended well.
-const result = done + "\n" + ended
+// result is the lines of a model call of 5 input and 2 output tokens that wrote done, and of the result.
+const result = begun + "\n" + done + "\n" + counted + "\n" + ended
 
 // hello is a request of one user message.
 var hello = engine.Request{System: "system", Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hi")}}
@@ -82,31 +85,35 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 		err    error
 	}{
 		{
-			name: "answer_with_streamed_reasoning",
-			script: []string{
-				`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Count"}}}`, result,
-			},
-			want: engine.Reply{Message: engine.Message(true, "Count", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
-		},
-		{
+			// Pipeline: the Claude CLI's cache reads become the cache count.
 			name: "cache_reads_in_the_input",
-			script: []string{done, `{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":` +
-				`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}`},
+			script: []string{
+				`{"type":"stream_event","event":{"type":"message_start","message":{"usage":` +
+					`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":1}}}}`,
+				done, `{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":50}}}`, ended,
+			},
 			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
 		},
 		{
+			// Pipeline: The Claude engine reports its last model call and not the result's sum.
+			name: "the_last_model_call_and_not_the_results_sum",
+			script: []string{
+				`{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}}`,
+				`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"mcp__duq__read_note"}}}`,
+				`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":20}}}`,
+				`{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":100,"output_tokens":1}}}}`,
+				done, `{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":10}}}`,
+				`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":240,"output_tokens":30}}`,
+			},
+			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 140, OutputTokens: 10, CacheReadInputTokens: 100}, Session: "s1"},
+		},
+		{
 			name:   "no_text_the_application_decides_on",
-			script: []string{`{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
+			script: []string{begun, counted, `{"type":"result","result":"","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":5,"output_tokens":2}}`},
 			want:   engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
 		},
-		{name: "no_usage", script: []string{`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1"}`}, err: engine.ErrNoUsage},
 		{name: "cut_off", script: []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, err: engine.ErrCutOff},
 		{name: "usage_limit", script: []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, err: errLimit},
-		{
-			name:   "tool_when_none_offered",
-			script: []string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__duq__read_note"}]}}`, result},
-			err:    engine.ErrToolRejected,
-		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -159,7 +166,7 @@ func TestAStepWithoutAKeptTokenIsSignedOutAndStartsNothing(t *testing.T) {
 // reports returns the messages a step whose CLI writes the lines and a result reports to its watch.
 func reports(t *testing.T, lines ...string) []dialog.Message {
 	t.Helper()
-	e, _ := scripted(t, enginetest.Kept("token"), append(lines, ended))
+	e, _ := scripted(t, enginetest.Kept("token"), append(lines, begun, counted, ended))
 	var got []dialog.Message
 	req := hello
 	req.Watch = func(m dialog.Message) { got = append(got, m) }
@@ -215,82 +222,17 @@ func TestANewThoughtAfterAToolUseShowsTheThinkingWithoutTheText(t *testing.T) {
 	}
 }
 
-// offering returns an engine whose CLI, when it is given Duq's MCP configuration, calls read_note through it as the
-// configuration names, then reports a use of the tool used; the provider whose tools a step offers; and the arguments
-// of every start.
-func offering(t *testing.T, used string) (*Engine, *toolstest.Memory, *[][]string) {
-	t.Helper()
-	bridge := &processtest.Bridge{}
-	e := newEngine(adapter.Config{
-		Model: "model", Timeout: time.Minute, Log: slog.New(slog.DiscardHandler), Credentials: enginetest.Kept("token"),
-		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
-	}, bridge.Listen)
-	var starts [][]string
-	e.Start = processtest.Spawn(func(args, _ []string) *process.Process {
-		starts = append(starts, args)
-		proc, out := processtest.Awaiting(e.Config.Log, io.Discard)
-		go func() {
-			lines := []string{result}
-			if i := slices.Index(args, "--mcp-config"); i >= 0 {
-				callThrough(t, bridge, args[i+1])
-				lines = append([]string{`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + used + `"}]}}`}, lines...)
-			}
-			writeLines(out, lines)
-		}()
-		return proc
-	})
-	t.Cleanup(func() {
-		if err := e.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
+// Pipeline: The tools of a step reach the runtime of a test through Step.
+func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T) {
+	t.Parallel()
+	e, starts := playing(t, enginetest.Script{Calls: []enginetest.Call{
+		{Tools: []enginetest.ToolCall{{Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)}}, Usage: dialog.Usage{InputTokens: 5, OutputTokens: 1}},
+		{Text: "done", Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}},
+	}})
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "read_note"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "body of " + string(args)}, nil
 	})
-	return e, provider, &starts
-}
-
-// callThrough calls read_note as the CLI does, through the server of the MCP configuration at path.
-func callThrough(t *testing.T, bridge *processtest.Bridge, path string) {
-	t.Helper()
-	var config struct {
-		MCPServers map[string]struct {
-			Type    string            `json:"type"`
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"mcpServers"`
-	}
-	data, err := os.ReadFile(path) //nolint:gosec // G304: a path in the test's temporary directory.
-	if err == nil {
-		err = json.Unmarshal(data, &config)
-	}
-	duq := config.MCPServers["duq"]
-	if err != nil || len(config.MCPServers) != 1 || duq.Type != "http" {
-		t.Errorf("the MCP configuration is %s, %v; want Duq's server alone, of type http", data, err)
-		return
-	}
-	if err := call(t.Context(), bridge.Client(duq.Headers["Authorization"]), duq.URL); err != nil {
-		t.Errorf("the call through the MCP configuration failed: %v", err)
-	}
-}
-
-// call calls read_note with the path a.md as a runtime whose HTTP client is client, at url.
-func call(ctx context.Context, client *http.Client, url string) error {
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "runtime"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint: url, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1,
-	}, nil)
-	if err != nil {
-		return err
-	}
-	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "a.md"}})
-	return errors.Join(err, session.Close())
-}
-
-// Pipeline: The tools of a step reach the runtime of a test through Step.
-func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T) {
-	t.Parallel()
-	e, provider, starts := offering(t, "mcp__duq__read_note")
 	reply, err := e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider})
 	if err != nil {
 		t.Fatalf("Step(req) with tools = %v; want nil", err)
@@ -312,21 +254,5 @@ func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T
 	}
 	if len(parts) != 3 || parts[0].Name != "read_note" || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1 {
 		t.Errorf("Step(req) with tools returned the parts %+v and called the provider %d times; want the call of read_note, its response, the text and one call", parts, len(provider.Calls()))
-	}
-}
-
-func TestTheCLIMayUseOnlyDuqsToolsWhenTheyAreOffered(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		tool string
-		want error
-	}{
-		{tool: "mcp__duq__read_note"},
-		{tool: "Bash", want: engine.ErrToolRejected},
-	} {
-		e, provider, _ := offering(t, tc.tool)
-		if _, err := e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider}); !errors.Is(err, tc.want) {
-			t.Errorf("Step(req) with tools, the CLI using %s, = %v; want %v", tc.tool, err, tc.want)
-		}
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Bridge is the listener of an mcpbridge.Bridge in the test's process: it keeps the handler the bridge serves, which
@@ -36,9 +38,14 @@ func (b *Bridge) RoundTrip(req *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
-// Client returns the HTTP client of a runtime that presents authorization to the bridge.
-func (b *Bridge) Client(authorization string) *http.Client {
-	return &http.Client{Transport: presenting{bridge: b, authorization: authorization}}
+// Connect returns the MCP session of a runtime that reaches the bridge at url and presents authorization to it.
+func (b *Bridge) Connect(ctx context.Context, url, authorization string) (*mcp.ClientSession, error) {
+	return mcp.NewClient(&mcp.Implementation{Name: "runtime"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:             url,
+		HTTPClient:           &http.Client{Transport: presenting{bridge: b, authorization: authorization}},
+		DisableStandaloneSSE: true,
+		MaxRetries:           -1,
+	}, nil)
 }
 
 // presenting is the transport of a runtime that presents authorization to the bridge.
