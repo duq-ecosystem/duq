@@ -15,16 +15,22 @@ import (
 // ErrEmptyCredential is the error of a credential that is empty.
 var ErrEmptyCredential = errors.New("the credential is empty")
 
+// Credential returns the credential store keeps for the channel named name, and whether one is kept.
+func Credential(ctx context.Context, store secrets.Store, name string) (credential string, kept bool, err error) {
+	credential, err = store.Get(ctx, secrets.Channel(name))
+	if errors.Is(err, secrets.ErrNotFound) {
+		return "", false, nil
+	}
+	return credential, err == nil, err
+}
+
 // CredentialAccepted reports whether store keeps a credential of the channel named name and check, the channel's
 // check with its platform, accepts it.
 func CredentialAccepted(ctx context.Context, store secrets.Store, name string,
 	check func(ctx context.Context, credential string) (string, error),
 ) (bool, error) {
-	credential, err := store.Get(ctx, secrets.Channel(name))
-	switch {
-	case errors.Is(err, secrets.ErrNotFound):
-		return false, nil
-	case err != nil:
+	credential, kept, err := Credential(ctx, store, name)
+	if !kept {
 		return false, err
 	}
 	refusal, err := check(ctx, credential)

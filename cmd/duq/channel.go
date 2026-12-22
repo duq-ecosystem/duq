@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
+	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -34,12 +34,12 @@ func (p program) channelAdapter() (string, channeladapter.Adapter, error) {
 func defaultChannel(ctx context.Context, name string, adapter channeladapter.Adapter, lookup func(string) (string, bool),
 	store secrets.Store, log *slog.Logger,
 ) (channeladapter.Checked, error) {
-	credential, err := store.Get(ctx, secrets.Channel(name))
-	if errors.Is(err, secrets.ErrNotFound) {
-		return nil, fmt.Errorf("the channel %s has no credential; run the install command on the server", name)
-	}
+	credential, kept, err := provision.Credential(ctx, store, name)
 	if err != nil {
 		return nil, err
+	}
+	if !kept {
+		return nil, fmt.Errorf("the channel %s has no credential; run the install command on the server", name)
 	}
 	return adapter.New(lookup, credential, log)
 }
