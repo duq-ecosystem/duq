@@ -60,10 +60,7 @@ func (p program) serveEngine(ctx context.Context) error {
 		return err
 	}
 	engineCfg.Credentials = credentials(adapter).at(cfg.Engine, engineCfg.Place.Dir, nil)
-	eng, err := adapter.New(engineCfg)
-	if err != nil {
-		return err
-	}
+	eng := adapter.New(engineCfg)
 	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
 	if err != nil {
 		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) any { return &c.GRPCAddr }), err), eng.Close())
@@ -106,7 +103,7 @@ type remoteConfig struct {
 // at remote; otherwise local, the adapter, which runs in this process, built with the store of secrets.
 type coreEngine struct {
 	remote string
-	local  func(store secrets.Store) (engine.Engine, error)
+	local  func(store secrets.Store) engine.Engine
 }
 
 // open builds the engine, giving a local one the store of secrets.
@@ -114,7 +111,7 @@ func (e coreEngine) open(p program, store secrets.Store) (engine.Engine, error) 
 	if e.local == nil {
 		return p.newRemoteEngine(e.remote)
 	}
-	return e.local(store)
+	return e.local(store), nil
 }
 
 // readCoreEngine reads from the environment the engine named name that the core calls: for an adapter with a runtime,
@@ -140,7 +137,7 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, erro
 	if err != nil {
 		return coreEngine{}, err
 	}
-	return coreEngine{local: func(store secrets.Store) (engine.Engine, error) {
+	return coreEngine{local: func(store secrets.Store) engine.Engine {
 		withSignIn := engineCfg
 		withSignIn.Credentials = credentials(adapter).at(name, engineCfg.Place.Dir, store)
 		return adapter.New(withSignIn)

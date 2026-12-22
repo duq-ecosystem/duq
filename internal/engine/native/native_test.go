@@ -64,10 +64,7 @@ func config(p *provider, credentials adapter.Credentials) adapter.Config {
 // step runs one step of the native engine signed in on p.
 func step(t *testing.T, p *provider, req engine.Request) (engine.Reply, error) {
 	t.Helper()
-	eng, err := native.New(config(p, enginetest.Kept("sk-test")))
-	if err != nil {
-		t.Fatalf("native.New(config) = %v; want nil", err)
-	}
+	eng := native.New(config(p, enginetest.Kept("sk-test")))
 	return eng.Step(t.Context(), req)
 }
 
@@ -134,10 +131,7 @@ func TestTheNativeEngineKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	enginetest.Contract(t, func(t *testing.T, script enginetest.Script) engine.Engine {
 		t.Helper()
-		eng, err := native.New(config(scripted(t, script), enginetest.Kept("sk-test")))
-		if err != nil {
-			t.Fatalf("native.New(config) = %v; want nil", err)
-		}
+		eng := native.New(config(scripted(t, script), enginetest.Kept("sk-test")))
 		return eng
 	})
 }
@@ -207,10 +201,7 @@ func TestAStepEndsWithTheErrorOfItsAnswer(t *testing.T) {
 func TestAStepWithoutAKeptKeyIsSignedOut(t *testing.T) {
 	t.Parallel()
 	p := &provider{}
-	eng, err := native.New(config(p, &enginetest.Credentials{}))
-	if err != nil {
-		t.Fatalf("native.New(config) = %v; want nil", err)
-	}
+	eng := native.New(config(p, &enginetest.Credentials{}))
 	if _, err := eng.Step(t.Context(), asked("hi", nil)); !errors.Is(err, engine.ErrSignedOut) {
 		t.Errorf("Step(hi) = %v; want %v", err, engine.ErrSignedOut)
 	}
@@ -589,10 +580,7 @@ func onSilent(credentials adapter.Credentials) adapter.Config {
 func TestAStepThatOutlastsItsTimeLimitIsTheTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		eng, err := native.New(onSilent(enginetest.Kept("sk-test")))
-		if err != nil {
-			t.Fatalf("native.New(config) = %v; want nil", err)
-		}
+		eng := native.New(onSilent(enginetest.Kept("sk-test")))
 		if _, err := eng.Step(t.Context(), asked("hi", nil)); !errors.Is(err, engine.ErrTimeout) {
 			t.Errorf("Step(hi) = %v; want %v", err, engine.ErrTimeout)
 		}

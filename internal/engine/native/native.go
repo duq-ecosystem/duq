@@ -41,8 +41,8 @@ type Engine struct {
 }
 
 // New returns the engine.
-func New(cfg adapter.Config) (engine.Engine, error) {
-	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Provider.Transport}}, nil
+func New(cfg adapter.Config) engine.Engine {
+	return &Engine{cfg: cfg, client: &http.Client{Transport: cfg.Provider.Transport}}
 }
 
 // Close closes the idle connections to the provider.
