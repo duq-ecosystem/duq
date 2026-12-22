@@ -26,7 +26,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
 - [x] 1.11 `Pipeline: A sign-in that ends well is told as the connection whatever its start took`; D-5: one timer,
   the end outside the bounds, `errLate` deleted; `Pipeline: A server that stalls its sign-in is told in time` and
   `Pipeline: A sign-in nobody finished is told` stay green
-- [ ] 1.12 `Pipeline: A sign-in stopped before its link answers the request that began it`; D-5
+- [x] 1.12 `Pipeline: A sign-in stopped before its link answers the request that began it`; D-5
 - [ ] 1.13 `Pipeline: An SSE server that names an endpoint at another origin is not followed`, then
   `Pipeline: An SSE server that names an endpoint of its own origin is sent the key` (a regression test); D-4
 - [ ] 1.14 `Pipeline: A found tool called by its own name with arguments that do not fit calls nothing`, then
