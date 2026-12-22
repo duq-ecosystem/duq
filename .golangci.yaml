@@ -810,39 +810,111 @@ linters:
           deny:
             - pkg: github.com/duq-ecosystem/duq
               desc: a package is given its own import rule in .golangci.yaml before it imports a package of this module (A-3)
-        application-tests:
-          list-mode: lax
-          files:
-            - "**/internal/agent/*_test.go"
-          allow:
-            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
-            - github.com/duq-ecosystem/duq/internal/command/commandtest$
-            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
-            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
-            - github.com/duq-ecosystem/duq/internal/identity/identitytest$
-            - github.com/duq-ecosystem/duq/internal/journal/journaltest$
-            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
-            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
-            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
-          deny:
-            - pkg: github.com/duq-ecosystem/duq/internal/channel/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/command/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/connectors/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/engine/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/identity/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/journal/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/nodes/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/secrets/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
-            - pkg: github.com/duq-ecosystem/duq/internal/tools/
-              desc: a test of the application uses the port in memory of its <port>test package, never an adapter (A-3)
+        only-api:
+          files: ["!**/internal/api/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/api$, desc: &only "a package is imported only by the packages its row of AGENTS.md names, in tests too (A-3)"}]
+        only-pairing:
+          files: ["!**/internal/pairing/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/pairing$, desc: *only}]
+        only-discovery:
+          files: ["!**/internal/discovery/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/discovery$, desc: *only}]
+        only-models:
+          files: ["!**/internal/models/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/models$, desc: *only}]
+        only-install-compose:
+          files: ["!**/internal/install/compose/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/install/compose$, desc: *only}]
+        only-command-enginecommand:
+          files: ["!**/internal/command/enginecommand/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/command/enginecommand$, desc: *only}]
+        only-channel-registry:
+          files: ["!**/internal/channel/registry/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/registry$, desc: *only}]
+        only-engine-registry:
+          files: ["!**/internal/engine/registry/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/registry$, desc: *only}]
+        only-engine-remote:
+          files: ["!**/internal/engine/remote/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/remote$, desc: *only}]
+        only-connectors-manager:
+          files: ["!**/internal/connectors/manager/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$, desc: *only}]
+        only-connectors-mcp:
+          files: ["!**/internal/connectors/mcp/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$, desc: *only}]
+        only-connectors-postgres:
+          files: ["!**/internal/connectors/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres$, desc: *only}]
+        only-connectors-registry:
+          files: ["!**/internal/connectors/registry/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/registry$, desc: *only}]
+        only-credentials-file:
+          files: ["!**/internal/credentials/file/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/credentials/file$, desc: *only}]
+        only-credentials-store:
+          files: ["!**/internal/credentials/store/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/credentials/store$, desc: *only}]
+        only-identity-postgres:
+          files: ["!**/internal/identity/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/identity/postgres$, desc: *only}]
+        only-journal-postgres:
+          files: ["!**/internal/journal/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/journal/postgres$, desc: *only}]
+        only-secrets-postgres:
+          files: ["!**/internal/secrets/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres$, desc: *only}]
+        only-approval:
+          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
+        only-provision:
+          files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/provision$, desc: *only}]
+        only-nodes-link:
+          files: ["!**/internal/nodes/link/*", "!**/cmd/duq/*", "!**/internal/node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/link$, desc: *only}]
+        only-node:
+          files: ["!**/internal/node/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/node$, desc: *only}]
+        only-node-host:
+          files: ["!**/internal/node/host/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/node/host$, desc: *only}]
+        only-tunnel:
+          files: ["!**/internal/tunnel/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]
+        only-toolschema:
+          files: ["!**/internal/toolschema/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
+        only-channel-telegram:
+          files: ["!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/telegram$, desc: *only}]
+        only-channel-adapter:
+          files: ["!**/internal/channel/adapter/*", "!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/internal/install/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/adapter$, desc: *only}]
+        only-engine-native:
+          files: ["!**/internal/engine/native/*", "!**/internal/engine/registry/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/native$, desc: *only}]
+        only-engine-claude:
+          files: ["!**/internal/engine/claude/*", "!**/internal/engine/registry/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/claude$, desc: *only}]
+        only-engine-antigravity:
+          files: ["!**/internal/engine/antigravity/*", "!**/internal/engine/registry/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/antigravity$, desc: *only}]
+        only-engine-transcript:
+          files: ["!**/internal/engine/transcript/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/transcript$, desc: *only}]
+        only-engine-process:
+          files: ["!**/internal/engine/process/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/processtest/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/process$, desc: *only}]
+        only-engine-step:
+          files: ["!**/internal/engine/step/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/step$, desc: *only}]
+        only-engine-mcpbridge:
+          files: ["!**/internal/engine/mcpbridge/*", "!**/internal/engine/process/*", "!**/internal/engine/process/processtest/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge$, desc: *only}]
+        only-engine-adapter:
+          files: ["!**/internal/engine/adapter/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/internal/engine/registry/*", "!**/internal/engine/enginetest/*", "!**/internal/credentials/file/*", "!**/internal/credentials/store/*", "!**/internal/install/*", "!**/internal/provision/*", "!**/cmd/duq/*", "!**/internal/install/screen/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/adapter$, desc: *only}]
         unit-tests:
           files:
             - $test
