@@ -28,10 +28,11 @@ const strangersReply = "send nobody: This is a private assistant. It does not ta
 // stage is a core of the tests whose registry holds channels in memory and whose default channel is one.
 type stage struct {
 	program program
-	// channels are the channels in memory by name, and views what the adapter of each builds; the channel itself
-	// when views names none.
+	// channels are the channels in memory by name, which the adapters build.
 	channels map[string]*channeltest.Channel
-	views    map[string]channeladapter.Checked
+	adapters map[string]channeladapter.Adapter
+	ids      identity.Identity
+	store    *secretstest.Memory
 	journal  journal.Journal
 	mu       sync.Mutex
 	built    []string
@@ -41,41 +42,52 @@ type stage struct {
 // name of credentials and an owner who has the account 42, at the address at-<name>, in each name of accounts.
 func staged(t *testing.T, names, credentials, accounts []string) *stage {
 	t.Helper()
-	s := &stage{channels: map[string]*channeltest.Channel{}, views: map[string]channeladapter.Checked{}, journal: journaltest.New()}
-	ids, store := identitytest.New(), secretstest.New()
+	s := &stage{
+		channels: map[string]*channeltest.Channel{}, adapters: map[string]channeladapter.Adapter{},
+		ids: identitytest.New(), store: secretstest.New(), journal: journaltest.New(),
+	}
 	for _, name := range accounts {
-		if err := ids.PairOwner(t.Context(), identity.Account{Channel: name, ExternalID: "42", Address: "at-" + name}); err != nil {
+		if err := s.ids.PairOwner(t.Context(), identity.Account{Channel: name, ExternalID: "42", Address: "at-" + name}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, name := range credentials {
-		if err := store.Put(t.Context(), secrets.Channel(name), "credential"); err != nil {
-			t.Fatal(err)
-		}
+		s.keep(t, name)
 	}
-	adapters := map[string]channeladapter.Adapter{}
 	for _, name := range names {
 		s.channels[name] = channeltest.New(name)
-		adapters[name] = channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
+		s.adapters[name] = channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.built = append(s.built, name)
-			if view, ok := s.views[name]; ok {
-				return view, nil
-			}
 			return s.channels[name], nil
 		}}
 	}
+	s.program = s.core(t)
+	return s
+}
+
+// keep keeps a credential of the channel name in the store of the core.
+func (s *stage) keep(t *testing.T, name string) {
+	t.Helper()
+	if err := s.store.Put(t.Context(), secrets.Channel(name), "credential"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// core returns a program of the core on the registry, the identity, the store and the journal of the stage, with
+// listeners of its own that stay open.
+func (s *stage) core(t *testing.T) program {
+	t.Helper()
 	open := serving(t).open
-	open.channels = func(http.RoundTripper) map[string]channeladapter.Adapter { return adapters }
+	open.channels = func(http.RoundTripper) map[string]channeladapter.Adapter { return s.adapters }
 	served := open.database
 	open.database = func(ctx context.Context, dsn, key string) (database, error) {
 		db, err := served(ctx, dsn, key)
-		db.identity, db.secrets, db.journal = ids, store, s.journal
+		db.identity, db.secrets, db.journal = s.ids, s.store, s.journal
 		return db, err
 	}
-	s.program = coreProgram(t, open, "", "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "one"))
-	return s
+	return coreProgram(t, open, "", "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "one"))
 }
 
 // start runs the core in the bubble of the test until everything waits; stop ends it and returns what it returned.
@@ -176,6 +188,27 @@ func TestPipelineTheCoreRunsAChannelItWasGivenByTheRegistryAlone(t *testing.T) {
 		}
 		if err := stop(); err != nil {
 			t.Errorf("the core ended with %v; want no error", err)
+		}
+	})
+}
+
+func TestPipelineTheChannelsOfAStartFollowFromTheStoreAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := staged(t, []string{"one", "two"}, []string{"one"}, []string{"one", "two"})
+		if err := s.start(t)(); err != nil {
+			t.Fatalf("the first core ended with %v; want no error", err)
+		}
+		first := s.names()
+		s.keep(t, "two")
+		s.program = s.core(t)
+
+		if err := s.start(t)(); err != nil {
+			t.Fatalf("the second core ended with %v; want no error", err)
+		}
+
+		if second := s.names()[len(first):]; !slices.Equal(first, []string{"one"}) || !slices.Equal(second, []string{"one", "two"}) {
+			t.Errorf("the first core built %q and the second %q; want one alone, and then one and two", first, second)
 		}
 	})
 }

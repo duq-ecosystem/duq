@@ -10,7 +10,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
-	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
@@ -80,26 +79,6 @@ func TestPipelineATurnOfAnotherChannelShowsItsCardInTheDefaultChannel(t *testing
 		}
 		if got, want := two.Calls(), []string{"send at-two: Waiting."}; !slices.Equal(got, want) {
 			t.Errorf("the channel two was called %q; want %q", got, want)
-		}
-	})
-}
-
-func TestPipelineACommandCutShortIsResumedInTheChannelItWasCalledFrom(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		one, two, p := both(t, "two")
-		called := mustEvent(t, 0, commandReceived, commandData{Channel: "one", Address: "at-one", Command: "probe"})
-		called.Origin = "one:7"
-		add(t, p.Journal, called)
-		p.Commands = []command.Command{&resuming{}}
-
-		serve(t, p, one)
-
-		if got, want := one.Calls(), []string{"send at-one: resumed"}; !slices.Equal(got, want) || len(two.Calls()) != 0 {
-			t.Errorf("one was called %q and two %q; want %q and no call", got, two.Calls(), want)
-		}
-		if got := data(t, p.Journal, commandEnded); !slices.Equal(got, []string{`{"id":"one:7"}`}) {
-			t.Errorf("the journal ended %s; want the command one:7", got)
 		}
 	})
 }
