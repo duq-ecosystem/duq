@@ -6,8 +6,8 @@ and at most presses buttons in the client; nobody types the debugging commands.
 
 ## What Changes
 
-- New: the Mini App, a page the core serves at its address and Telegram opens from the bot's menu button, which the
-  core sets at its start, and from the buttons Duq sends.
+- New: the Mini App, a page the core serves over its hub link at its client origin (`client-interface`), which
+  Telegram opens from the bot's menu button, set by the core at its start, and from the buttons Duq sends.
 - Its screens cover what the debugging commands cover: the connected servers; one server with its tools and their
   states, its key, its sign-in, refreshing and removing; the catalogue with its search and connecting; the engine
   and its switch.
@@ -36,11 +36,11 @@ None.
 
 ## Impact
 
-- Depends on `client-interface`.
+- Depends on `client-interface`, which depends on `sign-in-return`.
 - New directory `web/`: the page in TypeScript with Preact, built by Vite; `proto/buf.gen.yaml` generates its client
   (`@bufbuild/protobuf`, `@connectrpc/connect-web`) into `web/src/gen`.
 - `Dockerfile` (a stage that builds `web/dist`), new package `internal/webapp` that embeds it, `cmd/duq`
-  (`public.go` serves it), `internal/channel` and `internal/channel/telegram` (the menu button),
+  (the handler of the hub link serves it), `internal/channel` and `internal/channel/telegram` (the menu button),
   `.github/workflows/ci.yaml` and `build/ci/Dockerfile` (Node.js, the page's tests and the check that the generated
   client is current), `AGENTS.md`, `README.md`, `docs/architecture.md`.
 - New dependencies, all MIT or Apache-2.0: Node.js in the build and in the pipeline, `vite`, `typescript`,

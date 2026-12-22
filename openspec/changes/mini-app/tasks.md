@@ -9,7 +9,7 @@
 
 ## 2. The core
 
-- [ ] 2.1 `Dockerfile`: the stage of the page; `internal/webapp`; the public listener serves it (scenario "The page
+- [ ] 2.1 `Dockerfile`: the stage of the page; `internal/webapp`; the handler of the hub link serves it (scenario "The page
       is in the program")
 - [ ] 2.2 `channel.Clients.SetClient`, the Telegram adapter, the agent's start
 
@@ -19,6 +19,7 @@
 
 ## 4. Checks
 
-- [ ] 4.1 `go build ./...`, the linter, the Go tests, `npm test`, `openspec validate --all --strict`
+- [ ] 4.1 `go build ./...`, the linter, the Go tests, `npm test`,
+      `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`
 - [ ] 4.2 After the deployment, every scenario without `Pipeline:` in the real Telegram, on a phone and on a
       computer

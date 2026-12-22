@@ -2,7 +2,7 @@
 
 ### Requirement: Duq has a client in Telegram
 
-The core SHALL serve the Mini App at its address and SHALL set it as the menu button `Duq` of the owner's chat at
+The core SHALL serve the Mini App at its client origin and SHALL set it as the menu button `Duq` of the owner's chat at
 its start. The Mini App SHALL call the core only through `ClientService`, with the launch data Telegram gave it.
 
 #### Scenario: The owner opens Duq from the chat
@@ -16,7 +16,7 @@ its start. The Mini App SHALL call the core only through `ClientService`, with t
 - **THEN** the request has `Authorization: tma d`
 
 #### Scenario: Pipeline: The page is in the program
-- **WHEN** `GET /` is called on the public listener
+- **WHEN** `GET /` is called on the handler of the hub link
 - **THEN** the answer is the page's `index.html`
 
 ### Requirement: The owner manages the connected servers in the client
