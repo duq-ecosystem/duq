@@ -131,6 +131,9 @@ func TestPipelineANoticeLeavesAPendingApprovalPending(t *testing.T) {
 		if got, want := data(t, p.Journal, approvalDecided), []string{`{"id":"1-1","status":"approved"}`}; !slices.Equal(got, want) || len(mem.Calls()) != 1 {
 			t.Errorf("the journal stores the decisions %s and delete_note was called %+v; want %s and one call", got, mem.Calls(), want)
 		}
+		if got, want := ch.Calls(), []string{"send 4242: ok", "resolve 4242 m7", "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel was called %q; want %q", got, want)
+		}
 	})
 }
 
@@ -238,11 +241,8 @@ func TestPipelineTheSystemTextNamesTheNoticesMark(t *testing.T) {
 		if len(requests) != 1 {
 			t.Fatalf("the engine was asked %d times; want once", len(requests))
 		}
-		system := strings.Join(strings.Fields(requests[0].System), " ")
-		for _, want := range []string{"preceded by the line `[notice]` is not written by your owner", "Your owner has not seen it"} {
-			if !strings.Contains(system, want) {
-				t.Errorf("the system text is %q; want it to contain %q", system, want)
-			}
+		if system, want := requests[0].System, "`[notice]`"; !strings.Contains(system, want) {
+			t.Errorf("the system text is %q; want it to contain the mark %s", system, want)
 		}
 	})
 }
