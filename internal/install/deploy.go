@@ -18,7 +18,6 @@ type DeployOptions struct {
 	// Out and Err receive what the installation of the deployed program prints.
 	Out, Err io.Writer
 	Machine  Machine
-	Core     Core
 }
 
 // Deploy deploys the commit hash to the install directory: it pulls the commit's image, of the repository that
@@ -50,7 +49,7 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 		return err
 	}
 	for _, path := range []string{programs.HealthPath, programs.NodePath(env[keyNodeName])} {
-		version, err := o.Core.Version(ctx, env[keyHTTPPort], path)
+		version, err := o.Machine.Version(ctx, env[keyHTTPPort], path)
 		if err != nil {
 			return err
 		}

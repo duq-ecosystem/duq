@@ -1,5 +1,5 @@
-// Package compose implements the ports Stack, Machine and Core of the installer: the one place where the installer
-// starts a program, with the environment it is given, and asks the installed core over HTTP.
+// Package compose implements the ports Stack and Machine of the installer: the one place where the installer starts a
+// program, with the environment it is given, and asks the installed core over HTTP.
 package compose
 
 import (
@@ -39,11 +39,9 @@ type Stack struct {
 	Terminal bool
 }
 
-// Machine is the host's programs and Docker's images.
-type Machine struct{ Host }
-
-// Core is the installed core, asked over HTTP on the loopback interface.
-type Core struct {
+// Machine is the host's programs, Docker's images and the installed core, asked over HTTP on the loopback interface.
+type Machine struct {
+	Host
 	// Transport carries the requests that read the version of the core and of the node.
 	Transport http.RoundTripper
 }
@@ -51,7 +49,6 @@ type Core struct {
 var (
 	_ install.Stack   = Stack{}
 	_ install.Machine = Machine{}
-	_ install.Core    = Core{}
 )
 
 // Compose runs docker compose for the install directory with args.
@@ -147,13 +144,13 @@ func (m Machine) CopyProgram(ctx context.Context, stderr io.Writer, image, name,
 
 // Version returns the version of the JSON object that GET of path at the port on the loopback interface answers
 // with 200.
-func (c Core) Version(ctx context.Context, port, path string) (version string, err error) {
+func (m Machine) Version(ctx context.Context, port, path string) (version string, err error) {
 	url := install.Local + port + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return "", err
 	}
-	resp, err := (&http.Client{Transport: c.Transport}).Do(req)
+	resp, err := (&http.Client{Transport: m.Transport}).Do(req)
 	if err != nil {
 		return "", err
 	}

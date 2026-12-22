@@ -2,6 +2,7 @@ package install_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"os"
@@ -30,6 +31,7 @@ type call struct {
 // commands of no and with the errors of failed, ends a dialogue with the errors of failed, and the runtime's installer
 // leaves an executable file at the path of runtimePath.
 type stack struct {
+	t     *testing.T
 	calls []call
 	// no are the commands whose status is no; failed are the errors of a status or a dialogue by its kind and command,
 	// as "status login" or "dialogue pair".
@@ -83,6 +85,12 @@ func (s *stack) CopyProgram(_ context.Context, stderr io.Writer, image, name, pa
 	s.calls = append(s.calls, call{kind: "copy", args: image + " " + name + " " + path})
 	_, err := io.WriteString(stderr, s.copyStderr)
 	return err
+}
+
+// Version fails the test: an installation asks no version.
+func (s *stack) Version(_ context.Context, port, path string) (string, error) {
+	s.t.Errorf("the installer asked the version of %s at the port %s; an installation asks none", path, port)
+	return "", errors.ErrUnsupported
 }
 
 // The engine adapters of the tests: one with a runtime and one of a provider.
@@ -139,7 +147,7 @@ func installer(t *testing.T, existing, env map[string]string, answers string, ou
 		Channels:     channels(),
 		StoreKeySize: 24,
 	}
-	s := &stack{runtimePath: filepath.Join(o.Home, engines()[withRuntime].Setup.Executable)}
+	s := &stack{t: t, runtimePath: filepath.Join(o.Home, engines()[withRuntime].Setup.Executable)}
 	o.Stack, o.Machine = s, s
 	if existing != nil {
 		writeEnv(t, o.Dir, existing)

@@ -72,7 +72,7 @@ type Stack interface {
 	Dialogue(ctx context.Context, service, command string) error
 }
 
-// Machine is the host's programs and Docker's images.
+// Machine is the host's programs, Docker's images and the installed core.
 type Machine interface {
 	// Run starts program with args in the install directory, with the installer's environment and the variables env;
 	// a failure names the command line.
@@ -82,11 +82,7 @@ type Machine interface {
 	// CopyProgram puts the program name of ProgramDir in image at path, renamed over it, and leaves no container; the
 	// standard error of its commands goes to stderr.
 	CopyProgram(ctx context.Context, stderr io.Writer, image, name, path string) error
-}
-
-// Core is the installed core.
-type Core interface {
 	// Version returns the version that GET of path at the port on 127.0.0.1 answers with the status 200, and an
 	// error that names path otherwise.
-	Version(ctx context.Context, port, path string) (string, error)
+	Version(ctx context.Context, port, path string) (version string, err error)
 }
