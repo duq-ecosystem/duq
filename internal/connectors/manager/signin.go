@@ -288,7 +288,7 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, fai
 	case signing.Err() != nil && !linked:
 		return c.Title + " did not sign in: its sign-in did not start in time"
 	case signing.Err() != nil:
-		return c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
+		return c.Title + " was not signed in to: the sign-in was not finished in time, and its link is no longer good."
 	}
 	return c.Title + " did not sign in: " + failed.Error()
 }
