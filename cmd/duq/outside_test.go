@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 )
 
 func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
@@ -26,6 +28,16 @@ func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
 		} else if !strings.Contains(err.Error(), " is not a public address") {
 			t.Errorf("RoundTrip(GET http://%s/) = _, %v; want it refused as not a public address", address, err)
 		}
+	}
+}
+
+func TestPipelineACoreWithoutATransportOfTheConnectorsStopsAtStart(t *testing.T) {
+	t.Parallel()
+	open := inMemory(identitytest.New(), keptCredential(t))
+	open.connectors = nil
+	r := runCoreWith(t, open, "rev", coreEnvironment(t))
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || !strings.Contains(r.stderr, "has no transport") {
+		t.Errorf("duq without a transport of the connectors left %+v; want 1 and the refusal of a client without a transport", r)
 	}
 }
 

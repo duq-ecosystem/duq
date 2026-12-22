@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -21,6 +22,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
+
+func TestTheLoopbackFailsWithTheErrorOfItsListen(t *testing.T) {
+	t.Parallel()
+	refused := errors.New("address in use")
+	listen := mcpbridge.Loopback(func(context.Context, string) (net.Listener, error) { return nil, refused })
+	if _, _, err := listen(t.Context(), http.NotFoundHandler()); !errors.Is(err, refused) {
+		t.Errorf("Loopback(listen)(ctx, handler) = %v; want %v", err, refused)
+	}
+}
 
 // served is a bridge whose listener is the test's process.
 type served struct {
