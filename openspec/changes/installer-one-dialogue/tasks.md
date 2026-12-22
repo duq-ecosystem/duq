@@ -5,6 +5,8 @@ A refactoring: every test that passed before passes after.
 - [x] 1.1 `compose.Stack.Terminal` is deleted; the installer tells each dialogue of the stack what
   `Options.Terminal` says (the test of `Pipeline: An engine that keeps no sign-in is signed in on a terminal only`
   reads the terminal the dialogue was given)
+- [x] 1.2 `Stack.Dialogue` on the real Docker Compose, which no test ran: an exit status 130 is
+  `ErrDialogueInterrupted`, any other end is as it is (a regression test in `test/compose`)
 
 ## 2. One interface of the screen
 
