@@ -13,6 +13,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -173,6 +174,51 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 		if removals.Load() != 1 {
 			t.Errorf("the store was asked %d removals; want one", removals.Load())
 		}
+	})
+}
+
+// lingering are the servers in memory whose sign-in, once ended, returns only after release is closed.
+type lingering struct {
+	*connectorstest.Servers
+	release chan struct{}
+}
+
+func (s lingering) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
+	definitions, err := s.Servers.SignIn(ctx, srv, fetch)
+	<-s.release
+	return definitions, err
+}
+
+func TestPipelineTheCoresStopWaitsForASignInUnderWay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		release, closed := make(chan struct{}), make(chan struct{})
+		m, err := manager.New(manager.Dependencies{
+			Store: f.store, ToolStore: f.store, Servers: lingering{Servers: f.servers, release: release}, Registry: f.registry,
+			Featured: shipped, Keys: f.secrets, SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
+		}, manager.Config{PublicURL: publicURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		if err != nil {
+			t.Fatalf("manager.New = %v; want a manager", err)
+		}
+		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
+		}
+
+		go func() {
+			f.signIns.Close()
+			close(closed)
+		}()
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Errorf("Close returned while the sign-in ran; want it to wait for the sign-in's end")
+		default:
+		}
+		close(release)
+
+		<-closed
 	})
 }
 
