@@ -99,8 +99,8 @@ step SHALL go on to the model's next answer. The reply SHALL hold no tool part o
 - **GIVEN** the `native` engine with a transport whose first stream calls `delete_note` and whose second answers
   `I cannot.`, and a request that offers no tool
 - **WHEN** a step runs
-- **THEN** the second request carries the tool message `unknown tool "delete_note"`, and the step returns the reply
-  `I cannot.`
+- **THEN** the second request carries the tool message `[tool error]`, a line break and `unknown tool "delete_note"`,
+  and the step returns the reply `I cannot.`
 
 ### Requirement: One suite holds the contract of every engine
 `enginetest.Contract` SHALL be the one suite of the contract of `engine.Engine`: an answer, a tool call with its

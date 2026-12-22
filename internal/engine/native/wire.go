@@ -119,6 +119,19 @@ func messages(req engine.Request) []message {
 	return out
 }
 
+// errorMark is the line the content of a tool's response that is an error begins with: the chat completion protocol
+// has no field that tells the model a tool failed.
+const errorMark = "[tool error]\n"
+
+// toolMessage returns the provider's message of res, the response to the tool call id: the one a step sends after the
+// call and replays of the history alike.
+func toolMessage(id string, res tools.Result) message {
+	if res.IsError {
+		res.Content = errorMark + res.Content
+	}
+	return message{Role: "tool", ToolCallID: id, Content: res.Content}
+}
+
 func replayToolMessage(m dialog.Message) []message {
 	var out []message
 	var content, reasoning string
@@ -148,7 +161,7 @@ func replayToolMessage(m dialog.Message) []message {
 			if len(calls) > 0 {
 				flush()
 			}
-			out = append(out, message{Role: "tool", ToolCallID: p.ID, Content: p.Content})
+			out = append(out, toolMessage(p.ID, tools.Result{Content: p.Content, IsError: p.IsError}))
 		}
 	}
 	if len(calls) > 0 {
