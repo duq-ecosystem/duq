@@ -59,10 +59,10 @@ func TestAQuestionThatCannotBeAskedEndsWithItsError(t *testing.T) {
 	t.Parallel()
 	o, s := unattended(t, provider)
 	failure := errors.New("exit status 2")
-	s.failed = map[string]error{"status pair": failure}
+	s.failed = map[string]error{"status credential": failure}
 
 	if err := install.Unattended(t.Context(), o, provider); !errors.Is(err, failure) {
-		t.Errorf("Unattended with a failing status of pair = %v; want %v", err, failure)
+		t.Errorf("Unattended with a failing status of credential = %v; want %v", err, failure)
 	}
 	if err := install.Unattended(t.Context(), o, "nothing"); err == nil || !strings.Contains(err.Error(), `unknown engine "nothing"`) {
 		t.Errorf("Unattended on an engine that is no adapter = %v; want an error that names it", err)
