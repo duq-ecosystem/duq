@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"context"
@@ -6,12 +6,12 @@ import (
 	"net"
 )
 
-// readiness is the service manager's Unix datagram socket of NOTIFY_SOCKET, empty when the node runs under none; a
+// Readiness is the service manager's Unix datagram socket of NOTIFY_SOCKET, empty when the node runs under none; a
 // path that starts with '@' names an abstract socket.
-type readiness string
+type Readiness string
 
 // Ready sends the systemd readiness datagram READY=1 to the socket.
-func (socket readiness) Ready(ctx context.Context) error {
+func (socket Readiness) Ready(ctx context.Context) error {
 	if socket == "" {
 		return nil
 	}

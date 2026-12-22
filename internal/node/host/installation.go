@@ -1,4 +1,6 @@
-package main
+// Package host is the node's side of the machine: the switch of the engine of the installation, the readiness
+// notification of the service manager, and the installer of the node's unit.
+package host
 
 import (
 	"bytes"
@@ -12,13 +14,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
-// installation is the installation the node's own program lies in.
-type installation struct{}
+// Installation is the installation the node's own program lies in.
+type Installation struct{}
 
 // Switch runs duq switch engine, where duq is the program of that name in the directory of the node's own executable,
 // with the node's environment. It returns nil when the program exits with 0; otherwise an error whose text is what the
 // program wrote to its standard error, or the error of its start when it wrote nothing.
-func (installation) Switch(ctx context.Context, engine string) error {
+func (Installation) Switch(ctx context.Context, engine string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
