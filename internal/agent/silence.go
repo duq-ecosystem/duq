@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 )
@@ -10,27 +9,32 @@ import (
 // (NO_REPLY, docs.openclaw.ai/concepts/messages).
 const silence = "NO_REPLY"
 
-// trailingSilence matches a last line that is the marker, with the line break before it.
-var trailingSilence = regexp.MustCompile(`[\r\n]\s*(?i:` + regexp.QuoteMeta(silence) + `)\s*$`)
-
-// held reports whether an answer being written may still be the marker alone, so that none of it may be shown yet:
-// without its leading white space it is empty, a beginning of the marker in any letter case, or the marker with white
-// space after it. The rule is OpenClaw's (src/auto-reply/reply/streaming-directives.ts).
-func held(answer string) bool {
-	written := strings.ToUpper(strings.TrimLeftFunc(answer, unicode.IsSpace))
-	return strings.HasPrefix(silence, written) || strings.TrimSpace(written) == silence
+// marker reports whether the line is the marker in any letter case with only white space around it. The last line of
+// an unfinished answer is the marker also while it is no more than a beginning of it.
+func marker(line string, unfinished bool) bool {
+	line = strings.TrimSpace(line)
+	return strings.EqualFold(line, silence) || unfinished && len(line) < len(silence) && strings.EqualFold(line, silence[:len(line)])
 }
 
-// shown returns the text the owner is sent for the model's answer, and whether anything is sent. An answer that is
-// empty, white space or the marker, in any letter case and with white space around it, sends nothing. Otherwise a
-// first line that is the marker is removed and the rest sent unchanged; failing that, a last line that is the marker
-// is removed. Any other marker is text.
-func shown(answer string) (string, bool) {
-	if trimmed := strings.TrimSpace(answer); trimmed == "" || strings.EqualFold(trimmed, silence) {
+// visible returns what the owner sees of the model's answer, finished or still being written, and whether there is
+// anything to see. It is the one place that decides it: the last non-blank line, when it is the marker, is left out
+// with the white space before it; then the first non-blank line, when it is the marker, is left out with the blank
+// lines before it; what is left is unchanged, and nothing is seen of white space alone. Any other marker is text.
+func visible(answer string, unfinished bool) (string, bool) {
+	body := strings.TrimRightFunc(answer, unicode.IsSpace)
+	if last := strings.LastIndexAny(body, "\r\n") + 1; marker(body[last:], unfinished) {
+		answer = strings.TrimRightFunc(body[:last], unicode.IsSpace)
+	}
+	if first, rest, _ := strings.Cut(strings.TrimLeftFunc(answer, unicode.IsSpace), "\n"); marker(first, false) {
+		answer = rest
+	}
+	if strings.TrimSpace(answer) == "" {
 		return "", false
 	}
-	if first, rest, ok := strings.Cut(answer, "\n"); ok && strings.EqualFold(first, silence) {
-		return rest, true
-	}
-	return trailingSilence.ReplaceAllString(answer, ""), true
+	return answer, true
+}
+
+// shown returns the text the owner is sent for the model's finished answer, and whether anything is sent.
+func shown(answer string) (string, bool) {
+	return visible(answer, false)
 }
