@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
 // Host starts the programs of an installation on the machine.
@@ -46,11 +48,6 @@ type Core struct {
 	Transport http.RoundTripper
 }
 
-// exitError is the error of a command that ended with the status it holds, other than 0.
-type exitError int
-
-func (e exitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
-
 var (
 	_ install.Stack   = Stack{}
 	_ install.Machine = Machine{}
@@ -70,7 +67,7 @@ func (s Stack) InCore(ctx context.Context, stdin string, args ...string) error {
 // Status runs duq <command> --status in a new container of the service without input, for a status asks nothing, and
 // reads its exit status as yes or no.
 func (s Stack) Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error) {
-	return answer(s.run(ctx, nil, stdout, stderr, nil, "docker", oneOff(s.Dir, false, service, command, "--status")...))
+	return answer(s.run(ctx, nil, stdout, stderr, nil, "docker", oneOff(s.Dir, false, service, command, "--"+programs.StatusFlag)...))
 }
 
 // Dialogue runs duq <command> in a new container of the service on the installer's streams, with a terminal of the
@@ -91,19 +88,20 @@ func oneOff(dir string, terminal bool, service string, args ...string) []string 
 	return append(append(run, service), args...)
 }
 
-// answer reads the end of a status command: yes for the exit status 0, no for 1, and any other end an error.
+// answer reads the end of a status command: yes for the exit status 0, no for programs.StatusNo, and any other end,
+// the exit status 1 of Docker's own failure included, an error.
 func answer(err error) (bool, error) {
-	var exit exitError
-	if errors.As(err, &exit) && exit == 1 {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == programs.StatusNo {
 		return false, nil
 	}
 	return err == nil, err
 }
 
-// ended reads the end of a dialogue: install.InterruptedStatus is install.ErrDialogueInterrupted.
+// ended reads the end of a dialogue: programs.StatusInterrupted is install.ErrDialogueInterrupted.
 func ended(err error) error {
-	var exit exitError
-	if errors.As(err, &exit) && exit == install.InterruptedStatus {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == programs.StatusInterrupted {
 		return install.ErrDialogueInterrupted
 	}
 	return err
@@ -120,16 +118,20 @@ func (m Machine) Pull(ctx context.Context, image string) error {
 	return m.run(ctx, nil, m.Out, m.Err, nil, "docker", "pull", "--quiet", image)
 }
 
-// CopyProgram copies duq of ProgramDir in image, through a container it removes whether the copy succeeded or not,
-// and renames it over path, so that a running program keeps its own file.
-func (m Machine) CopyProgram(ctx context.Context, image, path string) (err error) {
-	var created, archive bytes.Buffer
-	if err := m.run(ctx, nil, &created, m.Err, nil, "docker", "create", image); err != nil {
+// CopyProgram copies the program name of ProgramDir in image, through a container named for this copy that it removes
+// by that name whether the copy succeeded, failed or was interrupted, its creation included, and renames it over
+// path, so that a running program keeps its own file. The standard error of its commands goes to stderr.
+func (m Machine) CopyProgram(ctx context.Context, stderr io.Writer, image, name, path string) (err error) {
+	container := "duq-copy-" + strings.ToLower(rand.Text())
+	defer func() {
+		err = errors.Join(err, m.run(context.WithoutCancel(ctx), nil, io.Discard, stderr, nil,
+			"docker", "rm", "--force", container))
+	}()
+	var archive bytes.Buffer
+	if err := m.run(ctx, nil, io.Discard, stderr, nil, "docker", "create", "--name", container, image); err != nil {
 		return err
 	}
-	container := strings.TrimSpace(created.String())
-	defer func() { err = errors.Join(err, m.run(ctx, nil, io.Discard, m.Err, nil, "docker", "rm", container)) }()
-	if err := m.run(ctx, nil, &archive, m.Err, nil, "docker", "cp", container+":"+install.ProgramDir+"/duq", "-"); err != nil {
+	if err := m.run(ctx, nil, &archive, stderr, nil, "docker", "cp", container+":"+install.ProgramDir+"/"+name, "-"); err != nil {
 		return err
 	}
 	files := tar.NewReader(&archive)
@@ -169,18 +171,14 @@ func (c Core) Version(ctx context.Context, port, path string) (version string, e
 }
 
 // run runs the program name with args in the install directory, with the environment of the installation and the
-// lines of extra. A failure names its command line; a command that ended with a status other than 0 is an exitError.
+// lines of extra. A failure names its command line and wraps its error, the *exec.ExitError of a command that ended
+// with a status other than 0.
 func (s Host) run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the installer's commands are named by the installer.
 	cmd.Dir = s.Dir
 	cmd.Env = append(append(make([]string, 0, len(s.Environ)+len(extra)), s.Environ...), extra...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	err := cmd.Run()
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		err = exitError(exitErr.ExitCode())
-	}
-	if err != nil {
+	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
 	}
 	return nil

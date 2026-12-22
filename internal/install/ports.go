@@ -64,10 +64,11 @@ type Stack interface {
 	// InCore runs duq with args in a new container of the core, stdin on its standard input.
 	InCore(ctx context.Context, stdin string, args ...string) error
 	// Status runs duq <command> --status in a new container of the service, with its output on stdout and stderr, and
-	// returns true for the exit status 0 and false for 1; any other end is an error that names the command.
+	// returns true for the exit status 0 and false for programs.StatusNo; any other end is an error that names the
+	// command.
 	Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error)
 	// Dialogue runs duq <command> in a new container of the service on the installer's terminal; the exit status
-	// InterruptedStatus, of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
+	// programs.StatusInterrupted, of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
 	Dialogue(ctx context.Context, service, command string) error
 }
 
@@ -78,8 +79,9 @@ type Machine interface {
 	Run(ctx context.Context, env []string, stdout, stderr io.Writer, program string, args ...string) error
 	// Pull pulls image.
 	Pull(ctx context.Context, image string) error
-	// CopyProgram puts duq of ProgramDir in image at path and leaves no container.
-	CopyProgram(ctx context.Context, image, path string) error
+	// CopyProgram puts the program name of ProgramDir in image at path, renamed over it, and leaves no container; the
+	// standard error of its commands goes to stderr.
+	CopyProgram(ctx context.Context, stderr io.Writer, image, name, path string) error
 }
 
 // Core is the installed core.

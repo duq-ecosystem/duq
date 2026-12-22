@@ -20,15 +20,17 @@ main() {
 	mkdir -p "$DUQ_DIR"
 	container=$(docker create "$DUQ_IMAGE")
 	copied=0
-	docker cp --quiet "$container:/usr/local/bin/duq" "$DUQ_DIR/duq" || copied=$?
+	docker cp --quiet "$container:/usr/local/bin/duq" "$DUQ_DIR/duq.new" || copied=$?
 	docker rm "$container" >/dev/null
 	[ "$copied" = 0 ] || exit "$copied"
+	# A rename replaces the program whole: a running duq keeps its own file.
+	mv -f "$DUQ_DIR/duq.new" "$DUQ_DIR/duq"
 	export DUQ_IMAGE
 	# Piped into sh, the script's standard input is the script itself: the questions are asked on the terminal.
 	if [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then
-		exec "$DUQ_DIR/duq" install --dir "$DUQ_DIR" </dev/tty
+		exec "$DUQ_DIR/duq" install </dev/tty
 	fi
-	exec "$DUQ_DIR/duq" install --dir "$DUQ_DIR"
+	exec "$DUQ_DIR/duq" install
 }
 
 main "$@"

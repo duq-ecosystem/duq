@@ -16,13 +16,14 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
+	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // loginCommand declares the flag --status of the command login.
 func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
-	status := flags.Bool("status", false, "exit with 0 when the runtime is signed in, with 1 when it is not, and with 2 on an error")
+	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when the runtime is signed in, with 3 when it is not, and with 2 on an error")
 	return func(ctx context.Context) error {
 		if *status {
 			return interrupted(ctx, exitStatus(p.signedIn(ctx)))

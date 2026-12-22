@@ -36,6 +36,12 @@ func TestMain(m *testing.M) {
 	if testing.Short() {
 		os.Exit(0)
 	}
+	// The test library reads its configuration once, at its first call: the run starts no reaper container, whose
+	// image the repository does not pin, and setUp removes the one container it starts.
+	if err := os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true"); err != nil {
+		fmt.Fprintln(os.Stderr, "integration:", err)
+		os.Exit(1)
+	}
 	code, err := setUp(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "integration:", err)

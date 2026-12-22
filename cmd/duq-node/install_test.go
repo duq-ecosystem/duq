@@ -55,9 +55,20 @@ func TestInstallRefusesAMissingEnvironmentFile(t *testing.T) {
 	t.Parallel()
 	in := newInstaller(t)
 	code, stderr := runNode(t, "rev", nil, "install", "--env-file", "/nonexistent/.env", "--unit-dir", in.unitDir)
-	if code != 1 || stderr != "duq-node: --env-file is not a regular file: /nonexistent/.env\n" || len(in.units(t)) != 0 {
+	if code != 1 || stderr != "duq-node: stat /nonexistent/.env: no such file or directory\n" || len(in.units(t)) != 0 {
 		t.Errorf("duq-node install --env-file /nonexistent/.env = %d, stderr %q, units %v; want 1, the missing file and no unit",
 			code, stderr, in.units(t))
+	}
+}
+
+// Pipeline: Install with an environment file that is a directory.
+func TestInstallRefusesAnEnvironmentFileThatIsADirectory(t *testing.T) {
+	t.Parallel()
+	in := newInstaller(t)
+	dir := t.TempDir()
+	code, stderr := runNode(t, "rev", nil, "install", "--env-file", dir, "--unit-dir", in.unitDir)
+	if want := "duq-node: --env-file is not a regular file: " + dir + "\n"; code != 1 || stderr != want || len(in.units(t)) != 0 {
+		t.Errorf("duq-node install --env-file %s = %d, stderr %q, units %v; want 1, %q and no unit", dir, code, stderr, in.units(t), want)
 	}
 }
 

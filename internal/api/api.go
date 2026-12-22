@@ -12,13 +12,12 @@ import (
 	"net/http"
 
 	"github.com/felixge/httpsnoop"
+
+	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
-// HealthPath is the path of the core's health check.
-const HealthPath = "/health"
-
 // healthRoute is the route of the health check, whose answer 200 is not logged.
-const healthRoute = "GET " + HealthPath
+const healthRoute = "GET " + programs.HealthPath
 
 // requestIDHeader is the header that carries the identifier of a request in its response.
 const requestIDHeader = "X-Request-Id"
@@ -28,7 +27,7 @@ const requestIDHeader = "X-Request-Id"
 func Core(log *slog.Logger, ping func(ctx context.Context) error, revision string, nodes informer) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(healthRoute, health(log, ping, revision))
-	mux.Handle("GET /nodes/{name}", lookup(nodes))
+	mux.Handle("GET "+programs.NodePath("{name}"), lookup(nodes))
 	return withRequestID(log, mux, healthRoute)
 }
 

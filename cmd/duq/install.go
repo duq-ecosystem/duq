@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
-	"fmt"
-	"path/filepath"
+	"slices"
+	"strings"
 
 	channelregistry "github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -15,19 +14,12 @@ import (
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
 
-// installCommand declares the flag --dir of the command install.
-func (p program) installCommand(flags *flag.FlagSet) func(context.Context) error {
-	dir := flags.String("dir", "", "absolute path of the install directory")
-	return func(ctx context.Context) error { return p.install(ctx, *dir) }
-}
-
-// install installs Duq into dir, or upgrades the installation there, asking on the terminal of the process.
-func (p program) install(ctx context.Context, dir string) error {
-	switch {
-	case dir == "":
-		return errors.New("--dir is required")
-	case !filepath.IsAbs(dir):
-		return fmt.Errorf("--dir must be an absolute path: %s", dir)
+// install installs Duq into the install directory, the directory of the running program, or upgrades the installation
+// there, asking on the terminal of the process.
+func (p program) install(ctx context.Context) error {
+	dir, err := p.installDir()
+	if err != nil {
+		return err
 	}
 	o, err := p.installation(dir)
 	if err != nil {
@@ -40,12 +32,21 @@ func (p program) install(ctx context.Context, dir string) error {
 	return err
 }
 
-// host returns the programs of the install directory dir, run with the streams of the process.
+// host returns the programs of the install directory dir, run with the machine's variables and the streams of the
+// process.
 func (p program) host(dir string) compose.Host {
-	return compose.Host{Dir: dir, Environ: p.environ, In: p.in, Out: p.out, Err: p.err}
+	return compose.Host{Dir: dir, Environ: machineEnvironment(p.environ), In: p.in, Out: p.out, Err: p.err}
 }
 
-// installation returns the options of the installer and of a switch in the install directory dir, on the terminal of
+// machineEnvironment returns the lines of environ whose name starts with neither DUQ_ nor COMPOSE_: Docker Compose
+// reads every variable of the stack from .env alone.
+func machineEnvironment(environ []string) []string {
+	return slices.DeleteFunc(slices.Clone(environ), func(line string) bool {
+		return strings.HasPrefix(line, "DUQ_") || strings.HasPrefix(line, "COMPOSE_")
+	})
+}
+
+// installation returns the options of the installer in the install directory dir, on the terminal of
 // the process, with the stack and the machine of dir.
 func (p program) installation(dir string) (install.Options, error) {
 	home, err := p.home()

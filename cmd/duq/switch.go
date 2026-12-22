@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/install/compose"
 )
 
 // errSwitchUsage ends duq switch whose arguments are not one engine.
@@ -20,11 +22,12 @@ func (p program) switchEngine(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	o, err := p.installation(dir)
+	home, err := p.home()
 	if err != nil {
 		return err
 	}
 	return interrupted(ctx, install.Switch(ctx, install.SwitchOptions{
-		Dir: o.Dir, Out: p.out, Err: p.err, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+		Dir: dir, Out: p.out, Err: p.err, Home: home, Stack: compose.Stack{Host: p.host(dir)},
+		Engines: registry.Adapters(),
 	}, args[0]))
 }

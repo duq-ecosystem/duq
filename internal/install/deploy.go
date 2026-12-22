@@ -7,6 +7,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
 // DeployOptions is what a deployment runs with.
@@ -38,16 +40,16 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 		return err
 	}
 	program := filepath.Join(o.Dir, "duq")
-	if err := o.Machine.CopyProgram(ctx, image, program); err != nil {
+	if err := o.Machine.CopyProgram(ctx, o.Err, image, "duq", program); err != nil {
 		return err
 	}
-	if err := o.Machine.Run(ctx, []string{keyImage + "=" + image}, o.Out, o.Err, program, "install", "--dir", o.Dir); err != nil {
+	if err := o.Machine.Run(ctx, []string{keyImage + "=" + image}, o.Out, o.Err, program, programs.Install); err != nil {
 		return err
 	}
 	if env, err = installed(o.Dir); err != nil {
 		return err
 	}
-	for _, path := range []string{"/health", "/nodes/" + env[keyNodeName]} {
+	for _, path := range []string{programs.HealthPath, programs.NodePath(env[keyNodeName])} {
 		version, err := o.Core.Version(ctx, env[keyHTTPPort], path)
 		if err != nil {
 			return err

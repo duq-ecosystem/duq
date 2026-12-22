@@ -36,6 +36,8 @@ type stack struct {
 	no          []string
 	failed      map[string]error
 	runtimePath string
+	// copyStderr is what a copy of a program writes to its standard error.
+	copyStderr string
 }
 
 func (s *stack) Compose(_ context.Context, args []string, _, _ io.Writer) error {
@@ -76,7 +78,12 @@ func (s *stack) Run(_ context.Context, env []string, _, _ io.Writer, program str
 
 func (s *stack) Pull(context.Context, string) error { return nil }
 
-func (s *stack) CopyProgram(context.Context, string, string) error { return nil }
+// CopyProgram records the copy and writes copyStderr to stderr, as Docker writes what it reports there.
+func (s *stack) CopyProgram(_ context.Context, stderr io.Writer, image, name, path string) error {
+	s.calls = append(s.calls, call{kind: "copy", args: image + " " + name + " " + path})
+	_, err := io.WriteString(stderr, s.copyStderr)
+	return err
+}
 
 // The engine adapters of the tests: one with a runtime and one of a provider.
 const (

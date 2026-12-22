@@ -53,12 +53,9 @@ func (p plainSignIn) Check(ctx context.Context, run func(ctx context.Context) er
 
 // Ask asks with the question until a line is not empty.
 func (p plainSignIn) Ask(ctx context.Context, question string) (string, error) {
-	for {
-		answer, err := p.ask(ctx, question+": ")
-		if err != nil || answer != "" {
-			return answer, err
-		}
-	}
+	return p.until(ctx, question+": ", func(_ context.Context, answer string) (string, bool, error) {
+		return answer, answer != "", nil
+	})
 }
 
 // Header prints nothing.
@@ -76,34 +73,43 @@ func (p *Plain) Choose(ctx context.Context, question string, options []install.O
 			return "", err
 		}
 	}
-	prompt := fmt.Sprintf("%s [1-%d]: ", question, len(options))
+	return p.until(ctx, fmt.Sprintf("%s [1-%d]: ", question, len(options)), func(_ context.Context, answer string) (string, bool, error) {
+		if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(options) {
+			return options[n-1].Name, true, nil
+		}
+		return "", false, nil
+	})
+}
+
+// Ask asks with the question's prompt until check accepts the answer, printing each problem as a line.
+func (p *Plain) Ask(ctx context.Context, question install.Question, check install.Check) (string, error) {
+	return p.until(ctx, question.Prompt, func(ctx context.Context, answer string) (string, bool, error) {
+		problem, err := check(ctx, answer)
+		if problem == "" {
+			return answer, true, err
+		}
+		return problem, false, err
+	})
+}
+
+// until asks with the prompt until accept accepts an answer, and returns what accept returned for it. A refusal prints
+// the line accept returned with it, when it returned one.
+func (p *Plain) until(ctx context.Context, prompt string, accept func(ctx context.Context, answer string) (string, bool, error)) (string, error) {
 	for {
 		answer, err := p.ask(ctx, prompt)
 		if err != nil {
 			return "", err
 		}
-		if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(options) {
-			return options[n-1].Name, nil
-		}
-	}
-}
-
-// Ask asks with the question's prompt until check accepts the answer, printing each problem as a line.
-func (p *Plain) Ask(ctx context.Context, question install.Question, check install.Check) (string, error) {
-	for {
-		answer, err := p.ask(ctx, question.Prompt)
-		if err != nil {
-			return "", err
-		}
-		problem, err := check(ctx, answer)
+		value, accepted, err := accept(ctx, answer)
 		switch {
 		case err != nil:
 			return "", err
-		case problem == "":
-			return answer, nil
-		}
-		if _, err := fmt.Fprintln(p.out, problem); err != nil {
-			return "", err
+		case accepted:
+			return value, nil
+		case value != "":
+			if _, err := fmt.Fprintln(p.out, value); err != nil {
+				return "", err
+			}
 		}
 	}
 }

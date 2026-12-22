@@ -39,7 +39,7 @@ func (p program) node(ctx context.Context) (err error) {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *config) any { return &c.CoreAddr }), err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	service := node.NewService(cfg.Name, p.revision, slog.New(slog.NewJSONHandler(p.out, nil)), installation(p.env),
+	service := node.NewService(cfg.Name, p.revision, slog.New(slog.NewJSONHandler(p.out, nil)), installation{},
 		readiness(cfg.NotifySocket))
 	return node.Run(ctx, conn, service, cfg.Key)
 }

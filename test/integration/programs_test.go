@@ -22,11 +22,11 @@ const revision = "integration"
 var (
 	// binDir holds the programs built for the run; empty until a test needs them.
 	binDir string
-	// built builds the programs once, for the first test that needs them.
+	// built builds the program once, for the first test that needs it.
 	built = sync.OnceValue(buildPrograms)
 )
 
-// buildPrograms builds duq and duq-node under the race detector into a directory of their own, with the revision.
+// buildPrograms builds duq under the race detector into a directory of its own, with the revision.
 func buildPrograms() error {
 	dir, err := os.MkdirTemp("", "duq-integration-")
 	if err != nil {
@@ -34,7 +34,7 @@ func buildPrograms() error {
 	}
 	binDir = dir
 	cmd := exec.CommandContext(context.Background(), "go", "build", "-race", "-buildvcs=false", "-o", dir+string(filepath.Separator), //nolint:gosec // G204: the Go toolchain building this repository's programs.
-		"-ldflags", "-X github.com/duq-ecosystem/duq/internal/version.Revision="+revision, "./cmd/duq", "./cmd/duq-node")
+		"-ldflags", "-X github.com/duq-ecosystem/duq/internal/version.Revision="+revision, "./cmd/duq")
 	cmd.Dir = repoRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w\n%s", err, out)
@@ -52,13 +52,13 @@ func removeBuilds() {
 	}
 }
 
-// binary returns the path of the built program name, duq or duq-node.
-func binary(t *testing.T, name string) string {
+// binary returns the path of the built program duq.
+func binary(t *testing.T) string {
 	t.Helper()
 	if err := built(); err != nil {
 		t.Fatalf("build the programs: %v", err)
 	}
-	return filepath.Join(binDir, name)
+	return filepath.Join(binDir, "duq")
 }
 
 // proc is a program started by a test. Its standard output is read line by line by the test; its standard error is

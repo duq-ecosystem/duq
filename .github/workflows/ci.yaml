@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  merge_group:
+    types: [checks_requested]
 
 defaults:
   run:
@@ -14,18 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     # A push to master is stopped the moment its job has run for two minutes.
     timeout-minutes: ${{ (github.event_name == 'push') && 2 || 30 }}
-    # A push to master of this repository deploys in its last step: the job takes the environment production, whose
-    # secrets the deployment uses and which admits master only, and runs one at a time with the other deployments.
-    # Every other run takes no environment and runs alone in its group.
-    environment: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq') && 'production' || '' }}
-    concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq') && 'deploy-production' || github.run_id }}
-      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
     env:
-      BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+      BASE: >-
+        ${{ github.event_name == 'push' && github.event.before
+        || github.event_name == 'merge_group' && github.event.merge_group.base_sha
+        || github.event.pull_request.base.sha }}
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       # The race detector's pause of one second at the exit of every race-built process is dropped; races that
       # happened before the exit are still reported.
@@ -102,29 +100,6 @@ jobs:
         if: env.PUBLISH == 'true'
         run: docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
-      - name: Deploy
-        if: env.PUBLISH == 'true' && github.repository == 'duq-ecosystem/duq'
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-        run: |
-          head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/master)
-          if [ "${head%%[[:space:]]*}" != "$GITHUB_SHA" ]; then
-            echo "superseded by a newer push"
-            exit 0
-          fi
-          umask 077
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
-
-  # A green push to master of this repository releases the version of its commit, read from internal/version/VERSION,
-  # when that version has no tag yet: the image the job check published gets the tags of the version and latest, and
-  # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the
-  # commit. The job alone holds a token that writes the repository, and one release runs at a time.
   # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
   # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis
   # of a pull request is compared with. It is given what the tests of the job check covered. A merge group is not
@@ -155,11 +130,18 @@ jobs:
         with:
           args: -Dsonar.qualitygate.wait=true
 
+  # A green push to master of this repository deploys its commit, outside the limit of the job check, and then releases
+  # the version of its commit, read from internal/version/VERSION, when that version has no tag yet: the image the job
+  # check published gets the tags of the version and latest, and the GitHub release of the version, whose notes are
+  # internal/version/notes/<version>.md, creates its tag on the commit. The job takes the environment production,
+  # whose secrets the deployment uses and which admits master only; it alone holds a token that writes the repository,
+  # and one of it runs at a time.
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    environment: production
     concurrency:
       group: release
       cancel-in-progress: false
@@ -169,6 +151,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Deploy
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/master)
+          if [ "${head%%[[:space:]]*}" != "$GITHUB_SHA" ]; then
+            echo "superseded by a newer push"
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
       - name: Release
         env:

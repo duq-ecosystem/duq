@@ -7,7 +7,7 @@ name: environment
 # foundation spec lets master pull from gcr.io, and asks a copy of Docker Hub's images only.
 on:
   push:
-    branches-ignore: [master]
+    branches-ignore: [master, 'gh-readonly-queue/**']
 
 defaults:
   run:
@@ -24,25 +24,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # A Docker Hub image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
-      # with the digest of the original. The image the test library starts beside its containers is named by the
-      # library, read with the pinned Go of the Dockerfile. A copy that the registry lacks is made from Docker Hub; the
-      # digest in its name proves it is the same.
+      # with the digest of the original. A copy that the registry lacks is made from Docker Hub; the digest in its name
+      # proves it is the same.
       - name: Copy the upstream images
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           mirror=ghcr.io/duq-ecosystem/mirror
-          builder=$(sed -n 's/^ARG BUILDER=//p' Dockerfile)
-          reaper=$(docker run --rm --volume "$PWD:/src:ro" --workdir /src "docker.io/${builder#"$mirror/"}" \
-            sh -c 'go mod download "$0" && cat "$(go list -m -f "{{.Dir}}" "$0")/internal/config/config.go"' \
-            github.com/testcontainers/testcontainers-go | sed -n 's/^const ReaperDefaultImage = "\(.*\)"$/\1/p')
-          [ -n "$reaper" ]
-          {
-            grep -ohE "$mirror/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" \
-              Dockerfile build/ci/Dockerfile deploy/compose.yaml .github/workflows/*.yaml .github/actions/*/action.yaml
-            echo "$mirror/$reaper"
-          } | sort -u | while read -r copy; do
+          grep -ohE "$mirror/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" \
+            Dockerfile build/ci/Dockerfile deploy/compose.yaml .github/workflows/*.yaml .github/actions/*/action.yaml |
+            sort -u | while read -r copy; do
             if docker buildx imagetools inspect "$copy" > /dev/null 2>&1; then
               echo "$copy exists"
               continue

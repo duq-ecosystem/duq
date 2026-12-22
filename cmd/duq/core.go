@@ -194,17 +194,14 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	db, err := p.openStore(ctx)
-	if err != nil {
-		return err
-	}
-	defer db.close()
-	s, err := p.server(ctx, cfg, db, log)
-	if err != nil {
-		return err
-	}
-	defer s.signIns.Close()
-	return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
+	return p.withStore(ctx, func(db database) error {
+		s, err := p.server(ctx, cfg, db, log)
+		if err != nil {
+			return err
+		}
+		defer s.signIns.Close()
+		return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
+	})
 }
 
 // setup is the core's configuration, read from the environment and checked before anything outside the process is

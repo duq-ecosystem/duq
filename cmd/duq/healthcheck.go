@@ -6,8 +6,8 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/duq-ecosystem/duq/internal/api"
 	"github.com/duq-ecosystem/duq/internal/environment"
+	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
 // HealthcheckConfig is the address of the core's HTTP server. It is exported because the core's configuration embeds
@@ -29,7 +29,7 @@ func (p program) healthcheck(ctx context.Context) error {
 	if host == "" {
 		host = "localhost"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+api.HealthPath, nil) // NOSONAR: loopback, no TLS inside the container
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+programs.HealthPath, nil) // NOSONAR: loopback, no TLS inside the container
 	if err != nil {
 		return err
 	}

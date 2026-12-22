@@ -42,16 +42,3 @@ func TestAPersonWhoSendsThePairingCodeBecomesTheOwner(t *testing.T) {
 		t.Errorf("identity Owner() = %+v, %v, %v; want %+v, true, nil", accounts, ok, err, want)
 	}
 }
-
-func TestThePersonOfAnIdentifierBecomesTheOwner(t *testing.T) {
-	t.Parallel()
-	ids := identitytest.New()
-	if err := pairing.OwnerByIdentifier(t.Context(), ids, "chat", "42"); err != nil {
-		t.Fatalf("OwnerByIdentifier(chat, 42) = %v; want nil", err)
-	}
-	_, accounts, ok, err := ids.Owner(t.Context())
-	if want := []identity.Account{{Channel: "chat", ExternalID: "42", Address: "42"}}; err != nil || !ok ||
-		!slices.Equal(accounts, want) {
-		t.Errorf("identity Owner() = %+v, %v, %v; want %+v, true, nil", accounts, ok, err, want)
-	}
-}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -96,8 +97,8 @@ func (e *codedError) Error() string { return e.err.Error() }
 
 func (e *codedError) Unwrap() error { return e.err }
 
-// errStatus is an answer that the exit status 1 gives alone: nothing is printed.
-var errStatus = &codedError{code: 1, silent: true, err: errors.New("exit status 1")}
+// errStatus is the answer no of a --status, which the exit status programs.StatusNo gives alone: nothing is printed.
+var errStatus = &codedError{code: programs.StatusNo, silent: true, err: errors.New("no")}
 
 // exitStatus returns the end of a --status: an error that ends the program with the exit status 2 when err is not
 // nil, so that it is told apart from errStatus, which ends it when ok is not set.
@@ -112,11 +113,11 @@ func exitStatus(ok bool, err error) error {
 }
 
 // errInterrupted ends a command that SIGINT or SIGTERM stopped with the conventional exit status of an interrupt.
-var errInterrupted = &codedError{code: install.InterruptedStatus, err: errors.New("interrupted")}
+var errInterrupted = &codedError{code: programs.StatusInterrupted, err: errors.New("interrupted")}
 
 // errInterruptedShown ends with the exit status of an interrupt a command whose dialogue in another process was
 // stopped with Ctrl-C: that process has printed `duq: interrupted`, so nothing more is printed.
-var errInterruptedShown = &codedError{code: install.InterruptedStatus, silent: true, err: errors.New("interrupted")}
+var errInterruptedShown = &codedError{code: programs.StatusInterrupted, silent: true, err: errors.New("interrupted")}
 
 // interrupted returns the end of a command that waits for the owner, given the error it returned in ctx, which SIGINT
 // and SIGTERM cancel. A command that failed once a signal had arrived was stopped by it, whatever the step it was at
@@ -132,15 +133,15 @@ func interrupted(ctx context.Context, err error) error {
 // commands returns the commands by name, each run with the arguments that follow its name.
 func (p program) commands() map[string]func(ctx context.Context, args []string) error {
 	return map[string]func(context.Context, []string) error{
-		"healthcheck": flagged(func(*flag.FlagSet) func(context.Context) error { return p.healthcheck }),
-		"login":       flagged(p.loginCommand),
-		"install":     flagged(p.installCommand),
-		"pair":        flagged(p.pairCommand),
-		"credential":  flagged(p.credentialCommand),
-		"node":        flagged(p.nodeCommand),
-		"deploy":      p.deploy,
-		"switch":      p.switchEngine,
-		"engine":      p.engine,
+		"healthcheck":       flagged(func(*flag.FlagSet) func(context.Context) error { return p.healthcheck }),
+		programs.Login:      flagged(p.loginCommand),
+		programs.Install:    flagged(func(*flag.FlagSet) func(context.Context) error { return p.install }),
+		programs.Pair:       flagged(p.pairCommand),
+		programs.Credential: flagged(p.credentialCommand),
+		programs.Node:       flagged(p.nodeCommand),
+		"deploy":            p.deploy,
+		programs.Switch:     p.switchEngine,
+		"engine":            p.engine,
 	}
 }
 
