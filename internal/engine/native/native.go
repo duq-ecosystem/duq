@@ -107,7 +107,7 @@ func finished(reason string) (bool, error) {
 	case "content_filter":
 		return false, engine.ErrRefused
 	}
-	return false, fmt.Errorf("the model call ended early: %s.", reason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	return false, fmt.Errorf("the model call ended early: %s.", reason)
 }
 
 func (e *Engine) complete(ctx context.Context, key string, req completionRequest, written *step.Written) (chunk, error) {
