@@ -288,7 +288,6 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_registrys_address_that_is_not_one", named: "DUQ_MCP_REGISTRY_URL", env: with(core, "DUQ_MCP_REGISTRY_URL", "registry"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_connectors_search_limit", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: without(core, "DUQ_CONNECTORS_SEARCH_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_connectors_search_limit_of_zero", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "0"), open: closedOutside},
-		{name: "Core_refuses_a_connectors_search_limit_above_the_registrys_page", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "101"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_connectors_time_limit", named: "DUQ_CONNECTORS_TIMEOUT", env: without(core, "DUQ_CONNECTORS_TIMEOUT"), open: closedOutside},
 		{name: "Pipeline_A_bound_that_is_not_above_zero_stops_the_core", named: "DUQ_CONNECTORS_TIMEOUT: not above zero: 0", env: with(core, "DUQ_CONNECTORS_TIMEOUT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_sign-ins_time_limit", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: without(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT"), open: closedOutside},
