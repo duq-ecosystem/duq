@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/node"
@@ -20,19 +21,23 @@ type config struct {
 }
 
 // node reads the configuration from the environment and runs the node over its tunnel to the core until ctx ends,
-// logging to the standard output.
-func (p program) node(ctx context.Context) (err error) {
+// logging to the standard output. The installation it switches is the directory of executable, its links resolved.
+func (p program) node(ctx context.Context, executable string) (err error) {
 	var cfg config
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
-	conn, err := dialCore(cfg.CoreAddr)
+	self, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return err
+	}
+	conn, err := p.open.dial(cfg.CoreAddr)
 	if err != nil {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.CoreAddr }), err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	return node.Run(ctx, conn, node.Node{
 		Name: cfg.Name, Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
-		SwitchEngine: host.Installation{}.Switch, TellReady: host.Readiness(cfg.NotifySocket).Ready,
+		SwitchEngine: host.Installation(filepath.Dir(self)).Switch, TellReady: host.Readiness(cfg.NotifySocket).Ready,
 	}, cfg.Key)
 }

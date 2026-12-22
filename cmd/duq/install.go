@@ -53,8 +53,8 @@ func (p program) installation(dir string) (install.Options, error) {
 	return install.Options{
 		Dir: dir, Env: p.env, Home: home, Terminal: display.Terminal,
 		Screen:       screen.For(display, p.in, p.out, p.err, p.environ),
-		Stack:        compose.Stack{Host: p.host(dir), In: p.in, Terminal: display.Terminal},
-		Machine:      compose.Machine{Host: p.host(dir)},
+		Stack:        p.open.stack(compose.Stack{Host: p.host(dir), In: p.in, Terminal: display.Terminal}),
+		Machine:      p.open.machine(compose.Machine{Host: p.host(dir)}),
 		Engines:      registry.Adapters(),
 		Channels:     channelregistry.Adapters(p.open.transport),
 		StoreKeySize: secretspg.KeySize,

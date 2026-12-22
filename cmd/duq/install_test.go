@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/compose"
 )
 
@@ -12,18 +13,24 @@ import (
 // deployment, which builds its stack and its machine.
 func TestAVariableOfDuqInTheInstallersEnvironmentReachesNoProgramItStarts(t *testing.T) {
 	t.Parallel()
+	var stack compose.Stack
+	var machine compose.Machine
 	p := program{environ: []string{"PATH=/usr/bin", "HOME=/root", "DOCKER_HOST=unix:///run/docker.sock",
-		"DUQ_HTTP_PORT=9999", "DUQ_TELEGRAM_BOT_TOKEN=secret", "COMPOSE_PROFILES=runtime"}}
+		"DUQ_HTTP_PORT=9999", "DUQ_TELEGRAM_BOT_TOKEN=secret", "COMPOSE_PROFILES=runtime"},
+		open: outside{
+			stack: func(s compose.Stack) install.Stack {
+				stack = s
+				return s
+			},
+			machine: func(m compose.Machine) install.Machine {
+				machine = m
+				return m
+			},
+		}}
 	want := []string{"PATH=/usr/bin", "HOME=/root", "DOCKER_HOST=unix:///run/docker.sock"}
 
-	deployment := p.deployment("/opt/duq")
+	p.deployment("/opt/duq")
 
-	stack, isStack := deployment.Stack.(compose.Stack)
-	machine, isMachine := deployment.Machine.(compose.Machine)
-	if !isStack || !isMachine {
-		t.Fatalf("the stack and the machine of a deployment are %T and %T; want those of Docker Compose and the host",
-			deployment.Stack, deployment.Machine)
-	}
 	for name, got := range map[string][]string{
 		"the installer's and the switch's programs": p.host("/opt/duq").Environ,
 		"the deployment's stack":                    stack.Environ,

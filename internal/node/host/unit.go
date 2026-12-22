@@ -43,9 +43,9 @@ func unitText(envFile, executable string) []byte {
 	return fmt.Appendf(nil, unitTemplate, strings.ReplaceAll(envFile, "%", "%%"), strconv.Quote(strings.ReplaceAll(executable, "%", "%%")))
 }
 
-// InstallUnit writes the systemd unit duq-node.service into unitDir, running this executable with envFile, and then
+// InstallUnit writes the systemd unit duq-node.service into unitDir, running executable with envFile, and then
 // reloads systemd, enables the unit, and restarts it; each systemctl call writes its standard error to stderr.
-func InstallUnit(ctx context.Context, envFile, unitDir string, stderr io.Writer) error {
+func InstallUnit(ctx context.Context, envFile, unitDir, executable string, stderr io.Writer) error {
 	if envFile == "" {
 		return errors.New("--env-file is required")
 	}
@@ -58,10 +58,6 @@ func InstallUnit(ctx context.Context, envFile, unitDir string, stderr io.Writer)
 	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("--env-file is not a regular file: %s", envFile)
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
 	}
 	if err := atomicfile.Write(filepath.Join(unitDir, unit+".service"), unitText(envFile, executable), 0o644); err != nil {
 		return err
