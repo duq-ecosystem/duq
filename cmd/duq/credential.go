@@ -28,7 +28,7 @@ func (p program) credentialAccepted(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if adapter.Install == nil {
-		return false, fmt.Errorf("%s: the channel %s declares no check of its credential", environment.Name(func(c *channelConfig) any { return &c.DefaultChannel }), name)
+		return false, fmt.Errorf("%s: the channel %s declares no check of its credential", environment.Name(func(c *channelConfig) *string { return &c.DefaultChannel }), name)
 	}
 	var accepted bool
 	err = p.withStore(ctx, func(db database) error {

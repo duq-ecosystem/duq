@@ -90,9 +90,9 @@ func public() func(network, address string, conn syscall.RawConn) error {
 func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return database{}, fmt.Errorf("%s: %w", environment.Name(func(c *databaseConfig) any { return &c.PostgresDSN }), err)
+		return database{}, fmt.Errorf("%s: %w", environment.Name(func(c *databaseConfig) *string { return &c.PostgresDSN }), err)
 	}
-	sealer, err := secretspg.NewSealer(environment.Name(func(c *databaseConfig) any { return &c.StoreKey }), storeKey)
+	sealer, err := secretspg.NewSealer(environment.Name(func(c *databaseConfig) *string { return &c.StoreKey }), storeKey)
 	if err != nil {
 		return database{}, err
 	}

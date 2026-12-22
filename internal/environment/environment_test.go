@@ -182,9 +182,9 @@ func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
 func TestNameIsTheVariableOfAFieldByItsTag(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ field, got, want string }{
-		{field: "exported.Name", got: environment.Name(func(c *exported) any { return &c.Name }), want: "TEST_NAME"},
-		{field: "exported.Port", got: environment.Name(func(c *exported) any { return &c.Port }), want: "TEST_PORT"},
-		{field: "checked.Wait", got: environment.Name(func(c *checked) any { return &c.Wait }), want: "DUQ_WAIT"},
+		{field: "exported.Name", got: environment.Name(func(c *exported) *string { return &c.Name }), want: "TEST_NAME"},
+		{field: "exported.Port", got: environment.Name(func(c *exported) *int { return &c.Port }), want: "TEST_PORT"},
+		{field: "checked.Wait", got: environment.Name(func(c *checked) *environment.Seconds { return &c.Wait }), want: "DUQ_WAIT"},
 	} {
 		if c.got != c.want {
 			t.Errorf("Name of %s = %q; want %q", c.field, c.got, c.want)

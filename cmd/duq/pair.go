@@ -32,7 +32,7 @@ func (p program) pair(ctx context.Context) error {
 		return err
 	}
 	if adapter.Install == nil {
-		return fmt.Errorf("%s: the channel %s cannot pair the owner", environment.Name(func(c *channelConfig) any { return &c.DefaultChannel }), name)
+		return fmt.Errorf("%s: the channel %s cannot pair the owner", environment.Name(func(c *channelConfig) *string { return &c.DefaultChannel }), name)
 	}
 	return p.withStore(ctx, func(db database) error {
 		ch, err := defaultChannel(ctx, name, adapter, p.env, db.secrets, slog.New(slog.NewJSONHandler(p.err, nil)))

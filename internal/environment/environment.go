@@ -111,7 +111,7 @@ func holdsVariable(field reflect.StructField) bool {
 
 // Name returns the variable of the field of a configuration struct T whose address field returns, by its env tag,
 // so that an error about a value names it from the one place it is written.
-func Name[T any](field func(cfg *T) any) string {
+func Name[T, F any](field func(cfg *T) *F) string {
 	cfg := new(T)
 	at := reflect.ValueOf(field(cfg)).Pointer()
 	name, ok := fieldAt(reflect.ValueOf(cfg).Elem(), at)

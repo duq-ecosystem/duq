@@ -53,7 +53,7 @@ func (p program) serveEngine(ctx context.Context) error {
 		return err
 	}
 	if !adapter.Runtime {
-		return fmt.Errorf("%s: the engine %s has no runtime", environment.Name(func(c *EngineName) any { return &c.Engine }), cfg.Engine)
+		return fmt.Errorf("%s: the engine %s has no runtime", environment.Name(func(c *EngineName) *string { return &c.Engine }), cfg.Engine)
 	}
 	engineCfg, err := p.engineConfig(cfg.Engine, cfg.RuntimeConfig, adapter, slog.New(slog.NewJSONHandler(p.out, nil)))
 	if err != nil {
@@ -63,7 +63,7 @@ func (p program) serveEngine(ctx context.Context) error {
 	eng := adapter.New(engineCfg)
 	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
 	if err != nil {
-		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) any { return &c.GRPCAddr }), err), eng.Close())
+		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err), eng.Close())
 	}
 	server := grpc.NewServer(grpc.WaitForHandlers(true))
 	enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
@@ -81,7 +81,7 @@ func (p program) engineHealthcheck(ctx context.Context) error {
 	}
 	conn, err := p.dialEngine(cfg.GRPCAddr)
 	if err != nil {
-		return fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) any { return &c.GRPCAddr }), err)
+		return fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err)
 	}
 	resp, err := grpc_health_v1.NewHealthClient(conn).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
 	err = errors.Join(err, conn.Close())
@@ -116,7 +116,7 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (func(secrets.Sto
 		return func(secrets.Store) (engine.Engine, error) {
 			conn, err := p.dialEngine(cfg.EngineAddr)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) any { return &c.EngineAddr }), err)
+				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr }), err)
 			}
 			return remote.NewClient(conn), nil
 		}, nil

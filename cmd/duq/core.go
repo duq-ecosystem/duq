@@ -139,7 +139,7 @@ func (c config) discovery() (discovery.Discovery, error) {
 func engineAdapter(name string) (engineadapter.Adapter, error) {
 	adapter, err := registry.Get(name)
 	if err != nil {
-		return engineadapter.Adapter{}, fmt.Errorf("%s: %w", environment.Name(func(c *EngineName) any { return &c.Engine }), err)
+		return engineadapter.Adapter{}, fmt.Errorf("%s: %w", environment.Name(func(c *EngineName) *string { return &c.Engine }), err)
 	}
 	return adapter, nil
 }
@@ -348,8 +348,8 @@ func listen(ctx context.Context, open func(ctx context.Context, addr string) (ne
 ) (listener, nodesListener, publicListener net.Listener, err error) {
 	var opened []net.Listener
 	for _, at := range []struct{ variable, addr string }{
-		{environment.Name(func(c *HealthcheckConfig) any { return &c.HTTPAddr }), addrs.http}, {environment.Name(func(c *config) any { return &c.NodesAddr }), addrs.nodes},
-		{environment.Name(func(c *PublicConfig) any { return &c.Addr }), addrs.public},
+		{environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), addrs.http}, {environment.Name(func(c *config) *string { return &c.NodesAddr }), addrs.nodes},
+		{environment.Name(func(c *PublicConfig) *string { return &c.Addr }), addrs.public},
 	} {
 		l, err := open(ctx, at.addr)
 		if err != nil {
