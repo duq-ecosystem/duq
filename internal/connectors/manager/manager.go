@@ -66,20 +66,14 @@ type Dependencies struct {
 	Tell func(ctx context.Context, text string)
 }
 
-// New returns the manager of the connectors built from d and configured by config, or the error of the first shipped
-// server Duq cannot connect.
-func New(d Dependencies, config Config) (*Manager, error) {
-	for i, f := range d.Featured {
-		if why := unshippable(f, d.Featured[:i]); why != "" {
-			return nil, fmt.Errorf("the shipped server %q %s", f.Name, why)
-		}
-	}
+// New returns the manager of the connectors built from d and configured by config.
+func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured},
 		vault:     newVault(d.Keys, connectors.ClientDocument(config.PublicURL)), signIns: d.SignIns, config: config,
 		tell: d.Tell,
-	}, nil
+	}
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry

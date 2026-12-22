@@ -85,16 +85,12 @@ func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fix
 // at most tools tools of a server, each with a description and a schema of at most text bytes.
 func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.Store, tools, text int) *manager.Manager {
 	t.Helper()
-	m, err := manager.New(manager.Dependencies{
+	return manager.New(manager.Dependencies{
 		Store: store, ToolStore: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
 		SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
 	}, manager.Config{
 		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
 	})
-	if err != nil {
-		t.Fatalf("manager.New = %v; want a manager", err)
-	}
-	return m
 }
 
 // definitions returns the definitions of the tools of the names, each described as Does <name>.
@@ -149,29 +145,6 @@ func (f *fixture) states(t *testing.T, name string) map[string]connectors.State 
 		out[tool.Name] = tool.State
 	}
 	return out
-}
-
-func TestAShippedServerDuqCannotConnectStopsTheManager(t *testing.T) {
-	t.Parallel()
-	good := shipped[0]
-	for why, f := range map[string]func(*manager.Featured){
-		`the shipped server "Context7" has not the name of a connector`: func(f *manager.Featured) { f.Name = "Context7" },
-		`the shipped server "refresh" has not the name of a connector`:  func(f *manager.Featured) { f.Name = "refresh" },
-		`the shipped server "" has not the name of a connector`:         func(f *manager.Featured) { f.Name = "" },
-		`the shipped server "deepwiki" is shipped twice`:                func(f *manager.Featured) { f.Name = "deepwiki" },
-		`the shipped server "context7" has no title or no description`:  func(f *manager.Featured) { f.Description = "" },
-		`the shipped server "context7" is not at an address Duq connects to: it is not https with a host`: func(f *manager.Featured) {
-			f.URL = "http://c7.test/mcp"
-		},
-		`the shipped server "context7" has a transport Duq does not connect over: stdio`: func(f *manager.Featured) { f.Transport = "stdio" },
-	} {
-		wrong := good
-		f(&wrong)
-		_, err := manager.New(manager.Dependencies{Featured: []manager.Featured{shipped[1], wrong}}, manager.Config{})
-		if err == nil || err.Error() != why {
-			t.Errorf("New with the shipped server %+v = %v; want %q", wrong, err, why)
-		}
-	}
 }
 
 func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) {

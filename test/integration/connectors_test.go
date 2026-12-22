@@ -28,13 +28,10 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 		{Name: "good", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		{Name: "b\x00d", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}})
-	manager, err := manager.New(manager.Dependencies{
+	manager := manager.New(manager.Dependencies{
 		Store: store, ToolStore: store, Servers: servers, Registry: &connectorstest.Registry{}, Keys: secretstest.New(),
 		SignIns: manager.NewSignIns(t.Context()),
 	}, manager.Config{SignInStart: time.Minute, SignInTimeout: time.Minute, Tools: 200, Text: 16384})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	if _, err := manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil {
 		t.Fatalf("Connect(%q) = _, %v; want nil", "https://srv.test/mcp", err)

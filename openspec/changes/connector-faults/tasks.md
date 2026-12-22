@@ -46,7 +46,7 @@ Each task removes code; the tests named stay green, and no new behaviour is adde
 - [x] 2.4 D-10 and D-15: the contract of the stores first — the case of `SetState` for an absent tool is reduced
   to the absent connector, and the case of a state set during a replacement becomes the two cases without a
   goroutine — then the count is deleted from `SetState` of the store in memory and of `postgres.go`
-- [ ] 2.5 D-11: `cmd/duq/featured.go` becomes the literal; `featured.json`, `featured_test.go`, `unshippable`, the
+- [x] 2.5 D-11: `cmd/duq/featured.go` becomes the literal; `featured.json`, `featured_test.go`, `unshippable`, the
   loop and the error of `manager.New` and `TestAShippedServerDuqCannotConnectStopsTheManager` are deleted; the
   callers of `New` in `cmd/duq/core.go` and `test/integration/connectors_test.go` follow
 - [ ] 2.6 D-12: `connection` has two branches; `TestAnUnknownTransportIsAnError` is deleted
