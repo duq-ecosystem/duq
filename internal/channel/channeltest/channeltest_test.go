@@ -1,7 +1,13 @@
 package channeltest
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -18,5 +24,105 @@ func TestPipelineTheChannelInMemoryKeepsTheContract(t *testing.T) {
 				return view(c), c
 			})
 		})
+	}
+}
+
+func TestPipelineTheChannelInMemoryTellsTheButtonsOfWhatItTook(t *testing.T) {
+	t.Parallel()
+	c := New("memory")
+	if err := c.SendChoices(t.Context(), "42", "Pick", []channel.Choice{{ID: "1", Label: "a"}, {ID: "2", Label: "b"}}); err != nil {
+		t.Fatalf("SendChoices = %v; want nil", err)
+	}
+	message, err := c.SendApproval(t.Context(), "42", channel.ApprovalCard{ID: "7-1", Tool: "delete_note"})
+	if err != nil {
+		t.Fatalf("SendApproval = %v; want nil", err)
+	}
+	if err := c.ResolveApproval(t.Context(), "42", message); err != nil {
+		t.Fatalf("ResolveApproval(%q) = %v; want nil", message, err)
+	}
+	if c.Posted() != 2 || !slices.Equal(c.Buttons(0), []string{"a", "b"}) || len(c.Buttons(1)) != 0 {
+		t.Errorf("the platform's side tells %d messages, the first with the buttons %q, the second with %q; want 2, with %q and none",
+			c.Posted(), c.Buttons(0), c.Buttons(1), []string{"a", "b"})
+	}
+}
+
+func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.T) {
+	t.Parallel()
+	// optional returns the ports the cases listed for c are of: the word before the first underscore of each name
+	// that begins with the name of an optional port.
+	optional := func(c channel.Channel) []string {
+		var ports []string
+		for _, s := range scenarios(c) {
+			if name, _, _ := strings.Cut(s.name, "_"); slices.Contains([]string{"Drafts", "Approvals", "Choices"}, name) {
+				ports = append(ports, name)
+			}
+		}
+		return ports
+	}
+	if got := optional(New("memory").Plain()); len(got) != 0 {
+		t.Errorf("the plain channel in memory has cases of the ports %q; want none", got)
+	}
+	if got, want := optional(New("memory").Choices()), []string{"Approvals", "Choices"}; !slices.Equal(got, want) {
+		t.Errorf("the channel in memory with choices has cases of the ports %q; want %q", got, want)
+	}
+}
+
+// recording is a testing.TB that records the failures a case reports to it in place of failing its test.
+type recording struct {
+	testing.TB
+	failures []string
+}
+
+func (r *recording) Errorf(format string, args ...any) {
+	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+}
+
+// broken runs the case run in a bubble on the channel in memory as breaking shows it, and returns the failures the
+// case reported.
+func broken(t *testing.T, run func(testing.TB, channel.Channel, Platform), breaking func(channel.Channel) channel.Channel) []string {
+	t.Helper()
+	r := &recording{TB: t}
+	synctest.Test(t, func(t *testing.T) {
+		r.TB = t
+		c := New("memory")
+		run(r, breaking(c), c)
+	})
+	return r.failures
+}
+
+// plainRefusal is a channel whose refused send is an error that is not channel.ErrRefused.
+type plainRefusal struct{ channel.Channel }
+
+func (c plainRefusal) Send(ctx context.Context, address, text string, part int) (bool, error) {
+	more, err := c.Channel.Send(ctx, address, text, part)
+	if errors.Is(err, channel.ErrRefused) {
+		return more, errors.New(strings.TrimPrefix(err.Error(), channel.ErrRefused.Error()))
+	}
+	return more, err
+}
+
+func TestPipelineAChannelThatBreaksAPromiseFailsTheSuite(t *testing.T) {
+	t.Parallel()
+	failures := broken(t, refusedSend, func(c channel.Channel) channel.Channel { return plainRefusal{c} })
+	if len(failures) != 1 || !strings.Contains(failures[0], "want "+channel.ErrRefused.Error()) {
+		t.Errorf("the case of the refused send on a channel that returns a plain error reported %q; want one failure that names %q", failures, channel.ErrRefused)
+	}
+}
+
+// wordless is a channel that hands every arrival over without its words.
+type wordless struct{ channel.Channel }
+
+func (c wordless) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
+	return c.Channel.Receive(ctx, func(ctx context.Context, m channel.Inbound) error {
+		m.Words = nil
+		return accept(ctx, m)
+	})
+}
+
+func TestPipelineAnArrivalThatLosesAFieldFailsTheSuite(t *testing.T) {
+	t.Parallel()
+	failures := broken(t, arrivals, func(c channel.Channel) channel.Channel { return wordless{c} })
+	if len(failures) != 1 || !strings.Contains(failures[0], "Words:[native]") {
+		t.Errorf("the case of the arrivals on a channel that loses the words reported %q; want one failure that names the words of the command", failures)
 	}
 }

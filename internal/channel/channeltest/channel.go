@@ -136,24 +136,19 @@ func (c *Channel) Drafts() channel.Channel {
 
 // Hand hands the message m to the running Receive and returns what its callback returned.
 func (c *Channel) Hand(m channel.Inbound) error {
-	return <-c.hand(m)
-}
-
-// hand hands the message m to the running Receive and returns the place of what its callback returns.
-func (c *Channel) hand(m channel.Inbound) <-chan error {
 	accepted := make(chan error, 1)
 	c.handed <- handed{message: m, accepted: accepted}
-	return accepted
+	return <-accepted
 }
 
-// Deliver hands arrival to the running Receive under the number of the arrival, from 1, as its identifier, waits for
-// its callback, and returns the arrival as handed.
+// Deliver hands arrival to the running Receive under the number of the arrival, from 1, as its identifier, and
+// returns the arrival as handed; it does not wait for the callback.
 func (c *Channel) Deliver(arrival channel.Inbound) channel.Inbound {
 	c.mu.Lock()
 	c.arrivals++
 	arrival.ID = strconv.Itoa(c.arrivals)
 	c.mu.Unlock()
-	<-c.hand(arrival)
+	c.handed <- handed{message: arrival, accepted: make(chan error, 1)}
 	return arrival
 }
 
