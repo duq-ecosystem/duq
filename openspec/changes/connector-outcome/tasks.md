@@ -30,7 +30,7 @@ test pass. The decision named is the one of `design.md`; the lines are working G
   `Pipeline: An unknown error of the callback is not repeated`; D-7:
   `Refuse` with a description and one result, the type `refusal` deleted (+2 −7)
 - [x] 2.3 `Pipeline: A sign-in nobody finished is told`, as the delta restates it; D-9 (+0 −0)
-- [ ] 2.4 `Pipeline: A description longer than the limit is cut and says so`; D-10 (+4 −0)
+- [x] 2.4 `Pipeline: A description longer than the limit is cut and says so`; D-10 (+4 −0)
 - [x] 2.5 `Pipeline: The end of a sign-in with a link is given as one notice and sent to nobody`,
   `Pipeline: The request that began a sign-in is answered with the link and nothing later`,
   `Pipeline: A sign-in that ends before its link gives no notice`, and the restated
