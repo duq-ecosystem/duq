@@ -1,4 +1,9 @@
-## ADDED Requirements
+# channels-one-path Specification
+
+## Purpose
+Duq answers in every channel its owner has added, each through the one intake, the one journal and the one runner.
+
+## Requirements
 
 ### Requirement: The core runs every added channel
 
