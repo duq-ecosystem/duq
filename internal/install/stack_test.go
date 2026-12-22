@@ -19,12 +19,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
-// call is one command the installer ran on the stack: its kind, its arguments, and its standard input when it was
-// given one.
+// call is one command the installer ran on the stack: its kind, its arguments, its standard input when it was given
+// one, and whether it was a dialogue given a terminal.
 type call struct {
-	kind  string
-	args  string
-	stdin string
+	kind     string
+	args     string
+	stdin    string
+	terminal bool
 }
 
 // stack is the stack of an installation in memory: it records the commands, a status under the flag it was asked
@@ -65,8 +66,8 @@ func (s *stack) Status(_ context.Context, service, command, flag string, _, _ io
 	return !slices.Contains(s.no, command), nil
 }
 
-func (s *stack) Dialogue(_ context.Context, service, command string) error {
-	s.calls = append(s.calls, call{kind: "dialogue", args: service + " " + command})
+func (s *stack) Dialogue(_ context.Context, terminal bool, service, command string) error {
+	s.calls = append(s.calls, call{kind: "dialogue", args: service + " " + command, terminal: terminal})
 	return s.failed["dialogue "+command]
 }
 

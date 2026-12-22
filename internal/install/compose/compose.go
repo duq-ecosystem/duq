@@ -36,8 +36,6 @@ type Stack struct {
 	Host
 	// In is the installer's input, the standard input of a dialogue in a container and of no other command.
 	In io.Reader
-	// Terminal says whether the installer runs on a terminal, which a dialogue in a container is then given.
-	Terminal bool
 }
 
 // Machine is the host's programs, Docker's images and the installed core, asked over HTTP on the loopback interface.
@@ -68,9 +66,9 @@ func (s Stack) Status(ctx context.Context, service, command, flag string, stdout
 }
 
 // Dialogue runs duq <command> in a new container of the service on the installer's input and output, with a terminal
-// of the installer's kind (TERM) when the installer has one.
-func (s Stack) Dialogue(ctx context.Context, service, command string) error {
-	return ended(s.run(ctx, s.In, s.Out, s.Err, nil, "docker", oneOff(s.Dir, s.Terminal, service, command)...))
+// of the installer's kind (TERM) when terminal.
+func (s Stack) Dialogue(ctx context.Context, terminal bool, service, command string) error {
+	return ended(s.run(ctx, s.In, s.Out, s.Err, nil, "docker", oneOff(s.Dir, terminal, service, command)...))
 }
 
 // oneOff returns the arguments of docker that run args in a new container of the service of the stack in dir,

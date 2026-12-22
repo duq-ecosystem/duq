@@ -32,7 +32,7 @@ type Options struct {
 	// Home is the home directory of the installing user.
 	Home string
 	// Terminal says whether the installer runs on a terminal, where its owner answers: only there does it ask a system
-	// outside Duq.
+	// outside Duq, and a dialogue of the stack is given one.
 	Terminal bool
 	Screen   Screen
 	Stack    Stack
@@ -212,7 +212,7 @@ func pairOwner(ctx context.Context, o Options, owned bool) error {
 	if owned {
 		return nil
 	}
-	return o.Stack.Dialogue(ctx, CoreService, programs.Pair)
+	return o.Stack.Dialogue(ctx, o.Terminal, CoreService, programs.Pair)
 }
 
 // signInEngine signs the engine in, in the service that runs it, on the installer's terminal, unless it is signed in:
@@ -221,7 +221,7 @@ func signInEngine(ctx context.Context, o Options, service string, signedIn bool)
 	if signedIn {
 		return nil
 	}
-	return o.Stack.Dialogue(ctx, service, programs.Login)
+	return o.Stack.Dialogue(ctx, o.Terminal, service, programs.Login)
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among

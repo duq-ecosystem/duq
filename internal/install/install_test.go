@@ -147,7 +147,7 @@ func TestAnEngineThatKeepsNoSignInIsSignedInOnATerminalOnly(t *testing.T) {
 			t.Fatalf("Run = %v; want nil", err)
 		}
 		asked := slices.Contains(s.calls, call{kind: "accepted", args: "engine login"})
-		signedIn := slices.Contains(s.calls, call{kind: "dialogue", args: "engine login"})
+		signedIn := slices.Contains(s.calls, call{kind: "dialogue", args: "engine login", terminal: true})
 		kept := slices.Contains(s.calls, call{kind: "status", args: "engine login"})
 		if asked != terminal || signedIn != terminal || kept {
 			t.Errorf("Run with a terminal %t ran %v; want the runtime asked and the sign-in run on a terminal only, "+
