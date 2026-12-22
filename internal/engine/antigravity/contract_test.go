@@ -16,7 +16,9 @@ import (
 // play plays the script in the prompt of the session: per model call, its thought and message chunks, and for each
 // of its tools a permission request of the tool's name behind mcp_duq_, then, when it is allowed, the call through
 // the server of the session request; the prompt ends with the usage of the last model call, unless the script has
-// none.
+// none. The fake puts the last call's usage into the response itself: the suite's case of the usage of the last call
+// shows here only that the adapter passes on the response's usage, not that the runtime reports the last call
+// (fact 1.2 of the change, verified on production).
 func (a *acpAgent) play(ctx context.Context, session acp.SessionId) (acp.PromptResponse, error) {
 	for _, call := range a.script.Calls {
 		var updates []acp.SessionUpdate
