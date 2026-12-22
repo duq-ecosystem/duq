@@ -19,6 +19,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 )
 
+// bodyLimit is the bound of an answer of the registry in the tests that do not pass it.
+const bodyLimit = 1 << 20
+
 // answer is an http.RoundTripper that answers every request with the status and the body, and keeps the requests.
 type answer struct {
 	status   int
@@ -54,7 +57,7 @@ func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 		entry("io.example/packages", "active", `null`) + `,` +
 		entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`) +
 		`],"metadata":{"count":3}}`
-	client := newClient(t, answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
+	client := newClient(t, answer{status: http.StatusOK, body: body, requests: &requests}, bodyLimit)
 
 	got, err := client.Search(t.Context(), "docs and more")
 
@@ -77,6 +80,24 @@ func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 	}
 }
 
+// Pipeline: An answer of the registry past the bound fails the request.
+func TestAnAnswerOfTheRegistryPastTheBoundFailsTheRequest(t *testing.T) {
+	t.Parallel()
+	var requests []*http.Request
+	one := entry("io.example/docs", "active", `[{"type":"streamable-http","url":"https://docs.example/mcp"}]`)
+	const want = "the registry answered with more than 100 bytes: the answer is longer than Duq reads"
+
+	found, err := newClient(t, answer{status: http.StatusOK, body: `{"servers":[` + one + `]}`, requests: &requests}, 100).Search(t.Context(), "docs")
+	if len(found) != 0 || err == nil || err.Error() != want || !errors.Is(err, connectors.ErrTooLarge) {
+		t.Errorf("Search() of an answer past the bound = %+v, %v; want no entry and %q", found, err, want)
+	}
+
+	got, err := newClient(t, answer{status: http.StatusOK, body: one, requests: &requests}, 100).Get(t.Context(), "io.example/docs")
+	if !reflect.DeepEqual(got, connectors.Entry{}) || err == nil || err.Error() != want || !errors.Is(err, connectors.ErrTooLarge) {
+		t.Errorf("Get() of an answer past the bound = %+v, %v; want no entry and %q", got, err, want)
+	}
+}
+
 // silent is an http.RoundTripper that answers nothing until its request ends.
 type silent struct{}
 
@@ -90,7 +111,7 @@ func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 
-		_, err := newClient(t, silent{}, "https://registry.test", 7, time.Minute).Search(t.Context(), "docs")
+		_, err := newClient(t, silent{}, bodyLimit).Search(t.Context(), "docs")
 
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Minute {
 			t.Errorf("Search(%q) = %v after %v; want %v after %v", "docs", err, time.Since(start), context.DeadlineExceeded, time.Minute)
@@ -159,14 +180,14 @@ func TestTheClientKeepsTheContractOfTheRegistry(t *testing.T) {
 	t.Parallel()
 	connectorstest.RegistryContract(t, func(t *testing.T, r connectorstest.Registry) connectors.Registry {
 		t.Helper()
-		return newClient(t, held{t: t, r: r}, "https://registry.test", 7, time.Minute)
+		return newClient(t, held{t: t, r: r}, bodyLimit)
 	})
 }
 
 // newClient returns the client of New, failing the test when New refuses.
-func newClient(t *testing.T, transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
+func newClient(t *testing.T, transport http.RoundTripper, body int64) *Client {
 	t.Helper()
-	c, err := New(transport, base, limit, timeout)
+	c, err := New(transport, "https://registry.test", 7, body, time.Minute)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -175,7 +196,7 @@ func newClient(t *testing.T, transport http.RoundTripper, base string, limit int
 
 func TestNewRefusesAClientWithoutATransport(t *testing.T) {
 	t.Parallel()
-	if _, err := New(nil, "https://registry.test", 7, time.Minute); err == nil {
+	if _, err := New(nil, "https://registry.test", 7, bodyLimit, time.Minute); err == nil {
 		t.Error("New(nil, ...) = nil error; want the refusal of a client without a transport")
 	}
 }

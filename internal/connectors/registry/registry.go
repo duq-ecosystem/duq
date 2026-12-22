@@ -19,15 +19,16 @@ type Client struct {
 	http  *http.Client
 	base  string
 	limit int
+	body  int64
 }
 
 // New returns the client of the registry at base, reached through transport, that asks a search for at most limit
-// servers and bounds each request by timeout; it refuses a nil transport.
-func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) (*Client, error) {
+// servers, reads at most body bytes of an answer and bounds each request by timeout; it refuses a nil transport.
+func New(transport http.RoundTripper, base string, limit int, body int64, timeout time.Duration) (*Client, error) {
 	if transport == nil {
 		return nil, errors.New("the registry's client has no transport")
 	}
-	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit}, nil
+	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit, body: body}, nil
 }
 
 // Search returns the active servers of the registry whose name has the words.
@@ -60,7 +61,12 @@ func get[T any](ctx context.Context, c *Client, path string) (v T, err error) {
 	if resp.StatusCode != http.StatusOK {
 		return v, fmt.Errorf("the registry answered %s", resp.Status)
 	}
-	return v, json.NewDecoder(resp.Body).Decode(&v)
+	err = json.NewDecoder(http.MaxBytesReader(nil, resp.Body, c.body)).Decode(&v)
+	if long := (*http.MaxBytesError)(nil); errors.As(err, &long) {
+		var none T
+		return none, fmt.Errorf("the registry answered with more than %d bytes: %w", c.body, connectors.ErrTooLarge)
+	}
+	return v, err
 }
 
 // page is the servers of the registry as its API answers a search.
