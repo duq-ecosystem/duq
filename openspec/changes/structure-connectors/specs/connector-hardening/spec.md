@@ -131,8 +131,8 @@ a response. None has a default in code.
 
 An address that is not public SHALL be refused by `code.dny.dev/ssrf` v0.3.0, its `Safe` as the
 `net.Dialer.Control` of the transport `cmd/duq` gives both clients, the only place that imports it. A response is
-bounded by `http.MaxBytesReader`, a call and a request by `context.WithTimeout`, and a result is cut at a character
-by `unicode/utf8`, all of the standard library.
+bounded by `http.MaxBytesReader`, a call by `context.WithTimeout`, a request to the registry by the `Timeout` of its
+`http.Client`, and a result is cut at a character by `unicode/utf8`, all of the standard library.
 
 #### Scenario: Pipeline: A response of exactly the bound is read
 - **GIVEN** a client of the servers with the bound of 1000 bytes
