@@ -109,3 +109,34 @@ func TestPipelineTheEngineCommandDoesNotSeeALaterChangeOfTheNamesItWasGiven(t *t
 		t.Errorf("Run() = %v and replied %+v; want nil, the one choice %+v and the plain line %q", err, got, want, "Switch: /engine one")
 	}
 }
+
+// Pipeline: A reply that fails leaves the command's message unaccepted.
+func TestAReplyThatFailsIsTheErrorOfTheCommand(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("reply failed")
+	for _, c := range []struct {
+		name  string
+		words []string
+	}{
+		{name: "the_menu"},
+		{name: "the_engine_the_core_runs_on", words: []string{"three"}},
+		{name: "a_switch", words: []string{"two"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var asked []string
+			cmd := enginecommand.New("three", []string{"one", "two", "three"}, func(_ context.Context, requestID, engine string) error {
+				asked = append(asked, requestID+" "+engine)
+				return nil
+			})
+
+			err := cmd.Run(t.Context(), command.Call{ID: "example:7", Words: c.words, Reply: func(context.Context, command.Reply) error {
+				return failed
+			}})
+
+			if !errors.Is(err, failed) || len(asked) != 0 {
+				t.Errorf("Run(%q) with a failing reply = %v and asked %q; want %v and no switch", c.words, err, asked, failed)
+			}
+		})
+	}
+}

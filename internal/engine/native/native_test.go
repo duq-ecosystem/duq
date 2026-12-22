@@ -19,6 +19,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/native"
+	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -589,5 +590,49 @@ func TestSignedInIsWhetherTheProviderAcceptsTheKeptKey(t *testing.T) {
 				t.Errorf("SignedIn(ctx, cfg) = %v, %v after %d requests; want %v, nil after %d", signedIn, err, len(p.requests), tc.signedIn, tc.asked)
 			}
 		})
+	}
+}
+
+// keyed is a provider that refuses every key but accepted.
+type keyed struct{ accepted string }
+
+func (k keyed) RoundTrip(req *http.Request) (*http.Response, error) {
+	status, body := http.StatusUnauthorized, `{"error":{"message":"invalid key"}}`
+	if req.Header.Get("Authorization") == "Bearer "+k.accepted {
+		status, body = http.StatusOK, `{"data":[]}`
+	}
+	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+// savedKeys keeps a secret in memory and records every secret saved.
+type savedKeys struct {
+	enginetest.Credentials
+	saved []string
+}
+
+func (s *savedKeys) Save(ctx context.Context, secret string) error {
+	s.saved = append(s.saved, secret)
+	return s.Credentials.Save(ctx, secret)
+}
+
+// refusalsShown is the sign-in dialogue of the owner who gives its answers in order, on a screen that shows every
+// refusal.
+type refusalsShown struct{ enginetest.Dialogue }
+
+func (*refusalsShown) Refused(context.Context, string) error { return nil }
+
+// Pipeline: A refused key is not kept.
+func TestARefusedKeyIsNotKept(t *testing.T) {
+	t.Parallel()
+	kept := &savedKeys{}
+	cfg := adapter.Config{Timeout: time.Minute, Provider: adapter.Provider{URL: "http://provider.invalid", Transport: keyed{accepted: "sk-second"}}, Credentials: kept}
+	d := &refusalsShown{enginetest.Dialogue{Answers: []string{"sk-first", "sk-second"}}}
+
+	err := provision.SignIn(t.Context(), d, func(ctx context.Context, d adapter.Dialogue) error {
+		return native.Login(ctx, cfg, d, adapter.Terminal{})
+	})
+
+	if want := []string{"sk-second"}; err != nil || !slices.Equal(kept.saved, want) {
+		t.Errorf("SignIn() = %v and saved %q; want nil and %q", err, kept.saved, want)
 	}
 }

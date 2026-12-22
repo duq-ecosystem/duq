@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
+
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -80,6 +82,35 @@ func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
 	}
 	if want := strings.Repeat(signInQuestion+": ", 3); out.String() != want {
 		t.Errorf("Ask wrote %q; want %q", out.String(), want)
+	}
+}
+
+// Pipeline: The plain dialogue returns the answer without its spaces.
+func TestThePlainDialogueReturnsTheAnswerWithoutItsSpaces(t *testing.T) {
+	t.Parallel()
+	const question = "API key of the model provider"
+	var out strings.Builder
+	key, err := plainSignIn("\n key \n", &out).Ask(t.Context(), question)
+	if err != nil || key != "key" {
+		t.Errorf("Ask(ctx, %q) = %q, %v; want %q, nil", question, key, err, "key")
+	}
+	if want := strings.Repeat(question+": ", 2); out.String() != want {
+		t.Errorf("Ask wrote %q; want %q", out.String(), want)
+	}
+}
+
+// Pipeline: The check returns the error of what it ran.
+func TestThePlainCheckReturnsTheErrorOfWhatItRan(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	err := plainSignIn("", &out).Check(t.Context(), func(context.Context) error {
+		return engineadapter.RefusalError{Err: errors.New("the provider refused this key")}
+	})
+	if refusal := (engineadapter.RefusalError{}); !errors.As(err, &refusal) {
+		t.Errorf("Check(ctx, run) = %#v; want a RefusalError", err)
+	}
+	if strings.Contains(out.String(), "Signed in") {
+		t.Errorf("Check printed %q; want no Signed in", out.String())
 	}
 }
 
