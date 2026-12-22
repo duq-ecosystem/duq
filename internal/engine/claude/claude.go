@@ -33,12 +33,13 @@ var (
 // ~/.local/bin/claude.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
-		New:           New,
-		RuntimeSignIn: RuntimeSignIn,
-		Login:         Login,
-		SignedIn:      SignedIn,
-		Credentials:   true,
-		Runtime:       true,
+		New:                New,
+		RuntimeSignIn:      RuntimeSignIn,
+		RuntimeSignInSteps: runtimeSignInSteps(),
+		Login:              Login,
+		SignedIn:           SignedIn,
+		Credentials:        true,
+		Runtime:            true,
 		Setup: adapter.Setup{
 			Description: "Claude Code CLI, your Claude subscription",
 			Install:     "curl -fsSL https://claude.ai/install.sh | bash",

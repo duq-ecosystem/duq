@@ -54,11 +54,12 @@ const authenticationRequired = -32000
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
-		New:           New,
-		RuntimeSignIn: RuntimeSignIn,
-		Login:         Login,
-		SignedIn:      SignedIn,
-		Runtime:       true,
+		New:                New,
+		RuntimeSignIn:      RuntimeSignIn,
+		RuntimeSignInSteps: runtimeSignInSteps(),
+		Login:              Login,
+		SignedIn:           SignedIn,
+		Runtime:            true,
 		Setup: adapter.Setup{
 			Description: "Google Antigravity CLI, your Google account",
 			Install:     "curl -fsSL https://antigravity.google/cli/install.sh | bash",

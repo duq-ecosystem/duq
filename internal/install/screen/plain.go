@@ -31,9 +31,15 @@ func NewPlain(in io.Reader, out, errOut io.Writer) *Plain {
 	return &Plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
 }
 
-// plainSignIn is the plain screen of a sign-in: its own Ask, Refused and Check.
+// plainSignIn is the plain screen of a sign-in: its own Ask, Refused, Check and Steps.
 type plainSignIn struct {
 	*Plain
+}
+
+// Steps prints the heading and the numbered steps as lines.
+func (p plainSignIn) Steps(steps []string) error {
+	_, err := fmt.Fprint(p.out, numbered(stepsHeading, steps))
+	return err
 }
 
 // Refused prints the text as a line.

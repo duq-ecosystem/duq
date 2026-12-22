@@ -25,7 +25,7 @@ func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
 	if err != nil || kept != token || !ok || loadErr != nil {
 		t.Errorf("login(ctx, d) = %v, then Load() = %q, %v, %v; want nil and the token kept", err, kept, ok, loadErr)
 	}
-	if want := []string{"Token the Claude CLI printed above"}; !slices.Equal(d.Asked, want) {
+	if want := []string{"Paste the token the Claude CLI printed above"}; !slices.Equal(d.Asked, want) {
 		t.Errorf("login asked %q; want %q", d.Asked, want)
 	}
 	if len(d.Checked) != 1 || len(*commands) != 1 || !slices.Contains((*commands)[0].env, "CLAUDE_CODE_OAUTH_TOKEN="+token) {

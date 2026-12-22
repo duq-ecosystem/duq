@@ -26,8 +26,20 @@ var (
 	errTokenLength = errors.New("the token is too short; paste the whole token")
 )
 
-// tokenQuestion is what the sign-in asks the owner once the CLI has printed the token.
-const tokenQuestion = "Token the Claude CLI printed above"
+// tokenQuestion is what the sign-in asks the owner once the CLI has printed the token, which the owner has copied.
+const tokenQuestion = "Paste the token the Claude CLI printed above"
+
+// runtimeSignInSteps returns what the owner does on the screen of "<CLI> setup-token" and with the token it prints.
+// Nothing but these lines tells the owner that the token is to be copied.
+func runtimeSignInSteps() []string {
+	return []string{
+		"The Claude CLI shows a link. Open it in a browser and sign in.",
+		"Paste the code the browser shows into the CLI.",
+		"The CLI prints a token that starts with " + tokenPrefix + ".",
+		"Select the whole token, every row of it, and copy it.",
+		"Duq asks for the token right after. Paste it there.",
+	}
+}
 
 // RuntimeSignIn runs "<CLI> setup-token" with the engine's environment and directory on the owner's terminal t, where
 // the CLI shows its link, asks for the code and prints the token on its own screen. Duq reads nothing of it. The CLI's
