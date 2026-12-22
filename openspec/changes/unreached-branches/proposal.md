@@ -6,10 +6,9 @@ kept, as if it did something.
 - `command.Call.Reply` returns an error, and every command checks it; the one implementation, `intake.reply`, has
   returned nil always since `core-survives` (a reply that cannot be sent is logged). The branch lives only in a
   test double, and one scenario of `engine-command` still requires it.
-- `link.client` asks `tunnel.Ready()` and the context before a call, and `answered` maps the status `Unavailable`
-  and the context's end after it: two roads to `nodes.ErrNotConnected` and to the context's error. The library
-  answers a call of a name with no tunnel with `Unavailable` by itself, and the check before the call can go stale
-  between itself and the call.
+- `link.client` asks `tunnel.Ready()` before a call, and `answered` maps the status `Unavailable` after it: two
+  roads to `nodes.ErrNotConnected`. The library answers a call of a name with no tunnel with `Unavailable` by
+  itself, and the check before the call can go stale between itself and the call.
 - `takeCallback` ignores a press whose sender has the identifier 0; the Bot API always gives a callback query its
   sender.
 - The text `node disconnected` is written in the adapter of the link and in the nodes in memory.
@@ -19,7 +18,7 @@ kept, as if it did something.
 ## What Changes
 
 - `command.Call.Reply` returns nothing; the commands and `intake.reply` lose the error.
-- `link.client` is the client of the tunnel; `answered` alone names what a failed call is.
+- `link.client` no longer asks whether the tunnel is ready; `answered` alone names a node that is not connected.
 - The check of a press's sender goes.
 - `nodes.ErrDisconnected` is the one place of the error of a node that went away.
 - The second test of an empty draft goes; the comment is corrected.
