@@ -99,13 +99,28 @@ func TestPipelineAStepWhoseCallerIsGoneEndsWithTheCallersError(t *testing.T) {
 	})
 }
 
-func TestAStopThatFailsIsPartOfTheTimeoutsError(t *testing.T) {
+// Pipeline: A step that fails after its context ended returns the context's error.
+func TestAStopThatFailsIsPartOfTheErrorOfTheEndThatCameFirst(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		failed := errors.New("kill failed")
-		_, err := process.Timed(t.Context(), time.Minute, endless, func() error { return failed })
-		if !errors.Is(err, engine.ErrTimeout) || !errors.Is(err, failed) {
-			t.Errorf("Timed(endless) with a failing stop = %v; want %v and %v", err, engine.ErrTimeout, failed)
-		}
-	})
+	for _, tc := range []struct {
+		name   string
+		caller time.Duration
+		want   error
+	}{
+		{name: "the_callers_context_ends_first", caller: time.Second, want: context.DeadlineExceeded},
+		{name: "the_time_limit_ends_first", caller: time.Hour, want: engine.ErrTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				caller, cancel := context.WithTimeout(t.Context(), tc.caller)
+				defer cancel()
+				failed := errors.New("kill failed")
+				_, err := process.Timed(caller, time.Minute, endless, func() error { return failed })
+				if !errors.Is(err, tc.want) || !errors.Is(err, failed) {
+					t.Errorf("Timed(endless) with a failing stop = %v; want %v and %v", err, tc.want, failed)
+				}
+			})
+		})
+	}
 }
