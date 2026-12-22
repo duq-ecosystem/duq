@@ -6,40 +6,27 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
-// CredentialsContract runs the contract of adapter.Credentials on keepers that newCredentials returns, each keeping
-// nothing.
-func CredentialsContract(t *testing.T, newCredentials func(t *testing.T) adapter.Credentials) {
+// CredentialsContract runs the contract of adapter.Credentials on credentials, which keep nothing, as one sequence of
+// steps, each followed by what is then loaded.
+func CredentialsContract(t *testing.T, credentials adapter.Credentials) {
 	t.Helper()
-	for _, c := range []struct {
+	ctx := t.Context()
+	for _, step := range []struct {
 		name string
-		// saved is saved before the removal, when it is not empty.
-		saved   string
-		removed bool
-		want    string
-		kept    bool
+		do   func() error
+		want string
 	}{
-		{name: "nothing_kept"},
-		{name: "saved_secret_loaded", saved: "T", want: "T", kept: true},
-		{name: "removed_secret_not_kept", saved: "T", removed: true},
-		{name: "removal_of_nothing", removed: true},
+		{name: "nothing_kept", do: func() error { return nil }},
+		{name: "removal_of_nothing", do: func() error { return credentials.Remove(ctx) }},
+		{name: "saved_secret_loaded", do: func() error { return credentials.Save(ctx, "T") }, want: "T"},
+		{name: "removed_secret_not_kept", do: func() error { return credentials.Remove(ctx) }},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			credentials := newCredentials(t)
-			if c.saved != "" {
-				if err := credentials.Save(t.Context(), c.saved); err != nil {
-					t.Fatalf("Save(%q): %v", c.saved, err)
-				}
-			}
-			if c.removed {
-				if err := credentials.Remove(t.Context()); err != nil {
-					t.Fatalf("Remove(): %v", err)
-				}
-			}
-			secret, kept, err := credentials.Load(t.Context())
-			if err != nil || kept != c.kept || secret != c.want {
-				t.Errorf("Load() = %q, %v, %v; want %q, %v, nil", secret, kept, err, c.want, c.kept)
-			}
-		})
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		secret, kept, err := credentials.Load(ctx)
+		if err != nil || kept != (step.want != "") || secret != step.want {
+			t.Fatalf("%s: Load() = %q, %v, %v; want %q, %v, nil", step.name, secret, kept, err, step.want, step.want != "")
+		}
 	}
 }

@@ -5,13 +5,11 @@ package antigravity
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"text/template"
 
 	"github.com/coder/acp-go-sdk"
 
@@ -33,25 +31,19 @@ const agentName = "duq"
 // settings make the runtime ask permission for every tool that remains.
 const settings = `{"toolPermission":"strict"}`
 
-// agentTemplate is the agent file: no built-in tools and no MCP server of its own; with tools, the agent inherits the
-// MCP server the session request names. Its values are JSON strings, which YAML reads as they are.
-const agentTemplate = `---
-name: {{json .Name}}
+// agentFile is the format of the agent file, of its name, whether tools are offered and the system text: no built-in
+// tools and no MCP server of its own; with tools, the agent inherits the MCP server the session request names.
+const agentFile = `---
+name: %q
 description: "Duq"
 mainAgent: true
 subagent: false
-inheritMcp: {{.Tools}}
+inheritMcp: %t
 tools: []
 mcpServers: []
 ---
 # Instructions
-{{.System}}`
-
-// agent is the parsed agentTemplate.
-var agent = template.Must(template.New("agent").Funcs(template.FuncMap{"json": func(v string) (string, error) { //nolint:gochecknoglobals // a constant template, parsed once.
-	quoted, err := json.Marshal(v)
-	return string(quoted), err
-}}).Parse(agentTemplate))
+%s`
 
 // sessionNotFound is the JSON-RPC error code of the runtime for a session it does not have.
 const sessionNotFound = -32002
@@ -95,14 +87,10 @@ func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
 func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	err := command(ctx, cfg, "login", "--status").Run()
 	var exitErr *exec.ExitError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &exitErr) && exitErr.ExitCode() == 1:
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		return false, nil
-	default:
-		return false, err
 	}
+	return err == nil, err
 }
 
 // command returns the runtime's command with args, in the engine's directory, with the engine's environment and
@@ -118,34 +106,30 @@ func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd 
 	return cmd
 }
 
-// Step gives the context to the runtime in the session of the request, or in a session built from the context.
+// Step gives the context to the runtime in the session of the request, or in a session built from the context, with
+// the tools of the offer, giving written what the model writes.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
-		return e.step(ctx, req, offer, written)
+		rt, err := e.running(ctx, req.System, offer)
+		if err != nil {
+			return process.Answer{}, err
+		}
+		session, fresh, err := rt.open(ctx, req.Session)
+		if hasCode(err, authenticationRequired) {
+			// The runtime reads the sign-in when it starts, so the next step starts another one.
+			return process.Answer{}, errors.Join(engine.ErrSignedOut, e.Stop())
+		}
+		if err != nil {
+			return process.Answer{}, rt.cause(err)
+		}
+		c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), written)
+		if err != nil {
+			return process.Answer{}, rt.cause(err)
+		}
+		answer, err := c.answer(resp)
+		answer.Session = session
+		return answer, err
 	})
-}
-
-// step runs a call with the tools of the offer, giving written what the model writes.
-func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
-	rt, err := e.running(ctx, req.System, offer)
-	if err != nil {
-		return process.Answer{}, err
-	}
-	session, fresh, err := rt.open(ctx, req.Session)
-	if hasCode(err, authenticationRequired) {
-		// The runtime reads the sign-in when it starts, so the next step starts another one.
-		return process.Answer{}, errors.Join(engine.ErrSignedOut, e.Stop())
-	}
-	if err != nil {
-		return process.Answer{}, rt.cause(err)
-	}
-	c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), written)
-	if err != nil {
-		return process.Answer{}, rt.cause(err)
-	}
-	answer, err := c.answer(resp)
-	answer.Session = session
-	return answer, err
 }
 
 // running returns the running runtime process, starting one when there is none, the last one has exited, or it was
@@ -159,22 +143,11 @@ func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Off
 	})
 }
 
-// agentFile returns the agent file that replaces the runtime's own agent, with the system text, inheriting the MCP
-// server of the session request when tools are offered.
-func agentFile(system string, tools bool) (string, error) {
-	var file strings.Builder
-	err := agent.Execute(&file, map[string]any{"Name": agentName, "Tools": tools, "System": system})
-	return file.String(), err
-}
-
 // writeFiles replaces the settings file and the agent file the runtime reads.
 func writeFiles(dir, system string, tools bool) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
 	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	agent, err := agentFile(system, tools)
-	if err != nil {
-		return err
-	}
+	agent := fmt.Sprintf(agentFile, agentName, tools, system)
 	for path, data := range map[string]string{settingsPath: settings, agentPath: agent} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err

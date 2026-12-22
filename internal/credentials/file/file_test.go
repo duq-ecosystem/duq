@@ -6,16 +6,12 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
-	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 )
 
 func TestTheFileKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	enginetest.CredentialsContract(t, func(t *testing.T) adapter.Credentials {
-		t.Helper()
-		return file.New(t.TempDir())
-	})
+	enginetest.CredentialsContract(t, file.New(t.TempDir()))
 }
 
 func TestTheSavedFileIsReadableByItsOwnerOnly(t *testing.T) {

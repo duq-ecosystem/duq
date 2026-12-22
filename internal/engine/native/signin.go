@@ -30,14 +30,10 @@ func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 		return false, err
 	}
 	err = checkKey(ctx, cfg, key)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, engine.ErrSignedOut):
+	if errors.Is(err, engine.ErrSignedOut) {
 		return false, nil
-	default:
-		return false, err
 	}
+	return err == nil, err
 }
 
 // keyQuestion is what the sign-in asks the owner.
