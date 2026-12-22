@@ -25,6 +25,7 @@ is carried over unchanged already has its test.
 - [x] 3.1 `Pipeline: A stranger's reply that cannot be sent is logged and the message is handled` (D-1); remove the test of the stranger's message that fails the handover
 - [x] 3.2 `Pipeline: A fixed reply that cannot be sent is logged and the message is handled`
 - [x] 3.3 `Pipeline: A command's reply that cannot be sent is logged and the message is handled`
+- [x] 3.4 `Pipeline: Message of a stranger gets the stranger's reply`, by the test `TestPipelineMessageOfAStrangerGetsTheStrangersReply` of `internal/agent`, and `Pipeline: A stranger's start gets the stranger's reply` of `start-signal`, by the case `Pipeline_A_strangers_start_gets_the_strangers_reply` of `TestAMessageThatIsNotKeptGetsItsFixedReply`; neither is run on the production installation
 
 ## 4. The delivery of an answer
 
@@ -69,7 +70,7 @@ is carried over unchanged already has its test.
 
 - [ ] 9.1 Deploy; `The deployed installation holds the time bound of a call`; `The journal of an existing installation keeps its rows as json`; `Core creates the table of the journal`; `The owner is answered on the runtime's service`
 - [ ] 9.2 `A message is stored under its chat and its number`; `Second message waits for the first`; `Redelivered update is answered once`; `Update received before a stop is answered after the start`; `A normal message gets a normal answer`
-- [ ] 9.3 `Message of a stranger gets the stranger's reply`; `Owner message in a group is ignored`; `Owner photo gets the fixed reply`
+- [ ] 9.3 `Owner message in a group is ignored`; `Owner photo gets the fixed reply`
 - [ ] 9.4 `An approved call leaves its start before its outcome`; `An approved call is stored as these events`; `A card the owner deleted is closed by the next message`; `A turn the model ends with a tool call and no words shows only the card`
 - [ ] 9.5 `A long answer leaves one answer.part before its answer.delivered`; `Formatting is shown while it is written`; `A draft with an open mark is shown`
 - [ ] 9.6 `An empty answer still fails the turn`; `Failed compaction fails the turn`; `Empty summary fails the turn`

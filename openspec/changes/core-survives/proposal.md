@@ -48,6 +48,8 @@ None.
 - `live-answer`: the draft's limit counted whole; a single `$`; the drafter stated by what is observed.
 - `channel-choice`: `Send` by message; the identifier of an `Inbound`; the contract of an approval's identifier.
 - `formatted-answers`: the time bound of a Bot API call and its variable.
+- `start-signal`: the scenario of a stranger's `/start` is a pipeline scenario, shown by a unit test; its requirement
+  keeps its text under a new name.
 - `architecture`: the journal's `Event` without a time; `events.data` as `json`; the table of input kinds no longer
   required.
 

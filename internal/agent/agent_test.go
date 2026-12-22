@@ -653,6 +653,23 @@ func TestPipelineASilentTurnIsClosedAfterARestart(t *testing.T) {
 	})
 }
 
+func TestPipelineMessageOfAStrangerGetsTheStrangersReply(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+
+		serve(t, p, ch, channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"}, message("8", "second"))
+
+		if got, want := ch.Calls(), []string{"send 41: " + stranger, "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		want := `{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"second"}]}}`
+		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, []string{want}) {
+			t.Errorf("the journal keeps the inputs %s; want the one of the owner %s", got, want)
+		}
+	})
+}
+
 func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -671,7 +688,7 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 			want: "send 41: " + stranger,
 		},
 		{
-			name: "a_strangers_command_of_the_messenger",
+			name: "Pipeline_A_strangers_start_gets_the_strangers_reply",
 			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/start", Command: "start"},
 			want: "send 41: " + stranger,
 		},
