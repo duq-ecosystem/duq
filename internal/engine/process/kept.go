@@ -45,18 +45,23 @@ func NewKept[R Runtime](cfg adapter.Config, listen mcpbridge.Listen) *Kept[R] {
 
 // Run runs run within the timeout, with the tools of the request offered to the runtime and what the model writes
 // reported to the request's watcher, and returns the reply of what the model wrote, with the tool parts the calls of the
-// step recorded. A step that fails once the time limit or ctx has ended stops the runtime, so that the next step starts
-// another; an error the provider returned fails the step.
+// step recorded. An error the provider returns for a call ends the step at once and is its error. A step that fails
+// stops the runtime, which may hold the rest of it, so that the next step starts another.
 func (k *Kept[R]) Run(ctx context.Context, req engine.Request, run func(context.Context, mcpbridge.Offer, *step.Written) (Answer, error)) (engine.Reply, error) {
 	return step.Timed(ctx, k.Config.Timeout, func(ctx context.Context) (engine.Reply, error) {
-		offer, err := k.bridge.Offer(ctx, req.Tools)
+		running, fail := context.WithCancelCause(ctx)
+		defer fail(nil)
+		offer, err := k.bridge.Offer(ctx, req.Tools, fail)
 		if err != nil {
 			return engine.Reply{}, err
 		}
 		written := step.NewWritten(req.Watch)
-		answer, err := run(ctx, offer, written)
-		parts, failed := k.bridge.Taken()
-		if err := errors.Join(failed, err); err != nil {
+		answer, err := run(running, offer, written)
+		parts := k.bridge.Taken()
+		if failed := context.Cause(running); failed != nil && ctx.Err() == nil {
+			return engine.Reply{}, failed
+		}
+		if err != nil {
 			return engine.Reply{}, err
 		}
 		return engine.Reply{Message: written.Message(parts...), Usage: answer.Usage, Session: answer.Session}, nil

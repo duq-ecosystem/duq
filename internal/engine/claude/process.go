@@ -59,6 +59,9 @@ func (e *Engine) start(token string, r run, offer mcpbridge.Offer) (*cli, error)
 	return &cli{run: r, proc: proc, out: bufio.NewReader(proc.Stdout)}, nil
 }
 
+// toolPrefix is the prefix the Claude CLI gives the name of each tool of Duq's server: mcp__<server>__<tool>.
+const toolPrefix = "mcp__" + mcpbridge.ServerName + "__"
+
 // arguments returns the arguments of the CLI for the model of cfg and r: a new session when fresh, else the one to
 // resume. The CLI writes the events of the call as they happen, with the words of the model's thinking, which the CLI
 // leaves out unless asked (--thinking-display is how the Agent SDK asks for it). With tools, Duq's loopback MCP server
@@ -76,7 +79,7 @@ func arguments(cfg adapter.Config, r run, fresh bool) []string {
 		sessionFlag, r.session,
 	}
 	if r.tools {
-		args = append(args, "--mcp-config", mcpConfigPath(cfg), "--allowedTools", mcpbridge.ToolPrefix+"*")
+		args = append(args, "--mcp-config", mcpConfigPath(cfg), "--allowedTools", toolPrefix+"*")
 	}
 	return args
 }

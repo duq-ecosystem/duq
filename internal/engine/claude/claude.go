@@ -180,13 +180,13 @@ func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step
 }
 
 // result returns the answer of the result line with the usage of the last model call, or the error the line or an
-// assistant line named. A refused token stops the process.
+// assistant line named.
 func (e *Engine) result(p *cli, line outputLine, failure string, last *usage) (process.Answer, error) {
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
 		return process.Answer{}, errSessionLost
 	case failure == "authentication_failed":
-		return process.Answer{}, errors.Join(errTokenRefused, e.Stop())
+		return process.Answer{}, errTokenRefused
 	case failure == "rate_limit":
 		return process.Answer{}, errLimit
 	case line.StopReason == "max_tokens":

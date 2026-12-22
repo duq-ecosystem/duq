@@ -36,6 +36,20 @@ func endless(ctx context.Context) (struct{}, error) {
 	return struct{}{}, ctx.Err()
 }
 
+// Pipeline: A step that fails within its time stops what it left running.
+func TestPipelineAStepThatFailsWithinItsTimeStopsWhatItLeftRunning(t *testing.T) {
+	t.Parallel()
+	failed, unstopped := errors.New("the runtime wrote no JSON"), errors.New("kill failed")
+	stopped := false
+	_, err := step.Timed(t.Context(), time.Minute, func(context.Context) (struct{}, error) { return struct{}{}, failed }, func() error {
+		stopped = true
+		return unstopped
+	})
+	if !errors.Is(err, failed) || !errors.Is(err, unstopped) || errors.Is(err, engine.ErrTimeout) || !stopped {
+		t.Errorf("Timed(a failing step) = %v, stopped %v; want %v with %v, and stopped", err, stopped, failed, unstopped)
+	}
+}
+
 // Pipeline: A step that fails after its context ended returns the context's error. The stop, which fails, is seen to
 // have run by its error, a part of the error of the end that came first.
 func TestAStepEndsWithTheErrorOfTheEndThatCameFirstAndStopsWhatItLeftRunning(t *testing.T) {

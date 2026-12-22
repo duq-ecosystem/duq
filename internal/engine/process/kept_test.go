@@ -2,6 +2,7 @@ package process_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -10,10 +11,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/duq-ecosystem/duq/internal/engine/adapter"
-
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
@@ -141,5 +141,34 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 				t.Errorf("Run ran the step %v and returned %+v, %v; want %v, %+v and a failure %v", ran, reply, err, c.ran, c.want, c.failed)
 			}
 		})
+	}
+}
+
+// Pipeline: A tool that fails in the core ends the step of a runtime at once.
+func TestAToolThatFailsInTheCoreEndsTheStepAtOnceAndStopsTheRuntime(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("the journal failed")
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{}, failed
+	})
+	bridge := &processtest.Bridge{}
+	k := process.NewKept[*runtime](adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)}, bridge.Listen)
+	var served *runtime
+	_, err := k.Run(t.Context(), engine.Request{Tools: provider}, func(ctx context.Context, offer mcpbridge.Offer, _ *step.Written) (process.Answer, error) {
+		var startErr error
+		served, startErr = runningFor(k, "a")
+		if err := bridge.Call(ctx, offer.URL, offer.Authorization, "boom"); err == nil {
+			t.Error("the runtime's call of boom succeeded; want the error of the call")
+		}
+		// The runtime goes on until it is stopped: the step's context ends with the failed call, not with the time.
+		<-ctx.Done()
+		return process.Answer{}, errors.Join(startErr, ctx.Err())
+	})
+	if !errors.Is(err, failed) || errors.Is(err, engine.ErrTimeout) || served == nil || served.proc.Running() {
+		t.Errorf("Run of a step whose tool fails in the core = %v with the runtime %p; want %v and the runtime stopped", err, served, failed)
+	}
+	if err := k.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -22,20 +22,17 @@ import (
 // ServerName is the MCP server name registered with CLI runtimes.
 const ServerName = "duq"
 
-// ToolPrefix is the prefix a runtime gives the name of each of Duq's tools: mcp__<server>__<tool>.
-const ToolPrefix = "mcp__" + ServerName + "__"
-
 var errNoActiveStep = errors.New("no active step")
 
 // Listen serves handler and returns its MCP endpoint URL and its close, which returns what ended it other than the
 // close.
 type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
-// step is one step: its provider, the tool parts its calls recorded, and the first error its provider returned.
+// step is one step: its provider, what fails it, and the tool parts its calls recorded.
 type step struct {
 	provider tools.Provider
+	fail     func(error)
 	parts    []dialog.Part
-	failure  error
 }
 
 // Bridge serves the tools of a step over MCP and records every tool call and response in order.
@@ -108,9 +105,10 @@ type Offer struct {
 }
 
 // Offer begins a step whose tools are the provider's and returns where the runtime reaches them; the zero Offer when
-// provider is nil or lists none. The listener starts with the first offer of tools and serves every later one, so
-// that a kept runtime is not started again between steps.
-func (b *Bridge) Offer(ctx context.Context, provider tools.Provider) (Offer, error) {
+// provider is nil or lists none. An error the provider returns for a call, a failure of the core, is given to fail at
+// once, which ends the step. The listener starts with the first offer of tools and serves every later one, so that a
+// kept runtime is not started again between steps.
+func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, fail func(error)) (Offer, error) {
 	var listed []tools.Tool
 	if provider != nil {
 		var err error
@@ -127,7 +125,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider) (Offer, err
 	b.mu.Lock()
 	removed := b.registered
 	b.registered = names
-	b.step = &step{provider: provider}
+	b.step = &step{provider: provider, fail: fail}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
 	for _, t := range offered {
@@ -158,17 +156,17 @@ func (b *Bridge) served(ctx context.Context) (string, error) {
 	return url, nil
 }
 
-// Taken ends the step: it returns the tool parts the step's calls recorded and the first error its provider returned,
-// a failure of the core, which fails the step, and refuses every later call until the next offer.
-func (b *Bridge) Taken() ([]dialog.Part, error) {
+// Taken ends the step: it returns the tool parts the step's calls recorded, and refuses every later call until the
+// next offer.
+func (b *Bridge) Taken() []dialog.Part {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.step
 	b.step = nil
 	if st == nil {
-		return nil, nil
+		return nil
 	}
-	return st.parts, st.failure
+	return st.parts
 }
 
 // Close ends the step and stops the listener, if it has started, returning what ended it other than Close.
@@ -185,7 +183,8 @@ func (b *Bridge) Close() error {
 }
 
 // call returns the handler of the tool name: it runs the tool through the provider of the step and records the call
-// and its response.
+// and its response. An error of the provider fails the step and is the error of the call; when the step has ended
+// before it, nothing is left to fail, and the error is logged.
 func (b *Bridge) call(name string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		b.mu.Lock()
@@ -195,22 +194,19 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 			return nil, errNoActiveStep
 		}
 		args := tools.Arguments(string(req.Params.Arguments))
-		// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.
-		id := rand.Text()
 		res, err := st.provider.Call(ctx, name, args)
 		b.mu.Lock()
-		if err != nil {
-			res = tools.Result{Content: err.Error(), IsError: true}
-			if st.failure == nil {
-				st.failure = err
-			}
-		}
-		st.parts = append(st.parts, dialog.ToolCalled(id, name, args, res.Content, res.IsError)...)
-		late := b.step != st
-		b.mu.Unlock()
-		if err != nil && late {
+		defer b.mu.Unlock()
+		switch {
+		case err != nil && b.step != st:
 			b.log.Error("tool of an ended step", "tool", name, "error", err)
+			return nil, err
+		case err != nil:
+			st.fail(err)
+			return nil, err
 		}
+		// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.
+		st.parts = append(st.parts, dialog.ToolCalled(rand.Text(), name, args, res.Content, res.IsError)...)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res.Content}}, IsError: res.IsError}, nil
 	}
 }

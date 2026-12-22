@@ -57,6 +57,9 @@ type acpAgent struct {
 	answers []string
 }
 
+// Cancel is the adapter's word that the prompt of the session has ended on its side.
+func (*acpAgent) Cancel(context.Context, acp.CancelNotification) error { return nil }
+
 func (a *acpAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
 	return acp.InitializeResponse{ProtocolVersion: acp.ProtocolVersionNumber, AuthMethods: []acp.AuthMethod{}}, nil
 }

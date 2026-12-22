@@ -48,6 +48,17 @@ func (b *Bridge) Connect(ctx context.Context, url, authorization string) (*mcp.C
 	}, nil)
 }
 
+// Call calls the tool named name, without arguments, as a runtime that reaches the bridge at url and presents
+// authorization to it, and returns the error of the call.
+func (b *Bridge) Call(ctx context.Context, url, authorization, name string) error {
+	session, err := b.Connect(ctx, url, authorization)
+	if err != nil {
+		return err
+	}
+	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: name})
+	return errors.Join(err, session.Close())
+}
+
 // presenting is the transport of a runtime that presents authorization to the bridge.
 type presenting struct {
 	bridge        *Bridge
