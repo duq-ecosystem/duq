@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/mymmrac/telego"
+
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 )
@@ -82,8 +84,11 @@ func checkToken(ctx context.Context, token string, lookup func(string) (string, 
 		return "", err
 	}
 	bot, err := newBot(token, a, transport)
+	if errors.Is(err, telego.ErrInvalidToken) || errors.Is(err, telego.ErrEmptyToken) {
+		return tokenRefused, nil
+	}
 	if err != nil {
-		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
+		return "", err
 	}
 	_, err = getMe(ctx, bot)
 	if errors.Is(err, errRefused) {

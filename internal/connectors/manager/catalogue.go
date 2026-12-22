@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -20,16 +21,13 @@ type Featured struct {
 type catalogue struct {
 	registry connectors.Registry
 	featured []Featured
+	// kept is the store of the connectors, read for a name a kept connector has.
+	kept connectors.Store
 }
 
 // shipped reports whether the shipped list has a server of the name.
 func (c *catalogue) shipped(name string) bool {
 	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
-}
-
-// connected reports whether Duq connects a server over the transport: StreamableHTTP or SSE.
-func connected(transport string) bool {
-	return transport == connectors.StreamableHTTP || transport == connectors.SSE
 }
 
 // search returns the lines of the servers of the registry whose name has the query, after the line of a registry that
@@ -51,7 +49,9 @@ func (c *catalogue) search(ctx context.Context, query string) []string {
 // remote returns the remote of the registry entry e that Duq connects: its first of a transport Duq connects over,
 // and whether it has one.
 func remote(e connectors.Entry) (connectors.Remote, bool) {
-	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool { return connected(r.Transport) })
+	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool {
+		return r.Transport == connectors.StreamableHTTP || r.Transport == connectors.SSE
+	})
 	if i < 0 {
 		return connectors.Remote{}, false
 	}
@@ -60,11 +60,9 @@ func remote(e connectors.Entry) (connectors.Remote, bool) {
 
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, of
 // the transport SSE when its path ends in /sse and StreamableHTTP otherwise, or a name of the registry. Its name is not taken: not a shipped name, and not the name of a kept connector at another
-// address, which elsewhere reports. failed is the failure of the server's address, of the registry, or of a server
+// address. failed is the failure of the server's address, of the registry, or of a server
 // that has no name Duq can give it; err the core's.
-func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(name, url string) (bool, error)) (
-	resolved connectors.Connector, failed, err error,
-) {
+func (c *catalogue) resolve(ctx context.Context, server string) (resolved connectors.Connector, failed, err error) {
 	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		return c.featured[i].Connector, nil, nil
 	}
@@ -91,22 +89,25 @@ func (c *catalogue) resolve(ctx context.Context, server string, elsewhere func(n
 		resolved = connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}
 		first, second = entryNames(e.Name)
 	}
-	resolved.Name, err = c.free(first, second, resolved.URL, elsewhere)
+	resolved.Name, err = c.free(ctx, first, second, resolved.URL)
 	if err == nil && resolved.Name == "" {
 		return connectors.Connector{}, fmt.Errorf("%s has no name Duq can give it", server), nil
 	}
 	return resolved, nil, err
 }
 
-// free returns first, or second when first is empty or taken by a shipped server or, as elsewhere reports, by a kept
-// connector at another address than at.
-func (c *catalogue) free(first, second, at string, elsewhere func(name, url string) (bool, error)) (string, error) {
+// free returns first, or second when first is empty or taken by a shipped server or by a kept connector at another
+// address than at.
+func (c *catalogue) free(ctx context.Context, first, second, at string) (string, error) {
 	if first == "" || c.shipped(first) {
 		return second, nil
 	}
-	taken, err := elsewhere(first, at)
-	if taken {
-		return second, err
+	kept, err := c.kept.Get(ctx, first)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return first, nil
+	}
+	if err == nil && kept.URL != at {
+		return second, nil
 	}
 	return first, err
 }

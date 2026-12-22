@@ -38,14 +38,16 @@ func Check(schema, arguments json.RawMessage) (reason string, err error) {
 		return "", err
 	}
 	var instance any
-	wrong := json.Unmarshal(arguments, &instance)
-	if wrong != nil {
-		wrong = fmt.Errorf("the arguments are not JSON: %w", wrong)
-	} else {
-		wrong = resolved.Validate(instance)
+	if wrong := json.Unmarshal(arguments, &instance); wrong != nil {
+		return reasonOf(fmt.Errorf("the arguments are not JSON: %w", wrong)), nil
 	}
-	if wrong != nil {
-		return wrong.Error(), nil //nolint:nilerr // arguments that are wrong are the reason, not a failure of the schema.
+	return reasonOf(resolved.Validate(instance)), nil
+}
+
+// reasonOf is what is wrong with the arguments, as the reason Check returns: nothing when nothing is.
+func reasonOf(wrong error) string {
+	if wrong == nil {
+		return ""
 	}
-	return "", nil
+	return wrong.Error()
 }

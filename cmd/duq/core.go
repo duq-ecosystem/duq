@@ -208,7 +208,7 @@ func (p program) core(ctx context.Context) error {
 // opened: its variables, the engine, and the default channel's name and adapter.
 type setup struct {
 	config
-	engine         coreEngine
+	engine         func(secrets.Store) (engine.Engine, error)
 	channel        string
 	channelAdapter channeladapter.Adapter
 }
@@ -236,7 +236,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	eng, err := cfg.engine.open(p, store)
+	eng, err := cfg.engine(store)
 	if err != nil {
 		return nil, err
 	}
