@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/jhump/grpctunnel"
 	"github.com/jhump/grpctunnel/tunnelpb"
@@ -39,17 +38,13 @@ type Keys interface {
 type Link struct {
 	keys    Keys
 	tunnels *grpctunnel.TunnelServiceHandler
-
-	mu sync.Mutex
-	// kept holds the latest tunnel of every name.
-	kept map[string]grpctunnel.TunnelChannel
 }
 
 var _ nodes.Nodes = (*Link)(nil)
 
 // New returns the link that checks a node's key against keys.
 func New(keys Keys) *Link {
-	l := &Link{keys: keys, kept: map[string]grpctunnel.TunnelChannel{}}
+	l := &Link{keys: keys}
 	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
 		AffinityKey:         func(ch grpctunnel.TunnelChannel) any { return name(ch.Context()) },
 		OnReverseTunnelOpen: l.accept,
@@ -63,16 +58,15 @@ func (l *Link) Service() (*grpc.ServiceDesc, any) {
 	return &tunnelpb.TunnelService_ServiceDesc, l.tunnels.Service()
 }
 
-// accept closes the tunnel kept for the name of ch, keeps ch, and tells the node it is accepted; a tunnel whose node
-// fails that call is closed.
+// accept closes every other tunnel of the name of ch the handler holds, and tells the node it is accepted; a tunnel
+// whose node fails that call is closed.
 func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 	n := name(ch.Context())
-	l.mu.Lock()
-	if older, ok := l.kept[n]; ok {
-		older.Close()
+	for _, older := range l.tunnels.AllReverseTunnels() {
+		if older != ch && name(older.Context()) == n {
+			older.Close()
+		}
 	}
-	l.kept[n] = ch
-	l.mu.Unlock()
 	if _, err := nodev1.NewNodeServiceClient(ch).Accepted(ch.Context(), &nodev1.AcceptedRequest{}); err != nil {
 		ch.Close()
 	}
