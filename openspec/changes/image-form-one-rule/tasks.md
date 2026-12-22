@@ -15,7 +15,7 @@ reason expected, then only the code that passes it and every earlier test is wri
 
 ## 2. The pipeline
 
-- [x] 2.1 D-3: `.github/ci/product`; the steps `Names` and `Release` of `ci.yaml` call it; the row in `AGENTS.md`
+- [x] 2.1 D-3: `PRODUCT` is a variable of the workflow; the cuts of the steps `Names` and `Release` are deleted
 
 ## 3. Checks
 

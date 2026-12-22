@@ -24,8 +24,9 @@ No package, port, table or variable is added. `internal/install` imports `github
 | `install.CommitImage` | New, exported, in `deploy.go`: the image of a commit in the repository an image names | D-1, D-2 |
 | `install.Deploy` | Calls `CommitImage` with `DUQ_IMAGE` of `.env` and the hash; its own cut is deleted | D-1 |
 | `builtImage` of `test/compose` | Calls `CommitImage` with `DUQ_IMAGE` of the example and the commit; its own cut is deleted | D-1 |
-| `.github/ci/product` | New: prints `DUQ_IMAGE` of `deploy/.env.example` without its tag | D-3 |
-| `ci.yaml`, steps `Names` and `Release` | Each takes the repository from `.github/ci/product` | D-3 |
+| `ci.yaml`, `env` of the workflow | New: `PRODUCT`, the repository of the product image | D-3 |
+| `ci.yaml`, step `Names` of `check` | No longer reads `.env.example`; it only adds `.github/ci` to the path | D-3 |
+| `ci.yaml`, step `Release` of `release` | Tags `$PRODUCT:<version>` and `$PRODUCT:latest` from `$PRODUCT:$GITHUB_SHA`; its cut is deleted | D-3 |
 
 ## Decisions
 
@@ -40,17 +41,21 @@ No package, port, table or variable is added. `internal/install` imports `github
 - **D-2 No normalisation.** `Parse`, not `ParseNormalizedNamed`: the deployment writes the image it pulled into
   `.env`, and an owner who wrote `duq:1` reads `duq:<hash>` there, not `docker.io/library/duq:<hash>`.
 
-- **D-3 The pipeline's one place is a script.** The job `check` runs in a merge group and the job `release` in the
-  push that follows, so a step output or a variable of one cannot reach the other; both check the repository out.
-  `.github/ci/product` is a POSIX shell script beside `in-environment`: `sed` takes the value of `DUQ_IMAGE` from
-  `$GITHUB_WORKSPACE/deploy/.env.example` and `${image%:*}` drops the tag. The value there is the project's own, a
-  repository and a tag; the script is not the check of an owner's value, which is `CommitImage`.
+- **D-3 The pipeline is given the repository; it cuts nothing.** `PRODUCT: ghcr.io/duq-ecosystem/duq` is a variable
+  of the workflow `ci`, so every step of both jobs reads it. The steps `Build the image of the commit` and `Publish`
+  of `check` read `$PRODUCT` as before, from the workflow now and not from the step `Names`. The step `Deploy` is
+  not changed and names no image: it hands the server the commit, and the server's `duq deploy` names the image by
+  `CommitImage` from its own `.env`. The value is the one the cut gave, character for character, so the image the
+  merge group publishes and the image the server pulls are named as they were.
+
+  *Rejected:* a script shared by the two jobs that cuts the tag off: the rule of the form written a second time, in
+  shell. *Rejected:* a command of `duq` asked by the pipeline: the pipeline has no question about the form.
 
 - **D-4 Tests.** `CommitImage` is a pure function and has unit tests in `internal/install`. `Deploy` itself has no
-  test (`test-pyramid`: `The deployment has no test`), and the script has none: both are verified by the pipeline
-  run.
+  test (`test-pyramid`: `The deployment has no test`): it is verified by the pipeline run that deploys.
 
 ## Risks
 
-- The job `release` runs only on a push to `master`: its call of the script is first run by the push that merges
-  this change.
+- The step `Release` runs only on a push to `master`, and tags only a version that has no tag yet: its use of
+  `$PRODUCT` is first run by the push that merges this change, and its `imagetools` line by the next new version.
+  The step `Deploy` runs before it and is not touched.
