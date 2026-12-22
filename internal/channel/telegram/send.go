@@ -16,13 +16,16 @@ const richLimit = 32768
 
 // Send posts the message part of text, Markdown, to the chat whose decimal identifier is address, as Telegram renders
 // it, and reports whether text has a later message. The text is cut anew on every call: the cut is a function of the
-// text alone.
+// text alone. A part that is not a message of the text is an error, and nothing is posted.
 func (c *Channel) Send(ctx context.Context, address, text string, part int) (bool, error) {
 	chatID, err := chat(address)
 	if err != nil {
 		return false, err
 	}
 	messages := markdown(text)
+	if part < 0 || part >= len(messages) {
+		return false, fmt.Errorf("part %d is not a message of a text of %d", part, len(messages))
+	}
 	_, err = c.send(ctx, chatID, messages[part:part+1], nil)
 	return part+1 < len(messages), err
 }

@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -64,6 +65,19 @@ func TestPipelineATextOfTwoMessagesIsSentOneMessageACall(t *testing.T) {
 	}
 	if joined := strings.Join(markdownOf(t, r.Calls()), ""); strings.ReplaceAll(joined, "  \n", "\n") != text {
 		t.Errorf("the Markdown of the two messages joined is %d units; want the text with its hard line breaks", len(units(joined)))
+	}
+}
+
+func TestAPartOutsideTheTextIsAnErrorWithoutACall(t *testing.T) {
+	t.Parallel()
+	for _, part := range []int{-1, 1} {
+		c, r := recording(t, sentMessages())
+		if _, err := c.Send(t.Context(), "4242", "Hi", part); err == nil || err.Error() != fmt.Sprintf("part %d is not a message of a text of 1", part) {
+			t.Errorf("Send of the part %d of a text of one message = %v; want the error naming the part and the count", part, err)
+		}
+		if calls := r.Calls(); len(calls) != 0 {
+			t.Errorf("Send of the part %d made the calls %+v; want none", part, calls)
+		}
 	}
 }
 

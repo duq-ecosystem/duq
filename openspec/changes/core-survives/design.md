@@ -24,7 +24,8 @@ No package, port, table, dependency or process is added. The port `channel.Chann
 `internal/agent` still imports ports only; nothing in it names Telegram.
 
 Ports. `channel.Channel.Send(ctx, address, text, part)` returns whether the text has a message after `part`, and an
-error. `SendChoices`, `SendApproval`, `ResolveApproval`, `Draft` and the port `journal.Journal` keep their
+error; a `part` that is not a message of the text is an error that names the part and the count, in the adapter and in
+the double alike. `SendChoices`, `SendApproval`, `ResolveApproval`, `Draft` and the port `journal.Journal` keep their
 signatures; `journal.Event` loses the field `Time`.
 
 Stored. Three new event types and one new status, as `proposal.md` lists them with their reasons; their structs

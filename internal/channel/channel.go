@@ -44,7 +44,7 @@ type Channel interface {
 	// Send posts to the address the message numbered part, from zero, of the messages the platform shows text as, and
 	// reports whether text has a message after it. text is Markdown (CommonMark with GitHub's tables, strikethrough,
 	// task lists and bare links); the adapter shows its formatting as the platform can, never as the characters of its
-	// marks.
+	// marks. A part that is not a message of text is an error that names the part and the count, and nothing is posted.
 	Send(ctx context.Context, address, text string, part int) (more bool, err error)
 }
 
