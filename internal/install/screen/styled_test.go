@@ -51,8 +51,7 @@ func (d *display) styled() install.Screen {
 
 // pairing returns the styled screen of the pairing on the display.
 func (d *display) pairing() interface {
-	Link(ctx context.Context, prompt, link string) error
-	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+	Pair(ctx context.Context, prompt, link, title string, run func(ctx context.Context) (string, error)) error
 } {
 	return screen.ForPairing(d.terminal, d.keys, d, []string{"TERM=xterm-256color"})
 }
@@ -280,7 +279,7 @@ func TestALineWithTheDuckIsAProgramWithoutInput(t *testing.T) {
 		}},
 		{name: "wait", run: func(t *testing.T, d *display) error {
 			t.Helper()
-			return d.pairing().Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
+			return d.pairing().Pair(t.Context(), "Open this link in the chat", pairingLink, "Waiting for you in the chat", func(context.Context) (string, error) {
 				return "Owner: Ann", nil
 			})
 		}},
@@ -314,13 +313,10 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-	}
 	release := make(chan struct{})
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
+		waited <- s.Pair(t.Context(), "Open this link in the chat", pairingLink, "Waiting for you in the chat", func(context.Context) (string, error) {
 			<-release
 			return "Owner: Ann", nil
 		})
@@ -339,14 +335,11 @@ func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
 	s := d.pairing()
-	if err := s.Link(t.Context(), "Open this link in the chat", pairingLink); err != nil {
-		t.Fatalf("Link(ctx, prompt, pairingLink) = %v; want nil", err)
-	}
 	// The context of duq pair, which the SIGINT of Ctrl-C cancels.
 	ctx, interrupt := context.WithCancel(t.Context())
 	waited := make(chan error, 1)
 	go func() {
-		waited <- s.Wait(ctx, "Waiting for you in the chat", func(ctx context.Context) (string, error) {
+		waited <- s.Pair(ctx, "Open this link in the chat", pairingLink, "Waiting for you in the chat", func(ctx context.Context) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		})

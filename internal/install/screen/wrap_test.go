@@ -53,13 +53,10 @@ func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 				t.Parallel()
 				d := newDisplayOf(t, wrapRows, width, colorprofile.ANSI256)
 				p := d.pairing()
-				if err := p.Link(t.Context(), linkPrompt, link); err != nil {
-					t.Fatalf("Link(ctx, linkPrompt, %q) = %v; want nil", link, err)
-				}
 				release := make(chan struct{})
 				waited := make(chan error, 1)
 				go func() {
-					waited <- p.Wait(t.Context(), "Waiting", func(context.Context) (string, error) {
+					waited <- p.Pair(t.Context(), linkPrompt, link, "Waiting", func(context.Context) (string, error) {
 						<-release
 						return "Paired", nil
 					})

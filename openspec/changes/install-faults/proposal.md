@@ -19,8 +19,9 @@ Two defects of the installer were observed on the production installation, and n
 - In an install directory without `.env`, a new installation, `duq install` reads the names of the machine's
   Compose projects before it asks anything, and ends, naming `COMPOSE_PROJECT_NAME`, when the name it would take
   is one of them. An installation that holds `.env` is installed as before.
-- A dialogue the installer runs in a container is given the size of the installer's terminal as `COLUMNS` and
-  `LINES`, beside `TERM`, and the screen reads a dimension the terminal reports as zero from them.
+- The QR code of the pairing is drawn by the wait under the link, for the size Bubble Tea tells that wait's program
+  each time the terminal reports one, in place of a size read once where `duq pair` starts. Once Docker Compose has
+  sized the terminal, the QR code is drawn.
 
 ## Capabilities
 
@@ -30,8 +31,8 @@ None.
 
 ### Modified Capabilities
 
-- `install`: a new installation does not join a Compose project the machine already has; a dialogue in the
-  container is drawn for the size of the installer's terminal.
+- `install`: a new installation does not join a Compose project the machine already has; the QR code of the pairing
+  follows the size the terminal reports.
 
 ## Requirements of open changes this change builds on
 
@@ -44,13 +45,12 @@ line of those files as they are today: the design names its places by what they 
 ## Impact
 
 Code: `internal/install` (one function and its call, where the configuration of the install directory is read),
-`internal/install/compose` (the command line of a dialogue), `internal/install/screen` (`Measure`), `cmd/duq`
-(the one line that builds `compose.Stack`). Tests: `internal/install`, `internal/install/screen`,
-`internal/install/compose`, `test/compose`. `AGENTS.md`: the rows of `internal/install/compose` and
-`internal/install/screen`.
+`internal/install/screen` (the pairing's screen: `Link` and `Wait` become one `Pair`, whose wait draws the QR code),
+`cmd/duq` (`duq pair` calls `Pair`). Tests: `internal/install`, `internal/install/screen`, `test/compose`.
 
 Stored: nothing. No table, no secret, no file and no variable is added. `COMPOSE_PROJECT_NAME` stays the one
-place of the project's name, in `.env`, with its value of `deploy/.env.example`.
+place of the project's name, in `.env`, with its value of `deploy/.env.example`. The size of the terminal has one
+source, Bubble Tea's window-size message: no variable `COLUMNS` or `LINES` is given to a container or read by Duq.
 
 Dependencies: none added, none removed.
 

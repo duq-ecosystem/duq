@@ -164,10 +164,7 @@ func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
 	s := screen.NewPlain(strings.NewReader(""), &out, nil)
-	if err := s.Link(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH"); err != nil {
-		t.Fatalf("Link(ctx, prompt, link) = %v; want nil", err)
-	}
-	err := s.Wait(t.Context(), "Waiting for you in the chat", func(context.Context) (string, error) {
+	err := s.Pair(t.Context(), "Open this link in the chat", "https://chat.example/start?ABCDEFGH", "Waiting for you in the chat", func(context.Context) (string, error) {
 		return "Owner: Ann", nil
 	})
 	if err != nil {

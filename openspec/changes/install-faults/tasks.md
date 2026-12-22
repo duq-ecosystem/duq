@@ -17,17 +17,13 @@ lines.
 
 ## 2. The size
 
-- [ ] 2.1 `Pipeline: A terminal that reports no size is measured by COLUMNS and LINES`; D-2: the rule of a zero
-  dimension, called by `Measure` [10]
-- [ ] 2.2 `Pipeline: A dialogue's container is given the size of the installer's terminal`; D-2: `compose.Stack`
-  holds the columns and the rows, the command line of a dialogue names them, and `cmd/duq` gives them [5]
+- [x] 2.1 `Pipeline: The QR code of the pairing follows the size of the terminal`; D-2: the wait's model keeps the
+  size of the last `tea.WindowSizeMsg` and draws the QR code above its line by it; `Pair` in place of `Link` and
+  `Wait`; the tests of the link call `Pair` [31]
 
-## 3. Documents and checks
+## 3. Checks
 
-- [ ] 3.1 `AGENTS.md`: the row of `internal/install/compose` says that a dialogue's container is given the kind
-  and the size of the installer's terminal; the row of `internal/install/screen` that `Measure` reads a size the
-  terminal does not report from `COLUMNS` and `LINES`
-- [ ] 3.2 Build, linter, `go test -short -race -count=1 ./...`, the tests of `test/compose`, govulncheck,
+- [x] 3.1 Build, linter, `go test -short -race -count=1 ./...`, the tests of `test/compose`, govulncheck,
   `openspec validate --all --strict`; the count of working lines and of the linter's violations before and after,
   for the pull request
 

@@ -55,10 +55,9 @@ func For(d Display, in io.Reader, out, errOut io.Writer, environ []string) insta
 
 // ForPairing returns the screen of the pairing, as For chooses it.
 func ForPairing(d Display, in io.Reader, out io.Writer, environ []string) interface {
-	// Link shows the link the owner opens, after what the owner does with it.
-	Link(ctx context.Context, prompt, link string) error
-	// Wait runs run while it shows what is waited for, then shows the line run returned.
-	Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+	// Pair shows the link the owner opens, after what the owner does with it, then runs run while it shows what is
+	// waited for, and then the line run returned.
+	Pair(ctx context.Context, prompt, link, title string, run func(ctx context.Context) (string, error)) error
 } {
 	if d.Terminal {
 		return newStyled(d, in, out, environ)
