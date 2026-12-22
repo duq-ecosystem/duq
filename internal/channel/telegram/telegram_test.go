@@ -280,6 +280,7 @@ func validVariables() map[string]string {
 		"DUQ_TELEGRAM_API_URL":              "http://bot-api.invalid",
 		"DUQ_TELEGRAM_POLL_TIMEOUT":         "50",
 		"DUQ_TELEGRAM_POLL_GRACE":           "10",
+		"DUQ_TELEGRAM_CALL_TIMEOUT":         "30",
 		"DUQ_TELEGRAM_DRAFTS_SHORT":         "20",
 		"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS": "5",
 		"DUQ_TELEGRAM_DRAFTS_LONG":          "40",
@@ -387,7 +388,7 @@ func TestACheckOfATokenTelegramRejectsNamesTheChannelsCredential(t *testing.T) {
 
 func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	t.Parallel()
-	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid"})
+	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid", "DUQ_TELEGRAM_CALL_TIMEOUT": "30"})
 	known := &recorder{answer: func(string) (int, string) { return http.StatusOK, bot }}
 	token := "123456:" + strings.Repeat("a", 35)
 
@@ -404,7 +405,7 @@ func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 
 func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	t.Parallel()
-	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid"})
+	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid", "DUQ_TELEGRAM_CALL_TIMEOUT": "30"})
 
 	reason, err := Adapter(unreachableTransport{}).Install.Credential.Check(t.Context(), "123456:"+strings.Repeat("a", 35), value)
 

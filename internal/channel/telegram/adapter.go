@@ -31,9 +31,12 @@ type variables struct {
 	DraftsLongSeconds  environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
 }
 
-// API is the variable of the Bot API's address, which the installer's check of a token reads too.
+// API is the variables of the Bot API's address and of the time bound of a call, which the installer's check of a
+// token reads too.
 type API struct {
 	APIURL url.URL `env:"DUQ_TELEGRAM_API_URL,required,notEmpty"`
+	// CallTimeout is how long a call of the Bot API other than getUpdates may take.
+	CallTimeout environment.Seconds `env:"DUQ_TELEGRAM_CALL_TIMEOUT,required,notEmpty"`
 }
 
 // Adapter returns the Telegram channel adapter: a bot, its token asked by the installer, its calls to Telegram
@@ -78,7 +81,7 @@ func checkToken(ctx context.Context, token string, lookup func(string) (string, 
 	if err := environment.Parse(lookup, &a); err != nil {
 		return "", err
 	}
-	bot, err := newBot(token, a.APIURL.String(), transport)
+	bot, err := newBot(token, a, transport)
 	if err != nil {
 		return tokenRefused, nil //nolint:nilerr // a token without the form of a token is refused.
 	}

@@ -11,7 +11,7 @@ is carried over unchanged already has its test.
 ## 2. The channel port and the Telegram adapter
 
 - [x] 2.1 `Pipeline: A text of two messages is sent one message a call`: `Channel.Send` by message in `internal/channel`, `internal/channel/telegram/send.go` and `internal/channel/channeltest`; the one loop of `internal/agent` over it, used by the replies, `Tell` and the delivery (D-2); remove `markdownParts`
-- [ ] 2.2 `Pipeline: A send that Telegram does not answer ends at the time bound`: `DUQ_TELEGRAM_CALL_TIMEOUT` in `adapter.go`, the bound in `caller.Call` (D-8), the two lines of `deploy/.env.example`
+- [x] 2.2 `Pipeline: A send that Telegram does not answer ends at the time bound`: `DUQ_TELEGRAM_CALL_TIMEOUT` in `adapter.go`, the bound in `caller.Call` (D-8), the two lines of `deploy/.env.example`
 - [ ] 2.3 `Pipeline: A long poll is not cut at the bound of a call`
 - [ ] 2.4 `Pipeline: A number of the Telegram adapter that is not above zero is refused by its name`: the seventh integer
 - [ ] 2.5 `Pipeline: Two messages that arrive under one update identifier are two inputs` and `Pipeline: A press is handed over under the identifier of its callback query` (D-10)
