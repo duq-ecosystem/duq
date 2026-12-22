@@ -31,7 +31,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 5. Interfaces that go
 
-- [ ] 5.1 `agent.Parts.Gate` is `*approval.Gate`; `agent.Gate` goes. The tests of `Pipeline: The approvals of a step are named by the turn and their order` and `Pipeline: The agent is not built without a required part` stay green
+- [x] 5.1 `agent.Parts.Gate` is `*approval.Gate`; `agent.Gate` goes. The tests of `Pipeline: The approvals of a step are named by the turn and their order` and `Pipeline: The agent is not built without a required part` stay green
 - [ ] 5.2 Test `Pipeline: A call with consequences is recorded frozen and its provider is not called` in place of the test of a recorder that fails; then `Recorder.Record(p Pending)` in `internal/approval`, `internal/agent` and the two test recorders
 - [ ] 5.3 `pairing.Owner` takes `identity.Identity`; `pairing.Owners` goes. The test of `Pipeline: The person who sends the code becomes the owner` stays green
 

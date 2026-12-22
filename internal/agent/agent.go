@@ -34,13 +34,6 @@ type Limits struct {
 	KeepTurns int
 }
 
-// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
-// approvals, and the run of an approved call.
-type Gate interface {
-	ForTurn(rec approval.Recorder, nextID func() string) tools.Provider
-	ExecuteApproved(ctx context.Context, p approval.Pending) (tools.Result, error)
-}
-
 // Version is the version the core runs and the notes of the versions up to it.
 type Version struct {
 	Name string
@@ -59,7 +52,9 @@ type Note struct {
 type Parts struct {
 	Log    *slog.Logger
 	Engine engine.Engine
-	Gate   Gate
+	// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
+	// approvals, and the run of an approved call.
+	Gate *approval.Gate
 	// Tools wraps the tools of a turn the gate gives before the model is given them.
 	Tools    func(tools.Provider) tools.Provider
 	Journal  journal.Journal
