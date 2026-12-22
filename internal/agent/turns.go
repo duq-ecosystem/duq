@@ -29,8 +29,7 @@ type turns struct {
 }
 
 // advance runs the open turns and the commands of the core in the order of the journal, one at a time: it runs and
-// delivers a turn and runs a command, until none is left, or until the answer of a turn did not arrive: that turn
-// stays open, and the next advance, at the next input or the next start, sends it before anything later.
+// delivers a turn and runs a command, until none is left.
 func (tr *turns) advance(ctx context.Context) error {
 	for {
 		c, t := tr.ledger.command(), tr.ledger.next()
@@ -46,7 +45,7 @@ func (tr *turns) advance(ctx context.Context) error {
 				return err
 			}
 		default:
-			if arrived, err := tr.deliver(ctx, t); err != nil || !arrived {
+			if err := tr.deliver(ctx, t); err != nil {
 				return err
 			}
 		}
@@ -140,52 +139,57 @@ func (tr *turns) compact(call context.Context, t *turn) ([]record, error) {
 	return []record{contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage})}, nil
 }
 
-// deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent, and shows
-// the cards of its approvals; it reports whether the outcome arrived or was closed, so that the turn is behind.
-func (tr *turns) deliver(ctx context.Context, t *turn) (arrived bool, err error) {
+// deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent or its send
+// failed, and shows the cards of its approvals.
+func (tr *turns) deliver(ctx context.Context, t *turn) error {
 	if !t.answered {
-		if arrived, err := tr.deliverAnswer(ctx, t); err != nil || !arrived {
-			return false, err
+		if err := tr.deliverAnswer(ctx, t); err != nil {
+			return err
 		}
 	}
-	return true, tr.approvals.show(ctx, t)
+	return tr.approvals.show(ctx, t)
 }
 
 // deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
 // answer.part records, appends an answer.part after each message that has a later one and its answer.delivered after
 // the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. It is the
-// one place that reads the outcome of a send: a message the channel refused for good closes the turn with
-// answer.undelivered and its reason; a message that did not arrive, the core's stop included, appends nothing and
-// is reported, and leaves the turn open; an answer.part the journal refused is returned.
-func (tr *turns) deliverAnswer(ctx context.Context, t *turn) (arrived bool, err error) {
+// one place that reads the outcome of a send: a message whose send failed closes the turn with send.failed and the
+// error, and nothing sends it or a later one again. A send the core's stop cut short ends in a context in which the
+// journal appends nothing, so its turn stays as it was for the next start; what the journal refused is returned.
+func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	ch, ok := tr.channels[t.input.Channel]
 	if !ok {
-		return false, fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
+		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
 	}
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
 		for part := t.parts; ; part++ {
 			more, err := ch.Send(ctx, t.input.Address, text, part)
-			switch {
-			case errors.Is(err, channel.ErrRefused):
-				tr.log.Error("answer not delivered", "request_id", t.origin, "error", err)
-				return true, tr.ledger.append(ctx, t.seq, answerUndelivered.of(undeliveredData{Error: err.Error()}))
-			case err != nil:
-				tr.log.Warn("answer did not arrive", "request_id", t.origin, "error", err)
-				return false, nil
+			if err != nil {
+				return tr.sendFailed(ctx, t, err)
 			}
 			if !more {
 				break
 			}
 			if err := tr.ledger.append(ctx, t.seq, answerPart.of(noData{})); err != nil {
-				return false, err
+				return err
 			}
 		}
 		outcome, logged = answerDelivered, "answer delivered"
 	}
 	if err := tr.ledger.append(ctx, t.seq, outcome.of(noData{})); err != nil {
-		return false, err
+		return err
 	}
 	tr.log.Info(logged, "request_id", t.origin)
-	return true, nil
+	return nil
+}
+
+// sendFailed appends the send.failed of the turn t whose send failed with cause, and logs it once the journal holds
+// it.
+func (tr *turns) sendFailed(ctx context.Context, t *turn, cause error) error {
+	if err := tr.ledger.append(ctx, t.seq, sendFailed.of(sendFailedData{Error: cause.Error(), Refused: errors.Is(cause, channel.ErrRefused)})); err != nil {
+		return err
+	}
+	tr.log.Error("answer not delivered", "request_id", t.origin, "error", cause)
+	return nil
 }
