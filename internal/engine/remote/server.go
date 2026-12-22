@@ -85,8 +85,11 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		last = &enginev2.RunResponse{Event: &enginev2.RunResponse_Failure{Failure: &enginev2.Failure{Text: err.Error()}}}
 	}
 	err = rs.send(last)
-	// The reader ends when the client half-closes or the stream's context ends.
+	// The reader ends when the client half-closes, sends what the service does not take, or the stream's context ends.
 	<-rs.ended
+	if status.Code(rs.recvErr) == codes.InvalidArgument {
+		return rs.recvErr
+	}
 	return err
 }
 
