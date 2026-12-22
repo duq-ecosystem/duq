@@ -13,6 +13,7 @@ import (
 
 	"github.com/felixge/httpsnoop"
 
+	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
@@ -23,11 +24,11 @@ const healthRoute = "GET " + programs.HealthPath
 const requestIDHeader = "X-Request-Id"
 
 // Core returns the routes of the core's HTTP listener, each request with its identifier: the health check of the
-// build revision and of the database ping pings, and the lookup of a node of nodes.
-func Core(log *slog.Logger, ping func(ctx context.Context) error, revision string, nodes informer) http.Handler {
+// build revision and of the database ping pings, and the lookup of a node of known.
+func Core(log *slog.Logger, ping func(ctx context.Context) error, revision string, known nodes.Nodes) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(healthRoute, health(log, ping, revision))
-	mux.Handle("GET "+programs.NodePath("{name}"), lookup(nodes))
+	mux.Handle("GET "+programs.NodePath("{name}"), lookup(known))
 	return withRequestID(log, mux, healthRoute)
 }
 

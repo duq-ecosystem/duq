@@ -78,14 +78,11 @@ type RemoteError struct{ Cause string }
 
 func (e *RemoteError) Error() string { return e.Cause }
 
-// Info is what a node tells about itself.
-type Info struct{ Name, Version string }
-
 // Nodes is what the core asks of a node.
 type Nodes interface {
-	// Info asks the node name for its information under the request identifier requestID.
-	Info(ctx context.Context, name, requestID string) (Info, error)
+	// Version asks the node name for the version it runs, under the request identifier requestID.
+	Version(ctx context.Context, name Name, requestID string) (string, error)
 	// SwitchEngine asks the node name to switch the engine of its installation to engine under the request identifier
 	// requestID; it returns nil when the node switched.
-	SwitchEngine(ctx context.Context, name, requestID, engine string) error
+	SwitchEngine(ctx context.Context, name Name, requestID, engine string) error
 }
