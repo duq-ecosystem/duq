@@ -7,4 +7,4 @@
 
 ## 2. Production
 
-- [ ] 2.1 Deploy and verify on the production installation the scenarios `The owner is answered on the runtime's service` and, of `connector-hardening`, `The core does not reach its own network for a server`
+- [x] 2.1 Deploy and verify on the production installation the scenarios `The owner is answered on the runtime's service` and, of `connector-hardening`, `The core does not reach its own network for a server`
