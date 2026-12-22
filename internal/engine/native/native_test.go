@@ -335,6 +335,7 @@ func TestTheNativeEngineSendsTheExchangeOfAToolCall(t *testing.T) {
 	}
 }
 
+// Pipeline: Arguments that are not JSON are answered as an error.
 func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	t.Parallel()
 	p := &provider{bodies: []string{
@@ -352,7 +353,7 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Errorf("Step(open a.md) called the tools %+v; want no call", calls)
 	}
-	if len(p.requests) != 2 || !strings.Contains(string(p.requests[1]), `{"role":"tool","content":"invalid arguments for tool \"read_note\": not JSON","tool_call_id":"call_1"}`) {
+	if len(p.requests) != 2 || !strings.Contains(string(p.requests[1]), `{"role":"tool","content":"[tool error]\ninvalid arguments for tool \"read_note\": not JSON","tool_call_id":"call_1"}`) {
 		t.Errorf("Step(open a.md) sent %s; want a second request with the tool message of arguments that are not JSON", p.requests)
 	}
 	if parts := reply.Message.Parts; len(parts) == 0 || string(parts[0].Arguments) != `"{\"path\":"` {
@@ -363,6 +364,7 @@ func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	}
 }
 
+// Pipeline: A tool's error is marked the same way in the replayed history.
 func TestNativeEngineReplaysToolHistory(t *testing.T) {
 	t.Parallel()
 	req := engine.Request{
@@ -400,7 +402,7 @@ func TestNativeEngineReplaysToolHistory(t *testing.T) {
 			{"id":"call_2","type":"function","function":{"name":"list_notes","arguments":"{}"}},
 			{"id":"call_3","type":"function","function":{"name":"read_note","arguments":"{\"path\":\"b.md\"}"}}]},
 		{"role":"tool","tool_call_id":"call_2","content":"a.md,b.md"},
-		{"role":"tool","tool_call_id":"call_3","content":"missing"},
+		{"role":"tool","tool_call_id":"call_3","content":"[tool error]\nmissing"},
 		{"role":"assistant","content":"Done."},
 		{"role":"assistant","content":"","tool_calls":[{"id":"call_4","type":"function","function":{"name":"ping","arguments":"{}"}}]},
 		{"role":"assistant","content":"after"},
@@ -468,6 +470,30 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	}
 }
 
+// Pipeline: A tool's error is marked in the call that follows the tool.
+func TestTheNativeEngineTellsTheModelThatAToolFailed(t *testing.T) {
+	t.Parallel()
+	p := &provider{bodies: []string{
+		stream(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","type":"function","function":{"name":"read_note","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, used),
+		stream(answered("It is missing.", "stop"), used),
+	}}
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: "no such note", IsError: true}, nil
+	})
+	if _, err := step(t, p, asked("open a.md", mem)); err != nil {
+		t.Fatalf("Step(open a.md) = %v; want nil", err)
+	}
+	if len(p.requests) != 2 {
+		t.Fatalf("Step(open a.md) asked the provider %d times; want 2", len(p.requests))
+	}
+	msgs := sentMessages(t, p.requests[1])
+	want := map[string]any{"role": "tool", "tool_call_id": "c0", "content": "[tool error]\nno such note"}
+	if got := msgs[len(msgs)-1]; !reflect.DeepEqual(got, want) {
+		t.Errorf("Step(open a.md) sent second the tool message %v; want %v", got, want)
+	}
+}
+
 // Pipeline: The native engine tells the model the tool is unknown.
 func TestTheNativeEngineTellsTheModelTheToolIsUnknown(t *testing.T) {
 	t.Parallel()
@@ -479,7 +505,7 @@ func TestTheNativeEngineTellsTheModelTheToolIsUnknown(t *testing.T) {
 	if want := dialog.TextMessage(dialog.Assistant, "I cannot."); err != nil || !reflect.DeepEqual(reply.Message, want) {
 		t.Errorf("Step(delete it) = %+v, %v; want %+v, nil", reply.Message, err, want)
 	}
-	if len(p.requests) != 2 || !strings.Contains(string(p.requests[1]), `{"role":"tool","content":"unknown tool \"delete_note\"","tool_call_id":"c0"}`) {
+	if len(p.requests) != 2 || !strings.Contains(string(p.requests[1]), `{"role":"tool","content":"[tool error]\nunknown tool \"delete_note\"","tool_call_id":"c0"}`) {
 		t.Errorf("Step(delete it) sent %s; want a second request with the tool message of the unknown tool", p.requests)
 	}
 }

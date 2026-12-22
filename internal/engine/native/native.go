@@ -164,7 +164,7 @@ func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDe
 	parts := make([]dialog.Part, 0, 2*len(calls))
 	for _, tc := range calls {
 		if !slices.ContainsFunc(offered, func(def toolDefinition) bool { return def.Function.Name == tc.Function.Name }) {
-			out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: tools.UnknownTool(tc.Function.Name).Content})
+			out = append(out, toolMessage(tc.ID, tools.UnknownTool(tc.Function.Name)))
 			continue
 		}
 		args := tools.Arguments(tc.Function.Arguments)
@@ -181,7 +181,7 @@ func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDe
 			return nil, nil, err
 		}
 		parts = append(parts, dialog.ToolCalled(tc.ID, tc.Function.Name, args, res.Content, res.IsError)...)
-		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})
+		out = append(out, toolMessage(tc.ID, res))
 	}
 	return out, parts, nil
 }
