@@ -12,43 +12,33 @@ import (
 	"github.com/duq-ecosystem/duq/internal/migrations"
 )
 
+// column returns the one column the query selects.
+func column[T any](t *testing.T, pool *pgxpool.Pool, query string) []T {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := pgx.CollectRows(rows, pgx.RowTo[T])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return values
+}
+
 // schema returns the tables of the public schema with their columns, as "table.column type", in order, and the
 // versions goose has recorded.
 func schema(t *testing.T, pool *pgxpool.Pool) ([]string, []int64) {
 	t.Helper()
-	rows, err := pool.Query(t.Context(), `SELECT table_name || '.' || column_name || ' ' || data_type
-		FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows, err = pool.Query(t.Context(), `SELECT version_id FROM goose_db_version ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	versions, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return columns, versions
+	return column[string](t, pool, `SELECT table_name || '.' || column_name || ' ' || data_type
+		FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1`),
+		column[int64](t, pool, `SELECT version_id FROM goose_db_version ORDER BY id`)
 }
 
 // tables returns the names of the tables of the public schema, in order.
 func tables(t *testing.T, pool *pgxpool.Pool) []string {
 	t.Helper()
-	rows, err := pool.Query(t.Context(), `SELECT table_name::text FROM information_schema.tables
-		WHERE table_schema = 'public' ORDER BY 1`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return names
+	return column[string](t, pool, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
 }
 
 func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {

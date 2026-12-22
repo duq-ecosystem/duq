@@ -49,35 +49,34 @@ func Since(dir fs.FS, current, last string) ([]Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	byVersion := map[string]Note{}
 	parsed := map[string][]int{}
+	var own []Note
 	for _, n := range all {
 		parts, err := parse(n.Version)
 		if err != nil {
 			return nil, err
 		}
-		byVersion[n.Version], parsed[n.Version] = n, parts[:]
+		parsed[n.Version] = parts[:]
+		if n.Version == current {
+			own = []Note{n}
+		}
 	}
-	own, ok := byVersion[current]
-	if !ok {
+	if own == nil {
 		return nil, fmt.Errorf("version %s has no notes", current)
 	}
 	if last == "" {
-		return []Note{own}, nil
+		return own, nil
 	}
 	after, err := parse(last)
 	if err != nil {
 		return nil, err
 	}
 	upTo := parsed[current]
-	var kept []Note
-	for _, n := range all {
-		if p := parsed[n.Version]; slices.Compare(p, after[:]) > 0 && slices.Compare(p, upTo) <= 0 {
-			kept = append(kept, n)
-		}
-	}
+	kept := slices.DeleteFunc(all, func(n Note) bool {
+		return slices.Compare(parsed[n.Version], after[:]) <= 0 || slices.Compare(parsed[n.Version], upTo) > 0
+	})
 	if len(kept) == 0 {
-		return []Note{own}, nil
+		return own, nil
 	}
 	slices.SortFunc(kept, func(a, b Note) int { return slices.Compare(parsed[a.Version], parsed[b.Version]) })
 	return kept, nil

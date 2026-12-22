@@ -12,9 +12,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// ErrEmptyCredential is the error of a credential that is empty.
-var ErrEmptyCredential = errors.New("the credential is empty")
-
 // Credential returns the credential store keeps for the channel named name, and whether one is kept.
 func Credential(ctx context.Context, store secrets.Store, name string) (credential string, kept bool, err error) {
 	credential, err = store.Get(ctx, secrets.Channel(name))
@@ -40,7 +37,7 @@ func CredentialAccepted(ctx context.Context, store secrets.Store, name string,
 // KeepCredential keeps credential, which must not be empty, as the credential of the channel named name in store.
 func KeepCredential(ctx context.Context, store secrets.Store, name, credential string) error {
 	if credential == "" {
-		return ErrEmptyCredential
+		return errors.New("the credential is empty")
 	}
 	return store.Put(ctx, secrets.Channel(name), credential)
 }

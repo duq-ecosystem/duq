@@ -27,10 +27,7 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 	for name, run := range map[string]func(t *testing.T){
 		"a_name_without_a_node_is_not_connected": func(t *testing.T) {
 			n, _ := open(t)
-			for call, ask := range requests(n, alpha) {
-				_, err := ask(t.Context())
-				is(t, call, err, nodes.ErrNotConnected)
-			}
+			all(t.Context(), t, n, alpha, nodes.ErrNotConnected)
 		},
 		"a_connected_node_answers_its_version_and_switches": func(t *testing.T) {
 			n, connect := open(t)
@@ -54,35 +51,42 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 		"a_node_taken_away_is_not_connected": func(t *testing.T) {
 			n, connect := open(t)
 			connect(alpha, Peer{Version: "R"})()
-			for call, ask := range requests(n, alpha) {
-				_, err := ask(t.Context())
-				is(t, call, err, nodes.ErrNotConnected)
-			}
+			all(t.Context(), t, n, alpha, nodes.ErrNotConnected)
 		},
 		"a_request_waiting_when_its_node_is_taken_away_fails_as_disconnected": func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) { waitingRequests(t, open, alpha) })
+			synctest.Test(t, func(t *testing.T) {
+				leave, answers := waiting(t.Context(), t, open, alpha)
+				leave()
+				for call, answer := range answers {
+					if err := <-answer; !remote(err, "node disconnected") {
+						t.Errorf("%s waiting when its node is taken away returned %v; want a *nodes.RemoteError of the cause %q",
+							call, err, "node disconnected")
+					}
+				}
+			})
 		},
 		"a_context_that_ends_while_its_request_waits_is_its_error": func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) { endedWaits(t, open, alpha) })
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				_, answers := waiting(ctx, t, open, alpha)
+				cancel()
+				for call, answer := range answers {
+					is(t, call, <-answer, context.Canceled)
+				}
+			})
 		},
 		"a_context_ended_before_the_call_to_a_name_without_a_node_is_its_error": func(t *testing.T) {
 			n, _ := open(t)
 			ended, cancel := context.WithCancel(t.Context())
 			cancel()
-			for call, ask := range requests(n, alpha) {
-				_, err := ask(ended)
-				is(t, call, err, context.Canceled)
-			}
+			all(ended, t, n, alpha, context.Canceled)
 		},
 		"a_context_ended_before_the_call_is_its_error": func(t *testing.T) {
 			n, connect := open(t)
 			connect(alpha, Peer{Version: "R"})
 			ended, cancel := context.WithCancel(t.Context())
 			cancel()
-			for call, ask := range requests(n, alpha) {
-				_, err := ask(ended)
-				is(t, call, err, context.Canceled)
-			}
+			all(ended, t, n, alpha, context.Canceled)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -92,38 +96,15 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 	}
 }
 
-// waitingRequests asks both requests of a node that waits, in a bubble whose Wait returns once both wait on the node,
-// and takes the node away.
-func waitingRequests(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(nodes.Name, Peer) func()), alpha nodes.Name) {
+// waiting asks, with ctx, both requests of a node that waits, in a bubble whose Wait returns once both wait on the
+// node, and returns what takes the node away and the answers of the requests.
+func waiting(
+	ctx context.Context, t *testing.T, open func(t *testing.T) (nodes.Nodes, func(nodes.Name, Peer) func()), alpha nodes.Name,
+) (leave func(), answers map[string]chan error) {
 	t.Helper()
 	n, connect := open(t)
-	leave := connect(alpha, Peer{Waits: true})
-	answers := make(map[string]chan error)
-	for call, ask := range requests(n, alpha) {
-		answers[call] = make(chan error, 1)
-		go func() {
-			_, err := ask(t.Context())
-			answers[call] <- err
-		}()
-	}
-	synctest.Wait()
-	leave()
-	for call, answer := range answers {
-		if err := <-answer; !remote(err, "node disconnected") {
-			t.Errorf("%s waiting when its node is taken away returned %v; want a *nodes.RemoteError of the cause %q",
-				call, err, "node disconnected")
-		}
-	}
-}
-
-// endedWaits asks both requests of a node that waits, in a bubble whose Wait returns once both wait on the node,
-// and ends their context.
-func endedWaits(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(nodes.Name, Peer) func()), alpha nodes.Name) {
-	t.Helper()
-	n, connect := open(t)
-	connect(alpha, Peer{Waits: true})
-	ctx, cancel := context.WithCancel(t.Context())
-	answers := make(map[string]chan error)
+	leave = connect(alpha, Peer{Waits: true})
+	answers = make(map[string]chan error)
 	for call, ask := range requests(n, alpha) {
 		answers[call] = make(chan error, 1)
 		go func() {
@@ -132,9 +113,15 @@ func endedWaits(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(nodes.N
 		}()
 	}
 	synctest.Wait()
-	cancel()
-	for call, answer := range answers {
-		is(t, call, <-answer, context.Canceled)
+	return leave, answers
+}
+
+// all asks, with ctx, both requests of the node and reports one whose error is not want.
+func all(ctx context.Context, t *testing.T, n nodes.Nodes, alpha nodes.Name, want error) {
+	t.Helper()
+	for call, ask := range requests(n, alpha) {
+		_, err := ask(ctx)
+		is(t, call, err, want)
 	}
 }
 

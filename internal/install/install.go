@@ -1,7 +1,7 @@
 // Package install is the application that sets Duq up on the machine it runs on, upgrades it, switches its engine and
 // deploys a commit: it writes the configuration into the install directory, signs the engine in, starts the stack and
-// installs the node. It reaches the terminal through Screen, Docker Compose through Stack, the host's programs and
-// Docker's images through Machine, and the installed core through Core.
+// installs the node. It reaches the terminal through Screen, Docker Compose and the installed core through Stack,
+// and the host's programs and Docker's images through Machine.
 package install
 
 import (

@@ -197,11 +197,12 @@ func (p *Provider) call(ctx context.Context, t tools.Tool, arguments json.RawMes
 // cut is the most characters of a tool's description a search returns.
 const cut = 500
 
-// found is the record of a tool a search returns.
+// found is the record of a tool a search returns, and its score, which the search orders by.
 type found struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Required    []string `json:"required"`
+	score       int
 }
 
 // search returns the Search best of the deferred tools of all that the words of the query of the arguments find, by
@@ -218,11 +219,7 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 	if len(words) == 0 {
 		return tools.Result{Content: "tool_search takes query: words of what the tool does.", IsError: true}, nil
 	}
-	type scored struct {
-		found
-		score int
-	}
-	var matches []scored
+	matches := []found{}
 	for _, t := range all {
 		if !t.Deferred {
 			continue
@@ -241,22 +238,17 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		}
 		if score > 0 {
 			description := []rune(t.Description)
-			matches = append(matches, scored{
-				found: found{Name: t.Name, Description: string(description[:min(len(description), cut)]), Required: required},
-				score: score,
+			matches = append(matches, found{
+				Name: t.Name, Description: string(description[:min(len(description), cut)]), Required: required, score: score,
 			})
 		}
 	}
-	slices.SortStableFunc(matches, func(a, b scored) int { return b.score - a.score })
+	slices.SortStableFunc(matches, func(a, b found) int { return b.score - a.score })
 	shown := min(len(matches), p.limits.Search)
-	records := make([]found, 0, shown)
-	for _, m := range matches[:shown] {
-		records = append(records, m.found)
-	}
 	text, err := json.Marshal(struct {
 		Tools []found `json:"tools"`
 		More  int     `json:"more"`
-	}{Tools: records, More: len(matches) - shown})
+	}{Tools: matches[:shown], More: len(matches) - shown})
 	return tools.Result{Content: string(text)}, err
 }
 

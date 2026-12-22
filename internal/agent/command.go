@@ -30,18 +30,11 @@ func (in *intake) runCommand(ctx context.Context, ch channel.Channel, m channel.
 	return nil
 }
 
-// reply sends r, a reply of the core, to the address of the message m of ch, and logs a reply that cannot be sent: the
-// message counts as handled, and nil is returned.
+// reply sends r, a reply of the core, to the address of the message m of ch: in a channel with choices, its text with
+// its choices, if any, as buttons that call the command name again; otherwise its text followed by its plain line. A
+// reply that cannot be sent is logged: the message counts as handled, and nil is returned.
 func (in *intake) reply(ctx context.Context, ch channel.Channel, m channel.Inbound, name string, r command.Reply) error {
-	if err := sendReply(ctx, ch, m.Address, name, r); err != nil {
-		in.log.Error("reply not sent", "request_id", origin(ch, m.ID), "error", err)
-	}
-	return nil
-}
-
-// sendReply sends r to the address in ch: in a channel with choices, its text with its choices, if any, as buttons
-// that call the command name again; otherwise its text followed by its plain line.
-func sendReply(ctx context.Context, ch channel.Channel, address, name string, r command.Reply) error {
+	var err error
 	choices, ok := ch.(channel.Choices)
 	switch {
 	case ok && len(r.Choices) > 0:
@@ -49,11 +42,16 @@ func sendReply(ctx context.Context, ch channel.Channel, address, name string, r 
 		for _, c := range r.Choices {
 			buttons = append(buttons, channel.Choice{ID: name + ":" + c.Argument, Label: c.Label})
 		}
-		return choices.SendChoices(ctx, address, r.Text, buttons)
+		err = choices.SendChoices(ctx, m.Address, r.Text, buttons)
 	case ok || r.Plain == "":
-		return send(ctx, ch, address, r.Text)
+		err = send(ctx, ch, m.Address, r.Text)
+	default:
+		err = send(ctx, ch, m.Address, r.Text+"\n"+r.Plain)
 	}
-	return send(ctx, ch, address, r.Text+"\n"+r.Plain)
+	if err != nil {
+		in.log.Error("reply not sent", "request_id", origin(ch, m.ID), "error", err)
+	}
+	return nil
 }
 
 // send sends text, which no journal records, to the address through ch one message at a time.

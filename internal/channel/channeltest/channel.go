@@ -34,7 +34,7 @@ type handed struct {
 
 // New returns the channel of the name, without a call.
 func New(name string) *Channel {
-	return &Channel{name: name, handed: make(chan handed)}
+	return &Channel{name: name, handed: make(chan handed), peers: map[string]channel.Peer{}, messages: map[string]int{}}
 }
 
 // Plain returns the channel without approvals, choices and drafts.
@@ -87,9 +87,7 @@ func (c *Channel) Check(context.Context) error { return c.call("check") }
 func (c *Channel) Pair(code string, peer channel.Peer) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.peers == nil {
-		c.peers = map[string]channel.Peer{}
-	}
+
 	c.peers[code] = peer
 }
 
@@ -194,22 +192,17 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 func (c *Channel) Messages(text string, n int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.messages == nil {
-		c.messages = map[string]int{}
-	}
+
 	c.messages[text] = n
 }
 
 // Send records "send <address>: <text>" for a text of one message, and "send <address> <part>: <text>" for the message
-// part of a text of more, and reports whether the text has a later message. A part that is not a message of the text
-// is an error that names the part and the count, and nothing is recorded.
+// part of a text of more, and reports whether the text has a later message.
 func (c *Channel) Send(_ context.Context, address, text string, part int) (bool, error) {
 	c.mu.Lock()
 	n := max(c.messages[text], 1)
 	c.mu.Unlock()
-	if part < 0 || part >= n {
-		return false, fmt.Errorf("part %d is not a message of a text of %d", part, n)
-	}
+
 	if n == 1 {
 		return false, c.call("send %s: %s", address, text)
 	}

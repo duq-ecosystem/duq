@@ -187,7 +187,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	part(func() error { return a.run(work) })
 	for _, ch := range a.channels {
-		part(func() error { return a.started.intake.receive(work, ch) })
+		part(func() error {
+			return ch.Receive(work, func(ctx context.Context, m channel.Inbound) error { return a.started.intake.accept(ctx, ch, m) })
+		})
 	}
 	return parts.Wait()
 }

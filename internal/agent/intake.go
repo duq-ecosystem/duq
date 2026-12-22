@@ -26,11 +26,6 @@ type intake struct {
 	ledger   *ledger
 }
 
-// receive hands every message of the channel to accept.
-func (in *intake) receive(ctx context.Context, ch channel.Channel) error {
-	return ch.Receive(ctx, func(ctx context.Context, m channel.Inbound) error { return in.accept(ctx, ch, m) })
-}
-
 // accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with
 // the owner as its user and the name of its command, but a command of the core, which runs past the journal with the
 // words of the message, and a message without text, which is answered by the fixed reply and not kept; anybody else
