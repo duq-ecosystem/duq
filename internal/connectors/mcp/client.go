@@ -218,15 +218,10 @@ func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arg
 		if err != nil {
 			return err
 		}
-		lines := make([]string, 0, len(res.Content))
-		for _, content := range res.Content {
-			line, err := text(content)
-			if err != nil {
-				return err
-			}
-			lines = append(lines, line)
+		content, err := read(res)
+		if err != nil {
+			return err
 		}
-		content := strings.Join(lines, "\n")
 		if len(content) > c.result {
 			bound := c.result
 			for !utf8.RuneStart(content[bound]) {
@@ -240,21 +235,40 @@ func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arg
 	return out, failed, err
 }
 
-// text returns the text of a text content, and the line [<type>] of a content of another type a tool's result holds.
-// A content of sampling, which the SDK reads in a tool's result too, is an error.
-func text(content sdk.Content) (string, error) {
-	switch c := content.(type) {
-	case *sdk.TextContent:
-		return c.Text, nil
-	case *sdk.ImageContent:
-		return "[image]", nil
-	case *sdk.AudioContent:
-		return "[audio]", nil
-	case *sdk.ResourceLink:
-		return "[resource_link]", nil
-	case *sdk.EmbeddedResource:
-		return "[resource]", nil
-	default:
-		return "", fmt.Errorf("a tool's result holds a content of the type %T", content)
+// read returns what the model reads of a tool's result: one line a content, and the JSON of the structured content of
+// a result without content. A content of sampling, which the SDK reads in a tool's result too, and an embedded
+// resource without its contents are errors.
+func read(res *sdk.CallToolResult) (string, error) {
+	if len(res.Content) == 0 && res.StructuredContent != nil {
+		var b strings.Builder
+		encoder := json.NewEncoder(&b)
+		encoder.SetEscapeHTML(false)
+		err := encoder.Encode(res.StructuredContent)
+		return strings.TrimSuffix(b.String(), "\n"), err
 	}
+	lines := make([]string, 0, len(res.Content))
+	for _, content := range res.Content {
+		switch c := content.(type) {
+		case *sdk.TextContent:
+			lines = append(lines, c.Text)
+		case *sdk.ImageContent:
+			lines = append(lines, "[image]")
+		case *sdk.AudioContent:
+			lines = append(lines, "[audio]")
+		case *sdk.ResourceLink:
+			lines = append(lines, "[resource_link] "+c.URI+" "+c.Name)
+		case *sdk.EmbeddedResource:
+			if c.Resource == nil {
+				return "", errors.New("a tool's result holds a resource without its contents")
+			}
+			line := c.Resource.Text
+			if c.Resource.Blob != nil {
+				line = "[resource] " + c.Resource.URI
+			}
+			lines = append(lines, line)
+		default:
+			return "", fmt.Errorf("a tool's result holds a content of the type %T", content)
+		}
+	}
+	return strings.Join(lines, "\n"), nil
 }
