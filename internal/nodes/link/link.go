@@ -28,22 +28,16 @@ var errDisconnected = &nodes.RemoteError{Cause: "node disconnected"}
 // errRefused ends the tunnel of a node whose name or key the core does not accept.
 var errRefused = status.Error(codes.Unauthenticated, "the node's name or key is refused")
 
-// Keys is where the link reads the hash of a node's key, kept under secrets.Node of its name.
-type Keys interface {
-	// Get returns the value kept under name, or secrets.ErrNotFound.
-	Get(ctx context.Context, name string) (string, error)
-}
-
 // Link accepts the tunnels of the nodes and asks the nodes through them.
 type Link struct {
-	keys    Keys
+	keys    secrets.Store
 	tunnels *grpctunnel.TunnelServiceHandler
 }
 
 var _ nodes.Nodes = (*Link)(nil)
 
-// New returns the link that checks a node's key against keys.
-func New(keys Keys) *Link {
+// New returns the link that checks a node's key against the hash keys keeps under secrets.Node of its name.
+func New(keys secrets.Store) *Link {
 	l := &Link{keys: keys}
 	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
 		AffinityKey:         func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
