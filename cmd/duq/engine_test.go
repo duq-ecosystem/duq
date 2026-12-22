@@ -57,8 +57,7 @@ func TestEngineNamesAMissingVariable(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", without(engineEnvironment(t), key), "engine")
-			if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-				!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, key) {
+			if r.code != 1 || !strings.Contains(told(r), key) {
 				t.Errorf("duq engine without %s left %+v; want 1 and one line of duq: naming it", key, r)
 			}
 		})
@@ -68,8 +67,7 @@ func TestEngineNamesAMissingVariable(t *testing.T) {
 func TestEngineRefusesAnUnknownEngineName(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(engineEnvironment(t), "DUQ_ENGINE", "nothing"), "engine")
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_ENGINE") {
+	if r.code != 1 || !strings.Contains(told(r), "DUQ_ENGINE") {
 		t.Errorf("duq engine with DUQ_ENGINE=nothing left %+v; want 1 and one line of duq: naming DUQ_ENGINE", r)
 	}
 }
@@ -117,8 +115,7 @@ func TestEveryEngineIsConfiguredWithTheModelTheTableNamesForTheLevelDefault(t *t
 func TestEngineRefusesARelativeEngineDirectory(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", with(engineEnvironment(t), "DUQ_ENGINE_DIR", "work"), "engine")
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_ENGINE_DIR") {
+	if r.code != 1 || !strings.Contains(told(r), "DUQ_ENGINE_DIR") {
 		t.Errorf("duq engine with DUQ_ENGINE_DIR=work left %+v; want 1 and one line of duq: naming DUQ_ENGINE_DIR", r)
 	}
 }
@@ -162,8 +159,7 @@ func TestEngineHealthcheckOfAnEngineThatDoesNotServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, servedOn(t, lis), "rev", map[string]string{"DUQ_ENGINE_GRPC_ADDR": ":9091"}, "engine", "healthcheck")
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "Unavailable") {
+	if r.code != 1 || !strings.Contains(told(r), "Unavailable") {
 		t.Errorf("duq engine healthcheck of a closed listener left %+v; want 1 and one line of duq: naming Unavailable", r)
 	}
 }

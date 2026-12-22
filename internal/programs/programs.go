@@ -1,6 +1,19 @@
 // Package programs holds what the programs duq and duq-node and the installer that starts them agree on: the names
-// of the commands the installer runs, their flags, the exit statuses it reads and the paths of the core it asks.
+// of the commands the installer runs, their flags, the exit statuses it reads, the line an error is told on and the paths of the
+// core it asks.
 package programs
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+// TellError writes the error that ends the program name to w, its standard error, as the one line `<name>: <error>`.
+// An error may span several lines, as the database driver's does: each run of its white space is told as one space.
+func TellError(w io.Writer, name string, err error) {
+	fmt.Fprintf(w, "%s: %s\n", name, strings.Join(strings.Fields(err.Error()), " ")) //nolint:errcheck // the standard error is the last place an error is told
+}
 
 // The commands of duq and duq-node that the installer runs.
 const (

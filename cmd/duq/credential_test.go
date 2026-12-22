@@ -152,8 +152,7 @@ func TestTheCredentialStatusOfAStoreThatFailsIsTwo(t *testing.T) {
 		return database{}, errors.New("database unreachable")
 	}
 	r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status")
-	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "database unreachable") {
+	if r.code != 2 || !strings.Contains(told(r), "database unreachable") {
 		t.Errorf("duq credential --status with a failing store left %+v; want 2 and one line of duq: naming database unreachable", r)
 	}
 }

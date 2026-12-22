@@ -106,6 +106,17 @@ type ran struct {
 	stdout, stderr string
 }
 
+// told returns the error the run told: its standard error without `duq: ` when that is the one line
+// programs.TellError writes, and nothing otherwise.
+func told(r ran) string {
+	line, ended := strings.CutSuffix(r.stderr, "\n")
+	err, named := strings.CutPrefix(line, "duq: ")
+	if !ended || !named || strings.Contains(err, "\n") {
+		return ""
+	}
+	return err
+}
+
 // runCore calls the function main calls with the revision, the environment env, an empty standard input and the
 // arguments, and returns what it left. The run must open nothing outside its process.
 func runCore(t *testing.T, revision string, env map[string]string, args ...string) ran {
@@ -311,8 +322,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			r := runCoreWith(t, scenario.open(t), "rev", scenario.env)
-			if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-				!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, scenario.named) {
+			if r.code != 1 || !strings.Contains(told(r), scenario.named) {
 				t.Errorf("duq left %+v; want 1 and one line of duq: naming %s", r, scenario.named)
 			}
 		})
@@ -358,8 +368,7 @@ func listening(t *testing.T) outside {
 func TestANodeAddressThatIsNoAddressStopsTheCore(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, listening(t), "rev", with(coreEnvironment(t), "DUQ_NODES_ADDR", "nowhere"))
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: DUQ_NODES_ADDR: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") {
+	if r.code != 1 || !strings.HasPrefix(told(r), "DUQ_NODES_ADDR: ") {
 		t.Errorf("duq with DUQ_NODES_ADDR=nowhere left %+v; want 1 and one line that begins with duq: DUQ_NODES_ADDR: ", r)
 	}
 }
@@ -410,8 +419,7 @@ func TestAFlagACommandDoesNotHaveIsRefused(t *testing.T) {
 func TestACommandThatOpensTheStoreRefusesAKeyOfAWrongForm(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, withPostgres(t), "rev", with(coreEnvironment(t), "DUQ_STORE_KEY", "abc"), "credential", "--status")
-	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_STORE_KEY") {
+	if r.code != 2 || !strings.Contains(told(r), "DUQ_STORE_KEY") {
 		t.Errorf("duq credential --status with DUQ_STORE_KEY=abc left %+v; want 2 and one line of duq: naming DUQ_STORE_KEY", r)
 	}
 	if strings.Contains(r.stderr, "abc") {
@@ -478,8 +486,7 @@ func TestAnErrorOfTheStatusCheckExitsWithTwo(t *testing.T) {
 	t.Parallel()
 	env := map[string]string{"DUQ_ENGINE": providerEngine(t), "DUQ_ENGINE_URL": "http://provider.invalid", "DUQ_ENGINE_TIMEOUT": "600"}
 	r := runCore(t, "rev", env, "login", "--status")
-	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_POSTGRES_DSN") {
+	if r.code != 2 || !strings.Contains(told(r), "DUQ_POSTGRES_DSN") {
 		t.Errorf("duq login --status without DUQ_POSTGRES_DSN left %+v; want 2 and one line of duq: naming DUQ_POSTGRES_DSN", r)
 	}
 }
@@ -513,8 +520,7 @@ func TestTheInstallDirectoryIsTheDirectoryOfTheProgram(t *testing.T) {
 func TestLoginNamesAMissingRuntime(t *testing.T) {
 	t.Parallel()
 	r := runCore(t, "rev", coreEnvironment(t), "login")
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
-		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_ENGINE_COMMAND") {
+	if r.code != 1 || !strings.Contains(told(r), "DUQ_ENGINE_COMMAND") {
 		t.Errorf("duq login left %+v; want 1 and one line of duq: naming DUQ_ENGINE_COMMAND", r)
 	}
 }

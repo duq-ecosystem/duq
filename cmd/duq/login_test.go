@@ -66,8 +66,7 @@ func TestAKeptSignInThatCannotBeReadNamesTheEnginesDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runCore(t, "rev", env, "login", "--status")
-			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_DIR: ") || strings.Count(r.stderr, "\n") != 1 ||
-				!strings.HasSuffix(r.stderr, "\n") {
+			if r.code != 2 || !strings.HasPrefix(told(r), "DUQ_ENGINE_DIR: ") {
 				t.Errorf("duq login --status of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_DIR: ", name, r)
 			}
 		})
@@ -152,8 +151,7 @@ func TestAnEngineThatKeepsNoSignInHasNoStatus(t *testing.T) {
 				t.Errorf("duq login --status of %s left %+v; want %+v", name, r, want)
 			}
 			r = runCore(t, "rev", runtimeEnvironment(t, name), "login", "--accepted")
-			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_COMMAND: ") || strings.Count(r.stderr, "\n") != 1 ||
-				!strings.HasSuffix(r.stderr, "\n") {
+			if r.code != 2 || !strings.HasPrefix(told(r), "DUQ_ENGINE_COMMAND: ") {
 				t.Errorf("duq login --accepted of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_COMMAND: ", name, r)
 			}
 		})
