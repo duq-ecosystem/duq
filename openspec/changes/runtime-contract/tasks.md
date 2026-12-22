@@ -96,10 +96,10 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 8. The history and the bridge
 
-- [ ] 8.1 `Pipeline: A message of the history cannot close its element`: `html.EscapeString` in `transcript.Prompt`.
-- [ ] 8.2 `Pipeline: Two tool calls never share an identifier`: `rand.Text()` in the bridge; the test of
+- [x] 8.1 `Pipeline: A message of the history cannot close its element`: `html.EscapeString` in `transcript.Prompt`.
+- [x] 8.2 `Pipeline: Two tool calls never share an identifier`: `rand.Text()` in the bridge; the test of
       `bridge_test.go` that accepted any identifier asserts the real ones.
-- [ ] 8.3 Delete `objectSchema`.
+- [x] 8.3 Delete `objectSchema`.
 - [x] 8.4 `processtest.Bridge.Connect`: the one MCP client of the tests; delete the two others (`Pipeline: The tools
       of a step reach the runtime of a test through Step`).
 

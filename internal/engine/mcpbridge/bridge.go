@@ -6,9 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -121,11 +119,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider) (Offer, err
 	offered := make([]*mcp.Tool, len(listed))
 	names := make([]string, len(listed))
 	for i, t := range listed {
-		schema, err := objectSchema(t)
-		if err != nil {
-			return Offer{}, err
-		}
-		offered[i] = &mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: schema}
+		offered[i] = &mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.Schema()}
 		names[i] = t.Name
 	}
 	b.mu.Lock()
@@ -199,10 +193,8 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 			return nil, errNoActiveStep
 		}
 		args := tools.Arguments(string(req.Params.Arguments))
-		var id string
-		if req.ID.IsValid() {
-			id = fmt.Sprint(req.ID.Raw())
-		}
+		// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.
+		id := rand.Text()
 		res, err := st.provider.Call(ctx, name, args)
 		b.mu.Lock()
 		if err != nil {
@@ -219,19 +211,4 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res.Content}}, IsError: res.IsError}, nil
 	}
-}
-
-// objectSchema returns the input schema of the tool, which a runtime is given only when it is of type object.
-func objectSchema(t tools.Tool) (json.RawMessage, error) {
-	raw := t.Schema()
-	var schema struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(raw, &schema); err != nil {
-		return nil, fmt.Errorf("tool %q has an invalid input schema: %w", t.Name, err)
-	}
-	if schema.Type != "object" {
-		return nil, fmt.Errorf("the input schema of tool %q is not of type object", t.Name)
-	}
-	return raw, nil
 }

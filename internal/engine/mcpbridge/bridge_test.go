@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,15 +113,6 @@ func TestTheRuntimeIsOfferedTheToolsWithTheirSchemas(t *testing.T) {
 	}
 }
 
-func TestAToolWhoseSchemaIsNotAnObjectIsNotOffered(t *testing.T) {
-	t.Parallel()
-	provider := toolstest.New()
-	provider.Add(tools.Tool{Name: "bad", InputSchema: json.RawMessage(`{"type":"string"}`)}, nil)
-	if _, err := serve(slog.New(slog.DiscardHandler)).Offer(t.Context(), provider); err == nil {
-		t.Error("Offer(provider of a tool whose schema is a string) = nil; want an error")
-	}
-}
-
 func TestTheRuntimeIsAnsweredWhatTheToolReturned(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
@@ -135,28 +127,45 @@ func TestTheRuntimeIsAnsweredWhatTheToolReturned(t *testing.T) {
 	}
 }
 
-func TestTakenGivesEveryCallFollowedByItsResponse(t *testing.T) {
+// Pipeline: Two tool calls never share an identifier.
+func TestTakenGivesEveryCallFollowedByItsResponseUnderAnIdentifierOfItsOwn(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "read_note"}, answering("body:", false))
 	s, session := offered(t, slog.New(slog.DiscardHandler), provider)
-	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "a.md"}}); err != nil {
-		t.Fatalf("CallTool(read_note) = %v; want nil", err)
+	for _, path := range []string{"a.md", "b.md"} {
+		if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": path}}); err != nil {
+			t.Fatalf("CallTool(read_note %s) = %v; want nil", path, err)
+		}
 	}
-
-	parts, err := s.Taken()
-
-	// The identifier of a call is the runtime's identifier of its request.
-	id := "a request's identifier"
-	if len(parts) > 0 && parts[0].ID != "" {
-		id = parts[0].ID
+	first, err := s.Taken()
+	if err != nil {
+		t.Fatalf("Taken() = %v; want nil", err)
 	}
-	want := []dialog.Part{
-		{Type: dialog.ToolCall, ID: id, Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)},
-		{Type: dialog.ToolResponse, ID: id, Name: "read_note", Content: `body:{"path":"a.md"}`},
+	offer, err := s.Offer(t.Context(), provider)
+	if err != nil {
+		t.Fatalf("Offer(provider) = %v; want nil", err)
 	}
-	if err != nil || !reflect.DeepEqual(parts, want) {
-		t.Errorf("Taken() = %+v, %v; want %+v, nil", parts, err, want)
+	if _, err := s.connect(t, offer).CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "c.md"}}); err != nil {
+		t.Fatalf("CallTool(read_note c.md) from a new session = %v; want nil", err)
+	}
+	second, err := s.Taken()
+	parts := slices.Concat(first, second)
+	ids := map[string]bool{}
+	for i := 0; i+1 < len(parts); i += 2 {
+		call, response := parts[i], parts[i+1]
+		path := []string{"a.md", "b.md", "c.md"}[i/2]
+		want := []dialog.Part{
+			{Type: dialog.ToolCall, ID: call.ID, Name: "read_note", Arguments: json.RawMessage(`{"path":"` + path + `"}`)},
+			{Type: dialog.ToolResponse, ID: call.ID, Name: "read_note", Content: `body:{"path":"` + path + `"}`},
+		}
+		if call.ID == "" || ids[call.ID] || !reflect.DeepEqual([]dialog.Part{call, response}, want) {
+			t.Errorf("the call %d is %+v; want %+v under an identifier of its own", i/2, []dialog.Part{call, response}, want)
+		}
+		ids[call.ID] = true
+	}
+	if err != nil || len(parts) != 6 {
+		t.Errorf("Taken() of the two steps = %+v, %v; want three calls, each followed by its response, nil", parts, err)
 	}
 }
 

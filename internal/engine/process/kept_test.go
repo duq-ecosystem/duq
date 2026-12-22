@@ -2,7 +2,6 @@ package process_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -80,8 +79,6 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 	t.Parallel()
 	answer := process.Answer{Usage: dialog.Usage{InputTokens: 3, OutputTokens: 1}, Session: "s"}
 	failed := errors.New("the runtime failed")
-	unoffered := toolstest.New()
-	unoffered.Add(tools.Tool{Name: "bad", InputSchema: json.RawMessage(`{"type":"string"}`)}, nil)
 	for _, c := range []struct {
 		name     string
 		provider tools.Provider
@@ -94,7 +91,6 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 			Message: engine.Message(true, "thinking", "Hello."), Usage: answer.Usage, Session: "s",
 		}},
 		{name: "failed_step", provider: toolstest.New(), err: failed, ran: true, failed: true},
-		{name: "tools_not_offered", provider: unoffered, failed: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
