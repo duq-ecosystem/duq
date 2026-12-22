@@ -400,10 +400,10 @@ func (s *state) closeIfComplete(t *turn) {
 }
 
 // finish records the turn.finished of the turn t. A started turn that failed tells the model, in the core's words and
-// not as a message of the assistant, why it failed and what the owner was sent, so that the model neither takes the
-// failure for an answer of its own that was not delivered nor answers the turn's message in a later turn; and a failed
-// turn ends the engine session, which may hold that message unanswered, so that the next call builds one from the
-// context.
+// not as a message of the assistant, that it produced no answer, why, and what the owner was sent in its place, so
+// that the model neither takes the failure for an answer of its own that was not delivered nor answers the turn's
+// message in a later turn; and a failed turn ends the engine session, which may hold that message unanswered, so that
+// the next call builds one from the context.
 func (s *state) finish(t *turn, d finishedData) error {
 	t.failure, t.finished = d.Error, true
 	if t.failure == "" {
@@ -412,7 +412,7 @@ func (s *state) finish(t *turn, d finishedData) error {
 	s.session = ""
 	if t.started {
 		told, _ := t.text()
-		s.tell(t, fmt.Sprintf("[the turn of the message above failed: %s. The owner was sent %q and no answer; none is owed for that message]", t.failure, told))
+		s.tell(t, fmt.Sprintf("[the turn of the message above failed before it produced an answer: %s. The owner was sent %q instead of an answer; no answer is owed for that message]", t.failure, told))
 	}
 	return nil
 }
