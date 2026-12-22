@@ -170,8 +170,12 @@ func TestAStepEndsWithTheErrorOfItsAnswer(t *testing.T) {
 		{name: "no_finish_reason", body: stream(used), text: "the model provider's stream ended early."},
 		{name: "no_usage_of_a_tool_round", body: stream(callRead), tools: reading, is: engine.ErrNoUsage},
 		{name: "stream_ends_early", body: "data: " + answered("Hi", "") + "\n\n", text: "the model provider's stream ended early."},
+		// Pipeline: A negative tool call index fails the step.
 		{name: "negative_tool_call_index", body: stream(`{"choices":[{"delta":{"tool_calls":[{"index":-1,"id":"c0","function":{"name":"read"}}]}}]}`),
-			text: "the model provider sent negative tool call index -1"},
+			text: "the model provider sent tool call index -1 after 0 calls"},
+		// Pipeline: A tool call index past the next free one fails the step.
+		{name: "tool_call_index_past_the_next", body: stream(`{"choices":[{"delta":{"tool_calls":[{"index":2,"id":"c0","function":{"name":"read"}}]}}]}`),
+			text: "the model provider sent tool call index 2 after 0 calls"},
 		{name: "tool_calls_of_no_tool", body: stream(answered("", "tool_calls"), used), tools: reading,
 			text: "the model call ended with tool_calls but named no tools."},
 	} {
@@ -410,6 +414,7 @@ func TestNativeEngineReplaysToolHistory(t *testing.T) {
 }
 
 // Pipeline: A step's tools are called with the arguments journaled.
+// Pipeline: The pieces of two tool calls that interleave make two calls.
 func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	t.Parallel()
 	p := &provider{bodies: []string{

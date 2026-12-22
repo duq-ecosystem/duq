@@ -70,13 +70,15 @@ func (m *chunk) add(c chunk, written *step.Written) error {
 	return mergeToolCalls(&into.Delta.ToolCalls, piece.Delta.ToolCalls)
 }
 
+// mergeToolCalls adds the pieces deltas of a chunk to the tool calls dst of the message. A piece names its call by
+// its index: one of the calls dst holds, or the next free one, which begins a call.
 func mergeToolCalls(dst *[]toolCallDelta, deltas []toolCallDelta) error {
 	for _, d := range deltas {
-		if d.Index < 0 {
-			return fmt.Errorf("the model provider sent negative tool call index %d", d.Index)
-		}
-		for len(*dst) <= d.Index {
-			*dst = append(*dst, toolCallDelta{toolCall: toolCall{Type: "function"}, Index: len(*dst)})
+		switch {
+		case d.Index < 0 || d.Index > len(*dst):
+			return fmt.Errorf("the model provider sent tool call index %d after %d calls", d.Index, len(*dst))
+		case d.Index == len(*dst):
+			*dst = append(*dst, toolCallDelta{toolCall: toolCall{Type: "function"}, Index: d.Index})
 		}
 		tc := &(*dst)[d.Index]
 		if d.ID != "" {

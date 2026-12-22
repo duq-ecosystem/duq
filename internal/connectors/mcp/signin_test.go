@@ -290,6 +290,47 @@ func expired(tokenURL string) *connectors.OAuth {
 	return &connectors.OAuth{Client: client, Grant: g, Grants: &connectorstest.Grants{Kept: []json.RawMessage{g}}}
 }
 
+// Pipeline: A session given a kept sign-in without a token ends with Duq's error.
+// Pipeline: A renewal that reads a kept sign-in without a token ends with Duq's error.
+func TestPipelineAKeptSignInWithoutATokenIsDuqsError(t *testing.T) {
+	t.Parallel()
+	const text = "the kept sign-in has no token"
+	renewed := expired("https://auth.test/token")
+	renewed.Grants = &connectorstest.Grants{Kept: []json.RawMessage{json.RawMessage(`{}`)}}
+	for name, oauth := range map[string]*connectors.OAuth{
+		"given_to_the_session": {Client: client, Grant: json.RawMessage(`{}`), Grants: &connectorstest.Grants{}},
+		"read_by_the_renewal":  renewed,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := &authorization{}
+			c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
+
+			_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
+
+			if err == nil || !strings.Contains(err.Error(), text) || failed.Kind != 0 || a.tokens != 0 {
+				t.Errorf("Tools() with the kept sign-in {} = %+v, %v after %d renewals; want no failure, an error that holds %q, and no renewal",
+					failed, err, a.tokens, text)
+			}
+		})
+	}
+}
+
+// Pipeline: A kept sign-in without a refresh token gives its token.
+func TestPipelineAKeptSignInWithoutARefreshTokenGivesItsToken(t *testing.T) {
+	t.Parallel()
+	a := &authorization{}
+	c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
+	g := json.RawMessage(`{"client_id":"` + client.ClientID + `","token_url":"https://auth.test/token","token":{"access_token":"t1"}}`)
+
+	_, err := either(c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+		OAuth: &connectors.OAuth{Client: client, Grant: g, Grants: &connectorstest.Grants{}}}))
+
+	if err != nil || a.tokens != 0 {
+		t.Errorf("Tools() with a kept sign-in without a refresh token = %v after %d renewals; want nil and no renewal", err, a.tokens)
+	}
+}
+
 func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
