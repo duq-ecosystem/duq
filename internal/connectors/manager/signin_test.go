@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -376,6 +377,48 @@ func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 		}
 		if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
 			t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
+		}
+	})
+}
+
+// namedPut is the store of secrets in memory that records the names it writes.
+type namedPut struct {
+	*secretstest.Memory
+	mu    *sync.Mutex
+	names *[]string
+}
+
+func (s namedPut) Put(ctx context.Context, name, value string) error {
+	s.mu.Lock()
+	*s.names = append(*s.names, name)
+	s.mu.Unlock()
+	return s.Memory.Put(ctx, name, value)
+}
+
+func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		var mu sync.Mutex
+		var names []string
+		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &names}, 200, 16384)
+		if got := must(t)(m.Connect(t.Context(), signing)); got != asking {
+			t.Fatalf("Connect returned %q, want %q", got, asking)
+		}
+
+		if !f.code("1") {
+			t.Fatal("the state of the link is not known")
+		}
+		f.endOfASignIn()
+
+		mu.Lock()
+		defer mu.Unlock()
+		if want := []string{"oauth/srv-test"}; !reflect.DeepEqual(names, want) {
+			t.Errorf("the sign-in wrote the secrets %q, want %q", names, want)
+		}
+		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
+			t.Errorf("the secret oauth/srv-test is %q, %v; want the grant the client of the servers gave", grant, err)
 		}
 	})
 }
