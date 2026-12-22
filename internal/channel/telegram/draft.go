@@ -58,14 +58,14 @@ const (
 func richDraft(d channel.Draft) string {
 	answer := cutMarkdown(closeMarks(hardBreaks(d.Text)))[0]
 	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
-	thinking := shorten(thinkingParagraph(d.Thinking), room)
+	thinking := escapedWithin(thinkingParagraph(d.Thinking), room)
 	if thinking == "" && strings.TrimSpace(answer) == "" {
 		return ""
 	}
 	if thinking == "" {
 		return answer
 	}
-	element := thinkingOpen + html.EscapeString(thinking) + thinkingClose
+	element := thinkingOpen + thinking + thinkingClose
 	if answer == "" {
 		return element
 	}
@@ -180,17 +180,26 @@ func thinkingParagraph(reasoning string) string {
 	return ""
 }
 
-// shorten returns text cut to length UTF-16 code units, the last of them '…' when it was longer; nothing when length
-// is none.
-func shorten(text string, length int) string {
-	u := units(text)
-	if len(u) <= length {
-		return text
+// escapedWithin returns text with its &, <, >, ' and " written as entities when that fits in room UTF-16 code units;
+// else its first whole characters, each written as it is in that form, as many as fit beside a closing '…', and the
+// '…'; nothing when not even the '…' fits.
+func escapedWithin(text string, room int) string {
+	if escaped := html.EscapeString(text); len(units(escaped)) <= room {
+		return escaped
 	}
-	if length < 1 {
+	if room < 1 {
 		return ""
 	}
-	return decode(u[:whole(u, length-1)]) + "…"
+	var b strings.Builder
+	used := len(units("…"))
+	for _, r := range text {
+		e := html.EscapeString(string(r))
+		if used += len(units(e)); used > room {
+			break
+		}
+		b.WriteString(e)
+	}
+	return b.String() + "…"
 }
 
 // retryAfter returns the wait a 429 of Telegram names.
