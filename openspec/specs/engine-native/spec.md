@@ -70,7 +70,8 @@ the provider accepts the kept key.
 ### Requirement: The native engine names the provider's refusals
 A response of the provider with a status other than 200 SHALL fail the step. The status 401 SHALL be the signed-out
 error; the status 402 SHALL be `the model provider's balance is used up.`; any other SHALL be
-`the model provider answered <status>: <message>`, with the message of the provider's error.
+`the model provider answered <status>: <message>`, with the message of the provider's error, or, when the body holds
+none, the text of the status, and nothing more.
 
 #### Scenario: Used-up balance is named
 - **GIVEN** a running core with the engine `native` whose provider answers 402
@@ -82,6 +83,11 @@ error; the status 402 SHALL be `the model provider's balance is used up.`; any o
   402 and an error with the message M
 - **WHEN** the owner sends a message
 - **THEN** the answer is `Turn failed: the model provider answered S: M`
+
+#### Scenario: Pipeline: A provider's error without a message is told by its status
+- **GIVEN** the `native` engine with a transport that answers 502 with the body `<html>Bad Gateway</html>`
+- **WHEN** a step runs
+- **THEN** its error is `the model provider answered 502: Bad Gateway`, on one line
 
 ### Requirement: The key question shows its input and asks again after an empty answer
 The question `API key of the model provider` SHALL show what is typed or pasted. On a terminal a bracketed paste SHALL

@@ -136,16 +136,6 @@ the choice buttons of `internal/channel`, the request `SwitchEngine` of `interna
   `internal/engine/registry`
 - **THEN** the linter fails the pipeline
 
-### Requirement: The port command.Command
-`command.Command` SHALL offer its `Name`, the name the owner calls it by without its slash, and `Run`, which answers
-one `Call`. A `Call` carries its identifier (`<channel>:<message id>`), its words and its `Reply`; a `Reply` carries
-a text, its choices (each an argument and a label) and its plain line. An error of `Run` SHALL leave the message unaccepted. The port names no error.
-
-#### Scenario: Pipeline: A reply that fails leaves the command's message unaccepted
-- **GIVEN** the engine command and a call whose `Reply` returns an error
-- **WHEN** the command runs
-- **THEN** `Run` returns that error
-
 ### Requirement: The engine command is given what it shows and how it switches
 `enginecommand.New` SHALL be the one constructor, given the engine the core runs on, the names of the registered
 adapters, sorted, and the switch, which `cmd/duq` makes of `nodes.SwitchEngine` and `DUQ_NODE_NAME`. The command
@@ -185,3 +175,14 @@ stack are `duq switch`'s: the command SHALL repeat none of them.
 #### Scenario: Pipeline: The command's packages use no library
 - **WHEN** a file of `internal/command` or of `internal/command/enginecommand` imports a module other than this one
 - **THEN** the linter fails the pipeline
+
+### Requirement: The port command.Command answers through a reply that cannot fail
+`command.Command` SHALL offer its `Name`, the name the owner calls it by without its slash, and `Run`, which answers
+one `Call`. A `Call` carries its identifier (`<channel>:<message id>`), its words and its `Reply`, which returns
+nothing; a `Reply` carries a text, its choices (each an argument and a label) and its plain line. An error of `Run`
+SHALL leave the message unaccepted. The port names no error.
+
+#### Scenario: Pipeline: The node's error of a switch is told to the owner
+- **GIVEN** the engine command of a core on `three`, whose switch fails with `boom`
+- **WHEN** the command runs with the word `two`
+- **THEN** it replies `Switching the engine to two.` and then `Engine not switched: boom`, and `Run` returns nil
