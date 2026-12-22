@@ -19,7 +19,7 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `A marker line above an answer is not shown`,
+- [x] 3.1 Deploy, and verify on the production installation: `A marker line above an answer is not shown`,
   `A leading marker line is removed`, `A trailing marker line is removed`, `A marker line in the middle is removed`, `A marker inside a line is text`,
   `A punctuated marker is text`, `A silent answer shows no text`,
   `The marker works on an installation without a variable of it`

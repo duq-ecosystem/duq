@@ -11,4 +11,4 @@
 - [ ] 2.1 `Pipeline: A call with consequences is recorded frozen and its provider is not called`
 - [ ] 2.2 `Pipeline: The approvals of a step are named by the turn and their order`
 - [ ] 2.3 `Pipeline: The import rules of the gate hold`
-- [ ] 2.4 `The owner approves a call after the gate is given as itself`, on the production installation
+- [x] 2.4 `The owner approves a call after the gate is given as itself`, on the production installation

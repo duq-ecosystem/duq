@@ -81,7 +81,7 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 - [ ] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
 - [ ] 6.2 `A message sent while a command runs is taken at once`
-- [ ] 6.3 `A command sent during a turn answers after the turn`
+- [x] 6.3 `A command sent during a turn answers after the turn`
 - [ ] 6.4 `A command cut short by a restart is told`
 - [ ] 6.5 `A key given by a command is in no event`
 - [ ] 6.6 `A press switches the engine`
