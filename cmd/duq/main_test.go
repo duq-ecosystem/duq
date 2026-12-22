@@ -274,6 +274,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Pipeline_Store_key_of_a_wrong_form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
 		{name: "Core_refuses_to_start_without_the_context_limit", named: "DUQ_CONTEXT_LIMIT", env: without(core, "DUQ_CONTEXT_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_context_limit_of_zero", named: "DUQ_CONTEXT_LIMIT", env: with(core, "DUQ_CONTEXT_LIMIT", "0"), open: closedOutside},
+		{name: "Pipeline_A_context_limit_that_is_not_a_number_stops_the_core", named: "DUQ_CONTEXT_LIMIT", env: with(core, "DUQ_CONTEXT_LIMIT", "many"), open: closedOutside},
 		{name: "Pipeline_A_count_of_kept_turns_below_zero_stops_the_core", named: "DUQ_CONTEXT_KEEP_TURNS: below zero: -1", env: with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_search_limit", named: "DUQ_TOOLS_SEARCH_LIMIT", env: without(core, "DUQ_TOOLS_SEARCH_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_search_limit_of_zero", named: "DUQ_TOOLS_SEARCH_LIMIT", env: with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), open: closedOutside},
@@ -281,6 +282,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_listing_limit_of_zero", named: "DUQ_TOOLS_LISTING_LIMIT", env: with(core, "DUQ_TOOLS_LISTING_LIMIT", "0"), open: closedOutside},
 		{name: "Pipeline_A_value_that_must_be_above_zero_is_refused_when_it_is_read", named: "DUQ_ENGINE_TIMEOUT: not above zero: 0", env: with(provider, "DUQ_ENGINE_TIMEOUT", "0"), open: closedOutside},
 		{name: "Core_refuses_a_providers_engine_without_an_address", named: "DUQ_ENGINE_URL", env: with(provider, "DUQ_ENGINE_URL", ""), open: closedOutside},
+		{name: "Pipeline_The_core_refuses_to_start_without_an_engine", named: "DUQ_ENGINE", env: with(core, "DUQ_ENGINE", ""), open: closedOutside},
 		{name: "Pipeline_An_engine_nobody_registered_stops_the_core", named: "DUQ_ENGINE: ", env: with(core, "DUQ_ENGINE", "nobody"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_registrys_address", named: "DUQ_MCP_REGISTRY_URL", env: without(core, "DUQ_MCP_REGISTRY_URL"), open: closedOutside},
 		{name: "Core_refuses_a_registrys_address_that_is_not_one", named: "DUQ_MCP_REGISTRY_URL", env: with(core, "DUQ_MCP_REGISTRY_URL", "registry"), open: closedOutside},
@@ -470,6 +472,46 @@ func TestTheLoginStatusOfAnUnknownEngineIsAnError(t *testing.T) {
 	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login", "--status")
 	if want := (ran{code: 2, stderr: "duq: DUQ_ENGINE: no engine adapter named \"nothing\"\n"}); r != want {
 		t.Errorf("duq login --status left %+v; want %+v", r, want)
+	}
+}
+
+// Pipeline: The sign-in refuses an unknown engine.
+func TestTheSignInOfAnUnknownEngineIsRefused(t *testing.T) {
+	t.Parallel()
+	r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_ENGINE", "nothing"), "login")
+	if want := (ran{code: 1, stderr: "duq: DUQ_ENGINE: no engine adapter named \"nothing\"\n"}); r != want {
+		t.Errorf("duq login with DUQ_ENGINE=nothing left %+v; want %+v", r, want)
+	}
+}
+
+// Pipeline: An error of the status check exits with 2.
+func TestAnErrorOfTheStatusCheckExitsWithTwo(t *testing.T) {
+	t.Parallel()
+	env := map[string]string{"DUQ_ENGINE": providerEngine(t), "DUQ_ENGINE_URL": "http://provider.invalid", "DUQ_ENGINE_TIMEOUT": "600"}
+	r := runCore(t, "rev", env, "login", "--status")
+	if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: ") || strings.Count(r.stderr, "\n") != 1 ||
+		!strings.HasSuffix(r.stderr, "\n") || !strings.Contains(r.stderr, "DUQ_POSTGRES_DSN") {
+		t.Errorf("duq login --status without DUQ_POSTGRES_DSN left %+v; want 2 and one line of duq: naming DUQ_POSTGRES_DSN", r)
+	}
+}
+
+// Pipeline: An install directory that is not absolute is refused.
+func TestAnInstallDirectoryThatIsNotAbsoluteIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		args []string
+		want ran
+	}{
+		{name: "without_the_directory", args: []string{"install"}, want: ran{code: 1, stderr: "duq: --dir is required\n"}},
+		{name: "a_relative_directory", args: []string{"install", "--dir", "opt/duq"}, want: ran{code: 1, stderr: "duq: --dir must be an absolute path: opt/duq\n"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if r := runCore(t, "rev", coreEnvironment(t), c.args...); r != c.want {
+				t.Errorf("duq %q left %+v; want %+v", c.args, r, c.want)
+			}
+		})
 	}
 }
 

@@ -98,3 +98,26 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 		})
 	}
 }
+
+// Pipeline: The sign-in of a runtime names the variable of a missing executable. Each adapter with a runtime that
+// keeps nothing of its sign-in asks its runtime whether it is signed in.
+func TestTheSignInStatusOfARuntimeNamesTheVariableOfAMissingExecutable(t *testing.T) {
+	t.Parallel()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !adapter.Runtime || adapter.Credentials {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := runCore(t, "rev", runtimeEnvironment(t, name), "login", "--status")
+			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_COMMAND: ") || strings.Count(r.stderr, "\n") != 1 ||
+				!strings.HasSuffix(r.stderr, "\n") {
+				t.Errorf("duq login --status of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_COMMAND: ", name, r)
+			}
+		})
+	}
+}

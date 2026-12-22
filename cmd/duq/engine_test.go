@@ -173,3 +173,14 @@ func TestACoreOnAnEngineWithoutARuntimeStartsWithoutTheRuntimesVariables(t *test
 		t.Errorf("duq on an engine without a runtime, without its command and directory, left %+v; want %+v", r, want)
 	}
 }
+
+// Pipeline: An address the service cannot listen at is named.
+func TestEngineNamesAnAddressItCannotListenAt(t *testing.T) {
+	t.Parallel()
+	open := closedOutside(t)
+	open.listen = func(context.Context, string) (net.Listener, error) { return nil, errors.New("address in use") }
+	r := runCoreWith(t, open, "rev", engineEnvironment(t), "engine")
+	if want := (ran{code: 1, stderr: "duq: DUQ_ENGINE_GRPC_ADDR: address in use\n"}); r != want {
+		t.Errorf("duq engine at an address it cannot listen at left %+v; want %+v", r, want)
+	}
+}
