@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
@@ -22,7 +21,7 @@ func New() *Journal {
 	return &Journal{}
 }
 
-// Append adds the events in order, each with the next seq and the time of the append, or none of them when one has an
+// Append adds the events in order, each with the next seq, or none of them when one has an
 // origin the journal holds or an earlier event of the same append has.
 func (j *Journal) Append(_ context.Context, events ...journal.Event) error {
 	j.mu.Lock()
@@ -33,10 +32,8 @@ func (j *Journal) Append(_ context.Context, events ...journal.Event) error {
 			return journal.ErrDuplicate
 		}
 	}
-	now := time.Now()
 	for _, e := range events {
 		e.Seq = int64(len(j.events)) + 1
-		e.Time = now
 		j.events = append(j.events, e)
 	}
 	return nil

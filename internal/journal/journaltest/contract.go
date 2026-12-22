@@ -65,6 +65,16 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 		{name: "an_origin_twice_in_one_append_is_a_duplicate_and_appends_nothing", run: func(t *testing.T, j journal.Journal) {
 			refused(t, j, 0, received("a"), received("a"))
 		}},
+		{name: "Pipeline_An_event_that_holds_the_escape_of_the_zero_character_is_appended_and_read_back", run: func(t *testing.T, j journal.Journal) {
+			zero := journal.Event{Type: "input.received", Origin: "a", Data: json.RawMessage(`{"content":"a\u0000b"}`)}
+			if err := j.Append(t.Context(), zero); err != nil {
+				t.Fatalf("Append(%s) = %v; want nil", zero.Data, err)
+			}
+			events, err := j.Read(t.Context(), 0)
+			if err != nil || len(events) != 1 || !sameJSON(t, events[0].Data, zero.Data) {
+				t.Errorf("Read(0) = %+v, %v; want the one event holding %s", events, err, zero.Data)
+			}
+		}},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t, open(t)) })

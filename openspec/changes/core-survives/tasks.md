@@ -4,9 +4,9 @@ is carried over unchanged already has its test.
 
 ## 1. The journal
 
-- [ ] 1.1 `Pipeline: An event that holds the escape of the zero character is appended and read back`: the case in the contract suite of `internal/journal/journaltest`, run against Postgres by `test/integration`; then `internal/migrations/0003_events_json.sql`
-- [ ] 1.2 `Pipeline: The migrations create the table events`: the test of the migrations expects `json`
-- [ ] 1.3 Remove `journal.Event.Time`, its scan in `internal/journal/postgres` and the clock of the double
+- [x] 1.1 `Pipeline: An event that holds the escape of the zero character is appended and read back`: the case in the contract suite of `internal/journal/journaltest`, run against Postgres by `test/integration`; then `internal/migrations/0003_events_json.sql`
+- [x] 1.2 `Pipeline: The migrations create the table events`: the test of the migrations expects `json`
+- [x] 1.3 Remove `journal.Event.Time`, its scan in `internal/journal/postgres` and the clock of the double
 
 ## 2. The channel port and the Telegram adapter
 

@@ -3,6 +3,7 @@ package integration
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -62,6 +63,13 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 		t.Errorf("the tables after the first migrations.Up = %v; want %v", got, want)
 	}
 	columns, versions := schema(t, pool)
+	events := []string{
+		"events.created_at timestamp with time zone", "events.data json", "events.origin text", "events.seq bigint",
+		"events.turn bigint", "events.type text",
+	}
+	if got := slices.DeleteFunc(slices.Clone(columns), func(c string) bool { return !strings.HasPrefix(c, "events.") }); !slices.Equal(got, events) {
+		t.Errorf("the columns of events after the first migrations.Up = %v; want %v", got, events)
+	}
 	files, err := filepath.Glob(filepath.Join(repoRoot, "internal", "migrations", "*.sql"))
 	if err != nil {
 		t.Fatal(err)
