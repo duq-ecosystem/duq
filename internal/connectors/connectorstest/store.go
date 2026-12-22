@@ -118,18 +118,13 @@ func cloneTools(tools []connectors.Tool) []connectors.Tool {
 	return out
 }
 
-// SetState sets the state of the tools of the connector name that tools names.
+// SetState sets the state of the kept tools of the connector name that tools names.
 func (s *Store) SetState(_ context.Context, name string, tools []string, st connectors.State) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[name]
 	if !ok {
 		return connectors.ErrNotFound
-	}
-	for _, tool := range tools {
-		if !slices.ContainsFunc(e.tools, func(t connectors.Tool) bool { return t.Name == tool }) {
-			return connectors.ErrNotFound
-		}
 	}
 	for i := range e.tools {
 		if slices.Contains(tools, e.tools[i].Name) {

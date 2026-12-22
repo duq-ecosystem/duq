@@ -11,7 +11,7 @@ import (
 // ErrExists is the error of a connector whose name is taken.
 var ErrExists = errors.New("the connector exists")
 
-// ErrNotFound is the error of a connector, or a tool of it, the store does not hold.
+// ErrNotFound is the error of a connector the store does not hold.
 var ErrNotFound = errors.New("no such connector")
 
 // The transports of an MCP server.
@@ -81,7 +81,7 @@ type ToolStore interface {
 	ReplaceTools(ctx context.Context, name string, replace func(present []Tool) []Tool) error
 	// Tools returns the tools of the connector name, by position; ErrNotFound when there is none.
 	Tools(ctx context.Context, name string) ([]Tool, error)
-	// SetState sets the state of the tools of the connector name that tools names, all or none; ErrNotFound when the
-	// connector or one of the tools is not kept.
+	// SetState sets the state of the kept tools of the connector name that tools names; a name that is not kept
+	// changes nothing. ErrNotFound when the connector is not kept.
 	SetState(ctx context.Context, name string, tools []string, s State) error
 }

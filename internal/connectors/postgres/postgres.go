@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -124,20 +123,16 @@ func (s *Store) Tools(ctx context.Context, name string) ([]connectors.Tool, erro
 	return pgx.CollectRows(rows, pgx.RowToStructByName[connectors.Tool])
 }
 
-// SetState sets the state of the tools of the connector name that tools names, in one transaction that holds the
-// connector's row locked, so that it lands before or after a replacement of the tools; it changes nothing and
-// returns connectors.ErrNotFound when one of them is not kept.
+// SetState sets the state of the kept tools of the connector name that tools names, in one transaction that holds
+// the connector's row locked, so that it lands before or after a replacement of the tools.
 func (s *Store) SetState(ctx context.Context, name string, tools []string, st connectors.State) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `SELECT FROM connectors WHERE name = $1 FOR UPDATE`, name)
 		if err := affected(tag.RowsAffected(), err); err != nil {
 			return err
 		}
-		tag, err = tx.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
+		_, err = tx.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
 			name, tools, st)
-		if err == nil && tag.RowsAffected() != int64(len(slices.Compact(slices.Sorted(slices.Values(tools))))) {
-			return connectors.ErrNotFound
-		}
 		return err
 	})
 }

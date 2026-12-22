@@ -43,7 +43,7 @@ Each task removes code; the tests named stay green, and no new behaviour is adde
   `Pipeline: A refresh keeps what did not change and asks for what did` stay green
 - [x] 2.3 D-10: `registry.Limit` is deleted, and the core reads the limit as `environment.Positive`;
   `Pipeline: A wrong variable of the catalogue stops the core` loses its case of 101 in `cmd/duq/main_test.go`
-- [ ] 2.4 D-10 and D-15: the contract of the stores first — the case of `SetState` for an absent tool is reduced
+- [x] 2.4 D-10 and D-15: the contract of the stores first — the case of `SetState` for an absent tool is reduced
   to the absent connector, and the case of a state set during a replacement becomes the two cases without a
   goroutine — then the count is deleted from `SetState` of the store in memory and of `postgres.go`
 - [ ] 2.5 D-11: `cmd/duq/featured.go` becomes the literal; `featured.json`, `featured_test.go`, `unshippable`, the
