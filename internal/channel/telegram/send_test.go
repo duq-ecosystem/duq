@@ -107,10 +107,12 @@ func TestPipelineASendThatTelegramDoesNotAnswerEndsAtTheTimeBound(t *testing.T) 
 type slowPoll struct{}
 
 func (slowPoll) RoundTrip(req *http.Request) (*http.Response, error) {
+	answer, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+	defer cancel()
 	select {
 	case <-req.Context().Done():
 		return nil, req.Context().Err()
-	case <-time.After(50 * time.Second):
+	case <-answer.Done():
 	}
 	body := `{"ok":true,"result":[{"update_id":9,"message":{"message_id":41,"date":1,"text":"hello",` +
 		`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},"chat":{"id":4242,"type":"private"}}}]}`
