@@ -90,6 +90,6 @@ func (e *Engine) login(ctx context.Context, d adapter.Dialogue) error {
 		case err != nil:
 			return err
 		}
-		return e.Config.Credentials.Save(ctx, token)
+		return e.cfg.Credentials.Save(ctx, token)
 	})
 }
