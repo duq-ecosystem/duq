@@ -16,7 +16,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
-	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -89,34 +88,6 @@ type ConnectorsConfig struct {
 	ResultLimit   environment.Positive   `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
 	BodyLimit     environment.Positive   `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
 	HubURL        environment.Origin     `env:"DUQ_HUB_URL,required,notEmpty"`
-}
-
-// manager returns the manager of the connectors in store, with their tools in toolStore and their keys and sign-ins
-// in keys, signed in to by signIns, each returning through the hub, that tells the shipped servers first, reaches the
-// servers, the registry and the hub through transport, gives the core the end of a sign-in by notify and logs to log.
-func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
-	transport http.RoundTripper, signIns *manager.SignIns, notify func(ctx context.Context, text string), log *slog.Logger,
-) (*manager.Manager, error) {
-	timeout := c.Timeout.Duration()
-	servers, serversErr := mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log)
-	catalogue, catalogueErr := connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout)
-	if err := errors.Join(serversErr, catalogueErr); err != nil {
-		return nil, err
-	}
-	return manager.New(manager.Dependencies{
-		Store: store, ToolStore: toolStore, Servers: servers, Registry: catalogue,
-		Featured: featured(), Keys: keys, SignIns: signIns, Notify: notify,
-		Return: hub.NewClient(transport, string(c.HubURL), int64(c.BodyLimit)),
-	}, manager.Config{
-		HubURL: string(c.HubURL), SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
-		Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
-	}), nil
-}
-
-// discovery returns the discovery of tools, which gives the model the tools of a turn, with the limits the
-// configuration names.
-func (c config) discovery() (discovery.Discovery, error) {
-	return discovery.New(discovery.Limits{Search: int(c.ToolsSearch), Listing: int(c.ToolsListing)})
 }
 
 // engineAdapter returns the engine adapter named name; an unknown name is an error that names DUQ_ENGINE.
@@ -215,16 +186,20 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	}
 	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision}
 	s.signIns = manager.NewSignIns(ctx)
-	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, s.notify, log)
-	if err != nil {
-		return nil, errors.Join(err, eng.Close())
-	}
-	provider, err := manager.NewProvider(connected)
-	if err != nil {
-		return nil, errors.Join(err, eng.Close())
-	}
-	discover, err := cfg.discovery()
-	if err != nil {
+	timeout := cfg.Timeout.Duration()
+	servers, serversErr := mcp.New(p.open.connectors, timeout, int(cfg.ResultLimit), int64(cfg.BodyLimit), log)
+	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), timeout)
+	connected := manager.New(manager.Dependencies{
+		Store: db.connectors, ToolStore: db.connectorTools, Servers: servers, Registry: catalogue,
+		Featured: featured(), Keys: store, SignIns: s.signIns, Notify: s.notify,
+		Return: hub.NewClient(p.open.connectors, string(cfg.HubURL), int64(cfg.BodyLimit)),
+	}, manager.Config{
+		HubURL: string(cfg.HubURL), SignInStart: timeout, SignInTimeout: cfg.SignInTimeout.Duration(),
+		Tools: int(cfg.ToolsLimit), Text: int(cfg.TextLimit),
+	})
+	provider, providerErr := manager.NewProvider(connected)
+	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
+	if err := errors.Join(serversErr, catalogueErr, providerErr, discoverErr); err != nil {
 		return nil, errors.Join(err, eng.Close())
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
@@ -356,7 +331,7 @@ func notesSince(last string) ([]agent.Note, error) {
 	}
 	out := make([]agent.Note, 0, len(notes))
 	for _, n := range notes {
-		out = append(out, agent.Note{Version: n.Version, Text: n.Text})
+		out = append(out, agent.Note(n))
 	}
 	return out, nil
 }

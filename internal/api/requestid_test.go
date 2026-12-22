@@ -20,7 +20,7 @@ func TestAHandlerFlushesThroughTheIdentifierOfItsRequest(t *testing.T) {
 		if flushed = ok; ok {
 			f.Flush()
 		}
-	}), "")
+	}))
 	rec := httptest.NewRecorder()
 
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream", nil))

@@ -29,12 +29,12 @@ func Core(log *slog.Logger, ping func(ctx context.Context) error, revision strin
 	mux := http.NewServeMux()
 	mux.Handle(healthRoute, health(log, ping, revision))
 	mux.Handle("GET "+programs.NodePath("{name}"), lookup(known))
-	return withRequestID(log, mux, healthRoute)
+	return withRequestID(log, mux)
 }
 
 // withRequestID gives every request a fresh identifier, returns it in X-Request-Id, and writes the "http request"
-// line before the response goes out, except for an answer 200 of the route quiet, when it is not empty.
-func withRequestID(log *slog.Logger, next http.Handler, quiet string) http.Handler {
+// line before the response goes out, except for an answer 200 of the health check.
+func withRequestID(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var raw [16]byte
 		rand.Read(raw[:])
@@ -44,7 +44,7 @@ func withRequestID(log *slog.Logger, next http.Handler, quiet string) http.Handl
 		// sent writes the "http request" line once, for the status the response goes out with.
 		sent := func(status int) {
 			// The mux sets the pattern of the request it routes before its handler writes.
-			if !wrote && (quiet == "" || r.Pattern != quiet || status != http.StatusOK) {
+			if !wrote && (r.Pattern != healthRoute || status != http.StatusOK) {
 				log.Info("http request", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", status)
 			}
 			wrote = true
@@ -77,16 +77,11 @@ func withRequestID(log *slog.Logger, next http.Handler, quiet string) http.Handl
 	})
 }
 
-// requestID returns the identifier withRequestID gave the request whose response w writes.
-func requestID(w http.ResponseWriter) string {
-	return w.Header().Get(requestIDHeader)
-}
-
-// writeJSON writes body as JSON with the given status; withRequestID logs a failed write.
+// writeJSON writes body, a struct of strings and booleans, as JSON with the given status.
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body) //nolint:errcheck,errchkjson,gosec // withRequestID logs a failed write; nobody else is told.
+	json.NewEncoder(w).Encode(body) //nolint:errcheck,gosec // such a body always encodes, and withRequestID logs a failed write.
 }
 
 // health returns the handler of the health check: the build revision and whether the database answers ping, whose

@@ -37,8 +37,7 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 	}
 	if existing[keyEngine] != name {
 		env := map[string]string{keyEngine: name}
-		place := placed(adapter)
-		if place.runtime {
+		if adapter.Runtime {
 			path, ok := runtimePath(o.Home, adapter)
 			if !ok {
 				return fmt.Errorf("the runtime of %s is not installed at %s: run the install command with %s=%s",
@@ -53,7 +52,7 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 		if err := replace(filepath.Join(o.Dir, ".env"), c.text(adapter)); err != nil {
 			return err
 		}
-		if err := start(ctx, o.Stack, place, o.Out, o.Err); err != nil {
+		if err := start(ctx, o.Stack, adapter, o.Out, o.Err); err != nil {
 			return err
 		}
 	}
