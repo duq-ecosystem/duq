@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"encoding/json"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -46,33 +48,36 @@ func TestSendApprovalPostsOneCardWithInlineButtons(t *testing.T) {
 	}
 }
 
-func TestPipelineACardLongerThanOneMessageIsSentInPartsWithTheButtonsUnderTheLast(t *testing.T) {
+func TestPipelineACardWhoseArgumentsDoNotFitIsOneMessageThatSaysHowMuchIsNotShown(t *testing.T) {
 	t.Parallel()
-	c, r := recording(t, sentMessages())
-	arguments := strings.Repeat(line+"\n", 40)
-	msgID, err := c.SendApproval(t.Context(), "4242", channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: "Writes a note", Arguments: arguments})
-	if err != nil {
-		t.Errorf("SendApproval of a long card = %v; want nil", err)
-	}
-	pre := func(lines int) string {
-		return `{"type":"pre","text":"` + strings.Repeat(line+`\n`, lines) + `","language":"json"}`
-	}
-	want := []any{
-		decoded(t, `{"chat_id":4242,"rich_message":{"blocks":[{"type":"paragraph","text":[{"type":"bold","text":"write_note"},`+
-			`"\nWrites a note"]},`+pre(32)+`]}}`),
-		decoded(t, `{"chat_id":4242,"rich_message":{"blocks":[`+pre(8)+`]},"reply_markup":`+buttons+`}`),
-	}
-	calls := r.Calls()
-	if len(calls) != len(want) {
-		t.Fatalf("SendApproval called sendRichMessage %d times; want %d", len(calls), len(want))
-	}
-	for i := range want {
-		if !reflect.DeepEqual(calls[i].body, want[i]) {
-			t.Errorf("SendApproval sent the part %d %.300v; want %.300v", i, calls[i].body, want[i])
-		}
-	}
-	if msgID != "102" {
-		t.Errorf("SendApproval returned the message ID %q; want the last message's %q", msgID, "102")
+	for _, c := range []struct {
+		name                   string
+		description, arguments string
+		// shown is how many characters of the arguments the card shows, and left how many it says are not shown.
+		shown, left int
+	}{
+		{name: "cut_at_the_limit", description: "Writes a note", arguments: strings.Repeat(line+"\n", 40), shown: 32683, left: 7357},
+		{name: "never_inside_a_surrogate_pair", description: "Writes a note", arguments: strings.Repeat("🗑", 20000), shown: 16341, left: 3659},
+		{name: "no_room_beside_the_description", description: strings.Repeat("a", richLimit), arguments: `{"path":"old.md"}`, left: 17},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ch, r := recording(t, sentMessages())
+			card := channel.ApprovalCard{ID: "7-1", Tool: "write_note", Description: c.description, Arguments: c.arguments}
+			if msgID, err := ch.SendApproval(t.Context(), "4242", card); err != nil || msgID != "101" {
+				t.Errorf("SendApproval = %q, %v; want %q, nil", msgID, err, "101")
+			}
+			shown, err := json.Marshal(string([]rune(c.arguments)[:c.shown]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := decoded(t, `{"chat_id":4242,"rich_message":{"blocks":[{"type":"paragraph","text":[{"type":"bold","text":"write_note"},`+
+				`"\n`+c.description+`"]},{"type":"pre","text":`+string(shown)+`,"language":"json"},{"type":"paragraph","text":`+
+				`"Arguments cut to fit one message; characters not shown: `+strconv.Itoa(c.left)+`"}]},"reply_markup":`+buttons+`}`)
+			if calls := r.Calls(); len(calls) != 1 || !reflect.DeepEqual(calls[0].body, want) {
+				t.Errorf("SendApproval made %d calls, the first %.300v; want one of %.300v", len(calls), calls, want)
+			}
+		})
 	}
 }
 

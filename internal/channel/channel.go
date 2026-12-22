@@ -88,7 +88,9 @@ type ApprovalPress struct {
 
 // Approvals shows confirmation cards with decision buttons and clears them once decided.
 type Approvals interface {
-	// SendApproval delivers card to address and returns the platform's identifier of the sent message.
+	// SendApproval delivers card to address as one message and returns the platform's identifier of it. A card has no
+	// parts: of arguments longer than one message of its platform the adapter shows what the message holds and says
+	// how much it left out.
 	SendApproval(ctx context.Context, address string, card ApprovalCard) (messageID string, err error)
 	// ResolveApproval removes the decision buttons from messageID at address.
 	ResolveApproval(ctx context.Context, address, messageID string) error
