@@ -85,7 +85,16 @@ jobs:
 
       - name: Tests
         shell: in-environment {0}
-        run: go test -race -count=1 -v ./...
+        run: go test -race -count=1 -v -coverpkg=./... -coverprofile="$TMPDIR/coverage.out" ./...
+
+      # What the tests covered, for the job analysis.
+      - name: Coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/coverage.out
+          if-no-files-found: error
+          retention-days: 1
 
       # The runner is fresh: the repository of the product image has exactly the tag of the commit, built above, and
       # receives only that tag; latest is moved by the job release.
@@ -118,9 +127,11 @@ jobs:
   # commit. The job alone holds a token that writes the repository, and one release runs at a time.
   # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
   # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis
-  # of a pull request is compared with. A merge group is not analysed: SonarQube Cloud analyses pull requests and
-  # branches, and the pull requests of the group are analysed already.
+  # of a pull request is compared with. It is given what the tests of the job check covered. A merge group is not
+  # analysed: SonarQube Cloud analyses pull requests and branches, and the pull requests of the group are analysed
+  # already.
   analysis:
+    needs: check
     if: github.event_name != 'merge_group' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -132,15 +143,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+
       - name: Analysis
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
-          args: >
-            -Dsonar.organization=duq-ecosystem
-            -Dsonar.projectKey=duq-ecosystem_duq
-            -Dsonar.qualitygate.wait=true
+          args: -Dsonar.qualitygate.wait=true
 
   release:
     needs: check
