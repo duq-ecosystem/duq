@@ -9,22 +9,17 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 )
 
-// draftOf returns the draft of the model's message as it stands: the model's thinking, and the text the owner would be
-// sent if the answer ended there, unless that may still be the silence marker or is empty.
+// draftOf returns the draft of the model's message as it stands: the model's thinking, and what the owner sees of the
+// answer written so far, asked of the one rule the sent answer is asked of.
 func draftOf(m dialog.Message) channel.Draft {
-	var d channel.Draft
 	var thinking strings.Builder
 	for _, p := range m.Parts {
 		if p.Type == dialog.Reasoning {
 			thinking.WriteString(p.Content)
 		}
 	}
-	d.Thinking = thinking.String()
-	answer := m.Text()
-	if text, sent := shown(answer); sent && !held(answer) {
-		d.Text = text
-	}
-	return d
+	text, _ := visible(m.Text(), true)
+	return channel.Draft{Thinking: thinking.String(), Text: text}
 }
 
 // drafter shows the draft of one turn while its model call runs. It is driven only by events: the start of the turn

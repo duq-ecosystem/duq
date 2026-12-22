@@ -192,3 +192,18 @@ func TestPipelineADraftOnItsWayEndsWhenTheModelCallReturns(t *testing.T) {
 		}
 	})
 }
+
+func TestPipelineTheDraftNeverShowsTheMarker(t *testing.T) {
+	t.Parallel()
+	for answer, want := range map[string]string{
+		"": "", " \n": "", "NO_": "", " no_reply ": "", "NO_REPLY\n": "",
+		"NO_REPLY\nHi": "Hi", "No, thanks": "No, thanks", "Hello": "Hello",
+		"NO_REPLY \nDone.": "Done.", "NO_REPLY\r\nDone.": "Done.", " NO_REPLY\nDone.": "Done.", "\nNO_REPLY\nDone.": "Done.",
+		"Here it is.\nNO_": "Here it is.", "Here it is.\n\nno_reply ": "Here it is.", "Here it is.\nNo, thanks": "Here it is.\nNo, thanks",
+		"NO_REPLY.": "NO_REPLY.", "I could reply NO_REPLY here.": "I could reply NO_REPLY here.", "One.\nNO_REPLY\nTwo.": "One.\nNO_REPLY\nTwo.",
+	} {
+		if got := draftOf(written("", answer)).Text; got != want {
+			t.Errorf("draftOf(%q).Text = %q; want %q", answer, got, want)
+		}
+	}
+}

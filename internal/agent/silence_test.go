@@ -14,7 +14,13 @@ func TestShown(t *testing.T) {
 		{name: "the_marker_in_any_letter_case_with_white_space_is_silence", answer: " no_reply \n", text: "", sent: false},
 		{name: "a_leading_marker_line_is_removed", answer: "NO_REPLY\nDone.", text: "Done.", sent: true},
 		{name: "a_leading_marker_line_in_lower_case_is_removed", answer: "no_reply\nDone.", text: "Done.", sent: true},
-		{name: "what_follows_a_leading_marker_line_is_sent_even_when_it_is_the_marker", answer: "NO_REPLY\nNO_REPLY x\nNO_REPLY", text: "NO_REPLY x\nNO_REPLY", sent: true},
+		{name: "a_leading_marker_line_with_white_space_after_it_is_removed", answer: "NO_REPLY \nDone.", text: "Done.", sent: true},
+		{name: "a_leading_marker_line_with_a_carriage_return_is_removed", answer: "NO_REPLY\r\nDone.", text: "Done.", sent: true},
+		{name: "a_leading_marker_line_with_white_space_before_it_is_removed", answer: " NO_REPLY\nDone.", text: "Done.", sent: true},
+		{name: "a_leading_marker_line_after_a_blank_line_is_removed", answer: "\nNO_REPLY\nDone.", text: "Done.", sent: true},
+		{name: "a_leading_and_a_trailing_marker_line_are_both_removed", answer: "NO_REPLY\nNO_REPLY x\nNO_REPLY", text: "NO_REPLY x", sent: true},
+		{name: "a_marker_line_in_the_middle_is_text", answer: "One.\nNO_REPLY\nTwo.", text: "One.\nNO_REPLY\nTwo.", sent: true},
+		{name: "marker_lines_alone_are_silence", answer: "NO_REPLY\n\nno_reply\n", text: "", sent: false},
 		{name: "a_trailing_marker_line_is_removed", answer: "Here it is.\n\nno_reply", text: "Here it is.", sent: true},
 		{name: "a_trailing_marker_line_with_white_space_is_removed", answer: "Here it is.\r\n  NO_REPLY \n", text: "Here it is.", sent: true},
 		{name: "a_marker_inside_a_line_is_text", answer: "I could reply NO_REPLY here.", text: "I could reply NO_REPLY here.", sent: true},
@@ -30,17 +36,5 @@ func TestShown(t *testing.T) {
 				t.Errorf("shown(%q) = %q, %v; want %q, %v", c.answer, text, sent, c.text, c.sent)
 			}
 		})
-	}
-}
-
-func TestHeld(t *testing.T) {
-	t.Parallel()
-	for answer, want := range map[string]bool{
-		"": true, " \n": true, "NO_": true, " no_reply ": true, "NO_REPLY\n": true,
-		"NO_REPLY\nHi": false, "No, thanks": false, "Hello": false,
-	} {
-		if got := held(answer); got != want {
-			t.Errorf("held(%q) = %v; want %v", answer, got, want)
-		}
 	}
 }
