@@ -128,14 +128,14 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 11. Checks
 
-- [ ] 11.1 `go build ./...`, the linter, `buf lint`, `buf breaking` against `master`, `govulncheck`, `gitleaks`.
+- [x] 11.1 `go build ./...`, the linter, `buf lint`, `buf breaking` against `master`, `govulncheck`, `gitleaks`.
 - [ ] 11.2 `go test -short -race -count=1 ./...` and `go test -race -count=1 -v ./...`
       (`Pipeline: Every implementation of the engine port passes the one suite`, the linter's scenarios of the
       three capabilities, `Pipeline: Claude CLI arguments allow only Duq's loopback MCP server when tools are
       present`, `Pipeline: Another description of a tool starts another runtime`, the scenarios of `prompt-cache`
       and of `architecture` that the delta repeats unchanged).
-- [ ] 11.3 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`.
-- [ ] 11.4 Count the working lines added and removed against `design.md`, "Budget"; a growth the budget does not
+- [x] 11.3 `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`.
+- [x] 11.4 Count the working lines added and removed against `design.md`, "Budget"; a growth the budget does not
       name is reported, not kept.
 
 ## 12. Deployment and verification on production
