@@ -368,9 +368,9 @@ func TestAFrozenArgumentCannotMarkAConnectorConnected(t *testing.T) {
 	got, err := manager.NewProvider(f.manager).Call(t.Context(), "connectors_connect", frozen)
 
 	if want := "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got.Content != want {
-		t.Errorf("the approved call of %s returned %+v, %v; want %q", frozen, got, err, want)
+		t.Errorf("Call(%q, %s) = %+v, %v; want %q, nil", "connectors_connect", frozen, got, err, want)
 	}
 	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 {
-		t.Errorf("the server was asked %d requests, want its tools once", len(asked))
+		t.Errorf("the server was asked %d requests; want its tools once", len(asked))
 	}
 }

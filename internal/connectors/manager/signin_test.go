@@ -403,22 +403,22 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 		var mu sync.Mutex
 		var names []string
 		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &names}, 200, 16384)
-		if got := must(t)(m.Connect(t.Context(), signing)); got != asking {
-			t.Fatalf("Connect returned %q, want %q", got, asking)
+		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
 		if !f.code("1") {
-			t.Fatal("the state of the link is not known")
+			t.Fatalf("Authorize(%q) = false; want the state of the link known", "1")
 		}
 		f.endOfASignIn()
 
 		mu.Lock()
 		defer mu.Unlock()
 		if want := []string{"oauth/srv-test"}; !reflect.DeepEqual(names, want) {
-			t.Errorf("the sign-in wrote the secrets %q, want %q", names, want)
+			t.Errorf("the sign-in wrote the secrets %q; want %q", names, want)
 		}
 		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
-			t.Errorf("the secret oauth/srv-test is %q, %v; want the grant the client of the servers gave", grant, err)
+			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant %q of the sign-in, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
 		}
 	})
 }
