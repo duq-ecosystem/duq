@@ -6,13 +6,13 @@ lines.
 
 ## 1. The project
 
-- [ ] 1.1 `Pipeline: A new installation under a taken project name is refused before a question`; D-1: the stack
+- [x] 1.1 `Pipeline: A new installation under a taken project name is refused before a question`; D-1: the stack
   in memory of `internal/install/stack_test.go` answers `ls` with the lines it is given; the function, its call
   and the constant of the variable's name [17]
-- [ ] 1.2 `Pipeline: A new installation under a free project name is installed` and
+- [x] 1.2 `Pipeline: A new installation under a free project name is installed` and
   `Pipeline: A name that only begins like a project's is free` (regression tests of 1.1: they may pass at once) [0]
-- [ ] 1.3 `Pipeline: An installation that holds its configuration does not read the projects` (a regression test) [0]
-- [ ] 1.4 `Pipeline: The real Compose keeps the containers of the project that was not entered`, in
+- [x] 1.3 `Pipeline: An installation that holds its configuration does not read the projects` (a regression test) [0]
+- [x] 1.4 `Pipeline: The real Compose keeps the containers of the project that was not entered`, in
   `test/compose`: the other project is one service of an image the test already has, removed by a cleanup [0]
 
 ## 2. The size
