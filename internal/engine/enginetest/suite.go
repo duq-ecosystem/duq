@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -17,12 +20,22 @@ import (
 // readNote is the arguments of the calls of read_note.
 const readNote = `{"path":"a.md"}`
 
+// errOverlap is the error of a call of read_note that runs while another one does.
+var errOverlap = errors.New("two calls of the provider ran at once")
+
 // notes returns the recording provider of the tool read_note, whose call returns err when it is set and the note
-// otherwise.
+// otherwise, and errOverlap, whatever err is, when it runs while another call of it does. A call returns once
+// everything else in the bubble of its test waits, so that a call the engine makes beside it has begun by then.
 func notes(err error) *toolstest.Memory {
+	var running atomic.Int32
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "read_note", Description: "Reads a note.", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		func(context.Context, json.RawMessage) (tools.Result, error) {
+			defer running.Add(-1)
+			if running.Add(1) > 1 {
+				return tools.Result{}, errOverlap
+			}
+			synctest.Wait()
 			return tools.Result{Content: "the note"}, err
 		})
 	return provider
@@ -44,7 +57,7 @@ type contractCase struct {
 
 // Contract runs the contract of engine.Engine on the engines newEngine returns, each playing the script of its case:
 // one step of a request whose last message is the user's, with the recording provider of toolstest when the case
-// offers tools. The usage of a reply is the usage of the last model call of its script.
+// offers tools, in a bubble of testing/synctest. The usage of a reply is the usage of the last model call of its script.
 func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.Engine) {
 	t.Helper()
 	first := dialog.Usage{InputTokens: 100, OutputTokens: 20, CacheReadInputTokens: 50}
@@ -77,6 +90,12 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 			tools:  notes(nil), want: engine.Message(false, "", "Done.", called...), calls: 1,
 		},
 		{
+			// Pipeline: A step's tool calls reach the provider one at a time.
+			name:   "the_tool_calls_of_a_step_reach_the_provider_one_at_a_time",
+			script: Script{Calls: []Call{{Tools: slices.Repeat(reading, 2), Usage: first}, {Text: "Done.", Usage: last}}},
+			tools:  notes(nil), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...), calls: 2,
+		},
+		{
 			// Pipeline: A call of a tool that was not offered does not fail the step.
 			name: "a_call_of_a_tool_that_was_not_offered_does_not_fail_the_step",
 			script: Script{Calls: []Call{
@@ -103,7 +122,7 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			c.run(t, newEngine(t, c.script), last)
+			synctest.Test(t, func(t *testing.T) { c.run(t, newEngine(t, c.script), last) })
 		})
 	}
 }

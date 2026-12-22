@@ -765,6 +765,48 @@ func TestPipelineMessageOfAStrangerGetsTheStrangersReply(t *testing.T) {
 	})
 }
 
+// Pipeline: A person Duq knows who is not the owner is a stranger.
+func TestAPersonDuqKnowsWhoIsNotTheOwnerIsAStranger(t *testing.T) {
+	t.Parallel()
+	const guest = "41"
+	for _, c := range []struct {
+		name string
+		m    channel.Inbound
+		want []string
+	}{
+		{name: "a_text", m: channel.Inbound{ID: "7", Sender: guest, Address: guest, Text: "hello"}, want: []string{"send 41: " + stranger}},
+		{name: "a_press_on_an_approval_card", m: channel.Inbound{ID: "7", Sender: guest, Address: guest, Press: channel.ApprovalPress{ID: "1-1", Approved: true}}},
+		{name: "a_press_on_a_choice", m: choice("7", guest, "probe:one")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch, p := example(t)
+				ids := identitytest.New()
+				for _, sender := range []string{owner, guest} {
+					account := identity.Account{Channel: ch.Name(), ExternalID: sender, Address: sender}
+					if sender == guest {
+						ids.Know(account)
+					} else if err := ids.PairOwner(t.Context(), account); err != nil {
+						t.Fatal(err)
+					}
+				}
+				probe := commandtest.New("probe", command.Reply{Text: "probed"}, nil)
+				p.Identity, p.Commands = ids, []command.Command{probe}
+
+				serve(t, p, ch, c.m)
+
+				if got := ch.Calls(); !slices.Equal(got, c.want) {
+					t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, c.want)
+				}
+				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 || len(probe.Calls()) != 0 {
+					t.Errorf("the journal holds %v and the command ran %v; want nothing", got, probe.Calls())
+				}
+			})
+		})
+	}
+}
+
 func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -944,6 +986,29 @@ func TestPipelineAnInterruptedTurnIsGivenToTheEngineAgainWithoutASession(t *test
 		}
 		if got := data(t, p.Journal, turnStarted); len(got) != 3 {
 			t.Errorf("the journal holds %d turn.started; want 3, one for each turn", len(got))
+		}
+	})
+}
+
+// Pipeline: A start on a finished turn whose answer was not sent keeps the session.
+func TestAStartOnAFinishedTurnWhoseAnswerWasNotSentKeepsTheSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		p.Engine = eng
+		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("first")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("one"), Session: "kept"}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+
+		serve(t, p, ch, message("2", "second"))
+
+		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 1 || got[0].Session != "kept" || !reflect.DeepEqual(got[0].Messages, want) {
+			t.Errorf("the engine was asked %+v; want one request of %+v in the session kept", got, want)
+		}
+		if got, want := ch.Calls(), []string{"send 4242: one", "send 4242: after second"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
 }

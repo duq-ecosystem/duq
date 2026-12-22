@@ -45,7 +45,8 @@ type Request struct {
 	// Reply would hold it if the call ended there. It is called in order, never after Step has returned, and must not
 	// block.
 	Watch func(dialog.Message)
-	// Tools, when set, offers the request's tools through the core's approval gate.
+	// Tools, when set, offers the request's tools through the core's approval gate. It is given the tool calls of the
+	// step one after the other, in the order the model made them, never two at once.
 	Tools tools.Provider
 }
 

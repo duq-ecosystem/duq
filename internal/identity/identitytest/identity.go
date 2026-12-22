@@ -3,19 +3,23 @@ package identitytest
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/identity"
 )
 
-// ownerID is the identifier of the owner in memory, the one user it knows.
+// ownerID is the identifier of the owner in memory.
 const ownerID = "owner"
 
-// Identity is the identity in memory: at most one user, the owner, and its accounts.
+// Identity is the identity in memory: the owner, at most one, with its accounts, and the people a test has it know
+// who are not the owner.
 type Identity struct {
 	mu       sync.Mutex
 	accounts []identity.Account
+	// others holds the account of each person who is not the owner; the person's identifier is the account's place.
+	others []identity.Account
 }
 
 var _ identity.Identity = (*Identity)(nil)
@@ -25,14 +29,30 @@ func New() *Identity {
 	return &Identity{}
 }
 
-// Resolve returns the owner when the account is one of the owner's.
+// Know makes the account that of a new person who is not the owner, and returns the person. No method of the port
+// makes one: a test calls Know for what the port's type and its table allow.
+func (i *Identity) Know(account identity.Account) identity.User {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.others = append(i.others, account)
+	return other(len(i.others) - 1)
+}
+
+// other returns the person who is not the owner whose account is the n-th of the others.
+func other(n int) identity.User {
+	return identity.User{ID: "user-" + strconv.Itoa(n+1)}
+}
+
+// Resolve returns the owner when the account is one of the owner's, and the person when it is one a test made known.
 func (i *Identity) Resolve(_ context.Context, channel, externalID string) (identity.User, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	for _, a := range i.accounts {
-		if a.Channel == channel && a.ExternalID == externalID {
-			return identity.User{ID: ownerID, Owner: true}, true, nil
-		}
+	same := func(a identity.Account) bool { return a.Channel == channel && a.ExternalID == externalID }
+	if slices.ContainsFunc(i.accounts, same) {
+		return identity.User{ID: ownerID, Owner: true}, true, nil
+	}
+	if n := slices.IndexFunc(i.others, same); n >= 0 {
+		return other(n), true, nil
 	}
 	return identity.User{}, false, nil
 }

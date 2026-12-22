@@ -38,3 +38,28 @@ func TestAnAnswerWithoutTextFailsItsTurnAndTheNextMessageIsAnswered(t *testing.T
 		})
 	}
 }
+
+// Empty summary fails the turn.
+func TestASummaryWithoutTextFailsTheTurnAndCompactsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := replying(func(text string) (string, dialog.Usage, error) {
+			if text == compaction {
+				return "", dialog.Usage{}, nil
+			}
+			return "after " + text, dialog.Usage{InputTokens: 100}, nil
+		})
+		p.Engine = eng
+
+		talk(t, ch, p, "first", "hello")
+
+		want := []string{"send 4242: after first", "send 4242: Turn failed: context compaction failed: the engine returned no text."}
+		if got := ch.Calls(); !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		if got := data(t, p.Journal, contextCompacted); len(got) != 0 || len(eng.Requests()) != 2 {
+			t.Errorf("the journal holds the compactions %s and the engine was asked %d times; want no compaction and 2 calls", got, len(eng.Requests()))
+		}
+	})
+}
