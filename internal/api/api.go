@@ -7,8 +7,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
+
+	"github.com/felixge/httpsnoop"
 )
 
 // HealthPath is the path of the core's health check.
@@ -37,9 +40,38 @@ func withRequestID(log *slog.Logger, next http.Handler, quiet string) http.Handl
 		rand.Read(raw[:])
 		id := hex.EncodeToString(raw[:])
 		w.Header().Set(requestIDHeader, id)
-		rec := &recorder{ResponseWriter: w, log: log, request: r, id: id, quiet: quiet}
+		wrote := false
+		// sent writes the "http request" line once, for the status the response goes out with.
+		sent := func(status int) {
+			// The mux sets the pattern of the request it routes before its handler writes.
+			if !wrote && (quiet == "" || r.Pattern != quiet || status != http.StatusOK) {
+				log.Info("http request", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", status)
+			}
+			wrote = true
+		}
+		rec := httpsnoop.Wrap(w, httpsnoop.Hooks{
+			WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
+				return func(status int) { sent(status); next(status) }
+			},
+			Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
+				return func(b []byte) (int, error) {
+					sent(http.StatusOK)
+					n, err := next(b)
+					if err != nil {
+						log.Error("http write failed", "request_id", id, "error", err)
+					}
+					return n, err
+				}
+			},
+			Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+				return func() { sent(http.StatusOK); next() }
+			},
+			ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+				return func(src io.Reader) (int64, error) { sent(http.StatusOK); return next(src) }
+			},
+		})
 		next.ServeHTTP(rec, r)
-		if !rec.wroteHeader {
+		if !wrote {
 			rec.WriteHeader(http.StatusOK)
 		}
 	})
@@ -50,47 +82,11 @@ func requestID(w http.ResponseWriter) string {
 	return w.Header().Get(requestIDHeader)
 }
 
-// recorder writes the "http request" line on the first WriteHeader or Write, except for the route quiet answered with
-// 200, and logs a write that fails.
-type recorder struct {
-	http.ResponseWriter
-	log         *slog.Logger
-	request     *http.Request
-	id          string
-	quiet       string
-	wroteHeader bool
-}
-
-func (rec *recorder) WriteHeader(status int) {
-	// The mux sets the pattern of the request it routes before its handler writes.
-	silent := rec.quiet != "" && rec.request.Pattern == rec.quiet && status == http.StatusOK
-	if !rec.wroteHeader && !silent {
-		rec.log.Info("http request", "request_id", rec.id, "method", rec.request.Method,
-			"path", rec.request.URL.Path, "status", status)
-	}
-	rec.wroteHeader = true
-	rec.ResponseWriter.WriteHeader(status)
-}
-
-func (rec *recorder) Write(b []byte) (int, error) {
-	if !rec.wroteHeader {
-		rec.WriteHeader(http.StatusOK)
-	}
-	n, err := rec.ResponseWriter.Write(b)
-	if err != nil {
-		rec.log.Error("http write failed", "request_id", rec.id, "error", err)
-	}
-	return n, err
-}
-
-// Unwrap returns the response writer the recorder wraps, for http.ResponseController.
-func (rec *recorder) Unwrap() http.ResponseWriter { return rec.ResponseWriter }
-
-// writeJSON writes body as JSON with the given status; the recorder logs a failed write.
+// writeJSON writes body as JSON with the given status; withRequestID logs a failed write.
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body) //nolint:errcheck,errchkjson,gosec // the recorder logs a failed write; nobody else is told.
+	json.NewEncoder(w).Encode(body) //nolint:errcheck,errchkjson,gosec // withRequestID logs a failed write; nobody else is told.
 }
 
 // health returns the handler of the health check: the build revision and whether the database answers ping, whose

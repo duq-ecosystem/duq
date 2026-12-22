@@ -195,6 +195,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/felixge/httpsnoop$
         pairing:
           list-mode: strict
           files:
