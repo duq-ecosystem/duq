@@ -78,7 +78,7 @@ type Machine interface {
 	Run(ctx context.Context, env []string, stdout, stderr io.Writer, program string, args ...string) error
 	// Pull pulls image.
 	Pull(ctx context.Context, image string) error
-	// CopyProgram puts /usr/local/bin/duq of image at path and leaves no container.
+	// CopyProgram puts duq of ProgramDir in image at path and leaves no container.
 	CopyProgram(ctx context.Context, image, path string) error
 }
 
