@@ -56,7 +56,7 @@ Each task removes code; the tests named stay green, and no new behaviour is adde
 - [x] 2.9 D-16: `connectorstest.ServersContract`, run against the servers in memory and the client of the
   servers (`Pipeline: The servers in memory and the client of the servers keep one contract`); the tests of the
   client it now shows are deleted
-- [ ] 2.10 D-16: `connectorstest.RegistryContract`, run against the registry in memory and the client of the
+- [x] 2.10 D-16: `connectorstest.RegistryContract`, run against the registry in memory and the client of the
   registry (`Pipeline: The registry in memory and the client of the registry keep one contract`); the tests of
   the client it now shows are deleted
 

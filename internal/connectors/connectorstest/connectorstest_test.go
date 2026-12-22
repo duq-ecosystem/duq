@@ -19,3 +19,8 @@ func TestTheServersInMemoryKeepTheContract(t *testing.T) {
 		return servers, connectors.Server{URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP}
 	})
 }
+
+func TestTheRegistryInMemoryKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	RegistryContract(t, func(_ *testing.T, r Registry) connectors.Registry { return &r })
+}
