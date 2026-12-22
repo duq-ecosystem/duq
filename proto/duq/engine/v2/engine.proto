@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package duq.engine.v1;
+package duq.engine.v2;
 
-option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1;enginev1";
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2;enginev2";
 
 // EngineService is the engine port: one model call that reports what the model writes while it answers.
 service EngineService {
@@ -42,24 +42,9 @@ message Reply {
   string session = 3;
 }
 
-// FailureKind names the error of the engine port a failed call ended with.
-enum FailureKind {
-  FAILURE_KIND_UNSPECIFIED = 0;
-  FAILURE_KIND_OTHER = 1;
-  FAILURE_KIND_SIGNED_OUT = 2;
-  FAILURE_KIND_NO_TEXT = 3;
-  FAILURE_KIND_CUT_OFF = 4;
-  FAILURE_KIND_REFUSED = 5;
-  FAILURE_KIND_TIMEOUT = 6;
-  FAILURE_KIND_NO_USAGE = 7;
-  FAILURE_KIND_TOOL_REJECTED = 8;
-  FAILURE_KIND_CLOSED = 9;
-}
-
-// Failure is the error a failed model call ended with.
+// Failure is the text of the error a failed model call ended with.
 message Failure {
-  FailureKind kind = 1;
-  string text = 2;
+  string text = 1;
 }
 
 // Tool describes one tool offered to the served engine.
@@ -83,15 +68,13 @@ message ToolResult {
   bool is_error = 3;
 }
 
-// RunStart carries the request that begins a Run stream; offers_tools tells whether the client offers tools, even
-// when it lists none.
+// RunStart carries the request that begins a Run stream; the served engine is offered the tools it lists.
 message RunStart {
   string system = 1;
   string summary = 2;
   repeated Message messages = 3;
   string session = 4;
   repeated Tool tools = 5;
-  bool offers_tools = 6;
 }
 
 // RunRequest is one event sent by the client on a Run stream.

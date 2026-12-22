@@ -14,13 +14,13 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
-	enginev1 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v1"
+	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Server serves EngineService from an engine.Engine.
 type Server struct {
-	enginev1.UnimplementedEngineServiceServer
+	enginev2.UnimplementedEngineServiceServer
 
 	engine engine.Engine
 }
@@ -33,18 +33,18 @@ func NewServer(e engine.Engine) *Server {
 // Run runs one step of the served engine over a bidirectional stream, forwarding tool listings and tool calls. The
 // messages the engine reports while it answers are sent by a goroutine of their own, so that Watch does not block: of
 // those it has not sent yet, it sends the latest. A report that cannot be sent fails the call.
-func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]) error {
+func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) error {
 	first, err := stream.Recv()
 	if err != nil {
 		return err
 	}
-	start, ok := first.GetEvent().(*enginev1.RunRequest_Start)
+	start, ok := first.GetEvent().(*enginev2.RunRequest_Start)
 	if !ok {
 		return status.Errorf(codes.InvalidArgument, "remote: expected start event, got %T", first.GetEvent())
 	}
 	rs := &runStream{
 		stream:  stream,
-		pending: map[string]chan *enginev1.ToolResult{},
+		pending: map[string]chan *enginev2.ToolResult{},
 		ended:   make(chan struct{}),
 	}
 	watched := make(chan dialog.Message, 1)
@@ -53,7 +53,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, engine
 		defer close(sent)
 		for m := range watched {
 			// send keeps its error, which fails the call; nothing more is sent after it.
-			if err := rs.send(&enginev1.RunResponse{Event: &enginev1.RunResponse_Watched{Watched: toMessage(m)}}); err != nil {
+			if err := rs.send(&enginev2.RunResponse{Event: &enginev2.RunResponse_Watched{Watched: toMessage(m)}}); err != nil {
 				return
 			}
 		}
@@ -72,37 +72,38 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev1.RunRequest, engine
 			watched <- m
 		},
 	}
-	if start.Start.GetOffersTools() {
-		req.Tools = &remoteTools{list: fromTools(start.Start.GetTools()), stream: rs}
-		go rs.receive()
+	if listed := fromTools(start.Start.GetTools()); len(listed) > 0 {
+		req.Tools = &remoteTools{list: listed, stream: rs}
 	}
+	go rs.receive()
 	reply, err := s.engine.Step(stream.Context(), req)
 	// Step calls Watch no more once it has returned.
 	close(watched)
 	<-sent
+	last := &enginev2.RunResponse{Event: &enginev2.RunResponse_Reply{Reply: toReply(reply)}}
 	if err != nil {
-		return rs.send(&enginev1.RunResponse{Event: &enginev1.RunResponse_Failure{Failure: &enginev1.Failure{
-			Kind: kindOf(err),
-			Text: err.Error(),
-		}}})
+		last = &enginev2.RunResponse{Event: &enginev2.RunResponse_Failure{Failure: &enginev2.Failure{Text: err.Error()}}}
 	}
-	return rs.send(&enginev1.RunResponse{Event: &enginev1.RunResponse_Reply{Reply: toReply(reply)}})
+	err = rs.send(last)
+	// The reader ends when the client half-closes or the stream's context ends.
+	<-rs.ended
+	return err
 }
 
 type runStream struct {
 	sendMu sync.Mutex
-	stream grpc.BidiStreamingServer[enginev1.RunRequest, enginev1.RunResponse]
+	stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]
 	// sendErr is the first error of a send; every send after it returns it.
 	sendErr error
 
 	mu      sync.Mutex
 	nextID  int
-	pending map[string]chan *enginev1.ToolResult
+	pending map[string]chan *enginev2.ToolResult
 	ended   chan struct{}
 	recvErr error
 }
 
-func (r *runStream) send(resp *enginev1.RunResponse) error {
+func (r *runStream) send(resp *enginev2.RunResponse) error {
 	r.sendMu.Lock()
 	defer r.sendMu.Unlock()
 	if r.sendErr != nil {
@@ -112,12 +113,12 @@ func (r *runStream) send(resp *enginev1.RunResponse) error {
 	return r.sendErr
 }
 
-func (r *runStream) register() (string, chan *enginev1.ToolResult) {
+func (r *runStream) register() (string, chan *enginev2.ToolResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.nextID++
 	id := strconv.Itoa(r.nextID)
-	ch := make(chan *enginev1.ToolResult, 1)
+	ch := make(chan *enginev2.ToolResult, 1)
 	r.pending[id] = ch
 	return id, ch
 }
@@ -129,7 +130,7 @@ func (r *runStream) forget(id string) {
 }
 
 // deliver hands res to the tool call that waits for it; a result no call waits for is an error.
-func (r *runStream) deliver(res *enginev1.ToolResult) error {
+func (r *runStream) deliver(res *enginev2.ToolResult) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ch, ok := r.pending[res.GetId()]
@@ -167,7 +168,7 @@ func (r *runStream) receive() {
 			err = recvErr
 			return
 		}
-		res, ok := req.GetEvent().(*enginev1.RunRequest_ToolResult)
+		res, ok := req.GetEvent().(*enginev2.RunRequest_ToolResult)
 		if !ok {
 			err = status.Errorf(codes.InvalidArgument, "remote: expected tool result, got %T", req.GetEvent())
 			return
@@ -190,8 +191,8 @@ func (t *remoteTools) List(context.Context) ([]tools.Tool, error) {
 func (t *remoteTools) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	id, ch := t.stream.register()
 	defer t.stream.forget(id)
-	if err := t.stream.send(&enginev1.RunResponse{
-		Event: &enginev1.RunResponse_ToolCall{ToolCall: &enginev1.ToolCall{
+	if err := t.stream.send(&enginev2.RunResponse{
+		Event: &enginev2.RunResponse_ToolCall{ToolCall: &enginev2.ToolCall{
 			Id:        id,
 			Name:      name,
 			Arguments: arguments,
