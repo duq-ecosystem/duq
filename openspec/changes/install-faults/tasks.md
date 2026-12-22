@@ -19,7 +19,7 @@ lines.
 
 - [x] 2.1 `Pipeline: The QR code of the pairing follows the size of the terminal`; D-2: the wait's model keeps the
   size of the last `tea.WindowSizeMsg` and draws the QR code above its line by it; `Pair` in place of `Link` and
-  `Wait`; the tests of the link call `Pair` [31]
+  `Wait`; the tests of the link call `Pair` [49]
 
 ## 3. Checks
 
