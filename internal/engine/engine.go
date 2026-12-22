@@ -15,21 +15,21 @@ import (
 // period.
 var (
 	// ErrSignedOut is the error of a step on an engine that is not signed in.
-	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrSignedOut = errors.New("the engine is signed out; run the install command on the server again.")
 	// ErrNoText is the error of a step whose answer has no text.
-	ErrNoText = errors.New("the engine returned no text.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrNoText = errors.New("the engine returned no text.")
 	// ErrCutOff is the error of a step whose answer the model did not finish.
-	ErrCutOff = errors.New("the model's answer was cut off at its length limit.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrCutOff = errors.New("the model's answer was cut off at its length limit.")
 	// ErrRefused is the error of a step the model refused to answer.
-	ErrRefused = errors.New("the model refused to answer.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrRefused = errors.New("the model refused to answer.")
 	// ErrTimeout is the error of a step that took longer than the timeout of its adapter.Config.
-	ErrTimeout = errors.New("the model did not answer in time.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrTimeout = errors.New("the model did not answer in time.")
 	// ErrNoUsage is the error of a step whose answer does not report its token counts.
-	ErrNoUsage = errors.New("the engine reported no usage.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrNoUsage = errors.New("the engine reported no usage.")
 	// ErrUnreachable is the error of a step on an engine the core cannot reach.
-	ErrUnreachable = errors.New("the engine is not reachable.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrUnreachable = errors.New("the engine is not reachable.")
 	// ErrToolRejected is the error of a step in which the model tried to use a tool the request did not offer.
-	ErrToolRejected = errors.New("the model tried to use a tool Duq did not offer.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	ErrToolRejected = errors.New("the model tried to use a tool Duq did not offer.")
 )
 
 // ErrClosed is the error of a step on a closed engine. No caller steps after Close, so the owner is never shown it.

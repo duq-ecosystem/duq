@@ -14,7 +14,7 @@ import (
 )
 
 // The text of this error is shown to the owner as sentences, so it ends with a period.
-var errBalance = errors.New("the model provider's balance is used up.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+var errBalance = errors.New("the model provider's balance is used up.")
 
 // message is one message of the chat completion protocol.
 type message struct {
@@ -125,7 +125,7 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 	case "content_filter":
 		return engine.Reply{}, engine.ErrRefused
 	default:
-		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason)
 	}
 	return engine.Reply{Message: choice.Message.message(toolParts...), Usage: addUsage(total, r.Usage)}, nil
 }
