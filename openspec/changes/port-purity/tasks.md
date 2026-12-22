@@ -12,4 +12,4 @@
 
 ## 3. Production
 
-- [ ] 3.1 Deploy and verify on the production installation the scenario `The owner is answered and offered the engines after the ports are narrowed`
+- [x] 3.1 Deploy and verify on the production installation the scenario `The owner is answered and offered the engines after the ports are narrowed`
