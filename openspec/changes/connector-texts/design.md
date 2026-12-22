@@ -31,7 +31,7 @@ No package, port, table, secret, variable or library is added. One package chang
 |---|---|---|
 | `text.go` | A function that returns a number of tools with its noun: `1 tool`, `<n> tools` | D-1 |
 | `manager.go` | `SetTools` writes its answer with that function | D-1 |
-| `provider.go` | `setToolsCard` reads the connector, for its title, and returns the line of D-2; the constant `setToolsText` is written in place as the description of the tool, its one use | D-2 |
+| `provider.go` | `setToolsCard` reads the connector, for its title, and returns the line of D-2; the constant `setToolsText` stays the description of the tool and is no longer the card (written in place, it would make `NewProvider` longer than the linter's bound on a function) | D-2 |
 
 Imports: `strconv` of the standard library at most, which the package's rule allows. Ports: unchanged; the signature of `tools.Tool.Card` is unchanged. Stored:
 nothing. Configuration: nothing. Libraries: none; by hand, the count with its noun, four lines.

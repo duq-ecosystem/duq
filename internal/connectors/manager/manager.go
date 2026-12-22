@@ -364,7 +364,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	if err := m.toolStore.SetState(ctx, connector, tools, connectors.State(state)); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s: %d tools set to %s.", c.Title, len(tools), state), nil
+	return fmt.Sprintf("%s: %s set to %s.", c.Title, toolCount(len(tools)), state), nil
 }
 
 // Refresh reads the tools of the connector again: an unchanged tool keeps its state, a new or changed one asks.

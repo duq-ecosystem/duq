@@ -508,8 +508,8 @@ func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 	f.keep(t, "a", connectors.Asks, "x", "y", "z")
 
 	first, err := f.manager.SetTools(t.Context(), "a", []string{"x"}, "off")
-	if err != nil || first != "Title of a: 1 tools set to off." {
-		t.Errorf("SetTools(%q, %q, %q) = %q, %v; want %q, nil", "a", []string{"x"}, "off", first, err, "Title of a: 1 tools set to off.")
+	if err != nil || first != "Title of a: 1 tool set to off." {
+		t.Errorf("SetTools(%q, %q, %q) = %q, %v; want %q, nil", "a", []string{"x"}, "off", first, err, "Title of a: 1 tool set to off.")
 	}
 	if got, want := f.states(t, "a"), map[string]connectors.State{"x": "off", "y": "asks", "z": "asks"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after the first SetTools the states are %v; want %v", got, want)
@@ -520,6 +520,27 @@ func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 	}
 	if got, want := f.states(t, "a"), map[string]connectors.State{"x": "free", "y": "free", "z": "free"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after the second SetTools the states are %v; want %v", got, want)
+	}
+}
+
+func TestTheNumberOfTheToolsSetIsToldWithItsNoun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x", "y", "z")
+	f.keep(t, "b", connectors.Asks)
+	for _, c := range []struct {
+		connector string
+		tools     []string
+		state     string
+		want      string
+	}{
+		{connector: "a", tools: []string{"x"}, state: "off", want: "Title of a: 1 tool set to off."},
+		{connector: "a", tools: nil, state: "free", want: "Title of a: 3 tools set to free."},
+		{connector: "b", tools: nil, state: "free", want: "Title of b: 0 tools set to free."},
+	} {
+		if got, err := f.manager.SetTools(t.Context(), c.connector, c.tools, c.state); err != nil || got != c.want {
+			t.Errorf("SetTools(%q, %q, %q) = %q, %v; want %q, nil", c.connector, c.tools, c.state, got, err, c.want)
+		}
 	}
 }
 
