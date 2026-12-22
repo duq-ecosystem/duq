@@ -205,6 +205,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/felixge/httpsnoop$
         pairing:
           list-mode: strict
@@ -476,6 +477,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/publicaddress$
         install-outside:
           files:
@@ -497,6 +499,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/install$
+            - github.com/duq-ecosystem/duq/internal/programs$
         provision:
           list-mode: strict
           files:
@@ -511,6 +514,13 @@ linters:
           list-mode: strict
           files:
             - "**/internal/publicaddress/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        programs:
+          list-mode: strict
+          files:
+            - "**/internal/programs/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -540,6 +550,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/duq-ecosystem/duq/internal/node$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/version$
             - google.golang.org/grpc
         node:
@@ -604,6 +615,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/nodes/link$
             - github.com/duq-ecosystem/duq/internal/pairing$
+            - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/postgres$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -770,6 +782,7 @@ linters:
             - "!**/internal/install/compose/*.go"
             - "!**/internal/provision/*.go"
             - "!**/internal/publicaddress/*.go"
+            - "!**/internal/programs/*.go"
             - "!**/internal/node/*.go"
             - "!**/internal/engine/adapter/*.go"
             - "!**/internal/channel/adapter/*.go"

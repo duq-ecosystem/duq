@@ -43,7 +43,11 @@ func install(ctx context.Context, envFile, unitDir string, stderr io.Writer) err
 	if !filepath.IsAbs(envFile) {
 		return fmt.Errorf("--env-file must be an absolute path: %s", envFile)
 	}
-	if info, err := os.Stat(envFile); err != nil || !info.Mode().IsRegular() {
+	info, err := os.Stat(envFile)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
 		return fmt.Errorf("--env-file is not a regular file: %s", envFile)
 	}
 	executable, err := os.Executable()

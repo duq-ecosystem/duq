@@ -38,8 +38,8 @@ func TestTheSignInOfARuntimeNeedsNoDatabase(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", runtimeEnvironment(t, name), "login", "--status")
-			if r.code != 1 || r.stderr != "" {
-				t.Errorf("duq login --status of %s exited with %d, stderr %q; want 1 and nothing", name, r.code, r.stderr)
+			if r.code != 3 || r.stderr != "" {
+				t.Errorf("duq login --status of %s exited with %d, stderr %q; want 3 and nothing", name, r.code, r.stderr)
 			}
 		})
 	}
@@ -92,8 +92,8 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", env, "login", "--status")
-			if r.code != 1 || r.stderr != "" {
-				t.Errorf("duq login --status of %s exited with %d, stderr %q; want 1 and nothing", name, r.code, r.stderr)
+			if r.code != 3 || r.stderr != "" {
+				t.Errorf("duq login --status of %s exited with %d, stderr %q; want 3 and nothing", name, r.code, r.stderr)
 			}
 		})
 	}

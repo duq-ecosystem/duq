@@ -21,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
 // Options is what an installation runs with.
@@ -48,11 +49,8 @@ const ProgramDir = "/usr/local/bin"
 // line under it.
 const closing = "Duq is installed."
 
-// InterruptedStatus is the exit status of a command of Duq that the owner stopped with Ctrl-C.
-const InterruptedStatus = 130
-
-// ErrDialogueInterrupted is the error of a dialogue in the stack that ended with InterruptedStatus. The command in the
-// container has printed that it was interrupted.
+// ErrDialogueInterrupted is the error of a dialogue in the stack that ended with programs.StatusInterrupted. The
+// command in the container has printed that it was interrupted.
 var ErrDialogueInterrupted = errors.New("the dialogue in the container was interrupted")
 
 // errNoPairing is the error of a default channel whose adapter does not implement the pairing.
@@ -95,10 +93,11 @@ func Run(ctx context.Context, o Options) error {
 	}
 	node := filepath.Join(o.Dir, "duq-node")
 	err = o.Screen.Step(ctx, "Node", func(ctx context.Context, stdout, stderr io.Writer) error {
-		if err := o.Stack.Compose(ctx, []string{"cp", CoreService + ":" + ProgramDir + "/duq-node", node}, stdout, stderr); err != nil {
+		if err := o.Machine.CopyProgram(ctx, stderr, cfg.values[keyImage], "duq-node", node); err != nil {
 			return err
 		}
-		return o.Machine.Run(ctx, nil, stdout, stderr, node, "install", "--env-file", filepath.Join(o.Dir, ".env"))
+		return o.Machine.Run(ctx, nil, stdout, stderr, node, programs.Install,
+			"--"+programs.EnvFileFlag, filepath.Join(o.Dir, ".env"))
 	})
 	if err != nil {
 		return err
@@ -118,12 +117,11 @@ type configured struct {
 }
 
 // configure writes compose.yaml and .env into the install directory, with what the installation lacks found out and
-// the runtime of its engine installed, and returns what it wrote. A name of neither, or a default channel that does
-// not implement the pairing, ends it before .env is written, with an error that names the variable.
+// the runtime of its engine installed, and returns what it wrote. The two files are replaced one right after the
+// other once every question is answered and every value checked: a check that fails, as a name of neither or a
+// default channel that does not implement the pairing, ends it before either is written, with an error that names the
+// variable.
 func configure(ctx context.Context, o Options) (configured, error) {
-	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
-		return configured{}, err
-	}
 	existing, err := installed(o.Dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return configured{}, err
@@ -147,6 +145,9 @@ func configure(ctx context.Context, o Options) (configured, error) {
 	if err != nil {
 		return configured{}, err
 	}
+	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
+		return configured{}, err
+	}
 	return configured{values: parseEnv(text), engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), text)
 }
 
@@ -164,13 +165,13 @@ func readStatuses(ctx context.Context, o Options, p placement) (statuses, error)
 		// Docker Compose starts the database for the container of the core, which is asked whether the store of
 		// secrets keeps a credential of the default channel the platform accepts and whether an owner is paired, and
 		// for the container that runs the engine, which is asked whether it is signed in.
-		if s.kept, err = o.Stack.Status(ctx, CoreService, "credential", stdout, stderr); err != nil {
+		if s.kept, err = o.Stack.Status(ctx, CoreService, programs.Credential, stdout, stderr); err != nil {
 			return err
 		}
-		if s.owned, err = o.Stack.Status(ctx, CoreService, "pair", stdout, stderr); err != nil {
+		if s.owned, err = o.Stack.Status(ctx, CoreService, programs.Pair, stdout, stderr); err != nil {
 			return err
 		}
-		s.signedIn, err = o.Stack.Status(ctx, p.service, "login", stdout, stderr)
+		s.signedIn, err = o.Stack.Status(ctx, p.service, programs.Login, stdout, stderr)
 		return err
 	})
 	return s, err
@@ -186,12 +187,12 @@ func handCredential(ctx context.Context, o Options, cfg configured, kept bool) e
 	if err != nil {
 		return err
 	}
-	return o.Stack.InCore(ctx, credential, "credential")
+	return o.Stack.InCore(ctx, credential, programs.Credential)
 }
 
 // giveNodeKey gives the core the node's key of values, the variables of the written .env.
 func giveNodeKey(ctx context.Context, o Options, values map[string]string) error {
-	return o.Stack.InCore(ctx, values[keyNodeKey], "node", "--name", values[keyNodeName])
+	return o.Stack.InCore(ctx, values[keyNodeKey], programs.Node, "--"+programs.NameFlag, values[keyNodeName])
 }
 
 // pairOwner pairs the owner, unless one is paired.
@@ -199,7 +200,7 @@ func pairOwner(ctx context.Context, o Options, owned bool) error {
 	if owned {
 		return nil
 	}
-	return o.Stack.Dialogue(ctx, CoreService, "pair")
+	return o.Stack.Dialogue(ctx, CoreService, programs.Pair)
 }
 
 // signInEngine signs the engine in, in the service of p that runs it, on the installer's terminal, unless it is
@@ -208,7 +209,7 @@ func signInEngine(ctx context.Context, o Options, p placement, signedIn bool) er
 	if signedIn {
 		return nil
 	}
-	return o.Stack.Dialogue(ctx, p.service, "login")
+	return o.Stack.Dialogue(ctx, p.service, programs.Login)
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among

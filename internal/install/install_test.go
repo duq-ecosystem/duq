@@ -235,17 +235,32 @@ func TestAnEngineWithoutARuntimeHasNone(t *testing.T) {
 	}
 }
 
-func TestTheNodeIsInstalledFromTheCoresImage(t *testing.T) {
+// Pipeline: The node's program is taken out of the image.
+func TestTheNodesProgramIsTakenOutOfTheImage(t *testing.T) {
 	t.Parallel()
-	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
+	o, s := installer(t, with(installation(provider), "DUQ_IMAGE", "registry.example/duq:1"), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
 	node := o.Dir + "/duq-node"
-	copied := slices.Index(s.calls, call{kind: "compose", args: "cp duq:/usr/local/bin/duq-node " + node})
+	copied := slices.Index(s.calls, call{kind: "copy", args: "registry.example/duq:1 duq-node " + node})
 	installed := slices.Index(s.calls, call{kind: "program", args: node + " install --env-file " + o.Dir + "/.env"})
-	if copied < 0 || installed < copied {
-		t.Errorf("Run ran %v; want the node copied out of the core, then installed", s.calls)
+	stackCopied := slices.ContainsFunc(s.calls, func(c call) bool { return c.kind == "compose" && strings.HasPrefix(c.args, "cp ") })
+	if copied < 0 || installed < copied || stackCopied {
+		t.Errorf("Run ran %v; want duq-node copied out of the image, then installed, and no cp of the stack", s.calls)
+	}
+}
+
+func TestTheCopyOfTheNodesProgramWritesToItsStep(t *testing.T) {
+	t.Parallel()
+	out := &strings.Builder{}
+	o, s := installer(t, installation(provider), nil, "", out)
+	s.copyStderr = "copied duq-node\n"
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	if !strings.Contains(out.String(), "copied duq-node\n") {
+		t.Errorf("the installer printed %q; want the standard error of the copy in its step", out.String())
 	}
 }
 
@@ -274,6 +289,32 @@ func TestADefaultChannelThatCannotPairIsRefusedBeforeEnvIsWritten(t *testing.T) 
 	}
 }
 
+// Pipeline: A configuration that fails a check replaces neither file.
+func TestAConfigurationThatFailsACheckReplacesNeitherFile(t *testing.T) {
+	t.Parallel()
+	o, s := installer(t, with(installation(provider), "DUQ_PUBLIC_URL", "https://duq.example", "DUQ_PUBLIC_EDGE", "maybe"), nil, "",
+		&strings.Builder{})
+	if err := os.WriteFile(filepath.Join(o.Dir, "compose.yaml"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(o.Dir, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := install.Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
+		t.Errorf("Run with DUQ_PUBLIC_EDGE=maybe = %v; want an error that names DUQ_PUBLIC_EDGE", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(o.Dir, "compose.yaml")); err != nil || string(got) != "old" {
+		t.Errorf("compose.yaml after Run holds %q (%v); want old", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(o.Dir, ".env")); err != nil || string(got) != string(before) {
+		t.Errorf(".env after Run is %q (%v); want it unchanged", got, err)
+	}
+	if len(s.calls) != 0 {
+		t.Errorf("Run ran %v; want nothing of the stack", s.calls)
+	}
+}
+
 func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []struct {
@@ -295,7 +336,7 @@ func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
 		}
 		var start []string
 		for _, c := range s.calls {
-			if c.kind == "compose" && !strings.HasPrefix(c.args, "cp ") {
+			if c.kind == "compose" {
 				start = append(start, c.args)
 			}
 		}

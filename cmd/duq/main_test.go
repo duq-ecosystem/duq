@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -494,23 +495,29 @@ func TestAnErrorOfTheStatusCheckExitsWithTwo(t *testing.T) {
 	}
 }
 
-// Pipeline: An install directory that is not absolute is refused.
-func TestAnInstallDirectoryThatIsNotAbsoluteIsRefused(t *testing.T) {
+// Pipeline: The install directory is the directory of the program. The directory's compose.yaml is a directory that
+// holds a file, so the installation ends when it replaces compose.yaml with the checked configuration, before any
+// program is started.
+func TestTheInstallDirectoryIsTheDirectoryOfTheProgram(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name string
-		args []string
-		want ran
-	}{
-		{name: "without_the_directory", args: []string{"install"}, want: ran{code: 1, stderr: "duq: --dir is required\n"}},
-		{name: "a_relative_directory", args: []string{"install", "--dir", "opt/duq"}, want: ran{code: 1, stderr: "duq: --dir must be an absolute path: opt/duq\n"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			if r := runCore(t, "rev", coreEnvironment(t), c.args...); r != c.want {
-				t.Errorf("duq %q left %+v; want %+v", c.args, r, c.want)
-			}
-		})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "duq"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "compose.yaml", "occupied"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open := closedOutside(t)
+	open.executable = func() (string, error) { return filepath.Join(dir, "duq"), nil }
+	channel := slices.Sorted(maps.Keys(registry.Adapters(nil)))[0]
+	env := with(with(with(coreEnvironment(t), "HOME", t.TempDir()), "DUQ_DEFAULT_CHANNEL", channel), "DUQ_ENGINE", providerEngine(t))
+
+	if r := runCoreWith(t, open, "rev", env, "install"); r.code != 1 || !strings.Contains(r.stderr, filepath.Join(dir, "compose.yaml")+": ") {
+		t.Errorf("duq install of the program in %s left %+v; want 1 and the failed replacement of its compose.yaml", dir, r)
+	}
+	want := ran{code: 1, stderr: "duq: flag provided but not defined: -dir\n"}
+	if r := runCoreWith(t, open, "rev", env, "install", "--dir", "/opt/duq"); r != want {
+		t.Errorf("duq install --dir /opt/duq left %+v; want %+v", r, want)
 	}
 }
 
@@ -523,26 +530,27 @@ func TestLoginNamesAMissingRuntime(t *testing.T) {
 	}
 }
 
-func TestThePairingStatusWithoutAnOwnerIsOneAndSilent(t *testing.T) {
+// Pipeline: A status that answers no ends with 3.
+func TestAStatusThatAnswersNoEndsWithThree(t *testing.T) {
 	t.Parallel()
-	if r := runCoreWith(t, withKeptCredential(t), "rev", coreEnvironment(t), "pair", "--status"); r != (ran{code: 1}) {
-		t.Errorf("duq pair --status left %+v; want 1 and nothing printed", r)
+	if r := runCoreWith(t, withKeptCredential(t), "rev", coreEnvironment(t), "pair", "--status"); r != (ran{code: 3}) {
+		t.Errorf("duq pair --status left %+v; want 3 and nothing printed", r)
 	}
 }
 
-// A pairing by an identifier asks the channel nothing, so it builds no channel and needs no credential of it.
-func TestAPairingByAnIdentifierMakesThatPersonTheOwnerWithoutTheChannel(t *testing.T) {
+// The owner is paired only by the link: a pairing by an identifier is refused and pairs nobody.
+func TestAPairingByAnIdentifierIsRefused(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()
 	env := coreEnvironment(t)
 
-	r := runCoreWith(t, inMemory(ids, secretstest.New()), "rev", env, "pair", "--external-id", "42")
+	r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--external-id", "42")
 
-	if r != (ran{stdout: "Owner: 42\n"}) {
-		t.Fatalf("duq pair --external-id 42 left %+v; want 0 and Owner: 42", r)
+	if want := (ran{code: 1, stderr: "duq: flag provided but not defined: -external-id\n"}); r != want {
+		t.Fatalf("duq pair --external-id 42 left %+v; want %+v", r, want)
 	}
-	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r != (ran{}) {
-		t.Errorf("duq pair --status after the pairing left %+v; want 0 and nothing printed", r)
+	if r := runCoreWith(t, inMemory(ids, keptCredential(t)), "rev", env, "pair", "--status"); r != (ran{code: 3}) {
+		t.Errorf("duq pair --status after the refused pairing left %+v; want 3", r)
 	}
 }
 

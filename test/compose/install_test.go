@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
-	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
@@ -45,7 +44,8 @@ func watch(t *testing.T, keyboard *os.File) *screentest.Screen {
 	return s
 }
 
-// installer copies the program duq out of image into dir, as install.sh does, and returns its path.
+// installer copies the program duq out of image into dir, the install directory, as install.sh does, and returns its
+// path.
 func installer(t *testing.T, image, dir string) string {
 	t.Helper()
 	out, err := run(t, "docker", "create", image)
@@ -62,64 +62,6 @@ func installer(t *testing.T, image, dir string) string {
 		t.Fatalf("docker rm: %v\n%s", err, out)
 	}
 	return path
-}
-
-func TestCtrlCAtTheKeyQuestionOfTheInstallerPrintsOneLine(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
-	// The installation has an owner, and the credential of the environment is kept without a question, so the
-	// installer reaches the key question. Nothing asks the platform, so the credential has no platform's form.
-	token := "credential"
-	image := builtImage(t)
-	dir := installation(t, image)
-	withOwner(t, dir, token)
-	interruptInstaller(t, image, dir, nil, []string{defaultCredential(t).Variable + "=" + token}, signInQuestion(t, withoutRuntime(t)))
-}
-
-// errAsked ends the sign-in that firstQuestion is asked in.
-var errAsked = errors.New("asked")
-
-// firstQuestion is the dialogue of a sign-in that records the first question and ends the sign-in with errAsked.
-type firstQuestion struct {
-	question string
-}
-
-func (q *firstQuestion) Ask(_ context.Context, question string) (string, error) {
-	q.question = question
-	return "", errAsked
-}
-
-func (*firstQuestion) Check(context.Context, func(context.Context) error) error {
-	return errors.New("the sign-in checked an answer before it asked")
-}
-
-// signInQuestion returns the first question the sign-in of the engine adapter name asks in Duq's dialogue.
-func signInQuestion(t *testing.T, name string) string {
-	t.Helper()
-	d := &firstQuestion{}
-	err := engineregistry.Adapters()[name].Login(t.Context(), engineadapter.Config{}, d)
-	if !errors.Is(err, errAsked) {
-		t.Fatalf("Login of the engine %s = %v; want errAsked at its first question", name, err)
-	}
-	return d.question
-}
-
-// withOwner keeps token as the credential of the default channel of the installation in dir and pairs the owner 42
-// there, as an installation that has an owner.
-func withOwner(t *testing.T, dir, token string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(deploy.Compose), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, step := range []struct {
-		stdin string
-		args  []string
-	}{{stdin: token, args: []string{"credential"}}, {stdin: "", args: []string{"pair", "--external-id", "42"}}} {
-		cmd := exec.CommandContext(t.Context(), "docker", append([]string{"compose", "--project-directory", dir, "run", "--rm", "-T", //nolint:gosec // G204: docker compose run with the test's own arguments.
-			"duq"}, step.args...)...)
-		cmd.Stdin = strings.NewReader(step.stdin)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("duq %s: %v\n%s", step.args, err, out)
-		}
-	}
 }
 
 func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
@@ -157,7 +99,7 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 	if err := pty.Setsize(tty, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", dir) //nolint:gosec // G204: the installer the test took out of the image.
+	cmd := exec.CommandContext(t.Context(), installer(t, image, dir), "install") //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "DUQ_IMAGE="+image), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	cmd.SysProcAttr = attr
@@ -245,7 +187,7 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 			t.Error(err)
 		}
 	})
-	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", t.TempDir()) //nolint:gosec // G204: the installer the test took out of the image.
+	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install") //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = []string{"HOME=" + t.TempDir()}
 	cmd.Stdin = answers
 	var stderr bytes.Buffer
@@ -294,7 +236,7 @@ func TestThePipedAnswerAfterTheStatusesReachesItsQuestion(t *testing.T) { //noli
 	// The installation names everything but the credential, so the credential's question is the first one, asked
 	// after the statuses of the step Database; its one answer has not the form of a credential, so the question is
 	// asked again, and the end of the answers ends the installer.
-	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", installation(t, image)) //nolint:gosec // G204: the installer the test took out of the image.
+	cmd := exec.CommandContext(t.Context(), installer(t, image, installation(t, image)), "install") //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = append(os.Environ(), "DUQ_IMAGE="+image)
 	cmd.Stdin = strings.NewReader("not a credential\n")
 	var stdout, stderr bytes.Buffer

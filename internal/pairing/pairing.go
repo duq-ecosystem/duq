@@ -1,5 +1,4 @@
-// Package pairing makes a person of a channel the owner of Duq: the person who sends a pairing code there, or the
-// person of an identifier.
+// Package pairing makes a person of a channel the owner of Duq: the person who sends a pairing code there.
 package pairing
 
 import (
@@ -42,10 +41,4 @@ func Owner(ctx context.Context, ids Owners, ch channel.Pairing, name, code strin
 		return channel.Peer{}, err
 	}
 	return peer, nil
-}
-
-// OwnerByIdentifier makes the person known in the channel named name by the identifier id the owner in ids, with id
-// as the address.
-func OwnerByIdentifier(ctx context.Context, ids Owners, name, id string) error {
-	return ids.PairOwner(ctx, identity.Account{Channel: name, ExternalID: id, Address: id})
 }

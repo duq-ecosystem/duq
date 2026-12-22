@@ -42,7 +42,9 @@ connects to Duq by MCP or by A2A.
   `cmd/duq-node` runs. What two applications share lies in a package of its own that they alone import
   (`internal/toolschema`, the check of a tool's arguments). What the core's side of the nodes' tunnel and the node
   share of its protocol lies in a package of its own that they alone import (`internal/tunnel`, the metadata a node
-  opens its tunnel with).
+  opens its tunnel with). What the programs and the installer that starts them agree on lies in one package that
+  imports nothing of the module (`internal/programs`: the names of the commands, the flags, the exit statuses and the
+  paths they share).
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/step`,
   `internal/engine/process`); an adapter of a store that a port declares lies below the name of what it stores
@@ -93,7 +95,7 @@ connects to Duq by MCP or by A2A.
   an engine with one. A vendor's runtime is somebody else's program: it runs as the child of P-5, in a container
   that holds no key, address or password of Duq and has no route to P-2. A node runs no model.
 - **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
-  `duq install`; production is deployed by `duq deploy <commit>`, a command of the program the installation already
+  `duq install` in the directory of the program; production is deployed by `duq deploy <commit>`, a command of the program the installation already
   holds; the deployment key can run nothing else.
 - **A-10** All configuration comes from one `.env` file; `deploy/.env.example` lists every variable. Duq keeps its
   own keys itself: every key it presents to the outside (a channel's credential, a provider's key) and the hash of a

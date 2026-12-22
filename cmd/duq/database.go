@@ -43,3 +43,13 @@ func (p program) openStore(ctx context.Context) (database, error) {
 	}
 	return db, nil
 }
+
+// withStore opens the core's database as openStore does, calls use with it and closes it.
+func (p program) withStore(ctx context.Context, use func(database) error) error {
+	db, err := p.openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.close()
+	return use(db)
+}

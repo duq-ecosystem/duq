@@ -37,11 +37,11 @@ func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	}
 }
 
-func TestTheCredentialStatusWithoutACredentialIsOne(t *testing.T) {
+func TestTheCredentialStatusWithoutACredentialIsThree(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, inMemory(identitytest.New(), secretstest.New()), "rev", coreEnvironment(t), "credential", "--status")
-	if r != (ran{code: 1}) {
-		t.Errorf("duq credential --status without a credential left %+v; want 1 and nothing printed", r)
+	if r != (ran{code: 3}) {
+		t.Errorf("duq credential --status without a credential left %+v; want 3 and nothing printed", r)
 	}
 }
 
@@ -62,15 +62,15 @@ func checkedChannel(store secrets.Store) outside {
 	return open
 }
 
-func TestTheCredentialStatusOfACredentialThePlatformRefusesIsOne(t *testing.T) {
+func TestTheCredentialStatusOfACredentialThePlatformRefusesIsThree(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
 	if err := store.Put(t.Context(), secrets.Channel(channelName), "xyz"); err != nil {
 		t.Fatal(err)
 	}
 	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
-	if r != (ran{code: 1}) {
-		t.Errorf("duq credential --status of a refused credential left %+v; want 1 and nothing printed", r)
+	if r != (ran{code: 3}) {
+		t.Errorf("duq credential --status of a refused credential left %+v; want 3 and nothing printed", r)
 	}
 }
 
