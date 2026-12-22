@@ -80,19 +80,19 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 7. The Antigravity adapter
 
-- [ ] 7.1 Run `enginetest.Contract` in the adapter's tests over the ACP agent of the tests; see the cases of text
+- [x] 7.1 Run `enginetest.Contract` in the adapter's tests over the ACP agent of the tests; see the cases of text
       around a tool call and of a tool that was not offered fail.
-- [ ] 7.2 `Pipeline: The Antigravity engine does not join the text around a tool call`: drop the text in
+- [x] 7.2 `Pipeline: The Antigravity engine does not join the text around a tool call`: drop the text in
       `RequestPermission`.
-- [ ] 7.3 Delete the `rejected` flag and its error.
-- [ ] 7.4 `Pipeline: A prompt without usage fails with the runtime's last words`, `Pipeline: A prompt without usage
+- [x] 7.3 Delete the `rejected` flag and its error.
+- [x] 7.4 `Pipeline: A prompt without usage fails with the runtime's last words`, `Pipeline: A prompt without usage
       and without words is the bare error`, `Pipeline: The Antigravity runtime's failed request fails the call with
       its text`.
-- [ ] 7.5 `Pipeline: A built-in tool of the runtime is rejected` and `Pipeline: A tool of Duq named behind the
+- [x] 7.5 `Pipeline: A built-in tool of the runtime is rejected` and `Pipeline: A tool of Duq named behind the
       server's prefix is allowed when offered`: one prefix in `unprefixed`.
-- [ ] 7.6 `Pipeline: A session request names Duq's MCP server only when tools are offered`: the agent file names no
+- [x] 7.6 `Pipeline: A session request names Duq's MCP server only when tools are offered`: the agent file names no
       MCP server.
-- [ ] 7.7 Delete `environment_test.go` and the Antigravity tests the suite now holds.
+- [x] 7.7 Delete `environment_test.go` and the Antigravity tests the suite now holds.
 
 ## 8. The history and the bridge
 

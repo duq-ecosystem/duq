@@ -3,7 +3,6 @@ package antigravity
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -40,9 +39,8 @@ type runtime struct {
 
 // call is one prompt: what the runtime sends during it goes to written.
 type call struct {
-	session  acp.SessionId
-	written  *step.Written
-	rejected bool
+	session acp.SessionId
+	written *step.Written
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime writes
 	// what failed as one message chunk and ends the prompt without usage.
 	lastChunk string
@@ -203,10 +201,10 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 		return process.Answer{}, engine.ErrCutOff
 	case resp.StopReason == acp.StopReasonRefusal:
 		return process.Answer{}, engine.ErrRefused
-	case c.written.Message().Text() == "" && c.rejected:
-		return process.Answer{}, engine.ErrToolRejected
+	case resp.Usage == nil && c.lastChunk != "":
+		return process.Answer{}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
 	case resp.Usage == nil:
-		return process.Answer{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
+		return process.Answer{}, engine.ErrNoUsage
 	}
 	return process.Answer{Usage: usage(resp.Usage)}, nil
 }
@@ -246,15 +244,14 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 }
 
 // RequestPermission allows only offered tools originating from Duq's MCP server and rejects every other tool (A-12),
-// logging the name of the call it rejects.
+// logging the name of the call it rejects. A request of the running prompt drops the text its model call wrote: the
+// runtime asks for every tool call.
 func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	allowed := false
 	rt.mu.Lock()
 	if c := rt.call; c != nil && c.session == params.SessionId {
+		c.written.ToolCalled()
 		allowed = allowsTool(rt.offer.Tools, params.ToolCall)
-		if !allowed {
-			c.rejected = true
-		}
 	}
 	rt.mu.Unlock()
 	if allowed {
@@ -265,46 +262,12 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	return selectOption(params.Options, acp.PermissionOptionKindRejectOnce)
 }
 
-// allowsTool reports whether the tool call is of a tool offered by Duq's MCP server: the runtime's call_mcp_tool that
-// names the server and the tool in its input, or a call whose name is the tool's behind a prefix of the server.
+// allowsTool reports whether the tool call is of a tool offered by Duq's MCP server: its name is the tool's behind
+// mcp_duq_, the form in which the runtime names a tool of Duq's server.
 func allowsTool(offered []tools.Tool, tc acp.ToolCallUpdate) bool {
-	name, ok := tc.Name.Value()
-	if !ok {
-		return false
-	}
-	if name == "call_mcp_tool" {
-		name, ok = calledTool(tc)
-	} else {
-		name, ok = unprefixed(name)
-	}
-	return ok && slices.ContainsFunc(offered, func(t tools.Tool) bool { return t.Name == name })
-}
-
-// calledTool returns the tool the input of the runtime's call_mcp_tool names, and whether it names it of Duq's server.
-func calledTool(tc acp.ToolCallUpdate) (string, bool) {
-	raw, ok := tc.RawInput.Value()
-	if !ok || len(raw) == 0 {
-		return "", false
-	}
-	var in struct {
-		ServerName string `json:"ServerName"`
-		ToolName   string `json:"ToolName"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return "", false
-	}
-	return in.ToolName, in.ServerName == mcpbridge.ServerName
-}
-
-// unprefixed returns the name of a tool behind a prefix the runtime gives the tools of Duq's server, and whether the
-// name has one.
-func unprefixed(name string) (string, bool) {
-	for _, prefix := range []string{mcpbridge.ToolPrefix, "mcp_" + mcpbridge.ServerName + "_", mcpbridge.ServerName + "/"} {
-		if tool, ok := strings.CutPrefix(name, prefix); ok {
-			return tool, true
-		}
-	}
-	return "", false
+	name, _ := tc.Name.Value()
+	tool, ok := strings.CutPrefix(name, "mcp_"+mcpbridge.ServerName+"_")
+	return ok && slices.ContainsFunc(offered, func(t tools.Tool) bool { return t.Name == tool })
 }
 
 // selectOption answers a permission request with its option of the kind.

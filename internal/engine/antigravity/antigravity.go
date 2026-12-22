@@ -33,24 +33,16 @@ const agentName = "duq"
 // settings make the runtime ask permission for every tool that remains.
 const settings = `{"toolPermission":"strict"}`
 
-// agentTemplate is the agent file: no built-in tools, and no MCP server but Duq's when it has an address. Its values are
-// JSON strings, which YAML reads as they are.
+// agentTemplate is the agent file: no built-in tools and no MCP server of its own; with tools, the agent inherits the
+// MCP server the session request names. Its values are JSON strings, which YAML reads as they are.
 const agentTemplate = `---
 name: {{json .Name}}
 description: "Duq"
 mainAgent: true
 subagent: false
-inheritMcp: {{if .URL}}true{{else}}false{{end}}
+inheritMcp: {{.Tools}}
 tools: []
-{{- if .URL}}
-mcpServers:
-  - name: {{json .Server}}
-    url: {{json .URL}}
-    headers:
-      Authorization: {{json .Authorization}}
-{{- else}}
 mcpServers: []
-{{- end}}
 ---
 # Instructions
 {{.System}}`
@@ -160,28 +152,26 @@ func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.O
 // started with another system text, MCP bridge address or offered tools.
 func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
 	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer) }, func() (*runtime, error) {
-		if err := writeFiles(e.Config.Place.Dir, system, offer.URL, offer.Authorization); err != nil {
+		if err := writeFiles(e.Config.Place.Dir, system, offer.URL != ""); err != nil {
 			return nil, err
 		}
 		return e.start(ctx, system, offer)
 	})
 }
 
-// agentFile returns the agent file that replaces the runtime's own agent, with the system text and Duq's MCP server at
-// mcpURL, which the runtime presents authorization to, when it is not empty.
-func agentFile(system, mcpURL, authorization string) (string, error) {
+// agentFile returns the agent file that replaces the runtime's own agent, with the system text, inheriting the MCP
+// server of the session request when tools are offered.
+func agentFile(system string, tools bool) (string, error) {
 	var file strings.Builder
-	err := agent.Execute(&file, map[string]string{
-		"Name": agentName, "Server": mcpbridge.ServerName, "URL": mcpURL, "Authorization": authorization, "System": system,
-	})
+	err := agent.Execute(&file, map[string]any{"Name": agentName, "Tools": tools, "System": system})
 	return file.String(), err
 }
 
 // writeFiles replaces the settings file and the agent file the runtime reads.
-func writeFiles(dir, system, mcpURL, authorization string) error {
+func writeFiles(dir, system string, tools bool) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
 	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	agent, err := agentFile(system, mcpURL, authorization)
+	agent, err := agentFile(system, tools)
 	if err != nil {
 		return err
 	}
