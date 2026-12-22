@@ -46,10 +46,10 @@ func NewClient(transport http.RoundTripper, url string, bodyLimit int64) *Client
 }
 
 // Await waits at the hub for the outcome of the sign-in of the state, in one request bounded by ctx alone: it calls
-// ready once the hub answered that it holds the wait, and returns the error of ready or, then, the authorization, or
-// the service's refusal as connectors.RefusalError. An outcome of another state, or with neither a code nor an error,
-// is a failure of the return.
-func (c *Client) Await(ctx context.Context, state string, ready func() error) (connectors.Authorization, error) {
+// ready once the hub answered that it holds the wait, then returns the authorization, or the service's refusal as
+// connectors.RefusalError. An outcome of another state, or with neither a code nor an error, is a failure of the
+// return.
+func (c *Client) Await(ctx context.Context, state string, ready func()) (connectors.Authorization, error) {
 	form := url.Values{stateField: {state}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+OutcomePath, strings.NewReader(form))
 	if err != nil {
@@ -64,9 +64,7 @@ func (c *Client) Await(ctx context.Context, state string, ready func() error) (c
 	if resp.StatusCode != http.StatusOK {
 		return connectors.Authorization{}, fmt.Errorf("%w: the hub answered %s", connectors.ErrReturn, resp.Status)
 	}
-	if err := ready(); err != nil {
-		return connectors.Authorization{}, err
-	}
+	ready()
 	var o outcome
 	if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(&o); err != nil {
 		return connectors.Authorization{}, failed(ctx, err)

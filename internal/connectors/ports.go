@@ -34,9 +34,9 @@ type Registry interface {
 // Return is where the owner's browser returns after a sign-in, and where Duq takes what the authorization server sent.
 type Return interface {
 	// Await holds a wait for the sign-in of the state where the browser returns, calls ready once the wait is held,
-	// and returns what the authorization server sent: the Authorization, or a RefusalError. An error of ready ends
-	// the wait and is returned as it is. Its own failures carry ErrReturn; the end of ctx returns ctx's error.
-	Await(ctx context.Context, state string, ready func() error) (Authorization, error)
+	// and returns what the authorization server sent: the Authorization, or a RefusalError. Its own failures carry
+	// ErrReturn; the end of ctx returns ctx's error.
+	Await(ctx context.Context, state string, ready func()) (Authorization, error)
 }
 
 // ErrReturn is the error of the return of a sign-in that failed: Duq's own part, not the server's.

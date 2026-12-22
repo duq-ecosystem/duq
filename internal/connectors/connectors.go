@@ -27,10 +27,10 @@ type Connector struct {
 	// Transport is StreamableHTTP or SSE.
 	Transport string   `json:"transport"`
 	Headers   []Header `json:"headers"`
-	// Connected reports whether the server's tools were read, and SigningIn whether the link of a sign-in to the server
-	// was given and its outcome is not kept yet: facts of the store alone, never read from JSON.
-	Connected bool `json:"-"`
-	SigningIn bool `json:"-"`
+	// Connected reports whether the server's tools were read, and SignIn is the link of the sign-in to the server whose
+	// outcome is not kept yet, or empty: facts of the store alone, never read from JSON.
+	Connected bool   `json:"-"`
+	SignIn    string `json:"-"`
 }
 
 // State is how a tool of a server runs.
@@ -62,8 +62,8 @@ type Tool struct {
 
 // Store keeps the connectors.
 type Store interface {
-	// Add keeps the connector, not connected, with its sign-in begun or not as it is given, unless one of its name is
-	// kept, which stays as it is.
+	// Add keeps the connector, not connected and with no sign-in under way, unless one of its name is kept, which
+	// stays as it is.
 	Add(ctx context.Context, c Connector) error
 	// Get returns the connector name, or ErrNotFound.
 	Get(ctx context.Context, name string) (Connector, error)
@@ -71,8 +71,9 @@ type Store interface {
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
-	// SetSigningIn keeps whether a sign-in to the connector name began; ErrNotFound when there is none.
-	SetSigningIn(ctx context.Context, name string, begun bool) error
+	// SetSignIn keeps link as the link of the sign-in under way to the connector name, or, empty, that there is none;
+	// ErrNotFound when the connector is not kept.
+	SetSignIn(ctx context.Context, name, link string) error
 }
 
 // ToolStore keeps the tools of the connectors.

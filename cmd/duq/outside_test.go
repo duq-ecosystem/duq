@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -59,8 +60,8 @@ func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
 	t.Parallel()
 	open := listening(t)
 	kept, events := connectorstest.New(), journaltest.New()
-	begun := connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, SigningIn: true}
-	if err := kept.Add(t.Context(), begun); err != nil {
+	begun := connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP}
+	if err := errors.Join(kept.Add(t.Context(), begun), kept.SetSignIn(t.Context(), "srv", "https://as.test/authorize")); err != nil {
 		t.Fatal(err)
 	}
 	inMemory := open.database
@@ -72,7 +73,7 @@ func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
 
 	runCoreWith(t, open, "rev", coreEnvironment(t))
 
-	if c, err := kept.Get(t.Context(), "srv"); err != nil || c.SigningIn {
+	if c, err := kept.Get(t.Context(), "srv"); err != nil || c.SignIn != "" {
 		t.Errorf("Get(%q) after the core ran = %+v, %v; want its sign-in not begun, nil", "srv", c, err)
 	}
 	held, err := events.Read(t.Context(), 0)

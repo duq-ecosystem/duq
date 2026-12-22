@@ -78,7 +78,7 @@ func New(d Dependencies, config Config) *Manager {
 	}
 }
 
-// Start ends every sign-in the store holds as begun, which a core that ended left so: it keeps that the sign-in ended,
+// Start ends every sign-in the store holds a link of, which a core that ended left so: it keeps that there is none,
 // then gives its notice. It is called once, before the core serves.
 func (m *Manager) Start(ctx context.Context) error {
 	list, err := m.store.List(ctx)
@@ -86,10 +86,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	}
 	for _, c := range list {
-		if !c.SigningIn {
+		if c.SignIn == "" {
 			continue
 		}
-		if err := m.store.SetSigningIn(ctx, c.Name, false); err != nil {
+		if err := m.store.SetSignIn(ctx, c.Name, ""); err != nil {
 			return err
 		}
 		m.notify(ctx, said{theirs(c.Title), ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.")}.framed(m.config.Text))
@@ -197,15 +197,6 @@ func (m *Manager) keep(ctx context.Context, c connectors.Connector, kept bool) e
 	return m.store.Add(ctx, c)
 }
 
-// unkeep drops the connector c, whose connection failed, when it was kept before and is not connected: one that was
-// not kept was never written.
-func (m *Manager) unkeep(ctx context.Context, c connectors.Connector, kept bool) error {
-	if kept && !c.Connected {
-		return m.drop(ctx, c.Name)
-	}
-	return nil
-}
-
 // address reports whether raw is an address Duq connects to: one of https with a host, without user information, a
 // query or a fragment; and why not.
 func address(raw string) (reason string, ok bool) {
@@ -243,8 +234,12 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector, kept bool)
 		return "", err
 	case errors.Is(failed, connectors.ErrUnauthorized):
 		return m.begin(ctx, c, kept)
+	case failed != nil && kept:
+		m.signIns.replace(c.Name, func() {})
+		err = m.drop(ctx, c.Name)
+		fallthrough
 	case failed != nil:
-		return c.Title + " did not connect: " + failed.Error(), m.unkeep(ctx, c, kept)
+		return c.Title + " did not connect: " + failed.Error(), err
 	}
 	text, err := m.connected(ctx, c, kept, definitions)
 	return unlessRemoved(c.Name, text.plain(), err)
@@ -413,6 +408,7 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if told != "" || err != nil {
 		return told, err
 	}
+	m.signIns.replace(connector, func() {})
 	return c.Title + " is removed.", m.drop(ctx, connector)
 }
 
@@ -482,10 +478,9 @@ func (m *Manager) tools(ctx context.Context, name string) (kept []connectors.Too
 	return kept, err == nil, err
 }
 
-// drop stops the exchange of the sign-in under way of the connector name and waits for its end, deletes its secret and
-// its sign-in, then the connector and its tools; a connector removed meanwhile is dropped.
+// drop deletes the secret and the sign-in of the connector name, then the connector and its tools; a connector removed
+// meanwhile is dropped.
 func (m *Manager) drop(ctx context.Context, name string) error {
-	m.signIns.forget(name)
 	if err := m.vault.forget(ctx, name); err != nil {
 		return err
 	}

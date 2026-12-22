@@ -57,7 +57,7 @@ func TestPipelineASignInThatBeganIsKeptWhenItsLinkIsGiven(t *testing.T) {
 		if got, want := <-linked, asking+"<nil>"; got != want {
 			t.Errorf("Connect(%q) = %q; want %q", signing, got, want)
 		}
-		if c := f.kept(t, "srv-test"); c.Connected || !c.SigningIn {
+		if c := f.kept(t, "srv-test"); c.Connected || c.SignIn == "" {
 			t.Errorf("Get(%q) once the link is given = %+v; want it not connected, its sign-in begun", "srv-test", c)
 		}
 		f.code()
@@ -72,7 +72,7 @@ type brokenWrites struct {
 
 func (brokenWrites) Add(context.Context, connectors.Connector) error { return errBroken }
 
-func (brokenWrites) SetSigningIn(context.Context, string, bool) error { return errBroken }
+func (brokenWrites) SetSignIn(context.Context, string, string) error { return errBroken }
 
 func TestPipelineAStoreThatCannotKeepThatASignInBeganGivesNoLink(t *testing.T) {
 	t.Parallel()
@@ -107,7 +107,7 @@ func TestPipelineASignInThatConnectedTheServerIsEndedWithItsTools(t *testing.T) 
 		f.code()
 		f.endOfASignIn()
 
-		if c := f.kept(t, "srv-test"); !c.Connected || c.SigningIn {
+		if c := f.kept(t, "srv-test"); !c.Connected || c.SignIn != "" {
 			t.Errorf("Get(%q) after the sign-in = %+v; want it connected, its sign-in not begun", "srv-test", c)
 		}
 		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
@@ -128,7 +128,7 @@ func TestPipelineASignInThatFailedAfterItsLinkIsEndedAlone(t *testing.T) {
 		f.ret.Refuse("1", "access_denied", "")
 		f.endOfASignIn()
 
-		if c := f.kept(t, "srv-test"); c.Connected || c.SigningIn {
+		if c := f.kept(t, "srv-test"); c.Connected || c.SignIn != "" {
 			t.Errorf("Get(%q) after the refusal = %+v; want it not connected, its sign-in not begun", "srv-test", c)
 		}
 		if got := f.states(t, "srv-test"); len(got) != 0 {
@@ -149,7 +149,7 @@ func TestPipelineASignInAgainIsKeptOnTheConnectedConnector(t *testing.T) {
 			t.Fatalf("Call(%q, {}) = %+v, %v; want the error result of a sign-in again, nil", "srv_find", got, err)
 		}
 
-		if c := f.kept(t, "srv"); !c.Connected || !c.SigningIn {
+		if c := f.kept(t, "srv"); !c.Connected || c.SignIn == "" {
 			t.Errorf("Get(%q) once the link is given = %+v; want it connected, its sign-in begun", "srv", c)
 		}
 		if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
@@ -157,7 +157,7 @@ func TestPipelineASignInAgainIsKeptOnTheConnectedConnector(t *testing.T) {
 		}
 		f.code()
 		f.endOfASignIn()
-		if c := f.kept(t, "srv"); !c.Connected || c.SigningIn {
+		if c := f.kept(t, "srv"); !c.Connected || c.SignIn != "" {
 			t.Errorf("Get(%q) after the sign-in = %+v; want it connected, its sign-in not begun", "srv", c)
 		}
 	})
@@ -184,7 +184,7 @@ func TestPipelineASignInThatSucceededAsTheCoreStoppedIsKeptAndTold(t *testing.T)
 		if told := <-f.notices; told != connected {
 			t.Errorf("the notice was %q; want %q", told, connected)
 		}
-		if c := f.kept(t, "srv-test"); !c.Connected || c.SigningIn {
+		if c := f.kept(t, "srv-test"); !c.Connected || c.SignIn != "" {
 			t.Errorf("Get(%q) = %+v; want it connected, its sign-in not begun", "srv-test", c)
 		}
 	})
@@ -193,11 +193,13 @@ func TestPipelineASignInThatSucceededAsTheCoreStoppedIsKeptAndTold(t *testing.T)
 func TestPipelineASignInLeftBegunIsEndedAndToldWhenTheCoreStarts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, SigningIn: true})
+	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
 	f.add(t, connectors.Connector{Name: "key", Title: "Key", URL: "https://key.test/mcp", Transport: connectors.StreamableHTTP})
 	f.keep(t, "old", connectors.Free, "find")
-	if err := f.store.SetSigningIn(t.Context(), "old", true); err != nil {
-		t.Fatalf("SetSigningIn(%q, true) = %v; want nil", "old", err)
+	for _, name := range []string{"srv", "old"} {
+		if err := f.store.SetSignIn(t.Context(), name, "https://as.test/authorize"); err != nil {
+			t.Fatalf("SetSignIn(%q) = %v; want nil", name, err)
+		}
 	}
 	var told []string
 	m := manager.New(manager.Dependencies{
@@ -211,7 +213,7 @@ func TestPipelineASignInLeftBegunIsEndedAndToldWhenTheCoreStarts(t *testing.T) {
 	if want := []string{`"Title of old"` + stopped, `"Srv"` + stopped}; err != nil || !reflect.DeepEqual(told, want) {
 		t.Errorf("Start() = %v with the notices %q; want nil with %q", err, told, want)
 	}
-	if srv, old := f.kept(t, "srv"), f.kept(t, "old"); srv.Connected || srv.SigningIn || !old.Connected || old.SigningIn {
+	if srv, old := f.kept(t, "srv"), f.kept(t, "old"); srv.Connected || srv.SignIn != "" || !old.Connected || old.SignIn != "" {
 		t.Errorf("after the start the store holds %+v and %+v; want srv not connected, old connected, the sign-in of neither begun", srv, old)
 	}
 	if got, want := f.states(t, "old"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
@@ -237,7 +239,7 @@ func TestPipelineTheCoresStopLeavesASignInBegunAndTellsNothing(t *testing.T) {
 		if f.code() {
 			t.Errorf("Authorize(%q) after the core stopped = true; want its wait ended", "1")
 		}
-		if c := f.kept(t, "srv-test"); c.Connected || !c.SigningIn {
+		if c := f.kept(t, "srv-test"); c.Connected || c.SignIn == "" {
 			t.Errorf("Get(%q) after the core stopped = %+v; want it not connected, its sign-in begun", "srv-test", c)
 		}
 	})
