@@ -88,6 +88,9 @@ func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 			t.Errorf("RoundTrip with Authorization %q = status %d, closing the body %v; want %d, nil", authorization, resp.StatusCode, err, http.StatusUnauthorized)
 		}
 	}
+	if calls := provider.Calls(); len(calls) != 0 {
+		t.Errorf("the refused requests called the tools %+v; want none", calls)
+	}
 }
 
 func TestTheRuntimeIsOfferedTheToolsWithTheirSchemas(t *testing.T) {

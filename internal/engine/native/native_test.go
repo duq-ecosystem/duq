@@ -469,11 +469,13 @@ func TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON(t *testing.T) {
 	}
 }
 
+// Pipeline: A key the provider refuses is a refusal and an unreachable provider is not.
 func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		status  int
+		down    error
 		err     string
 		refusal bool
 		kept    bool
@@ -481,17 +483,25 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 		{name: "accepted", status: http.StatusOK, kept: true},
 		{name: "refused", status: http.StatusUnauthorized, err: "the provider refused this key", refusal: true},
 		{name: "failed", status: http.StatusInternalServerError, err: "the model provider answered 500: no"},
+		{name: "unreachable", down: errProviderDown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			kept := &enginetest.Credentials{}
 			d := &enginetest.Dialogue{Answers: []string{"sk-sent"}}
 			p := &provider{status: tc.status, bodies: []string{`{"error":{"message":"no"}}`}}
-			err := native.Login(t.Context(), config(p, kept), d, adapter.Terminal{})
+			cfg := config(p, kept)
+			if tc.down != nil {
+				cfg.Provider.Transport = down{tc.down}
+			}
+			err := native.Login(t.Context(), cfg, d, adapter.Terminal{})
 			if want := []string{"API key of the model provider"}; !slices.Equal(d.Asked, want) {
 				t.Errorf("Login asked %q; want %q", d.Asked, want)
 			}
-			if (err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err) {
+			if tc.down != nil && !errors.Is(err, tc.down) {
+				t.Errorf("Login(ctx, cfg, d, terminal) = %v; want the transport's error %v", err, tc.down)
+			}
+			if tc.down == nil && ((err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err)) {
 				t.Errorf("Login(ctx, cfg, d, terminal) = %v; want %q", err, tc.err)
 			}
 			if refusal := (adapter.RefusalError{}); errors.As(err, &refusal) != tc.refusal {
@@ -506,6 +516,14 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 		})
 	}
 }
+
+// errProviderDown is the error of a transport that does not reach the provider.
+var errProviderDown = errors.New("the provider is not reachable")
+
+// down is a transport that fails every request with its error.
+type down struct{ err error }
+
+func (d down) RoundTrip(*http.Request) (*http.Response, error) { return nil, d.err }
 
 // silent is a provider that never answers: a request waits until its context ends.
 type silent struct{}
