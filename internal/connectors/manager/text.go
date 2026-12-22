@@ -1,7 +1,6 @@
 package manager
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -27,26 +26,6 @@ func title(e connectors.Entry) string {
 // notConnected returns the answer about the connector name that is not kept.
 func notConnected(name string) string {
 	return "No MCP server is connected as " + name + "."
-}
-
-// compare returns the names of the tools of after that before has not, of those that changed, and of the tools of
-// before that after has not.
-func compare(before, after []connectors.Tool) (added, changed, gone []string) {
-	for _, t := range after {
-		j := slices.IndexFunc(before, func(b connectors.Tool) bool { return b.Name == t.Name })
-		switch {
-		case j < 0:
-			added = append(added, t.Name)
-		case !unchanged(before[j], t):
-			changed = append(changed, t.Name)
-		}
-	}
-	for _, b := range before {
-		if !slices.ContainsFunc(after, func(t connectors.Tool) bool { return t.Name == b.Name }) {
-			gone = append(gone, b.Name)
-		}
-	}
-	return added, changed, gone
 }
 
 // names returns the names joined by commas, or none when there is none.
