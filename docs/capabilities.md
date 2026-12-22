@@ -75,6 +75,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `book-narration` | Puts a book into the Obsidian vault and gets it read aloud in Duq's voice: audio by chapter appears next to the book. Comes after `voice-messages` | planned |
 | `images-and-files` | Sends a photo or a file and asks about it; receives files and images | planned |
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
+| `channel-switch` | The owner switches the default channel from the chat: `/channel` shows the default channel and a button for every other channel Duq runs, and a press switches; Duq answers in every channel its owner has added | planned |
 | `rich-replies` | Buttons, polls, reactions, edits, pinned messages | planned |
 | `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention; the greeting of a new version comes from the signal that Duq came up on it, not from a request in the owner's voice | planned |
 
