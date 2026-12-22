@@ -75,6 +75,8 @@ func (c *Client) session(ctx context.Context, s connectors.Server, work func(con
 	defer cancel()
 	rt, err := c.open(ctx, s, refuse, work)
 	switch {
+	case err != nil && rt.elsewhere.Load() != nil:
+		return *rt.elsewhere.Load()
 	case err != nil && rt.exceeded.Load():
 		return fmt.Errorf("answered with more than %d bytes: %w", c.body, connectors.ErrTooLarge)
 	case err != nil && rt.unauthorized.Load():
@@ -135,20 +137,23 @@ func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuth
 }
 
 // headers is an http.RoundTripper that sets the server's headers on every request to the scheme and host of the
-// server's address, origin, and makes no request to another; it notes a response with the status 401, and fails a
-// read of a response past body bytes, noting it as exceeded.
+// server's address, origin, and makes no request to another, noting its refusal as elsewhere; it notes a response
+// with the status 401, and fails a read of a response past body bytes, noting it as exceeded.
 type headers struct {
 	base         http.RoundTripper
 	values       map[string]string
 	origin       *url.URL
 	body         int64
+	elsewhere    atomic.Pointer[error]
 	unauthorized atomic.Bool
 	exceeded     atomic.Bool
 }
 
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != h.origin.Scheme || req.URL.Host != h.origin.Host {
-		return nil, fmt.Errorf("the server sent Duq to another address: %s", req.URL.Host)
+		err := fmt.Errorf("the server sent Duq to another address: %s", req.URL.Host)
+		h.elsewhere.Store(&err)
+		return nil, err
 	}
 	req = req.Clone(req.Context())
 	for name, value := range h.values {
