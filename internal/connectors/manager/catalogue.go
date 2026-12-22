@@ -52,6 +52,22 @@ func connected(transport string) bool {
 	return transport == connectors.StreamableHTTP || transport == connectors.SSE
 }
 
+// search returns the lines of the servers of the registry whose name has the query, after the line of a registry that
+// did not answer.
+func (c *catalogue) search(ctx context.Context, query string) []string {
+	var lines []string
+	entries, err := c.registry.Search(ctx, query)
+	if err != nil {
+		lines = append(lines, "The registry did not answer: "+err.Error())
+	}
+	for _, e := range entries {
+		if r, ok := remote(e); ok {
+			lines = append(lines, serverLine(e.Name, title(e), e.Description, len(asked(r.Headers)) > 0))
+		}
+	}
+	return lines
+}
+
 // remote returns the remote of the registry entry e that Duq connects: its first of a transport Duq connects over,
 // and whether it has one.
 func remote(e connectors.Entry) (connectors.Remote, bool) {

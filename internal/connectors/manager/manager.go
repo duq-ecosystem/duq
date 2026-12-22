@@ -96,25 +96,12 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 		}
 	}
 	if query != "" {
-		entries, err := m.catalogue.registry.Search(ctx, query)
-		if err != nil {
-			lines = append(lines, "The registry did not answer: "+err.Error())
-		}
-		for _, e := range entries {
-			if r, ok := remote(e); ok {
-				lines = append(lines, serverLine(e.Name, title(e), e.Description, needsKey(r.Headers)))
-			}
-		}
+		lines = append(lines, m.catalogue.search(ctx, query)...)
 	}
 	if len(lines) == 0 {
 		return `Nothing found for "` + query + `".`, nil
 	}
 	return strings.Join(lines, "\n"), nil
-}
-
-// needsKey reports whether one of the headers is asked of the owner.
-func needsKey(headers []connectors.Header) bool {
-	return len(asked(headers)) > 0
 }
 
 // asked returns the headers the owner must fill: the required ones whose declared value is empty or has a
