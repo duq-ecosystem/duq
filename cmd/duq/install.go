@@ -26,10 +26,11 @@ func (p program) install(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := install.Run(ctx, o); !errors.Is(err, install.ErrDialogueInterrupted) {
-		return err
+	err = install.Run(ctx, o)
+	if errors.Is(err, install.ErrDialogueInterrupted) {
+		return errInterruptedShown
 	}
-	return errInterruptedShown
+	return err
 }
 
 // host returns the programs of the install directory dir, run with the machine's variables, the standard input in

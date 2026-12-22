@@ -587,22 +587,37 @@ func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
 func TestACommandThatWaitsForTheOwnerAndFailsAfterASignalEndsAsAnInterrupt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		command string
-		want    bool
+		name string
+		args []string
+		// installed is set when the program runs from an install directory.
+		installed bool
+		want      bool
 	}{
-		{command: "login", want: true}, {command: "install", want: true}, {command: "pair", want: true},
-		{command: "credential", want: true}, {command: "node", want: true}, {command: "deploy", want: true},
-		{command: "switch", want: true}, {command: "healthcheck"}, {command: "engine"},
+		{name: "login", args: []string{"login"}, want: true},
+		{name: "install", args: []string{"install"}, want: true},
+		{name: "pair", args: []string{"pair"}, want: true},
+		{name: "credential", args: []string{"credential"}, want: true},
+		{name: "node", args: []string{"node"}, want: true},
+		{name: "deploy", args: []string{"deploy"}, want: true},
+		{name: "switch", args: []string{"switch"}, want: true},
+		{name: "switch_to_an_engine_that_is_none", args: []string{"switch", "none"}, installed: true, want: true},
+		{name: "healthcheck", args: []string{"healthcheck"}},
+		{name: "engine", args: []string{"engine"}},
 	} {
-		t.Run(tc.command, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			signalled, signal := context.WithCancel(t.Context())
 			signal()
 			open := inMemory(identitytest.New(), secretstest.New())
-			open.executable = func() (string, error) { return "", errors.New("no program") }
-			err := coreProgram(t, open, "", "rev", nil).run(signalled, []string{tc.command})
+			open.executable = func() (string, error) {
+				if !tc.installed {
+					return "", errors.New("no program")
+				}
+				return create(t, filepath.Join(t.TempDir(), "duq")).Name(), nil
+			}
+			err := coreProgram(t, open, "", "rev", map[string]string{"HOME": t.TempDir()}).run(signalled, tc.args)
 			if err == nil || errors.Is(err, errInterrupted) != tc.want {
-				t.Errorf("duq %s without its variables, after a signal, ended with %v; want an interrupt: %v", tc.command, err, tc.want)
+				t.Errorf("duq %s without its variables, after a signal, ended with %v; want an interrupt: %v", strings.Join(tc.args, " "), err, tc.want)
 			}
 		})
 	}
