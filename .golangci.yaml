@@ -147,6 +147,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/command$
+          deny: *machine
         engine-transcript:
           list-mode: strict
           files:
@@ -216,6 +217,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/identity$
+          deny: *machine
         discovery:
           list-mode: strict
           files:
@@ -251,6 +253,7 @@ linters:
           allow:
             - $gostd
             - github.com/google/jsonschema-go/jsonschema$
+          deny: *machine
         agent:
           list-mode: strict
           files:
